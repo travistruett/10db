@@ -237,7 +237,11 @@ import {
   ResearchRunId,
   StartResearchRunBody,
 } from '@10db/contracts';
-import { agentSkillMay } from './agent-skill-access';
+import {
+  AGENT_SKILL_REFUSAL,
+  agentSkillMay,
+  agentSkillMayPatchProject,
+} from './agent-skill-access';
 import { serveApp } from './app-static';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -420,11 +424,6 @@ const deviceOnly = {
 const macOnly = {
   error: 'forbidden',
   message: 'Only the 10db app on this Mac can do this',
-} as const;
-/** What a builder-side route says to the 10db-task skill's token. */
-const skillRefused = {
-  error: 'forbidden',
-  message: "Only the builder's own 10db app can do this, not the 10db-task skill",
 } as const;
 const delegationBuilderOnly = {
   error: 'forbidden',
@@ -682,9 +681,9 @@ export function createApp(deps: ApiDeps) {
         shapeOwnedOrNone(c.req.path)
         ? next()
         : c.json({ error: 'forbidden', message: 'A screen is drawn read-only' }, 403);
-    // The skill's token is refused the builder-side routes, judged by the routes Hono matched.
+    // The skill's token reaches only the routes its commands call, judged by the routes Hono matched.
     if (principal.kind === 'agent_skill' && !agentSkillMay(matchedRoutes(c)))
-      return c.json(skillRefused, 403);
+      return c.json(AGENT_SKILL_REFUSAL, 403);
     return next();
   });
   base.use('*', async (c, next) => {
@@ -1706,7 +1705,7 @@ export function createApp(deps: ApiDeps) {
       },
     )
     // Sharing this Mac and the devices paired to it. The auth matrix decides which listener and
-    // credential reach them, and `agent-skill-access.ts` refuses them to the skill's token.
+    // credential reach them; the skill's token is refused them, as every route it doesn't call.
     .get('/sharing', (c) =>
       deps.remote
         ? c.json(deps.remote.sharing.status())
@@ -2244,13 +2243,15 @@ export function createApp(deps: ApiDeps) {
     .patch(
       '/projects/:projectId',
       validator('json', (value): ProjectPatch => ProjectPatch.parse(value)),
-      async (c) =>
-        c.json(
-          await deps.services.patchProject(
-            ProjectId.parse(c.req.param('projectId')),
-            c.req.valid('json'),
-          ),
-        ),
+      async (c) => {
+        const patch = c.req.valid('json');
+        // The skill adds hazards; every other field decides what 10db runs or how, so it is the builder's.
+        if (c.var.principal.kind === 'agent_skill' && !agentSkillMayPatchProject(patch))
+          return c.json(AGENT_SKILL_REFUSAL, 403);
+        return c.json(
+          await deps.services.patchProject(ProjectId.parse(c.req.param('projectId')), patch),
+        );
+      },
     )
     // The icon is the body, raw: what it is comes from its bytes, never its name or content type.
     .put('/projects/:projectId/icon', async (c) => {

@@ -24,7 +24,6 @@ import {
   KindView,
   ProjectView,
   RunNextView,
-  SavedAccount,
   SavedHazards,
   StartedView,
   TaskOwnerView,
@@ -66,8 +65,6 @@ export interface CommandDeps {
   fileSize(path: string): number;
 }
 
-// Only these settings keys may change here; secrets live in the Keychain and never pass through.
-const ACCOUNT_SETTING_KEYS = ['awsProfile', 'region'];
 const DELIVERY_LABELS: Record<string, string> = {
   pull_request: 'Open a Pull Request',
   local: 'Commit Directly',
@@ -677,37 +674,6 @@ const supersede: Command = async (args, deps) => {
   deps.out(`Superseded ${id} with ${item.id} (${placeLabel(item)}, ${kind}).`);
 };
 
-const resaveAccount: Command = async (args, deps) => {
-  const label = args.join(' ');
-  if (!label) throw new TendbError('usage: resave-account <account label>');
-  const account = (await accountsOf(deps)).find((a) => a.label === label);
-  if (!account) throw new TendbError(`No account is labelled ${label}.`);
-  await call(deps, 'PATCH', `/accounts/${account.id}`, z.unknown(), { label: account.label });
-  deps.out(`Saved ${account.id} "${account.label}" unchanged.`);
-};
-
-const accountSettings: Command = async ([file, ...labelWords], deps) => {
-  const label = labelWords.join(' ');
-  if (!file || !label) throw new TendbError('usage: account-settings <patch.json> <account label>');
-  const patch = readJson(deps, file);
-  if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
-    throw new TendbError('The patch must be a JSON object.');
-  }
-  const refused = Object.keys(patch).filter((k) => !ACCOUNT_SETTING_KEYS.includes(k));
-  if (refused.length > 0) {
-    throw new TendbError(
-      `Only ${ACCOUNT_SETTING_KEYS.join(', ')} can change here, not ${refused.join(', ')}.`,
-    );
-  }
-  const account = (await accountsOf(deps)).find((a) => a.label === label);
-  if (!account) throw new TendbError(`No account is labelled ${label}.`);
-  const settings = { ...account.settings, ...patch };
-  const saved = await call(deps, 'PATCH', `/accounts/${account.id}`, SavedAccount, { settings });
-  deps.out(
-    `Saved ${account.id} "${account.label}" settings: ${JSON.stringify(saved.settings ?? settings)}`,
-  );
-};
-
 const goal: Command = async (args, deps) => {
   const {
     dryRun,
@@ -825,8 +791,6 @@ const COMMANDS: Record<string, Command> = {
   hazards,
   evals: evalsCommand,
   goals: goalsCommand,
-  'resave-account': resaveAccount,
-  'account-settings': accountSettings,
 };
 
 const USAGE =

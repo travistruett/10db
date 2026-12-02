@@ -105,7 +105,13 @@ export {
   TrustChoice,
 } from './trusted-writes';
 export { blockedBySetup, failureCauseLine } from './failure-cause';
-export { flagFailedRun, noteOnFailedCard, withdrawFailedCard } from './failed-card';
+export {
+  addToFailedCard,
+  flagFailedRun,
+  noteOnFailedCard,
+  openFailedCardTitle,
+  withdrawFailedCard,
+} from './failed-card';
 export {
   createOutOfMovesAnswers,
   OUT_OF_MOVES_DETAIL,

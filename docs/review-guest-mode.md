@@ -202,23 +202,11 @@ Measured with Next 16 and the App Router:
 A worktree with its install takes about 1.5 GB for 10db's own UI; a link is refused when the disk has under
 3 GiB free.
 
-## Setting them through the API
+## Setting them
 
-Settings › App Preview › Review Builds sets these. The same fields go through `PATCH /projects/:id` with the agent token (`agent-skill-token`; how to reach the daemon is in `docs/knowledge-api.md`,
-"Reaching the daemon"). A blank or null command forgets it; the hosts and the adapter are replaced whole.
-
-```sh
-BASE="http://127.0.0.1:$(jq .port "$DATA/daemon.json")"
-AUTH="Authorization: Bearer $(cat "$DATA/agent-skill-token")"
-curl -s -X PATCH -H "$AUTH" -H 'Content-Type: application/json' "$BASE/projects/prj_…" -d '{
-  "sandboxLoopback": true,
-  "guestBuildCommand": "set -a; . ./.env.guest.example; set +a; pnpm build",
-  "guestStartCommand": "pnpm start --hostname 127.0.0.1 --port \"${TENDB_APP_URL##*:}\"",
-  "guestLoginCommand": null,
-  "guestTeardownCommand": null,
-  "guestAdapter": { "framing": "rewrite" }
-}'
-```
+Settings › App Preview › Review Builds sets these. A `PATCH /projects/:id` with `agent-skill-token` that names one
+answers 403: these commands decide what 10db runs, so they are the builder's
+([the decision](architecture/decisions/2026-12-01-the-agent-skill-reaches-only-the-routes-it-names.md)).
 
 Only the 10db window and a paired device can then make or revoke a link (`POST /review-links`,
 `DELETE /review-links/:id`); a lane, an MCP session, the dev UI and a screen's render token can't. Create refuses,
