@@ -105,6 +105,8 @@ export {
   TrustChoice,
 } from './trusted-writes';
 export { blockedBySetup, failureCauseLine } from './failure-cause';
+export { CauseChoice, causeSymptomsOf } from './cause-detail';
+export { causeFor, planAttach, SymptomKind, type Symptom } from './cause';
 export {
   addToFailedCard,
   flagFailedRun,
