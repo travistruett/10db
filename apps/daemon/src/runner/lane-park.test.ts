@@ -23,7 +23,7 @@ afterEach(() => {
   h.close();
 });
 
-type Crash = 'after_commit' | 'after_record' | null;
+type Crash = 'after_commit' | 'after_record' | 'edit_before_restore' | null;
 
 /**
  * A failed lane run in the project's own folder: one file committed on its lane and one left uncommitted,
@@ -42,6 +42,11 @@ async function world(crash: { at: Crash }) {
           return made;
         },
         restoreFiles: (...args) => {
+          if (crash.at === 'edit_before_restore') {
+            // The run's file changes again after it was committed and before it is put back.
+            crash.at = null;
+            writeFileSync(join(h.repo, 'src/api/uncommitted.ts'), 'edited\n');
+          }
           if (crash.at === 'after_record') throw new Error('the daemon stopped before the restore');
           return git.restoreFiles(...args);
         },
@@ -153,4 +158,17 @@ describe('parking a lane run in Your folder', () => {
       expect(activeClaims(h.store.db, other)).toHaveLength(1);
     },
   );
+
+  // Value: protects=a file edited while the park puts it back is kept in the newest bytes; fails_when=the second save of the same file is skipped as already done and the restore drops the newest edit; why_new=a data-loss defect found in review before merge (git and recovery, core); no_claim=the wording of any notice.
+  it('keeps the newest bytes of a file that changed between its commit and its put-back', async () => {
+    const crash = { at: null as Crash };
+    const { failed, lane } = await world(crash);
+    crash.at = 'edit_before_restore';
+
+    const parked = await parkLane(h.ctx, failed, owedFailed(failed), new AbortController().signal);
+
+    expect(parked).toMatchObject({ kind: 'kept' });
+    expect(h.git$('show', `${lane}:src/api/uncommitted.ts`)).toBe('edited');
+    expect(existsSync(join(h.repo, 'src/api/uncommitted.ts'))).toBe(false);
+  });
 });

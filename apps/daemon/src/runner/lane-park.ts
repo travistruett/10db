@@ -334,7 +334,8 @@ async function saveAndRestore(
       startAt: baseTip,
       paths: unsaved.map((e) => e.path),
       message: '10db: unfinished work kept',
-      opId: `kept-${row.id}-${row.updatedAt}`,
+      // Named by the lane's tip, so a save after the tip moved is its own commit and a repeat of one is not.
+      opId: `kept-${row.id}-${laneTip ?? 'none'}`,
       secrets: SecretHandling.LeaveOut,
     });
   const keptSha = await git.branchTip(checkout, lane.lane);
