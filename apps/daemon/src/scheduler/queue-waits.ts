@@ -12,6 +12,16 @@ import type { DependencyWait } from '@10db/db';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 
+/** The other task and the files a gate that failed in a shared folder waits on. */
+export interface GateFilesWait {
+  readonly title: string;
+  readonly paths: readonly string[];
+  readonly on: { readonly taskId: TaskId; readonly workstreamId: WorkstreamId };
+}
+
+/** The most files a wait line names before it counts the rest. */
+const GATE_FILES_SHOWN = 2;
+
 /** A wait as the scheduler finds it on a tick; `since` is kept by the store. */
 export type FoundWait = Omit<QueueWait, 'since'>;
 
@@ -32,6 +42,11 @@ export interface QueueWaits {
   gateSlot(id: WorkstreamId, ahead: number): void;
   /** A verifying run's gate waits for its batch's gate turn, kept as `gateSlot`'s wait is. */
   gateTurn(id: WorkstreamId): void;
+  /**
+   * A verifying run's gate failed on files another task left uncommitted in the shared folder, and waits
+   * for that task to commit or revert them, kept as `gateSlot`'s wait is.
+   */
+  gateFiles(id: WorkstreamId, input: GateFilesWait): void;
   /** The run's gate wait is over: its gate holds its turn and slot, or stopped waiting. */
   endGate(id: WorkstreamId): void;
   /** Emits one `workstream.wait_changed` per run whose wait said something new since the last flush. */
@@ -88,6 +103,9 @@ export function createQueueWaits(deps: {
     },
     gateTurn(id) {
       recordGate(id, queueWait.gateTurn());
+    },
+    gateFiles(id, input) {
+      recordGate(id, queueWait.gateFiles(input));
     },
     endGate(id) {
       if (!gates.delete(id)) return;
@@ -266,6 +284,17 @@ export const queueWait = {
     endless: false,
     on: null,
   }),
+  /** Verifying, its gate failed only on files another task left uncommitted in the shared folder. */
+  gateFiles: (input: GateFilesWait): FoundWait => {
+    const shown = input.paths.slice(0, GATE_FILES_SHOWN).join(', ');
+    const more = input.paths.length - GATE_FILES_SHOWN;
+    return {
+      kind: QueueWaitKind.Gate,
+      line: `for "${input.title}" to commit or revert ${shown}${more > 0 ? ` and ${String(more)} more` : ''} before this gate runs again`,
+      endless: false,
+      on: input.on,
+    };
+  },
   /** Queued behind the task it deadlocked with twice, until that task ends or frees what they fought over. */
   turn: (input: {
     readonly title: string;

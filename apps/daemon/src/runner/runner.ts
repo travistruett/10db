@@ -264,6 +264,7 @@ import {
 } from '../accounts';
 import { cacheReadPriceOf, clearModelMark, markModelUnusable } from '../catalogue';
 import type { Clock, Timer } from '../clock';
+import type { GateFilesWait } from '../scheduler';
 import {
   allCheckouts,
   batchCardFields,
@@ -614,6 +615,7 @@ export interface RunnerOptions {
   readonly gateWaits?: {
     gateSlot(id: WorkstreamId, ahead: number): void;
     gateTurn(id: WorkstreamId): void;
+    gateFiles(id: WorkstreamId, input: GateFilesWait): void;
     endGate(id: WorkstreamId): void;
   };
   /** Brings a batch's base as origin has it now into its branch before each of its gates. */
