@@ -1,6 +1,7 @@
 import {
   BatchState,
   DecisionRule,
+  QueueWaitKind,
   WorkstreamState,
   type BatchId,
   type ProjectId,
@@ -21,7 +22,16 @@ import {
 import type { Clock, Timer } from '../clock';
 import { hasOpenWaitCard } from '../delivery';
 import type { StateStore } from '../events';
-import { cardsResolvedByEvent, flagCard, resolveStaleCards, type InboxService } from '../inbox';
+import {
+  cardsResolvedByEvent,
+  causeFor,
+  flagCard,
+  planAttach,
+  resolveStaleCards,
+  SymptomKind,
+  type InboxService,
+  type Symptom,
+} from '../inbox';
 import type { Logger } from '../log';
 import type { StallRestartResult } from '../runner';
 import type { QueueWaits } from '../scheduler';
@@ -53,6 +63,9 @@ export const STALL_CLEARED_REASON = 'It moved again';
 
 /** The reason on a Stuck card closed because the batch's wait now has its own card. */
 export const STALL_NAMED_REASON = 'Its wait is on its own card';
+
+/** The reason on a Stuck card closed because its task is now listed on the failure card it waits for. */
+export const STALL_ATTACHED_REASON = 'It is listed on the card of the failed task it waits for';
 
 export interface StallSweep {
   start(): void;
@@ -217,6 +230,28 @@ export function createStallSweep(deps: {
       }
       queued.push({ run, title: run.taskTitle, wait });
     }
+    // A queued run waiting on a failed task whose failure card is open is listed on that card, and raises
+    // no Stuck card of its own, nor feeds a batch's.
+    const attaching: { readonly projectId: ProjectId; readonly symptom: Symptom }[] = [];
+    const attachedKeys = new Set<string>();
+    const unattached = queued.filter(({ run, title, wait }) => {
+      const symptom: Symptom = {
+        kind: SymptomKind.Stuck,
+        foldKey: runStallKey(run.id),
+        line: title,
+        dependencyRunId:
+          wait.kind === QueueWaitKind.Dependency ? (wait.on?.workstreamId ?? null) : null,
+      };
+      const plan = planAttach(db, run.projectId, symptom);
+      if (plan === null) return true;
+      attachedKeys.add(symptom.foldKey);
+      if (plan.changed) attaching.push({ projectId: run.projectId, symptom });
+      return false;
+    });
+    if (attaching.length > 0)
+      deps.state.write((ctx) => {
+        for (const { projectId, symptom } of attaching) causeFor(ctx, projectId, symptom);
+      });
     const active = listWorkstreams(db, {
       states: [WorkstreamState.Starting, WorkstreamState.Running, WorkstreamState.Verifying],
     })
@@ -267,7 +302,7 @@ export function createStallSweep(deps: {
     );
     const found = findStalls({
       now,
-      queued,
+      queued: unattached,
       active,
       batches,
       countFrom,
@@ -315,7 +350,9 @@ export function createStallSweep(deps: {
       !unknown.has(when.key)
         ? named.has(when.key)
           ? STALL_NAMED_REASON
-          : STALL_CLEARED_REASON
+          : attachedKeys.has(when.key)
+            ? STALL_ATTACHED_REASON
+            : STALL_CLEARED_REASON
         : null,
     );
     const raised = [...changed.map((s) => s.key), ...changedOutOfMoves.map((i) => i.stall.key)];
