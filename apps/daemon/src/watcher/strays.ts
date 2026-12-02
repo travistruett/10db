@@ -169,13 +169,16 @@ export interface ClaimHolder {
 }
 
 /**
- * Paths inside a claim, none of whose holders is running: a session wrote into a claim that isn't its own.
- * A path inside a running workstream's claim is that workstream's work.
+ * Paths inside a claim, none of whose holders wrote it: a session wrote into a claim that isn't its own.
+ * A path inside the claim of a workstream that was running when it was written is that workstream's work,
+ * even if it has stopped running since. `writtenBy` names the lanes running at a path's write; a path it
+ * has no answer for is judged by the holders running now.
  */
 export function findForeignClaimWrites(
   paths: readonly string[],
   project: Pick<ProjectDto, 'areas' | 'hazards'>,
   holders: readonly ClaimHolder[],
+  writtenBy: (path: string) => ReadonlySet<WorkstreamId> | undefined = () => undefined,
 ): { path: string; holders: WorkstreamId[] }[] {
   const found: { path: string; holders: WorkstreamId[] }[] = [];
   for (const path of paths) {
@@ -185,7 +188,10 @@ export function findForeignClaimWrites(
         (c.kind === ClaimKind.Area ? hit.areas : hit.hazards).includes(c.name),
       ),
     );
-    if (covering.length > 0 && !covering.some((holder) => holder.running)) {
+    const writers = writtenBy(path);
+    const own = (holder: ClaimHolder): boolean =>
+      writers === undefined ? holder.running : writers.has(holder.id);
+    if (covering.length > 0 && !covering.some(own)) {
       found.push({ path, holders: covering.map((holder) => holder.id) });
     }
   }

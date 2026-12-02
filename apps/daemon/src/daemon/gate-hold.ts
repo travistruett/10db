@@ -1,5 +1,5 @@
 import type { ProjectId } from '@10db/contracts';
-import type { Clock } from '../clock';
+import { pause, type Clock } from '../clock';
 import { clearGateHoldCard, raiseGateHoldCard, type InboxService } from '../inbox';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
@@ -22,22 +22,6 @@ export interface GateHoldDeps {
    * only when the last held gate, whichever runner it came from, is released.
    */
   readonly held: Map<ProjectId, number>;
-}
-
-/** Waits `ms` on the clock; false when `signal` aborted first. */
-function pause(clock: Clock, ms: number, signal: AbortSignal | undefined): Promise<boolean> {
-  if (signal?.aborted === true) return Promise.resolve(false);
-  return new Promise((resolve) => {
-    const timer = clock.setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve(true);
-    }, ms);
-    const onAbort = () => {
-      timer.cancel();
-      resolve(false);
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
 }
 
 /**

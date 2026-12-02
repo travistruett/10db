@@ -4,6 +4,8 @@ import type { GateResult } from './gate-runner';
 const HOLD_MARKER = /^\s*10db-hold:\s*(\S.*)$/m;
 /** Ampsio's own gate says this when its dev stack lags the checkout and `make watch` is not running. */
 const START_WATCH = /^.*\bstart `?make watch`?.*$/im;
+/** The same project's refusal when its dev stack's source differs from the checkout's. */
+const STALE_STACK = /^.*\bsource differ before generation\b.*$/im;
 
 /** A precondition fails at once; a failure that took longer ran real work, so it is a real failure. */
 export const HOLD_MAX_DURATION_MS = 30_000;
@@ -25,6 +27,6 @@ export function gateHoldReason(result: GateResult): string | null {
     .join('\n');
   const marked = HOLD_MARKER.exec(tail)?.[1];
   if (marked !== undefined) return marked.trim().slice(0, MAX_REASON);
-  const line = START_WATCH.exec(tail)?.[0];
+  const line = (START_WATCH.exec(tail) ?? STALE_STACK.exec(tail))?.[0];
   return line === undefined ? null : line.trim().slice(0, MAX_REASON);
 }
