@@ -544,6 +544,7 @@ import {
   createLiveSessions,
   createRunner,
   DEFAULT_RUNNER_LIMITS,
+  gateFacts,
   handOverEdits,
   type Runner,
   type RunnerLimits,
@@ -2012,6 +2013,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     identifyProcess: (pid) => processes.identify(pid),
     isRunning: (id) => runner?.isRunning(id) ?? false,
     load: loadGuard,
+    gateFacts: (input) => gateFacts({ db: state.db, git: delivery.git, clock }, input),
   });
   guardrailHoldAnswers = createGuardrailHoldAnswers(delivery, shipper);
   watchpointHoldAnswers = createWatchpointHoldAnswers(delivery, shipper);

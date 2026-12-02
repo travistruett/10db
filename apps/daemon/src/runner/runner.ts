@@ -265,8 +265,8 @@ import {
   type StartGate,
 } from '../accounts';
 import { cacheReadPriceOf, clearModelMark, markModelUnusable } from '../catalogue';
-import type { Clock, Timer } from '../clock';
-import type { GateFilesWait } from '../scheduler';
+import { pause, type Clock, type Timer } from '../clock';
+import type { GateCrashWait, GateFilesWait, GateFixWait } from '../scheduler';
 import {
   allCheckouts,
   batchCardFields,
@@ -293,10 +293,17 @@ import {
   stepCheck,
   uncarriedSaid,
   heldLandingOf,
+  fileUnownedFix,
+  gateBlame,
+  gateTailLines,
+  INFRA_RERUN_MS,
+  readGateFailures,
+  waitForUnownedFix,
   type BaseUpdate,
   type BaseUpdates,
   type DeliveryJobs,
   type FlakyTest,
+  type GateBlame,
   type MigrationsBase,
 } from '../delivery';
 import { createLiveFrames, type LiveFrames, type StateStore } from '../events';
@@ -437,7 +444,8 @@ import {
   type StepEntry,
 } from '../team';
 import { addedStepWhy, noteStepsAdded } from './steps-added';
-import { foreignGateHold, waitForForeignFiles, type ForeignHold } from './gate-foreign-hold';
+import { gateFacts } from './gate-facts';
+import { waitForForeignFiles } from './gate-foreign-hold';
 import {
   fileTestValueFollowUps,
   judgeNewTests,
@@ -629,6 +637,8 @@ export interface RunnerOptions {
     gateSlot(id: WorkstreamId, ahead: number): void;
     gateTurn(id: WorkstreamId): void;
     gateFiles(id: WorkstreamId, input: GateFilesWait): void;
+    gateFix(id: WorkstreamId, input: GateFixWait): void;
+    gateCrash(id: WorkstreamId, input: GateCrashWait): void;
     endGate(id: WorkstreamId): void;
   };
   /** Brings a batch's base as origin has it now into its branch before each of its gates. */
@@ -1218,6 +1228,12 @@ interface Control {
    * clears it; a move, which starts no session, and a refused model leave it, so the run only grows.
    */
   unaskedHandoffs: UnaskedRun | null;
+  /**
+   * True once the run's gate crashed and ran again for free; a second crash is then read by the
+   * two-run rule. Cleared when the gate passes or fails any other way. In memory: a restart runs the
+   * gate afresh and reads the crash as a first.
+   */
+  infraRerun: boolean;
   /** Set while a pass task's session runs: the builder messages it was handed. */
   messages: LaneMessages | null;
   /** The builder stopped the pass task's turn: it closes as stopped. */
@@ -7054,23 +7070,30 @@ export function createRunner(opts: RunnerOptions): Runner {
       cancelNow(id, ctl.fence);
       return;
     }
-    // In the project's own folder the check reads every task's uncommitted files: a failure that blames
-    // only another task's is not this run's, and waits for that task to settle them.
-    if (
-      result.exitCode !== 0 &&
-      !result.timedOut &&
-      checkout === project.repoPath &&
-      before.update?.kind !== 'uncarried'
-    ) {
-      const held = await foreignGateHold(
-        { db, git: opts.git },
-        { row, checkout, tail: result.tail, own: await ownChangedFiles(row, checkout) },
-      ).catch(() => null);
-      if (held !== null && !(await holdForForeignFiles(id, ctl, row, checkout, held))) return;
-      if (held !== null) {
+    // A failure that is not this run's costs no attempt: another task's files, files nobody owns and a
+    // crashed gate each hold or rerun the gate instead (`gateBlame`). The run's own failure goes on.
+    if (result.exitCode !== 0 && before.update?.kind !== 'uncarried') {
+      const blame = await laneGateBlame(row, project.repoPath, checkout, {
+        command: gateCommand,
+        tail: result.tail,
+        timedOut: result.timedOut,
+        ownShas: commitShas,
+        rerunUsed: ctl.infraRerun,
+      }).catch((error: unknown) => {
+        opts.logger.warn(
+          { workstreamId: id, err: error instanceof Error ? error.message : String(error) },
+          'gate failure not attributed; counting it as the run’s own',
+        );
+        return null;
+      });
+      if (blame === null || blame.kind === 'own' || blame.kind === 'base') ctl.infraRerun = false;
+      if (blame !== null && blame.kind !== 'own' && blame.kind !== 'base') {
+        if (!(await holdGate(id, ctl, row, checkout, blame, result.tail))) return;
         await verify(id, ctl, asked);
         return;
       }
+    } else if (result.exitCode === 0) {
+      ctl.infraRerun = false;
     }
     const output = gateSummary(
       before.update === null ? null : gateNote(before.update),
@@ -7270,44 +7293,156 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
-   * A gate that failed only on files another task left uncommitted in the shared folder: the run stays
-   * Verifying with no attempt used, says whose files hold it, and waits until they are committed or
-   * reverted, or the other task is no longer live. Answers whether the gate should run again; false for a
-   * stop, which has been dealt with (a cancel) or leaves the run Verifying for recovery to run again.
+   * Whom a failed lane gate is charged to (`gateBlame`): the facts are read from git and the database,
+   * the table decides. In a copy only a crash or a timeout is anyone else's, since other tasks' files
+   * reach a copy through its base, which its own gate already ran with.
    */
-  async function holdForForeignFiles(
+  async function laneGateBlame(
+    row: WorkstreamRow,
+    repoPath: string,
+    checkout: string,
+    gate: {
+      readonly command: string;
+      readonly tail: string;
+      readonly timedOut: boolean;
+      readonly ownShas: readonly string[];
+      readonly rerunUsed: boolean;
+    },
+  ): Promise<GateBlame> {
+    const steps = await readGateFailures(checkout, gate.tail);
+    return gateBlame(
+      await gateFacts(
+        { db, git: opts.git, clock: opts.clock },
+        {
+          row,
+          ownTaskIds: [row.taskId],
+          checkout,
+          scope: checkout === repoPath ? 'folder' : 'copy',
+          startHead: row.baseHead,
+          command: gate.command,
+          tail: gate.tail,
+          steps,
+          timedOut: gate.timedOut,
+          ownFiles: await ownChangedFiles(row, checkout),
+          ownShas: gate.ownShas,
+          baseChanged: [],
+          rerunUsed: gate.rerunUsed,
+        },
+      ),
+    );
+  }
+
+  /**
+   * A gate failure that is not this run's. The run stays Verifying with no attempt used, says why in a
+   * notice, and waits until the gate should run again: another task's files are settled or no run can
+   * settle them, the project's fix task for files nobody owns has landed, or a crashed gate's timer has
+   * run out. Answers whether the gate should run again; false for a stop, which has been dealt with (a
+   * cancel) or leaves the run Verifying for recovery to run again.
+   */
+  async function holdGate(
     id: WorkstreamId,
     ctl: Control,
     row: WorkstreamRow,
     checkout: string,
-    held: ForeignHold,
+    blame: Exclude<GateBlame, { readonly kind: 'own' | 'base' }>,
+    tail: string,
   ): Promise<boolean> {
     const title = getTask(db, row.taskId).title;
-    const files = held.paths.join(', ');
-    opts.gateWaits?.gateFiles(id, { title: held.owner.title, paths: held.paths, on: held.owner });
-    opts.state.write((ctx) => {
-      postNotice(ctx, {
-        tier: CardTier.Notice,
-        projectId: row.projectId,
-        taskId: row.taskId,
-        key: `gate-held:${id}`,
-        tone: 'info',
-        line: `${title} waits for "${held.owner.title}" to settle files its gate read`,
-        body: `The check failed only on files another task left uncommitted in this folder: ${files}. They are "${held.owner.title}"'s, not this task's, so it is not sent back for them and loses no attempt. The check runs again once "${held.owner.title}" commits or reverts them.`,
-      });
-    });
-    opts.logger.info(
-      { workstreamId: id, paths: held.paths, on: held.owner.workstreamId },
-      'gate failed only on another task’s uncommitted files; waiting for it to settle them',
-    );
+    const lines = gateTailLines(tail);
     const abort = new AbortController();
     ctl.gateAbort = abort;
     if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) abort.abort();
+    const notice = (line: string, body: string): void => {
+      opts.state.write((ctx) => {
+        postNotice(ctx, {
+          tier: CardTier.Notice,
+          projectId: row.projectId,
+          taskId: row.taskId,
+          key: `gate-held:${id}`,
+          tone: 'info',
+          line,
+          body,
+        });
+      });
+    };
     try {
-      const outcome = await waitForForeignFiles(
-        { db, git: opts.git, clock: opts.clock },
-        { row, checkout, paths: held.paths, signal: abort.signal },
-      );
+      let outcome: 'settled' | 'stopped';
+      switch (blame.kind) {
+        case 'foreign': {
+          const { owner } = blame;
+          const files = blame.paths.join(', ');
+          opts.gateWaits?.gateFiles(id, { title: owner.title, paths: blame.paths, on: owner });
+          notice(
+            `${title} waits for "${owner.title}" to settle files its gate read`,
+            `The check failed only on files another task left in this folder: ${files}. They are "${owner.title}"'s, not this task's, so it is not sent back for them and loses no attempt. The check runs again once "${owner.title}" commits to them again or reverts them, or no task is left that can.`,
+          );
+          // The owner is told what failed in its files, on its own task, once per holder.
+          opts.state.write((ctx) => {
+            postNotice(ctx, {
+              tier: CardTier.Notice,
+              projectId: row.projectId,
+              taskId: owner.taskId,
+              key: `gate-foreign:${id}`,
+              tone: 'warning',
+              line: `"${title}" is held on files you wrote: ${files}`,
+              body: `Its check failed on them:\n\n${lines}`,
+            });
+          });
+          opts.logger.info(
+            { workstreamId: id, paths: blame.paths, on: owner.workstreamId },
+            'gate failed only on another task’s files; waiting for it to settle them',
+          );
+          outcome = await waitForForeignFiles(
+            { db, git: opts.git, clock: opts.clock },
+            { row, checkout, paths: blame.paths, signal: abort.signal },
+          );
+          break;
+        }
+        case 'unowned': {
+          const fix = opts.state.write((ctx) =>
+            fileUnownedFix(ctx, {
+              projectId: row.projectId,
+              signature: blame.signature,
+              paths: blame.paths,
+              lines,
+              command: stepCheck(getProject(ctx.tx, row.projectId))?.command ?? 'the check',
+            }),
+          );
+          const fixTitle = getTask(db, fix.taskId).title;
+          opts.gateWaits?.gateFix(id, { title: fixTitle, paths: blame.paths, taskId: fix.taskId });
+          notice(
+            `${title} waits for the fix task "${fixTitle}"`,
+            `The check failed on files no running task owns: ${blame.paths.join(', ')}. This task did not change them, so it is not sent back for them and loses no attempt. One fix task for the project, "${fixTitle}", works on them, and the check runs again once it lands.`,
+          );
+          outcome = await waitForUnownedFix(
+            { db, git: opts.git, clock: opts.clock },
+            { taskId: fix.taskId, checkout, paths: blame.paths, signal: abort.signal },
+          );
+          break;
+        }
+        case 'infra': {
+          if (blame.rerun === 'once') {
+            // The first crash is free: the gate runs again at once, and only a second one is read.
+            ctl.infraRerun = true;
+            opts.logger.info(
+              { workstreamId: id, line: blame.line.id },
+              'gate machinery failed; running it again',
+            );
+            outcome = 'settled';
+            break;
+          }
+          opts.gateWaits?.gateCrash(id, {
+            label: blame.line.label,
+            everyMinutes: INFRA_RERUN_MS / 60_000,
+          });
+          notice(
+            `${title}'s check keeps failing: ${blame.line.label}`,
+            `Another task's check failed the same way within the hour, so this is the machinery, not the code: ${blame.line.label}. The task is not sent back and loses no attempt. The check runs again in ${String(INFRA_RERUN_MS / 60_000)} minutes.`,
+          );
+          outcome = (await pause(opts.clock, INFRA_RERUN_MS, abort.signal)) ? 'settled' : 'stopped';
+          break;
+        }
+      }
       if (stopRequested(ctl) === 'cancelled') {
         cancelNow(id, ctl.fence);
         return false;
@@ -7767,6 +7902,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         endWaits: null,
         parkOn: null,
         unaskedHandoffs: null,
+        infraRerun: false,
         messages: null,
         builderStop: false,
         idleTimer: null,

@@ -478,6 +478,8 @@ describe('history queries', () => {
     write('b.txt', 'b');
     expect(await git.changedFilesSince(repo.path, base)).toEqual(['a.txt', 'b.txt']);
     expect(await git.commitsSince(repo.path, base)).toEqual([first.sha]);
+    expect(await git.lastCommitOf(repo.path, 'a.txt')).toBe(first.sha);
+    expect(await git.lastCommitOf(repo.path, 'b.txt')).toBeNull();
     const second = await git.commit({
       repo: repo.path,
       paths: ['b.txt'],
@@ -485,6 +487,8 @@ describe('history queries', () => {
       opId: 'op-messages-2',
       branch: 'main',
     });
+    expect(await git.lastCommitOf(repo.path, 'b.txt')).toBe(second.sha);
+    expect(await git.lastCommitOf(repo.path, 'a.txt')).toBe(first.sha);
     const read = await git.commitMessagesSince(repo.path, base);
     expect(read.map((c) => [c.sha, c.parents])).toEqual([
       [first.sha, [base]],

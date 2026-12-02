@@ -1,5 +1,29 @@
 import type { TaskId, WorkstreamId } from '@10db/contracts';
+import type { WorkstreamRow } from '@10db/db';
+import type { GateStepFailure } from './gate-failures';
 import { TIMEOUT_LINE, type InfraLine } from './gate-infra-lines';
+
+/** What is read from git and the database to resolve a failed gate's `GateFacts`. */
+export interface GateFactsInput {
+  /** The run whose gate failed; at ship, a member of the batch. Its task is never an owner. */
+  readonly row: Pick<WorkstreamRow, 'projectId' | 'taskId'>;
+  /** Every task whose work the gate ran with, so none of them is "another task". */
+  readonly ownTaskIds: readonly TaskId[];
+  readonly checkout: string;
+  readonly scope: 'folder' | 'copy';
+  /** HEAD when the run started; commits and files since it are what others wrote meanwhile. */
+  readonly startHead: string | null;
+  readonly command: string;
+  readonly tail: string;
+  readonly steps: readonly GateStepFailure[];
+  readonly timedOut: boolean;
+  /** The files the run changed, and the commits it made. */
+  readonly ownFiles: readonly string[];
+  readonly ownShas: readonly string[];
+  /** The files the base changed since the run started (a copy's). */
+  readonly baseChanged: readonly string[];
+  readonly rerunUsed: boolean;
+}
 
 /** Another task in the folder that can still write a file a gate failed on. */
 export interface GateOwner {

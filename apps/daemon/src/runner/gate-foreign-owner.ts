@@ -38,7 +38,7 @@ const CAN_SETTLE: readonly WorkstreamState[] = [
  */
 export function foreignOwner(
   db: DbReader,
-  row: WorkstreamRow,
+  row: Pick<WorkstreamRow, 'projectId' | 'taskId'>,
   foreign: readonly string[],
 ): ForeignOwner | null {
   const project = getProject(db, row.projectId);
