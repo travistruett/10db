@@ -17,6 +17,7 @@ import {
   jobKey,
   JobQueue,
   laneBranchOf,
+  otherTasksRuns,
   pathsLanesCommitted,
   runCommits,
   type DeliveryContext,
@@ -173,18 +174,6 @@ function othersClaims(db: DbReader, row: WorkstreamRow) {
     .map((c) => ({ kind: c.kind, name: c.name }));
 }
 
-/** The project's runs of other tasks that have not finished, whose lane commits are their own work. */
-function otherLanes(db: DbReader, row: WorkstreamRow): WorkstreamId[] {
-  return listWorkstreams(db, { projectId: row.projectId })
-    .filter(
-      (w) =>
-        w.taskId !== row.taskId &&
-        w.state !== WorkstreamState.Done &&
-        w.state !== WorkstreamState.Cancelled,
-    )
-    .map((w) => w.id);
-}
-
 async function takeOut(
   ctx: TakeOutContext,
   row: WorkstreamRow,
@@ -229,7 +218,7 @@ async function takeOut(
     git,
     db,
     checkout,
-    otherLanes(db, row),
+    otherTasksRuns(db, row),
     taken.filter((p) => !secret.has(p)),
   );
   const paths = taken.filter((p) => !secret.has(p) && !others.has(p));

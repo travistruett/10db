@@ -3824,6 +3824,72 @@ describe('a step that ends with changes in its claims', () => {
     await engine.jobs.idle();
   });
 
+  // Value: protects=a step in a shared folder is sent back only for its own uncommitted work;
+  // fails_when=another unfinished lane's committed file in its claimed area counts as its uncommitted
+  // change, so the step is sent back to commit work it never wrote until its attempts run out;
+  // why_new=escaped bug: Ampsio runs were sent back for 20 files other lanes committed, and one failed;
+  // no_claim=another lane's uncommitted edits, which have no author to match.
+  it("a step is not sent back for another unfinished lane's committed file in its area", async () => {
+    const blocked = [
+      { do: 'tool', toolName: 'Bash', input: { command: 'curl -s https://example.com' } },
+      { do: 'mcp', tool: 'report_blocked', args: { reason: 'The checks could not start.' } },
+      turn,
+    ] as const;
+    engine = await createTestEngine({
+      Alpha: [
+        [...blocked],
+        [write('src/api/a.txt'), commit('op-own-0001', ['src/api/a.txt']), turn],
+      ],
+      Beta: [
+        [
+          write('src/api/b.txt', 'beta\n'),
+          commit('op-own-0002', ['src/api/b.txt']),
+          { do: 'await_signal', name: 'alpha-done' },
+          turn,
+        ],
+      ],
+    });
+    const repoGit = (...args: string[]) =>
+      execFileSync('git', ['-C', engine.repoPath, ...args], {
+        env: isolatedGitEnv(),
+        encoding: 'utf8',
+      }).trim();
+    // Alpha's task first runs on a clean folder, so nothing in it later is the task's start dirt.
+    const alpha = engine.addTask('Alpha', ['api'], [], { flow: 'quick' }).workstream;
+    engine.launch(alpha.id);
+    await engine.runner.idle();
+    await engine.jobs.idle();
+    expect(ws(alpha.id)).toMatchObject({ state: 'FAILED', failureKind: 'blocked' });
+    // Beta commits on its lane, then stays unfinished with its file in Your folder and no claim over
+    // it, as a run sent back to the queue is.
+    const beta = engine.addTask('Beta', ['api'], [], { flow: 'quick' }).workstream;
+    const betaLane = `10db/lane/${beta.id.slice(-8)}`;
+    engine.launch(beta.id);
+    const betaCommitted = (): true | undefined => {
+      try {
+        return repoGit('ls-tree', '-r', '--name-only', betaLane).includes('src/api/b.txt')
+          ? true
+          : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    await waitFor(betaCommitted);
+    engine.state.write((ctx) => releaseClaims(ctx, beta.id));
+    // Alpha's Retry commits only its own file and finishes, with Beta's file still in its area.
+    engine.retry(alpha.id);
+    await engine.jobs.idle();
+    engine.launch(alpha.id);
+    await waitFor(() =>
+      ['DONE', 'QUEUED', 'FAILED'].includes(ws(alpha.id).state) ? true : undefined,
+    );
+    expect(ws(alpha.id).state).toBe('DONE');
+    expect(readFileSync(join(engine.repoPath, 'src/api/b.txt'), 'utf8')).toBe('beta\n');
+    engine.adapter.signal('alpha-done');
+    await engine.runner.idle();
+    await engine.jobs.idle();
+  });
+
   // Value: protects=a failed lane run's files stay its own until its take-out has them out of Your
   // folder; fails_when=the failure frees its claims before the take-out's turn, so another run starts on
   // its area and the take-out commits and removes that run's files; why_new=claims and git (core);

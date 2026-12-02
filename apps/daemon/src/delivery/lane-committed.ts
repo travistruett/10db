@@ -1,7 +1,29 @@
-import type { WorkstreamId } from '@10db/contracts';
-import { getWorkstreamRow, type DbReader } from '@10db/db';
+import { WorkstreamState, type WorkstreamId } from '@10db/contracts';
+import {
+  getWorkstreamRow,
+  listWorkstreamPlaces,
+  type DbReader,
+  type WorkstreamRow,
+} from '@10db/db';
 import type { Git } from '../git';
 import { laneBranchOf } from './lane-branch';
+
+/**
+ * The project's unfinished runs in its own folder of tasks other than `row`'s: their lane commits are
+ * their own work.
+ */
+export function otherTasksRuns(
+  db: DbReader,
+  row: Pick<WorkstreamRow, 'projectId' | 'taskId'>,
+): WorkstreamId[] {
+  const unfinished = Object.values(WorkstreamState).filter(
+    (state) => state !== WorkstreamState.Done && state !== WorkstreamState.Cancelled,
+  );
+  // A run in a batch's own worktree leaves nothing in the project's folder.
+  return listWorkstreamPlaces(db, { projectId: row.projectId, states: unfinished })
+    .filter((w) => w.taskId !== row.taskId && w.worktreePath === null)
+    .map((w) => w.id);
+}
 
 /**
  * Each of `paths` whose bytes and mode in the folder at `root` are what one of `lanes`' own commits made
