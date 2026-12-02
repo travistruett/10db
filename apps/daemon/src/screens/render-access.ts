@@ -249,6 +249,7 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/radar/topics/:id': 'Only the Radar view draws it, and it is not a screen.',
   '/radar/search-status': 'Only Settings and the Radar view draw it, and neither is a screen.',
   '/radar/search': 'Only the Radar panel draws it, and it is not a screen.',
+  '/radar/recommendations': 'Only New Topic draws it, and it is not a screen.',
   '/settings/radar': 'No screen draws a setting.',
   '/tasks/:taskId/radar-finding': 'Only the task drawer draws it, and it is not a screen.',
   '/dev-ui/connection': "The dev UI's token is for the app's Open Page, not for a screen.",

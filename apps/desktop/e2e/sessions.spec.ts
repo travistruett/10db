@@ -1105,7 +1105,14 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
     request,
     'sessions-radar',
     [{ name: 'repo', globs: ['**'] }],
-    FILES,
+    // A manifest naming a framework the recommendations know.
+    {
+      ...FILES,
+      'package.json': JSON.stringify({
+        name: 'sessions-radar',
+        dependencies: { '@mantine/core': '9.8.0' },
+      }),
+    },
   );
   await claudeIsInstalled(page);
   await page.addInitScript((id) => {
@@ -1347,19 +1354,41 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await expect(page.getByRole('heading', { name: 'Reports' })).toBeVisible();
   await scan(page, [1280, 480], 'Home with a topic');
 
-  // A template opens a filled wizard and starts no conversation; the assistant starts it, and what it writes
+  // New Topic leads with what the project's own manifest depends on; one starts a draft worded for it.
+  await panel.getByRole('button', { name: 'New Topic' }).first().click();
+  const recommended = page.getByRole('dialog', { name: 'New Topic' });
+  await expect(recommended.getByRole('heading', { name: 'For sessions-radar' })).toBeVisible();
+  await expect(
+    recommended.getByText('sessions-radar pins @mantine/core 9.8.0 (package.json)'),
+  ).toBeVisible();
+  await recommended.getByRole('button', { name: /^Mantine releases/ }).click();
+  await expect(page).toHaveURL(/\/radar\/topics\/rtp_/);
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(
+    'Mantine releases',
+    { timeout: 60_000 },
+  );
+  await expect(
+    page.getByText('Recommended for sessions-radar. Change anything, then save.'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: /^(\d )?When$/ }).click();
+  await expect(page.getByRole('textbox', { name: 'Release name' })).toHaveValue('@mantine/core');
+  await page.getByRole('button', { name: 'Discard Draft' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Discard Draft' }).click();
+  await expect(page).toHaveURL(/\/radar$/);
+
+  // A template (Claude Code's is hidden while a recommendation stands in for it) opens a filled wizard and starts no conversation; the assistant starts it, and what it writes
   // lands in the form. The draft is discarded so nothing is scheduled.
   await panel.getByRole('button', { name: 'New Topic' }).first().click();
   await page
     .getByRole('dialog', { name: 'New Topic' })
-    .getByRole('button', { name: /Claude Code releases/ })
+    .getByRole('button', { name: /Codex releases/ })
     .click();
   await expect(page).toHaveURL(/\/radar\/topics\/rtp_/);
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(
-    'Claude Code releases',
+    'Codex releases',
     { timeout: 60_000 },
   );
-  await expect(page.getByText('From the Claude Code releases template.')).toBeVisible();
+  await expect(page.getByText('From the Codex releases template.')).toBeVisible();
   const chats = await (
     await request.get(`${daemonUrl}/chats?open=1`, { headers: auth, maxRetries: 2 })
   ).text();
@@ -1378,9 +1407,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await page.getByRole('button', { name: 'Close Help' }).click();
   // The starter's earlier steps hold, so the builder can jump straight to When and to the last step.
   await page.getByRole('button', { name: /^(\d )?When$/ }).click();
-  await expect(page.getByRole('textbox', { name: 'Release name' })).toHaveValue(
-    'anthropics/claude-code',
-  );
+  await expect(page.getByRole('textbox', { name: 'Release name' })).toHaveValue('openai/codex');
   await page.getByRole('button', { name: /^(\d )?Where to look$/ }).click();
   await expect(page.getByRole('button', { name: 'Save Topic' })).toBeVisible();
   await page.getByRole('button', { name: 'Discard Draft' }).click();

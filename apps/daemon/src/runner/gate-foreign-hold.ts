@@ -1,80 +1,55 @@
-import { readFile } from 'node:fs/promises';
 import type { DbReader, WorkstreamRow } from '@10db/db';
 import { pause, type Clock } from '../clock';
-import { readGateFailures } from '../delivery';
+import { GATE_FILES_POLL_MS } from '../delivery';
 import type { Git } from '../git';
-import { foreignGateFailure } from './gate-foreign-failure';
-import { foreignOwner, type ForeignOwner } from './gate-foreign-owner';
+import { foreignOwner } from './gate-foreign-owner';
 
-/** How long a gate held on another task's files waits between looks at the folder. */
-export const GATE_FILES_POLL_MS = 5_000;
-/** The most of a failing step's log read for the files it names. */
-const LOG_BYTES_MAX = 256 * 1024;
+export { GATE_FILES_POLL_MS };
 
-type HoldGit = Pick<Git, 'changedPaths' | 'secretPaths'>;
-
-/** A failed gate that blamed only uncommitted files another writing task claims. */
-export interface ForeignHold {
-  readonly paths: readonly string[];
-  readonly owner: ForeignOwner;
-}
-
-async function readCapped(path: string | null): Promise<string> {
-  if (path === null) return '';
-  const text = await readFile(path, 'utf8').catch(() => '');
-  return text.slice(-LOG_BYTES_MAX);
-}
+type HoldGit = Pick<Git, 'changedPaths' | 'lastCommitOf'>;
 
 /**
- * Whether a failed gate in the project's own folder failed only on files another task left uncommitted
- * there (`own` being the run's own files, which it must not hold), and which task could settle them
- * (`foreignOwner`). Null when it did not, or no task can: the failure is the run's.
- */
-export async function foreignGateHold(
-  deps: { readonly db: DbReader; readonly git: HoldGit },
-  input: {
-    readonly row: WorkstreamRow;
-    readonly checkout: string;
-    readonly tail: string;
-    readonly own: readonly string[];
-  },
-): Promise<ForeignHold | null> {
-  const changed = await deps.git.changedPaths(input.checkout);
-  const secret = new Set(await deps.git.secretPaths(input.checkout, changed));
-  const own = new Set(input.own);
-  const foreign = changed.filter((p) => !secret.has(p) && !own.has(p));
-  if (foreign.length === 0) return null;
-  const steps = await readGateFailures(input.checkout, input.tail);
-  const logs = await Promise.all(steps.map((s) => readCapped(s.logPath)));
-  const paths = foreignGateFailure({
-    output: [input.tail, ...logs].join('\n'),
-    failingTestFiles: steps.flatMap((s) => s.tests.map((t) => t.file)),
-    foreign,
-    own: input.own,
-  });
-  if (paths === null) return null;
-  const owner = foreignOwner(deps.db, input.row, paths);
-  return owner === null ? null : { paths, owner };
-}
-
-/**
- * Waits until none of `paths` is left uncommitted in the folder, or no task can still settle them
- * ('settled': the gate runs again), or `signal` aborts ('stopped').
+ * Waits until the files a gate failed on have been settled, or no run that can still write claims them
+ * ('settled': the gate runs again), or `signal` aborts ('stopped'). A file that was uncommitted is settled
+ * once it is committed or reverted. A file that was committed is settled only when it is committed again:
+ * it is not uncommitted, so its not being uncommitted settles nothing. Every file must be settled.
  */
 export async function waitForForeignFiles(
   deps: { readonly db: DbReader; readonly git: HoldGit; readonly clock: Clock },
   input: {
-    readonly row: WorkstreamRow;
+    readonly row: Pick<WorkstreamRow, 'projectId' | 'taskId'>;
     readonly checkout: string;
     readonly paths: readonly string[];
     readonly signal: AbortSignal;
   },
 ): Promise<'settled' | 'stopped'> {
+  const dirty = new Set(await deps.git.changedPaths(input.checkout).catch(() => []));
+  // What each file was when the hold began: uncommitted (null) or the commit that last wrote it.
+  const was = new Map<string, string | null>();
+  for (const path of input.paths) {
+    was.set(
+      path,
+      dirty.has(path) ? null : await deps.git.lastCommitOf(input.checkout, path).catch(() => null),
+    );
+  }
   for (;;) {
     if (!(await pause(deps.clock, GATE_FILES_POLL_MS, input.signal))) return 'stopped';
+    if (foreignOwner(deps.db, input.row, input.paths) === null) return 'settled';
     // A folder git can't read is not known to be unsettled: the gate runs again and says.
     const changed = await deps.git.changedPaths(input.checkout).catch(() => null);
-    if (changed === null || !input.paths.some((p) => changed.includes(p))) return 'settled';
-    if (foreignOwner(deps.db, input.row, input.paths) === null) return 'settled';
+    if (changed === null) return 'settled';
+    let settled = true;
+    for (const path of input.paths) {
+      // Edited again and not yet committed: its owner is still working on it.
+      if (changed.includes(path)) {
+        settled = false;
+        continue;
+      }
+      const before = was.get(path) ?? null;
+      if (before === null) continue;
+      const now = await deps.git.lastCommitOf(input.checkout, path).catch(() => before);
+      if (now === before) settled = false;
+    }
+    if (settled) return 'settled';
   }
 }

@@ -12,7 +12,7 @@ import {
   APP_URL_VARIABLE,
   PageRoute,
   routeUrl,
-  type AppUrl,
+  AppUrl,
   type PermissionRuleDto,
   type ProjectDto,
 } from '@10db/contracts';
@@ -61,11 +61,48 @@ export function parseLoginUrl(appUrl: AppUrl, output: string): string | null {
   return null;
 }
 
+/**
+ * The origin of the last address on this Mac the dev login printed, on another origin than the app's, when it
+ * printed no address on the app: the app it signs in to instead. Only a loopback origin is named, so no host
+ * that could carry a token is kept; the path, which holds the token, never is.
+ */
+function otherLoginOrigin(appUrl: AppUrl, output: string): string | null {
+  for (const line of output.split('\n').reverse()) {
+    let url: URL;
+    try {
+      url = new URL(line.trim());
+    } catch {
+      continue;
+    }
+    if (url.origin !== appUrl && AppUrl.safeParse(url.origin).success) return url.origin;
+  }
+  return null;
+}
+
 /** What a dev login needs of its project. */
 export type SignInProject = Pick<
   ProjectDto,
-  'id' | 'repoPath' | 'sandboxLoopback' | 'sandboxDocker' | 'appUrl' | 'devLoginCommand'
+  | 'id'
+  | 'repoPath'
+  | 'sandboxLoopback'
+  | 'sandboxDocker'
+  | 'appUrl'
+  | 'devLoginCommand'
+  | 'copyDevLoginCommand'
 >;
+
+/**
+ * The dev login a site signs in with: at a copy, the copy's own when the project has one (a copy that runs
+ * its own backend needs a session made there), else the project's.
+ */
+export function devLoginAt(
+  project: Pick<ProjectDto, 'devLoginCommand' | 'copyDevLoginCommand'>,
+  atCopy: boolean,
+): string | null {
+  return atCopy
+    ? (project.copyDevLoginCommand ?? project.devLoginCommand)
+    : project.devLoginCommand;
+}
 
 export interface SignInDeps {
   /** The unslotted gate runner, as a worktree's install uses. */
@@ -140,9 +177,9 @@ export async function signIn(
   signal: AbortSignal,
   site?: PictureSite,
 ): Promise<SignInResult> {
-  const { devLoginCommand } = project;
   const appUrl = site?.appUrl ?? project.appUrl;
   const copy = site?.copy ?? null;
+  const devLoginCommand = devLoginAt(project, copy !== null);
   if (appUrl === null) return failed(SignInStep.Setup, 'The project has no app address');
   if (devLoginCommand === null)
     return failed(SignInStep.Setup, 'The project has no dev login command');
@@ -180,11 +217,18 @@ export async function signIn(
   } finally {
     rmSync(logPath, { force: true });
   }
+  const elsewhere = url === null ? otherLoginOrigin(appUrl, printed) : null;
   if (url === null)
-    return failed(SignInStep.Command, `The dev login command printed no address on ${appUrl}`, {
-      exitCode: 0,
-      output: loginOutputTail(printed),
-    });
+    return failed(
+      SignInStep.Command,
+      elsewhere === null
+        ? `The dev login command printed no address on ${appUrl}`
+        : `The dev login command printed an address on ${elsewhere}, not on ${appUrl}: it signs in to another app than this one`,
+      {
+        exitCode: 0,
+        output: loginOutputTail(printed),
+      },
+    );
   let state: StorageState;
   try {
     state = await deps.camera.signIn({ appUrl, url, signal });

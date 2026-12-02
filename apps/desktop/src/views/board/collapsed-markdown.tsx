@@ -1,4 +1,5 @@
-import { Box, Spoiler } from '@mantine/core';
+import { Box } from '@mantine/core';
+import { ShowAllFold } from '../../shell/show-all-fold';
 import { Markdown } from '../../conversation';
 
 /** About eight lines of body text: enough to read the opening, short enough to leave the rest of the drawer in view. */
@@ -18,9 +19,9 @@ export function CollapsedMarkdown({ text }: { readonly text: string }) {
       bg="var(--tendb-color-panel)"
       style={{ borderRadius: 'var(--mantine-radius-md)', overflowWrap: 'anywhere' }}
     >
-      <Spoiler maxHeight={COLLAPSED_PX} showLabel="Show All" hideLabel="Show Less" fz="sm">
+      <ShowAllFold maxHeight={COLLAPSED_PX}>
         <Markdown text={text} />
-      </Spoiler>
+      </ShowAllFold>
     </Box>
   );
 }

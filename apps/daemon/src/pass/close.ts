@@ -34,6 +34,7 @@ import {
   getProject,
   getTask,
   getWorkstreamRow,
+  insertBuilderMessage,
   listPassTasks,
   listPassesIn,
   listSharedChanges,
@@ -73,6 +74,7 @@ import {
   mergedClosePlan,
   mergedWhileOpen,
 } from './merged-open';
+import { reopenSignedOffPage } from './reopen';
 import { keepOrLetGo, landOnBranch, landSharedChanges } from './shared-chain';
 import { endSignOffWaits, signOffSteps, SignOffFrom } from './sign-off';
 import { takeOutSteps, TakeOutWithin, type TakeOutDeps } from './take-out';
@@ -214,10 +216,35 @@ async function namedInLog(
 }
 
 /**
+ * A close's failed gate that names files of the pass's own pages is theirs to fix, as a batch's own
+ * failure gets a fix task: each signed-off page it names takes the failing lines as its next message,
+ * in a new run, as a message from the builder reopens it (`reopenSignedOffPage`). In the caller's write,
+ * once the pass is open again. Answers the titles of the pages that took it.
+ */
+function startPageFixes(
+  ctx: WriteContext,
+  pages: readonly { readonly taskId: TaskId; readonly title: string }[],
+  tail: string,
+): string[] {
+  const started: string[] = [];
+  for (const page of pages) {
+    const run = getTask(ctx.tx, page.taskId).workstreamId;
+    if (run === null || getWorkstreamRow(ctx.tx, run).state !== WorkstreamState.Done) continue;
+    const message = insertBuilderMessage(ctx, page.taskId, {
+      body: `The gate failed on this page's files as the pass closed. Fix what it reports; Close Pass runs the gate again.\n\n${tail}`,
+      files: [],
+    });
+    if (reopenSignedOffPage(ctx, page.taskId, message.id) !== null) started.push(page.title);
+  }
+  return started;
+}
+
+/**
  * A close's gate failed (spec §5.4, call 17): in one write the batch goes `SHIPPING → FAILED → OPEN`
  * and the pass back to `OPEN` with no close step and no landing, its landed mark before any shared
- * change still to land, and a card names the pages the failure names. It offers no Retry: the next
- * Close Pass runs the gate again. Nothing below the gate has happened.
+ * change still to land, the pages the failure names start fixing it (`startPageFixes`), and a notice
+ * names them. It offers no Retry: the next Close Pass runs the gate again. Nothing below the gate has
+ * happened.
  */
 async function failGate(
   deps: CloseDeps,
@@ -246,6 +273,11 @@ async function failGate(
       : `${inCopy}${takenOut.length === 0 ? '' : `; ${one ? 'its' : 'their'} work is kept with ${one ? 'its task' : 'their tasks'}`}`;
   deps.state.write((ctx) => {
     reopenClosing(ctx, pass, () => {
+      const fixing = startPageFixes(ctx, tasks, ran.tail);
+      const fixes =
+        fixing.length === 0
+          ? ''
+          : ` ${fixing.join(', ')} ${fixing.length === 1 ? 'takes' : 'take'} the failure in a new run to fix it.`;
       // A scratch gate's notice is its own; one in the copy is said here, once the pass is open.
       if (where === 'copy')
         setPassNotice(ctx, pass.id, {
@@ -263,7 +295,7 @@ async function failGate(
         key: gateFailedKey(pass.id),
         tone: 'warning',
         line: `The gate failed as UI Workbench pass "${pass.name}" closed`,
-        body: `The gate ran ${place}.${named} Its log: ${ran.logPath}. Finish runs it again.`,
+        body: `The gate ran ${place}.${named}${fixes} Its log: ${ran.logPath}. Finish runs it again.`,
       });
     });
   });

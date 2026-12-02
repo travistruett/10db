@@ -18,6 +18,9 @@
 - Archive (`triage.ts` `archiveRun`, `POST /radar/runs/:id/archive` and `/unarchive`) hides a settled one-off check (`topicId === null`; a topic's or a running run is a 409) from `GET /radar/runs`, so the rail and Home leave it out; detail and search still return it. Archiving closes the report's open Inbox card whatever is open in it (`closeRunCard`). Nothing is deleted.
 - A report's Inbox card or Activity notice is `report-notice.ts`; the card closes once no Act or Try finding is
   open.
+  The card's title is the report's name, its body the brief (without the first sentence when the title is that
+  sentence), the counts (`opens.counts`, "1 to act on") a dim line under it, and Read Report a button in the
+  card's bar (`inbox-card.tsx`).
 - A finding's size is research output, so it only raises a task's rigor: Core makes it Careful when the project's default is lower; every other size leaves the default alone.
 - A topic (`topics.ts`) is a draft until saved. A draft starts no chat: `conversation()` (`POST /radar/topics/:id/conversation`,
   once, 409 for a saved topic) creates a Plan chat in its first project, links it and titles it, then sends the first message,
@@ -64,3 +67,8 @@
 - Discuss Report (`triage.ts` `discussReport`, `POST /radar/runs/:id/discuss`) opens a Plan chat about a filed or
   cut-short report and changes no finding. Its first message is a fixed line and the run id; the chat reads the report
   through `get_radar_report` (`chat/tools.ts`, `untrustedReportBlock`), offered to every chat as `get_radar_finding` is.
+- New Topic's recommendations (`GET /radar/recommendations?project=`, `recommendations.ts`) are release watches for the
+  frameworks a project's tracked manifests (`package.json`, `pyproject.toml`, `requirements*.txt`) depend on, matched
+  against the fixed `recommend-table.ts` by `recommend.ts`: runtime before dev, table order, five at most (the account's
+  agent releases take one place), minus what a saved topic already watches. No agent, no lookup, no cache. A draft
+  started from one (`recommendation` on the draft body) is filled by `recommendedWatch` in `starters.ts`.

@@ -68,6 +68,9 @@ const LANE_SIGN_IN_SENTENCES: readonly RegExp[] = [
   /^The dev login was stopped$/,
   /^The dev login command failed \(exit (?:-?\d+|null)\)$/,
   new RegExp(`^The dev login command printed no address on ${LOOPBACK_ORIGIN}$`),
+  new RegExp(
+    `^The dev login command printed an address on ${LOOPBACK_ORIGIN}, not on ${LOOPBACK_ORIGIN}: it signs in to another app than this one$`,
+  ),
   /^The browser could not sign in at the address the dev login printed$/,
   /^The project has no app address$/,
 ];

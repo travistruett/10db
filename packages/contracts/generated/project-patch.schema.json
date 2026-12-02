@@ -366,6 +366,17 @@
         }
       ]
     },
+    "copyDevLoginCommand": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 6000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "appUrl": {
       "type": [
         "string",

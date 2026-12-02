@@ -21,6 +21,7 @@ export {
   type ParkContext,
 } from './lane-park';
 export { startWait } from './start-wait';
+export { gateFacts } from './gate-facts';
 export { liveCheckCard, raiseBuilderCheck } from './builder-check';
 export { livePlanCard, planOf, raisePlanApproval } from './plan-approval';
 export { untakenMessages } from './lane-messages';

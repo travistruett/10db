@@ -1,5 +1,6 @@
 import { PlanChoice, type InboxItemDto } from '@10db/contracts';
-import { Spoiler, Stack } from '@mantine/core';
+import { Stack } from '@mantine/core';
+import { ShowAllFold } from '../../shell/show-all-fold';
 import type { ReactNode } from 'react';
 import { Markdown } from '../../conversation';
 import { CardActions } from './card-actions';
@@ -54,17 +55,11 @@ export function PlanCard({
       <Stack gap={framed ? 'sm' : 'md'} className={framed ? undefined : classes['content']}>
         {header}
         {item.body === '' ? null : (
-          <Spoiler
-            maxHeight={PLAN_FOLD_PX}
-            showLabel="Show All"
-            hideLabel="Show Less"
-            fz="sm"
-            styles={{ control: { marginTop: 'var(--mantine-spacing-xs)' } }}
-          >
-            <div style={{ overflowWrap: 'anywhere' }}>
+          <ShowAllFold maxHeight={PLAN_FOLD_PX}>
+            <div style={{ overflowWrap: 'anywhere', fontSize: 'var(--mantine-font-size-sm)' }}>
               <Markdown text={item.body} />
             </div>
-          </Spoiler>
+          </ShowAllFold>
         )}
       </Stack>
       <CardActions
