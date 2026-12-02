@@ -175,7 +175,10 @@ export function TopicRowMenu({
           remove.mutate(undefined, {
             onSuccess: () => {
               setDeleting(false);
-              if (selected) void navigate({ to: '/radar' });
+              if (selected) {
+                onPicked();
+                void navigate({ to: '/radar' });
+              }
             },
           });
         }}

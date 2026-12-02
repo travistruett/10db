@@ -20,11 +20,15 @@ export function homeReports(runs: readonly ResearchRunDto[]): readonly ResearchR
 
 /** A line of Markdown as plain text: no heading or list marks, emphasis, code ticks or link targets. */
 function plainLine(markdown: string): string {
-  return markdown
-    .replace(/^\s*(#{1,6}\s+|[-*+]\s+|\d+\.\s+|>\s*)/, '')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/(\*\*|__|\*|_|`)/g, '')
-    .trim();
+  return (
+    markdown
+      .replace(/^\s*(#{1,6}\s+|[-*+]\s+|\d+\.\s+|>\s*)/, '')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/(\*\*|__|`)/g, '')
+      // A single * or _ goes only where it wraps a word, so snake_case keeps its underscore.
+      .replace(/(^|[\s(])[*_]([^*_\s][^*_]*?)[*_](?=[\s).,;:!?]|$)/g, '$1$2')
+      .trim()
+  );
 }
 
 function isFiled(run: ResearchRunDto): boolean {
