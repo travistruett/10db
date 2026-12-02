@@ -143,6 +143,7 @@ export * from './visible-line';
 export * from './your-mcp';
 export * from './tool-call-view';
 export * from './workbench-setup';
+export * from './area-overlaps';
 export * from './workflow';
 export * from './workstream-changes';
 export * from './push';

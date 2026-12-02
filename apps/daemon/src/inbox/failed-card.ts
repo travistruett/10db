@@ -24,13 +24,7 @@ import {
 } from '@10db/db';
 import { z } from 'zod';
 import { CardTier, decidedByBuilder } from './card-tier';
-import {
-  CAUSE_SYMPTOMS,
-  causeSymptomsOf,
-  withCauseOptions,
-  withHoldingUp,
-  withoutHoldingUp,
-} from './cause-detail';
+import { CAUSE_SYMPTOMS, causeSymptomsOf, withCauseOptions, withHoldingUp } from './cause-detail';
 import { flagCard, withdrawCard } from './service';
 
 /** A task has one failed card: a later run's failure folds into it. */
@@ -161,20 +155,6 @@ export function openFailedCardFor(
 ): InboxItemDto | undefined {
   const open = findOpenByFoldKey(db, run.projectId, failedCardKey(run.taskId));
   return open?.targets.some((t) => t.workstreamId === run.id) ? open : undefined;
-}
-
-/**
- * Adds a line to the task's open failed card after what it already says, once. Answers false when no
- * open card speaks for the run.
- */
-export function addToFailedCard(ctx: WriteContext, run: FailedRun, note: string): boolean {
-  const open = openFailedCardFor(ctx.tx, run);
-  if (open === undefined) return false;
-  if (!open.body.includes(note))
-    updateInboxItem(ctx, open.id, {
-      body: withHoldingUp(`${withoutHoldingUp(open.body)}\n\n${note}`, open.detail),
-    });
-  return true;
 }
 
 /**

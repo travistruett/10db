@@ -268,6 +268,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     renamePass: track('renamePass'),
     discardKeptWork: track('discardKeptWork'),
     workbenchSetup: track('workbenchSetup'),
+    areaOverlaps: none,
     goalPassPages: track('goalPassPages'),
     taskTurns: track('taskTurns'),
     turnActivity: track('turnActivity'),

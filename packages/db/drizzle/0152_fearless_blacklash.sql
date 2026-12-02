@@ -1,0 +1,1 @@
+ALTER TABLE `tasks` ADD `kept_claims` text DEFAULT '[]' NOT NULL;

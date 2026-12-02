@@ -98,6 +98,30 @@ function judge(
 const bash = (command: string, claims?: Claims) => judge('Bash', { command }, claims);
 
 describe('file edits', () => {
+  it('denies a run holding only a later area a file the first matching area owns, and names it', () => {
+    const verdict = judgeToolUse({
+      judge: JudgeKind.Rules,
+      coveredByAllowRule: false,
+      toolName: 'Edit',
+      toolInput: { file_path: 'src/api/a.ts' },
+      repoPath: repo.path,
+      areas: [
+        { name: 'src', globs: ['src/**'] },
+        { name: 'home', globs: ['src/api/**'] },
+      ],
+      hazards: DEFAULT_HAZARDS,
+      claims: [{ kind: 'area', name: 'home' }],
+      readOnly: false,
+      protectedPaths: guarded(),
+      ownSession: { configDir: CONFIG, providerSessionId: 'sess_own', filesDir: OWN_FILES },
+    });
+    expect(verdict).toMatchObject({ decision: 'deny' });
+    expect(verdict).toHaveProperty(
+      'reason',
+      'src/api/a.ts belongs to area "src" (it also matches "home"; the first area in the project\'s list owns a shared file). Call the request_claim tool for area "src".',
+    );
+  });
+
   it('allows an edit in a claimed area and denies one outside the claims, the repo or a hazard', () => {
     const rows: {
       name: string;
@@ -344,10 +368,11 @@ describe('file edits', () => {
         decision: 'allow',
       },
       {
-        name: 'outside a pass, a page file under a held shared area is allowed as before',
+        name: 'outside a pass, a page file belongs to the first matching area, not a later shared one',
         claims: [{ kind: 'area', name: 'src' }],
         path: 'src/settings/page.tsx',
-        decision: 'allow',
+        decision: 'deny',
+        reason: 'area "settings"',
       },
     ];
     for (const { name, inPass, claims, path, decision, reason } of rows) {

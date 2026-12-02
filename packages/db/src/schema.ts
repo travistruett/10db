@@ -651,6 +651,11 @@ export const tasks = sqliteTable(
     keptWorkSha: text('kept_work_sha'),
     /** The pass branch tip that saved work was kept on; set with `kept_work_sha`. */
     keptBaseSha: text('kept_base_sha'),
+    /** The claims that own a lane run's kept paths, which a start asks for; `[]` for other kept work. */
+    keptClaims: text('kept_claims', { mode: 'json' })
+      .$type<{ kind: ClaimKind; name: string }[]>()
+      .notNull()
+      .default([]),
     /** The pass that made this task for a page; null for a task the builder or a goal made. */
     madeByPassId: text('made_by_pass_id')
       .$type<PassId>()

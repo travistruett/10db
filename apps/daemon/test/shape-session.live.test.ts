@@ -256,6 +256,7 @@ describe.skipIf(!live)('a Shape session, live', () => {
         waitObserverFor: () => undefined,
         askedToHandOff: () => undefined,
         handOverClaim: (handover) => handOverEdits({ state, git: createGit() }, handover),
+        ownsFolderWork: () => Promise.resolve(false),
         sessionSignal: () => undefined,
         // A plan's session is a chat's: the endpoint serves a chat's conversation only with its chat tools.
         chatTools: () => notOffered,

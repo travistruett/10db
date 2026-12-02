@@ -1,6 +1,5 @@
 import {
   BatchDto,
-  DaemonEvent,
   ProjectDto,
   TaskDto,
   WorkstreamDto,
@@ -10,7 +9,6 @@ import {
 import {
   acquireClaims,
   activeClaims,
-  claimConflict,
   claimRequestsForTask,
   getProject,
   insertBatch,
@@ -137,11 +135,11 @@ describe('POST /tasks/:id/start on a task whose run failed in an open batch', ()
 });
 
 describe('POST /tasks/:id/start on a task whose failed lane run kept its claims', () => {
-  // Value: protects=a new start of a task frees the claims its failed lane run kept, so the new run
-  // and the tasks sharing its areas can start; fails_when=the replaced run keeps its claims for good,
-  // and every run in its areas waits on a run that has finished; why_new=claims (core);
-  // no_claim=what the new run makes of the files the failed run left in Your folder.
-  it('lets the failed run go, so the new run and its area can start', async () => {
+  // Value: protects=a new start of a task takes the claims its failed lane run kept, even when that
+  // run's park could not move its files, so the task is never locked out by its own old run;
+  // fails_when=the new run waits on the failed run's claims and the park never frees them;
+  // why_new=claims (core); no_claim=what the new run makes of the files the failed run left in Your folder.
+  it('launches holding the failed run claims', async () => {
     const project = await api().post('/projects', ProjectDto, {
       name: 'lanes',
       repoPath: repo.path,
@@ -155,8 +153,7 @@ describe('POST /tasks/:id/start on a task whose failed lane run kept its claims'
       areas: ['src'],
       dependsOn: [],
     });
-    // A lane run whose take-out could not move its files (Your folder is not on its base), so it
-    // keeps its claims.
+    // A lane run on a branch Your folder is not on, so its park is held and it keeps its claims.
     const failed = daemon.state.write((ctx) => {
       const ws = insertWorkstream(ctx, task.id, {
         first: { model: 'claude-sonnet-5-5', effort: 'medium' },
@@ -176,28 +173,17 @@ describe('POST /tasks/:id/start on a task whose failed lane run kept its claims'
         transitionWorkstream(ctx, ws.id, { to, fence: null });
       return ws.id;
     });
-    // Its take-out has run and left the files where they are.
-    await waitForAsync(async () => {
-      const events = await api().get('/events?after=0&limit=1000', z.array(DaemonEvent));
-      return events.find(
-        (e) => e.type === 'notice.posted' && e.data['key'] === `lane-take-out:${task.id}`,
-      );
-    }, 10_000);
-    expect(activeClaims(daemon.state.db, failed)).toHaveLength(1);
 
     const res = await startTask(task.id, {});
 
     expect(res.status).toBe(201);
     const started = WorkstreamDto.parse(res.body);
     expect(started.id).not.toBe(failed);
+    await waitForAsync(() => {
+      const held = activeClaims(daemon.state.db, started.id);
+      return Promise.resolve(held.some((c) => c.name === 'src') ? true : undefined);
+    }, 10_000);
     expect(activeClaims(daemon.state.db, failed)).toEqual([]);
-    expect(
-      claimConflict(daemon.state.db, {
-        projectId: project.id,
-        workstreamId: started.id,
-        requests: claimRequestsForTask(task, project),
-      }),
-    ).toBeNull();
     // The scheduler may launch the new run; cancel it so no lane outlives the daemon.
     await fetch(`${daemon.url}/workstreams/${started.id}/cancel`, {
       method: 'POST',

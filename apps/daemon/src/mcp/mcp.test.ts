@@ -50,7 +50,7 @@ import { z } from 'zod';
 import { offJudge } from '../../test/engine';
 import { createTempRepo, isolatedGitEnv, seedWorkstream, waitFor } from '../../test/fixtures';
 import type { Judge } from '../judge';
-import { claimedChanges, handOverEdits } from '../runner';
+import { claimedChanges, handOverEdits, ownsFolderWork } from '../runner';
 import type { DependencyChanges, MigrationsBase } from '../delivery';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { createGit } from '../git';
@@ -219,6 +219,7 @@ beforeEach(async () => {
     },
     claimWaits,
     handOverClaim: (handover) => handOverEdits({ state, git }, handover),
+    ownsFolderWork: (id, claims) => ownsFolderWork({ state, git }, id, claims),
     claimPollMs: 5,
     now: () => nowMs,
     get claimWaitSliceMs() {
@@ -590,6 +591,51 @@ describe('edits left behind in a shared checkout', () => {
     expect(takenFrom(state.db, alpha.workstream.id)).toEqual([]);
     expect(briefOfAlpha()).not.toContain('While you were queued');
     await expect(actions.undo(queueSeq)).rejects.toThrow(ConflictError);
+  });
+
+  it('a lane yielder with work in the folder keeps its claim until it has handed off', async () => {
+    const project = seedProject(base, {
+      repoPath: repo.path,
+      areas: ['api', 'ui'].map((name) => ({ name, globs: [`src/${name}/**`] })),
+    });
+    const alpha = await seedSession(['api'], undefined, { project, title: 'Alpha' });
+    const beta = await seedSession(['ui'], undefined, { project: alpha.project, title: 'Beta' });
+    state.write((ctx) => {
+      patchWorkstream(ctx, alpha.workstream.id, null, { laneBranch: 'ten-db/lane-alpha' });
+    });
+    mkdirSync(join(repo.path, 'src/api'), { recursive: true });
+    writeFileSync(join(repo.path, 'src/api/half.ts'), 'half done\n');
+    const betaAsks = beta.call('request_claim', {
+      opId: 'beta-api',
+      kind: 'area',
+      name: 'api',
+      reason: 'needs api',
+    });
+    await waitFor(() => claimWaits.holdersAwaitedBy(beta.workstream.id).length > 0);
+    const alphaAsks = alpha.call('request_claim', {
+      opId: 'alpha-ui',
+      kind: 'area',
+      name: 'ui',
+      reason: 'needs ui',
+    });
+    await waitFor(() =>
+      getWorkstreamRow(state.db, alpha.workstream.id).notice?.line.includes(
+        'waits for a claim this one holds',
+      ),
+    );
+    nowMs = DEADLOCK_YIELD_AFTER_MS;
+    const told = String((await alphaAsks).json?.['instruction']);
+    expect(told).toContain('call write_handoff');
+    expect(told).toContain('puts your work in area api aside');
+    // Nothing is released by the answer: the run's files are in the folder until the park moves them.
+    expect(activeClaims(state.db, alpha.workstream.id).map((c) => c.name)).toContain('api');
+    expect(readPair(state.db, alpha.workstream.id, beta.workstream.id)?.queued).toEqual({
+      yielder: alpha.workstream.id,
+      behind: beta.workstream.id,
+    });
+    // The park's release hands the claim to the waiting task.
+    state.write((ctx) => releaseClaims(ctx, alpha.workstream.id));
+    expect((await betaAsks).json).toMatchObject({ granted: true });
   });
 
   it('leaves named paths in a copy another task shares, and says why it leaves none alone', async () => {

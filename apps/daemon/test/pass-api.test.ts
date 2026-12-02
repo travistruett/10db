@@ -810,7 +810,7 @@ describe("a pass's saved work and start-up over HTTP", () => {
     rmSync(join(repo.path, PAGE_FILE));
     rawGit('update-ref', `refs/10db/kept/${task.id}`, saved);
     daemon.state.write((ctx) => {
-      setTaskKeptWork(ctx, task.id, { keptSha: saved, keptBaseSha: base });
+      setTaskKeptWork(ctx, task.id, { keptSha: saved, keptBaseSha: base, claims: [] });
     });
 
     const opened = await api().post(`/projects/${project.id}/passes`, PassOpenedDto, {
