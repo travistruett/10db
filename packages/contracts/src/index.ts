@@ -116,6 +116,8 @@ export * from './copy-setup';
 export * from './linear-sign-ins';
 export * from './figma';
 export * from './linear-posts';
+export * from './linear-loop';
+export * from './qa-checklist';
 export * from './slack';
 export * from './rigor';
 export * from './rigor-figures';

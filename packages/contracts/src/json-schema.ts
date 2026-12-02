@@ -225,6 +225,7 @@ import {
   ResearchTopicPatch,
   StartTopicDraftBody,
 } from './research-topics';
+import { QaChecklistItemDto, QaChecklistItemPatch, QaChecklistQuery } from './qa-checklist';
 import {
   FileReportInput,
   FindingDiscussBody,
@@ -476,6 +477,9 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'research-topic-patch': ResearchTopicPatch,
   'start-topic-draft-body': StartTopicDraftBody,
   'research-topic-changed-data': ResearchTopicChangedData,
+  'qa-checklist-item-dto': QaChecklistItemDto,
+  'qa-checklist-query': QaChecklistQuery,
+  'qa-checklist-item-patch': QaChecklistItemPatch,
   'radar-settings-dto': RadarSettingsDto,
   'radar-search-status-dto': RadarSearchStatusDto,
   'radar-search-dto': RadarSearchDto,
