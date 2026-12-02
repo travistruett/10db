@@ -972,7 +972,7 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
       listInbox(state.db, { states: [InboxState.Open], projectId: root.project.id }).filter(
         (i) => i.kind === 'proposal',
       );
-    const prerequisite = (s: typeof root, opId: string, title: string) =>
+    const prerequisite = (s: Pick<typeof root, 'call'>, opId: string, title: string) =>
       s.call('propose', {
         opId,
         kind: 'new_task',
@@ -982,6 +982,7 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
       });
 
     // The first prerequisite is filed; a reworded repeat from another lane attaches to it.
+    const tasksAtStart = listTasks(state.db, root.project.id).length;
     const filed = await prerequisite(
       root,
       'chain-link-1',
@@ -1007,7 +1008,6 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
       });
     });
     const linkLane = await connectSession(ownLane.id);
-    const before = listTasks(state.db, root.project.id).length;
     const first = await prerequisite(
       linkLane,
       'chain-link-3',
@@ -1024,6 +1024,7 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     expect(second.json).toMatchObject({ taskId: null });
     expect(second.json?.['note']).toContain('added yours to the card');
     expect(proposalCards()).toHaveLength(1);
-    expect(listTasks(state.db, root.project.id)).toHaveLength(before);
+    // Four prerequisite proposals in all, and one task filed.
+    expect(listTasks(state.db, root.project.id)).toHaveLength(tasksAtStart + 1);
   });
 });

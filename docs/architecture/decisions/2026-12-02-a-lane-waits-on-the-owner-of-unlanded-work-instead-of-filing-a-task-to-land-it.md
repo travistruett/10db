@@ -1,0 +1,40 @@
+# A lane waits on the owner of unlanded work instead of filing a task to land it
+
+- **Date:** 2026-12-02
+
+## Decision
+
+- A lane whose needed work is committed on another task's lane branch (`10db/lane/<id>`) that has not landed
+  names that branch, or a commit on it, in `wait_on_prerequisite { branch | commit, why, opId }` (exactly one of
+  `taskId`, `branch` and `commit`), on every provider. `mcp/lane-owner.ts` finds the owner: the earliest run of the
+  project pinned to the branch (`findRunsByLaneBranch`), or, for a commit, the lane branch of the checkout that
+  holds it, never the lane's own task. A commit already on the lane's base, or one no other lane holds, answers
+  `waiting: false` with the reason. The call then runs as it did with a task id.
+- `propose` of a prerequisite compares open tasks and the lane's goal or issue's landed tasks, as other new tasks
+  are, and a match answers the existing task's id with a note to call `wait_on_prerequisite`; it files nothing. A
+  prerequisite that names a `10db/lane/<id>` in its title or body resolves to that branch's owner with no judge.
+  A prerequisite never joins another lane's waiting proposal, which has no task to wait on.
+- A task 10db filed as a prerequisite starts no further link. Its own prerequisite proposal files nothing: it
+  joins the one card kept for the task the chain began from (fold key `prerequisite-chain:<root task>`), which the
+  builder answers once. The chain is read from the first line of the filed task's description
+  (`autoFiledPrerequisiteOf`), with a visited set and a depth limit.
+- `wait_on_prerequisite` on a task whose latest run failed, or that was cancelled, is refused in the same write
+  that would have added it, so nothing is stored: no dependency, no waiting card, and no per-waiting-task "Stuck"
+  card later. The lane is told to hand off naming it; the builder keeps the one card that owner's failure raised.
+
+## Why
+
+- On 2026-12-02 lanes filed 15 tasks to "land" or "recover" a lane branch that had not landed, around AMP-144. A
+  new task's lane has no means to land another lane's branch, so each blocked, filed its own prerequisite or
+  failed, and raised a card.
+- The lane could not name the owner: the dependency tool needed a full task id, and a prerequisite was compared
+  with no open work, so a reworded repeat was filed again.
+- The lane branch name is already stored on the run and ends in the last eight characters of the run's id, so the
+  owner can be found with no new data.
+
+## Consequences
+
+- A judge that wrongly matches an open task attaches a prerequisite to the wrong task; the note names the task and
+  the lane can propose again naming what differs.
+- A lane in a separate copy may not see another lane's branch refs from its checkout; the commit lookup then
+  answers that no task owns it, and the branch name still resolves from the database.

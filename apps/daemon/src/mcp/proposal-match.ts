@@ -21,7 +21,8 @@ import { wordOverlap } from './follow-up-match';
 
 /** What a lane's new-task proposal repeats, as the judge was sure enough to say. */
 export type ProposalRepeat =
-  | { readonly kind: 'task'; readonly taskId: TaskId; readonly callId: JudgeCallId }
+  /** `callId` is null when no judge was asked: the proposal named the owner's lane branch. */
+  | { readonly kind: 'task'; readonly taskId: TaskId; readonly callId: JudgeCallId | null }
   | {
       readonly kind: 'proposal';
       readonly proposalId: ProposalId;

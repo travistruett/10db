@@ -53,6 +53,7 @@ import {
   addPrerequisite,
   activeClaims,
   countStepToolOps,
+  dependencyWaits,
   findOpenByFoldKey,
   findOpenProposalCard,
   findToolOp,
@@ -169,6 +170,7 @@ import { queuedBehind } from './claim-deadlock-pairs';
 import { parkOnClaim } from './claim-parks';
 import { reportClaimDeadlock } from './claim-deadlock-report';
 import { matchEarlierFollowUps } from './follow-up-match';
+import { ownerNamedIn, resolveLaneOwner } from './lane-owner';
 import { heldNote, overlappingNotNow } from './not-now-match';
 import { findProposalRepeat, type ProposalRepeat } from './proposal-match';
 import type { Judge } from '../judge';
@@ -404,7 +406,7 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
   record_decision:
     'Record a routine engineering decision you made within your authority, with its rationale.',
   propose:
-    "Propose a new task, a task change, a principle (with the principle field: statement, kind, topicKey, scope), or a watchpoint change (with the watchpoint field: scope and the entry to add, replace by key, or turn off; you never edit a watchpoint yourself). Proposals go to the builder; nothing changes until accepted, and you never confirm a principle yourself. A new task that repeats an open task, a finished task of your goal, or another lane's waiting proposal raises no card of its own: 10db adds it to that task's thread, or to that proposal's card, and the result's note says which. Exception: a small new-task proposal whose kinds ask for no card is filed to the Icebox by 10db itself, naming your task, with no Inbox card. Set kinds (the keys of what the work touches: security, auth, migration, dependency, schema, infra, ui, docs, or another the builder made) when the work has them, and joinsRunningBatch when it must join a batch that is running; a kind that asks for a card (security, auth, migration and dependency do) or a batch request raises the card. A step can have at most 10 tasks filed without a person, between this and file_follow_up; past that, a proposal raises the card. The followUps of complete_step (review roles) are a separate allowance: they do not count toward the 10 and the 10 does not block them. Set prerequisite on a new task your task cannot meet its criteria without, inside its goal: 10db files it once, whatever its size, with no card. New scope outside the goal reaches the builder: say what it adds in the body and what it costs in costs. A planner on Core work (Careful or Critical) that wants its plan reviewed before Build proposes kind plan_review from its Plan step: 10db adds a Plan Review step after the plan, with no card.",
+    "Propose a new task, a task change, a principle (with the principle field: statement, kind, topicKey, scope), or a watchpoint change (with the watchpoint field: scope and the entry to add, replace by key, or turn off; you never edit a watchpoint yourself). Proposals go to the builder; nothing changes until accepted, and you never confirm a principle yourself. A new task that repeats an open task, a finished task of your goal, or another lane's waiting proposal raises no card of its own: 10db adds it to that task's thread, or to that proposal's card, and the result's note says which. Exception: a small new-task proposal whose kinds ask for no card is filed to the Icebox by 10db itself, naming your task, with no Inbox card. Set kinds (the keys of what the work touches: security, auth, migration, dependency, schema, infra, ui, docs, or another the builder made) when the work has them, and joinsRunningBatch when it must join a batch that is running; a kind that asks for a card (security, auth, migration and dependency do) or a batch request raises the card. A step can have at most 10 tasks filed without a person, between this and file_follow_up; past that, a proposal raises the card. The followUps of complete_step (review roles) are a separate allowance: they do not count toward the 10 and the 10 does not block them. Set prerequisite on a new task your task cannot meet its criteria without, inside its goal: 10db files it once, whatever its size, with no card, or answers with the open task it repeats so you wait on that. Work already committed on another lane's branch (10db/lane/<id>) is not a task to propose: call wait_on_prerequisite with that branch or a commit on it. New scope outside the goal reaches the builder: say what it adds in the body and what it costs in costs. A planner on Core work (Careful or Critical) that wants its plan reviewed before Build proposes kind plan_review from its Plan step: 10db adds a Plan Review step after the plan, with no card.",
   report_deviation:
     "Report a departure from the plan or a principle, with your signed reason. When 10db asks you to commit uncommitted paths that are not this task's work (another writer's edits in a shared checkout), name them in leaveUncommitted instead of committing them: 10db leaves them and stops sending your step back for them; it does so only in a checkout another writer shares (the builder's own, or a copy other tasks work in too), outside a Workbench pass. leftUncommitted says which it left, and when it left none of them, instruction says why.",
   file_follow_up:
@@ -427,7 +429,7 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
   resize_task:
     "Change the rigor your own task runs at, when its size is not what it was filed as: a plan or build session only. The steps still to come follow the new rigor, and the builder is told why. You can't go below what the task's kinds ask for, can't change a rigor the builder set, and a Workbench page has none to change. A refusal comes back as the result, with what to do.",
   wait_on_prerequisite:
-    "Say your task can't go on until another task lands: the task you filed with propose (prerequisite: true) or an existing task of this project that your work needs (for example one the plan names that is not built yet). That task becomes your task's dependency and leaves the Icebox, 10db starts it, and your run waits for it with no further session: commit what you have, write the handoff naming what is left, and end your turn. When it lands, your task starts again from your handoff. Call it instead of handing off to check whether the prerequisite landed. The builder is told what you wait on; nothing is checked against your acceptance criteria while you wait. A refusal comes back as the result, with what to do (a task of another project, a removed task, or one that already waits on yours).",
+    "Say your task can't go on until another task lands: the task you filed with propose (prerequisite: true) or an existing task of this project that your work needs (for example one the plan names that is not built yet). When the work you need is already committed on another task's lane branch (10db/lane/<id>) that has not landed, give that branch, or a commit on it, instead of a taskId: 10db finds the task that owns it, so you never propose a task to land or recover another lane's work. That task becomes your task's dependency and leaves the Icebox, 10db starts it, and your run waits for it with no further session: commit what you have, write the handoff naming what is left, and end your turn. When it lands, your task starts again from your handoff. Call it instead of handing off to check whether the prerequisite landed. The builder is told what you wait on; nothing is checked against your acceptance criteria while you wait. A refusal comes back as the result, with what to do (a task of another project, a removed task, one that already waits on yours, or one that failed or was cancelled: the builder has its card, so hand off naming it).",
   complete_step: `Finish a plan, plan-review, review or QA step: your plan or findings as the summary and, for a review, a verdict. The summary holds at most ${String(MAX_STEP_SUMMARY)} characters; a longer one is refused and must be rewritten. A review role may also send followUps; a step files at most 10 in all through complete_step, however many times you call it, and a call that would pass 10 is refused. They are not counted toward the per-step cap of 10 that propose and file_follow_up share. An implement step calls this only when its brief says to plan first: it records the plan (summary only), then builds; any other implement step ends by ending the turn.`,
 };
 
@@ -771,7 +773,13 @@ export function createToolHandlers(
         draft = parsed.data;
       }
       // The judge is asked before the write, which can't wait on it; the write checks its answer still holds.
-      const repeatOf =
+      // A prerequisite that names the lane branch holding the work it asks for is the task that owns that
+      // branch, whatever its wording and whether or not a judge is on.
+      const ownerNamed: Promise<TaskId | null> =
+        input.kind === ProposalKind.NewTask && input.prerequisite === true
+          ? ownerNamedIn({ db, git: deps.git }, workstreamId, `${input.title}\n${input.body}`)
+          : Promise.resolve(null);
+      const judged: Promise<ProposalRepeat | null> =
         input.kind === ProposalKind.NewTask || input.kind === ProposalKind.ChangeTask
           ? findProposalRepeat(
               { judge: deps.judge, db, log: deps.log },
@@ -787,6 +795,10 @@ export function createToolHandlers(
               },
             )
           : Promise.resolve(null);
+      const repeatOf = Promise.all([ownerNamed, judged]).then(
+        ([owner, found]): ProposalRepeat | null =>
+          owner === null ? found : { kind: 'task', taskId: owner, callId: null },
+      );
       return repeatOf.then((repeat) =>
         deps.state.write((ctx) => {
           const sourceId = insertSource(ctx, 'agent', { sessionId, workstreamId });
@@ -951,7 +963,8 @@ export function createToolHandlers(
                   status: 'rejected',
                   rationale: `Repeats done task ${task.id}`,
                 });
-                recordJudgeOutcome(ctx, found.callId, JudgeOutcome.Acted);
+                if (found.callId !== null)
+                  recordJudgeOutcome(ctx, found.callId, JudgeOutcome.Acted);
                 return {
                   proposalId,
                   taskId: task.id,
@@ -970,7 +983,7 @@ export function createToolHandlers(
                 status: 'rejected',
                 rationale: `Repeats open task ${task.id}`,
               });
-              recordJudgeOutcome(ctx, found.callId, JudgeOutcome.Acted);
+              if (found.callId !== null) recordJudgeOutcome(ctx, found.callId, JudgeOutcome.Acted);
               return {
                 proposalId,
                 taskId: task.id,
@@ -1008,7 +1021,7 @@ export function createToolHandlers(
                 status: 'rejected',
                 rationale: `Asks again for ${held.id}, which the builder turned down`,
               });
-              if (judged !== undefined && repeat !== null)
+              if (judged !== undefined && repeat !== null && repeat.callId !== null)
                 recordJudgeOutcome(ctx, repeat.callId, JudgeOutcome.Acted);
               return record(
                 'propose',
@@ -1677,19 +1690,39 @@ export function createToolHandlers(
       return Promise.resolve(reply);
     },
 
-    wait_on_prerequisite: (input) => {
+    wait_on_prerequisite: async (input) => {
       const done = prior(input.opId, McpToolName.WaitOnPrerequisite);
-      if (done !== undefined)
-        return Promise.resolve(McpToolOutputs.wait_on_prerequisite.parse(done));
-      const refused = (message: string) => Promise.resolve({ waiting: false, message });
+      if (done !== undefined) return McpToolOutputs.wait_on_prerequisite.parse(done);
+      const refused = (message: string) => ({ waiting: false, message });
       const { task } = context();
       if (passHoldingTask(db, task) !== undefined)
         return refused('A Workbench page waits on nothing: hand off and say what is missing');
+      const named = [input.taskId, input.branch, input.commit].filter((n) => n !== undefined);
+      if (named.length !== 1)
+        return refused('Name the prerequisite with exactly one of taskId, branch and commit.');
+      let prerequisiteId = input.taskId;
+      if (prerequisiteId === undefined) {
+        const ref =
+          input.branch !== undefined ? { branch: input.branch } : { commit: input.commit ?? '' };
+        const owner = await resolveLaneOwner({ db, git: deps.git }, workstreamId, ref);
+        if (owner.kind === 'none') return refused(owner.why);
+        prerequisiteId = owner.taskId;
+      }
+      const waitsOn = prerequisiteId;
       let written: { reply: { waiting: boolean; message: string }; start: TaskId | null };
       try {
         written = deps.state.write((ctx) => {
-          const added = addPrerequisite(ctx, task.id, input.taskId);
+          const added = addPrerequisite(ctx, task.id, waitsOn);
           const { prerequisite } = added;
+          // A prerequisite that can't finish is no prerequisite: the lane is told, nothing is written (the
+          // throw undoes the dependency), and the builder keeps the one card that owner's failure raised.
+          const ended = dependencyWaits(ctx.tx, task.id).find(
+            (w) => w.taskId === prerequisite.id,
+          )?.ended;
+          if (ended !== null && ended !== undefined)
+            throw new InvalidError(
+              `${prerequisite.title} ${ended === 'failed' ? 'failed' : 'was cancelled'}, so waiting on it would never end. The builder already has its card. Commit what you have, write the handoff naming it as what is missing, and end your turn.`,
+            );
           const result = added.waits
             ? {
                 waiting: true,
@@ -1720,7 +1753,7 @@ export function createToolHandlers(
       }
       // After the write, so a refused start leaves the dependency and the notice in place.
       if (written.start !== null) deps.startPrerequisite?.(written.start);
-      return Promise.resolve(written.reply);
+      return written.reply;
     },
 
     complete_step: (input) => {
