@@ -101,7 +101,8 @@ export function waitsForPlanApproval(row: WorkstreamRow): boolean {
 /** Whether a plan the builder would approve goes ahead by itself, or why it is the builder's card. */
 export type PlanGate =
   | { readonly kind: 'ahead' }
-  | { readonly kind: 'card'; readonly reason: string; readonly owns: BuilderOwns };
+  | { readonly kind: 'card'; readonly reason: string; readonly owns: BuilderOwns }
+  | { readonly kind: 'replan'; readonly reason: string };
 
 const callLines = (calls: readonly BuilderCall[]): string =>
   calls.map((c) => `${c.call} (${BUILDER_OWNS_LABELS[c.owns]})`).join('; ');
@@ -118,25 +119,37 @@ const cardFor = (reason: string, owns: BuilderOwns = BuilderOwns.ProductAndTaste
  * brief needs nothing from the builder, a Plan Review after it approved, and that review said it found no call of
  * the builder's the brief left out. Anything unsaid is doubt, and doubt is the builder's. `asking` is the builder's
  * Ask Me Next Time for this rule.
+ *
+ * A loop run has no builder to ask: `loop` ignores `asking`, and doubt sends the plan back to its planner while
+ * `replansLeft`, then goes ahead. A call the plan or its review names is still the builder's card.
  */
-export function planGate(steps: readonly WorkstreamStep[], to: number, asking: boolean): PlanGate {
-  if (asking) return cardFor('you asked to see plans before they are built');
+export function planGate(
+  steps: readonly WorkstreamStep[],
+  to: number,
+  asking: boolean,
+  loop?: { readonly replansLeft: boolean },
+): PlanGate {
+  const doubt = (reason: string): PlanGate => {
+    if (loop === undefined) return cardFor(reason);
+    return loop.replansLeft ? { kind: 'replan', reason } : { kind: 'ahead' };
+  };
+  if (asking && loop === undefined) return cardFor('you asked to see plans before they are built');
   const before = steps.slice(0, to);
   const planAt = before.findLastIndex((s) => s.role === StepRole.Plan && s.result !== null);
   const plan = before[planAt]?.result;
-  if (plan === undefined || plan === null) return cardFor('no plan was recorded');
+  if (plan === undefined || plan === null) return doubt('no plan was recorded');
   if (plan.builderCalls === undefined)
-    return cardFor("the plan didn't say whether its brief needs you");
+    return doubt("the plan didn't say whether its brief needs you");
   const [first] = plan.builderCalls;
   if (first !== undefined)
     return cardFor(`its brief needs you: ${callLines(plan.builderCalls)}`, first.owns);
   const review = before
     .slice(planAt + 1)
     .findLast((s) => s.role === StepRole.PlanReview && s.result !== null)?.result;
-  if (review?.verdict !== Verdict.Approve) return cardFor('no plan review approved it');
+  if (review?.verdict !== Verdict.Approve) return doubt('no plan review approved it');
   const found = review.builderCalls;
   if (found === undefined)
-    return cardFor("its plan review didn't say whether the plan makes calls of yours");
+    return doubt("its plan review didn't say whether the plan makes calls of yours");
   const [firstFound] = found;
   if (firstFound !== undefined)
     return cardFor(

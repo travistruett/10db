@@ -40,7 +40,16 @@
   asks, when the plan left `builderCalls` out or names calls, when no approving Plan Review follows it, or when the review
   left `builderCalls` out or found calls; otherwise the build starts with a `plan-goes-ahead` notice in the same write. A Plan step whose planner
   proposed `plan_review` carries `planReviewAsked`, and the end of that step puts the Plan Review after it
-  (`withAskedPlanReview`), entered at once so a replan keeps it.
+  (`withAskedPlanReview`), entered at once so a replan keeps it. A loop run (`isLoopRun`) has no builder to ask, so
+  `planGate` takes `loop: { replansLeft }` and ignores `asking`: doubt (no plan, no call list, no approving review, a
+  review with no call list) answers `replan` while the Plan step's `attempts` is under the rigor's `reviewRounds`, and
+  `ahead` after that; a named call is still a card. `sendPlanBack` handles `replan` inside the write, in the lane, as a
+  reviewer's rejection does: the step's `attempts` counts the round, the reason is the `fix` note, no card and no rule mark.
+- A loop run in a project with no gate lands with no Check card: `finishWithoutGate` reads the acceptance check as the
+  gate path does (a send-back returns there), and both it and `finishApproved` end the run Done, or land its lane branch
+  first, with the reason `no gate: verified by its steps`. `loopHoldsCheck` keeps the BUILT Check card for a change
+  that touches a guardrail file and lands outside a pull request, or whose files git can't list; a run that ships a pull
+  request is left to the guardrail hold of `delivery/ship.ts`. A no-gate project outside the loop is unchanged.
 - A stalled active run is stopped and queued again by `restartStalled` (`stalls/AGENTS.md`), one call per run at a time
   (`isRestarting`). Its lane stops with the `stalled` reason, which ends the session, the gate and the acceptance read
   like `shutdown` and writes no workstream state (`leavesStateAlone`): the one fenced write of `requeueStalled`, after the
