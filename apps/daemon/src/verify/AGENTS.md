@@ -11,3 +11,6 @@
   see it (`secret-scrub.ts`: the key becomes `[<NAME>]`, and the longest end of a chunk that could begin the key is
   held back until the next chunk or the stream's close). A key the eval prints only in part, or writes into its own
   report files, is not scrubbed. Only the live-run path sets it; an unsandboxed gate ignores it.
+- A lane run's gate env carries `TENDB_LANE_BRANCH` (the branch its commits are on until it lands) and
+  `TENDB_LANE_BASE` (the branch it lands on), so a check in a shared folder can scope to the run's own commits
+  (`laneGateEnv` in `runner/runner.ts`).
