@@ -90,6 +90,7 @@ export * from './picture-verdicts';
 export * from './task-start-dirt';
 export * from './skipped-actions';
 export * from './skip-listings';
+export { isAcceptanceFollowUpOf } from './acceptance-follow-ups';
 export * from './skip-follow-ups';
 export * from './unproven-follow-ups';
 export * from './follow-up-chain';

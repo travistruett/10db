@@ -67,6 +67,7 @@ import {
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import * as schema from '../schema';
+import { recordAcceptanceFollowUp } from './acceptance-follow-ups';
 import { getBoardColumn, listBoardColumns } from './board-columns';
 import { checkTaskKinds, listKinds } from './kinds';
 import { dropPendingLinearPosts } from './linear-posts';
@@ -784,21 +785,10 @@ export function followUpSourceTask(db: DbReader, taskId: TaskId): TaskId | null 
 
 const ACCEPTANCE_FOLLOW_UP_LEAD = 'Sent back from the acceptance check of the task ';
 
-/** Whether `task` was filed from an acceptance check of `sourceId` (a Send Back or an unproven-checks fix). */
-export function isAcceptanceFollowUpOf(
-  task: Pick<TaskDto, 'description'>,
-  sourceId: TaskId,
-): boolean {
-  return (
-    task.description.includes(ACCEPTANCE_FOLLOW_UP_LEAD) &&
-    task.description.endsWith(`(${sourceId}).`)
-  );
-}
-
 /**
  * Files what the builder sent back from an acceptance card: a task in the project's Ready column (planned, no
  * human column) touching the source's areas, with the criteria the card listed and the builder's note. The source
- * run is untouched.
+ * run is untouched. The link to the source is stored with the task (`isAcceptanceFollowUpOf`).
  */
 export function insertAcceptanceFollowUp(
   ctx: WriteContext,
@@ -808,7 +798,7 @@ export function insertAcceptanceFollowUp(
   const source = getTask(ctx.tx, sourceId);
   const project = getProject(ctx.tx, source.projectId);
   const title = `Meet the acceptance criteria of ${source.title}`;
-  return writeTask(ctx, source.projectId, {
+  const filed = writeTask(ctx, source.projectId, {
     landing: taskLandingFor(project),
     workspaceMode: placementFor(project, undefined),
     reason: null,
@@ -821,6 +811,8 @@ export function insertAcceptanceFollowUp(
     boardColumnId: null,
     followUpOfTaskId: source.id,
   });
+  recordAcceptanceFollowUp(ctx, { taskId: filed.id, sourceId: source.id });
+  return filed;
 }
 
 /**

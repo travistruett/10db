@@ -71,7 +71,9 @@
   criteria alone need no row. `runVerified` reads those inputs from the store.
 - `chainVerified` (pure) is the issue's rule over its follow-up chain: something landed, no task is open, the newest
   landing is verified, and every landing that is not was followed by a live later task. `linear/loop.ts` builds the
-  chain (`issueVerified`) and `statusMoveOf` calls it; nothing here reads or writes Linear.
+  chain (`issueVerified`) and `statusMoveOf` calls it; nothing here reads or writes Linear. A landing's time is when
+  its run first became Done (`workstreamDoneAt`), never its last patch. `carriersOf` recognises a Send Back follow-up
+  by its stored link (`isAcceptanceFollowUpOf`, table `acceptance_follow_ups`), not by the task's description.
 
 ## Criteria no lane can prove before the merge
 
