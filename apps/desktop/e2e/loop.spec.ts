@@ -451,7 +451,9 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await factoryProject.getByRole('button', { name: 'QA checklist (1 open)' }).click();
   const deviceStep = factoryProject.getByRole('checkbox', { name: DEVICE_STEP });
   await expect(deviceStep).not.toBeChecked();
-  await deviceStep.check();
+  // The box follows the daemon's answer, so it ticks once the save lands: click, then wait for it.
+  await deviceStep.click();
+  await expect(deviceStep).toBeChecked();
   await expect(factoryProject.getByRole('button', { name: 'QA checklist (0 open)' })).toBeVisible();
   await page.reload();
   const reloadedProject = await openProject();
