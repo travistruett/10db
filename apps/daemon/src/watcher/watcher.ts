@@ -24,6 +24,7 @@ import {
 } from '@10db/contracts';
 import {
   activeClaims,
+  claimsHeldBy,
   copyHazardNames,
   findOpenPass,
   passAreasOf,
@@ -101,6 +102,7 @@ import {
   changedConfigKeys,
   findForeignClaimWrites,
   findStrays,
+  findWrittenUnderClaims,
   foreignBulkFoldKey,
   isAlwaysIgnored,
   isConfigFile,
@@ -992,6 +994,47 @@ export function createWatcher(deps: {
   }
 
   /**
+   * `strays` less each path a lane wrote under a claim it has since released: a run that pauses on a claim,
+   * hazard or lane wait gives its claims up but keeps its uncommitted edits in the checkout, and those are still
+   * its own work. A path counts when it was last written while a claim covering it was held, so a write after
+   * the release (the builder's, or a session outside 10db) is still a stray. Only lanes working in this
+   * checkout count, since an area claim is that copy's.
+   */
+  function withoutReleasedWrites(
+    project: ProjectDto,
+    root: string,
+    strays: readonly string[],
+    lanes: readonly WorkstreamId[],
+  ): string[] {
+    if (strays.length === 0 || lanes.length === 0) return [...strays];
+    const windows = lanes.flatMap((lane) =>
+      claimsHeldBy(db, lane).flatMap((claim) =>
+        claim.releasedAt === null
+          ? []
+          : [
+              {
+                kind: claim.kind,
+                name: claim.name,
+                from: Date.parse(claim.createdAt),
+                until: Date.parse(claim.releasedAt),
+              },
+            ],
+      ),
+    );
+    if (windows.length === 0) return [...strays];
+    const own = new Set(
+      findWrittenUnderClaims(strays, project, windows, (rel) => {
+        try {
+          return Math.floor(lstatSync(join(root, rel)).mtimeMs);
+        } catch {
+          return null;
+        }
+      }),
+    );
+    return strays.filter((rel) => !own.has(rel));
+  }
+
+  /**
    * `foreign` less each path whose bytes and mode are what an active lane's own commits made it at its branch
    * tip: a lane's committed work went through the commit tool's claim check, so the file is its own work,
    * whichever lane's claim covers it now. Only a path the lane's commits changed counts (its blob at the tip
@@ -1762,7 +1805,16 @@ export function createWatcher(deps: {
     const project = forCheckout(getProject(db, projectId), batchId);
     const reported = paths.filter((rel) => changed.has(rel));
     const site = siteOf(project, batchId, entry.root);
-    const { strays, candidates } = straysIn(project, batchId, reported, ACTIVE_STATES, null);
+    const unclaimed = straysIn(project, batchId, reported, ACTIVE_STATES, null);
+    const candidates = unclaimed.candidates;
+    const strays = withoutReleasedWrites(
+      project,
+      entry.root,
+      unclaimed.strays,
+      listWorkstreamPlaces(db, { states: ACTIVE_STATES, projectId })
+        .filter((ws) => placeBatchOf(ws) === batchId)
+        .map((ws) => ws.id),
+    );
     // Paths that can change what runs are flagged whatever the claims say, whether git reports them or not: a
     // claim over the whole repository covers a `.mcp.json` in it too. Claude Code's staging directory, as a
     // real directory, is its bookkeeping, and a sensitive directory holding only that is the `.claude/` a
@@ -1977,13 +2029,11 @@ export function createWatcher(deps: {
         root,
         withoutBookkeeping(ws.projectId, root, await deps.git.changedPaths(root)),
       );
-      const { strays, candidates } = straysIn(
-        project,
-        batchId,
-        changed,
-        STEP_END_CLAIM_STATES,
-        workstreamId,
-      );
+      const unclaimed = straysIn(project, batchId, changed, STEP_END_CLAIM_STATES, workstreamId);
+      const candidates = unclaimed.candidates;
+      // A run that paused on a wait released its claims before this check, so its own edits left outside
+      // every claim now are told by when they were written.
+      const strays = withoutReleasedWrites(project, root, unclaimed.strays, [workstreamId]);
       // The ending lane's own write outside every claim is carded: its shell may have made it.
       const lanes = passLanes(project, batchId, workstreamId);
       const inPass =

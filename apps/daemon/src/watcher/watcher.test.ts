@@ -31,6 +31,7 @@ import {
 import {
   acquireClaims,
   claimRequestsForTask,
+  claimsHeldBy,
   copyHazardNames,
   createTestStore,
   insertBatch,
@@ -756,6 +757,28 @@ describe('watcher', () => {
     touch('src/api/ok.ts');
     touch('src/ui/b.tsx');
     expect(await watcher.stepEnd(a.workstream.id)).toEqual(['src/ui/b.tsx']);
+  });
+
+  // Value: protects=a run that paused on a wait and released its claims keeps its uncommitted edits as its own,
+  // while a write made after the release is still carded;
+  // fails_when=the step end cards the paused run's own AGENTS.md note, or excuses the builder's later write;
+  // why_new=escaped bug: a paused lane's own AGENTS.md note was carded as a file no task was working on;
+  // no_claim=who wrote a file inside the claim window beyond the claim covering it
+  it('does not card a paused run’s own edits at its step end, but cards a write after its claims were released', async () => {
+    const { workstream } = running();
+    touch('src/api/AGENTS.md');
+    touch('src/api/later/AGENTS.md');
+    state.write((ctx) => releaseClaims(ctx, workstream.id));
+    const [claim] = claimsHeldBy(base.db, workstream.id);
+    const from = Date.parse(claim?.createdAt ?? '');
+    const until = Date.parse(claim?.releasedAt ?? '');
+    utimesSync(join(repo.path, 'src/api/AGENTS.md'), new Date(from), new Date(from));
+    utimesSync(
+      join(repo.path, 'src/api/later/AGENTS.md'),
+      new Date(until + 60_000),
+      new Date(until + 60_000),
+    );
+    expect(await watcher.stepEnd(workstream.id)).toEqual(['src/api/later/AGENTS.md']);
   });
 
   it('diffs git status against the claims at the end of a step', async () => {

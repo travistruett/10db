@@ -162,6 +162,34 @@ export function findClaimed(
   return paths.filter((rel) => isClaimed(rel, project, held));
 }
 
+/** A claim a run held from `from` to `until` (epoch milliseconds), after which it was released. */
+export interface ClaimWindow {
+  readonly kind: ClaimKind;
+  readonly name: string;
+  readonly from: number;
+  readonly until: number;
+}
+
+/**
+ * Paths a claim covered when they were last written: a run that released its claims on a pause (a wait on a
+ * claim, a hazard or a lane) still owns the uncommitted files it wrote under them. `modifiedAt` gives a
+ * path's last write time; a path it has none for (deleted) can't be dated and is not counted. A write after
+ * the claim was released is no run's, so it stays a stray.
+ */
+export function findWrittenUnderClaims(
+  paths: readonly string[],
+  project: Pick<ProjectDto, 'areas' | 'hazards'>,
+  windows: readonly ClaimWindow[],
+  modifiedAt: (path: string) => number | null,
+): string[] {
+  return paths.filter((rel) => {
+    const at = modifiedAt(rel);
+    if (at === null) return false;
+    const open = windows.filter((w) => w.from <= at && at <= w.until);
+    return open.length > 0 && isClaimed(rel, project, heldClaims(open));
+  });
+}
+
 export interface ClaimHolder {
   readonly id: WorkstreamId;
   readonly running: boolean;
