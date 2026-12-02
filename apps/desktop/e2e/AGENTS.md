@@ -38,8 +38,10 @@ process (`fakeTauriShell` in `tauri-window.ts`). It adds the Mac as its host by 
 then goes to the host and no URL or web storage holds the token, and that the rail names the host. The switcher's This
 Mac reloads onto this Mac's daemon with no request to the host; with the stand-in closed, choosing the host shows
 it unreachable with Retry and Use This Mac, and with the window's clock paused (installed when the page opens, so
-its own one-second retries can't fire, and the host's `/health` refused until the click, so a try already in
-flight can't reach the stand-in first and take the Retry button away) Retry's own `/health` reaches the restarted stand-in; a faked newer `/health` shows which side is older. Revoke on the main
+its own one-second retries can't fire) and the host's `/health` refused, by a route set before the pause, until
+a flag the page sets in the click's capture phase says Retry was clicked (so a try already in flight can't reach
+the stand-in first and take the Retry button away), Retry's own `/health` reaches the restarted stand-in; the
+clock resumes only once that request has passed, since the rail's query results wait on a timer the pause holds; a faked newer `/health` shows which side is older. Revoke on the main
 page brings up Pair Again. The window's screenshots are attached to the test.
 `prepare.ts` builds `dist-app/` first. It stops sharing and revokes the devices when it ends.
 `run-playwright.ts` runs Playwright with the caller's arguments, then fails the run when a process still has its working directory in the run's folder (`leftover-apps.ts`): a pass's app must end with the daemon.
