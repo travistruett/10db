@@ -1,6 +1,7 @@
 import {
   BuilderOwns,
   CARD_OPENS,
+  clipText,
   ResearchRunState,
   Urgency,
   type ProjectId,
@@ -15,6 +16,27 @@ const foldKeyOf = (run: Pick<ResearchRunDto, 'id'>): string => `radar-report:${r
  * Tells the builder a run ended. A report with an open Act or Try finding is an Inbox card that opens the
  * report; one with neither is an Activity notice that asks nothing; a failed run is a card with its reason.
  */
+const REPORT_NAME_MAX = 60;
+
+/**
+ * What a run's card calls the report: its topic's name, else its input. An input that is a link says
+ * nothing of what was found, so the report's brief names it by its first sentence when it has one.
+ */
+export function reportName(
+  run: Pick<ResearchRunDto, 'input' | 'brief'>,
+  label: string | null,
+): string {
+  if (label !== null) return label;
+  const input = run.input.replace(/\s+/g, ' ').trim();
+  if (!/^https?:\/\//i.test(input)) return input;
+  const sentence =
+    (run.brief ?? '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .split(/(?<=[.!?])\s/)[0] ?? '';
+  return sentence === '' ? input : clipText(sentence, REPORT_NAME_MAX);
+}
+
 /** What a run's notice needs of the Inbox: it reads no answer back. */
 export interface RunNoticeInbox {
   flag(input: Parameters<InboxService['flag']>[0]): unknown;
@@ -34,7 +56,7 @@ export function postRunNotice(
   run: ResearchRunDto,
   options: RunNoticeOptions = { label: null, everyReport: false },
 ): void {
-  const named = options.label ?? run.input.replace(/\s+/g, ' ').trim();
+  const named = reportName(run, options.label);
   const opens = { to: 'radar_report', runId: run.id, label: 'Read Report' };
   if (run.state === ResearchRunState.Failed) {
     inbox.flag({

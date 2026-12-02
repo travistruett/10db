@@ -1,5 +1,6 @@
 import { listOpenFlagRows, type DbReader, type OpenFlagRow } from '@10db/db';
 import type { InboxService } from '../inbox';
+import { isGuardrailPath, isSensitivePath } from '../watcher';
 
 /** The reason a swept card carries in its resolution. */
 export const NOTICE_SWEEP_REASON = 'This kind of card is a notice now; it is in Activity.';
@@ -56,6 +57,20 @@ const NOTICE_TYPES = [
   { name: 'hand-made-removed', matches: startsWith('hand-made-removed:') },
   { name: 'hand-made-spotlight-done', matches: startsWith('hand-made-spotlight-done:') },
   { name: 'flaky-check', matches: startsWith('flaky-check:') },
+  {
+    // A single write inside another task's claim: a notice unless its path is sensitive or a guardrail,
+    // which stay the builder's card. The bulk card is left, as it may hold such a path.
+    name: 'foreign-claim-write',
+    matches: (c: OpenFlagRow) => {
+      const path = c.foldKey?.match(/^stray-write:[^:]+:(?!bulk)(.+)$/)?.[1];
+      return (
+        c.title === "Write inside another task's claim" &&
+        path !== undefined &&
+        !isSensitivePath(path) &&
+        !isGuardrailPath(path)
+      );
+    },
+  },
 ] as const;
 
 /** The notice type an open card is a leftover of, or null when it is an ask or a status. */
