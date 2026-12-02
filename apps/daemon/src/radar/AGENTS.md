@@ -17,6 +17,8 @@
   `findingTaskDefaults`, the one place a task's title, criteria and area come from when the builder changes none.
 - A report's Inbox card or Activity notice is `report-notice.ts`; the card closes once no Act or Try finding is
   open.
+  The card's title is the report's name, its body the brief (without the first sentence when the title is that
+  sentence), and its Read Report button carries the counts (`opens.counts`, "1 to act on") beside it.
 - A finding's size is research output, so it only raises a task's rigor: Core makes it Careful when the project's default is lower; every other size leaves the default alone.
 - A topic (`topics.ts`) is a draft until saved. A draft starts no chat: `conversation()` (`POST /radar/topics/:id/conversation`,
   once, 409 for a saved topic) creates a Plan chat in its first project, links it and titles it, then sends the first message,

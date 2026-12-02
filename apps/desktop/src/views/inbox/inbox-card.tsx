@@ -15,23 +15,13 @@ import {
   type DecisionRecording,
   type InboxItemDto,
 } from '@10db/contracts';
-import {
-  Accordion,
-  Anchor,
-  Badge,
-  Code,
-  Group,
-  Kbd,
-  Radio,
-  Spoiler,
-  Stack,
-  Text,
-} from '@mantine/core';
+import { Accordion, Anchor, Badge, Code, Group, Kbd, Radio, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode, RefObject } from 'react';
 import { z } from 'zod';
 import { CodeSpans } from '../../shell/code-spans';
+import { ShowAllFold } from '../../shell/show-all-fold';
 import { ExternalLink } from '../board/pull-request-link';
 import { TaskAttachments } from '../board/task-attachments';
 import { StepLogLink, useBatchActions } from './batch-card-actions';
@@ -146,16 +136,11 @@ export function CardBody({ item }: { readonly item: InboxItemDto }) {
   }
   // A long body folds to its first lines, so the answer sits near the top of the card.
   const body = (
-    <Spoiler
-      maxHeight={BODY_FOLD_PX}
-      showLabel="Show All"
-      hideLabel="Show Less"
-      styles={{ control: { marginTop: 'var(--mantine-spacing-xs)' } }}
-    >
+    <ShowAllFold maxHeight={BODY_FOLD_PX}>
       <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
         <CodeSpans text={item.body} />
       </Text>
-    </Spoiler>
+    </ShowAllFold>
   );
   // A failed run's skipped calls are folded behind a link under the words.
   const skipped = item.kind === InboxKind.Flag ? skippedCallsOf(item) : [];
