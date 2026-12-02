@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
-import { TaskId, TaskStatus, WorkstreamState, type ProjectId } from '@10db/contracts';
+import {
+  TaskId,
+  TaskStatus,
+  WorkstreamState,
+  type ProjectDto,
+  type ProjectId,
+} from '@10db/contracts';
 import {
   getAppSetting,
   getProject,
@@ -105,6 +111,20 @@ export async function waitForUnownedFix(
 }
 
 /**
+ * The areas the project's fix task for `paths` claims: the ones that cover the files, else the
+ * project's first, since a task needs an area to work in.
+ */
+export function unownedFixAreas(
+  project: Pick<ProjectDto, 'areas' | 'hazards'>,
+  paths: readonly string[],
+): string[] {
+  const covering = paths.flatMap((p) => classifyPath(p, project.areas, project.hazards).areas);
+  return covering.length > 0
+    ? [...new Set(covering)]
+    : project.areas.slice(0, 1).map((a) => a.name);
+}
+
+/**
  * The project's fix task for `signature`, filed here when none exists or the last one landed and the
  * failure came back. A task that was cancelled or failed is returned as it is: no second task is filed
  * for the same failure.
@@ -124,13 +144,7 @@ export function fileUnownedFix(
   if (known !== null && fixOutcome(w.tx, known.taskId) !== 'done')
     return { ...known, filed: false };
   const files = input.paths.join(', ');
-  const project = getProject(w.tx, input.projectId);
-  const covering = input.paths.flatMap(
-    (p) => classifyPath(p, project.areas, project.hazards).areas,
-  );
-  // A task needs an area to work in: the ones that cover the files, else the project's first.
-  const areas =
-    covering.length > 0 ? [...new Set(covering)] : project.areas.slice(0, 1).map((a) => a.name);
+  const areas = unownedFixAreas(getProject(w.tx, input.projectId), input.paths);
   const task = insertTask(w, input.projectId, {
     title: `Fix the failing check in ${input.paths.slice(0, 2).join(', ')}${input.paths.length > 2 ? ' and more' : ''}`,
     description: [

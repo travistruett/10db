@@ -70,6 +70,7 @@ export {
   fileUnownedFix,
   GATE_FILES_POLL_MS,
   INFRA_RERUN_MS,
+  unownedFixAreas,
   waitForUnownedFix,
 } from './unowned-fix';
 export {

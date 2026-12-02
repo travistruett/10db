@@ -27,6 +27,7 @@ const facts = (over: Partial<GateFacts> = {}): GateFacts => ({
   infra: null,
   infraSeenElsewhere: false,
   rerunUsed: false,
+  fixBlocked: false,
   ...over,
 });
 
@@ -67,6 +68,11 @@ describe('gateBlame', () => {
       facts({ named: [file('a.py')], signature: null }),
       'unowned',
       { signature: 'a.py' },
+    ],
+    [
+      '4: unowned files whose fix task would wait on the run’s own claim are the run’s own',
+      facts({ named: [file('a.py')], fixBlocked: true }),
+      'own',
     ],
     [
       'a mix of an owned file and an unowned one is the run’s own',

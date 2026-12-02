@@ -7327,6 +7327,10 @@ export function createRunner(opts: RunnerOptions): Runner {
           ownShas: gate.ownShas,
           baseChanged: [],
           rerunUsed: gate.rerunUsed,
+          // A held run keeps its claims, so a fix task needing one of its areas would wait on it.
+          heldAreas: activeClaims(db, row.id)
+            .filter((c) => c.kind === ClaimKind.Area)
+            .map((c) => c.name),
         },
       ),
     );

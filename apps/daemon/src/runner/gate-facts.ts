@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { EvidenceKind, type WorkstreamId } from '@10db/contracts';
 import {
+  getProject,
   getWorkstreamRow,
   newestEvidenceOfKind,
   projectGateVerdicts,
@@ -13,6 +14,7 @@ import {
   infraSignature,
   landedRunOf,
   TIMEOUT_LINE,
+  unownedFixAreas,
   type GateFacts,
   type GateFactsInput,
   type GateFileFacts,
@@ -93,6 +95,14 @@ export async function gateFacts(
   }
   const infra = named.length === 0 && !ownNamed && !input.timedOut ? infraLineOf(input.tail) : null;
   const line = input.timedOut ? TIMEOUT_LINE : infra;
+  const held = new Set(input.heldAreas);
+  const fixAreas =
+    held.size === 0 || named.length === 0
+      ? []
+      : unownedFixAreas(
+          getProject(db, input.row.projectId),
+          named.map((f) => f.path),
+        );
   return {
     scope: input.scope,
     timedOut: input.timedOut,
@@ -103,6 +113,7 @@ export async function gateFacts(
     infra,
     infraSeenElsewhere: line !== null && seenElsewhere(deps, input, line),
     rerunUsed: input.rerunUsed,
+    fixBlocked: fixAreas.some((a) => held.has(a)),
   };
 }
 

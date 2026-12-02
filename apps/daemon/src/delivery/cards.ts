@@ -1048,8 +1048,8 @@ export const shipCards = {
     };
   },
   /**
-   * The gate's card where 10db files no fix (`legacy_card`: a Workbench pass's batch, or one in a separate
-   * local copy), or where the fix task could not be filed. `note` says why the gate ran without the batch's base as origin has it, when it did.
+   * The gate's card where 10db files no fix (a Workbench pass's batch, which only its close ships), or
+   * where the fix task could not be filed. `note` says why the gate ran without the batch's base as origin has it, when it did.
    * `steps` are the failing steps the gate named, each with its failing tests and log; with none, the
    * card quotes the gate's last output. `reran` says 10db already ran this gate a second time by itself.
    */
@@ -1085,23 +1085,6 @@ export const shipCards = {
       title: `${notShipped(batch)}: conflict markers from the merge of ${batch.baseBranch} are still in the branch`,
       body: `10db merged origin/${batch.baseBranch} into the branch for a task's gate and left git's conflict markers for a session to resolve. They are still in:\n${listPaths(paths)}\n\nNo gate ran and nothing was pushed. Start a fix task on this work to resolve them (it reopens it), or resolve them by hand in its worktree and commit, then press Try Again in a task's drawer on the Board to ship again.`,
       detail: answers(batch),
-    }),
-  }),
-  /**
-   * The second run 10db made by itself failed in tests the batch didn't change too: the failure looks
-   * like the batch's surroundings, so the card offers Retry and Abandon and no fix task. Raised only for a
-   * batch 10db files no fix for (`legacy_card`); any other batch gets `outOfMoves`.
-   */
-  gateFailedUnrelated: (
-    batch: BatchDto,
-    note: string | null,
-    steps: readonly GateStepFailure[],
-  ): ShipFailure => ({
-    failure: BatchFailure.GateFailed,
-    card: shipCard(batch, {
-      title: `${notShipped(batch)}: the gate failed twice, in tests it didn't change`,
-      body: `${note === null ? '' : `${note}\n\n`}This failure looks unrelated to this work. ${RERAN}, and it failed again in tests this work didn't change, so a flaky test, the base branch or this machine is the likelier cause. 10db started no fix session.\n\n${stepsText(steps)}\n\nPress Try Again to run the gate and ship again, or Give Up to drop the work; both are here and in a task's drawer on the Board. Nothing was merged.`,
-      detail: stepsDetail(batch, steps),
     }),
   }),
   gateTimedOut: (

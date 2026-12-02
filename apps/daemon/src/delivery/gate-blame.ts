@@ -23,6 +23,8 @@ export interface GateFactsInput {
   /** The files the base changed since the run started (a copy's). */
   readonly baseChanged: readonly string[];
   readonly rerunUsed: boolean;
+  /** The areas the run claims while its gate runs; none at ship, where every member has finished. */
+  readonly heldAreas: readonly string[];
 }
 
 /** Another task in the folder that can still write a file a gate failed on. */
@@ -63,6 +65,11 @@ export interface GateFacts {
   readonly infraSeenElsewhere: boolean;
   /** This run's gate already ran again once for an infrastructure failure. */
   readonly rerunUsed: boolean;
+  /**
+   * The project's fix task for the named files would claim an area this run holds, so it could not
+   * start while the run waits for it.
+   */
+  readonly fixBlocked: boolean;
 }
 
 export type GateBlame =
@@ -92,7 +99,9 @@ function own(why: string): GateBlame {
  * 2. every named file has a run that can still settle it: foreign, held with no attempt;
  * 3. every named file's last writer passed its gate after writing it and no one wrote since: the run
  *    broke them (through a type or an import), its own;
- * 4. every named file has no owner and no passing gate behind it, in the project's own folder: unowned;
+ * 4. every named file has no owner and no passing gate behind it, in the project's own folder: unowned,
+ *    unless the fix task would need an area the run claims, where it would wait on the run that
+ *    waits on it: then the run's own;
  * 5. every named file is one the base changed, in a copy: the base's;
  * 6. no file is named and the output shows an infrastructure line: infra, rerun once for free, then
  *    again on a timer only when another run of the project hit it too, else the run's own;
@@ -115,6 +124,9 @@ export function gateBlame(facts: GateFacts): GateBlame {
       return own('the files were good when their writer finished, so this run broke them');
     }
     if (facts.scope === 'folder' && files.every((f) => f.owner === null && !f.writerPassed)) {
+      if (facts.fixBlocked) {
+        return own('the files lie in an area the run claims, where no fix task could start');
+      }
       return { kind: 'unowned', paths, signature: facts.signature ?? paths.join('\n') };
     }
     if (facts.scope === 'copy' && files.every((f) => facts.baseChanged.includes(f.path))) {

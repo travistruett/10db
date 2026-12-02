@@ -5,6 +5,7 @@ import {
   BatchFailure,
   BatchState,
   ConflictError,
+  COPY_NEEDS_REVIEW,
   EvidenceKind,
   InvalidError,
   isTerminal,
@@ -121,7 +122,7 @@ import {
   type DeliveryLimits,
 } from './context';
 import { fileFlakyTests, rerunFlaky, type FlakyTest } from './flaky-tests';
-import { gateFailureAction, failureSignature, type GateFailureAction } from './gate-failure-action';
+import { gateFailureAction, failureSignature } from './gate-failure-action';
 import { gateBlame, type GateBlame, type GateFacts, type GateFactsInput } from './gate-blame';
 import { gateTailLines } from './gate-failures';
 import { infraLineOf } from './gate-infra-lines';
@@ -701,10 +702,13 @@ export function createShipper(deps: ShipperDeps): Shipper {
         reason: 'works in its batch',
       },
     );
+    const plan = planForStart(w.tx, task.id);
+    // A copy lands only reviewed work, as a start into one is refused without a review step; the
+    // write rolls back and the gate's card is raised instead.
+    if (isLocalCopy(w.tx, batch.id) && !plan.steps.some((step) => step.role === StepRole.Review))
+      throw new InvalidError(COPY_NEEDS_REVIEW);
     // 10db filed this task and starts it itself: every session of it counts against the daily ceiling.
-    insertPlannedWorkstream(w, task.id, planForStart(w.tx, task.id), batch.id, {
-      selfStarted: true,
-    });
+    insertPlannedWorkstream(w, task.id, plan, batch.id, { selfStarted: true });
     return task.id;
   }
 
@@ -924,6 +928,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
             ownShas: own.shas,
             baseChanged: [],
             rerunUsed: reran,
+            heldAreas: [],
           }),
         );
       } catch (error) {
@@ -1634,9 +1639,9 @@ export function createShipper(deps: ShipperDeps): Shipper {
       }
     }
     if (first.gate.exitCode !== 0 && !flakesPassed) {
-      // A pass's batch never ships again by itself, and a separate copy's reopened batch would lose
-      // the landing a failure reports, so neither gets a fix task.
-      const eligible = batch.passId == null && getLocalCopy(db, batchId) === null;
+      // A separate copy gates before its landing writes the folder, so reopening it for a fix task
+      // loses nothing. A pass's batch ships only through its pass's close, which gates the pass's tip
+      // on its own path, so a fix task here could never ship it: it keeps the gate's card.
       type Run = NonNullable<Awaited<ReturnType<typeof gateOnce>>>;
       // What a failed run leads to: one more run, a fix task in the batch, or the card.
       const decide = async (
@@ -1646,17 +1651,16 @@ export function createShipper(deps: ShipperDeps): Shipper {
       ): Promise<boolean> => {
         const blame = await shipBlame(batch, checkout, steps, run.gate, check.command, reran);
         const signature = failureSignature(steps, run.gate.tail);
-        const planned = gateFailureAction({
+        const action = gateFailureAction({
           blame: blame.kind,
           reran,
           signature,
           fix: readGateFix(db, batchId, deps.limits.maxFixAttempts),
         });
-        // A batch that is not eligible keeps the card for a failure that is its own.
-        const action: GateFailureAction | { readonly kind: 'legacy_card' } =
-          !eligible && (planned.kind === 'fix' || planned.kind === 'out_of_moves')
-            ? { kind: 'legacy_card' }
-            : planned;
+        if (batch.passId != null && (action.kind === 'fix' || action.kind === 'out_of_moves')) {
+          fail(batch, shipCards.gateFailed(batch, run.gate, cardNote(run), steps, reran, name));
+          return false;
+        }
         // The gate runs once more after a hold or a crash, and the table is read afresh.
         const runAgain = async (reranNow: boolean): Promise<boolean> => {
           const next = await gateOnce();
@@ -1780,14 +1784,6 @@ export function createShipper(deps: ShipperDeps): Shipper {
                 name,
                 deps.limits.maxFixAttempts,
               ),
-            );
-            return false;
-          case 'legacy_card':
-            fail(
-              batch,
-              blame.kind === 'base' && reran
-                ? shipCards.gateFailedUnrelated(batch, cardNote(run), steps)
-                : shipCards.gateFailed(batch, run.gate, cardNote(run), steps, reran, name),
             );
             return false;
         }
@@ -2068,11 +2064,15 @@ export function createShipper(deps: ShipperDeps): Shipper {
       );
   }
 
-  /** A separate copy's reopened batch would lose the landing a failure reports, so it gets no gate fix. */
+  /**
+   * A separate copy whose landing may have written the builder's folder keeps its journal until it
+   * settles, so it takes no fix task that would reopen it; any other failed copy does.
+   */
   function refuseLocalCopyFix(batch: BatchDto): void {
-    if (getLocalCopy(db, batch.id) !== null)
+    const copy = getLocalCopy(db, batch.id);
+    if (copy !== null && isLivePromoting(copy))
       throw new ConflictError(
-        `Batch "${batch.title}" lands in a separate local copy; 10db files no gate fix for it`,
+        `Batch "${batch.title}": a landing is settling in your folder; press Retry on its card to settle it first`,
       );
   }
 
