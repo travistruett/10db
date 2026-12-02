@@ -73,7 +73,7 @@ import {
 import type { Judge } from '../judge';
 import { askOwnershipShadow } from '../ownership';
 import { commitAdaptsMerge, insertPlannedWorkstream, planForStart, revertOfRun } from '../team';
-import { raiseGateHostCards, withdrawCard } from '../inbox';
+import { raiseGateHostCards, withdrawCard, type HeldCauses } from '../inbox';
 import { takeFoundHostsReading } from '../registries';
 import { BlockedRun, gateTimeoutFor, type GateResult, type GateRunner } from '../verify';
 import { gateNote, type BaseUpdate, type BaseUpdates } from './base-update';
@@ -249,6 +249,8 @@ export interface ShipperDeps extends DeliveryContext {
    * copy is unless it lies outside the batch.
    */
   readonly gateFacts?: (input: GateFactsInput) => Promise<GateFacts>;
+  /** Told when a ship gate is held on others' files or crashes, so the project's cause card counts the batch. */
+  readonly causes?: HeldCauses;
 }
 
 export interface Shipper {
@@ -1702,11 +1704,20 @@ export function createShipper(deps: ShipperDeps): Shipper {
               { batchId, paths: blame.paths, on: blame.owner.workstreamId },
               'ship gate failed only on another task’s files; waiting for it to settle them',
             );
-            // Reread until no run is left that can settle the files, as a lane's gate does.
-            for (;;) {
-              if (!(await waitFor(deps.clock, GATE_FILES_POLL_MS, signal))) return false;
-              const now = await shipBlame(batch, checkout, steps, run.gate, check.command, reran);
-              if (now.kind !== 'foreign') break;
+            const endHold = deps.causes?.holdStarted({
+              projectId: batch.projectId,
+              key: batchId,
+              line: `Batch "${batch.title}" waits for "${blame.owner.title}"'s files: ${blame.paths.join(', ')}`,
+            });
+            try {
+              // Reread until no run is left that can settle the files, as a lane's gate does.
+              for (;;) {
+                if (!(await waitFor(deps.clock, GATE_FILES_POLL_MS, signal))) return false;
+                const now = await shipBlame(batch, checkout, steps, run.gate, check.command, reran);
+                if (now.kind !== 'foreign') break;
+              }
+            } finally {
+              endHold?.();
             }
             return runAgain(reran);
           }
@@ -1728,10 +1739,20 @@ export function createShipper(deps: ShipperDeps): Shipper {
               gateNotices.heldOnFix(getTask(db, fix.taskId).title, blame.paths),
             );
             if (fix.filed) deps.onWorkQueued();
-            const waited = await waitForUnownedFix(
-              { db, git: deps.git, clock: deps.clock },
-              { taskId: fix.taskId, checkout, paths: blame.paths, signal },
-            );
+            const endHold = deps.causes?.holdStarted({
+              projectId: batch.projectId,
+              key: batchId,
+              line: `Batch "${batch.title}" waits for fix task "${getTask(db, fix.taskId).title}": ${blame.paths.join(', ')}`,
+            });
+            let waited: Awaited<ReturnType<typeof waitForUnownedFix>>;
+            try {
+              waited = await waitForUnownedFix(
+                { db, git: deps.git, clock: deps.clock },
+                { taskId: fix.taskId, checkout, paths: blame.paths, signal },
+              );
+            } finally {
+              endHold?.();
+            }
             return waited === 'settled' ? runAgain(reran) : false;
           }
           case 'infra_rerun': {
@@ -1742,6 +1763,13 @@ export function createShipper(deps: ShipperDeps): Shipper {
               batchId,
               gateNotices.crashed(blame.line.label, timed ? INFRA_RERUN_MS / 60_000 : null),
             );
+            if (timed)
+              deps.causes?.gateCrashed({
+                projectId: batch.projectId,
+                key: batchId,
+                line: `Batch "${batch.title}": ${blame.line.label}`,
+                label: blame.line.label,
+              });
             if (timed && !(await waitFor(deps.clock, INFRA_RERUN_MS, signal))) return false;
             return runAgain(true);
           }

@@ -232,8 +232,11 @@ import type { Git } from '../git';
 import { coverageSubjects, sumCoverage, type WatchpointCoverageReader } from '../watchpoints';
 import { hazardAssessmentDto, type HazardAssessor } from '../hazards';
 import {
+  closeCause,
   createActivityActions,
   earlierMcpApproval,
+  ProjectCause,
+  projectCauseKey,
   readDelegation,
   requestMcpApproval,
   setDelegation,
@@ -1505,7 +1508,8 @@ export function createServices(deps: {
       const port = deps.daemonPort();
       if (patch.appUrl != null && port !== null && isDaemonAddress(patch.appUrl, port))
         throw new InvalidError(APP_URL_IS_DAEMON);
-      await refuseMissingDefaultBranch(getProject(db, id), patch);
+      const was = getProject(db, id);
+      await refuseMissingDefaultBranch(was, patch);
       // Areas the builder saved stand as saved: no label is guessed onto them after.
       const saved =
         patch.accountId === undefined
@@ -1519,6 +1523,20 @@ export function createServices(deps: {
       if (patch.areas !== undefined && patch.accountId !== undefined)
         deps.state.write((ctx) => {
           dropPendingPageLabels(ctx, id);
+        });
+      // A changed workspace setting is what the shared-folder card asked for: it closes.
+      if (
+        saved.workspaceMode !== was.workspaceMode ||
+        saved.localCopies !== was.localCopies ||
+        JSON.stringify(saved.isolate) !== JSON.stringify(was.isolate)
+      )
+        deps.state.write((ctx) => {
+          closeCause(
+            ctx,
+            id,
+            projectCauseKey(ProjectCause.Folder, id),
+            'The project’s workspace setting changed',
+          );
         });
       return saved;
     },

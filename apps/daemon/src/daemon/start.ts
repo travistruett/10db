@@ -383,6 +383,9 @@ import {
   createParkAnswers,
   createPrecedentService,
   createStatusSweep,
+  createCauseSweep,
+  createCauseAnswers,
+  createHeldCauses,
   isPassLocalhostCard,
   leftWithBuilder,
   PassLocalhostChoice,
@@ -1217,6 +1220,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   let chatWorkRef: ChatWorkService | null = null;
   let scheduler: Scheduler | null = null;
   let stallWatch: StallSweep | null = null;
+  // An answer to a project's shared-folder or gate-crash card closes it; Run Gate Again frees its held gates.
+  const causeAnswers = createCauseAnswers({
+    releaseHeldGates: (projectId) => runner?.releaseHeldGates(projectId) ?? 0,
+  });
   // A waiting update drains the factory: no lane, session, task gate or ship starts until it installs.
   const updateDrain = createDrain();
   // Up from the moment an install takes over until the app quits or the install fails. An install at
@@ -1413,11 +1420,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       const reverting = guardrailAnswers?.onAnswer(ctx, item, answer);
       // Merge or Close on a held pull request's card: the approval is stored in this write.
       const holding = guardrailHoldAnswers?.onAnswerInWrite(ctx, item, answer);
-      if (retried === null && reverting === undefined && holding === undefined) return after;
+      const causeDone = causeAnswers.onAnswerInWrite(ctx, item, answer);
+      if (
+        retried === null &&
+        reverting === undefined &&
+        holding === undefined &&
+        causeDone === undefined
+      )
+        return after;
       return () => {
         after?.();
         reverting?.();
         holding?.();
+        causeDone?.();
         if (retried !== null) lateLinearReporter?.wake(retried);
       };
     },
@@ -2002,8 +2017,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       return outcome;
     },
   };
+  const heldCauses = createHeldCauses({
+    state,
+    clock,
+    logger: logger.child({ component: 'cause' }),
+  });
   const shipper = createShipper({
     ...delivery,
+    causes: heldCauses,
     gate: shipGate,
     holdShips: () => updateDrain.draining,
     baseUpdates,
@@ -2746,6 +2767,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     jobs: deliveryJobs,
     gate,
     gateWaits: queueWaits,
+    causes: heldCauses,
     baseUpdates,
     migrationsBase,
     putBackSaved: (id, signal) => putBackAtStart(delivery, id, signal),
@@ -2868,6 +2890,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     state,
     clock,
     logger: logger.child({ component: 'status-sweep' }),
+  });
+  // A project's shared-folder or gate-crash card closes once it has ended.
+  const causeSweep = createCauseSweep({
+    state,
+    clock,
+    logger: logger.child({ component: 'cause-sweep' }),
   });
 
   // The changed-files check after a page's turn (Workbench spec §8.1): advice, through the shared
@@ -4767,6 +4795,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   createdScheduler.start();
   stallSweep.start();
   statusSweep.start();
+  causeSweep.start();
   createdScheduler.requestTick();
   loadGuard.start();
   prWatch.start();
@@ -4818,6 +4847,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       await evalSweeps.stopAll();
       stallSweep.stop();
       statusSweep.stop();
+      causeSweep.stop();
       precedents.stop();
       // A move under way leaves its worktree and its row for the next start to finish.
       chatMovesAbort.abort();

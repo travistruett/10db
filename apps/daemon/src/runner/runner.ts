@@ -350,6 +350,7 @@ import {
   outOfMovesFields,
   withdrawFailedCard,
   withdrawPrerequisiteCards,
+  type HeldCauses,
   type InboxService,
   type WaitObserver,
   BY_ANSWER,
@@ -630,6 +631,8 @@ export interface RunnerOptions {
   /** The daemon's delivery jobs, which a pass task's kept work is written beside. */
   readonly jobs: DeliveryJobs;
   readonly gate: GateRunner;
+  /** Told when a run's gate is held on others' files or crashes, so the project's cause card counts it. */
+  readonly causes?: HeldCauses;
   /**
    * Told while a verifying run's gate waits for a gate slot or its batch's gate turn, and when that
    * wait is over: the run shows the wait, and the stall sweep does not count it as idle.
@@ -757,6 +760,12 @@ export interface Runner {
   stopAccount(accountId: AccountId, reason: StopReason): Promise<void>;
   stopAll(reason: StopReason): Promise<void>;
   isRunning(id: WorkstreamId): boolean;
+  /**
+   * Ends the wait of each of the project's runs whose gate is held (on others' files, a fix task or a crash),
+   * so its gate runs again now; answers how many it ended. A run being cancelled or stopped is not released:
+   * the stop wins. A hold that has been released counts no attempt either.
+   */
+  releaseHeldGates(projectId: ProjectId): number;
   /**
    * Stops a stalled run's session and gate and queues it again from its latest handoff, claims kept and
    * one recovery attempt charged, with its record and notice in the same write. One call per run at a
@@ -1211,6 +1220,8 @@ interface Control {
   requestHandoff: ((cause: HandoffCause, reason: string) => void) | null;
   /** Set while the gate runs; aborting it kills the gate's process group. */
   gateAbort: AbortController | null;
+  /** Set while the run's gate is held off, not running: ends the hold so the gate runs again now. */
+  releaseHold: (() => void) | null;
   /**
    * The acceptance check's calls. A stop ends them, a pause excepted: the decisions account's judge is not the
    * build account whose limit paused the run.
@@ -7393,12 +7404,25 @@ export function createRunner(opts: RunnerOptions): Runner {
         });
       });
     };
+    // The builder's Run Gate Again ends the hold like an abort that is not a stop; a stop still wins.
+    let released = false;
+    ctl.releaseHold = () => {
+      released = true;
+      abort.abort();
+    };
+    let endHold: (() => void) | null = null;
     try {
       let outcome: 'settled' | 'stopped';
       switch (blame.kind) {
         case 'foreign': {
           const { owner } = blame;
           const files = blame.paths.join(', ');
+          endHold =
+            opts.causes?.holdStarted({
+              projectId: row.projectId,
+              key: id,
+              line: `"${title}" waits for "${owner.title}"'s files: ${files}`,
+            }) ?? null;
           opts.gateWaits?.gateFiles(id, { title: owner.title, paths: blame.paths, on: owner });
           notice(
             `${title} waits for "${owner.title}" to settle files its gate read`,
@@ -7437,6 +7461,12 @@ export function createRunner(opts: RunnerOptions): Runner {
             }),
           );
           const fixTitle = getTask(db, fix.taskId).title;
+          endHold =
+            opts.causes?.holdStarted({
+              projectId: row.projectId,
+              key: id,
+              line: `"${title}" waits for fix task "${fixTitle}": ${blame.paths.join(', ')}`,
+            }) ?? null;
           opts.gateWaits?.gateFix(id, { title: fixTitle, paths: blame.paths, taskId: fix.taskId });
           notice(
             `${title} waits for the fix task "${fixTitle}"`,
@@ -7463,6 +7493,12 @@ export function createRunner(opts: RunnerOptions): Runner {
             label: blame.line.label,
             everyMinutes: INFRA_RERUN_MS / 60_000,
           });
+          opts.causes?.gateCrashed({
+            projectId: row.projectId,
+            key: id,
+            line: `"${title}": ${blame.line.label}`,
+            label: blame.line.label,
+          });
           notice(
             `${title}'s check keeps failing: ${blame.line.label}`,
             `Another task's check failed the same way within the hour, so this is the machinery, not the code: ${blame.line.label}. The task is not sent back and loses no attempt. The check runs again in ${String(INFRA_RERUN_MS / 60_000)} minutes.`,
@@ -7475,9 +7511,12 @@ export function createRunner(opts: RunnerOptions): Runner {
         cancelNow(id, ctl.fence);
         return false;
       }
+      if (released) outcome = 'settled';
       return outcome === 'settled' && !leavesStateAlone(stopRequested(ctl));
     } finally {
       ctl.gateAbort = null;
+      ctl.releaseHold = null;
+      endHold?.();
       opts.gateWaits?.endGate(id);
     }
   }
@@ -7932,6 +7971,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         handle: null,
         requestHandoff: null,
         gateAbort: null,
+        releaseHold: null,
         acceptAbort: null,
         holdAbort: null,
         parked: false,
@@ -7987,6 +8027,15 @@ export function createRunner(opts: RunnerOptions): Runner {
       await Promise.all([...active.keys()].map((id) => runner.stop(id, reason)));
     },
     isRunning: (id) => active.has(id),
+    releaseHeldGates(projectId) {
+      let released = 0;
+      for (const ctl of active.values()) {
+        if (ctl.projectId !== projectId || ctl.releaseHold === null) continue;
+        ctl.releaseHold();
+        released += 1;
+      }
+      return released;
+    },
     restartStalled(id, restartOpts = {}) {
       const pending = restarting.get(id);
       if (pending) return pending;

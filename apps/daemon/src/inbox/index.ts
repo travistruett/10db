@@ -114,6 +114,17 @@ export {
 export { blockedBySetup, failureCauseLine } from './failure-cause';
 export { CauseChoice, causeSymptomsOf } from './cause-detail';
 export { causeFor, planAttach, SymptomKind, type Symptom } from './cause';
+export { createHeldCauses, type HeldCauses } from './held-causes';
+export { createCauseSweep, type CauseSweep } from './cause-sweep';
+export {
+  attachToProjectCause,
+  closeCause,
+  noteClaimWrites,
+  ProjectCause,
+  projectCauseKey,
+  projectCauseOfKey,
+} from './project-cause';
+export { createCauseAnswers, type CauseAnswers } from './cause-answers';
 export {
   flagFailedRun,
   noteOnFailedCard,

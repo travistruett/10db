@@ -1,6 +1,7 @@
 import {
   BuilderOwns,
   CARD_NO_PUSH,
+  CARD_OPENS,
   CARD_RESOLUTION,
   clipText,
   InboxState,
@@ -73,8 +74,8 @@ export const CAUSE_CRASH_LABEL = 'crashLabel';
 /** The detail key holding the requests for another workspace counted on the folder cause. */
 export const WORKSPACE_ASKS = 'workspaceAsks';
 const CLAIM_WRITES = 'claimWrites';
-/** The detail key a card carries to tell the desktop where its first answer leads. */
-export const CARD_OPENS = 'opens';
+/** The detail key marking a card as a project's cause, valued by which one. */
+export const CAUSE_CARD = 'projectCause';
 
 const Lines = z
   .array(z.object({ key: z.string(), line: z.string(), at: z.string() }))
@@ -322,6 +323,7 @@ function openCause(
   const key = projectCauseKey(cause, projectId);
   const name = getProject(ctx.tx, projectId).name;
   let detail: Record<string, Json> = {
+    [CAUSE_CARD]: cause,
     [CAUSE_OPENED_AT]: ctx.now,
     [CAUSE_ACTIVITY_AT]: ctx.now,
     ...(crashLabel === null ? {} : { [CAUSE_CRASH_LABEL]: crashLabel }),

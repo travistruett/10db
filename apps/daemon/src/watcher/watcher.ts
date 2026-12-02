@@ -70,6 +70,7 @@ import type { FlagInput, InboxService } from '../inbox';
 import {
   isSensitiveStray,
   isTrusted,
+  noteClaimWrites,
   readSmallFile,
   sensitiveDetail,
   shaOf,
@@ -677,6 +678,16 @@ export function createWatcher(deps: {
       const writers = writersOf(f.path);
       return `${labelled(site, f.path)}: written while ${writers.length === 0 ? 'no task was working' : names(writers)} worked, inside the claim of ${names(f.holders)}`;
     };
+    // Counted on the project's shared-folder card when one is open, or this makes the third within an hour
+    // that opens it; the card says each write, so the notice would only repeat it.
+    const counted = deps.state.write((ctx) =>
+      noteClaimWrites(
+        ctx,
+        project.id,
+        fresh.map((f) => ({ key: foreignNoticeKey(site.scope, f.path), line: line(f) })),
+      ),
+    );
+    if (counted) return;
     deps.inbox.notice({
       tier: CardTier.Notice,
       projectId: project.id,
