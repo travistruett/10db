@@ -25,6 +25,7 @@ import {
 import {
   activeClaims,
   copyHazardNames,
+  listSessions,
   findOpenPass,
   passAreasOf,
   getAppSetting,
@@ -101,6 +102,7 @@ import {
   changedConfigKeys,
   findForeignClaimWrites,
   findStrays,
+  findWrittenDuring,
   foreignBulkFoldKey,
   isAlwaysIgnored,
   isConfigFile,
@@ -991,6 +993,49 @@ export function createWatcher(deps: {
     return { strays: findStrays(paths, project, claims), candidates };
   }
 
+  /** The unfinished runs of the project working in the checkout of `batchId` (null: the project's own). */
+  function lanesInCheckout(projectId: ProjectId, batchId: BatchId | null): WorkstreamId[] {
+    return listWorkstreamPlaces(db, { states: ACTIVE_STATES, projectId })
+      .filter((ws) => placeBatchOf(ws) === batchId)
+      .map((ws) => ws.id);
+  }
+
+  /**
+   * `strays` less each path a paused run wrote during its own sessions: a run that pauses on a claim, hazard or
+   * lane wait goes back to the queue holding no claims but keeps its uncommitted edits in the checkout, and
+   * those are still its own work, whatever claims it held when it wrote them. A path counts when it was last
+   * written while a session of one of `lanes` that is not running now was open, so a write between or after
+   * the sessions (the builder's, or a session outside 10db) is still a stray. A running lane is judged as
+   * before: its write outside its claims is carded. Only lanes working in this checkout belong in `lanes`.
+   */
+  function withoutPausedWrites(
+    root: string,
+    strays: readonly string[],
+    lanes: readonly WorkstreamId[],
+  ): string[] {
+    if (strays.length === 0) return [...strays];
+    const now = deps.clock.now().getTime();
+    const windows = lanes
+      .filter((lane) => !LANE_STATES.includes(getWorkstreamRow(db, lane).state))
+      .flatMap((lane) =>
+        listSessions(db, lane).map((session) => ({
+          from: Date.parse(session.startedAt),
+          until: session.endedAt === null ? now : Date.parse(session.endedAt),
+        })),
+      );
+    if (windows.length === 0) return [...strays];
+    const own = new Set(
+      findWrittenDuring(strays, windows, (rel) => {
+        try {
+          return Math.floor(lstatSync(join(root, rel)).mtimeMs);
+        } catch {
+          return null;
+        }
+      }),
+    );
+    return strays.filter((rel) => !own.has(rel));
+  }
+
   /**
    * `foreign` less each path whose bytes and mode are what an active lane's own commits made it at its branch
    * tip: a lane's committed work went through the commit tool's claim check, so the file is its own work,
@@ -1762,7 +1807,13 @@ export function createWatcher(deps: {
     const project = forCheckout(getProject(db, projectId), batchId);
     const reported = paths.filter((rel) => changed.has(rel));
     const site = siteOf(project, batchId, entry.root);
-    const { strays, candidates } = straysIn(project, batchId, reported, ACTIVE_STATES, null);
+    const unclaimed = straysIn(project, batchId, reported, ACTIVE_STATES, null);
+    const candidates = unclaimed.candidates;
+    const strays = withoutPausedWrites(
+      entry.root,
+      unclaimed.strays,
+      lanesInCheckout(projectId, batchId),
+    );
     // Paths that can change what runs are flagged whatever the claims say, whether git reports them or not: a
     // claim over the whole repository covers a `.mcp.json` in it too. Claude Code's staging directory, as a
     // real directory, is its bookkeeping, and a sensitive directory holding only that is the `.claude/` a
@@ -1977,12 +2028,14 @@ export function createWatcher(deps: {
         root,
         withoutBookkeeping(ws.projectId, root, await deps.git.changedPaths(root)),
       );
-      const { strays, candidates } = straysIn(
-        project,
-        batchId,
-        changed,
-        STEP_END_CLAIM_STATES,
-        workstreamId,
+      const unclaimed = straysIn(project, batchId, changed, STEP_END_CLAIM_STATES, workstreamId);
+      const candidates = unclaimed.candidates;
+      // Another lane's pause leaves its edits here too, so a step end reads them as the batch does. The ending
+      // lane still runs, so its own sessions are skipped.
+      const strays = withoutPausedWrites(
+        root,
+        unclaimed.strays,
+        lanesInCheckout(ws.projectId, batchId),
       );
       // The ending lane's own write outside every claim is carded: its shell may have made it.
       const lanes = passLanes(project, batchId, workstreamId);
