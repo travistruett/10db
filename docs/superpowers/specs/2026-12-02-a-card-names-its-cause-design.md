@@ -94,8 +94,8 @@ task's own work:
 - **Others' files:** other lanes' committed E501s in `review/transitions.py` (twice); other lanes' uncommitted
   edits (twice); a stray migration followed by four 30-minute timeouts, after other lanes' changes widened the
   checks to eight apps.
-- **Crashes:** one dropped Postgres connection; one mypy INTERNAL ERROR; two eval-registry flakes, each failing a
-  different test.
+- **Crashes:** one dropped Postgres connection; one mypy INTERNAL ERROR; one task's eval-registry flakes (two runs, each failing a
+  different test).
 - **The folder itself was broken:** the E2E runner, which wanted a copy, and the workbook export, which failed
   while the folder's app returned 500.
 
@@ -152,7 +152,7 @@ Everything else keeps its own card, including any new kind.
 | Cause                                                                                                  | Opens when                                                                                                                                                                                                                                           | Symptoms that attach                                                                                                                                         | Closes when                                                                                                       | Card                                                                                                              |
 | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | **Failed run.** The failed run's own Task failed card; `causeFor` finds it by run id; its fold key is unchanged | the failure card exists                                                                                                                                                                                                                              | a queued run's Stuck stall whose `dependencyRunId` is that run **and** whose run has an open failure card (`dependencyRunId` is set for any dependency wait), and the waits-on cards behind it | the failure card closes (a retry or cancel already closes it)                                                        | the failure card gains "Holding up: N tasks", and Retry Dependency moves onto it                                  |
-| **Folder** (`cause:folder:<projectId>`)                                                                | a gate hold on others' files lasts 15 minutes; or a third write inside another task's claim lands within an hour; or any `workspace` proposal arrives. It opens with the holds and writes that tripped it already attached                            | gate holds (§4), claim writes off sensitive and guardrail paths, `workspace` proposals                                                                        | an hour passes with no hold, no claim write and no new workspace ask; or the project's workspace setting changes  | "Ampsio's shared folder is holding 6 tasks": whose files, which tasks, how many asked for a copy, and why          |
+| **Folder** (`cause:folder:<projectId>`)                                                                | a gate hold on others' files lasts 15 minutes; or a third write inside another task's claim lands within an hour; or any `workspace` proposal arrives. It opens with the holds and writes that tripped it already attached                            | gate holds (§4), claim writes off sensitive and guardrail paths, `workspace` proposals                                                                        | an hour passes with no hold, no claim write and no new workspace ask, and no workspace ask on it is unanswered; or the project's workspace setting changes; or the builder answers it  | "Ampsio's shared folder is holding 6 tasks": whose files, which tasks, how many asked for a copy, and why          |
 | **Gate crash** (`cause:gate-infra:<projectId>`)                                                        | two runs' gates fail with the same infrastructure signature (§4) within an hour                                                                                                                                                                      | gate failures with that signature                                                                                                                             | two gates of the project pass, the held runs' timed reruns included                                                | "Ampsio's gate keeps crashing: server conn crashed? (5 runs)": the line, the runs, Run Gate Again                 |
 
 The folder and gate-crash causes are the builder's, under the roadmap's §1 row 6 (your hands): the fix is a
@@ -202,6 +202,19 @@ has no line table to share. Stage 2's pure test feeds it the real tails from §1
 
 A Workbench pass's batch and a local-copy batch lose their `eligible` exclusion and get the fix task too
 (tsk_01a21f6d-3177).
+
+**Hold details**, for stage 2's plan:
+
+- **Row 2's end.** An uncommitted path's hold ends as built: the path is committed or reverted, or no owner is
+  left. A committed path's hold ends when the owner commits to that path again, or no owner is left. It doesn't end
+  at the first poll just because the path is no longer uncommitted.
+- **Row 3's proof.** Row 3 applies only when no other run has written in the folder since the writer's passing
+  gate. Otherwise the passing gate proves little (a third lane's change, or a gate scoped to its own files by
+  #1214), and the failure falls to row 4.
+- **Row 4 after its fix task.** A landed fix task's passing gate makes row 3 decide. A cancelled or failed fix task
+  leaves its signature on the folder cause, with no new task and no rerun, until the named files change.
+- **Before stage 3.** Stage 2 ships its holds before the cause cards exist. Until then, a hold with no open cause
+  posts today's gate-held notice.
 
 Folded in: tsk_01a21754 (held on one card, resumes when the base moves), tsk_01a234a8 (a held gate costs no
 attempt), tsk_01a234a1-46d4 (the hold names who left the files).
@@ -266,7 +279,7 @@ delegation off. These reach the builder at once, as the roadmap's §2 promises.
 | Stage | Size    | What                                                                                                                                                                                                                                       |
 | ----- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 1     | Feature | The cause seam (`causeFor`, the allow-list, idempotent attach, close with the cause) and the failed-run cause. Claim writes off sensitive and guardrail paths become notices. The radar title.                                               |
-| 2     | Core    | `gateBlame` for lane gates and ship gates; the extended hold, the evidence rule and the project fix task; the infra table and timed reruns; pass and local-copy batches get the fix task. It is recovery and delivery: its plan needs a state table for the hold (owner lands, cancelled, restarted, retried; fix task lands, cancelled; cause closes; daemon restart). |
+| 2     | Core    | `gateBlame` for lane gates and ship gates; the extended hold, the evidence rule and the project fix task; the infra table and timed reruns; pass and local-copy batches get the fix task. It is recovery and delivery: its plan needs a state table for the hold (owner lands, cancelled, restarted, retried, commits again; fix task lands, cancelled, fails; cause closes; daemon restart). |
 | 3     | Feature | The folder and gate-crash cause cards; `ProposalKind.Workspace` and the `propose` text; prerequisites waiting on the folder cause.                                                                                                       |
 | 4     | Core    | Agent first (§6), if §9 still shows 5 or more delegable cards a day reaching Open. Its plan needs a state table for the hold (answer, send-up, timeout, window ends, heartbeat lapses, restart, card refresh, withdrawal).               |
 | 5     | Small   | The sign-in recheck while its card is open.                                                                                                                                                                                                 |
