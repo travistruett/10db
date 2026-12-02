@@ -547,12 +547,12 @@ import {
   DEFAULT_RUNNER_LIMITS,
   gateFacts,
   handOverEdits,
+  ownsFolderWork,
   type Runner,
   type RunnerLimits,
   type StopPassLane,
   startTurnChecks,
   startWait,
-  subscribeLaneTakeOut,
   TURN_CHECK_TIMEOUT_MS,
   withTurnChecks,
 } from '../runner';
@@ -2788,7 +2788,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   if (closedNoticeCards > 0) {
     logger.info({ closed: closedNoticeCards }, 'closed open cards that are notices now');
   }
-  // One gate for the scheduler and the take-out of a failed run's work, which holds the run's Retry.
+  // One gate for the scheduler and the parks of a lane run's work, which hold the task's next start.
   const keptWork = createKeptWorkGate(delivery);
   const createdScheduler = createScheduler({
     state,
@@ -2811,6 +2811,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     connecting: () => accountService.connecting(),
     // A run in Your folder of a local project waits for its task's saved work to go back (call 33).
     keptWork,
+    // A lane run's work leaves Your folder before its claims go (the scheduler's park sweep).
+    parks: { ctx: delivery, gate: keptWork },
     modelWait,
     clock,
     instanceId,
@@ -3491,8 +3493,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // started task's saved work goes once its work lands.
   const unsubscribePassSettles = subscribePassSettles(bus, delivery);
   const unsubscribeKeptWork = subscribeKeptWorkLanding(bus, delivery);
-  // A failed Your-folder run of a Commit Directly project takes its work out of the folder.
-  const unsubscribeLaneTakeOut = subscribeLaneTakeOut(bus, delivery, keptWork);
   resumePassSettles(delivery);
   // A close a restart cut short goes on from its last step, once recovery has swept what the stopped
   // daemon left: its scratch gate's worktree and process are its own from here.
@@ -4578,6 +4578,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       handoffCauseOf: (id) => live.get(id)?.handoffCause() ?? null,
       claimWaits,
       handOverClaim: (handover) => handOverEdits({ state, git }, handover),
+      ownsFolderWork: (id, claims) => ownsFolderWork({ state, git }, id, claims),
+      askedToGiveWay: (id) => live.get(id)?.askedToGiveWay(),
       deliverMessage: (taskId, messageId) =>
         createdRunner.deliverMessage(taskId, messageId, { redo: false }),
       migrationsBase,
@@ -4834,7 +4836,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       unsubscribeSignOffWaits();
       unsubscribeMergedPasses();
       unsubscribeKeptWork();
-      unsubscribeLaneTakeOut();
       unsubscribePrWatch();
       await prWatch.stop();
       await Promise.all([replyWatches.stop(), timerWatch.stop()]);

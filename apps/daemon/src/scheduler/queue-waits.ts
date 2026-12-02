@@ -290,7 +290,16 @@ export const queueWait = {
     readonly holderState: WorkstreamState;
     /** The title of the failed holder's open card, if it has one. */
     readonly card: string | null;
+    /** Why the holder's park is held, when its work can't leave Your folder yet. */
+    readonly parkHeld?: string | null;
   }): FoundWait => {
+    if (input.parkHeld !== undefined && input.parkHeld !== null)
+      return {
+        kind: QueueWaitKind.Claim,
+        line: `for ${input.holderTitle}, whose work can't leave Your folder: ${input.parkHeld}`,
+        endless: false,
+        on: input.holder,
+      };
     const onCard = input.holderState === WorkstreamState.Failed && input.card !== null;
     const ended = isTerminal(input.holderState) && !onCard;
     return {

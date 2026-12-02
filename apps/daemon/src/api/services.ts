@@ -192,6 +192,7 @@ import type {
   DecisionId,
   GoalPassPagesDto,
   WorkbenchSetupDto,
+  AreaOverlapsDto,
   PassDto,
   PassId,
   PassOpenedDto,
@@ -549,6 +550,8 @@ export interface ApiServices extends PlanRecordServices {
    * the settings it suggests and the branch's unpushed commits. Reads only; 404 for a project there is none of.
    */
   workbenchSetup(projectId: ProjectId, signal?: AbortSignal): Promise<WorkbenchSetupDto>;
+  /** Which earlier area owns files each area also matches, read from the repository's tracked files. */
+  areaOverlaps(projectId: ProjectId): Promise<AreaOverlapsDto>;
   /** The page areas the goal's tasks committed in, read from git, for Work on This. */
   goalPassPages(goalId: GoalId): Promise<GoalPassPagesDto>;
   /** The task's turns, each with the files it changed against the turn before; reads git. */

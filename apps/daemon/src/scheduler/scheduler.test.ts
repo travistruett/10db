@@ -1,4 +1,5 @@
-import { createDeliveryJobs } from '../delivery';
+import { join } from 'node:path';
+import { createDeliveryJobs, createKeptWorkGate } from '../delivery';
 import { createFolderHold, type FolderHold } from '../folder-hold';
 import { rmSync } from 'node:fs';
 import {
@@ -72,8 +73,8 @@ import {
 import { ManualClock } from '../clock';
 import { ClaimWaits, parkedClaims, parkOnClaim } from '../mcp';
 import { createEventBus, createStateStore, type EventBus, type StateStore } from '../events';
-import { createGit, GitTrustError } from '../git';
-import { createInboxService, flagFailedRun, type InboxService } from '../inbox';
+import { createGit, GitTrustError, memoryPinStore } from '../git';
+import { createInboxService, type InboxService } from '../inbox';
 import { createStatusService } from '../status';
 import { silentLogger } from '../log';
 import { recoverOnStartup, systemProcesses } from '../recovery';
@@ -159,14 +160,13 @@ function scheduler(
   caps = { global: 4 },
   awaited: ReadonlySet<WorkstreamId> = new Set(),
   // The launch rule for saved Workbench work is the delivery harness's (kept-work-start.test.ts).
-  keptWork: {
-    ready(run: WorkstreamDto): boolean;
-    isTakingOut?(id: WorkstreamId): boolean;
-  } = { ready: () => true },
+  keptWork: { ready(run: WorkstreamDto): boolean } = { ready: () => true },
   waits?: ReturnType<typeof createQueueWaits>,
   claimWaits?: ClaimWaits,
+  parks?: NonNullable<Parameters<typeof createScheduler>[0]['parks']>,
 ) {
   return createScheduler({
+    ...(parks ? { parks } : {}),
     ...(waits ? { waits } : {}),
     ...(claimWaits ? { awaitedClaims: () => claimWaits.awaitedClaims() } : {}),
     folderHold,
@@ -676,6 +676,7 @@ describe('scheduler', () => {
         pollMs: 5,
         now: () => clock.now().getTime(),
         handOver: () => Promise.resolve([]),
+        ownsFolderWork: () => Promise.resolve(false),
         reportRepeat: () => null,
       });
       expect(wait.state.heldBy).toBe(a.workstream.id);
@@ -700,8 +701,8 @@ describe('scheduler', () => {
       expect(held(a.workstream.id)).toEqual(['api', 'ui']);
     });
 
-    // Value: protects=queued lanes launch while a failed lane run's card is unanswered, and Retry takes its areas again; fails_when=a failed lane run keeps claims a queued lane needs, or Retry cannot take them back; why_new=core claims and recovery, the Ampsio incident where seven lanes sat behind one unanswered out-of-moves card; no_claim=real take-out outcomes against git, or the wording on screen.
-    it('gives up the claims of a failed lane run a queued lane waits for, unless its take-out is running, and takes them again on Retry', async () => {
+    // Value: protects=a failed lane run keeps the claims over its files until a park has them out, and Retry takes its areas again; fails_when=a queued lane takes claims over files still in Your folder, or Retry cannot take them back; why_new=core claims and recovery, the Ampsio incident where seven lanes sat behind one unanswered out-of-moves card; no_claim=a park that succeeds (the lane-park and engine tests) or the wording on screen.
+    it('keeps the claims of a failed lane run whose park is held, so a queued lane waits, and takes them again on Retry', async () => {
       const failed = queue({}, ['api']);
       const waiter = add(failed.project, ['api']);
       claim(failed.workstream.id, failed.project, 'api');
@@ -712,35 +713,59 @@ describe('scheduler', () => {
         });
         transitionWorkstream(ctx, failed.workstream.id, { to: 'STARTING', fence: null });
         transitionWorkstream(ctx, failed.workstream.id, { to: 'FAILED', fence: null });
-        flagFailedRun(ctx, getWorkstreamRow(ctx.tx, failed.workstream.id), {
-          body: 'Out of moves.',
-        });
       });
+      // The project's folder is not a repository, so the park cannot move the files and is held.
+      const jobs = createDeliveryJobs(silentLogger);
+      const gate = createKeptWorkGate({ onWorkQueued: () => undefined });
+      const parks = {
+        ctx: {
+          state,
+          folderHold,
+          jobs,
+          logger: silentLogger,
+          git: createGit({
+            onRefused: () => undefined,
+            worktreeRoot: join(failed.project.repoPath, 'worktrees'),
+            pins: memoryPinStore(),
+          }),
+        },
+        gate,
+      };
+      const s = scheduler(undefined, undefined, gate, undefined, undefined, parks);
+      const posted = notices();
 
-      // A take-out still moving its files keeps the claims.
-      const takingOut = { ready: () => true, isTakingOut: () => true };
-      expect(await scheduler(undefined, undefined, takingOut).tick()).toBe(0);
+      expect(await s.tick()).toBe(0);
+      // The sweep parked the failed run in the background and the park kept its claims.
+      await waitFor(() => posted.length === 1 && !gate.isParking(failed.task.id));
       expect(held(failed.workstream.id)).toEqual(['api']);
+      expect(launched).toEqual([]);
 
-      expect(await scheduler().tick()).toBe(1);
-      expect(launched.map((l) => l.id)).toEqual([waiter.workstream.id]);
-      expect(held(failed.workstream.id)).toEqual([]);
-      expect(held(waiter.workstream.id)).toEqual(['api']);
-      const card = listInbox(store.db, { states: ['OPEN'] }).find((c) =>
-        c.targets.some((t) => t.workstreamId === failed.workstream.id),
-      );
-      expect(card?.body).toContain('Retry');
-      expect(card?.body).toContain('10db/lane-failed');
-
-      // Retry queues the run again; once the other lane is done it takes its area back.
+      // Retry queues the run again: it launches on the claims it kept; the waiter still waits.
       moveWorkstream(failed.workstream.id, 'QUEUED');
-      state.write((ctx) => {
-        for (const to of ['RUNNING', 'VERIFYING', 'DONE'] as const)
-          transitionWorkstream(ctx, waiter.workstream.id, { to, fence: null });
-        releaseClaims(ctx, waiter.workstream.id);
-      });
-      expect(await scheduler().tick()).toBe(1);
+      expect(await s.tick()).toBe(1);
+      expect(launched.map((l) => l.id)).toEqual([failed.workstream.id]);
       expect(held(failed.workstream.id)).toEqual(['api']);
+      expect(held(waiter.workstream.id)).toEqual([]);
+    });
+
+    // Value: protects=a new run of a task whose finished run still holds claims takes all of them; fails_when=the take-over releases a claim the old run took mid-session and does not take it again, leaving its files in the folder unclaimed; why_new=a claims defect found in review before merge (core claims); no_claim=a park that moves the files.
+    it('gives a new run of a task every claim its finished run held, not only the ones it asks for', async () => {
+      const old = queue({}, ['api']);
+      claim(old.workstream.id, old.project, 'api');
+      claim(old.workstream.id, old.project, 'ui');
+      moveWorkstream(old.workstream.id, 'STARTING');
+      moveWorkstream(old.workstream.id, 'FAILED');
+      const next = state.write((ctx) =>
+        insertWorkstream(ctx, old.task.id, {
+          first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+        }),
+      );
+
+      expect(await scheduler().tick()).toBe(1);
+
+      expect(launched.map((l) => l.id)).toEqual([next.id]);
+      expect(held(next.id)).toEqual(['api', 'ui']);
+      expect(held(old.workstream.id)).toEqual([]);
     });
 
     it('launches a run parked on a claim holding it once it frees, and says once in the Inbox when the wait passes an hour', async () => {

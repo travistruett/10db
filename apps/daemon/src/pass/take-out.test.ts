@@ -113,6 +113,7 @@ function expectTakenOut(world: PassWorld, label: string): void {
   expect.soft(getTaskKeptWork(db, task.id), label).toEqual({
     keptSha: world.git$('rev-parse', ref),
     keptBaseSha: world.opened.pass.startSha,
+    claims: [],
   });
   // Back on the Board, open, with its thread and no pass; its run cancelled, its page released.
   expect.soft(task, label).toMatchObject({ passId: null, status: 'open' });
@@ -250,7 +251,7 @@ describe('takeOut', () => {
     const start = w.opened.pass.startSha;
     const earlier = w.git$('commit-tree', '-p', start, '-m', 'Earlier', `${start}^{tree}`);
     w.git$('update-ref', keptRef(w.settings.id), earlier);
-    const saved = { keptSha: earlier, keptBaseSha: start };
+    const saved = { keptSha: earlier, keptBaseSha: start, claims: [] };
     w.h.state.write((ctx) => {
       setTaskKeptWork(ctx, w.settings.id, saved);
     });
@@ -556,7 +557,7 @@ describe('leavePassForBoard', () => {
           leavePassForBoard(ctx, {
             taskId: task.id,
             passId,
-            kept: { keptSha: 'b'.repeat(40), keptBaseSha: 'a'.repeat(40) },
+            kept: { keptSha: 'b'.repeat(40), keptBaseSha: 'a'.repeat(40), claims: [] },
             files: 1,
           });
         });

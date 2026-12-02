@@ -142,7 +142,11 @@ describe('Add Page', () => {
     w = await openPassWorld({ project: PROJECT });
     const home = w.h.addTask('Home: tidy', { areas: ['home'] });
     w.h.state.write((ctx) => {
-      setTaskKeptWork(ctx, home.id, { keptSha: 'b'.repeat(40), keptBaseSha: 'a'.repeat(40) });
+      setTaskKeptWork(ctx, home.id, {
+        keptSha: 'b'.repeat(40),
+        keptBaseSha: 'a'.repeat(40),
+        claims: [],
+      });
     });
     const putBacks: { taskId: string; inPass: boolean; messages: string[] }[] = [];
 
@@ -205,7 +209,7 @@ function keptWorkOf(task: TaskDto, files: Record<string, string>): string {
   const sha = w.git$('commit-tree', '--no-gpg-sign', tree, '-p', base, '-m', 'kept');
   w.git$('update-ref', `refs/10db/kept/${task.id}`, sha);
   w.h.state.write((ctx) => {
-    setTaskKeptWork(ctx, task.id, { keptSha: sha, keptBaseSha: base });
+    setTaskKeptWork(ctx, task.id, { keptSha: sha, keptBaseSha: base, claims: [] });
   });
   return sha;
 }

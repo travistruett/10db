@@ -1,5 +1,6 @@
 import { TaskStatus, WorkstreamState } from '@10db/contracts';
 import {
+  activeClaims,
   findOpenByFoldKey,
   getTask,
   getWorkstream,
@@ -10,7 +11,7 @@ import {
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
-import { handoffArgs } from '../../test/fixtures';
+import { handoffArgs, waitForAsync } from '../../test/fixtures';
 import type { FakeScriptBook } from '../sessions';
 
 // A run that calls wait_on_prerequisite stops starting sessions, whichever way its session ends, and
@@ -126,7 +127,11 @@ describe('a run waiting on a prerequisite', () => {
     await engine.runner.idle();
     expect(getWorkstream(db, workstream.id).state).toBe(WorkstreamState.Queued);
 
-    // The waiting run holds no claim, or the prerequisite on its area could never start.
+    // The waiting run keeps its claims until its park has put its files on its lane; only then can
+    // the prerequisite on its area start.
+    await waitForAsync(() =>
+      Promise.resolve(activeClaims(db, workstream.id).length === 0 || undefined),
+    );
     engine.launch(prerequisite.workstream.id);
     await engine.runner.idle();
     expect(getWorkstream(db, prerequisite.workstream.id).state).toBe(WorkstreamState.Done);

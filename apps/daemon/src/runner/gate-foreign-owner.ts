@@ -1,13 +1,6 @@
 import { WorkstreamState, type TaskId, type WorkstreamId } from '@10db/contracts';
-import {
-  activeClaims,
-  getProject,
-  getTask,
-  listWorkstreamPlaces,
-  type DbReader,
-  type WorkstreamRow,
-} from '@10db/db';
-import { findClaimed } from '../watcher';
+import { getTask, listWorkstreamPlaces, type DbReader, type WorkstreamRow } from '@10db/db';
+import { folderOwners } from '../delivery';
 
 /** Another task that works in the same folder and may yet commit or revert files the run's gate read. */
 export interface ForeignOwner {
@@ -41,17 +34,10 @@ export function foreignOwner(
   row: Pick<WorkstreamRow, 'projectId' | 'taskId'>,
   foreign: readonly string[],
 ): ForeignOwner | null {
-  const project = getProject(db, row.projectId);
-  // A run in a batch's worktree edits other files: only those in the project's own folder count.
+  // A run in a batch's worktree edits other files: only those in the project's own folder have an owner.
+  const owners = new Set(folderOwners(db, row.projectId, foreign).values());
   const owner = listWorkstreamPlaces(db, { projectId: row.projectId, states: CAN_SETTLE }).find(
-    (w) =>
-      w.taskId !== row.taskId &&
-      w.worktreePath === null &&
-      findClaimed(
-        foreign,
-        { areas: project.areas, hazards: project.hazards },
-        activeClaims(db, w.id).map((c) => ({ kind: c.kind, name: c.name })),
-      ).length > 0,
+    (w) => w.taskId !== row.taskId && owners.has(w.id),
   );
   if (owner === undefined) return null;
   return {

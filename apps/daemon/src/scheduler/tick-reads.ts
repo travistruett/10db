@@ -65,7 +65,11 @@ export interface TickReads {
   startsAfter(id: WorkstreamId): Date | null;
   /** What the task's dependencies still wait for; empty for a task with none, which reads nothing. */
   dependencyWaits(taskId: TaskId): readonly DependencyWait[];
-  claimConflict(ask: ClaimAsk): ReturnType<typeof claimConflictIn>;
+  /** The first claim of `ask` another run holds; a holder `ignoring` answers true for does not count. */
+  claimConflict(
+    ask: ClaimAsk,
+    ignoring?: (holder: WorkstreamId) => boolean,
+  ): ReturnType<typeof claimConflictIn>;
   /** The run that holds a claim, with its task's title. */
   holder(id: WorkstreamId): ClaimHolderRun;
   /** The title of the open failed card of a failed claim holder's task, or null when none is open. */
@@ -129,9 +133,14 @@ export function createTickReads(db: DbReader): TickReads {
       waits.set(taskId, known);
       return known;
     },
-    claimConflict(ask) {
+    claimConflict(ask, ignoring) {
       claims ??= activeClaimLookup(db);
-      return claimConflictIn(claims, ask);
+      if (ignoring === undefined) return claimConflictIn(claims, ask);
+      const lookup = claims;
+      return claimConflictIn((scope, request) => {
+        const held = lookup(scope, request);
+        return held !== undefined && ignoring(held.workstreamId) ? undefined : held;
+      }, ask);
     },
     holder(id) {
       const known = holders.get(id) ?? getClaimHolderRun(db, id);

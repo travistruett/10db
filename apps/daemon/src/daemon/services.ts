@@ -214,7 +214,8 @@ import type { EventBus, LiveFrames, StateStore } from '../events';
 import { inspectFolder, proposeAreas, proposeSetupAreas, type AreaNamer } from '../folders';
 import { dropPendingPageLabels } from './page-label-guess';
 import { adoptGoal } from '../goals';
-import { classifyPath } from '../guard';
+import { areaOverlaps, classifyPath } from '../guard';
+import { readTrackedFiles } from '../shape';
 import { taskSession } from '../chat';
 import {
   FiledEvalTask,
@@ -260,7 +261,7 @@ import {
 import type { AgentSkill } from '../agent-skill';
 import type { KeepAwake } from '../keep-awake';
 import type { OffsiteBackup } from '../backups';
-import { releaseReplacedLaneRun, type Runner } from '../runner';
+import type { Runner } from '../runner';
 import type { Admission, QueueWaits, Scheduler } from '../scheduler';
 import type { StatusService } from '../status';
 import { capacitySettings, machineFacts, setCapacitySettings } from '../load';
@@ -860,12 +861,6 @@ export function createServices(deps: {
       // couldn't take it again (none, or no longer open).
       const superseded: WorkstreamId | null =
         held?.state === WorkstreamState.Failed ? held.id : null;
-      // A failed lane run keeps its claims while its work is still in Your folder; the run that
-      // replaces it, and the tasks sharing its areas, could otherwise never start.
-      if (superseded)
-        deps.state.write((ctx) => {
-          releaseReplacedLaneRun(ctx, superseded);
-        });
       const project = getProject(db, getTask(db, taskId).projectId);
       // A task placed in a separate copy of a local project is cut a batch, as a pull-request task is.
       const inCopy =
@@ -1018,6 +1013,10 @@ export function createServices(deps: {
         signal,
       );
       return { areas, ...suggested };
+    },
+    areaOverlaps: async (projectId) => {
+      const project = getProject(db, projectId);
+      return areaOverlaps(await readTrackedFiles(project.repoPath), project);
     },
     passClosePreview: (passId) => deps.closes.preview(passId),
     closePass: (passId, input) => deps.closes.close(passId, input),
