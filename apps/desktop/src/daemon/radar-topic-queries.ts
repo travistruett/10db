@@ -6,6 +6,8 @@ import {
   ResearchTopicDetailDto,
   ResearchTopicDto,
   ResearchTopicListDto,
+  TopicRecommendationsDto,
+  type ProjectId,
   type ResearchTopicId,
   type ResearchTopicPatch,
   type StartTopicDraftBody,
@@ -34,6 +36,20 @@ export function useResearchTopics() {
   return useQuery({
     queryKey: topicKeys.list,
     queryFn: async () => readJson(await client.radar.topics.$get(), ResearchTopicListDto),
+    staleTime: LIST_FRESH_MS,
+  });
+}
+
+/** The release watches New Topic recommends for a project, from its own manifests. */
+export function useTopicRecommendations(project: ProjectId) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: ['radar', 'recommendations', project] as const,
+    queryFn: async () =>
+      readJson(
+        await client.radar.recommendations.$get({ query: { project } }),
+        TopicRecommendationsDto,
+      ),
     staleTime: LIST_FRESH_MS,
   });
 }

@@ -1,7 +1,10 @@
-import { TOPIC_STARTER_NAMES, type ProjectId } from '@10db/contracts';
-import { Button, Group, Modal, Stack, Text, UnstyledButton } from '@mantine/core';
-import { IconMessage2, type Icon } from '@tabler/icons-react';
-import type { ReactNode } from 'react';
+import { TOPIC_STARTER_NAMES, type ProjectId, type TopicRecommendation } from '@10db/contracts';
+import { Alert, Button, Group, Modal, Skeleton, Stack, Text, UnstyledButton } from '@mantine/core';
+import { IconMessage2, IconTag, type Icon } from '@tabler/icons-react';
+import { useNavigate } from '@tanstack/react-router';
+import { useState, type ReactNode } from 'react';
+import { useProjects } from '../../daemon/queries';
+import { useStartTopicDraft, useTopicRecommendations } from '../../daemon/radar-topic-queries';
 import { STARTER_CARDS, STARTERS, useStartTopic, type TopicStart } from './topic-templates';
 import classes from './new-topic-modal.module.css';
 
@@ -51,6 +54,51 @@ function Section({ title, children }: { readonly title: string; readonly childre
   );
 }
 
+/** Most projects that get a recommended section when the rail shows every project. */
+const SECTION_LIMIT = 3;
+
+const RELEASE_NOTE = 'When a release ships';
+
+/** Release watches read from one project's own manifests; nothing is shown while it loads in a list, or when none. */
+function RecommendedSection({
+  project,
+  name,
+  alone,
+  onStart,
+}: {
+  readonly project: ProjectId;
+  readonly name: string;
+  /** The rail shows one project, so a row-shaped skeleton holds the place while it loads. */
+  readonly alone: boolean;
+  readonly onStart: (project: ProjectId, recommendation: TopicRecommendation) => void;
+}) {
+  const found = useTopicRecommendations(project);
+  const list = found.data?.recommendations ?? [];
+  if (found.isPending && alone)
+    return (
+      <Section title={`For ${name}`}>
+        <Skeleton height={54} radius={0} />
+      </Section>
+    );
+  if (list.length === 0) return null;
+  return (
+    <Section title={`For ${name}`}>
+      {list.map((recommendation) => (
+        <Option
+          key={`${recommendation.release.source}:${recommendation.release.name}`}
+          icon={IconTag}
+          name={`${recommendation.displayName} releases`}
+          line={recommendation.why}
+          note={RELEASE_NOTE}
+          onClick={() => {
+            onStart(project, recommendation);
+          }}
+        />
+      ))}
+    </Section>
+  );
+}
+
 /**
  * The one place a topic starts: drafted with the assistant, from a template, or from scratch. Each opens the
  * New Topic wizard in the project given (the rail's).
@@ -68,10 +116,41 @@ export function NewTopicModal({
   readonly onStarted?: () => void;
 }) {
   const startTopic = useStartTopic(project);
+  const navigate = useNavigate();
+  const startDraft = useStartTopicDraft();
+  const [failure, setFailure] = useState<string | null>(null);
+  const projects = useProjects().data ?? [];
+  const shown =
+    project === null ? projects.slice(0, SECTION_LIMIT) : projects.filter((p) => p.id === project);
   const start = (how?: TopicStart): void => {
     onClose();
     onStarted?.();
     startTopic(how);
+  };
+  const startRecommended = (chosen: ProjectId, recommendation: TopicRecommendation): void => {
+    setFailure(null);
+    startDraft
+      .mutateAsync({
+        projects: { ids: [chosen] },
+        recommendation: {
+          release: recommendation.release,
+          displayName: recommendation.displayName,
+        },
+      })
+      .then(
+        (draft) => {
+          onClose();
+          onStarted?.();
+          void navigate({
+            to: '/radar/topics/$topicId',
+            params: { topicId: draft.id },
+            search: { recommended: 1 },
+          });
+        },
+        (error: unknown) => {
+          setFailure(error instanceof Error ? error.message : 'The topic could not be started.');
+        },
+      );
   };
   return (
     <Modal opened={opened} onClose={onClose} title="New Topic" size="lg">
@@ -80,6 +159,20 @@ export function NewTopicModal({
           A topic checks on a schedule or when a release ships, and files a report when something
           changed.
         </Text>
+        {failure === null ? null : (
+          <Alert color="red" title="Couldn't start the topic">
+            {failure}
+          </Alert>
+        )}
+        {shown.map((p) => (
+          <RecommendedSection
+            key={p.id}
+            project={p.id}
+            name={p.name}
+            alone={shown.length === 1}
+            onStart={startRecommended}
+          />
+        ))}
         <Section title="Brainstorm">
           <Option
             icon={IconMessage2}
