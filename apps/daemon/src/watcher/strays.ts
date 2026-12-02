@@ -1,5 +1,5 @@
 import { ClaimKind, WHOLE_PROJECT_PAGE, type ProjectDto, type WorkstreamId } from '@10db/contracts';
-import { classifyPath } from '../guard';
+import { classifyPath, holdsOwner } from '../guard';
 import { guardrailOf } from '../guardrails';
 import { isGitHousekeeping, isInsideClaudeCodeBookkeeping, nestedGitHousekeepingAt } from '../git';
 import { foldCase, GitDirPart, gitDirPart } from './git-dir-part';
@@ -132,43 +132,68 @@ export function foreignNoticeBulkKey(scope: string): string {
   return `foreign-claim-write:${scope}:bulk`;
 }
 
-/** Whether a held claim covers the path: one of its areas or hazards is held. */
+type HeldClaims = readonly { readonly kind: ClaimKind; readonly name: string }[];
+
+/** Whether the held claims cover the path: they hold what owns it (`owningClaim`). */
 function isClaimed(
   rel: string,
   project: Pick<ProjectDto, 'areas' | 'hazards'>,
-  held: ReadonlySet<string>,
+  held: HeldClaims,
 ): boolean {
   const hit = classifyPath(rel, project.areas, project.hazards);
   // The whole-project page covers every file but a hazard's, which is covered only by its hazard claim.
   if (hit.areas.includes(WHOLE_PROJECT_PAGE.name) && hit.hazards.length > 0)
-    return hit.hazards.every((h) => held.has(`hazard:${h}`));
+    return hit.hazards.every((h) => held.some((c) => c.kind === ClaimKind.Hazard && c.name === h));
+  return holdsOwner(rel, project, held);
+}
+
+/**
+ * Whether any held claim names one of the path's areas or hazards. A pass's pages are judged this way:
+ * a page covers every file its area matches, not only the files that area owns.
+ */
+function isInAnyClaim(
+  rel: string,
+  project: Pick<ProjectDto, 'areas' | 'hazards'>,
+  held: HeldClaims,
+): boolean {
+  const hit = classifyPath(rel, project.areas, project.hazards);
+  const holds = (kind: ClaimKind, name: string): boolean =>
+    held.some((c) => c.kind === kind && c.name === name);
+  if (hit.areas.includes(WHOLE_PROJECT_PAGE.name) && hit.hazards.length > 0)
+    return hit.hazards.every((h) => holds(ClaimKind.Hazard, h));
   return (
-    hit.areas.some((a) => held.has(`area:${a}`)) || hit.hazards.some((h) => held.has(`hazard:${h}`))
+    hit.areas.some((a) => holds(ClaimKind.Area, a)) ||
+    hit.hazards.some((h) => holds(ClaimKind.Hazard, h))
   );
 }
 
-function heldClaims(claims: readonly { readonly kind: ClaimKind; readonly name: string }[]) {
-  return new Set(claims.map((c) => `${c.kind}:${c.name}`));
-}
-
-/** Paths that no held claim covers: their areas and hazards are all unclaimed. */
+/** Paths no held claim names: none of their areas or hazards is held. */
 export function findStrays(
   paths: readonly string[],
   project: Pick<ProjectDto, 'areas' | 'hazards'>,
-  claims: readonly { readonly kind: ClaimKind; readonly name: string }[],
+  claims: HeldClaims,
 ): string[] {
-  const held = heldClaims(claims);
-  return paths.filter((rel) => !isClaimed(rel, project, held));
+  // Which card a write raises reads any claim the path falls in, as `findForeignClaimWrites` does: a
+  // hazard file inside a held area is inside that claim for the builder, though only the hazard owns it.
+  return paths.filter((rel) => !isInAnyClaim(rel, project, claims));
 }
 
-/** Paths a held claim covers: the complement of `findStrays` over the same claims. */
+/** Paths whose owning claim is held (`owningClaim`): what a run owns, not which card a write raises. */
 export function findClaimed(
   paths: readonly string[],
   project: Pick<ProjectDto, 'areas' | 'hazards'>,
-  claims: readonly { readonly kind: ClaimKind; readonly name: string }[],
+  claims: HeldClaims,
 ): string[] {
-  const held = heldClaims(claims);
-  return paths.filter((rel) => isClaimed(rel, project, held));
+  return paths.filter((rel) => isClaimed(rel, project, claims));
+}
+
+/** Paths any of a pass's held claims names: the pass's own page rule, not the one-owner partition. */
+export function findInAnyClaim(
+  paths: readonly string[],
+  project: Pick<ProjectDto, 'areas' | 'hazards'>,
+  claims: HeldClaims,
+): string[] {
+  return paths.filter((rel) => isInAnyClaim(rel, project, claims));
 }
 
 /** A span in which a run's session was open, `from` to `until` in epoch milliseconds, both ends included. */

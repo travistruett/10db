@@ -233,7 +233,23 @@ function judgeRelative(input: GuardInput, rel: string): GuardVerdict {
     );
   }
   if (hit.hazards.length > 0) return ALLOW;
-  if (hit.areas.some((a) => claimed(input, ClaimKind.Area, a))) return ALLOW;
+  if (input.inPass !== undefined) {
+    if (hit.areas.some((a) => claimed(input, ClaimKind.Area, a))) return ALLOW;
+  } else {
+    // Outside a pass a file belongs to the first matching area, and only its holder may edit it.
+    const [owner, ...others] = hit.areas;
+    if (owner !== undefined) {
+      if (claimed(input, ClaimKind.Area, owner)) return ALLOW;
+      if (others.length === 0)
+        return deny(
+          `${rel} is outside your claims (it is in area "${owner}"). Call the request_claim tool for the area you need.`,
+        );
+      const also = ` (it also matches "${others.join('", "')}"; the first area in the project's list owns a shared file)`;
+      return deny(
+        `${rel} belongs to area "${owner}"${also}. Call the request_claim tool for area "${owner}".`,
+      );
+    }
+  }
   const which = hit.areas.length > 0 ? `area "${hit.areas.join('", "')}"` : 'no area';
   return deny(
     `${rel} is outside your claims (it is in ${which}). Call the request_claim tool for the area you need.`,

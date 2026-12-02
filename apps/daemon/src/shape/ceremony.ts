@@ -1,4 +1,5 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import {
   Ceremony,
   CeremonyReason,
@@ -101,10 +102,27 @@ export type TrackedFiles = (repoPath: string) => readonly string[];
 const GIT_LIST_MS = 10_000;
 const GIT_LIST_BYTES = 64 * 1024 * 1024;
 
+/** The environment a listing runs in: git's own variables from a hook never reach it. */
+const listingEnv = (): NodeJS.ProcessEnv =>
+  Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+
+/** `gitTrackedFiles` without blocking the daemon while git lists a large checkout. */
+export async function readTrackedFiles(repoPath: string): Promise<readonly string[]> {
+  try {
+    const { stdout } = await promisify(execFile)('git', ['-C', repoPath, 'ls-files', '-z'], {
+      encoding: 'utf8',
+      env: listingEnv(),
+      timeout: GIT_LIST_MS,
+      maxBuffer: GIT_LIST_BYTES,
+    });
+    return stdout.split('\0').filter((file) => file !== '');
+  } catch {
+    return [];
+  }
+}
+
 export const gitTrackedFiles: TrackedFiles = (repoPath) => {
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')),
-  );
+  const env = listingEnv();
   try {
     return execFileSync('git', ['-C', repoPath, 'ls-files', '-z'], {
       encoding: 'utf8',

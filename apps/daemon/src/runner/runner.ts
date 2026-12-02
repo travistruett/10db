@@ -382,6 +382,7 @@ import {
   yourMcpForSession,
 } from '../session-setup';
 import { takeFoundHostsReading } from '../registries';
+import { YIELD_HANDOFF_MS, YIELD_STOP_NOTE } from './give-way';
 import { clearRestart, postRestartNotice, recordRestart, STALL_STOP_DEADLINE_MS } from '../stalls';
 import {
   escalateStep,
@@ -1281,6 +1282,8 @@ interface SessionState {
    */
   waitingOn: Map<InboxItemId, number>;
   waitTimer: Timer | null;
+  /** Stops the session if it has not ended its turn in time after being told to give way in a claim deadlock. */
+  giveWayTimer: Timer | null;
   /** The commands the session started in the background that still run, as the adapter last reported. */
   backgroundTasks: readonly { readonly id: string; readonly description: string }[];
   /**
@@ -1636,7 +1639,8 @@ export function createRunner(opts: RunnerOptions): Runner {
         patch: { currentSessionId: null },
         reason: 'cancelled by the builder',
       });
-      releaseClaims(ctx, id);
+      // A lane run's claims cover its files in Your folder: the scheduler's park puts them out, then releases.
+      if (laneBranchOf(getWorkstreamRow(ctx.tx, id)) === null) releaseClaims(ctx, id);
       clearLease(ctx, id);
       withdrawWaitCards(ctx, id);
     });
@@ -1674,8 +1678,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       },
       reason,
     });
-    // A run on a lane branch keeps its claims until its work is out of Your folder
-    // (`subscribeLaneTakeOut`), so no lane starts on its files meanwhile.
+    // A run on a lane branch keeps its claims until its work is out of Your folder (the scheduler's
+    // park), so no lane starts on its files meanwhile.
     if (laneBranchOf(row) === null) releaseClaims(ctx, id);
     clearLease(ctx, id);
   }
@@ -3209,10 +3213,9 @@ export function createRunner(opts: RunnerOptions): Runner {
         reason: `waits for ${on}`,
       });
       // The prerequisite usually works in the same area, so a waiting run holds nothing or it could
-      // never start; the launch takes the claims again. This holds for a run on a lane branch too: its
-      // work stays on the lane, which lands on the base as it stands then, as for any run another
-      // task's work reached the base before.
-      releaseClaims(ctx, id);
+      // never start; the launch takes the claims again. A lane run keeps them over its files until
+      // the scheduler's park puts them out and releases.
+      if (laneBranchOf(getWorkstreamRow(ctx.tx, id)) === null) releaseClaims(ctx, id);
       clearLease(ctx, id);
     });
     return true;
@@ -3220,9 +3223,10 @@ export function createRunner(opts: RunnerOptions): Runner {
 
   /**
    * Whether the session that just handed off was parked on a claim another run holds (request_claim
-   * parks a wait that outlasts its slice). The run goes back to the queue holding nothing, so it opens
-   * no session while it waits and cannot hold a claim the other run asks for; the scheduler launches
-   * it once the claim frees, taking that claim with its task's areas.
+   * parks a wait that outlasts its slice). The run goes back to the queue and opens no session while it
+   * waits; a lane run keeps its claims until the scheduler's park puts its files out and releases them,
+   * so it cannot hold a claim the other run asks for. The scheduler launches it once the claim frees,
+   * taking that claim with its task's areas.
    */
   function parkedOnClaim(id: WorkstreamId, ctl: Control): boolean {
     const parks = parkedClaims(db, id);
@@ -3240,7 +3244,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         fence: ctl.fence,
         reason: `waits for ${on}`,
       });
-      releaseClaims(ctx, id);
+      if (laneBranchOf(getWorkstreamRow(ctx.tx, id)) === null) releaseClaims(ctx, id);
       clearLease(ctx, id);
     });
     return true;
@@ -4693,6 +4697,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       parkedFor: null,
       waitingOn: new Map(),
       waitTimer: null,
+      giveWayTimer: null,
       backgroundTasks: [],
       heldForBackground: false,
       backgroundTimer: null,
@@ -4888,6 +4893,17 @@ export function createRunner(opts: RunnerOptions): Runner {
       },
       askedToMerge: () => {
         ctl.mergeAsked = true;
+      },
+      askedToGiveWay: () => {
+        if (st.giveWayTimer !== null || queuedBehind(db, id) === null) return;
+        st.giveWayTimer = opts.clock.setTimeout(() => {
+          st.giveWayTimer = null;
+          // A run whose turn is over, or that no longer waits behind another, has nothing to give way for.
+          if (queuedBehind(db, id) === null || !active.has(id)) return;
+          runner.restartStalled(id, { note: YIELD_STOP_NOTE }).catch((error: unknown) => {
+            log.warn({ err: error }, 'a session that did not hand off was not stopped');
+          });
+        }, YIELD_HANDOFF_MS);
       },
       handoffCause: () => (st.handoffRequested ? st.handoffCause : null),
       // Codex's code mode answers a script text only, so the pictures a tool returned reach its model as a
@@ -5955,6 +5971,8 @@ export function createRunner(opts: RunnerOptions): Runner {
         }
         items.unserve();
       }
+      st.giveWayTimer?.cancel();
+      st.giveWayTimer = null;
       opts.live.unregister(session.id);
       await endLaneBrowser(opts.endLaneBrowser, session.id, opts.logger);
       // However the session ended (finished, cancelled, handed off, the daemon stopping), nothing
@@ -7433,6 +7451,14 @@ export function createRunner(opts: RunnerOptions): Runner {
         // A pass's branch takes no base and runs no migrations step: its work lands at its close.
         await baseFirst(id, ctl);
         if (await migrationsBaseFirst(id, ctl)) return;
+        // A run that waits its turn puts nothing back: its work stays saved, and the sweep owes it a yield.
+        const first = getWorkstreamRow(db, id);
+        const verifyFirst = first.nextAction.kind === 'verify' || first.state === S.Verifying;
+        const turnBehind = verifyFirst ? null : queuedBehind(db, id);
+        if (turnBehind !== null) {
+          requeue(id, ctl, `queued behind ${taskTitleOf(turnBehind)}`, 'waits its turn');
+          return;
+        }
         await putBackFirst(id, ctl);
       }
       for (;;) {

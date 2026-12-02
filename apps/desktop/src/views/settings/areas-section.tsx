@@ -5,6 +5,7 @@ import { DataTable, type DataTableColumn } from 'mantine-datatable';
 import { useRef, useState } from 'react';
 import { ConfirmModal } from '../../shell/confirm-modal';
 import { AreaDrawer } from './area-drawer';
+import { useAreaOverlaps } from '../../daemon/area-overlap-queries';
 import { useWorkbenchSetup } from '../../daemon/pass-queries';
 import { CountBadge } from '../../shell/count-badge';
 import { WorkbenchSetupModal } from '../workbench/setup/setup-modal';
@@ -53,6 +54,9 @@ export function AreasSection({ project }: { readonly project: ProjectDto }) {
   const setup = useWorkbenchSetup(project.id);
   const suggestions = setup.data === undefined ? 0 : setUpCount(setup.data, project.leftOutPages);
   const remove = useListPatch(project);
+  const overlaps = useAreaOverlaps(project);
+  const overlapsOf = (name: string) =>
+    overlaps.data?.areas.find((a) => a.name === name)?.overlaps ?? [];
   // Unsaved edits in the open drawer, and the row asked for while they stand.
   const [dirty, setDirty] = useState(false);
   const [switchTo, setSwitchTo] = useState<{ readonly to: Area | null } | null>(null);
@@ -77,9 +81,16 @@ export function AreasSection({ project }: { readonly project: ProjectDto }) {
       title: 'Name',
       noWrap: true,
       render: (area) => (
-        <Text size="sm" fw={600}>
-          {area.name}
-        </Text>
+        <Stack gap={0}>
+          <Text size="sm" fw={600}>
+            {area.name}
+          </Text>
+          {overlapsOf(area.name).map((o) => (
+            <Text key={o.earlier} size="xs" c="dimmed">
+              {`${String(o.files)} file${o.files === 1 ? '' : 's'} it matches belong${o.files === 1 ? 's' : ''} to ${o.earlier}, which comes first`}
+            </Text>
+          ))}
+        </Stack>
       ),
     },
     {

@@ -179,7 +179,7 @@
   run's Stuck stall attaches to by its dependency run. The card's detail keeps `causeSymptoms` (every attached fold
   key, so a repeat is a no-op even past the 20 shown lines, and the newest 20 lines); its body ends in "Holding
   up: N tasks" (`withHoldingUp`, which every rewrite of the body must reapply: `flagFailedRun`,
-  `noteOnFailedCard`, `addToFailedCard`) and it offers Retry Dependency. `flagFailedRun` carries `causeSymptoms`
+  `noteOnFailedCard`) and it offers Retry Dependency. `flagFailedRun` carries `causeSymptoms`
   forward because a refresh replaces the card's detail, options and body. One Activity notice per new symptom.
   The lines close with the card; a waits-on status card does not attach yet.
 - A failed run's card in a batch carries `resolvesWhen: { event: 'batch_over', batchId }` (`flagFailedRun`, from the
@@ -261,3 +261,7 @@
   reason (no risk sentence). Attach Files (`applyAttachFiles`) is refused while that task carries no file or link;
   otherwise it resolves the proposal, and the joined ones, as accepted, files no task and posts a notice on the task.
   The files reach the lane when its next session starts.
+- A lane park that keeps its claims because Your folder is off the base leaves one status card per project
+  (`park-held-card.ts`, key `lane-park-off-base:<projectId>`, `holdOffBaseCard`): it names the held runs, grows and
+  shrinks as parks settle (`settleOffBaseCard`), closes with the last run, and asks the builder after 15 minutes. A
+  `changed` or `git` hold goes on the run's failed card or a `lane-park:<taskId>` notice instead.

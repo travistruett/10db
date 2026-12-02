@@ -27,6 +27,9 @@ import {
   acquireClaims,
   acquireLease,
   activeClaims,
+  claimConflict as readClaimConflict,
+  getClaimHolderRun,
+  releaseClaims,
   claimRequestsForTask,
   copyHazardNames,
   copyInProgressOf,
@@ -52,6 +55,7 @@ import {
   passAreasOf,
   passCopyFacts,
   type claimConflict,
+  type ClaimHolderRun,
   type QueuedTask,
   type WorkstreamRow,
 } from '@10db/db';
@@ -66,7 +70,14 @@ import {
 import { CardTier, postNotice, type AutoCeilingCards, type WaitingRun } from '../inbox';
 import type { Clock, Timer } from '../clock';
 import { measureWork, WorkKind } from '../slow-work';
-import { batchLaunchVerdict, claimScopeOfBatch, LaunchVerdict, passCheckout } from '../delivery';
+import {
+  batchLaunchVerdict,
+  claimScopeOfBatch,
+  laneBranchOf,
+  LaunchVerdict,
+  passCheckout,
+  type KeptWorkGate,
+} from '../delivery';
 import type { StateStore } from '../events';
 import { holderWords, type FolderBlocker, type FolderHold } from '../folder-hold';
 import { existsAsEntry, GitTrustError } from '../git';
@@ -83,7 +94,8 @@ import {
   type AwaitedClaim,
 } from '../mcp';
 import { createTickReads, type TickReads } from './tick-reads';
-import { releaseFailedLaneClaims, untakenMessages } from '../runner';
+import { untakenMessages, type NeededClaim, type ParkContext } from '../runner';
+import { createParkSweep } from './owed-park';
 import { roomForLane } from './lane-room';
 import { passLaunch, PassLaunch } from './pass-launch';
 import { failedHolderWords, queueWait, type FoundWait, type QueueWaits } from './queue-waits';
@@ -158,16 +170,18 @@ export interface SchedulerOptions {
   readonly modelWait?: Pick<ModelListWait, 'holds'>;
   /**
    * Whether a run may launch as far as its task's saved Workbench work goes (call 33): false while a
-   * take-out is moving a failed run's work out of Your folder. It writes nothing: the work goes back
+   * park is moving a run's work of the task out of Your folder. It writes nothing: the work goes back
    * only once the run holds its lane and claims. Asked last, of a run every other check would launch now.
    */
-  readonly keptWork: {
-    ready(run: Pick<WorkstreamRow, 'id'>): boolean;
-    /**
-     * Whether a take-out of a failed run's work is queued or running. Such a run keeps its claims; one
-     * with none to wait for gives them up to a queued task that needs them. Without it none is waited for.
-     */
-    isTakingOut?(id: WorkstreamId): boolean;
+  readonly keptWork: Pick<KeptWorkGate, 'ready'>;
+  /**
+   * What the park sweep runs with. A lane run's claims cover its files in Your folder, so a run that
+   * is not running and holds claims it owes a park for (failed, cancelled, waiting, or needed by a
+   * waiting run) has its work moved onto its lane before the claims go. Without it nothing is parked.
+   */
+  readonly parks?: {
+    readonly ctx: ParkContext;
+    readonly gate: Pick<KeptWorkGate, 'parking' | 'isParking'>;
   };
   /** Where each tick records what every queued run it passed over waits for. */
   readonly waits?: QueueWaits;
@@ -189,6 +203,17 @@ export interface Scheduler {
   stop(): void;
 }
 
+/** A launch's claims were refused while it took over a finished run's: nothing it wrote stands. */
+class TakeOverRefusedError extends Error {
+  override readonly name = 'TakeOverRefusedError';
+  /** The claim a run that is not the asker's to take over still holds. */
+  readonly conflict: NonNullable<ReturnType<typeof claimConflict>>;
+  constructor(id: WorkstreamId, conflict: NonNullable<ReturnType<typeof claimConflict>>) {
+    super(`run ${id} could not take its claims`);
+    this.conflict = conflict;
+  }
+}
+
 /** What one tick read: each checkout's branch, and the worktrees that were not on disk. */
 interface CheckoutSnapshot {
   readonly branches: ReadonlyMap<string, string | null>;
@@ -202,6 +227,25 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
   let started = false;
   /** Set by `stop()`, cleared by `start()`: a tick that was reading branches launches nothing. */
   let halted = false;
+  const sweep = opts.parks
+    ? createParkSweep({
+        db,
+        ctx: opts.parks.ctx,
+        gate: opts.parks.gate,
+        isRunning: (id) => opts.runner.isRunning(id),
+        now: () => opts.clock.now().getTime(),
+        logger: opts.logger,
+      })
+    : null;
+  /** What each holder's waiters need from it, collected over one tick for the park sweep. */
+  let needs = new Map<WorkstreamId, NeededClaim[]>();
+  const needClaim = (holder: WorkstreamId, need: NeededClaim): void => {
+    const known = needs.get(holder) ?? [];
+    if (
+      !known.some((n) => n.waiter === need.waiter && n.kind === need.kind && n.name === need.name)
+    )
+      needs.set(holder, [...known, need]);
+  };
   // Batches whose work is waiting for its branch and already reported, so a tick doesn't repeat the card.
   const warned = new Set<BatchId>();
   /** The batches whose checkout was seen on its branch since it was last seen off it. */
@@ -425,13 +469,30 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       : claimRequestsForTask(task, project);
     // A run parked on a claim takes it with its areas, so it starts again holding what it waited for.
     const parked = reads.parks(ws.id).map((park) => ({ kind: park.kind, name: park.name }));
+    // Saved work comes back with the claims that own its files, which may be none of the task's areas.
     return {
       projectId: project.id,
       workstreamId: ws.id,
-      requests: [...requests, ...parked],
+      requests: [...requests, ...parked, ...task.keptClaims],
       copyHazards: copyHazardNames(project),
       ...(areaScope ? { areaScope } : {}),
     };
+  }
+
+  /**
+   * Whether a claim holder is a finished run of the asker's own task that nothing is parking: its
+   * claims are the new run's to take at its launch, held park or none. While a park of the task is in
+   * flight it counts as a holder, so the launch waits for the park to finish.
+   */
+  function takenOver(
+    holder: Pick<ClaimHolderRun, 'taskId' | 'state'>,
+    ws: Pick<WorkstreamRow, 'taskId'>,
+  ): boolean {
+    return (
+      holder.taskId === ws.taskId &&
+      (holder.state === WorkstreamState.Failed || holder.state === WorkstreamState.Cancelled) &&
+      !(opts.parks?.gate.isParking(ws.taskId) ?? false)
+    );
   }
 
   /**
@@ -447,7 +508,9 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     for (const park of reads.parks(ws.id)) {
       if (park.reported || now - Date.parse(park.since) < CLAIM_PARK_REPORT_MS) continue;
       const claim = { kind: park.kind, name: park.name };
-      const conflict = reads.claimConflict({ ...ask, requests: [claim] });
+      const conflict = reads.claimConflict({ ...ask, requests: [claim] }, (id) =>
+        takenOver(reads.holder(id), ws),
+      );
       if (conflict === null) continue;
       const waiter = reads.holder(ws.id);
       const holder = reads.holder(conflict.heldBy);
@@ -469,7 +532,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
   /**
    * Takes each claim a running task waits for from a holder that is queued or paused and did not launch this
    * tick, so a run that is not running never keeps a running one waiting (its next launch takes the claim
-   * again). The holder's card says what it gave up; when its own launch needs a claim the waiter holds, the
+   * again). A lane holder is not released here: its park is owed and the sweep releases it. The holder's card says what it gave up; when its own launch needs a claim the waiter holds, the
    * two were deadlocked, and one Inbox line names both runs and the claim.
    */
   function freeAwaitedClaims(launchedIds: ReadonlySet<WorkstreamId>): void {
@@ -480,10 +543,18 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         const holder = getWorkstreamRow(ctx.tx, want.holder);
         if (holder.state !== WorkstreamState.Queued && holder.state !== WorkstreamState.PausedLimit)
           return;
+        // A holder about to be verified keeps what the verification reads.
+        if (holder.nextAction.kind === 'verify') return;
         const row = activeClaims(ctx.tx, want.holder).find(
           (c) => c.kind === want.kind && c.name === want.name,
         );
         if (row === undefined) return;
+        // A lane holder's claims cover its files in Your folder: the park sweep puts them out and
+        // releases, recording the take.
+        if (laneBranchOf(holder) !== null) {
+          needClaim(want.holder, { waiter: want.waiter, kind: want.kind, name: want.name });
+          return;
+        }
         const waiterHolds = activeClaims(ctx.tx, want.waiter);
         const needs = claimRequestsForTask(
           getTask(ctx.tx, holder.taskId),
@@ -530,48 +601,8 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       holder: { taskId: holder.taskId, workstreamId: holder.workstreamId },
       holderState: holder.state,
       card: reads.holderCard(projectId, holder),
+      parkHeld: sweep?.held(holder.workstreamId) ?? null,
     });
-  }
-
-  /**
-   * A failed lane run keeps its claims until its take-out has moved its files, and for good when the
-   * take-out could not. A queued run that needs one of them takes it from the failed run now, rather
-   * than wait for the builder to answer the failed card; a failed run whose take-out is still queued or
-   * running keeps them. The card says what was given up, and a Retry takes the areas again.
-   */
-  function freeFailedLaneClaims(reads: TickReads): void {
-    for (const ws of reads.runs) {
-      if (opts.runner.isRunning(ws.id)) continue;
-      const task = reads.task(ws.taskId);
-      const ask = claimAskOf(
-        reads,
-        ws,
-        task,
-        reads.project(ws.projectId),
-        reads.passOf(task) ?? null,
-      );
-      const waiter = task.title;
-      // Each release empties one failed run's claims, so the loop ends.
-      for (;;) {
-        const conflict = reads.claimConflict(ask);
-        if (conflict === null) break;
-        const holder = reads.holder(conflict.heldBy);
-        if (
-          holder.state !== WorkstreamState.Failed ||
-          opts.keptWork.isTakingOut?.(holder.workstreamId) === true
-        )
-          break;
-        const released = opts.state.write((ctx) =>
-          releaseFailedLaneClaims(ctx, holder.workstreamId, waiter),
-        );
-        reads.launched();
-        if (!released) break;
-        opts.logger.info(
-          { component: 'scheduler', workstreamId: holder.workstreamId, waiter: ws.id },
-          'a failed lane run gave up its claims to a queued task',
-        );
-      }
-    }
   }
 
   /** Why a run's batch is not open: its copy waits for the copy in progress, or is being cut. */
@@ -596,6 +627,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     const project = reads.project(ws.projectId);
     const conflict = reads.claimConflict(
       claimAskOf(reads, ws, task, project, reads.passOf(task) ?? null),
+      (id) => takenOver(reads.holder(id), ws),
     );
     if (conflict === null) return null;
     const claim = claimWait(reads, ws.projectId, conflict);
@@ -608,8 +640,10 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
    */
   function launchQueued(snapshot: CheckoutSnapshot): number {
     const launchedIds = new Set<WorkstreamId>();
+    needs = new Map();
     const launched = launchAndRecord(snapshot, launchedIds);
     freeAwaitedClaims(launchedIds);
+    void sweep?.run(needs);
     return launched;
   }
 
@@ -630,7 +664,6 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           if (!opts.runner.isRunning(ws.id)) found(ws.id, queueWait.machine());
         return 0;
       }
-      freeFailedLaneClaims(reads);
       return launchLine(reads, snapshot, found, launchedIds);
     } finally {
       if (opts.waits) {
@@ -939,8 +972,9 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         );
         continue;
       }
-      const conflict = reads.claimConflict(ask);
+      const conflict = reads.claimConflict(ask, (id) => takenOver(reads.holder(id), ws));
       if (conflict !== null) {
+        needClaim(conflict.heldBy, { waiter: ws.id, kind: conflict.kind, name: conflict.name });
         waitForClaim(reads, ws.id, ws.projectId, notice, conflict);
         reportLongParks(reads, ws, ask);
         found(ws.id, claimWait(reads, ws.projectId, conflict));
@@ -952,25 +986,51 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         found(ws.id, queueWait.keptWork());
         continue;
       }
-      const fence = opts.state.write((ctx) => {
-        // The take and the start are both synchronous: read again here, a chat can't slip between.
-        if (firstInFolder && chatHolders(project.id).length > 0) return null;
-        // The turn is read again in the launch's write, so a take or a new queue between the two waits.
-        const pairs = queuingPairs(ctx.tx, ws.id);
-        if (pairs.some((pair) => !turnOver(ctx.tx, pair))) return null;
-        for (const pair of pairs) endTurn(ctx, pair);
-        const claimed = acquireClaims(ctx, { ...ask, leaseExpiresAt: leaseUntil });
-        if (!claimed.ok) return null;
-        clearParks(ctx, ws.id);
-        const f = acquireLease(ctx, ws.id, opts.instanceId, leaseUntil);
-        transitionWorkstream(ctx, ws.id, {
-          to: WorkstreamState.Starting,
-          fence: f,
-          patch: { runNextAt: null },
-          reason: 'lane granted',
+      let fence: ReturnType<typeof acquireLease> | null;
+      try {
+        fence = opts.state.write((ctx) => {
+          // The take and the start are both synchronous: read again here, a chat can't slip between.
+          if (firstInFolder && chatHolders(project.id).length > 0) return null;
+          // The turn is read again in the launch's write, so a take or a new queue between the two waits.
+          const pairs = queuingPairs(ctx.tx, ws.id);
+          if (pairs.some((pair) => !turnOver(ctx.tx, pair))) return null;
+          for (const pair of pairs) endTurn(ctx, pair);
+          // A finished run of this task that nothing parks gives its claims to the new run, whether its
+          // park was held or never ran; its files stay where they are, now under the new run's claims.
+          // Every claim the old run held is taken again: one it took mid-session guards files too.
+          const inherited: { kind: ClaimKind; name: string }[] = [];
+          for (;;) {
+            const held = readClaimConflict(ctx.tx, ask);
+            if (held === null) break;
+            if (!takenOver(getClaimHolderRun(ctx.tx, held.heldBy), ws))
+              throw new TakeOverRefusedError(ws.id, held);
+            for (const c of activeClaims(ctx.tx, held.heldBy))
+              inherited.push({ kind: c.kind, name: c.name });
+            releaseClaims(ctx, held.heldBy);
+          }
+          const claimed = acquireClaims(ctx, {
+            ...ask,
+            requests: [...ask.requests, ...inherited],
+            leaseExpiresAt: leaseUntil,
+          });
+          if (!claimed.ok) throw new TakeOverRefusedError(ws.id, claimed.conflict);
+          clearParks(ctx, ws.id);
+          const f = acquireLease(ctx, ws.id, opts.instanceId, leaseUntil);
+          transitionWorkstream(ctx, ws.id, {
+            to: WorkstreamState.Starting,
+            fence: f,
+            patch: { runNextAt: null },
+            reason: 'lane granted',
+          });
+          return f;
         });
-        return f;
-      });
+      } catch (error) {
+        // The claims were refused after the old run's were released: the write rolled back whole.
+        if (!(error instanceof TakeOverRefusedError)) throw error;
+        reads.launched();
+        found(ws.id, claimWait(reads, ws.projectId, error.conflict));
+        continue;
+      }
       // The launch's write took claims and ended turns: the next run reads them as they now stand.
       reads.launched();
       if (fence === null) continue;
@@ -1130,6 +1190,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       halted = true;
       timer?.cancel();
       timer = null;
+      sweep?.stop();
     },
   };
 }

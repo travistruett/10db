@@ -508,7 +508,7 @@ export async function takeOutSteps(
               ? undefined
               : { sha: earlier.keptSha, base: earlier.keptBaseSha, workBase: keptBaseSha },
           );
-    const kept = moved === null ? earlier : { keptSha: moved, keptBaseSha };
+    const kept = moved === null ? earlier : { keptSha: moved, keptBaseSha, claims: [] };
     const held =
       kept === null ? [] : await git.filesChangedBetween(repo, kept.keptBaseSha, kept.keptSha);
     deps.state.write((ctx) => {
