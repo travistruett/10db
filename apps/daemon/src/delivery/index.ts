@@ -1,6 +1,7 @@
 export { finished as taskFinished, unfinishedDependencies } from './deps';
 export { batchBranchName } from './branch-name';
 export { LANE_BRANCH_DETAIL, laneBranchFor, laneBranchOf, type LaneBranch } from './lane-branch';
+export { pathsLanesCommitted } from './lane-committed';
 export { landLaneWork } from './lane-landing';
 export {
   createBaseUpdates,
@@ -63,6 +64,7 @@ export {
 } from './pass-pr';
 export { createSlackPicturePost, type SlackPicturePost } from './slack-picture-post';
 export { taskChangedFiles } from './task-changed-files';
+export { readGateFailures, touchedBy } from './gate-failures';
 export {
   MAX_POSTED_IMAGES,
   imagePath,

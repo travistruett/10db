@@ -84,6 +84,7 @@ import {
   patchProject,
   patchTask,
   patchWorkstream,
+  releaseClaims,
   schema,
   seedAccount,
   setPlaybook,
@@ -111,6 +112,7 @@ import { createEventBus } from '../events';
 import { createFolderHold } from '../folder-hold';
 import { recordBreak } from '../mcp';
 import { createQueueWaits, createScheduler } from '../scheduler';
+import { GATE_FILES_POLL_MS } from './gate-foreign-hold';
 import { startTaskWithPlan } from '../team';
 import { setProjectLiveSystems } from '../trust';
 import { createInboxService } from '../inbox';
@@ -3747,6 +3749,79 @@ describe('a step that ends with changes in its claims', () => {
     expect(repoGit('show', 'HEAD:src/api/b.txt')).toBe(repoGit('show', `${second}:src/api/b.txt`));
     expect(repoGit('status', '--porcelain')).toBe('?? src/api/.env.local');
     expect(gateEvidence(workstream.id).map((e) => e.commitShas)).toEqual([[own, second]]);
+  });
+
+  // Value: protects=a failed run's take-out keeps only its own work in a shared folder; fails_when=it
+  // commits another unfinished lane's committed file onto its own lane branch and resets it in Your
+  // folder because no claim covers it now; why_new=escaped bug: an Ampsio run's take-out swept 8 files of
+  // two other lanes and reset them, so a verifying lane was gated without its change; no_claim=another
+  // lane's uncommitted edits, which have no author to match.
+  it("a failed run's take-out leaves another unfinished lane's committed file in Your folder", async () => {
+    const blocked = [
+      { do: 'tool', toolName: 'Bash', input: { command: 'curl -s https://example.com' } },
+      { do: 'mcp', tool: 'report_blocked', args: { reason: 'The checks could not start.' } },
+      turn,
+    ] as const;
+    engine = await createTestEngine({
+      Alpha: [
+        [...blocked],
+        [write('src/api/a.txt'), commit('op-sweep-0001', ['src/api/a.txt']), ...blocked],
+      ],
+      Beta: [
+        [
+          write('src/api/b.txt', 'beta\n'),
+          commit('op-sweep-0002', ['src/api/b.txt']),
+          { do: 'await_signal', name: 'alpha-failed' },
+          turn,
+        ],
+      ],
+    });
+    const repoGit = (...args: string[]) =>
+      execFileSync('git', ['-C', engine.repoPath, ...args], {
+        env: isolatedGitEnv(),
+        encoding: 'utf8',
+      }).trim();
+    // Alpha's task first runs on a clean folder, so nothing in it later is the task's start dirt.
+    const alpha = engine.addTask('Alpha', ['api'], [], { flow: 'quick' }).workstream;
+    engine.launch(alpha.id);
+    await engine.runner.idle();
+    await engine.jobs.idle();
+    expect(ws(alpha.id)).toMatchObject({ state: 'FAILED', failureKind: 'blocked' });
+    // Beta commits on its lane, then stays unfinished with its file in Your folder and no claim over
+    // it, as a run sent back to the queue is.
+    const beta = engine.addTask('Beta', ['api'], [], { flow: 'quick' }).workstream;
+    const betaLane = `10db/lane/${beta.id.slice(-8)}`;
+    engine.launch(beta.id);
+    const betaCommitted = (): true | undefined => {
+      try {
+        return repoGit('ls-tree', '-r', '--name-only', betaLane).includes('src/api/b.txt')
+          ? true
+          : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    await waitFor(betaCommitted);
+    engine.state.write((ctx) => releaseClaims(ctx, beta.id));
+    // Alpha's Retry commits its own file and fails again, while Beta's file is in Alpha's area.
+    engine.retry(alpha.id);
+    await engine.jobs.idle();
+    engine.launch(alpha.id);
+    await waitFor(() => (ws(alpha.id).state === 'FAILED' ? true : undefined));
+    await engine.jobs.idle();
+    // Alpha's lane holds only its own file; Beta's stays in Your folder as Beta committed it.
+    const alphaLane = `10db/lane/${alpha.id.slice(-8)}`;
+    expect(repoGit('ls-tree', '-r', '--name-only', alphaLane).split('\n')).toContain(
+      'src/api/a.txt',
+    );
+    expect(repoGit('ls-tree', '-r', '--name-only', alphaLane).split('\n')).not.toContain(
+      'src/api/b.txt',
+    );
+    expect(readFileSync(join(engine.repoPath, 'src/api/b.txt'), 'utf8')).toBe('beta\n');
+    expect(existsSync(join(engine.repoPath, 'src/api/a.txt'))).toBe(false);
+    engine.adapter.signal('alpha-failed');
+    await engine.runner.idle();
+    await engine.jobs.idle();
   });
 
   // Value: protects=a failed lane run's files stay its own until its take-out has them out of Your
@@ -7845,5 +7920,81 @@ describe('a repeat claim deadlock', () => {
     expect(listSessions(engine.store.db, alpha.id)).toHaveLength(2);
     // The queue is the same run waiting: no new run is made for it.
     expect(listWorkstreams(engine.store.db, {})).toHaveLength(2);
+  });
+});
+
+describe('a gate that fails on another task’s uncommitted files in a shared folder', () => {
+  // The check reads the whole folder: it names x.py while Beta holds it as DIRTY (uncommitted), and
+  // bad.txt once Alpha has committed it.
+  const folderCheck = [
+    'bad=0',
+    `if grep -q DIRTY src/ui/x.py 2>/dev/null; then echo 'ui/x.py:1:89: E501 line too long'; bad=1; fi`,
+    `if test -f src/api/bad.txt; then echo 'src/api/bad.txt:1:1: E501 line too long'; bad=1; fi`,
+    'exit $bad',
+  ].join('; ');
+  const gateEvidence = (id: Parameters<typeof ws>[0]) =>
+    listEvidence(engine.store.db, id).filter((e) => e.kind === 'gate');
+
+  async function startBothLanes(alphaFile: string) {
+    // The engine's state store is made with the engine, and the runner reads the waits through this.
+    const held: { waits?: ReturnType<typeof createQueueWaits> } = {};
+    engine = await createTestEngine(
+      {
+        Alpha: [[write(alphaFile), commit('op-held-alpha', [alphaFile]), turn]],
+        Beta: [
+          [
+            write('src/ui/x.py', 'DIRTY'),
+            { do: 'await_signal', name: 'beta-settles' },
+            write('src/ui/x.py', 'clean'),
+            commit('op-held-beta', ['src/ui/x.py']),
+            turn,
+          ],
+        ],
+      },
+      { delivery: 'local', gateCommand: 'true', changedCheckCommand: folderCheck },
+      {
+        gateWaits: {
+          gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
+          gateTurn: (id) => held.waits?.gateTurn(id),
+          gateFiles: (id, input) => held.waits?.gateFiles(id, input),
+          endGate: (id) => held.waits?.endGate(id),
+        },
+      },
+    );
+    const queueWaits = createQueueWaits({ state: engine.state, clock: engine.clock });
+    held.waits = queueWaits;
+    const beta = engine.addTask('Beta', ['ui']).workstream;
+    const alpha = engine.addTask('Alpha', ['api']).workstream;
+    engine.launch(beta.id);
+    await waitFor(() => existsSync(join(engine.repoPath, 'src/ui/x.py')) || undefined);
+    engine.launch(alpha.id);
+    return { alpha, beta, waits: queueWaits };
+  }
+
+  it('holds the run with no attempt used, names the other task, and runs the gate again once its files are committed', async () => {
+    const { alpha, beta, waits } = await startBothLanes('src/api/a.txt');
+    await waitFor(() => waits.get(alpha.id)?.kind === 'gate' || undefined);
+
+    expect(waits.get(alpha.id)?.line).toContain('"Beta" to commit or revert src/ui/x.py');
+    expect(ws(alpha.id)).toMatchObject({ state: 'VERIFYING', attempt: 0 });
+    expect(gateEvidence(alpha.id)).toEqual([]);
+
+    engine.adapter.signal('beta-settles');
+    await waitFor(() => ws(beta.id).state === 'DONE' || undefined);
+    await waitFor(() => {
+      engine.clock.advance(GATE_FILES_POLL_MS);
+      return ws(alpha.id).state === 'DONE' || undefined;
+    });
+    expect(gateEvidence(alpha.id).map((e) => e.exitCode)).toEqual([0]);
+    expect(ws(alpha.id).attempt).toBe(0);
+  });
+
+  it('still sends the run back when the failure names a file it committed itself', async () => {
+    const { alpha } = await startBothLanes('src/api/bad.txt');
+    await waitFor(
+      () =>
+        (ws(alpha.id).nextAction.kind === 'fix' && ws(alpha.id).state === 'QUEUED') || undefined,
+    );
+    expect(ws(alpha.id).attempt).toBe(1);
   });
 });

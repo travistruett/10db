@@ -784,3 +784,57 @@ describe('a proposal that repeats open work', () => {
     expect(card?.body.split('\n')[0]).toBe('Asked by 3 lanes.');
   });
 });
+
+describe('a proposal that overlaps work the builder answered Not Now', () => {
+  it('raises a card naming the earlier answer, and still files a prerequisite that overlaps nothing', async () => {
+    const lane = await seedSession(['api']);
+    const other = await seedSession(['api'], undefined, { project: lane.project, title: 'Lane B' });
+    const proposalCards = () =>
+      listInbox(state.db, { states: [InboxState.Open], projectId: lane.project.id }).filter(
+        (i) => i.kind === 'proposal',
+      );
+    const first = await lane.call('propose', {
+      opId: 'not-now-first',
+      kind: 'new_task',
+      title: 'Published Monday lists and semantic ranking',
+      body: 'Publish the Monday list and rank it semantically.',
+      kinds: ['auth'],
+    });
+    expect(first.json).toMatchObject({ taskId: null });
+    const [card] = proposalCards();
+    if (card === undefined) throw new Error('the first proposal raised no card');
+    inbox.answer(card.id, { choice: 'Not Now', note: 'Too big for this task' });
+    expect(proposalCards()).toEqual([]);
+
+    const narrower = await lane.call('propose', {
+      opId: 'not-now-narrower',
+      kind: 'new_task',
+      title: 'The Monday list: detection, ranking, cadence by type',
+      body: 'Detect the Monday list, rank it and set its cadence by type.',
+      prerequisite: true,
+    });
+    expect(narrower.json).toMatchObject({ taskId: null });
+    const [again] = proposalCards();
+    expect(again?.body).toContain('Published Monday lists and semantic ranking');
+    expect(again?.body).toContain('Not Now');
+    expect(again?.body).toContain('Too big for this task');
+
+    // Work that overlaps nothing answered Not Now is filed with no card, as is the same work from another lane.
+    const unrelated = await lane.call('propose', {
+      opId: 'not-now-unrelated',
+      kind: 'new_task',
+      title: 'Pin the Rust toolchain for the desktop shell build',
+      body: 'The shell build floats on the latest stable compiler.',
+      prerequisite: true,
+    });
+    expect(unrelated.json?.['taskId']).toEqual(expect.stringMatching(/^tsk_/));
+    const overlap = await other.call('propose', {
+      opId: 'not-now-other-lane',
+      kind: 'new_task',
+      title: 'The Monday list: detection, ranking, cadence by type',
+      body: 'Detect the Monday list, rank it and set its cadence by type.',
+      prerequisite: true,
+    });
+    expect(overlap.json?.['taskId']).toEqual(expect.stringMatching(/^tsk_/));
+  });
+});
