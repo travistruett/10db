@@ -417,7 +417,7 @@ describe('portVerdict: the builder app rule', () => {
 });
 
 describe('ledgerMemberKeys', () => {
-  it("counts a lane session's ledger and not a preview's or a browser's", () => {
+  it("counts a session's and a browser's ledger and not a preview's", () => {
     const root = mkdtempSync(join(tmpdir(), 'ledgers-'));
     try {
       const write = (name: string, kind: string | undefined, pid: number): void => {
@@ -435,7 +435,7 @@ describe('ledgerMemberKeys', () => {
       write('10db-proc-5-cccccccccccc.json', 'browser', 12);
       // A file an older daemon wrote has no kind: it was a session's.
       write('10db-proc-5-dddddddddddd.json', undefined, 13);
-      expect([...ledgerMemberKeys(root)].sort()).toEqual(['10:t10', '13:t13']);
+      expect([...ledgerMemberKeys(root)].sort()).toEqual(['10:t10', '12:t12', '13:t13']);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

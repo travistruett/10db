@@ -30,7 +30,7 @@ The browser a lane drives against its own servers: its reach (what a page may lo
   that port whoever started the server on it (`PortSession.builderAppPort`), signed in at launch. It sits after
   the ledger rule and before the compose rule: the port must have an `lsof` listener bound to loopback and the
   process that accepts the probe must be one of them; one process must hold every listener and none may be in any
-  lane session's ledger (`ledgerMemberKeys` reads every ledger file), else it is refused as shared; a port the lane's own ledger owns keeps the ledger rule,
+  lane session's or lane browser's ledger (`ledgerMemberKeys` reads every ledger file but a preview's, which is the builder's app), else it is refused as shared; a port the lane's own ledger owns keeps the ledger rule,
   and `fixedPortRefusal` still refuses the daemon's and a proxy's. `builderApp` is fixed at session start, so a
   changed app address takes effect at the next session
   (`decisions/2026-12-01-a-your-folder-qa-step-drives-the-builders-running-app.md`).

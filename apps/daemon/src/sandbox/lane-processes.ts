@@ -719,7 +719,7 @@ function readLedger(file: string): z.infer<typeof Ledger> | null {
 }
 
 /**
- * Every process any lane session's ledger (not a preview's or a browser's) in `root` names, as `${pid}:${startedAt}`: this daemon's
+ * Every process any lane's ledger in `root` names, a session's or a lane browser's (never a preview's, which is the builder's app), as `${pid}:${startedAt}`: this daemon's
  * sessions and any other daemon's alike, read from the files, so a caller needs no registry of sessions.
  */
 export function ledgerMemberKeys(root: string): Set<string> {
@@ -735,7 +735,7 @@ export function ledgerMemberKeys(root: string): Set<string> {
     const file = join(root, name);
     if (!LEDGER_NAME.test(name) || !ownFile(file, uid)) continue;
     const ledger = readLedger(file);
-    if (ledger?.kind !== LedgerKind.Session) continue;
+    if (ledger === null || ledger.kind === LedgerKind.Preview) continue;
     for (const member of ledger.members) {
       keys.add(`${String(member.pid)}:${member.startedAt}`);
     }
