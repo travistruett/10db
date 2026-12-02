@@ -34,8 +34,10 @@ export type ClaimGit = Pick<
 /**
  * The paths in the claims the workstream holds right now that git reports as changed, less those
  * still exactly as the checkout held them when the task first launched. A run on a lane branch has
- * committed a path the folder holds as the lane's tip does, though it differs from HEAD. A secret
- * file is never counted, or hashed: no commit takes it, so it is never work left uncommitted.
+ * committed a path the folder holds as the lane's tip does, though it differs from HEAD, and in the
+ * project's folder a path another unfinished task's lane committed as the folder holds it is that
+ * lane's. A secret file is never counted, or hashed: no commit takes it, so it is never work left
+ * uncommitted.
  */
 export async function claimedChanges(
   db: DbReader,
@@ -56,16 +58,19 @@ export async function claimedChanges(
   // A pass lane's claims name the pass's own areas: the whole-project page for a pass of one.
   const pass = passHoldingTask(db, getTask(db, row.taskId));
   const areas = pass ? [...passAreasOf(db, pass.id)] : project.areas;
-  // A file another task's unfinished lane committed as the folder holds it is that lane's work in a
-  // shared folder, never this run's to commit.
-  const others = await pathsLanesCommitted(git, db, checkout, otherTasksRuns(db, row), changed);
-  const claimed = findClaimed(
-    changed.filter((p) => !others.has(p)),
-    { areas, hazards: project.hazards },
-    claims,
-  );
+  const claimed = findClaimed(changed, { areas, hazards: project.hazards }, claims);
+  // In the project's own folder, a file another task's unfinished lane committed as the folder holds
+  // it is that lane's work, never this run's to commit.
+  const others =
+    checkout === project.repoPath && claimed.length > 0
+      ? await pathsLanesCommitted(git, db, checkout, otherTasksRuns(db, row), claimed)
+      : new Set<string>();
   const start = pass ? null : getTaskStartDirt(db, row.taskId);
-  return withoutStartDirt(claimed, checkout, start).sort();
+  return withoutStartDirt(
+    claimed.filter((p) => !others.has(p)),
+    checkout,
+    start,
+  ).sort();
 }
 
 /**
