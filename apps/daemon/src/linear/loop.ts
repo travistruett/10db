@@ -1,18 +1,16 @@
-import { LinearEventKind, LinearTransition, TaskStatus, type TaskId } from '@10db/contracts';
+import { LinearEventKind, LinearTransition, type TaskId } from '@10db/contracts';
 import {
   enqueueLinearPost,
   followUpChainOf,
-  followUpSourceTask,
   getTask,
   latestDoneWorkstream,
   listLinearPosts,
   projectLoop,
-  skipFollowUpSourceTask,
   type DbReader,
   type WorkstreamRow,
   type WriteContext,
 } from '@10db/db';
-import { chainVerified, runLanded, runVerified, type ChainTask } from '../acceptance';
+import { carriersOf, chainVerified, runLanded, runVerified, type ChainTask } from '../acceptance';
 import { linearLinkOf } from './task-link';
 
 // What makes a task part of a loop issue: its project runs a Linear project to done, and its chain holds an
@@ -48,32 +46,13 @@ export function loopLinkHolderOf(db: DbReader, taskId: TaskId): TaskId | null {
   return isLoopTask(db, taskId) ? linkHolderOf(db, taskId) : null;
 }
 
-const parentOf = (db: DbReader, taskId: TaskId): TaskId | null =>
-  skipFollowUpSourceTask(db, taskId) ?? followUpSourceTask(db, taskId);
-
-/** Every task `taskId` follows, nearest first; a cycle stops it. */
-function ancestorsOf(db: DbReader, taskId: TaskId): Set<TaskId> {
-  const seen = new Set<TaskId>([taskId]);
-  const out = new Set<TaskId>();
-  for (
-    let next = parentOf(db, taskId);
-    next !== null && !seen.has(next);
-    next = parentOf(db, next)
-  ) {
-    seen.add(next);
-    out.add(next);
-  }
-  return out;
-}
-
 /**
  * Whether the issue's whole chain landed verified. Each task is read at its newest Done run: it is landed when the
- * run's change is out, which a landing on a side branch is not (the work is not in the base yet). A task is
- * followed by the live tasks that name it among their sources.
+ * run's change is out, which a landing on a side branch is not (the work is not in the base yet). A landing that
+ * reads unverified is followed only by the tasks that carry its open checks (`carriersOf`).
  */
 export function issueVerified(db: DbReader, linkHolder: TaskId): boolean {
   const tasks = followUpChainOf(db, linkHolder).map((id) => getTask(db, id));
-  const sources = new Map(tasks.map((t) => [t.id, ancestorsOf(db, t.id)]));
   const chain = tasks.map((task): ChainTask => {
     const run = latestDoneWorkstream(db, task.id);
     const landed = run !== undefined && task.landing.kind !== 'branch' && runLanded(db, run.id);
@@ -81,9 +60,8 @@ export function issueVerified(db: DbReader, linkHolder: TaskId): boolean {
       status: task.status,
       landedAt: landed ? run.updatedAt : null,
       verified: landed && runVerified(db, run.id),
-      followedBy: tasks.filter(
-        (later) => later.status !== TaskStatus.Cancelled && sources.get(later.id)?.has(task.id),
-      ).length,
+      id: task.id,
+      carriers: run === undefined ? [] : carriersOf(db, run.id, tasks),
     };
   });
   return chainVerified(chain);

@@ -15,6 +15,7 @@ export {
   settleLandedRuns,
 } from './landed';
 export {
+  carriersOf,
   chainVerified,
   needsAcceptanceRead,
   runVerified,

@@ -100,7 +100,8 @@ const landed = (over: Partial<ChainTask> = {}): ChainTask => ({
   status: TaskStatus.Done,
   landedAt: '2026-12-01T10:00:00.000Z',
   verified: true,
-  followedBy: 0,
+  id: 'T',
+  carriers: [],
   ...over,
 });
 
@@ -189,15 +190,21 @@ describe('verified', () => {
       ['one verified task', chainVerified([landed()]), true],
       [
         'an unverified landed task followed by a verified one',
-        chainVerified([landed({ verified: false, followedBy: 1 }), landed()]),
+        chainVerified([landed({ id: 'R', verified: false, carriers: ['T'] }), landed()]),
         true,
       ],
       [
         'an unverified one whose follow-up is cancelled',
         chainVerified([
-          landed({ verified: false, followedBy: 0 }),
-          landed({ status: TaskStatus.Cancelled, landedAt: null, verified: false }),
+          landed({ id: 'R', verified: false, carriers: ['F'] }),
+          landed({ id: 'F', status: TaskStatus.Cancelled, landedAt: null, verified: false }),
+          landed(),
         ]),
+        false,
+      ],
+      [
+        'an unverified one followed only by an unrelated verified follow-up',
+        chainVerified([landed({ id: 'R', verified: false }), landed()]),
         false,
       ],
       [
@@ -213,7 +220,7 @@ describe('verified', () => {
         'the newest landing unverified',
         chainVerified([
           landed({ landedAt: '2026-12-01T09:00:00.000Z' }),
-          landed({ verified: false, followedBy: 1 }),
+          landed({ id: 'R', verified: false, carriers: ['T'] }),
         ]),
         false,
       ],
