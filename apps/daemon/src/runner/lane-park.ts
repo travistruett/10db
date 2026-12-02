@@ -294,6 +294,9 @@ async function parkSet(
   const db = ctx.state.db;
   const { git } = ctx;
   const owners = folderOwners(db, row.projectId, changed);
+  // A secret file is never hashed (hashing writes its bytes to the object store), committed or put
+  // back to the base's version: it stays in Your folder as it is, and the notice names it.
+  const secret = new Set(await git.secretPaths(checkout, changed));
   const mine = withoutStartDirt(
     changed.filter((p) => owners.get(p) === row.id),
     checkout,
@@ -306,7 +309,7 @@ async function parkSet(
   // Work the folder holds as the lane's tip has it is the run's whoever owns the claim now: it was
   // committed through the commit tool's claim check.
   const tip = await git.branchTip(checkout, lane.lane);
-  const rest = changed.filter((p) => !chosen.has(p) && owners.get(p) === null);
+  const rest = changed.filter((p) => !chosen.has(p) && !secret.has(p) && owners.get(p) === null);
   if (tip !== null && rest.length > 0) {
     const onDisk = await git.hashOnDisk(checkout, rest);
     const atTip = new Map((await git.blobsAt(checkout, tip, rest)).map((e) => [e.path, e.blob]));
@@ -314,9 +317,6 @@ async function parkSet(
       if (entry.blob !== null && entry.blob === atTip.get(entry.path)) chosen.add(entry.path);
   }
   const taken = [...chosen].sort();
-  // A secret file is never hashed, committed or put back to the base's version: it stays in Your
-  // folder as it is, and the notice names it.
-  const secret = new Set(await git.secretPaths(checkout, taken));
   const plain = taken.filter((p) => !secret.has(p));
   // A file whose bytes are what another task's unfinished lane committed is that lane's work, whether
   // or not a claim of that lane covers it now: it stays in Your folder, never kept or put back here.
