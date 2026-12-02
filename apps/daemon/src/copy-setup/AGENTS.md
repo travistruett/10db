@@ -29,14 +29,23 @@ commands once and 10db saves them after checking them itself.
   root-anchored directories the cut makes, `seededByTheCut`, worked out from the project's checkout, the seed
   names and the lockfiles at the start commit, never read from the copy; glob characters in a name are escaped; a
   `node_modules` the session made elsewhere goes; a pass branch that became a symbolic ref refuses the restore). With a hand-over, `check` runs the handed
-  app command itself in that fresh copy (`runCopyApp`, started shape) and probes the first page route; only a
-  healthy run saves `copyAppCommand` and `copyTeardownCommand` (when the project has none), with one Activity line. An
+  app command itself in that fresh copy (`runCopyApp`, started shape) and probes the first page route; where the
+  project has a dev login it signs in at the copy's own app with the copy's dev login, the handed one or else the
+  saved one or the project's (`signedInLoad`), and loads that route; a sign-in that fails there leaves no copy
+  sign-in behind. Only a healthy run saves `copyAppCommand`, `copyTeardownCommand` (when the project has none) and a
+  handed `copyDevLoginCommand` (when the project has a dev login), with one Activity line. An
   unhealthy run runs the teardown again, restores and answers `cannot`; only Try Again re-enters. The last clean
   teardown (the handed one, else the last recorded one) is pinned as the pass's as soon as the session ends, a
   stop included, when none is pinned.
 - `delivery/pass-copy.ts` runs the setup at `setting_up` and, once it answers `saved`, starts the pass's app with
   the saved command like any pass's.
-- `save_copy_setup` takes no dev login: the sign-in setup (`save_dev_login`) stays the only way to save one.
+- `save_copy_setup` takes a dev login only for copies (`copyDevLoginCommand`): the brief hands the session the
+  project's dev login and asks for one that signs in at `$TENDB_APP_URL` to the copy's own data when the project's
+  doesn't. It is handed on, as the other commands are, only as a Bash call of the session that exited 0, one naming
+  an account off the reserved test domains is refused unrun (`realAccountProblem`, as `save_dev_login` refuses it),
+  and it is checked only at the copy. It runs only in copies (`devLoginAt`), so nothing the session wrote runs in
+  the builder's folder, and the project's own dev login is never changed; setting a project's sign-in up stays
+  `save_dev_login`'s.
   Every run of the saved commands is under the gate runner's sandbox with the project's switches: 10db's
   check and each later copy start (`runCopyApp` over `gateRunner`), the teardown here and at retire
   (`createCopyTeardown` over `gateRunner`); nothing runs one unsandboxed.

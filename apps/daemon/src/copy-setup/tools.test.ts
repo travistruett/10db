@@ -16,6 +16,7 @@ import {
   getProject,
   insertItem,
   openCopySetupTasks,
+  patchProject,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
@@ -28,6 +29,7 @@ import {
   type PutBackKeptWork,
 } from '../delivery';
 import { silentLogger } from '../log';
+import { createSignedInLoad, ShotOutcome, type Shot } from '../pictures';
 import type { GateRunner } from '../verify';
 import { createCopySetup } from './copy-setup';
 import { saveCopySetupTool } from './tools';
@@ -45,6 +47,36 @@ const APP = 'make up PORT=$PORT';
 const DOWN = 'make down NAME=$TENDB_COPY_ID';
 const nothingKept: PutBackKeptWork = () => Promise.resolve({ applied: [], left: [] });
 const ADDRESS = 'http://127.0.0.1:43210';
+const TOKEN_PATH = '/auth/dev-login/token';
+/** A dev login that signs in to the builder's own app wherever it runs, as Ampsio's did. */
+const SHARED_LOGIN = 'docker exec -i amps-backend-1 python manage.py dev_login pics@example.test';
+/** The same login against the copy's own backend. */
+const COPY_LOGIN =
+  'docker exec -i "amps-web-$TENDB_COPY_ID" python manage.py dev_login pics@example.test';
+
+/** What each command prints when the gate runs it: a dev login its sign-in address, any other the app's. */
+const PRINTS: Record<string, string> = {
+  [SHARED_LOGIN]: `http://localhost:8800${TOKEN_PATH}`,
+  [COPY_LOGIN]: `${ADDRESS}${TOKEN_PATH}`,
+};
+
+/** The browser's load of a page, signed in: the boundary of the pictures browser. */
+const CLEAN_SHOT: Shot = {
+  outcome: ShotOutcome.Clean,
+  png: null,
+  width: 1440,
+  height: 900,
+  landedUrl: `${ADDRESS}/settings`,
+  overlayText: null,
+  reason: null,
+  cameraFailed: false,
+  settled: true,
+  settleReason: null,
+  motionCells: [],
+  fullPng: null,
+  ariaText: null,
+  liveBoxes: [],
+};
 
 let h: DeliveryHarness;
 afterEach(() => {
@@ -93,8 +125,14 @@ interface World {
 }
 
 /** Opens a pass whose app needs a setup, and waits until the session's task stands. */
-async function startSetup(project: Partial<ProjectInput>, status: number): Promise<World> {
+async function startSetup(
+  project: Partial<ProjectInput>,
+  status: number,
+  devLoginCommand: string | null = null,
+): Promise<World> {
   h = createDeliveryHarness({ ...PAGES, ...project });
+  if (devLoginCommand !== null)
+    h.state.write((w) => patchProject(w, h.project.id, { devLoginCommand }));
   const task = h.addTask('Settings: UI work', { areas: ['settings'] });
   const teardowns: string[] = [];
   let sawReset: boolean | null = null;
@@ -117,7 +155,7 @@ async function startSetup(project: Partial<ProjectInput>, status: number): Promi
   const gate: GateRunner = {
     run: (request) => {
       sawReset = !existsSync(join(folderOf, 'session-scratch.txt'));
-      writeFileSync(request.logPath, `${ADDRESS}\n`);
+      writeFileSync(request.logPath, `${PRINTS[request.command] ?? ADDRESS}\n`);
       return Promise.resolve({
         exitCode: 0,
         durationMs: 1,
@@ -129,21 +167,28 @@ async function startSetup(project: Partial<ProjectInput>, status: number): Promi
       });
     },
   };
+  // The pictures browser's boundary: it signs in at any address it is given and loads the page cleanly.
+  const signIn = {
+    gate,
+    camera: { signIn: () => Promise.resolve({ cookies: [], origins: [] }) },
+    dataDir: h.dataDir,
+    now: () => Date.now(),
+    sessionEnv: () => ({}),
+    rules: () => [],
+    checkouts: () => [],
+  };
   const setup = createCopySetup({
     state: h.state,
     git: h.git,
     // The session's lane runs outside this test; stopping it has nothing to stop.
     runner: { cancel: () => Promise.resolve() },
     teardown,
-    signIn: {
-      gate,
-      camera: { signIn: () => Promise.reject(new Error('no browser here')) },
-      dataDir: h.dataDir,
-      now: () => Date.now(),
-      sessionEnv: () => ({}),
-      rules: () => [],
-      checkouts: () => [],
-    },
+    signIn,
+    signedInLoad: createSignedInLoad({
+      signIn,
+      camera: { shoot: () => Promise.resolve(CLEAN_SHOT) },
+      project: (projectId) => getProject(h.store.db, projectId),
+    }),
     daemonPort: () => 1,
     onWorkQueued: () => undefined,
     clock: h.ctx.clock,
@@ -248,5 +293,57 @@ describe.each([
     expect(project.copyAppCommand).toBeNull();
     expect(project.copyTeardownCommand).toBeNull();
     expect(existsSync(join(world.folder, 'session-scratch.txt'))).toBe(false);
+  });
+});
+
+// Value: protects=a pass copy is saved only once its dev login signs in to the copy's own app, and a copy dev
+// login the setup wrote is saved for copies only, never over the project's dev login;
+// fails_when=a setup saves a copy whose pages send the builder to a sign-in, or a session's dev login
+// replaces the one the builder's own app signs in with; why_new=escaped bug (an Ampsio pass's copy failed
+// after its setup was saved: its dev login printed an address on the shared app, reported only as "send the
+// dev login back to a sign-in"); no_claim=a real browser signs in.
+describe('a project with a dev login', () => {
+  it("saves nothing when the dev login signs in to the builder's app, not the copy's, and says so", async () => {
+    const world = await startSetup({}, 200, SHARED_LOGIN);
+    world.record([bash('Bash', DOWN, 0, 1), bash('Bash', APP, 0, 2)]);
+
+    expect(saveCopySetupTool(world.setup, world.taskId).run(HANDED)).toContain('10db has');
+    await waitFor(() => getPass(h.store.db, world.passId).copy.state === 'failed');
+
+    const copy = getPass(h.store.db, world.passId).copy;
+    expect(copy.failedStep).toBe('setup');
+    expect(copy.problem).toContain(
+      `the dev login didn't sign in there: The dev login command printed an address on http://localhost:8800, not on ${ADDRESS}`,
+    );
+    expect(copy.problem).not.toContain(TOKEN_PATH);
+    expect(getProject(h.store.db, h.project.id).copyAppCommand).toBeNull();
+  });
+
+  it("saves a copy dev login that signs in at the copy, and leaves the project's own as it is", async () => {
+    const world = await startSetup({}, 200, SHARED_LOGIN);
+    const save = saveCopySetupTool(world.setup, world.taskId);
+    world.record([bash('Bash', DOWN, 0, 1), bash('Bash', APP, 0, 2)]);
+
+    // A dev login it never ran, or one that signs in as a real person, is refused, and the session goes on.
+    expect(save.run({ ...HANDED, copyDevLoginCommand: COPY_LOGIN })).toContain(
+      'copyDevLoginCommand',
+    );
+    const real = COPY_LOGIN.replaceAll('pics@example.test', 'pat@gmail.com');
+    world.record([bash('Bash', real, 0, 3)]);
+    expect(save.run({ ...HANDED, copyDevLoginCommand: real })).toContain('pat@gmail.com');
+
+    world.record([bash('Bash', COPY_LOGIN, 0, 4)]);
+    expect(save.run({ ...HANDED, copyDevLoginCommand: COPY_LOGIN })).toContain('10db has');
+    await waitFor(() => getPass(h.store.db, world.passId).copy.state === 'ready');
+
+    const project = getProject(h.store.db, h.project.id);
+    expect(project).toMatchObject({
+      copyAppCommand: APP,
+      copyDevLoginCommand: COPY_LOGIN,
+      devLoginCommand: SHARED_LOGIN,
+    });
+    // Written from that dev login, it is forgotten once the builder changes it.
+    h.state.write((w) => patchProject(w, h.project.id, { devLoginCommand: COPY_LOGIN }));
+    expect(getProject(h.store.db, h.project.id).copyDevLoginCommand).toBeNull();
   });
 });
