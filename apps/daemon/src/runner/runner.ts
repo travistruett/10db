@@ -240,6 +240,7 @@ import {
 } from '../briefing';
 import {
   isLaneLinearRead,
+  isLoopRun,
   laneLinearPrefixes,
   snapshotSection,
   type LinearSnapshot,
@@ -465,10 +466,13 @@ import {
   acceptanceMove,
   acceptedCriteria,
   checkAcceptance,
+  needsAcceptanceRead,
   noteFindingsFollowUp,
   noteDeferredCriteria,
   productCalls,
   raiseProductCallCard,
+  runLanded,
+  unreadProvable,
 } from '../acceptance';
 import {
   coverageLinesOf,
@@ -559,6 +563,9 @@ export type StopReason = 'cancelled' | 'paused' | 'shutdown' | 'closed' | 'stall
 
 /** How a stall's restart ended: see `Runner.restartStalled`. */
 export type StallRestartResult = 'restarted' | 'stop_hung' | 'not_active';
+
+/** How a re-read of a landed run's acceptance ended: see `Runner.rereadAcceptance`. */
+export type RereadOutcome = 'read' | 'not_ready' | 'unreachable' | 'not_needed';
 
 /** A stop whose lane ends without writing workstream state: the one that stopped it, or recovery, does. */
 function leavesStateAlone(reason: StopReason | null): boolean {
@@ -742,6 +749,14 @@ export interface Runner {
   ): Promise<StallRestartResult>;
   /** Whether a `restartStalled` call for the run has not returned. */
   isRestarting(id: WorkstreamId): boolean;
+  /**
+   * Reads the acceptance of a loop run that landed with no usable read, from its own commits (the base to the
+   * newest commit its evidence names, never the lane branch, which may be gone). `read`: a new Acceptance row was
+   * recorded; `not_ready`: the judge is off, has no account, or the read was cut short; `unreachable`: the
+   * commits can't be found in the checkout; `not_needed`: the run is not a landed loop run, or its read is
+   * usable. Never throws, and never changes the run's state.
+   */
+  rereadAcceptance(id: WorkstreamId): Promise<RereadOutcome>;
   /**
    * Whether the lane waits for the start hold (an overloaded Mac, the update drain) before its next
    * session or its gate: it keeps its claims and frees none until the hold clears.
@@ -937,6 +952,42 @@ const PERMISSION_ANSWER_TEXT: Readonly<Record<string, string>> = {
 function thisAttemptsReport(step: WorkstreamStep | undefined): string | null {
   if (step?.report === undefined || step.startedAt === null) return null;
   return step.report.at >= step.startedAt ? step.report.summary : null;
+}
+
+/**
+ * What the acceptance check read of the criteria the task still names. A criterion the builder accepted while the
+ * calls ran counts as met.
+ */
+function readCriteria(
+  tx: DbReader,
+  id: WorkstreamId,
+  task: { readonly acceptanceCriteria: readonly string[] },
+  read: AcceptanceRead,
+): AcceptanceRead['criteria'] {
+  const named = new Set(task.acceptanceCriteria);
+  const accepted = acceptedCriteria(tx, id);
+  return read.criteria
+    .filter((c) => named.has(c.criterion))
+    .map((c) =>
+      accepted.has(c.criterion)
+        ? { ...c, verdict: AcceptanceVerdict.Met, note: 'accepted on its card' }
+        : c,
+    );
+}
+
+/** The one line an acceptance evidence row carries: how many criteria are not met, unclear or unread. */
+function acceptanceSummary(criteria: AcceptanceRead['criteria']): string {
+  const count = (v: AcceptanceVerdict): number => criteria.filter((c) => c.verdict === v).length;
+  const counted = [
+    `${String(count(AcceptanceVerdict.NotMet))} of ${String(criteria.length)} criteria not met`,
+    ...(count(AcceptanceVerdict.Unclear) > 0
+      ? [`${String(count(AcceptanceVerdict.Unclear))} unclear`]
+      : []),
+    ...(count(AcceptanceVerdict.Unread) > 0
+      ? [`${String(count(AcceptanceVerdict.Unread))} unread`]
+      : []),
+  ];
+  return `Acceptance: ${counted.join(', ')}`;
 }
 
 /**
@@ -6272,16 +6323,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     commitShas: readonly string[],
   ): boolean {
     const task = getTask(ctx.tx, row.taskId);
-    const named = new Set(task.acceptanceCriteria);
-    // A criterion the builder accepted while the calls ran counts as met.
-    const accepted = acceptedCriteria(ctx.tx, id);
-    const criteria = read.criteria
-      .filter((c) => named.has(c.criterion))
-      .map((c) =>
-        accepted.has(c.criterion)
-          ? { ...c, verdict: AcceptanceVerdict.Met, note: 'accepted on its card' }
-          : c,
-      );
+    const criteria = readCriteria(ctx.tx, id, task, read);
     const step = current.steps[current.stepIndex];
     if (!step) return false;
     const { reviewRounds, fixBy } = rowProcess(
@@ -6301,22 +6343,12 @@ export function createRunner(opts: RunnerOptions): Runner {
       reviewFollows: reviewFollows(plan, current.stepIndex),
       tryIt: false,
     };
-    const count = (v: AcceptanceVerdict): number => criteria.filter((c) => c.verdict === v).length;
-    const counted = [
-      `${String(count(AcceptanceVerdict.NotMet))} of ${String(criteria.length)} criteria not met`,
-      ...(count(AcceptanceVerdict.Unclear) > 0
-        ? [`${String(count(AcceptanceVerdict.Unclear))} unclear`]
-        : []),
-      ...(count(AcceptanceVerdict.Unread) > 0
-        ? [`${String(count(AcceptanceVerdict.Unread))} unread`]
-        : []),
-    ];
     const record = insertEvidence(ctx, {
       workstreamId: id,
       kind: EvidenceKind.Acceptance,
       command: null,
       exitCode: null,
-      summary: `Acceptance: ${counted.join(', ')}`,
+      summary: acceptanceSummary(criteria),
       logPath: null,
       commitShas: [...commitShas],
       detail,
@@ -6389,6 +6421,178 @@ export function createRunner(opts: RunnerOptions): Runner {
       data: { stepIndex: current.stepIndex, role: step.role, sentBackBy: 'acceptance' },
     });
     return true;
+  }
+
+  /** The re-reads of landed runs in flight, so a stop of everything ends their calls. */
+  const rereads = new Set<AbortController>();
+
+  /**
+   * Whether a landed loop run still lacks a usable acceptance read: it is a Done loop run whose change is out, and
+   * its newest read is missing, sent the run back or leaves a lane-provable criterion unread.
+   */
+  function needsReread(tx: DbReader, row: WorkstreamRow): boolean {
+    return (
+      row.state === S.Done &&
+      isLoopRun(tx, row) &&
+      runLanded(tx, row.id) &&
+      needsAcceptanceRead({
+        criteria: getTask(tx, row.taskId).acceptanceCriteria,
+        accepted: acceptedCriteria(tx, row.id),
+        evidence: listEvidence(tx, row.id),
+      })
+    );
+  }
+
+  /**
+   * The checkout that holds both commits: the run's own, else the project's, since a batch's worktree is gone once
+   * its batch shipped. Null when neither does.
+   */
+  async function checkoutHolding(
+    row: WorkstreamRow,
+    shas: readonly string[],
+  ): Promise<string | null> {
+    const own = checkoutOf(db, row);
+    const repo = getProject(db, row.projectId).repoPath;
+    for (const checkout of own === repo ? [own] : [own, repo]) {
+      try {
+        const held = await Promise.all(shas.map((sha) => opts.git.hasCommit(checkout, sha)));
+        if (held.every(Boolean)) return checkout;
+      } catch {
+        // A checkout that can't be read holds nothing; the next one is tried.
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The run's own commits from `base` to `head` and what they changed, read where a checkout still holds both; null
+   * when none does or git can't read them. Only the run's own ranges are diffed, never `base..head` whole: on a
+   * base that moved that would count other work as the run's.
+   */
+  async function ownDiffAfterLanding(
+    row: WorkstreamRow,
+    base: string,
+    head: string,
+  ): Promise<{
+    commits: readonly string[];
+    diff: Awaited<ReturnType<typeof diffOfRanges>>;
+  } | null> {
+    try {
+      const checkout = await checkoutHolding(row, [base, head]);
+      if (checkout === null) return null;
+      const own = await runCommits({ db, git: opts.git }, row, checkout, base, head);
+      // A lane branch removed after landing leaves no commits to read; the head descends from the base, so it
+      // holds the run's own.
+      const ranges =
+        own.ranges.length === 0 && laneBranchOf(row) !== null ? [{ base, head }] : own.ranges;
+      if (ranges.length === 0) return null;
+      return {
+        commits: own.commits,
+        diff: await diffOfRanges(opts.git, checkout, ranges, ACCEPTANCE_DIFF_CAP * 4),
+      };
+    } catch (error) {
+      opts.logger.warn(
+        { workstreamId: row.id, err: error instanceof Error ? error.message : String(error) },
+        "a landed run's commits could not be read for its acceptance",
+      );
+      return null;
+    }
+  }
+
+  /**
+   * Reads a landed loop run's acceptance from its own commits, between its base and the newest commit its evidence
+   * names: the lane branch it committed on may be gone after landing. Records the read as new evidence and
+   * changes nothing of the run itself, which is Done.
+   */
+  async function rereadNow(id: WorkstreamId): Promise<RereadOutcome> {
+    const row = getWorkstreamRow(db, id);
+    if (!needsReread(db, row)) return 'not_needed';
+    const task = getTask(db, row.taskId);
+    if (!(await opts.judge.ready(JudgeDecision.Acceptance, { projectId: task.projectId })))
+      return 'not_ready';
+    const evidence = listEvidence(db, id);
+    const built = evidence.findLast((e) => e.commitShas.length > 0);
+    const base = row.baseHead;
+    const head = built?.commitShas.at(-1);
+    if (base === null || built === undefined || head === undefined) return 'unreachable';
+    const reading = new AbortController();
+    rereads.add(reading);
+    try {
+      const work = await ownDiffAfterLanding(row, base, head);
+      if (work === null) return 'unreachable';
+      const { commits, diff } = work;
+      const decisions = getJudgeConfig(db).decisions;
+      const gate = newestEvidenceOfKind(db, id, EvidenceKind.Gate);
+      const read = await checkAcceptance(
+        {
+          judge: opts.judge,
+          floors: {
+            first: decisions[JudgeDecision.Acceptance].floor,
+            second: decisions[JudgeDecision.AcceptanceSecond].floor,
+          },
+        },
+        {
+          task: { title: task.title, why: task.why, description: task.description },
+          criteria: task.acceptanceCriteria,
+          accepted: acceptedCriteria(db, id),
+          diff,
+          gate: { command: gate?.command ?? '', summary: gate?.summary ?? '' },
+          report: thisAttemptsReport(row.steps.findLast((s) => s.role === StepRole.Implement)),
+          workstreamId: id,
+          taskId: row.taskId,
+        },
+        reading.signal,
+      );
+      if (read === null || reading.signal.aborted) return 'not_ready';
+      const commitShas = commits.length > 0 ? commits : built.commitShas;
+      return opts.state.write((ctx): RereadOutcome => {
+        // Another pass may have read the run since: its read stands.
+        if (!needsReread(ctx.tx, getWorkstreamRow(ctx.tx, id))) return 'not_needed';
+        const criteria = readCriteria(ctx.tx, id, task, read);
+        // A criterion still unread is no read of it: the run is tried again later, not recorded as read.
+        if (
+          unreadProvable({
+            criteria: task.acceptanceCriteria,
+            accepted: acceptedCriteria(ctx.tx, id),
+            results: criteria,
+          }).length > 0
+        )
+          return 'not_ready';
+        insertEvidence(ctx, {
+          workstreamId: id,
+          kind: EvidenceKind.Acceptance,
+          command: null,
+          exitCode: null,
+          summary: acceptanceSummary(criteria),
+          logPath: null,
+          commitShas: [...commitShas],
+          detail: {
+            criteria,
+            unasked: read.unasked,
+            sentBack: false,
+            reviewFollows: false,
+            tryIt: false,
+          },
+        });
+        noteDeferredCriteria(ctx, {
+          projectId: row.projectId,
+          taskId: row.taskId,
+          taskTitle: task.title,
+          results: criteria,
+        });
+        const calls = productCalls(criteria);
+        if (commitShas.length > 0 && calls.length > 0)
+          raiseProductCallCard(ctx, {
+            workstreamId: id,
+            projectId: row.projectId,
+            taskTitle: task.title,
+            calls,
+          });
+        return 'read';
+      });
+    } finally {
+      rereads.delete(reading);
+    }
   }
 
   /**
@@ -7416,6 +7620,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       await Promise.all(matching.map(([id]) => runner.stop(id, reason)));
     },
     async stopAll(reason) {
+      // A pause only stops sessions; a re-read of a landed run is not one.
+      if (reason !== 'paused') for (const reading of rereads) reading.abort();
       await Promise.all([...active.keys()].map((id) => runner.stop(id, reason)));
     },
     isRunning: (id) => active.has(id),
@@ -7429,6 +7635,17 @@ export function createRunner(opts: RunnerOptions): Runner {
       return call;
     },
     isRestarting: (id) => restarting.has(id),
+    async rereadAcceptance(id) {
+      try {
+        return await rereadNow(id);
+      } catch (error) {
+        opts.logger.warn(
+          { workstreamId: id, err: error instanceof Error ? error.message : String(error) },
+          "a landed run's acceptance could not be read again",
+        );
+        return 'not_ready';
+      }
+    },
     isParked: (id) => active.get(id)?.parked === true,
     handOff(projectId, accountId, reason) {
       for (const c of active.values())

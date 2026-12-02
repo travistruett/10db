@@ -9,6 +9,7 @@ import {
   projectLoop,
   skipFollowUpSourceTask,
   type DbReader,
+  type WorkstreamRow,
   type WriteContext,
 } from '@10db/db';
 import { chainVerified, runLanded, runVerified, type ChainTask } from '../acceptance';
@@ -25,6 +26,14 @@ export function isLoopTask(db: DbReader, taskId: TaskId): boolean {
   return (
     projectLoop(db, getTask(db, taskId).projectId) !== null && linearLinkOf(db, taskId) !== null
   );
+}
+
+/**
+ * Whether a run is a loop run: made while its project ran a Linear project to done (the row says so, and turning
+ * the loop off later changes nothing), for a task that is part of an issue.
+ */
+export function isLoopRun(db: DbReader, row: WorkstreamRow): boolean {
+  return row.loop && linearLinkOf(db, row.taskId) !== null;
 }
 
 /** The task that holds the issue's link: the task itself, else the nearest of its chain that does. */

@@ -9,6 +9,7 @@ export { reporterConversations } from './reporter-conversation';
 export { answerReporterCard } from './reporter-inbox';
 export { snapshotSection, type LinearSnapshot } from './snapshot';
 export { linearLinkOf } from './task-link';
-export { loopLinkHolderOf, queueIssueCheck } from './loop';
+export { isLoopRun, loopLinkHolderOf, queueIssueCheck } from './loop';
+export { rereadLoopRuns } from './loop-reread';
 export { linkableTask, subscribeIssueMatches, worksFromLinear } from './issue-match-events';
 export { isLaneLinearRead, isLinearServer, laneLinearPrefixes } from './lane-reads';
