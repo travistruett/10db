@@ -1,0 +1,55 @@
+# Develop 10db
+
+Prerequisites: Homebrew, the Xcode Command Line Tools, and [mise](https://mise.jdx.dev) (`brew install mise`)
+activated in your shell with `eval "$(mise activate zsh)"` in `~/.zshrc`. The complete new-machine
+checklist is in [CONTRIBUTING.md](../CONTRIBUTING.md#set-up).
+
+- `mise install && pnpm install`: install the pinned tools, the dependencies and the git hooks.
+  This includes Rust (about 1 GB). `make setup` does the same and asks before installing Rust.
+- `pnpm dev`: run the daemon and the browser UI with a shared dev token, with state in `.dev/`. Here `TENDB_TAILSCALE`
+  defaults to `off`, so Settings > Remote Access says "Remote Access needs Tailscale". To try sharing from it:
+  - `TENDB_TAILSCALE=on pnpm dev` uses the Tailscale CLI on this Mac, which must be installed and signed in.
+    Sharing from this daemon changes this Mac's Tailscale serve settings, which the installed 10db app uses too.
+  - `TENDB_TAILSCALE=on TENDB_TAILSCALE_CLI=$PWD/apps/desktop/e2e/fake-tailscale.mjs pnpm dev`, from the checkout
+    root, uses the e2e's fake CLI instead. It keeps the serve mapping in a file and names the Mac `mac.e2e.ts.net`, so
+    nothing is shared beyond this Mac. `TENDB_TAILSCALE=on` is needed with the path too: the default `off` makes the path do
+    nothing.
+- `pnpm --filter @10db/desktop dev:shell`: open the Tauri window ("10db Dev", its own app identifier, data in `.dev/data`) against that daemon. It runs beside the installed app. Run `pnpm --filter @10db/desktop sidecar` once first.
+- `pnpm dev:factory`: the UI with hot reload over your installed 10db; see [Hot-reload the UI over your real 10db](#hot-reload-the-ui-over-your-real-10db).
+- 10db's tools in Claude Code, Codex or another MCP client (list, create, edit and start tasks; read the
+  Inbox): one command adds them, with no token to copy. See [the MCP guide](builder-mcp.md).
+- Factory and preview: the installed app runs 10db's tasks on this repo; `pnpm dev` with `dev:shell` or http://localhost:1420 only previews the checkout and never runs tasks. While a task holds the checkout, don't hand-edit it; use a worktree in `../10db-worktrees.noindex/`.
+- `make live-acceptance`: the manual §1.3 run on a Max subscription.
+- `make gate`: every check; prints one summary line with each step's seconds (`GATE PASS format 4s · lint 31s · … (210s)`). Its e2e step needs the WebKit browser that `make setup` installs. It picks free ports for its daemon and UI, so gates in separate worktrees can run at once, beside `pnpm dev`; a port another process takes before the servers bind it fails the run at startup.
+- `make check`: the fast check on what you changed.
+- `make check-changed`: format, lint, typecheck, tests and drift of the packages your diff touches and their dependents (about a minute and a half for a desktop-only change); it runs the full gate when it can't place a changed file. 10db runs it after each implement step when the project's "Check after each step" setting is `make check-changed`; the ship gate still runs `make gate`.
+- `make precheck`: format, lint, typecheck and drift of the same packages, with no tests (what the pre-push hook runs). In a coordinated build, run it before a push and leave the tests to CI on a draft PR.
+
+Working rules for people and agents are in [AGENTS.md](../AGENTS.md); how to contribute is in
+[CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Hot-reload the UI over your real 10db
+
+`pnpm dev:factory` serves your checkout's UI, with hot reload, against the 10db app you have installed: your real
+projects and Inbox. It starts no daemon of its own; it talks to the app's.
+
+| When                             | Run                                                              |
+| -------------------------------- | ---------------------------------------------------------------- |
+| Once, and after each Mac restart | `pnpm dev:factory:enable`, then quit 10db (⌘Q) and open it again |
+| Every time                       | `pnpm dev:factory`, then open http://localhost:1420              |
+| To turn it off                   | `pnpm dev:factory:disable`, then quit and reopen 10db            |
+
+For the desktop window instead of a browser tab, leave `pnpm dev:factory` running and run
+`TENDB_DATA_DIR="$HOME/Library/Application Support/10db" pnpm --filter @10db/desktop dev:shell`.
+
+- Stop `pnpm dev` first: both use port 1420.
+- If 10db restarts, the page follows on its own: it reads the new token through the dev server when it reconnects.
+- It acts on your real projects and Inbox: what you click starts, moves and removes real tasks.
+- A change that also needs a daemon change can't be previewed this way: the app's daemon is the build you installed, not your checkout.
+- `launchctl setenv` lasts until you log out or restart, and every app opened after it inherits the value, Terminal,
+  iTerm and editors included, so new shells have `TENDB_DEV_UI_ORIGIN` set too.
+- If 10db stops starting after `TENDB_DEV_UI_ORIGIN` was set by hand to anything but a loopback origin, run
+  `pnpm dev:factory:disable`, then quit and reopen 10db.
+
+Quitting 10db stops running work, so pick your moment. What the switch allows is in
+[the decision](architecture/decisions/2026-10-29-dev-ui-over-the-factory.md).
