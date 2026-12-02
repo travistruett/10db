@@ -1,7 +1,7 @@
 # Work the builder watches in the UI Workbench takes one lane over the machine cap per pass
 
 - **Date:** 2026-12-02
-- **Amends:** 2026-11-14-one-admission-gate-holds-lanes-on-load-disk-and-a-machine-cap.md
+- **Amends:** `decisions/2026-11-14-one-admission-gate-holds-lanes-on-load-disk-and-a-machine-cap.md`
 
 ## Decision
 
