@@ -17,6 +17,7 @@ import {
   type DbReader,
   type PictureCompositeRow,
 } from '@10db/db';
+import { isAppNotReady } from '../pictures';
 
 // Decision 2026-11-12-a-pass-pull-request-can-show-before-and-after-pictures: with the project's
 // setting on, a pass's pull request shows each signed-off page's first before and last after, side by
@@ -233,6 +234,106 @@ export function picturePlan(pages: readonly PageScreens[]): PagePicturePair[] {
   });
 }
 
+/**
+ * What Slack shows of each page: a route's recorded story as its one GIF, else its one readiness-checked after,
+ * never a before or a composite of pixel outlines. A route whose app was not ready, and a page with no verdict
+ * yet, show nothing.
+ */
+export function storyOrAfterPlan(pages: readonly PageScreens[]): PagePicturePair[] {
+  return pages.flatMap((page, index) => {
+    const { verdict } = page;
+    if (page.pending) return [];
+    const name = (route: string, kind: string, format: PictureFormat = PictureFormat.Png) =>
+      `${String(index + 1)}-${routeWord(route)}-${kind}.${format}`;
+    // An after taken before verdicts existed is shown as it was: each route's last after, in its first look.
+    if (verdict === null)
+      return picturePlan([page]).flatMap((pair): PagePicturePair[] =>
+        pair.after === null
+          ? []
+          : [
+              {
+                ...pair,
+                before: null,
+                after: { name: name(pair.route, 'after'), screen: pair.after.screen },
+                verdict: PictureVerdict.AfterOnly,
+                why: null,
+              },
+            ],
+      );
+    return verdict.routes.flatMap((r): PagePicturePair[] => {
+      const after = page.screens.find((s) => s.id === r.afterId);
+      if (after === undefined) return [];
+      const steps = page.composites.find(
+        (c) => c.route === r.route && c.format === PictureFormat.Gif,
+      );
+      const composite =
+        steps === undefined
+          ? null
+          : {
+              name: name(r.route, 'steps', PictureFormat.Gif),
+              storedPath: steps.storedPath,
+              format: PictureFormat.Gif,
+              caption: steps.caption,
+              alsoIn: null,
+            };
+      if (composite === null && r.verdict === PictureVerdict.Unsettled) return [];
+      return [
+        {
+          title: page.title,
+          route: r.route,
+          before: null,
+          after: { name: name(r.route, 'after'), screen: after },
+          verdict: r.verdict,
+          why: r.reason,
+          composite,
+        },
+      ];
+    });
+  });
+}
+
+/** Whether a page's after showed the app's own error or loading state, so none was posted. */
+export function appNotReadyIn(pages: readonly PageScreens[]): boolean {
+  return pages.some(
+    (page) =>
+      !page.pending &&
+      page.verdict?.routes.some(
+        (r) => r.verdict === PictureVerdict.Unsettled && isAppNotReady(r.reason),
+      ) === true,
+  );
+}
+
+/**
+ * What Slack says beside its pictures: the routes with no recorded story, the steps of a story that were not
+ * shown, an app that was not ready (once, unless `notReadySaid`), and any other page that did not settle.
+ */
+export function slackNoteLines(pages: readonly PageScreens[], notReadySaid = false): string[] {
+  const noStory: string[] = [];
+  const notReady: string[] = [];
+  const other: PictureNotes['loading'][number][] = [];
+  for (const page of pages) {
+    if (page.pending || page.verdict === null) continue;
+    for (const r of page.verdict.routes) {
+      if (r.verdict === PictureVerdict.Unsettled) {
+        const reason = r.reason ?? 'still loading';
+        if (isAppNotReady(reason)) notReady.push(`${routeCode(r.route)} (${reasonWords(reason)})`);
+        else other.push({ title: page.title, route: r.route, reason });
+      } else if (r.steps === null) noStory.push(routeCode(r.route));
+    }
+  }
+  const notes = pictureNotes(pages);
+  return [
+    ...noStory.map((route) => `No story was recorded for ${route}`),
+    ...stepsLines(notes),
+    ...(notReady.length > 0 && !notReadySaid
+      ? [
+          `The app was not ready: ${notReady.join(', ')}. No picture was taken; 10db will try again a few times`,
+        ]
+      : []),
+    ...noteLines({ same: [], afterOnly: [], loading: other, stepsFailed: [] }),
+  ];
+}
+
 /** One image a destination posts, and what it says of itself. */
 export interface PostedImage {
   /** The file name it is posted under. */
@@ -351,7 +452,23 @@ const REASON_WORDS: Readonly<Record<string, string>> = {
   animation: 'an animation never stopped',
   'ready selector missing': 'its ready selector never showed',
   'still changing': 'the page kept changing',
+  'app error': 'the app showed an error',
+  'failed call': 'a request of the app failed',
+  'loading text': 'the page still said it was loading',
 };
+
+/** A settle reason in words; one that is already a sentence is said as it is. */
+const reasonWords = (reason: string): string => REASON_WORDS[reason] ?? reason;
+
+/** The lines for the steps of a story that were not shown. */
+function stepsLines(notes: Pick<PictureNotes, 'stepsFailed'>): string[] {
+  return notes.stepsFailed.map((n) => {
+    const why = n.why === null ? '' : `: ${n.why}`;
+    return n.failedStep === null
+      ? `Steps on ${routeCode(n.route)} were not shown${why}`
+      : `Steps on ${routeCode(n.route)}: step ${String(n.failedStep)} failed${why}`;
+  });
+}
 
 /**
  * A route as a Markdown code span. A backtick is dropped, as `branchCode` drops one, so a route can never close
@@ -381,17 +498,10 @@ export function noteLines(notes: PictureNotes): string[] {
   const routes = (list: readonly { readonly route: string }[]): string =>
     [...new Set(list.map((n) => n.route))].map(routeCode).join(', ');
   const loading = new Set(notes.loading.map((n) => n.route));
-  const words = (reason: string): string => REASON_WORDS[reason] ?? reason;
   const loadingWhy = notes.loading
-    .map((n) => `${routeCode(n.route)} (${words(n.reason)})`)
+    .map((n) => `${routeCode(n.route)} (${reasonWords(n.reason)})`)
     .join(', ');
   const fixable = notes.loading.some((n) => n.reason === 'busy marker' || n.reason === 'animation');
-  const stepsLines = notes.stepsFailed.map((n) => {
-    const why = n.why === null ? '' : `: ${n.why}`;
-    return n.failedStep === null
-      ? `Steps on ${routeCode(n.route)} were not shown${why}`
-      : `Steps on ${routeCode(n.route)}: step ${String(n.failedStep)} failed${why}`;
-  });
   return [
     ...(notes.same.length > 0 ? [`Looked the same: ${routes(notes.same)}`] : []),
     ...(notes.afterOnly.length > 0
@@ -402,7 +512,7 @@ export function noteLines(notes: PictureNotes): string[] {
           `Not pictured, ${loading.size === 1 ? 'it' : 'they'} did not settle within ${String(SETTLE_SECONDS)} s: ${loadingWhy}${fixable ? '; set a ready selector in Settings › App Preview' : ''}`,
         ]
       : []),
-    ...stepsLines,
+    ...stepsLines(notes),
   ];
 }
 

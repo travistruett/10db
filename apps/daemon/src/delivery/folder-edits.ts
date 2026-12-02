@@ -8,6 +8,7 @@ import {
   type WorkstreamId,
 } from '@10db/contracts';
 import { getTask, listToolActivity, listWorkstreams, type DbReader } from '@10db/db';
+import { findCompanions, MAX_COMPANIONS, type Companion } from './folder-companions';
 import { keptRoot, saveKept } from './kept-files';
 import { lanesInProjectCheckout, checkoutOf } from './checkout';
 import { post, type DeliveryContext } from './context';
@@ -86,6 +87,18 @@ export function attributeFolderEdits(
   return { runs, others: paths.filter((p) => !named.has(p)) };
 }
 
+/** The first few companions' paths, with how many more there are. */
+function listCompanions(companions: readonly Companion[]): string {
+  const shown = companions.slice(0, 3).map((c) => c.path);
+  const more = companions.length - shown.length;
+  return more > 0 ? `${shown.join(', ')} and ${String(more)} more` : shown.join(', ');
+}
+
+/** `- path (goes with other)` for each. */
+function listPartners(companions: readonly Companion[]): string {
+  return listPaths(companions.map((c) => `${c.path} (goes with ${c.with})`));
+}
+
 /** What `saveAndClearFolderEdits` did. */
 export type FolderCleared =
   /** Nothing was saved or removed, and `why` says so. */
@@ -100,15 +113,22 @@ export type FolderCleared =
       readonly left: readonly string[];
       /** Listed files that already hold what HEAD holds: clean, or changed only in the index. */
       readonly matching: readonly string[];
+      /** Files off the list that were saved and cleared too, each with the file it goes with. */
+      readonly alsoCleared: readonly Companion[];
+      /** Files off the list that could not be put back while the file they go with was: the folder may not run. */
+      readonly apart: readonly Companion[];
     };
 
 /**
  * Saves the listed files that are still changed in the project's folder under the kept folder, checks
  * every copy by size and SHA-256, and only then puts each of them back as HEAD has it: a changed file is
- * rewritten and a new one removed. A file not on `paths` is never read or written. A file changed since
- * it was copied, a folder entry, a file git ignores and anything the rewrite refuses are left as they are
- * and named in `left`; a listed file already holding what HEAD holds (clean, or changed only in the
- * index, which is never written) is named in `matching`. Nothing is removed while a run works in the
+ * rewritten and a new one removed. A changed file off `paths` that imports a listed file, or that one
+ * imports (through other changed files too), is saved and put back with them, so the folder is never half
+ * reset; when more than `MAX_COMPANIONS` go with them, nothing is saved or removed. Any other file off
+ * `paths` is never written. A file changed since it was copied, a folder entry, a file git ignores and
+ * anything the rewrite refuses are left as they are and named in `left` (a file off the list, in `apart`
+ * when its partner was cleared); a listed file already holding what HEAD holds (clean, or changed only in
+ * the index, which is never written) is named in `matching`. Nothing is removed while a run works in the
  * folder, or when a copy is not good.
  */
 export async function saveAndClearFolderEdits(
@@ -127,7 +147,18 @@ export async function saveAndClearFolderEdits(
   const dirs = paths.filter((p) => p.endsWith('/'));
   const changed = new Set(await ctx.git.changedPaths(folder, files));
   const stillChanged = files.filter((p) => changed.has(p));
-  const onDisk = await ctx.git.hashOnDisk(folder, stillChanged);
+  const companions = await findCompanions({
+    folder,
+    changed: await ctx.git.changedPaths(folder),
+    listed: files,
+  });
+  if (companions.length > MAX_COMPANIONS)
+    return {
+      kind: 'refused',
+      why: `${String(companions.length)} more files you changed go with files the landing waits on (${listCompanions(companions)}); clearing only part could leave your folder broken, so nothing was removed`,
+    };
+  const toClear = [...stillChanged, ...companions.map((c) => c.path)];
+  const onDisk = await ctx.git.hashOnDisk(folder, toClear);
   const expect = onDisk.map((e) => ({ path: e.path, blob: e.blob }));
   const present = onDisk.filter((e) => e.blob !== null).map((e) => e.path);
   let dir: string | null = null;
@@ -152,10 +183,21 @@ export async function saveAndClearFolderEdits(
   const head = await ctx.git.head(folder);
   const restored = await ctx.git.restoreFiles(
     folder,
-    stillChanged.map((path) => ({ path, from: head })),
+    toClear.map((path) => ({ path, from: head })),
     expect,
   );
   const cleared = new Set(restored.written);
+  const alsoCleared = companions.filter((c) => cleared.has(c.path));
+  // A file left as it is while the file it goes with was put back is what breaks the folder.
+  const apart: Companion[] = [];
+  for (const path of restored.left) {
+    const partner = companions.find(
+      (c) => (c.path === path && cleared.has(c.with)) || (c.with === path && cleared.has(c.path)),
+    );
+    if (partner !== undefined)
+      apart.push({ path, with: partner.path === path ? partner.with : partner.path });
+  }
+  const listed = new Set(files);
   // A listed file that is not changed in the worktree is ignored by git (an ignored file in the way, which
   // is never touched), or holds what HEAD holds: clean, or changed only in the index, which is not written.
   const unlisted = files.filter((p) => !changed.has(p));
@@ -172,8 +214,10 @@ export async function saveAndClearFolderEdits(
     dir,
     saved: present,
     cleared: stillChanged.filter((p) => cleared.has(p)),
-    left: [...dirs, ...restored.left, ...ignored],
+    left: [...dirs, ...restored.left.filter((p) => listed.has(p)), ...ignored],
     matching,
+    alsoCleared,
+    apart,
   };
 }
 
@@ -208,6 +252,14 @@ export function postFolderCleared(
     result.matching.length === 0
       ? ''
       : `\n\nThese already match your branch in the folder, so there was nothing to clear. If the landing still waits on them, the change is staged in git's index, which 10db never writes; unstage it with git restore --staged:\n${listPaths(result.matching)}`;
+  const also =
+    result.alsoCleared.length === 0
+      ? ''
+      : `\n\nThese were not on the landing's list, but they use or are used by a file above, so clearing only one would leave your folder broken. 10db copied them too and put them back as your branch has them:\n${listPartners(result.alsoCleared)}`;
+  const apart =
+    result.apart.length === 0
+      ? ''
+      : `\n\n10db could not clear these, and each goes with a file that was cleared, so your folder may not run until you settle them:\n${listPartners(result.apart)}`;
   const goesOn =
     result.left.length === 0 && result.matching.length === 0
       ? 'The landing goes on by itself.'
@@ -216,12 +268,16 @@ export function postFolderCleared(
     result.cleared.length === 0
       ? 'Nothing was put back.'
       : `Put back as your branch has them:\n${listPaths(result.cleared)}`;
+  const count = result.cleared.length + result.alsoCleared.length;
   post(ctx.inbox, project.id, {
     tier: CardTier.Notice,
     taskId: null,
     key,
-    tone: result.left.length === 0 && result.matching.length === 0 ? 'info' : 'warning',
-    line: `Cleared ${String(result.cleared.length)} ${result.cleared.length === 1 ? 'file' : 'files'} from your folder for "${batch.title}"`,
-    body: `${where}\n\n${cleared}${left}${matching}\n\n${goesOn}`,
+    tone:
+      result.left.length === 0 && result.matching.length === 0 && result.apart.length === 0
+        ? 'info'
+        : 'warning',
+    line: `Cleared ${String(count)} ${count === 1 ? 'file' : 'files'} from your folder for "${batch.title}"`,
+    body: `${where}\n\n${cleared}${also}${left}${matching}${apart}\n\n${goesOn}`,
   });
 }
