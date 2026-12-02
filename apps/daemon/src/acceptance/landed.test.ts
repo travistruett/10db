@@ -33,7 +33,12 @@ import {
   OutOfMovesKind,
   type InboxService,
 } from '../inbox';
-import { createUnprovenMoves, settleLandedRuns } from './landed';
+import {
+  createUnprovenMoves,
+  recentlyLandedRuns,
+  settleFixTaskSource,
+  settleLandedRuns,
+} from './landed';
 
 const LANE = 'The API answers 404 for an unknown id';
 const HANDS = 'The phone app says Tailscale is off on your phone instead of loading forever';
@@ -190,7 +195,15 @@ describe('the sweep of changes that landed', () => {
     const fourth = fixAt(3);
     expect(sweep(third)).toEqual({ steps: 0, followUps: 0, cards: 0 });
     state.write((ctx) => cancelNeverStartedTask(ctx, fourth));
-    expect(sweep(third)).toEqual({ steps: 0, followUps: 0, cards: 1 });
+    // The cancel itself settles the run the fix was filed for, and the in-place runs stay in the hourly sweep.
+    expect(settleFixTaskSource({ state, log: { warn: noop } }, fourth)).toEqual({
+      steps: 0,
+      followUps: 0,
+      cards: 1,
+    });
+    expect(recentlyLandedRuns(state.db, Date.now())).toEqual(
+      expect.arrayContaining([first, second, third]),
+    );
     expect(sweep(third)).toEqual({ steps: 0, followUps: 0, cards: 0 });
     const [again, ...rest] = unprovenCards();
     expect(rest).toEqual([]);

@@ -40,6 +40,7 @@ import {
   desc,
   eq,
   gt,
+  gte,
   inArray,
   isNotNull,
   isNull,
@@ -292,6 +293,23 @@ export function listWorkstreamIdsInBatches(
     .select({ id: schema.workstreams.id })
     .from(schema.workstreams)
     .where(inArray(schema.workstreams.batchId, [...batchIds]))
+    .orderBy(asc(schema.workstreams.createdAt), asc(schema.workstreams.id))
+    .all()
+    .map((r) => r.id);
+}
+
+/** The ids of the runs delivered in place (no batch) that are Done and last changed at or after `sinceIso`, oldest first. */
+export function listInPlaceDoneWorkstreamIdsSince(db: DbReader, sinceIso: string): WorkstreamId[] {
+  return db
+    .select({ id: schema.workstreams.id })
+    .from(schema.workstreams)
+    .where(
+      and(
+        eq(schema.workstreams.state, WorkstreamState.Done),
+        isNull(schema.workstreams.batchId),
+        gte(schema.workstreams.updatedAt, sinceIso),
+      ),
+    )
     .orderBy(asc(schema.workstreams.createdAt), asc(schema.workstreams.id))
     .all()
     .map((r) => r.id);
