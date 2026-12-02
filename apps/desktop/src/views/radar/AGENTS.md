@@ -14,7 +14,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   only for projects with work: Across projects first when it has any, then a folder per project holding its topics
   (a clock or tag, Draft, a pause icon, a dot for an unopened report from `seen-reports.ts`) and then its last 5
   one-off checks (a magnifier, a short age) and Show All. On hover a row's ⋯ (`radar-row-menu.tsx`) takes the place of
-  its age or marks: Run Again and Track This for a check; Run Now, Pause or Resume and Delete Topic (Discard Draft)
+  its age or marks: Run Again and Check This Regularly for a check; Run Now, Pause or Resume and Delete Topic (Discard Draft)
   for a topic. Search adds `GET /radar/search` hits.
 - Home (`radar-home.tsx`): the Research It box (`research-box.tsx` with `ProjectsField`, which starts on the rail's
   project; a row picks one project, its tick adds more; ⌘↵ submits; New Topic's clock-plus sits beside Research It)
@@ -49,6 +49,6 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
 - The topic page: status badge, three facts (next check or run, last seen or report, acted on) and Reports | Settings
   tabs (the open tab is local state). Watch It Work on a running report, and See What It Did in a report's ⋯, open
   `run-session-drawer.tsx`, read only.
-- Discuss Report: `discuss-report.tsx`, the report header's one button; Run Again and Track This as a Topic are in
+- Discuss Report: `discuss-report.tsx`, the report header's one button; Run Again and Check This Regularly are in
   its ⋯.
 - Settings › Radar is `views/settings/radar-section.tsx`.

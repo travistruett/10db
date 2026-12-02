@@ -228,7 +228,7 @@ function LoadedReport({
                               });
                             }}
                           >
-                            Track This as a Topic
+                            Check This Regularly
                           </Menu.Item>
                         ) : null}
                         {run.conversationId === null ? null : (

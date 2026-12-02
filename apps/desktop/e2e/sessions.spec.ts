@@ -1183,7 +1183,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await railRow.hover();
   await page.getByRole('button', { name: 'Report actions' }).click();
   await expect(page.getByRole('menuitem', { name: 'Run Again' })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'Track This as a Topic' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Check This Regularly' })).toBeVisible();
   await page.keyboard.press('Escape');
 
   // The Inbox holds a card that opens the report, and it closes once every finding is acted on.

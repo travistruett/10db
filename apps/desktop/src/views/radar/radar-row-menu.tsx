@@ -27,7 +27,7 @@ function RowMenu({ label, children }: { readonly label: string; readonly childre
   );
 }
 
-/** A one-off check's ⋯: Run Again, and Track This as a Topic. */
+/** A one-off check's ⋯: Run Again, and Check This Regularly (a topic drafted from it). */
 export function RunRowMenu({ run }: { readonly run: ResearchRunDto }) {
   const navigate = useNavigate();
   const again = useRunAgain(run, (next) => {
@@ -44,7 +44,7 @@ export function RunRowMenu({ run }: { readonly run: ResearchRunDto }) {
             void navigate({ to: '/radar/topics/new', search: { from: run.id } });
           }}
         >
-          Track This as a Topic
+          Check This Regularly
         </Menu.Item>
       ) : null}
     </RowMenu>
