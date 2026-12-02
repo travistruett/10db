@@ -135,10 +135,11 @@ import {
   type SignInProject,
   type SignInResult,
 } from './sign-in';
+import { laneSignInProblem, loginOutputTail, NO_SESSION_PROBLEM } from './sign-in-output';
 import { firstRoutedPage, runSignInCheck, uncheckedReport } from './sign-in-check';
 import { startSignInSchedule, type SignInSchedule } from './sign-in-schedule';
 import { signInRecordOf, type SignInReporter } from './sign-in-record';
-import { forgetStorageState, readStorageState, type StorageState } from './storage-state';
+import { cutToApp, forgetStorageState, readStorageState, type StorageState } from './storage-state';
 import { composeRoutes, type ComposedRoute } from './composite';
 import { decodePicture } from './picture-diff';
 import { GIF_HEIGHT, GIF_MAX_BYTES, GIF_WIDTH, stepGif } from './story-frames';
@@ -288,6 +289,12 @@ export interface PicturesDeps {
   ) => Promise<{ readonly up: true } | { readonly up: false; readonly why: string }>;
 }
 
+/** What a QA lane's browser is seeded with. */
+export type LaneSignIn =
+  | { readonly kind: 'signed-in'; readonly state: StorageState }
+  | { readonly kind: 'no-dev-login' }
+  | { readonly kind: 'failed'; readonly problem: string };
+
 /** An on-demand picture was asked of, or overtaken by, a daemon that is stopping. */
 export class PicturesStoppedError extends Error {
   override readonly name = 'PicturesStoppedError';
@@ -344,6 +351,12 @@ export interface Pictures {
    * dev login when none is. The shell reads the kept cookies itself; this answers no credential.
    */
   signInForPreview(projectId: ProjectId): Promise<PreviewSignInDto>;
+  /**
+   * A QA lane's sign-in to the project's shared app: the kept state, cut to the app host's cookies and
+   * the app's origin, or the dev login run first (the app brought up before it) when none is kept, one
+   * run per project shared by every lane. `problem` is one sentence of a closed set.
+   */
+  laneSignIn(projectId: ProjectId, signal: AbortSignal): Promise<LaneSignIn>;
   /**
    * Rehearses a reported story at once, on the task's live page: answers when the run ends or after
    * `waitMs`, whichever is first. A run that is not done by then is carried: its result becomes a
@@ -416,6 +429,17 @@ export function startPictures(deps: PicturesDeps): Pictures {
   /** On-demand draws and shots under way, aborted by `stop`. */
   const nowRuns = new Set<AbortController>();
   let stopping = false;
+  /** QA lanes' dev logins under way, by project: every lane waiting on the project joins the one run. */
+  const laneRuns = new Map<
+    ProjectId,
+    { readonly abort: AbortController; readonly done: Promise<StorageState | null> }
+  >();
+
+  /** Results that are another login's kept state, not a login this run made. */
+  const reusedResults = new WeakSet<SignInResult>();
+  /** The shared app's dev logins under way or waiting, by project: each waits for the one before. */
+  const sharedSignIns = new Map<ProjectId, Promise<unknown>>();
+
   /** A task's first launch waiting on its before. */
   const beforeWaiters = new Map<TaskId, (() => void)[]>();
   const signIns = new Map<ProjectId, { problem: string | null; at: string }>();
@@ -1284,13 +1308,47 @@ export function startPictures(deps: PicturesDeps): Pictures {
   /**
    * Runs the dev login once, the app brought up first, and, unless it is a command not saved yet
    * (`record` false), records it as the project's last sign-in; null when it was stopped or the app
-   * did not start.
+   * did not start. The shared app's logins (no copy site) run one at a time per project, so a capture,
+   * a Preview, a check and a QA lane never log in at once. A caller whose `signal` aborted while it
+   * waited runs nothing; `reuseKept` returns the state another login wrote meanwhile before the app
+   * is brought up.
    */
   async function signInOnce(
     project: SignInProject,
     signal: AbortSignal,
     site?: PictureSite,
     record = true,
+    reuseKept = false,
+  ): Promise<SignInResult | null> {
+    if (site !== undefined && site.copy !== null) {
+      return signInUnlocked(project, signal, site, record);
+    }
+    const turn = (): Promise<SignInResult | null> => {
+      if (signal.aborted) return Promise.resolve(null);
+      if (reuseKept) {
+        const kept = readStorageState(deps.dataDir, project.id, null);
+        if (kept !== null) {
+          const reused: SignInResult = { ok: true, state: kept };
+          reusedResults.add(reused);
+          return Promise.resolve(reused);
+        }
+      }
+      return signInUnlocked(project, signal, site, record);
+    };
+    const mine = (sharedSignIns.get(project.id) ?? Promise.resolve()).then(turn, turn);
+    sharedSignIns.set(project.id, mine);
+    try {
+      return await mine;
+    } finally {
+      if (sharedSignIns.get(project.id) === mine) sharedSignIns.delete(project.id);
+    }
+  }
+
+  async function signInUnlocked(
+    project: SignInProject,
+    signal: AbortSignal,
+    site: PictureSite | undefined,
+    record: boolean,
   ): Promise<SignInResult | null> {
     // Read as a call: an await may abort it between two reads.
     const stopped = (): boolean => signal.aborted;
@@ -1299,7 +1357,11 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (!up.up) {
       const problem = `The app did not start: ${up.why}`;
       if (record) signIns.set(project.id, { problem, at: deps.clock.now().toISOString() });
-      log.warn({ projectId: project.id, problem }, 'could not sign the browser for pictures in');
+      // `problem` holds the start command's output tail: the log gets it masked.
+      log.warn(
+        { projectId: project.id, problem: loginOutputTail(problem) },
+        'could not sign the browser for pictures in',
+      );
       return null;
     }
     const result = await signIn({ ...deps.signIn, camera: deps.camera }, project, signal, site);
@@ -1345,10 +1407,15 @@ export function startPictures(deps: PicturesDeps): Pictures {
     project: SignInProject,
     signal: AbortSignal,
     site?: PictureSite,
+    reuseKept = false,
   ): Promise<StorageState | null> {
-    const result = await signInOnce(project, signal, site);
+    const result = await signInOnce(project, signal, site, true, reuseKept);
     if (result === null) return null;
-    if (result.ok) reportSignIn({ projectId: project.id, problem: null, exitCode: 0, output: '' });
+    // A kept state another login wrote says nothing new of the sign-in: it never clears a card.
+    if (result.ok) {
+      if (!reusedResults.has(result))
+        reportSignIn({ projectId: project.id, problem: null, exitCode: 0, output: '' });
+    }
     // A browser that could not open the address may only mean the app is down: it says nothing of the command.
     else if (result.step === SignInStep.Command)
       reportSignIn({
@@ -2111,6 +2178,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
     appUrls.set(projectId, project.appUrl);
     devLogins.set(projectId, project.devLoginCommand);
     copyApps.set(projectId, project.copyAppCommand);
+    // A QA lane's login still running is for the old address or command: it writes nothing back.
+    if (was !== project.appUrl || loginWas !== project.devLoginCommand) {
+      laneRuns.get(projectId)?.abort.abort();
+    }
     // A sign-in kept for another address or another dev login is not this one's; a copy's sign-in is
     // not either once its app may be served elsewhere.
     if (copyAppWas !== project.copyAppCommand) forgetStorageState(deps.dataDir, projectId);
@@ -2538,6 +2609,74 @@ export function startPictures(deps: PicturesDeps): Pictures {
     }
   }
 
+  /** Resolves with `'ended'` when `signal` aborts first; the work itself is left running. */
+  function untilEnded<T>(work: Promise<T>, signal: AbortSignal): Promise<T | 'ended'> {
+    return new Promise((resolve, reject) => {
+      if (signal.aborted) {
+        resolve('ended');
+        return;
+      }
+      const ended = (): void => {
+        resolve('ended');
+      };
+      signal.addEventListener('abort', ended, { once: true });
+      work.then(
+        (value) => {
+          signal.removeEventListener('abort', ended);
+          resolve(value);
+        },
+        (error: unknown) => {
+          signal.removeEventListener('abort', ended);
+          reject(error instanceof Error ? error : new Error(String(error)));
+        },
+      );
+    });
+  }
+
+  async function laneSignIn(projectId: ProjectId, signal: AbortSignal): Promise<LaneSignIn> {
+    whileRunning();
+    const problem = (text: string): LaneSignIn => ({
+      kind: 'failed',
+      problem: laneSignInProblem(text),
+    });
+    // A cut state with no cookie signs nothing in: the lane is told so, not that it was signed in.
+    const signedIn = (state: StorageState): LaneSignIn =>
+      state.cookies.length === 0 ? problem(NO_SESSION_PROBLEM) : { kind: 'signed-in', state };
+    const project = getProject(db, projectId);
+    if (project.devLoginCommand === null) return { kind: 'no-dev-login' };
+    const port = listenPort ?? (await deps.daemonPort);
+    if (project.appUrl === null) return problem('The project has no app address');
+    const appUrl = shootableAddress(projectId, port);
+    if (appUrl === null) return problem(APP_URL_IS_DAEMON);
+    const kept = readStorageState(deps.dataDir, projectId, null);
+    if (kept !== null) return signedIn(cutToApp(kept, appUrl));
+    let run = laneRuns.get(projectId);
+    // A run the project's change aborted is not joined: a new one queues behind it.
+    if (run === undefined || run.abort.signal.aborted) {
+      const abort = new AbortController();
+      nowRuns.add(abort);
+      const done = runSignIn(project, abort.signal, undefined, true)
+        .catch((error: unknown) => {
+          log.warn({ projectId, err: errorText(error) }, 'a QA lane sign-in failed');
+          return null;
+        })
+        .finally(() => {
+          nowRuns.delete(abort);
+          if (laneRuns.get(projectId)?.abort === abort) laneRuns.delete(projectId);
+        });
+      run = { abort, done };
+      laneRuns.set(projectId, run);
+    }
+    const state = await untilEnded(run.done, signal);
+    if (state === 'ended') return problem('The dev login was stopped');
+    if (state !== null) return signedIn(cutToApp(state, appUrl));
+    return problem(
+      run.abort.signal.aborted
+        ? 'The dev login was stopped'
+        : (signIns.get(projectId)?.problem ?? 'The dev login did not sign in'),
+    );
+  }
+
   /** Checks under way, by project: a second ask shares the first unless `fresh` replaces it. */
   const checks = new Map<
     ProjectId,
@@ -2595,6 +2734,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     shootNow,
     drawMockup,
     signInForPreview,
+    laneSignIn,
     bytesOf(sha256) {
       try {
         return statSync(storedPictureFile(deps.dataDir, sha256) ?? '').size;
