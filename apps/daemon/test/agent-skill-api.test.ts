@@ -155,12 +155,31 @@ describe('the 10db-task skill against the real daemon', () => {
     );
   });
 
-  it('project prints the gate command and base branch', async () => {
+  // The skill's token reaches only the routes its commands call, so each command here runs on its own
+  // token against the real allowlist: one left out of it answers 403 and the command throws.
+  it('project prints the gate command and base branch, and the reads and hazards reach the daemon', async () => {
     const s = skill();
     await s.run('project', 'demo');
     expect(JSON.parse(s.lines.join('\n'))).toMatchObject({
       gate: { command: 'make gate' },
       baseBranch: 'main',
     });
+
+    await skill().run(
+      'hazards',
+      project.id,
+      file('hazards.json', [{ name: 'seeds', globs: ['seeds/**'] }]),
+    );
+    const saved = (await api.get('/projects', z.array(ProjectDto))).find(
+      (p) => p.id === project.id,
+    );
+    expect(saved?.hazards).toContainEqual(
+      expect.objectContaining({ name: 'seeds', globs: ['seeds/**'] }),
+    );
+
+    await skill().run('inbox');
+    await skill().run('knowledge', project.id);
+    await skill().run('goals', project.id);
+    await skill().run('evals', project.id);
   });
 });
