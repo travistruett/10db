@@ -1353,6 +1353,15 @@ function gateSummary(note: string | null, tail: string): string {
 /** What a resumed send-back adds to its step's reason. */
 const FIXING_IN_OWN_SESSION = 'fixing in its own session';
 
+/**
+ * What a lane run's gate is told of its lane: `TENDB_LANE_BRANCH`, the branch its commits are on until
+ * it lands, and `TENDB_LANE_BASE`, the branch it lands on. Nothing for a run that commits on its base.
+ */
+function laneGateEnv(row: WorkstreamRow): Record<string, string> {
+  const lane = laneBranchOf(row);
+  return lane === null ? {} : { TENDB_LANE_BRANCH: lane.lane, TENDB_LANE_BASE: lane.base };
+}
+
 export function createRunner(opts: RunnerOptions): Runner {
   const frames = opts.frames ?? createLiveFrames();
   const laneLive = opts.laneLive ?? createLiveRegistry();
@@ -6501,7 +6510,9 @@ export function createRunner(opts: RunnerOptions): Runner {
       logPath,
       timeoutMs: gateTimeoutFor(db, project.id, gateCommand, opts.limits.gateTimeoutMs),
       // The project env: the login shell without billing switches, and never the account's credentials.
-      env: opts.launcher.projectEnv(),
+      // A lane run's gate is also told its lane branch and base, so a project's check can scope itself
+      // to the run's own commits in a folder other lanes share.
+      env: { ...opts.launcher.projectEnv(), ...laneGateEnv(row) },
       // The hosts and read paths the lane's own sandbox opens.
       rules: listPermissionRules(db, project.id, id),
       checkouts: allCheckouts(db),
