@@ -36,6 +36,7 @@ import type { Runner } from '../runner';
 import { insertPlannedWorkstream, planForStart } from '../team';
 import { copySetupTask, SETUP_BUDGET_MS } from './brief';
 import { restoreCopyToStart, seededByTheCut } from './restore';
+import { chargeSetupClock, SETUP_CLOCK_START, type SetupClock } from './setup-clock';
 import { ranCommands, type RanCommand } from './session-calls';
 import { cannotWords, outOfTries, type HandedSetup, type SetupHandOver } from './tools';
 
@@ -195,18 +196,16 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     const handed = new Promise<Ended>((resolve) => {
       sessions.set(taskId, resolve);
     });
-    // The budget is the session's own time: it starts once the lane does, never while the run waits in the
-    // queue for a free lane.
-    let startedAt: number | null = null;
+    // The budget is the session's own time: only while its lane runs (`setup-clock.ts`).
+    let used: SetupClock = SETUP_CLOCK_START;
     const watch = (async (): Promise<Ended> => {
       for (;;) {
         await pause(timing.watchEveryMs, over.signal);
         if (over.signal.aborted) return { kind: 'stopped' };
         const ws = latestWorkstreamOf(db, taskId);
-        const now = deps.clock.now().getTime();
-        if (startedAt === null && ws !== undefined && ws.state !== WorkstreamState.Queued)
-          startedAt = now;
-        if (startedAt !== null && now - startedAt > timing.budgetMs) return { kind: 'spent' };
+        const running = ws !== undefined && ws.state !== WorkstreamState.Queued;
+        used = chargeSetupClock(used, deps.clock.now().getTime(), running);
+        if (used.usedMs > timing.budgetMs) return { kind: 'spent' };
         if (outOfTries(ranCommands(db, taskId))) return { kind: 'spent' };
         if (ws !== undefined && LANE_OVER.includes(ws.state)) return { kind: 'ended' };
       }
