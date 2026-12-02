@@ -1,8 +1,10 @@
 name: site
 
-# Deploys apps/site, the 10db.app website, to Cloudflare when a push to main changes it, or on a
-# manual run. Until the site environment holds a Cloudflare token, a run says so and deploys nothing:
-# adding the token is what puts the site live (apps/site/AGENTS.md).
+# Deploys apps/site, the 10db.app website, to Cloudflare on every push to main and on a manual run.
+# Every push, not only those that touch apps/site: a newer push cancels a pending run, so a run that
+# deployed only its own commit's changes could drop a site change. Unchanged assets upload nothing.
+# Until the site environment holds a Cloudflare token, a run says so and deploys nothing: adding the
+# token is what puts the site live (apps/site/AGENTS.md).
 on:
   push:
     branches: [main]
@@ -25,19 +27,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
       - name: Decide whether to deploy
         id: decide
         env:
-          EVENT: ${{ github.event_name }}
           HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
         run: |
-          if [ "$HAS_TOKEN" != true ]; then
-            echo "::notice::The site environment has no CLOUDFLARE_API_TOKEN, so nothing is deployed."
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
-          elif [ "$EVENT" = workflow_dispatch ] || ! git diff --quiet HEAD~1 HEAD -- apps/site; then
+          if [ "$HAS_TOKEN" = true ]; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           else
+            echo "::notice::The site environment has no CLOUDFLARE_API_TOKEN, so nothing is deployed."
             echo "deploy=false" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.decide.outputs.deploy == 'true'

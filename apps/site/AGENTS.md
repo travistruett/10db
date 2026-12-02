@@ -10,13 +10,15 @@ The 10db.app website: one static page served by a Cloudflare Worker with static 
   Google Fonts for Geist, and nothing else off the site; a new outside origin needs a line there.
 - **Run it:** `pnpm --filter @10db/site dev` serves it at `http://localhost:8787` through wrangler's local
   runtime, headers included.
-- **Deploy:** `.github/workflows/site.yml` runs `wrangler deploy` on a push to main that changes
-  `apps/site`, or by hand from the Actions tab. It reads `CLOUDFLARE_API_TOKEN` and
-  `CLOUDFLARE_ACCOUNT_ID` from the `site` environment, which deploys from main only
-  (`.github/repo-settings.json`). With no token it deploys nothing and says so, so adding the token is
-  what puts the site live. Make the token from Cloudflare's "Edit Cloudflare Workers" template, scoped
-  to the one account and the 10db.app zone (Workers Routes write on the zone is what a Custom Domain
-  needs). The Custom Domain (`10db.app`, in `wrangler.jsonc`) makes its own DNS record and certificate
+- **Deploy:** `.github/workflows/site.yml` runs `wrangler deploy` on every push to main, or by hand
+  from the Actions tab. It reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from the `site`
+  environment, which deploys from main only (`.github/repo-settings.json`). With no token it deploys
+  nothing and says so, so adding the token is what puts the site live. Apply `make github-settings`
+  before adding the secrets: until it runs, the environment GitHub creates on the first run has no
+  branch rule, and any branch's workflow could read them. Make the token from Cloudflare's "Edit
+  Cloudflare Workers" template, scoped to the one account and the 10db.app zone (Workers Routes write
+  on the zone is what a Custom Domain needs). It can edit every Worker in the account, the review
+  router's included; only main's runs can read it. The Custom Domain (`10db.app`, in `wrangler.jsonc`) makes its own DNS record and certificate
   on the first deploy, and fails if the apex already has an A, AAAA or CNAME record.
 - **Images:** `icon.png`, `apple-touch-icon.png` and `favicon.ico` are the app icon
   (`apps/desktop/src-tauri/icons/icon.png`) cropped to its tile; `og.png` is the hero at 1200×630.
