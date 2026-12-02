@@ -31,7 +31,7 @@ const CAN_SETTLE: readonly WorkstreamState[] = [
  */
 export function foreignOwner(
   db: DbReader,
-  row: WorkstreamRow,
+  row: Pick<WorkstreamRow, 'projectId' | 'taskId'>,
   foreign: readonly string[],
 ): ForeignOwner | null {
   // A run in a batch's worktree edits other files: only those in the project's own folder have an owner.

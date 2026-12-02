@@ -11,9 +11,8 @@ const fix = (overrides: Partial<GateFix> = {}): GateFix => ({
 });
 
 const input = (overrides: Partial<Parameters<typeof gateFailureAction>[0]> = {}) => ({
-  outside: false,
+  blame: 'own' as const,
   reran: false,
-  eligible: true,
   signature: 's',
   fix: fix(),
   ...overrides,
@@ -21,35 +20,42 @@ const input = (overrides: Partial<Parameters<typeof gateFailureAction>[0]> = {})
 
 describe('gateFailureAction', () => {
   it.each<[string, Parameters<typeof gateFailureAction>[0], GateFailureAction]>([
+    ['1: another task’s files hold the ship', input({ blame: 'foreign' }), { kind: 'hold' }],
     [
-      '1: an outside failure reruns first, even for a batch that is not eligible',
-      input({ outside: true, eligible: false }),
-      { kind: 'rerun' },
+      '1: another task’s files never run out of moves for being outside twice',
+      input({ blame: 'foreign', reran: true, fix: fix({ count: 3, signature: 's' }) }),
+      { kind: 'hold' },
     ],
     [
-      '2: a batch that is not eligible gets the legacy card',
-      input({ eligible: false }),
-      { kind: 'legacy_card' },
+      '2: files nobody owns get the project’s fix task, however often the gate ran',
+      input({ blame: 'unowned', reran: true }),
+      { kind: 'unowned_fix' },
     ],
     [
-      '3: an outside failure after the rerun is out of moves',
-      input({ outside: true, reran: true }),
+      '3: a crash runs the gate again, never out of moves',
+      input({ blame: 'infra', reran: true, fix: fix({ count: 3, signature: 's' }) }),
+      { kind: 'infra_rerun' },
+    ],
+    ['4: the base’s failure reruns first', input({ blame: 'base' }), { kind: 'rerun' }],
+    [
+      '5: the base’s failure after the rerun is out of moves',
+      input({ blame: 'base', reran: true }),
       { kind: 'out_of_moves', reason: 'outside_twice' },
     ],
     [
-      '4: the failure the last fix was filed for is out of moves, before the budget',
+      '6: the failure the last fix was filed for is out of moves, before the budget',
       input({ fix: fix({ count: 3, signature: 's' }) }),
       { kind: 'out_of_moves', reason: 'same_failure' },
     ],
     [
-      '5: a spent budget is out of moves',
+      '7: a spent budget is out of moves',
       input({ fix: fix({ count: 3, signature: 'other' }) }),
       { kind: 'out_of_moves', reason: 'budget' },
     ],
-    ['6: two unreadable failures are never the same', input({ signature: null }), { kind: 'fix' }],
+    ['8: two unreadable failures are never the same', input({ signature: null }), { kind: 'fix' }],
     [
-      'forceInside skips the outside check and files a fix',
-      input({ outside: true, reran: true, fix: fix({ count: 1, forceInside: true }) }),
+      'forceInside skips the base check and files a fix',
+      input({ blame: 'base', reran: true, fix: fix({ count: 1, forceInside: true }) }),
       { kind: 'fix' },
     ],
   ])('%s', (_case, given, expected) => {

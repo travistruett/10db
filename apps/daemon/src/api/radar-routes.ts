@@ -39,6 +39,8 @@ export interface RadarRoutes {
   principle(id: ResearchFindingId, body: FindingPrincipleBody): ResearchFindingDto;
   discuss(id: ResearchFindingId, body: FindingDiscussBody): ResearchFindingDto;
   discussReport(id: ResearchRunId, body: ReportDiscussBody): ReportDiscussDto;
+  /** Archives a settled one-off check, or brings it back; a 409 names why not. */
+  archiveRun(id: ResearchRunId, archived: boolean): ResearchRunDto;
   reopen(id: ResearchFindingId): ResearchFindingDto;
   forTask(taskId: TaskId): TaskRadarFindingDto;
   topics(): ResearchTopicListDto;

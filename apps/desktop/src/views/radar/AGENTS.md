@@ -51,6 +51,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
 - The topic page: status badge, three facts (next check or run, last seen or report, acted on) and Reports | Settings
   tabs (the open tab is local state). Watch It Work on a running report, and See What It Did in a report's ⋯, open
   `run-session-drawer.tsx`, read only.
+- Archive (`useArchiveRun`) is in a one-off check's rail ⋯ and its report's ⋯; an archived report, still readable by URL, shows a dim "Archived" in its byline and Unarchive in its ⋯. The daemon leaves archived runs out of the runs list, so the rail and Home drop it on the run event; opening it from the rail stays on the report.
 - Discuss Report: `discuss-report.tsx`, the report header's one button; Run Again and Check This Regularly are in
   its ⋯.
 - Settings › Radar is `views/settings/radar-section.tsx`.

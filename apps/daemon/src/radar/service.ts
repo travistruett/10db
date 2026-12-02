@@ -18,7 +18,7 @@ import type { ApiServices, RadarRoutes } from '../api';
 import type { ChatService } from '../chat';
 import type { StateStore } from '../events';
 import type { InboxService } from '../inbox';
-import { clearRunCard } from './report-notice';
+import { clearRunCard, closeRunCard } from './report-notice';
 import { radarSearchStatus } from './search-status';
 import type { RadarSchedule } from './schedule';
 import type { RadarRuns } from './runs';
@@ -57,6 +57,16 @@ export function createRadar(deps: RadarDeps): Radar {
   const triage = createRadarTriage(
     {
       ...deps,
+      archived: (run) => {
+        const projectId = run.projectIds[0];
+        if (projectId === undefined) return;
+        closeRunCard(
+          deps.inbox,
+          (foldKey) => findOpenByFoldKey(deps.state.db, projectId, foldKey),
+          run,
+          'The report was archived',
+        );
+      },
       changed: (run) => {
         const projectId = run.projectIds[0];
         if (projectId === undefined) return;
@@ -99,6 +109,7 @@ export function createRadar(deps: RadarDeps): Radar {
       principle: (id, body) => triage.principle(id, body),
       discuss: (id, body) => triage.discuss(id, body),
       discussReport: (id, body) => triage.discussReport(id, body),
+      archiveRun: (id, archived) => triage.archiveRun(id, archived),
       reopen: (id) => triage.reopen(id),
       forTask: (taskId) => triage.forTask(taskId),
       topics: () => deps.topics.list(),

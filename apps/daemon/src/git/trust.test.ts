@@ -936,6 +936,7 @@ describe('the checkout is the one pinned for it', () => {
     { name: 'head', act: (git: Git, path: string) => git.head(path) },
     { name: 'currentBranch', act: (git: Git, path: string) => git.currentBranch(path) },
     { name: 'commitsSince', act: (git: Git, path: string) => git.commitsSince(path, 'HEAD') },
+    { name: 'lastCommitOf', act: (git: Git, path: string) => git.lastCommitOf(path, 'a.txt') },
     { name: 'gitDirs', act: (git: Git, path: string) => git.gitDirs(path) },
     { name: 'commit', act: (git: Git) => commitA(git, 'op-swap') },
     {

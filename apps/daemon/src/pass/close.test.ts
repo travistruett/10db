@@ -9,6 +9,7 @@ import {
   PassLandStep,
   PassLandWait,
   SharedChoiceKind,
+  TaskMessageKind,
   type PassCloseRequest,
   type PassId,
   type ProjectInput,
@@ -196,28 +197,50 @@ describe('Finish', () => {
     expect(getPassChecks(w.h.store.db, w.opened.pass.id).gate.state).toBe('passed');
   });
 
-  it('reopens the pass when its gate fails in a scratch worktree before any take-out, or in the folder after the take-outs', async () => {
+  it('reopens the pass when its gate fails in a scratch worktree before any take-out, or in the folder after the take-outs, and a signed-off page it names takes the fix', async () => {
     const rows = [
       {
         name: 'in a scratch worktree, before any take-out',
         project: { gateCommand: "echo 'the gate says no'; false" },
         takenOut: false,
         notice: /^The gate failed on [0-9a-f]{7}, run in a scratch worktree/,
+        fixes: false,
       },
       {
-        name: 'in the folder, after the take-outs',
-        project: { gateCommand: "echo 'the gate says no'; false", delivery: 'local' as const },
+        name: 'in the folder, after the take-outs, naming Settings’ page',
+        project: {
+          gateCommand: "echo 'src/settings/page.tsx: the gate says no'; false",
+          delivery: 'local' as const,
+        },
         takenOut: true,
         notice:
           /^The gate failed in the pass's copy, after People: UI work was taken out, so the pass is open again without it:/,
+        fixes: true,
       },
     ];
-    for (const [at, { name, project, takenOut, notice }] of rows.entries()) {
+    for (const [at, { name, project, takenOut, notice, fixes }] of rows.entries()) {
       if (at > 0) await closeWorld();
       await world(project);
       await twoTurns();
+      const signedOff = w.runOf(w.settings);
 
       await confirm(closeDeps());
+
+      // The page the failure names takes it as its next message, in a new run; none is started for a
+      // failure that names no page.
+      const fix = w.runOf(w.settings);
+      expect.soft(fix !== signedOff, name).toBe(fixes);
+      if (fixes) {
+        const row = getWorkstreamRow(w.h.store.db, fix);
+        expect.soft(row.state, name).toBe('QUEUED');
+        const message = listTaskThread(w.h.store.db, w.settings.id).findLast(
+          (m) => m.kind === TaskMessageKind.Message,
+        );
+        expect.soft(message?.body, name).toContain('src/settings/page.tsx: the gate says no');
+        expect
+          .soft(row.nextAction, name)
+          .toMatchObject({ kind: 'feedback', messageId: message?.id });
+      }
 
       expect.soft(passState(), name).toBe('OPEN');
       expect.soft(getPassProgress(w.h.store.db, w.opened.pass.id).closeStep, name).toBeNull();

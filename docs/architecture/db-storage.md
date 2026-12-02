@@ -274,6 +274,7 @@ these stores. Add a line here when a migration adds or changes a store.
   `reopen_when`, `acted_at`). Links stay when a finding is reopened. `fileResearchReport` stores the report, its
   findings and the `filed` state in one write; `triageResearchFinding` moves an open or discussing finding once
   and a second action is a `ConflictError`; both emit `research.run_changed` and `research.finding_changed`.
+- `research_runs.archived_at` (text, nullable; migration 0153) is when a one-off check was archived. `setResearchRunArchived` sets or clears it, refuses a topic's run and an unsettled run with a `ConflictError`, and emits `research.run_changed`; `listResearchRuns` (the rail's and Home's list) leaves archived runs out, while a run's detail and `searchRadar` still return them. Nothing is deleted.
 - Radar topics (`store/research-topics.ts`, `store/radar-settings.ts`): `research_topics` holds a standing question: its
   `state` (`draft`, `active`, `paused`), name, objective, the projects it reads (`{ all: true }` or ids) and the
   measures, reads, exclusions and sources as JSON, its `rhythm` (null while a draft), the optional account, token cap
