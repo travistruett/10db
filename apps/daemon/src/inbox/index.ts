@@ -49,6 +49,7 @@ export {
   applySignInSetupChoice,
   cannotSignInCard,
   clearPictureSignInCard,
+  pictureSignInCardOpen,
   raiseNoSignInOffer,
   raisePictureSignInCard,
   signInSetupTaskOf,

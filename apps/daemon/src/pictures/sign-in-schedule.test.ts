@@ -2,11 +2,16 @@ import { ProjectId } from '@10db/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { ManualClock } from '../clock';
 import { silentLogger } from '../log';
-import { SIGN_IN_CHECK_EVERY_MS, startSignInSchedule } from './sign-in-schedule';
+import {
+  SIGN_IN_CHECK_EVERY_MS,
+  SIGN_IN_RECHECK_EVERY_MS,
+  startSignInSchedule,
+} from './sign-in-schedule';
 
-// Value: protects=a project's sign-in is checked at start, on a change and every day, only while it has
-// an app address and a dev login; fails_when=a trigger is dropped or a project with nothing to sign in
-// to is checked; why_new=the card a failed sign-in raises depends on these three triggers;
+// Value: protects=a project's sign-in is checked at start, on a change and every day, and every 15
+// minutes while its card is open, only while it has an app address and a dev login; fails_when=a trigger
+// is dropped, the card's recheck runs with no card open or never runs, or a project with nothing to sign
+// in to is checked; why_new=the card a failed sign-in raises closes itself through these triggers;
 // no_claim=the check itself or the card, which the daemon's HTTP test covers.
 
 const WITH_LOGIN = {
@@ -40,6 +45,7 @@ describe('the sign-in schedule', () => {
       nothingToCheck: (id) => {
         stood.push(id.slice(-1));
       },
+      cardOpen: () => false,
     });
     await vi.waitFor(() => {
       expect(checked).toEqual(['d']);
@@ -50,9 +56,9 @@ describe('the sign-in schedule', () => {
     expect(checked).toEqual(['d', 'd fresh']);
     expect(stood).toEqual(['e']);
 
-    // The day's timer is set once the start's check ends.
+    // The day's timer and the card's timer are set once the start's check ends.
     await vi.waitFor(() => {
-      expect(clock.pendingTimers()).toBe(1);
+      expect(clock.pendingTimers()).toBe(2);
     });
     clock.advance(SIGN_IN_CHECK_EVERY_MS);
     await vi.waitFor(() => {
@@ -62,5 +68,54 @@ describe('the sign-in schedule', () => {
     schedule.stop();
     clock.advance(SIGN_IN_CHECK_EVERY_MS);
     expect(checked).toHaveLength(3);
+  });
+
+  it('checks again every 15 minutes only while the project has a sign-in card open', async () => {
+    const clock = new ManualClock();
+    const checked: string[] = [];
+    let cardOpen = false;
+    const schedule = startSignInSchedule({
+      clock,
+      logger: silentLogger,
+      ready: Promise.resolve(),
+      projects: () => [WITH_LOGIN, WITHOUT_LOGIN],
+      project: () => WITH_LOGIN,
+      check: (id) => {
+        checked.push(id.slice(-1));
+        return Promise.resolve();
+      },
+      nothingToCheck: () => undefined,
+      cardOpen: () => cardOpen,
+    });
+    await vi.waitFor(() => {
+      expect(checked).toEqual(['d']);
+    });
+
+    clock.advance(SIGN_IN_RECHECK_EVERY_MS);
+    await Promise.resolve();
+    expect(checked).toEqual(['d']);
+
+    cardOpen = true;
+    clock.advance(SIGN_IN_RECHECK_EVERY_MS);
+    await vi.waitFor(() => {
+      expect(checked).toEqual(['d', 'd']);
+    });
+    // The next tick is set once the recheck ends.
+    await vi.waitFor(() => {
+      expect(clock.pendingTimers()).toBe(2);
+    });
+    clock.advance(SIGN_IN_RECHECK_EVERY_MS);
+    await vi.waitFor(() => {
+      expect(checked).toEqual(['d', 'd', 'd']);
+    });
+
+    cardOpen = false;
+    await vi.waitFor(() => {
+      expect(clock.pendingTimers()).toBe(2);
+    });
+    clock.advance(SIGN_IN_RECHECK_EVERY_MS);
+    await Promise.resolve();
+    expect(checked).toHaveLength(3);
+    schedule.stop();
   });
 });

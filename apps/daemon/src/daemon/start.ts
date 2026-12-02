@@ -386,6 +386,7 @@ import {
   isPassLocalhostCard,
   leftWithBuilder,
   PassLocalhostChoice,
+  pictureSignInCardOpen,
   raiseNoSignInOffer,
   raisePassLocalhostCard,
   raisePictureSignInCard,
@@ -3406,6 +3407,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     onNoSignIn: (projectId) => {
       raiseNoSignInOffer({ state, inbox }, projectId);
     },
+    // A project with a sign-in card open is checked again every 15 minutes.
+    signInCardOpen: (projectId) => pictureSignInCardOpen(state.db, projectId),
     // An on-demand picture (Design review, `check_design`) holds the preview up with no pass open.
     holdApp: (projectId, say) => previewNow.hold(projectId, say),
     // 10db's own dev UI draws nothing without the daemon, so its pictures read it as Open Page's tab does.
