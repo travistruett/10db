@@ -40,11 +40,12 @@ export async function pathsLanesCommitted(
   paths: readonly string[],
 ): Promise<Set<string>> {
   const same = new Set<string>();
-  if (paths.length === 0) return same;
+  const branches = lanes
+    .map((id) => laneBranchOf(getWorkstreamRow(db, id)))
+    .filter((branch) => branch !== null);
+  if (paths.length === 0 || branches.length === 0) return same;
   const onDisk = new Map((await git.hashOnDisk(root, paths)).map((f) => [f.path, f]));
-  for (const id of lanes) {
-    const branch = laneBranchOf(getWorkstreamRow(db, id));
-    if (branch === null) continue;
+  for (const branch of branches) {
     const tip = await git.branchTip(root, branch.lane);
     if (tip === null) continue;
     const baseTip = await git.branchTip(root, branch.base);
