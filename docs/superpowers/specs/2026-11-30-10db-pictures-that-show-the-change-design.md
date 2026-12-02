@@ -209,6 +209,9 @@ and values capped at 200. zod checks it at the MCP boundary; `task_page_reports`
   the dev login contract limits to the dev database (`apps/daemon/src/pictures/AGENTS.md`, the sign-in contract): no
   hard limit is crossed. The builder decided this on 2026-12-01: yes, page-area routes only.
 - **Repeatable.** A story must be safe to run twice (a rehearsal and a replay).
+- **Ends on the change.** The GIF's first frame, labeled the result, is the story's last page, so a story ends on
+  what the task changed. When no steps can reach it (a file upload, data the dev login lacks), the lane names the route
+  with no story: a story that stops short makes an unchanged page read as the change.
 
 ### 4.2 Rehearsal and replay
 
