@@ -34,6 +34,7 @@ import {
   loginOutputTail,
   runCopyApp,
   type PictureSite,
+  type SignedInLoadAt,
   type SignInDeps,
 } from '../pictures';
 import type { GateResult, GateRunner } from '../verify';
@@ -127,12 +128,7 @@ export interface PassAppsDeps {
   readonly dataDir: string;
   readonly daemonPort: () => number;
   /** Signs the pictures browser in at a copy's site and loads `route`; built over `signIn`'s `PictureSite`. */
-  readonly signedInLoad: (
-    projectId: ProjectId,
-    site: PictureSite,
-    route: string,
-    signal: AbortSignal,
-  ) => Promise<'stays' | 'lands_on_sign_in' | 'unchecked'>;
+  readonly signedInLoad: SignedInLoadAt;
   /**
    * Loads `route` once at a copy's site with no sign-in, so a dev server builds the page before the copy
    * reads ready; an app with a dev login is loaded by `signedInLoad` instead. Without it nothing loads.
@@ -206,8 +202,16 @@ type Health =
   | {
       readonly ok: false;
       readonly stack: boolean;
-      readonly reason: 'exited' | 'silent' | 'error' | 'sign_in' | 'stopped';
+      readonly reason: 'exited' | 'silent' | 'error' | 'stopped';
       readonly tail: string;
+    }
+  | {
+      readonly ok: false;
+      readonly stack: true;
+      readonly reason: 'sign_in';
+      readonly tail: '';
+      /** Why the dev login did not sign in there. */
+      readonly signIn: string;
     };
 
 const tailOf = (output: string): string =>
@@ -574,7 +578,8 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       return { ok: true };
     }
     const load = await deps.signedInLoad(project.id, site, entry.route, signal);
-    if (load === 'lands_on_sign_in') return { ok: false, stack: true, reason: 'sign_in', tail: '' };
+    if (load.outcome === 'lands_on_sign_in')
+      return { ok: false, stack: true, reason: 'sign_in', tail: '', signIn: load.problem };
     return { ok: true };
   }
 
@@ -582,7 +587,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   function problemOf(project: ProjectDto, health: Extract<Health, { ok: false }>): string {
     switch (health.reason) {
       case 'sign_in':
-        return `${project.name}'s app answers, but its pages send the dev login back to a sign-in`;
+        return `${project.name}'s app answers, but the dev login didn't sign in there: ${health.signIn}`;
       case 'error':
         return `${project.name}'s app answers with an error on its first page`;
       case 'exited':

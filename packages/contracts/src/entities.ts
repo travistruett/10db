@@ -877,6 +877,11 @@ export const ProjectDto = z.object({
    * and prints its address last. Null when copies serve no app, so their pictures wait for the landing.
    */
   copyAppCommand: z.string().nullable(),
+  /**
+   * Run in a copy's folder with `TENDB_COPY_ID` set in place of `devLoginCommand`: signs a browser in at a
+   * copy that runs its own backend. Null when copies sign in with the project's dev login.
+   */
+  copyDevLoginCommand: z.string().nullable(),
   /** Where the builder's dev server answers; null when the project has not said. */
   appUrl: AppUrl.nullable(),
   /** Prints a URL or path on the app's address that signs a browser in; null when the app needs none. */
@@ -988,6 +993,8 @@ export const ProjectPatch = z
     copyTeardownCommand: ProjectCommand.nullable(),
     /** Run under the gate's sandbox in a copy's folder for its app address; blank or null forgets it. */
     copyAppCommand: ProjectCommand.nullable(),
+    /** Run under the gate's sandbox in a copy's folder in place of the dev login; blank or null forgets it. */
+    copyDevLoginCommand: ProjectCommand.nullable(),
     /** Where Open Page goes; null forgets it. */
     appUrl: AppUrl.nullable(),
     /** Run under the gate's sandbox before pictures; blank or null forgets it. */
