@@ -752,7 +752,7 @@ export interface Runner {
   /**
    * Reads the acceptance of a loop run that landed with no usable read, from its own commits (the base to the
    * newest commit its evidence names, never the lane branch, which may be gone). `read`: a new Acceptance row was
-   * recorded; `not_ready`: the judge is off, has no account, or the read was cut short; `unreachable`: the
+   * recorded; `not_ready`: the judge is off, has no account, the read was cut short or left a provable criterion unread (nothing is recorded); `unreachable`: the
    * commits can't be found in the checkout; `not_needed`: the run is not a landed loop run, or its read is
    * usable. Never throws, and never changes the run's state.
    */

@@ -17,7 +17,9 @@ import { linkHolderOf, queueIssueCheck } from './loop';
 // A loop run that landed with no usable acceptance read keeps its Linear issue at review, so the read is tried
 // again: hourly at first, then less often, for as long as the landing is within the sweep's window. A read that
 // finally succeeds goes through the sweep (fix tasks for what is not met) and then the issue's check, so a run that
-// is verified moves its issue on.
+// is verified moves its issue on, in that order (read, settleLandedRuns, queueIssueCheck), so the check sees the
+// fix tasks the read filed. A miss (`not_ready`, `unreachable`) keeps `{ tries, nextAt }` in the app setting
+// `loop-reread.<run>` and refreshes one Inbox notice keyed `unread:<run>`; `not_needed` clears the setting.
 
 const HOUR_MS = 60 * 60_000;
 
