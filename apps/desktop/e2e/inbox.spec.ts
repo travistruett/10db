@@ -268,7 +268,12 @@ test('a product call reads as the builder’s call, and an unproven out of moves
   await unprovenRow.click();
   await expect(page.getByTestId('card-owns')).toContainText('Yours: Out of Moves');
   await page.getByRole('button', { name: 'Details' }).click();
-  await expect(page.getByText('they are still unproven after 3 attempts')).toBeVisible();
+  // The list row previews the same line, so the check reads the Details pane only.
+  await expect(
+    page
+      .getByRole('region', { name: 'Details' })
+      .getByText('they are still unproven after 3 attempts'),
+  ).toBeVisible();
   await expect(page.getByRole('radio', { name: /Keep Trying/ })).toBeVisible();
   await expect(page.getByRole('radio', { name: /Change the Task/ })).toBeVisible();
   await page.getByRole('radio', { name: /Give Up/ }).click();
