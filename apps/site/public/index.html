@@ -1309,60 +1309,6 @@
       }
 
       /* closing */
-      /* fit: who 10db is for, as its own section, in words only. */
-      .fit {
-        padding-block: 200px 72px;
-        text-align: center;
-      }
-      .fit h2 {
-        max-width: 20em;
-        margin: 0 auto 20px;
-        color: var(--fg1);
-        font-size: clamp(1.8rem, 3vw, 2.6rem);
-        font-weight: 600;
-        line-height: 1.12;
-        letter-spacing: -0.035em;
-        text-wrap: balance;
-      }
-      .fit p {
-        margin: 0 auto;
-        max-width: 34em;
-        font-size: 1.15rem;
-        line-height: 1.6;
-      }
-      /* Three ways to work, side by side: the first two point elsewhere, the last is who 10db is for. */
-      .fit-sort {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 32px;
-        max-width: 960px;
-        margin: 64px auto 0;
-        padding: 0;
-        list-style: none;
-        text-align: left;
-      }
-      .fit-sort li {
-        min-width: 0;
-        padding-top: 18px;
-        border-top: 1px solid var(--bg2);
-        color: var(--dim);
-        font-size: 15px;
-        line-height: 1.55;
-      }
-      .fit-sort b {
-        display: block;
-        margin-bottom: 4px;
-        color: var(--fg0);
-        font-weight: 600;
-      }
-      .fit-sort li.you {
-        border-top: 2px solid var(--cyan);
-        padding-top: 17px;
-        color: var(--fg0);
-      }
-      .fit-sort li.you b {
-        color: var(--fg1);
-      }
       .closing {
         padding-block: 120px 120px;
         text-align: center;
@@ -1507,14 +1453,6 @@
         }
       }
       @media (max-width: 640px) {
-        .fit {
-          padding-block: 120px 24px;
-        }
-        .fit-sort {
-          grid-template-columns: minmax(0, 1fr);
-          gap: 24px;
-          margin-top: 48px;
-        }
         /* On a phone the walkthrough reads straight down; each part carries its own label and count. */
         .frail {
           display: none;
@@ -3473,33 +3411,13 @@
         </div>
       </section>
 
-      <section class="fit">
-        <div class="wrap">
-          <h2>For people who care about all of it.</h2>
-          <p>
-            The engineering principles, the product calls, the reviews, the evals, and knowing when
-            to pull the right person in.
-          </p>
-          <ul class="fit-sort">
-            <li>
-              <b>A hosted builder</b>If you'd rather the code stayed hidden, 10db is too much
-              machinery.
-            </li>
-            <li>
-              <b>One agent in your editor</b>If you steer one at a time, you don't need 10db yet.
-            </li>
-            <li class="you">
-              <b>Several agents on real repos</b>And you won't let any of it slide. This is who 10db
-              is for.
-            </li>
-          </ul>
-        </div>
-      </section>
-
       <section class="closing" id="install">
         <div class="wrap">
           <h2>Run it on your Mac today.</h2>
-          <p>On the agents and plans you already use.</p>
+          <p>
+            For when you're running several agents on real repos and won't let the craft slide. On
+            the agents and plans you already use.
+          </p>
           <div class="cmd">
             <!-- prettier-ignore -->
             <code id="cmd">git clone https://github.com/travistruett/10db &amp;&amp; cd 10db &amp;&amp; make install-app</code>
