@@ -1,13 +1,12 @@
-import { isTerminal, type TaskId, type WorkstreamId } from '@10db/contracts';
+import { ACTIVE_STATES, type TaskId, type WorkstreamId } from '@10db/contracts';
 import {
   activeClaims,
   getProject,
   getTask,
-  listWorkstreams,
+  listWorkstreamPlaces,
   type DbReader,
   type WorkstreamRow,
 } from '@10db/db';
-import { checkoutOf } from '../delivery';
 import { findClaimed } from '../watcher';
 
 /** Another task that works in the same folder and may yet commit or revert files the run's gate read. */
@@ -28,10 +27,11 @@ export function foreignOwner(
   foreign: readonly string[],
 ): ForeignOwner | null {
   const project = getProject(db, row.projectId);
-  const others = listWorkstreams(db, { projectId: row.projectId }).filter(
-    (w) =>
-      w.taskId !== row.taskId && !isTerminal(w.state) && checkoutOf(db, w) === project.repoPath,
-  );
+  // A run in a batch's worktree edits other files: only those in the project's own folder count.
+  const others = listWorkstreamPlaces(db, {
+    projectId: row.projectId,
+    states: ACTIVE_STATES,
+  }).filter((w) => w.taskId !== row.taskId && w.worktreePath === null);
   const covering = others.find(
     (w) =>
       findClaimed(
