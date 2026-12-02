@@ -1,9 +1,15 @@
-import { TopicState, type ResearchRunDto, type ResearchTopicDto } from '@10db/contracts';
+import {
+  ResearchRunState,
+  TopicState,
+  type ResearchRunDto,
+  type ResearchTopicDto,
+} from '@10db/contracts';
 import { ActionIcon, Menu } from '@mantine/core';
 import { IconDots } from '@tabler/icons-react';
 import { notifications } from '@mantine/notifications';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
+import { useArchiveRun } from '../../daemon/radar-queries';
 import { useDeleteTopic, useRunTopic, useSetTopicPaused } from '../../daemon/radar-topic-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
 import { HINTED_MENU_WIDTH, MenuItemText } from '../../shell/menu-item-text';
@@ -42,6 +48,13 @@ function failed(title: string): (error: Error) => void {
   };
 }
 
+export const ARCHIVE_HINT =
+  'Hides it from the rail and Home. Its findings, and any tasks or decisions made from them, stay.';
+
+/** A run that has ended, which is the only kind that can be archived. */
+const settled = (run: ResearchRunDto): boolean =>
+  run.state !== ResearchRunState.Queued && run.state !== ResearchRunState.Running;
+
 /** A one-off check's ⋯: Run Again, and Check This Regularly (a topic drafted from it). */
 export function RunRowMenu({
   run,
@@ -52,6 +65,7 @@ export function RunRowMenu({
   readonly onPicked: () => void;
 }) {
   const navigate = useNavigate();
+  const archive = useArchiveRun(run.id);
   const again = useRunAgain(run, (next) => {
     onPicked();
     void navigate({ to: '/radar/runs/$runId', params: { runId: next.id } });
@@ -77,6 +91,16 @@ export function RunRowMenu({
             label="Check This Regularly"
             hint="Makes a topic from this check, so Radar repeats it on a schedule and reports only what changed."
           />
+        </Menu.Item>
+      ) : null}
+      {run.topicId === null && settled(run) ? (
+        <Menu.Item
+          disabled={archive.isPending}
+          onClick={() => {
+            archive.mutate(true, { onError: failed('Couldn’t archive the report') });
+          }}
+        >
+          <MenuItemText label="Archive" hint={ARCHIVE_HINT} />
         </Menu.Item>
       ) : null}
     </RowMenu>

@@ -33,6 +33,7 @@ import {
   requireResearchFinding,
   requireResearchRun,
   researchFindingForTask,
+  setResearchRunArchived,
   toResearchFindingDto,
   toResearchRunDto,
   triageResearchFinding,
@@ -52,6 +53,8 @@ export interface RadarTriageDeps {
   readonly chat: Pick<ChatService, 'create' | 'send' | 'open'>;
   /** Told after a triage or a reopen, so a report with nothing open can close its card. */
   readonly changed: (run: ResearchRunDto) => void;
+  /** Told after a report is archived, so its open card closes whatever is still open in it. */
+  readonly archived: (run: ResearchRunDto) => void;
 }
 
 export interface RadarTriage {
@@ -64,6 +67,8 @@ export interface RadarTriage {
   discuss(id: ResearchFindingId, body: FindingDiscussBody): ResearchFindingDto;
   /** A Plan chat about the whole report; changes no finding. */
   discussReport(id: ResearchRunId, body: ReportDiscussBody): ReportDiscussDto;
+  /** Archives a settled one-off check or brings it back; an archived report's open card closes. */
+  archiveRun(id: ResearchRunId, archived: boolean): ResearchRunDto;
   reopen(id: ResearchFindingId): ResearchFindingDto;
   forTask(taskId: TaskId): TaskRadarFindingDto;
 }
@@ -262,6 +267,13 @@ export function createRadarTriage(
         );
       });
       return { chatId: chat.id };
+    },
+
+    archiveRun(id, archived) {
+      state.write((ctx) => setResearchRunArchived(ctx, id, archived));
+      const run = runOf(id);
+      if (archived) deps.archived(run);
+      return run;
     },
 
     reopen(id) {
