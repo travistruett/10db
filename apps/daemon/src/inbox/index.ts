@@ -66,6 +66,8 @@ export {
   carriesKinds,
   fileProposalByItself,
   planReviewRoute,
+  prerequisiteChainKey,
+  prerequisiteRoot,
   proposalCardBody,
   NEEDS_FILES_REASON,
   proposalOwns,

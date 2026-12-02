@@ -23,7 +23,9 @@ import {
   insertTask,
   insertWorkstream,
   listInbox,
+  listTasks,
   listTaskThread,
+  moveTask,
   pageActivity,
   patchWorkstream,
   releaseClaim,
@@ -40,6 +42,7 @@ import {
   InboxState,
   JudgeKind,
   mintId,
+  TaskId,
   WorkstreamState,
   type BatchId,
   type ProjectDto,
@@ -937,5 +940,90 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
       prerequisite: true,
     });
     expect(overlap.json?.['taskId']).toEqual(expect.stringMatching(/^tsk_/));
+  });
+
+  it('attaches a reworded prerequisite to the open task it repeats and files nothing', async () => {
+    const lane = await seedSession(['api']);
+    const open = state.write((ctx) =>
+      insertTask(ctx, lane.project.id, {
+        title: 'Export the workbook evidence readers from ingest services',
+        acceptanceCriteria: ['the readers are exported'],
+        areas: ['api'],
+      }),
+    );
+    const before = listTasks(state.db, lane.project.id).length;
+    repeatsTitle = open.title;
+    const reworded = await lane.call('propose', {
+      opId: 'prereq-reworded-1',
+      kind: 'new_task',
+      title: 'Land the workbook evidence readers with their ingest service exports',
+      body: 'The readers exist; export them from the ingest services.',
+      prerequisite: true,
+    });
+    expect(reworded.json).toMatchObject({ taskId: open.id });
+    expect(reworded.json?.['note']).toContain('wait_on_prerequisite');
+    expect(listTasks(state.db, lane.project.id)).toHaveLength(before);
+  });
+
+  it('files a prerequisite once, and a prerequisite of that prerequisite joins one card on the root', async () => {
+    const root = await seedSession(['api']);
+    const other = await seedSession(['api'], undefined, { project: root.project, title: 'Lane B' });
+    const proposalCards = () =>
+      listInbox(state.db, { states: [InboxState.Open], projectId: root.project.id }).filter(
+        (i) => i.kind === 'proposal',
+      );
+    const prerequisite = (s: typeof root, opId: string, title: string) =>
+      s.call('propose', {
+        opId,
+        kind: 'new_task',
+        title,
+        body: 'The readers are committed on another lane that has not landed.',
+        prerequisite: true,
+      });
+
+    // The first prerequisite is filed; a reworded repeat from another lane attaches to it.
+    const filed = await prerequisite(
+      root,
+      'chain-link-1',
+      'Land AMP-144 workbook evidence readers',
+    );
+    const filedId = TaskId.parse(filed.json?.['taskId']);
+    const link = getTask(state.db, filedId);
+    repeatsTitle = link.title;
+    const attached = await prerequisite(
+      other,
+      'chain-link-2',
+      'Make the existing evidence readers available',
+    );
+    expect(attached.json).toMatchObject({ taskId: filedId });
+    repeatsTitle = null;
+
+    // The filed task's own lane asks for more: nothing is filed, and its asks share one card on the root.
+    const ownLane = state.write((ctx) => {
+      // Waiting on it takes the prerequisite out of the Icebox, which a run needs to start.
+      moveTask(ctx, link.id, { to: null, after: null, before: null });
+      return insertWorkstream(ctx, link.id, {
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      });
+    });
+    const linkLane = await connectSession(ownLane.id);
+    const before = listTasks(state.db, root.project.id).length;
+    const first = await prerequisite(
+      linkLane,
+      'chain-link-3',
+      'Recover the failed gate of the owner lane',
+    );
+    expect(first.json).toMatchObject({ taskId: null });
+    expect(first.json?.['note']).toContain(getTask(state.db, root.task.id).title);
+    expect(proposalCards()).toHaveLength(1);
+    const second = await prerequisite(
+      linkLane,
+      'chain-link-4',
+      'Resume the owner gate at its last commit',
+    );
+    expect(second.json).toMatchObject({ taskId: null });
+    expect(second.json?.['note']).toContain('added yours to the card');
+    expect(proposalCards()).toHaveLength(1);
+    expect(listTasks(state.db, root.project.id)).toHaveLength(before);
   });
 });

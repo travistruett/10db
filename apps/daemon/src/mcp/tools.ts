@@ -53,6 +53,7 @@ import {
   addPrerequisite,
   activeClaims,
   countStepToolOps,
+  findOpenByFoldKey,
   findOpenProposalCard,
   findToolOp,
   FollowUpOrigin,
@@ -135,6 +136,8 @@ import {
   askPlanReview,
   planReviewRoute,
   postNotice,
+  prerequisiteChainKey,
+  prerequisiteRoot,
   ProposalChoice,
   proposalBrief,
   proposalCardBody,
@@ -779,7 +782,8 @@ export function createToolHandlers(
                 ownScope: ownScope(getTask(db, getWorkstreamRow(db, workstreamId).taskId)),
                 title: input.title,
                 body: input.body,
-                openWork: input.kind === ProposalKind.NewTask && input.prerequisite !== true,
+                openWork: input.kind === ProposalKind.NewTask,
+                prerequisite: input.prerequisite === true,
               },
             )
           : Promise.resolve(null);
@@ -855,7 +859,13 @@ export function createToolHandlers(
           // `sentUp` names the rule that would have decided this itself had it not been set to ask.
           // `attach` is set for a lane that asks for files only the builder has: the card then offers
           // Attach Files, which hands them to the asking lane's task.
-          const raiseCard = (reason: string, sentUp?: DecisionRule, attach = false) => {
+          // `chain` is the one card a prerequisite chain raises: its fold key, and what the lane is told.
+          const raiseCard = (
+            reason: string,
+            sentUp?: DecisionRule,
+            attach = false,
+            chain?: { readonly foldKey: string; readonly note: string },
+          ) => {
             if (sentUp !== undefined) recordRuleMark(ctx, project.id, sentUp, RuleMark.SentUp);
             const options: InboxOption[] =
               input.kind === ProposalKind.NewTask
@@ -912,13 +922,13 @@ export function createToolHandlers(
                 proposalBrief({ title: input.title, reason }),
                 options,
               ),
-              foldKey: null,
+              foldKey: chain?.foldKey ?? null,
               targets: [],
             });
             return record(
               'propose',
               input.opId,
-              { proposalId, taskId: null, principleId: null, note: null },
+              { proposalId, taskId: null, principleId: null, note: chain?.note ?? null },
               ctx,
             );
           };
@@ -965,7 +975,10 @@ export function createToolHandlers(
                 proposalId,
                 taskId: task.id,
                 principleId: null,
-                note: `This repeats the open task "${task.title}" (${task.id}), so 10db raised no card and added your proposal to that task's thread. Don't propose it again.`,
+                note:
+                  input.prerequisite === true
+                    ? `This is the existing task "${task.title}" (${task.id}), so 10db filed nothing and added your proposal to that task's thread. Call wait_on_prerequisite with taskId ${task.id}; don't propose it again.`
+                    : `This repeats the open task "${task.title}" (${task.id}), so 10db raised no card and added your proposal to that task's thread. Don't propose it again.`,
               };
             }
             const other = getProposal(ctx.tx, found.proposalId);
@@ -1069,6 +1082,37 @@ export function createToolHandlers(
           // A small proposal, or a prerequisite of the lane's task, with no kind that asks for a card
           // would guard nothing the Icebox does not.
           const prerequisite = input.prerequisite === true;
+          // A task 10db filed as a prerequisite starts no further link: its asks share one card on the task
+          // the chain began from, which already waits on the first prerequisite.
+          const root = prerequisite ? prerequisiteRoot(ctx.tx, getTask(ctx.tx, ws.taskId)) : null;
+          if (root !== null) {
+            const foldKey = prerequisiteChainKey(root.id);
+            const open = findOpenByFoldKey(ctx.tx, project.id, foldKey);
+            const told = `"${getTask(ctx.tx, ws.taskId).title}" was filed by 10db as a prerequisite of "${root.title}", which waits on it, so 10db filed nothing for what it needs`;
+            if (open !== undefined) {
+              const asked = joinProposalCard(ctx, open, proposalId);
+              return record(
+                'propose',
+                input.opId,
+                {
+                  proposalId,
+                  taskId: null,
+                  principleId: null,
+                  note: `${told}: it added yours to the card the builder already has for this (${String(asked)} asked). Say in your handoff what is missing and end your turn; don't propose it again.`,
+                },
+                ctx,
+              );
+            }
+            return raiseCard(
+              `The task "${getTask(ctx.tx, ws.taskId).title}" was filed by 10db as a prerequisite of "${root.title}" and needs more work of its own.`,
+              undefined,
+              false,
+              {
+                foldKey,
+                note: `${told}: it raised one card for the builder. Say in your handoff what is missing and end your turn; don't propose it again.`,
+              },
+            );
+          }
           const { task, again } = fileProposalByItself(ctx, proposalId, taskKinds, prerequisite);
           if (!again)
             decided(
