@@ -7,6 +7,7 @@ import {
   RENDER_READS,
   RENDER_REFUSED_READS,
 } from '../screens';
+import { AGENT_SKILL_REFUSED } from './agent-skill-access';
 import { createApp } from './app';
 import type { ApiServices } from './services';
 import { noSharing } from '../../test/api-stub';
@@ -73,5 +74,27 @@ describe('every GET the daemon serves is classified for the dev UI', () => {
     expect(devUiMayRead('GET', '/projects')).toBe(true);
     expect(devUiMayRead('GET', '/a-route-nobody-named')).toBe(false);
     expect(devUiMayRead('POST', '/projects')).toBe(false);
+  });
+});
+
+// The skill's token is refused by the route Hono matched, so a renamed route would drop out of the
+// table and open silently; this keeps every name in it one the daemon serves.
+describe('every route refused to the skill is one the daemon serves', () => {
+  const app = createApp({
+    ...noSharing,
+    startedAt: new Date(),
+    allowedOrigins: [],
+    token: 'ui',
+    services: {} as ApiServices,
+    upgradeWebSocket: defineWebSocketHelper(() => undefined as never) as never,
+    mcp: () => Promise.resolve(new Response()),
+    onUnexpectedError: () => undefined,
+  });
+  const served = new Set(app.routes.map((r) => `${r.method} ${r.path}`));
+
+  it('names only served routes, each with a reason', () => {
+    expect(Object.keys(AGENT_SKILL_REFUSED).filter((route) => !served.has(route))).toEqual([]);
+    for (const reason of Object.values(AGENT_SKILL_REFUSED))
+      expect(reason.length).toBeGreaterThan(8);
   });
 });

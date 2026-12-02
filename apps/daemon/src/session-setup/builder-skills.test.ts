@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tempDir, type TempDir } from '../../test/fixtures';
 import { installedSkillDir } from '../agent-skill';
 import { findBuilderSkills } from './builder-skills';
-import { SWITCHED_OFF_REASON } from './left-out';
+import { OWN_SKILL_REASON, SWITCHED_OFF_REASON } from './left-out';
 
 let root: TempDir;
 let home: string;
@@ -33,7 +33,7 @@ describe('findBuilderSkills', () => {
     // A link under another name to the same copy is the same skill.
     symlinkSync('../../.10db/skills/10db-task', join(home, '.claude/skills/Renamed'));
     const plain = skill(join(home, '.claude/skills/plain'));
-    const reason = "10db's own skill acts for you with the app's token, so it never comes along";
+    const reason = OWN_SKILL_REASON;
     expect(findBuilderSkills(home, () => true)).toEqual({
       folders: [{ name: 'plain', path: plain, skillFile: join(plain, 'SKILL.md') }],
       leftOut: [

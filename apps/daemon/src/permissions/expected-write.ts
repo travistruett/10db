@@ -22,8 +22,8 @@ export const ALLOWED_WRITES_KEY = 'allowedWrites';
  */
 export const ESCALATED_KEY = 'escalated';
 /**
- * `secretRead: true` marks a Read card that asks for the checkout's secret. Only the builder allows it: no agent's
- * answer does, delegated or not.
+ * `secretRead: true` marks a read tool's card (Read, Grep, Glob or LS) that asks for the checkout's secret or a folder
+ * that holds it. Only the builder allows it: no agent's answer does, delegated or not.
  */
 export const SECRET_READ_KEY = 'secretRead';
 

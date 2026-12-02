@@ -22,6 +22,7 @@ import type { StateStore } from '../events';
 import { matchPermissionRule } from '../permissions';
 import {
   expandHome,
+  isOnReadList,
   isSandboxPath,
   outsideCopyRefusal,
   readAccess,
@@ -133,6 +134,9 @@ export function createReadRequest(
       case 'ask':
         break;
     }
+    // A folder on the read list that holds the checkout's secret is asked about only by a file tool's search.
+    if (isOnReadList(real, fileAccess))
+      return `${path} is already readable in this session; the project's secret files in it stay closed.`;
     if (!isSandboxPath(real)) return `Not asked: 10db can't open ${real} in a sandbox.`;
     const rules = listPermissionRules(deps.state.db, ctx.projectId, ctx.workstreamId);
     if (

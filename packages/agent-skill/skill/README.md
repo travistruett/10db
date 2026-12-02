@@ -18,9 +18,10 @@ remove (while unstarted) and start tasks.
 
 ## How it reaches the app
 
-The app writes `~/Library/Application Support/10db/daemon.json` (port) and `ui-token` (bearer
-token) when its daemon starts. `tendb.mjs` reads both, uses the token only in the `Authorization`
-header and never prints it. It calls `GET /projects`, `GET /kinds`, `GET /accounts`, `GET /projects/:id/tasks`,
+The app writes `~/Library/Application Support/10db/daemon.json` (port) and `agent-skill-token` (the
+skill's own bearer token, not the window's) when its daemon starts. `tendb.mjs` reads both, uses the
+token only in the `Authorization` header and never prints it. The daemon holds a call with that token
+as an agent's, never the builder's. It calls `GET /projects`, `GET /kinds`, `GET /accounts`, `GET /projects/:id/tasks`,
 `POST /projects/:id/tasks`, `PATCH /tasks/:id`, `POST /tasks/:id/remove` and `POST /tasks/:id/start`.
 A project's task list holds its open tasks and its newest finished ones; a command that needs an older
 finished task names it (`?taskIds=` for a draft's `dependsOn`, `?goalId=` for a goal's tasks) or reads it
