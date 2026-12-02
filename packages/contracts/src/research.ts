@@ -340,16 +340,18 @@ export type ResearchFindingChangedData = z.infer<typeof ResearchFindingChangedDa
 /** The `via` a Knowledge record made from a finding carries, so its provenance can name the finding. */
 export const RADAR_VIA = 'radar';
 
-/** What a report's header says about the run's reach; null when it had full, judged web search. */
+/**
+ * What a report says about what limited it, in the builder's words; null when the run could search and read the
+ * web, as on a Claude or ChatGPT account with web on.
+ */
 export function searchNote(mode: ResearchSearchMode): string | null {
   switch (mode) {
     case ResearchSearchMode.Web:
-      return null;
     case ResearchSearchMode.CodexLive:
-      return "Searches ran on OpenAI's servers; each page and query was checked by 10db's judge first. Codex reads files by name only: no code search.";
+      return null;
     case ResearchSearchMode.FetchOnly:
-      return 'No open web search on this account: the run read pages it was given and your files';
+      return "This account can't search the web, so the report used the pages you gave it and your project's files.";
     case ResearchSearchMode.None:
-      return 'No web access on this account: the run read the text it was given and your files';
+      return "This account has no web access, so the report used only what you pasted and your project's files.";
   }
 }

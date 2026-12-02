@@ -64,7 +64,7 @@ export const codexCapabilities: (kind: SupportedAccountKind) => AgentCapabilitie
   subagents: false,
   // app-server reports no background commands for a thread, so a Codex chat has none to list.
   backgroundTasks: false,
-  // Live search runs on OpenAI's servers, so 10db's judge never sees a search or page URL before it is fetched.
+  // Codex's web tool is shape-checked and judged by 10db's judge through the hook; a search Codex runs itself, outside the hook, is not.
   webSearch: true,
   webFetch: true,
   modelSwitch: ModelSwitch.NextTurn,
