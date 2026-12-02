@@ -5,6 +5,7 @@ import {
   acquireClaims,
   activeClaims,
   claimRequestsForTask,
+  findOpenByFoldKey,
   getProject,
   getTaskKeptWork,
   getWorkstreamRow,
@@ -153,4 +154,24 @@ describe('parking a lane run in Your folder', () => {
       expect(activeClaims(h.store.db, other)).toHaveLength(1);
     },
   );
+
+  // Value: protects=a held park tells the builder why and clears once the park lands; fails_when=the
+  // off-base card is missing, or stays after the work is aside; why_new=recovery (core);
+  // no_claim=the card's wording or when the sweep retries.
+  it('shows one project card while the folder is off the base, and closes it when the work is aside', async () => {
+    const { failed } = await world({ at: null });
+    const key = `lane-park-off-base:${h.project.id}`;
+    const park = () => parkLane(h.ctx, failed, owedFailed(failed), new AbortController().signal);
+    h.git$('checkout', '-q', '-b', 'elsewhere');
+
+    expect(await park()).toMatchObject({ kind: 'held', cause: 'off_base', detail: 'elsewhere' });
+    const card = findOpenByFoldKey(h.store.db, h.project.id, key);
+    expect(card?.title).toContain('elsewhere');
+    expect(card?.body).toContain('Alpha');
+    expect(activeClaims(h.store.db, failed)).toHaveLength(1);
+
+    h.git$('checkout', '-q', 'main');
+    expect(await park()).toMatchObject({ kind: 'kept' });
+    expect(findOpenByFoldKey(h.store.db, h.project.id, key)).toBeUndefined();
+  });
 });

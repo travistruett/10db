@@ -249,3 +249,7 @@
   reason (no risk sentence). Attach Files (`applyAttachFiles`) is refused while that task carries no file or link;
   otherwise it resolves the proposal, and the joined ones, as accepted, files no task and posts a notice on the task.
   The files reach the lane when its next session starts.
+- A lane park that keeps its claims because Your folder is off the base leaves one status card per project
+  (`park-held-card.ts`, key `lane-park-off-base:<projectId>`, `holdOffBaseCard`): it names the held runs, grows and
+  shrinks as parks settle (`settleOffBaseCard`), closes with the last run, and asks the builder after 15 minutes. A
+  `changed` or `git` hold goes on the run's failed card or a `lane-park:<taskId>` notice instead.

@@ -57,3 +57,5 @@
   task in flight (`gate.isParking`), is ignored by `claimConflict`, `endlessWait` and `reportLongParks`; the launch
   write releases that run's claims and acquires in one write, and a refusal rolls it back (`TakeOverRefusedError`).
   So a new start of a task is never locked out by its own old run, whether its park was held or never ran.
+- The park sweep remembers why each park last kept its claims (`ParkSweep.held`); a waiter's claim wait line then reads
+  "whose work can't leave Your folder: <why>" and is not endless, since the sweep retries every 5 minutes.
