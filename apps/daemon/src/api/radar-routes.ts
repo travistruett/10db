@@ -13,7 +13,9 @@ import type {
   ResearchTopicId,
   ResearchTopicListDto,
   ResearchTopicPatch,
+  ProjectId,
   StartTopicDraftBody,
+  TopicRecommendationsDto,
   ResearchFindingDto,
   ResearchFindingId,
   ResearchRunDetailDto,
@@ -41,6 +43,7 @@ export interface RadarRoutes {
   forTask(taskId: TaskId): TaskRadarFindingDto;
   topics(): ResearchTopicListDto;
   topic(id: ResearchTopicId): ResearchTopicDetailDto;
+  recommendations(project: ProjectId): Promise<TopicRecommendationsDto>;
   draftTopic(body: StartTopicDraftBody): ResearchTopicDto;
   /** Starts a draft's conversation, once; the topic comes back with its chat. */
   startTopicConversation(id: ResearchTopicId): ResearchTopicDto;

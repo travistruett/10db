@@ -63,3 +63,8 @@
 - Discuss Report (`triage.ts` `discussReport`, `POST /radar/runs/:id/discuss`) opens a Plan chat about a filed or
   cut-short report and changes no finding. Its first message is a fixed line and the run id; the chat reads the report
   through `get_radar_report` (`chat/tools.ts`, `untrustedReportBlock`), offered to every chat as `get_radar_finding` is.
+- New Topic's recommendations (`GET /radar/recommendations?project=`, `recommendations.ts`) are release watches for the
+  frameworks a project's tracked manifests (`package.json`, `pyproject.toml`, `requirements*.txt`) depend on, matched
+  against the fixed `recommend-table.ts` by `recommend.ts`: runtime before dev, table order, five at most (the account's
+  agent releases take one place), minus what a saved topic already watches. No agent, no lookup, no cache. A draft
+  started from one (`recommendation` on the draft body) is filled by `recommendedWatch` in `starters.ts`.

@@ -103,6 +103,7 @@ export function createRadar(deps: RadarDeps): Radar {
       forTask: (taskId) => triage.forTask(taskId),
       topics: () => deps.topics.list(),
       topic: (id) => deps.topics.detail(id),
+      recommendations: (project) => deps.topics.recommendations(project),
       draftTopic: (body) => deps.topics.draft(body),
       startTopicConversation: (id) => deps.topics.conversation(id),
       patchTopic: (id, patch) => deps.topics.patch(id, patch),

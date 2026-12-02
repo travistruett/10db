@@ -173,6 +173,22 @@ export const TOPIC_STARTER_NAMES: Readonly<Record<TopicStarterId, string>> = {
   [TopicStarterId.ModelNews]: 'Model news',
 };
 
+/** One release watch New Topic recommends for a project, read from what the project's own manifests depend on. */
+export const TopicRecommendation = z.strictObject({
+  release: TopicRelease,
+  /** What the framework or tool is called, such as `Django`. */
+  displayName: z.string().min(1).max(80),
+  /** The evidence, in the builder's words: what the project uses, and in which manifest. */
+  why: z.string().min(1).max(300),
+});
+export type TopicRecommendation = z.infer<typeof TopicRecommendation>;
+
+/** `GET /radar/recommendations?project=<id>`: at most five, best first. */
+export const TopicRecommendationsDto = z.strictObject({
+  recommendations: z.array(TopicRecommendation),
+});
+export type TopicRecommendationsDto = z.infer<typeof TopicRecommendationsDto>;
+
 /** `POST /radar/topics/draft`: a draft the builder fills in; it starts no conversation. */
 export const StartTopicDraftBody = z.strictObject({
   projects: ResearchProjects,
@@ -180,6 +196,8 @@ export const StartTopicDraftBody = z.strictObject({
   seedText: z.string().trim().min(1).max(100_000).optional(),
   /** A starter fills the draft's brief. */
   starter: z.enum(TopicStarterId).optional(),
+  /** A recommended release watch fills the draft's brief for a dependency, in the body's project. */
+  recommendation: TopicRecommendation.pick({ release: true, displayName: true }).optional(),
 });
 export type StartTopicDraftBody = z.infer<typeof StartTopicDraftBody>;
 
