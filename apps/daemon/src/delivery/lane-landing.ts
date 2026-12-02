@@ -1,6 +1,8 @@
+import { WorkstreamId } from '@10db/contracts';
 import { getTask, type DbReader, type WorkstreamRow } from '@10db/db';
 import {
   BASE_TRAILER,
+  OP_TRAILER,
   GitTrustError,
   GitTrustFailure,
   PassFolderOffBranchError,
@@ -16,8 +18,21 @@ export type LaneLanding =
   | { readonly kind: 'landed'; readonly sha: string }
   | { readonly kind: 'refused'; readonly reason: string };
 
+const LANDING_OP_PREFIX = 'land-';
+
 /** The landing's operation id: a rerun after a crash finds the commit it made instead of a second. */
-const landingOp = (row: WorkstreamRow): string => `land-${row.id}`;
+const landingOp = (row: WorkstreamRow): string => `${LANDING_OP_PREFIX}${row.id}`;
+
+/**
+ * The run a landing commit's message names through its operation trailer, or null for a commit that is not
+ * a lane landing. A landing is a new commit, so its sha is in no run's evidence: this is how it is traced
+ * back to the run whose gate passed before it landed.
+ */
+export function landedRunOf(message: string): WorkstreamId | null {
+  const found = new RegExp(`^${OP_TRAILER}:\\s*${LANDING_OP_PREFIX}(\\S+)\\s*$`, 'm').exec(message);
+  const parsed = found?.[1] === undefined ? null : WorkstreamId.safeParse(found[1]);
+  return parsed?.success === true ? parsed.data : null;
+}
 
 /** A landing that lost a race for the base's tip, which one more try from the new tip may win. */
 const raced = (error: unknown): boolean =>

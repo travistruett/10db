@@ -10,9 +10,11 @@ import {
   type ResearchTopicDto,
   type ResearchTopicId,
   type ResearchTopicListDto,
+  type ProjectId,
   type ResearchProjects,
   type ResearchTopicPatch,
   type StartTopicDraftBody,
+  type TopicRecommendationsDto,
   type TopicRelease,
   type TopicRhythm,
 } from '@10db/contracts';
@@ -48,7 +50,8 @@ import { nextDue, nextDueAfterRun } from './rhythm';
 import type { RadarRuns } from './runs';
 import { ReleaseAction, releaseAction } from './release-check';
 import { ReleaseFeedError, type ReleaseFeed } from './release-feed';
-import { STARTERS } from './starters';
+import { recommendedWatch, STARTERS } from './starters';
+import { recommendationsFor } from './recommendations';
 import { checkProjects, topicDraftFirstMessage } from './topic-draft';
 
 // Topics: a draft is written in New Topic, saved to run on its rhythm, paused, run by hand and deleted. Every
@@ -57,6 +60,8 @@ import { checkProjects, topicDraftFirstMessage } from './topic-draft';
 export interface RadarTopics {
   list(): ResearchTopicListDto;
   detail(id: ResearchTopicId): ResearchTopicDetailDto;
+  /** The release watches New Topic recommends for a project, from its own manifests. */
+  recommendations(project: ProjectId): Promise<TopicRecommendationsDto>;
   /** A draft over the chosen projects, filled from a starter or a prefilled objective; it starts no conversation. */
   draft(body: StartTopicDraftBody): ResearchTopicDto;
   /**
@@ -248,15 +253,22 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
 
     detail: (id) => researchTopicDetail(state.db, id),
 
+    recommendations: (project) => recommendationsFor(state.db, project),
+
     draft(body) {
       const projectIds = projectIdsOf(body);
       if (projectIds.length === 0)
         throw new InvalidError('Add a project before setting up a topic.');
-      for (const id of projectIds) getProject(state.db, id);
+      const names = projectIds.map((id) => getProject(state.db, id).name);
       const row = state.write((ctx) =>
         insertTopicDraft(ctx, { projects: body.projects, chatId: null }),
       );
-      const starter = body.starter === undefined ? null : STARTERS[body.starter];
+      const starter =
+        body.recommendation !== undefined
+          ? recommendedWatch(body.recommendation, names.join(', '))
+          : body.starter === undefined
+            ? null
+            : STARTERS[body.starter];
       if (starter !== null)
         state.write((ctx) => patchResearchTopic(ctx, row.id, starter, undefined));
       // Track This: the one-off run's input is the objective to start from, cut to the field's length.

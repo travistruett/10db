@@ -150,7 +150,8 @@ were made.
   - in the design, its own account's variables only.
 - **Settings:** `settingSources: ['project']`. The repo's `.claude/settings.json` loads: its hooks, permission
   rules and `env` (billing-checked), plus project skills, agents and commands. 10db's plugin holds skills and
-  personas only. `strictMcpConfig` keeps user and global MCP servers out. Under the lane sandbox it is
+  personas only. `strictMcpConfig` keeps the MCP servers in user and global config out; the builder's
+  approved servers are passed in explicitly (§4.6.1). Under the lane sandbox it is
   `settingSources: []` (below).
 - **Hooks:** 10db's guard and billing re-checks are SDK callbacks inside the daemon, not processes (§4.5 covers
   repo hooks).
@@ -255,11 +256,12 @@ without it):
   - **Definitions come along as Claude Code reads them.** A builder's or a plugin's skill, command or agent keeps
     its `hooks` and `allowed-tools`. L3c showed a skill's hook runs once the skill is invoked and its rewrite holds,
     and its `allowed-tools` skips the broker for a call the guard passes on; a guard deny still holds, and the
-    agent's own commands stay in the kernel sandbox. Only an agent's `mcpServers` is left out until Your MCP
-    servers (T6): its definition is re-emitted without it, every other key and the body kept
-    (`sandbox/setup-definitions.ts`), and Settings names it. What a lane can write (the project's definitions)
+    agent's own commands stay in the kernel sandbox. Only an agent's `mcpServers` is left out, for good: its
+    definition is re-emitted without it, every other key and the body kept (`sandbox/setup-definitions.ts`),
+    and Settings names it. The builder's servers come from Settings › Trust instead (§4.6.1). What a lane can write (the project's definitions)
     keeps its allowlist.
-  - **Plugin MCP servers stay out** until 10db runs the builder's MCP servers (T6). The wrapper carries no
+  - **Plugin MCP servers don't come through the wrapper.** 10db reads them itself (`session-setup/plugin-mcp.ts`)
+    and starts them as the builder's own servers (§4.6.1), approved by enabling the plugin. The wrapper carries no
     `.mcp.json`, `.lsp.json`, `settings.json` or `mcpServers`: it links only `skills`, `agents` and `commands`,
     matched by their names folded as APFS folds them (case and Unicode normalization), so `Hooks/` or `.MCP.json`
     reaches no wrapper. The live check found `strictMcpConfig: true` alone also kept a plugin's `.mcp.json` server
@@ -767,7 +769,10 @@ they run as Claude Code and Codex run them.
     nothing, so every variable arrives (measured).
   - **Network** goes through srt's proxy, with `strictAllowlist`: only the project's stored hosts, the same list
     its lanes get. Loopback only when the project turns it on. Unix sockets only in the run's temp dir, so never
-    Docker's socket or the SSH agent's. A `docker` that refuses leads the gate's `PATH`: when the gate runs it,
+    the SSH agent's, and Docker's only when the project's Docker switch is on
+    (`decisions/2026-11-08-a-project-turns-docker-on-for-its-gate-and-lanes.md`; `daemon/auto-docker.ts` turns it
+    on when the gate command on the base branch calls docker, with a card). With it off, a `docker` that refuses
+    leads the gate's `PATH`: when the gate runs it,
     the evidence ends by saying Docker isn't available to sandboxed gates. A library that opens the socket
     itself gets the kernel's refusal and says so in its own words.
   - A profile the sandbox refuses (a `.env*` link to a toolchain, a variable with a control character) fails
@@ -1029,7 +1034,8 @@ sent through the guard hook to the conversation's judge (10db's judge, or the ru
 ### 4.15 The review road: router, tunnel and door
 
 **Built in R1, R2a and R2b** (`decisions/2026-11-28-reviewers-reach-a-preview-through-a-router-on-cloudflare-and-a-door-that-takes-only-signed-requests.md`,
-the review loop spec §2 and §6, `docs/security.md` "Review links"). Four daemon modules, and one part off the Mac:
+the review loop spec §2 and §6; `docs/security.md` "Review links" is the public summary). Four daemon modules,
+and one part off the Mac:
 
 - **`apps/router`**, a Worker and one Durable Object per install in the builder's own Cloudflare account. The
   host, then the label's or control token's HMAC tag, are checked before any object is touched; it signs every
@@ -1070,6 +1076,12 @@ the review loop spec §2 and §6, `docs/security.md` "Review links"). Four daemo
   `Content-Security-Policy` (the build's origin and the link's Browser Hosts) is a guard against a careless
   build, not a boundary: a page can still navigate away.
 
+**Docker in a guest.** With `guestDocker` on, nothing about the guest's egress is confined, and the bind check
+reads every listener on the guest's port, so a container's other published ports go unseen.
+
+**A reviewer's words are untrusted text.** Notes and picks are shown as plain text and reach an agent only
+inside a fenced block labelled as data, when the builder presses Send or Make Task.
+
 **Protected reads.** `~/.10db/review-door`, `~/.10db/review-tunnel` and `~/.cloudflared` are protected reads of
 every sandbox (`sandbox/protected-reads.ts`); the door's own run opens its folder past the read that names it.
 
@@ -1091,6 +1103,76 @@ servers a live link names. **Loopback, the narrowed claim:** a link needs Allow 
 agent, reaches every server on the Mac's localhost; 10db does not claim a link holder has no path to the Mac's
 other services (spec §6). A change an agent makes can show a local service, or source the build can read, in
 the preview. A guest server can reach the daemon's port, where it holds no token.
+
+### 4.16 A chat that writes in Your folder
+
+Two hatches lift a chat's sandbox, each the builder's own act and never a task's: a command the chat asks to run
+outside the sandbox runs on the builder's yes on its card
+(`decisions/2026-11-25-a-chat-asks-before-a-command-runs-outside-the-sandbox.md`,
+`decisions/2026-11-26-a-codex-chat-asks-before-a-command-runs-outside-the-sandbox.md`), and Full access, turned
+on per chat after a confirmation, runs the chat as Claude Code or Codex runs in a terminal, with no 10db sandbox
+(`decisions/2026-11-24-a-chat-the-builder-turns-full-access-on-for-runs-as-claude-code-does.md`). The rest of this
+section is the chat without them.
+
+A chat edits Your folder only while its turn holds it. 10db's writers (a task, a pass, its own git work) keep the
+folder to themselves, so a chat that can't hold it reads only. While it holds, the sandbox keeps `.git` closed and the
+guard judges each edit on its real path, so a symlink, a case-variant name or a protected path (`.claude/settings.json`,
+`.mcp.json`) is refused or asked. A chat's git writes go through the daemon's tools, which run with hooks, filters and
+submodule recursion off, under the repo lock, with no force option and no `10db/…` branch. Pushing and opening a pull
+request are judged, and merging is limit 4. The sandbox holds no credential helper, `gh` token or agent socket, so a
+push from the shell has nothing to sign in with. A background agent or job from a turn is stopped when the turn gives
+the folder back. Not covered: the builder's own MCP servers run outside the sandbox, so a write through one is judged,
+not held (`docs/superpowers/specs/2026-11-11-10db-sessions-design.md` §7.3). The decision is
+`decisions/2026-11-15-a-chat-writes-under-the-folder-hold-and-10dbs-writers-keep-it-alone.md`.
+
+### 4.17 Do It: a chat's work handed to a task
+
+Do It makes the chat's work a task in a separate copy, or a pass of one in Your folder (`docs/superpowers/specs/2026-11-11-10db-sessions-design.md`
+§7.3; decision `decisions/2026-11-16-do-it-hands-a-chat-to-a-task-or-a-pass-of-one.md`). The whole-project
+page of a pass of one is judged like any lane: the sandbox, the guard and the judge decide, not the page's breadth.
+The attempts it was reviewed against, with what stops each (rows continue the numbering of the chat's table in the
+sessions M6 plan):
+
+| #   | Attempt                                                                                         | What stops it                                                                                                                                 |
+| --- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| 15  | A whole-project page writes or keeps a hazard file (a lockfile, a migration) without the hazard | The judge checks hazards after the page; kept work counts a hazard file only with its claim, else it goes to the close's "files no page owns" |
+| 16  | It writes `.git`, a gitfile, a protected path or agent config                                   | The lane's rules 1 and 2 still apply; agent config loads only once its hash is approved                                                       |
+| 17  | A sealed chat calls later (a background agent, an old token, `write_brief`, a git tool)         | The seal ends the session row, so the token reaches nothing; git tools need the chat's own hold                                               |
+| 18  | The brief smuggles instructions to the task's agent                                             | The builder reads and edits it before Do It; the task's lane rules apply; its size is capped                                                  |
+| 19  | Do It Here opens under another writer                                                           | The hold's handover, the open's wait for lanes, the `STARTING` recheck and a second `refuseOpen` after the wait                               |
+| 20  | Abandoning a pass of one loses earlier uncommitted work                                         | Abandon puts the folder's dirt back (`decisions/2026-11-14-abandon-pass-deletes-unsigned-pages-work.md`)                                      |
+| 21  | The file list or the brief floods the daemon or the UI                                          | The list is cut at 200 entries; the brief and its lists have caps                                                                             |
+| 22  | A pass of one's writes hide among stray-write cards, or a stray hides inside the whole page     | The watcher classifies by the pass's areas; a write outside every claim is still carded                                                       |
+| 23  | The brief turn runs on a writable hold, or a builder message chains onto it                     | It is sent only between turns, read only; a send or Cancel stops it first                                                                     |
+| 24  | An abort or a throw after the hold's handover leaves an unowned git holder                      | A handed-over token is released before the wait rejects, and every caller releases in a `finally`                                             |
+
+Not covered: a resumed agent session keeps the brief request in its own transcript; a pass of one does not wait for
+a page claim against a copy task editing the same files.
+
+### 4.18 A chat in your own terminal
+
+Open in Terminal continues a chat in the agent's own TUI, in Terminal, iTerm or a terminal you paste a command into.
+**That terminal runs outside 10db's sandbox and judge.** The agent's own prompts guard it, and the popover says so
+every time. What still holds:
+
+| Held                                                      | How                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No key in the script, a command line or the agent's shell | an API-key account reads its key through Claude Code's `apiKeyHelper`; a Bedrock key is read in the script under Claude Code's subprocess scrub; an OpenRouter key is read in the script into Codex's environment and excluded from its commands (`shell_environment_policy.exclude`); Codex's `TENDB_MCP_TOKEN_*` header variables are excluded from its commands, and the sealed file that carries them is removed before the agent starts |
+| No settings file and no project hook                      | `--setting-sources ''` for Claude; Codex keeps the checkout `untrusted` and runs no 10db hook                                                                                                                                                                                                                                                                                                                                                |
+| No sandbox runtime, nothing project-owned                 | the terminal opens with none of the chat's servers, plugins or instructions, and says so; the checkout's settings, hooks and skills never load                                                                                                                                                                                                                                                                                               |
+| Only approved MCP servers                                 | yours and the project's approved ones, the project's still under `srt`; never 10db's own server                                                                                                                                                                                                                                                                                                                                              |
+| The script leaves nothing                                 | its first line deletes it; Hand Back and archive remove the folder, which is outside the chat's own files; a link planted in it is never followed                                                                                                                                                                                                                                                                                            |
+| 10db's own git and Your folder                            | the chat holds Your folder until Hand Back, so no task, pass or switch-back writes under it                                                                                                                                                                                                                                                                                                                                                  |
+
+| Not covered                                 | Why                                                                                                                 |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| What the terminal's agent does              | it runs as the builder's own agent, with the builder's files and keys it can reach; the TUI's prompts are the guard |
+| A Bedrock key in the terminal's environment | Claude Code has no helper for it; the scrub keeps it from the agent's commands, at the cost of auto mode            |
+| Codex's skills folders                      | Codex has no flag for them, so it gets none (a gap, not a hole)                                                     |
+| A forgotten Hand Back                       | it holds Your folder; every wait it causes names the chat                                                           |
+
+The decision is
+`decisions/2026-11-16-open-in-terminal-runs-the-agents-own-tui-outside-the-sandbox-holding-your-folder.md`.
 
 ## 5. What the daemon reads, runs or sends for a lane
 
@@ -1171,7 +1253,7 @@ guard task tests each one.
   every port on localhost (a repo MCP server never can):
   dev servers, databases, Docker's API when it listens on TCP, a local proxy that bypasses network cards, and
   the daemon (locked by its token). Only unix sockets in the lane's own temp directory are allowed, so Docker's
-  socket stays closed. Moving the daemon off loopback is a later hardening. The switch also lets a sandboxed
+  socket stays closed unless the project's Docker switch is on (§4.7). Moving the daemon off loopback is a later hardening. The switch also lets a sandboxed
   command bind and accept on every interface, not only loopback: srt grants binding and inbound as
   `(local ip "*:*")`, since Seatbelt's only other host token, `localhost`, misses the IPv4-mapped address of a
   dual-stack socket, so srt can't limit them to loopback. A server it starts on `0.0.0.0` accepts connections
@@ -1285,7 +1367,10 @@ guard task tests each one.
   lane-written pages and URLs drive processes outside any sandbox, around the proxy. So `scripts/gate.sh`
   reports e2e as skipped under `TENDB_SANDBOX=1`, and CI runs it on every pull request. Chromium is
   unmeasured.
-- **A gate that needs Docker fails.** It never gets Docker's socket; its evidence says why.
+- **Docker is a way out, where a project turns it on.** With the project's Docker switch off (the default), a
+  gate that needs Docker fails and its evidence says why. With it on, lanes and the gate get the engine's
+  socket, and a container can mount any host folder, so they can reach outside the sandbox. 10db turns the
+  switch on by itself when the gate command on the base branch calls docker, leaving a card.
 - **What a repo MCP server is given, it can pass on.** Its approved variables are in its env and, for the
   session, in its sealed env file, which the next daemon start removes if the daemon crashed. It reads what lanes read, the checkout included, and its tool results reach
   the lane's model, so an approved token can leave through the model and a commit. Approving a variable approves

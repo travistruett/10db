@@ -301,7 +301,7 @@ not run itself under that judge.
 
 **Its tools** (MCP, offered only to that lane):
 
-- `save_copy_setup({ appCommand, teardownCommand, devLoginCommand? })`: refused unless each command's exact text
+- `save_copy_setup({ appCommand, teardownCommand, copyDevLoginCommand? })`: refused unless each command's exact text
   is a Bash call of this session that the judge allowed and that exited 0, the app command's run after the
   teardown's latest run. It ends the session and hands the commands to 10db's check below; nothing is saved yet.
 - `cannot_set_up_copy({ tried: string[], why: string })`: plain sentences, masked as prose (`maskedProse`), that
@@ -315,9 +315,11 @@ ignored ones included, except the seeded directories; nothing else has run in th
 
 **10db's check** of handed commands then runs the app command once itself in that fresh copy (started shape,
 §5.1 item 1) and probes it as §5.1 does. Healthy: it saves `copyAppCommand` through `patchProject`,
-`copyTeardownCommand` only when the builder set none, and `devLoginCommand` only when the handed one also still
-signs in at the project's own address with no copy id (`checkDevLogin`), so Board pictures keep working; an
-Activity line names what was saved; the pass goes on to `ready`. Not healthy: its teardown runs, nothing is
+`copyTeardownCommand` only when the builder set none, and `copyDevLoginCommand` only when the project has a dev
+login and a browser signed in with the handed one at the copy's own app (the project's own dev login, or the saved
+copy one, is signed in with there when none is handed). A copy dev login runs only in copies, where the session ran
+it; the project's dev login is never changed, so Board pictures and the builder's folder never run a command the
+session wrote. An Activity line names what was saved; the pass goes on to `ready`. Not healthy: its teardown runs, nothing is
 saved, and the copy is `failed` (`setup`) with that run's words; only Try Again starts the setup again, so the
 setup never loops in one pass. Without a hand-over, the last teardown that exited 0 is pinned as the pass's
 teardown when none is pinned, so Discard drops anything its tries left outside the copy.

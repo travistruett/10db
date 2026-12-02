@@ -4,7 +4,7 @@
 commands, their sandbox, the adapter, and links made in a Workbench page's **Share for Review** dialog (or
 through the API, `POST /review-links`). The commands are set in **Settings › App Preview › Review Builds**; the
 project's API (below) sets the same fields. The road a link uses is `docs/review-router-setup.md`; what it
-trusts is `docs/security.md` ("Review links").
+trusts is `docs/security.md` ("Review links"), in full in `docs/architecture/03-trust-boundaries.md` §4.15.
 
 A review link shows a reviewer a page's work as Sign Off would land it. 10db makes that commit (the review
 commit), checks it out in a worktree of its own under `~/.10db/worktrees/review/<link>/<generation>`, builds it,

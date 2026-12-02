@@ -19,6 +19,12 @@ export const STARTERS = [
   TopicStarterId.ModelNews,
 ] as const;
 
+/** The GitHub repository a release template watches, so a recommendation of the same watch can stand in for it. */
+export const STARTER_RELEASE_REPOSITORIES: Readonly<Partial<Record<TopicStarterId, string>>> = {
+  [TopicStarterId.ClaudeCodeReleases]: 'anthropics/claude-code',
+  [TopicStarterId.CodexReleases]: 'openai/codex',
+};
+
 /** How a new topic starts: blank, from a template, or with the assistant docked to draft it. */
 export interface TopicStart {
   readonly starter?: TopicStarterId;

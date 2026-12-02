@@ -16,9 +16,12 @@ web pages, test output, other agents' notes. Any of that can contain instruction
 Meanwhile it is running on your machine, next to your SSH keys, cloud credentials, GitHub login, other
 projects and 10db's own controls. And unlike an assistant you watch, nobody approves each step.
 
-So the rule is simple: **nothing an agent can influence ever runs outside a sandbox, and nothing in a
-sandbox can reach what it doesn't need.** Approvals and warnings in the inbox are a convenience on top, never
-the thing holding the line.
+So the rule is: **every command an agent runs stays in a sandbox, and nothing in a sandbox can reach what it
+doesn't need.** For those commands, approvals and warnings in the inbox are a convenience on top, never the
+thing holding the line. A few things an agent drives have to run outside the sandbox: its own file tools, its web tools,
+the browser it tests in, and tool servers of your own. Each is fenced another way, and this page says how, and
+where that fence is thinner. Only you can lift the sandbox: in a chat you are in, or by allowing Docker, which 10db also turns on
+when your project's own check command needs it.
 
 ## The three walls
 
@@ -46,35 +49,55 @@ flowchart LR
 ### 1. The agent runs in a sandbox
 
 Every command an agent runs, and everything that command starts, runs inside macOS's kernel sandbox
-(Seatbelt, the same engine Claude Code uses). The sandbox is always on; there is no switch to forget.
+(Seatbelt). For a task's agent the sandbox is always on; there is no switch to forget. A Claude Code lane runs
+under Anthropic's [`sandbox-runtime`](https://github.com/anthropics/sandbox-runtime); a Codex lane runs under
+Codex's own Seatbelt sandbox, which 10db builds from the same rules, with the gaps listed below.
 
 Inside it, an agent:
 
 - **reads** only what the work needs: its project checkout and the toolchains it builds with (node,
   cargo, git and so on, opened file by file, never their config folders). Your home folder, `~/.ssh`,
-  keychains, cloud configs and other projects are simply not there.
-- **writes** only its checkout and its own temporary folder. Package caches are per agent and deleted
+  keychains, cloud configs and other projects are simply not there, except the skills and plugins you
+  let come along, read-only.
+- **writes**, from its commands, only its checkout and its own temporary folder. Package caches are per agent and deleted
   afterwards, so one agent can't plant code that another later runs.
 - **sees no credentials.** Its environment is rebuilt from an allowlist: no GitHub token, no SSH agent,
   no cloud keys.
-- **reaches only the project's allowed hosts.** Every other connection goes to a proxy that refuses it.
+- **reaches, from its commands, only the project's allowed hosts.** Every other connection goes to a proxy
+  that refuses it.
 - **can't touch git's internals.** `.git` is read-only to every agent, for every project, so it can't move
-  branches, plant hooks or rewrite history. Agents can't push at all.
+  branches, plant hooks or rewrite history. A task's agent can't push at all. In a chat or a pass you are
+  in, a commit or push goes through 10db: judged in a chat, asked on a card in a pass. It is never a force
+  push, and a pass never pushes main or the base branch.
 
-The agent's file tools (read, edit, search) run inside Claude Code itself, so 10db checks every path they
-touch the same way: real paths only, links resolved, secrets refused.
+An agent's file tools (read, edit, search) are not commands: they run in the agent's own process, outside
+the kernel sandbox. So 10db checks them in software. Every edit, from Claude Code or Codex, is judged on its
+real path before it happens: links resolved, `.git` and protected files refused. Claude Code's read and search
+tools get the same path check. Codex has no separate read tool; its reads are shell commands, which the
+sandbox holds like any other. That check runs once per call, so it can be raced (see what it doesn't cover).
 
 ### 2. The checks run in a sandbox too
 
 Before work ships, 10db runs the project's checks: tests, build, lint. Those are code the agent may have
-written, so they run in the same kind of sandbox, through
-[`@anthropic-ai/sandbox-runtime`](https://github.com/anthropics/sandbox-runtime): the same reads,
-their own temporary folder, no credentials, no Docker, and only the project's network. A test that tries to
-read your SSH key finds nothing there. A check that is killed or crashes counts as a failure, never a pass.
+written, so they run in the same kind of sandbox: the same reads, their own temporary folder, no
+credentials, no Docker unless the project allows it, and only the project's network. A test that tries to read your SSH key finds
+nothing there. A check that is killed or crashes counts as a failure, never a pass.
 
-The same applies to tool servers ("MCP servers") a repository declares and you approve: each runs in its
-own sandbox, with nothing but the values you approved, and it reaches only the internet hosts its approval
-names (in the repository's `.10db/mcp-hosts.json`, shown on the approval card), or none.
+The same applies to tool servers ("MCP servers") a repository declares and you approve. One that runs as a
+program runs in its own sandbox, with nothing but the values you approved, and it reaches only the internet
+hosts its approval names (in the repository's `.10db/mcp-hosts.json`, shown on the approval card), or none.
+One that is a web address is a connection to the address you approved.
+
+**Your own MCP servers are different.** The ones in your own Claude Code or Codex config come along to agents
+only once you approve each one in Settings › Trust. A plugin's servers come with the plugin you enabled. On a
+Claude plan, your claude.ai connectors (mail, documents and the like) come along unless you switch them off in
+10db, even ones you turned off in Claude Code. Each can be switched off per server or per project.
+
+They run outside the sandbox, as you, with your access, because that is what they are for. So the sandbox
+doesn't hold them; 10db does. An unattended agent's call through one is skipped, unless you approved that
+exact call before. In a pass you are in, each call asks you on a card. In a chat,
+the chat's judge decides each call, and it is a card only where no judge runs. 10db won't start a server
+whose program or folder lies where an agent can write.
 
 ### 3. 10db's own git can't be tricked
 
@@ -84,31 +107,104 @@ submodules. 10db switches every one of those off on every call and commits files
 only on the branch recorded for the work, only in the checkout recorded for the project, and pushes only to
 the URL recorded for it. If anything about the checkout changed underneath it, it stops and asks you instead.
 
+## The browser an agent tests in
+
+When an agent changes something you'd see, it checks the result in a real browser: it opens the app, signs
+in as a test user and takes screenshots. That browser is a pinned, headless Chromium that 10db starts
+**outside** the agent's sandbox, with Chromium's own sandbox on. It is fenced in a different way:
+
+- every request goes through a proxy 10db runs, which allows only `localhost` ports the agent's own
+  sandboxed commands opened, or containers it started when the project allows Docker (or, for a check in
+  your own project folder, your app's configured address);
+- it can't reach the internet, 10db's own port, another agent's servers or a `file:` URL, and it can't
+  download files;
+- it holds no credentials but the test user's session, which 10db signs in with your project's own
+  dev-login command.
+
+An agent can start a server to test only when the project allows local servers or Docker, both off by
+default. The before-and-after pictures of a change come from the same pinned
+browser, fenced to your app's address alone. For 10db's own UI it may also make read-only calls to 10db
+with a read-only token.
+
 ## What an agent can and can't do
 
-| An agent can                                | An agent can't                                                   |
-| ------------------------------------------- | ---------------------------------------------------------------- |
-| Read and change its own project's files     | Read your home folder, `~/.ssh`, keychains or cloud config       |
-| Run builds and tests                        | Get your GitHub token, SSH agent or cloud keys                   |
-| Use the project's toolchains                | Write outside its checkout and temporary folder                  |
-| Reach the hosts you allowed for the project | Reach any other host                                             |
-| Ask you for something in the inbox          | Change git history, branches or hooks, or push                   |
-|                                             | Touch another project, another agent's files, or 10db's own data |
-|                                             | Make the checks pass by crashing or being killed                 |
+| A task's agent can                              | A task's agent can't                                              |
+| ----------------------------------------------- | ----------------------------------------------------------------- |
+| Read and change its own project's files         | Read your home folder, `~/.ssh`, keychains or cloud config        |
+| Run builds and tests                            | Get your GitHub token, SSH agent or cloud keys                    |
+| Use the project's toolchains                    | Write outside its checkout and temporary folder from its commands |
+| Reach the hosts you allowed for the project     | Reach any other host from its commands                            |
+| Check its work in a browser on its own servers  | Change git history, branches or hooks, or push                    |
+| Use your own MCP servers, each call you approve | Touch another project, another agent's files, or 10db's own data  |
+| Ask you for something in the inbox              | Make the checks pass by crashing or being killed                  |
 
-Worktree mode, where each task works in its own git worktree, adds no process outside the sandbox: the daemon's worktree git calls run under the same config as its other git calls, and the seed copy of ignored directories runs nothing.
+## Chats and your own terminal
+
+A chat with an agent in your project folder works under the same sandbox and judge as any agent. It can edit
+the folder only while no task is writing there, and its git actions go through 10db, with no force push.
+
+Two things in a chat lift the sandbox, and only because you chose them. A chat can ask to run one command
+outside the sandbox, and it runs only if you say yes on its card. **Full access**, off by default and turned
+on per chat after a confirmation, runs that chat the way Claude Code or Codex runs in your terminal: no 10db
+sandbox, your own setup, and only the agent's own judge. Tasks never get either.
+
+**Open in Terminal** is the exception, and it says so every time you use it. It continues a chat in the
+agent's own terminal app, outside 10db's sandbox and judge, as your own agent with your access. The agent's own
+prompts guard it there. 10db still keeps your keys off its command line and out of the script it hands you,
+and loads none of the project's settings or hooks into it.
+
+## Network and remote access
+
+- **No open ports by default.** 10db listens only on `127.0.0.1`, so nothing off your Mac can reach it.
+- **Sharing your Mac is off until you turn it on.** Share this Mac puts 10db on your Tailscale network
+  through `tailscale serve`: HTTPS, your tailnet only, never the public internet. Only paired devices get in,
+  each with its own token. **A paired device can do what the 10db window can**, except connect review
+  links, and it can pair another device. **A device token doesn't expire**; it works until you revoke the
+  device, which closes its connections at once. A laptop keeps its token in the login Keychain; a phone keeps
+  it in the browser's storage for the 10db page. Treat a paired phone as a key to 10db, and revoke it if you
+  lose it.
+- **Phone notifications** carry only a card's kind and a short headline, never its body, options or paths,
+  because a lock screen is public. 10db posts them only to the browsers' own push services (Google,
+  Mozilla, Apple, Microsoft), never to an address a device names.
+
+## Review links
+
+Review links let someone without 10db see a preview of your work and leave notes. A reviewer's request goes
+through a small router you deploy in your own Cloudflare account, a tunnel that dials out from your Mac (no
+port is opened), and a door process of 10db's that forwards only requests the router signed, only to the
+preview server a live link names. Setup is in [docs/review-router-setup.md](review-router-setup.md), and the
+full detail is the threat model's §4.15.
+
+What to know:
+
+- **Cloudflare and the router see what a reviewer sees:** every preview byte, the notes and the link names.
+  They never see a 10db token, the database, source that isn't served, or a model key. Use a Cloudflare account
+  for nothing else.
+- **A preview can reach your Mac's other local servers.** A preview server, like an agent's own server, can
+  reach anything on `localhost`, your dev database included. Point a preview at its own data.
+- **Port 7844 is open to any host.** The tunnel runs in its own sandbox, but Seatbelt can't name Cloudflare's
+  servers, so its outbound port 7844 is open to any address. A device listening on 7844 on a network your Mac
+  is on could be reached by a tunnel someone repointed from Cloudflare's side. A forwarder that closes this is
+  designed, not built.
+- **A link lasts at most 30 days.** Its address is kept in 10db's database so you can copy it again, so a
+  copied database or backup holds working links until they expire. New Link and End All kill one at once.
+- **No WebSockets yet.** An app that needs one shows without it.
 
 ## How we check it
 
-- **A live test against the real Claude Code.** It starts real agent sessions and has them try to break out:
-  read planted secret "canaries", write to `.git`, hard-link around the rules, reach blocked hosts, find
-  tokens, call a sandboxed tool server. Every attempt must fail while normal work still succeeds. It runs
-  after every Claude Code upgrade.
+- **Live tests against the real agents.** They start real agent sessions and have them try to break out.
+  Claude Code's reads planted secret "canaries", writes to `.git`, hard-links around the rules, reaches for
+  blocked hosts, hunts for tokens and calls a sandboxed tool server; Codex's tries the same reads, writes and
+  hosts. Every attempt must fail while normal work still succeeds. They need real accounts, so they run by
+  hand, never in CI: Claude Code's after every Claude Code upgrade, Codex's before a new Codex version is
+  merged.
 - **Sandbox tests on every pull request.** The checks sandbox and the tool-server sandbox have their own
-  tests against the real macOS sandbox, run in CI on macOS for every change.
+  tests against the real macOS sandbox, run in CI on macOS for every change to the sandbox code or the
+  modules those tests cover.
 - **Independent adversarial review.** Every security change is reviewed by a separate reviewer whose job is
-  to break it, and every hole found becomes a test that fails first.
-- **Proven on itself.** 10db's own full set of checks passes inside the sandbox.
+  to break it. A hole found in the sandbox, permissions or trust code gets a test that fails first.
+- **Proven on itself.** 10db's own checks pass inside the sandbox, with its browser end-to-end tests left to CI
+  and local servers and two package hosts allowed.
 
 ## What it doesn't cover
 
@@ -118,171 +214,41 @@ Being honest about the edges is part of the design:
   macOS's sandbox would matter; a VM or a cloud container wouldn't have that exposure.
 - **Allowed hosts are allowed both ways.** If a project lets agents reach a host, an agent could send data
   there too. Keep the list short.
-- **The agent can use its own account.** A steered agent can spend the Claude usage its project is given.
+- **The agent can use its own account.** A steered agent can spend the usage its project is given.
+- **Your own MCP servers act as you.** An approved server can do anything you can, and what it returns reaches
+  the agent. The judge decides each call; the sandbox doesn't hold it. The check on where a server's program
+  lives is a check, not a wall: a script that starts another program passes it. Approve only servers you'd
+  trust an agent with.
+- **An agent's own file tools run outside the kernel sandbox.** Claude Code's edit and read tools run in its
+  own process. 10db checks each path once, links resolved, before the call. An agent that races a background
+  job to swap a folder for a link after that check can make an edit land anywhere your user can write, a shell
+  startup file included. Codex edits are treated the same until measured. Today only a raced write into a
+  watched checkout's sensitive files is noticed.
+- **Docker is a way out.** A project can allow Docker, and 10db turns it on by itself when the project's own
+  check command runs docker, leaving a card. A container can mount any folder on your Mac, so with Docker on,
+  agents and checks can reach outside the sandbox.
+- **The web tools are judged, not walled.** With the Web switch on (the default), an agent's web fetch and
+  search run from the agent itself, outside the proxy, and its judge decides each one. A search Codex runs
+  itself is not judged. Whether DNS lookups can carry data out is not yet measured.
+- **Local servers can listen beyond your Mac.** With a project's local-servers switch on, a server an agent
+  starts can listen on every network interface, not only `localhost`, so other machines on your network can
+  reach it unless the macOS firewall stops them.
+- **Codex lanes have fewer guards than Claude Code lanes.** Codex's sandbox follows the same rules, except that
+  every Codex command can read and write `/private/tmp`, and a file installed in a toolchain folder after a
+  session starts is readable to it. Its hooks see less: no separate read check, and no
+  input an agent types into a running command.
+- **Testing touches your dev data.** A check in your own project folder signs in as a test user and can write
+  test data into your local dev database. A cookie on `localhost` is sent to every local port, so a server the
+  agent starts can receive that test user's session.
 - **Some tools can't run sandboxed yet.** Repositories that use Git LFS can't ship through 10db; pnpm 12 can't
-  install packages inside an agent (you get a card to run it yourself); browser end-to-end tests are skipped
-  inside the sandbox and run in CI instead; checks that need Docker fail with a clear reason.
+  install packages inside an agent (you get a card to run it yourself); browser end-to-end tests that use
+  WebKit fail in the sandboxed checks, so skip them when `TENDB_SANDBOX=1` and run them in CI, as 10db does;
+  checks that need Docker fail with a clear reason unless the project allows Docker.
 - **One macOS user.** 10db, the agents and you share a user account, so anything already running as you
-  (malware, say) is out of scope. When you share the Mac, other devices on your tailnet reach it through
-  `tailscale serve` with device tokens only; the daemon still binds only `127.0.0.1`, and a device token never
-  expires until you revoke it. A laptop that shows another Mac keeps its token for that host in the login
-  Keychain, never in a file or the window's storage. A phone's push carries only a card's kind and its task's headline (and the id a tap
-  opens), never its body, options or paths, because a lock screen is public; the daemon posts only to the
-  browsers' own push services (Google, Mozilla, Apple, Microsoft), never to an address a device names.
+  (malware, say) is out of scope.
 - **Merged code is yours to review.** Once you merge an agent's pull request, its code runs wherever your
   code runs. Review and CI before merge are that boundary.
 - **New and unaudited.** This is young software built by one person with AI help, without an outside audit.
-
-## A chat that writes in Your folder
-
-A chat edits Your folder only while its turn holds it. 10db's writers (a task, a pass, its own git work) keep the
-folder to themselves, so a chat that can't hold it reads only. While it holds, the sandbox keeps `.git` closed and the
-guard judges each edit on its real path, so a symlink, a case-variant name or a protected path (`.claude/settings.json`,
-`.mcp.json`) is refused or asked. A chat's git writes go through the daemon's tools, which run with hooks, filters and
-submodule recursion off, under the repo lock, with no force option and no `10db/…` branch. Pushing and opening a pull
-request are judged, and merging is limit 4. The sandbox holds no credential helper, `gh` token or agent socket, so a
-push from the shell has nothing to sign in with. A background agent or job from a turn is stopped when the turn gives
-the folder back. Not covered: the builder's own MCP servers run outside the sandbox, so a write through one is judged,
-not held (`docs/superpowers/specs/2026-11-11-10db-sessions-design.md` §7.3). The decision is
-`architecture/decisions/2026-11-15-a-chat-writes-under-the-folder-hold-and-10dbs-writers-keep-it-alone.md`.
-
-## Do It: a chat's work handed to a task
-
-Do It makes the chat's work a task in a separate copy, or a pass of one in Your folder (`docs/superpowers/specs/2026-11-11-10db-sessions-design.md`
-§7.3; decision `architecture/decisions/2026-11-16-do-it-hands-a-chat-to-a-task-or-a-pass-of-one.md`). The whole-project
-page of a pass of one is judged like any lane: the sandbox, the guard and the judge decide, not the page's breadth.
-The attempts it was reviewed against, with what stops each (rows continue the numbering of the chat's table in the
-sessions M6 plan):
-
-| #   | Attempt                                                                                         | What stops it                                                                                                                                 |
-| --- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| 15  | A whole-project page writes or keeps a hazard file (a lockfile, a migration) without the hazard | The judge checks hazards after the page; kept work counts a hazard file only with its claim, else it goes to the close's "files no page owns" |
-| 16  | It writes `.git`, a gitfile, a protected path or agent config                                   | The lane's rules 1 and 2 still apply; agent config loads only once its hash is approved                                                       |
-| 17  | A sealed chat calls later (a background agent, an old token, `write_brief`, a git tool)         | The seal ends the session row, so the token reaches nothing; git tools need the chat's own hold                                               |
-| 18  | The brief smuggles instructions to the task's agent                                             | The builder reads and edits it before Do It; the task's lane rules apply; its size is capped                                                  |
-| 19  | Do It Here opens under another writer                                                           | The hold's handover, the open's wait for lanes, the `STARTING` recheck and a second `refuseOpen` after the wait                               |
-| 20  | Abandoning a pass of one loses earlier uncommitted work                                         | Abandon puts the folder's dirt back (`decisions/2026-11-14-abandon-pass-deletes-unsigned-pages-work.md`)                                      |
-| 21  | The file list or the brief floods the daemon or the UI                                          | The list is cut at 200 entries; the brief and its lists have caps                                                                             |
-| 22  | A pass of one's writes hide among stray-write cards, or a stray hides inside the whole page     | The watcher classifies by the pass's areas; a write outside every claim is still carded                                                       |
-| 23  | The brief turn runs on a writable hold, or a builder message chains onto it                     | It is sent only between turns, read only; a send or Cancel stops it first                                                                     |
-| 24  | An abort or a throw after the hold's handover leaves an unowned git holder                      | A handed-over token is released before the wait rejects, and every caller releases in a `finally`                                             |
-
-Not covered: a resumed agent session keeps the brief request in its own transcript; a pass of one does not wait for
-a page claim against a copy task editing the same files.
-
-## A chat in your own terminal
-
-Open in Terminal continues a chat in the agent's own TUI, in Terminal, iTerm or a terminal you paste a command into.
-**That terminal runs outside 10db's sandbox and judge.** The agent's own prompts guard it, and the popover says so
-every time. What still holds:
-
-| Held                                                      | How                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No key in the script, a command line or the agent's shell | an API-key account reads its key through Claude Code's `apiKeyHelper`; a Bedrock key is read in the script under Claude Code's subprocess scrub; an OpenRouter key is read in the script into Codex's environment and excluded from its commands (`shell_environment_policy.exclude`); Codex's `TENDB_MCP_TOKEN_*` header variables are excluded from its commands, and the sealed file that carries them is removed before the agent starts |
-| No settings file and no project hook                      | `--setting-sources ''` for Claude; Codex keeps the checkout `untrusted` and runs no 10db hook                                                                                                                                                                                                                                                                                                                                                |
-| No sandbox runtime, nothing project-owned                 | the terminal opens with none of the chat's servers, plugins or instructions, and says so; the checkout's settings, hooks and skills never load                                                                                                                                                                                                                                                                                               |
-| Only approved MCP servers                                 | yours and the project's approved ones, the project's still under `srt`; never 10db's own server                                                                                                                                                                                                                                                                                                                                              |
-| The script leaves nothing                                 | its first line deletes it; Hand Back and archive remove the folder, which is outside the chat's own files; a link planted in it is never followed                                                                                                                                                                                                                                                                                            |
-| 10db's own git and Your folder                            | the chat holds Your folder until Hand Back, so no task, pass or switch-back writes under it                                                                                                                                                                                                                                                                                                                                                  |
-
-| Not covered                                 | Why                                                                                                                 |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| What the terminal's agent does              | it runs as the builder's own agent, with the builder's files and keys it can reach; the TUI's prompts are the guard |
-| A Bedrock key in the terminal's environment | Claude Code has no helper for it; the scrub keeps it from the agent's commands, at the cost of auto mode            |
-| Codex's skills folders                      | Codex has no flag for them, so it gets none (a gap, not a hole)                                                     |
-| A forgotten Hand Back                       | it holds Your folder; every wait it causes names the chat                                                           |
-
-The decision is
-`architecture/decisions/2026-11-16-open-in-terminal-runs-the-agents-own-tui-outside-the-sandbox-holding-your-folder.md`.
-
-## Review links
-
-**Built in R1, R2a and R2b** (`docs/superpowers/specs/2026-11-28-10db-review-loop-design.md`): the road a reviewer's
-browser takes to a preview, set up in Settings › Remote Access › Review Links, and links made in a Workbench
-page's Share for Review dialog (or the daemon's API); a reviewer's notes come back as one Feedback card. The setup is `docs/review-router-setup.md`, a project's guest
-commands are `docs/review-guest-mode.md`, and the design is
-`architecture/decisions/2026-11-28-reviewers-reach-a-preview-through-a-router-on-cloudflare-and-a-door-that-takes-only-signed-requests.md`.
-
-A reviewer's request goes **router → tunnel → door → the preview's server**:
-
-- **The router** is a Cloudflare Worker you deploy in a Cloudflare account used for nothing else. It checks
-  every host by name and every label's signature before it touches anything, signs each request it sends on,
-  and keeps no preview bytes. It holds a Cloudflare token that makes and deletes tunnels and DNS names, which is
-  why the account holds nothing else.
-- **The tunnel** is `cloudflared`, a pinned and checked copy, run by the daemon only while something holds it
-  (Test, or a link that serves). It dials out; no port on the Mac or the network is opened.
-- **The door** is a small process of 10db's own on a Unix socket in `~/.10db/review-door/`. It forwards only
-  requests the router signed under the door key, only to a server its table names, and never calls the daemon.
-  It runs under the same kernel sandbox as the gate.
-
-**What Cloudflare and the router see:** every preview byte a reviewer loads, the notes they send, and the names
-of the links. They never see a 10db token, the database, source that isn't served, or a model key. The Mac keeps
-the control token, the tunnel's token and the door key in the login Keychain and nowhere else; the Mac holds no
-Cloudflare API token (the deploy script reads one from the Keychain only to deploy). Someone who broke into the
-router or the Cloudflare account could read live previews and sign requests to the door, which reach only the
-servers a live link names; they can't reach the daemon, its API or another port.
-
-**A link's address is kept** in 10db's database (`review_links.url`) so Copy Link can show it again; the router
-still holds only its hash. A lane and the gate can't read the data directory, but a copied database or backup
-holds working links until each expires (at most 30 days). New Link and End All kill an address on the Mac at
-once; the address is in no event, log line, notice or card. It leaves the Mac only to the builder's own clients.
-
-**The picker's script runs on the app's origin.** The door adds `<script src="/__10db/picker.js">` to the app's
-HTML so a reviewer can point at an element. Whatever the app's page can do, the script can; the build is the
-builder's own code, and the script reports a pick (a selector, a box, the element's text) to the shell by
-`postMessage`. The shell takes a message only from the frame's window and the app's origin, checks each field,
-and treats it as the page's claim, never as the reviewer's act: a build can draw a fake "asleep" screen in its
-own frame, as it can draw anything there. A reviewer's words and picks are untrusted text: shown as plain text,
-and sent to an agent only inside a fenced block labelled as data, when the builder presses Send or Make Task.
-
-**The reviewer's browser policy** (a second `Content-Security-Policy` the door adds, naming the build's own
-origin and the link's Browser Hosts) is a guard against a careless build, not a boundary: a page can still
-navigate away, and a build that loads a font or script from an unlisted host shows without it.
-
-**The sandbox is the boundary, not the tunnel's configuration.** Whoever can write a tunnel's configuration on
-Cloudflare's side can point `cloudflared` anywhere, so `cloudflared` runs under its own Seatbelt profile
-(`architecture/decisions/2026-11-28-cloudflared-runs-under-its-own-seatbelt-profile-which-leaves-port-7844-open-to-any-host.md`):
-it can reach the door's socket and outbound port 7844, and listen on loopback for its own metrics. Loopback is closed on every port, and
-so is every other port on every other host.
-
-**The hole: port 7844 is open to any host.** Seatbelt can't name Cloudflare's edge, so the profile allows port
-7844 to any address. A device on any network the Mac is on (the home network, a tailnet, a VPN) that listens on
-7844 is reachable by a tunnel someone repointed from Cloudflare's side. Nothing else on those networks is. The
-follow-up that closes it is a forwarder outside the sandbox that dials only Cloudflare's published addresses,
-with the profile allowing only that forwarder.
-
-**No WebSockets yet.** `cloudflared` can't upgrade a connection to a Unix socket, so the door answers an
-`Upgrade` with 501
-(`architecture/decisions/2026-11-28-the-review-door-takes-no-websocket-in-the-first-version.md`); an app that
-needs one shows without it.
-
-Connect, Test and Disconnect work only in the 10db window on the Mac itself: connecting hands a router the means
-to reach this Mac's previews, so a paired device, another Mac's window and the dev UI are refused. No agent can
-call them.
-
-### A link's guest server
-
-A link serves a build of one page's work, made from the commit Sign Off would land, in a worktree of its own: never
-Your folder or its dev server. Its four commands (build, start, sign-in, teardown) run under the gate's kernel
-sandbox:
-
-- **What the sandbox confines.** The start, sign-in and teardown commands reach no host off the Mac; the build
-  reaches only the project's allowed hosts. None reads a `.env*` file or inherits a secret-named variable. Docker
-  is off unless the project's `guestDocker` is on, whatever its own Docker switch says; with it on, nothing about
-  the guest's egress is confined.
-- **Loopback, the narrowed claim.** A link needs Allow loopback, so the guest server, like the page's agent, can
-  reach every server on the Mac's localhost, the dev database included. 10db does **not** claim a link holder has
-  no path to the Mac's other services: a change an agent makes can show a local service, or source the build can
-  read, in the preview. Point the guest at its own data. A guest server can knock on the daemon's port, where it
-  holds no token.
-- **The bind check.** Every 30 s 10db reads what the server's process tree listens on and stops a link whose
-  server listens beyond loopback. The kernel lets a sandboxed process with loopback on bind any address, so the
-  check catches an accident; it is not a wall against a server working to evade it. With Docker on it checks
-  every listener on the guest's port, so a container's other published ports go unseen.
-- **Who may make a link.** Only the builder's clients: the 10db window and a paired device (`POST`, `GET` and
-  `DELETE /review-links`). A lane, an MCP session, the builder bridge, the dev UI and a screen's render token are
-  refused: a link sends a build of the builder's work out. The link's secret is answered once and never stored;
-  the Mac keeps its SHA-256, and a password goes to the router only as a PBKDF2 hash and salt.
 
 ## Reporting a problem
 
