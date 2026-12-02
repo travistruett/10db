@@ -106,3 +106,24 @@ export function forgetCopyStorageState(
 ): void {
   rmSync(statePath(dataDir, projectId, copyId), { force: true });
 }
+
+const unbracketed = (host: string): string =>
+  host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
+
+/**
+ * The state cut to what the app at `appUrl` needs: the cookies of its host (with or without a leading
+ * dot, IPv6 brackets ignored on both sides) and its own origin's storage. A cookie on `localhost` is
+ * sent to every port, so the rest of a kept state stays out of a lane's hands.
+ */
+export function cutToApp(state: StorageState, appUrl: string): StorageState {
+  const url = URL.parse(appUrl);
+  if (url === null) return { ...state, cookies: [], origins: [] };
+  const host = unbracketed(url.hostname).toLowerCase();
+  return {
+    ...state,
+    cookies: state.cookies.filter(
+      (cookie) => unbracketed(cookie.domain.replace(/^\./, '')).toLowerCase() === host,
+    ),
+    origins: state.origins.filter((entry) => entry.origin === url.origin),
+  };
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loginOutputTail, maskedProse } from './sign-in-output';
+import { laneSignInProblem, loginOutputTail, maskedProse } from './sign-in-output';
 
 // Value: protects=a dev login's sign-in address and secrets never reach Settings or a card;
 // fails_when=the tail shows a token, a query string or a credential assignment as printed;
@@ -43,5 +43,66 @@ describe('loginOutputTail', () => {
     const out = loginOutputTail(lines).split('\n');
     expect(out).toHaveLength(12);
     expect(out.at(-1)).toBe('line 29');
+  });
+});
+
+// Value: protects=a command's output never reaches a lane as a sign-in problem; fails_when=a start
+// command's output tail, a dev login's printed address or a second line passes into the sentence;
+// why_new=command output handed toward a lane (core: secrets); no_claim=the sentences are the
+// helpful ones, only that they are fixed.
+
+describe('laneSignInProblem', () => {
+  const DEFAULT = 'The dev login did not sign in';
+  it.each<[string, string, string]>([
+    [
+      'a start failure with the command output',
+      'The app did not start: the command exited 1\nTOKEN=abc123 listening on http://localhost:8800/?t=zz',
+      'The app did not start',
+    ],
+    [
+      'the docker sentence',
+      'The dev login needs Docker: turn on Allow Docker in Settings › Sandbox',
+      'The dev login needs Docker: turn on Allow Docker in Settings › Sandbox',
+    ],
+    [
+      'a timeout',
+      'The dev login command did not finish in 60 seconds',
+      'The dev login command did not finish in 60 seconds',
+    ],
+    ['stopped', 'The dev login was stopped', 'The dev login was stopped'],
+    [
+      'an exit code',
+      'The dev login command failed (exit 2)',
+      'The dev login command failed (exit 2)',
+    ],
+    [
+      'no address printed',
+      'The dev login command printed no address on http://localhost:8800',
+      'The dev login command printed no address on http://localhost:8800',
+    ],
+    [
+      'a browser failure',
+      'The browser could not sign in at the address the dev login printed',
+      'The browser could not sign in at the address the dev login printed',
+    ],
+    ['no app address', 'The project has no app address', 'The project has no app address'],
+    [
+      'the daemon address',
+      "That is 10db's own address: an app address names your dev server's port",
+      "That is 10db's own address: an app address names your dev server's port",
+    ],
+    [
+      'an address that is not loopback',
+      'The dev login command printed no address on http://evil.example/x?t=1',
+      DEFAULT,
+    ],
+    [
+      'a passing sentence with a second line',
+      'The dev login was stopped\nhttp://localhost:8800/auth?token=zz',
+      DEFAULT,
+    ],
+    ['unknown text', 'something else entirely', DEFAULT],
+  ])('%s', (_name, problem, expected) => {
+    expect(laneSignInProblem(problem)).toBe(expected);
   });
 });

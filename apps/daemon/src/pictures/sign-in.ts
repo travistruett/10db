@@ -196,6 +196,10 @@ export async function signIn(
       { exitCode: 0, output: '' },
     );
   }
+  // A run the project's change aborted holds a state for another address or command: none is kept.
+  if (signal.aborted) {
+    return failed(SignInStep.Browser, 'The dev login was stopped', { exitCode: 0, output: '' });
+  }
   writeStorageState(deps.dataDir, project.id, state, copy?.copyId ?? null);
   return { ok: true, state };
 }

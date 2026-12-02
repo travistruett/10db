@@ -8,7 +8,8 @@ export type {
   StoryPlay,
 } from './camera';
 export { refusedCamera, ShotOutcome } from './camera';
-export type { Pictures, PicturesOutlook } from './pictures';
+export type { LaneSignIn, Pictures, PicturesOutlook } from './pictures';
+export type { StorageState } from './storage-state';
 export { MISSED_AFTER_MS, startPictures } from './pictures';
 export { createSignInReporter } from './sign-in-record';
 export {
