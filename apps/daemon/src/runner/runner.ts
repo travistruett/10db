@@ -447,6 +447,7 @@ import {
 import { addedStepWhy, noteStepsAdded } from './steps-added';
 import { gateFacts } from './gate-facts';
 import { waitForForeignFiles } from './gate-foreign-hold';
+import { gateReadGitState } from './gate-git-state';
 import {
   fileTestValueFollowUps,
   judgeNewTests,
@@ -7249,12 +7250,13 @@ export function createRunner(opts: RunnerOptions): Runner {
     const attempt = row.attempt + 1;
     const evidenceId = opts.state.write((ctx) => insertEvidence(ctx, evidence).id);
     if (attempt > opts.limits.maxFixAttempts) {
-      // A gate that reads git meets a lane run's work as uncommitted: its commits are not on HEAD.
+      // A gate that reads git meets a lane run's work as uncommitted: its commits are not on HEAD. Said only
+      // when the gate's output points at git's state, since most failures are the code's.
       const lane = laneBranchOf(row);
       const unlanded =
-        lane === null
+        lane === null || !gateReadGitState(result.tail)
           ? ''
-          : `. This run's commits are on branch ${lane.lane}, not on ${lane.base}, until it lands: if your gate reads git history, diffs HEAD or checks that the index is clean, it saw the run's work as uncommitted`;
+          : `. Its commits are on ${lane.lane}, not ${lane.base}, until it lands, so a gate that checks git's state saw them as uncommitted`;
       fail(
         id,
         ctl.fence,
