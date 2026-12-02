@@ -9,7 +9,6 @@ import {
   projectLoop,
   skipFollowUpSourceTask,
   type DbReader,
-  type WorkstreamRow,
   type WriteContext,
 } from '@10db/db';
 import { chainVerified, runLanded, runVerified, type ChainTask } from '../acceptance';
@@ -17,11 +16,6 @@ import { linearLinkOf } from './task-link';
 
 // What makes a task part of a loop issue: its project runs a Linear project to done, and its chain holds an
 // issue's link. Done is the loop's to call: it is told only when the chain landed verified (`issueVerified`).
-
-/** Whether a run is a loop run: it was made while the project ran the loop, and its task reports to an issue. */
-export function isLoopRun(db: DbReader, row: WorkstreamRow): boolean {
-  return row.loop && linearLinkOf(db, row.taskId) !== null;
-}
 
 /**
  * Whether a task is part of a loop issue now. An issue of another Linear project counts: which issues belong to
