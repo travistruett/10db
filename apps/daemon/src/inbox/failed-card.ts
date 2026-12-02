@@ -17,6 +17,7 @@ import {
   findOpenByFoldKey,
   getTask,
   updateInboxItem,
+  type DbReader,
   type Json,
   type WriteContext,
 } from '@10db/db';
@@ -131,6 +132,25 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
 export function withdrawFailedCard(ctx: WriteContext, run: FailedRun): void {
   const open = findOpenByFoldKey(ctx.tx, run.projectId, failedCardKey(run.taskId));
   if (open !== undefined) withdrawCard(ctx, open.id);
+}
+
+/** The title of the task's open failed card, or null when none is open. */
+export function openFailedCardTitle(
+  db: DbReader,
+  run: { readonly projectId: ProjectId; readonly taskId: TaskId },
+): string | null {
+  return findOpenByFoldKey(db, run.projectId, failedCardKey(run.taskId))?.title ?? null;
+}
+
+/**
+ * Adds a line to the task's open failed card after what it already says, once. Answers false when no
+ * open card speaks for the run.
+ */
+export function addToFailedCard(ctx: WriteContext, run: FailedRun, note: string): boolean {
+  const open = findOpenByFoldKey(ctx.tx, run.projectId, failedCardKey(run.taskId));
+  if (!open?.targets.some((t) => t.workstreamId === run.id)) return false;
+  if (!open.body.includes(note)) updateInboxItem(ctx, open.id, { body: `${open.body}\n\n${note}` });
+  return true;
 }
 
 /**
