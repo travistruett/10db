@@ -996,7 +996,7 @@
         outline: none;
       }
       .fr:focus-visible {
-        outline: 2px solid var(--blue);
+        outline: 2px solid var(--cyan);
         outline-offset: 2px;
       }
       .fr:hover,
@@ -1009,7 +1009,7 @@
       }
       .fr:hover svg.i,
       .fr.on svg.i {
-        color: var(--blue);
+        color: var(--cyan);
       }
       .fr::after {
         content: '';
@@ -1019,7 +1019,7 @@
         bottom: 12px;
         width: 3px;
         border-radius: 2px;
-        background: var(--blue);
+        background: var(--cyan);
         transform: scaleY(0);
         transition: transform 0.25s ease;
       }
@@ -1065,7 +1065,7 @@
           box-shadow 0.25s;
       }
       .fp.on::after {
-        background: var(--blue);
+        background: var(--cyan);
         box-shadow: 0 0 0 4px var(--bg0);
       }
       .fp .eyebrow {
@@ -1073,7 +1073,7 @@
         align-items: center;
         gap: 8px;
         font-size: 14px;
-        color: var(--blue);
+        color: var(--cyan);
         font-weight: 600;
         margin-bottom: 12px;
       }
@@ -1453,6 +1453,10 @@
         }
       }
       @media (max-width: 640px) {
+        /* On a phone the walkthrough reads straight down; each part carries its own label and count. */
+        .frail {
+          display: none;
+        }
         .wrap {
           padding-left: max(18px, env(safe-area-inset-left, 0px));
           padding-right: max(18px, env(safe-area-inset-right, 0px));
