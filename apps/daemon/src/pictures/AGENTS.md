@@ -179,9 +179,10 @@
   view, or, when the project sets `readySelector` (Settings › App Preview, plain CSS, no `>>`), for that selector
   to show instead; the pure rule over the answer is `pageNotReady`. The app's own error or loading state is
   not ready either (`decisions/2026-12-02-slack-posts-one-clean-after-or-the-story.md`): a visible `role="alert"`
-  with text (`app error`), a fetch or XHR that failed during the load and was not answered by a later success of
-  the same method and path (`failed call`, `failedCallTracker` fed by `page.on('response'|'requestfailed')` in
-  `shoot`), a visible leaf that says only "loading" or "please wait" (`loading text`); `isAppNotReady` names these
+  with text (`app error`), a fetch or XHR to the app's own origin (or the daemon's, for the dev UI) that answered
+  5xx or never answered during the load, and was not answered by a later call of the same method and path below
+  500 (`failed call`, `failedCallTracker` fed by `page.on('response'|'requestfailed')` in `shoot`; a 401 or 404,
+  a call to another origin, one the page cancelled and one the guard refused never count), a visible leaf that says only "loading" or "please wait" (`loading text`); `isAppNotReady` names these
   three. Then two shots in a row must be equal; the
   grid cells (16 px) that differed between earlier unequal shots are the shot's `motionCells`. A `Shot` says
   `settled` and, when not, its `settleReason` (`busy marker`, `animation`, `ready selector missing`, `still

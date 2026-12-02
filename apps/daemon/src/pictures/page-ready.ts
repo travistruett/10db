@@ -80,10 +80,19 @@ export function pageNotReady(evidence: PageEvidence): SettleReason | null {
 export interface FailedCallTracker {
   /** A fetch or XHR the page got an answer for. */
   answered(method: string, url: string, status: number): void;
-  /** A fetch or XHR that never got one; `cancelled` is the page itself abandoning it. */
-  failed(method: string, url: string, cancelled: boolean): void;
+  /** A fetch or XHR that never got one, with the browser's error text. */
+  failed(method: string, url: string, errorText: string): void;
   count(): number;
 }
+
+/**
+ * Failures that are not the app's: the page abandoning a call, or the pictures guard refusing one. The
+ * guard aborts with `blockedbyclient`, which the browser reports as `net::ERR_BLOCKED_BY_CLIENT`.
+ */
+const NOT_THE_APPS_FAILURE = /ABORTED|BLOCKED_BY_CLIENT/;
+
+/** The lowest status that says the server failed; a 401 or 404 is an answer a healthy page can get. */
+const SERVER_ERROR = 500;
 
 function callKey(method: string, url: string): string {
   try {
@@ -93,16 +102,21 @@ function callKey(method: string, url: string): string {
   }
 }
 
-/** A page that retried a call and got an answer is ready, so a failure is forgotten by a later success. */
-export function failedCallTracker(): FailedCallTracker {
+/**
+ * Counts only calls to the app itself (`ours`): analytics, an auth provider or any other origin the
+ * guard refuses never make the app unready. A page that retried a call and got an answer is ready, so a
+ * failure is forgotten by a later answer below a server error.
+ */
+export function failedCallTracker(ours: (url: string) => boolean): FailedCallTracker {
   const failing = new Set<string>();
   return {
     answered(method, url, status) {
-      if (status >= 400) failing.add(callKey(method, url));
+      if (!ours(url)) return;
+      if (status >= SERVER_ERROR) failing.add(callKey(method, url));
       else failing.delete(callKey(method, url));
     },
-    failed(method, url, cancelled) {
-      if (!cancelled) failing.add(callKey(method, url));
+    failed(method, url, errorText) {
+      if (ours(url) && !NOT_THE_APPS_FAILURE.test(errorText)) failing.add(callKey(method, url));
     },
     count: () => failing.size,
   };

@@ -76,10 +76,12 @@ describe('whether a page is ready to be shot', () => {
 });
 
 describe('the calls that failed while a page loaded', () => {
+  const ours = (url: string): boolean => url.startsWith('https://app.test/');
+
   it('counts a failed answer or request, and forgets a call that later succeeded', () => {
-    const tracker = failedCallTracker();
+    const tracker = failedCallTracker(ours);
     tracker.answered('GET', 'https://app.test/api/accounts?page=1', 500);
-    tracker.failed('POST', 'https://app.test/api/save', false);
+    tracker.failed('POST', 'https://app.test/api/save', 'net::ERR_CONNECTION_REFUSED');
     expect(tracker.count()).toBe(2);
     tracker.answered('GET', 'https://app.test/api/accounts?page=2', 200);
     expect(tracker.count()).toBe(1);
@@ -87,9 +89,19 @@ describe('the calls that failed while a page loaded', () => {
     expect(tracker.count()).toBe(0);
   });
 
-  it('ignores a request the page itself cancelled', () => {
-    const tracker = failedCallTracker();
-    tracker.failed('GET', 'https://app.test/api/poll', true);
+  it('ignores a request the page cancelled, one the guard refused, and a call off the app', () => {
+    const tracker = failedCallTracker(ours);
+    tracker.failed('GET', 'https://app.test/api/poll', 'net::ERR_ABORTED');
+    tracker.failed('GET', 'https://app.test/api/x', 'net::ERR_BLOCKED_BY_CLIENT');
+    tracker.failed('POST', 'https://us.posthog.test/e', 'net::ERR_CONNECTION_REFUSED');
+    tracker.answered('GET', 'https://auth.test/me', 500);
+    expect(tracker.count()).toBe(0);
+  });
+
+  it('reads a client error, such as a signed-out 401 or a missing 404, as an answer', () => {
+    const tracker = failedCallTracker(ours);
+    tracker.answered('GET', 'https://app.test/api/me', 401);
+    tracker.answered('GET', 'https://app.test/api/optional', 404);
     expect(tracker.count()).toBe(0);
   });
 });

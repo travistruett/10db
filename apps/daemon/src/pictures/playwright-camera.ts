@@ -225,9 +225,8 @@ function watchCalls(page: Page, calls: FailedCallTracker): void {
       calls.answered(request.method(), response.url(), response.status());
   });
   page.on('requestfailed', (request) => {
-    if (!isCall(request.resourceType())) return;
-    const cancelled = (request.failure()?.errorText ?? '').includes('ABORTED');
-    calls.failed(request.method(), request.url(), cancelled);
+    if (isCall(request.resourceType()))
+      calls.failed(request.method(), request.url(), request.failure()?.errorText ?? '');
   });
 }
 
@@ -620,7 +619,8 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
             const page = await context.newPage();
             // Before the app's scripts run; its timers still run, so a page that loads through them settles.
             if (fixedTime !== undefined) await page.clock.setFixedTime(fixedTime);
-            const calls = failedCallTracker();
+            // The app's own calls, and the daemon's for 10db's dev UI: what the guard lets through.
+            const calls = failedCallTracker((at) => requestAllowed(reach, at));
             watchCalls(page, calls);
             const loaded = await load(page, url);
             const { outcome, reason } = shotOutcome(appUrl, route, loaded);
