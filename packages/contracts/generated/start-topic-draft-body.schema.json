@@ -52,6 +52,52 @@
         "stack_practices",
         "model_news"
       ]
+    },
+    "recommendation": {
+      "type": "object",
+      "properties": {
+        "release": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string",
+              "enum": [
+                "github",
+                "npm"
+              ]
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 214
+            },
+            "level": {
+              "default": "any",
+              "type": "string",
+              "enum": [
+                "any",
+                "minor",
+                "major"
+              ]
+            }
+          },
+          "required": [
+            "source",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      },
+      "required": [
+        "release",
+        "displayName"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [

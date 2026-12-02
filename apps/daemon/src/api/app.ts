@@ -862,6 +862,11 @@ export function createApp(deps: ApiDeps) {
     .get('/radar/topics', (c) =>
       deps.radar ? c.json(deps.radar.topics()) : c.json({ error: 'not_implemented' }, 501),
     )
+    .get('/radar/recommendations', async (c) =>
+      deps.radar
+        ? c.json(await deps.radar.recommendations(ProjectId.parse(c.req.query('project'))))
+        : c.json({ error: 'not_implemented' }, 501),
+    )
     .post(
       '/radar/topics/draft',
       validator('json', (value): StartTopicDraftBody => StartTopicDraftBody.parse(value)),

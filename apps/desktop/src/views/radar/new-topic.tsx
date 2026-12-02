@@ -52,11 +52,14 @@ export function NewTopic({
   topicId,
   projects,
   starter,
+  recommended,
   help,
 }: {
   readonly topicId: ResearchTopicId;
   readonly projects: readonly ProjectViewDto[];
   readonly starter: TopicStarterId | undefined;
+  /** The draft came from a recommendation for its project. */
+  readonly recommended: boolean;
   /** Opens with Help Me Draft docked. */
   readonly help: boolean;
 }) {
@@ -69,21 +72,37 @@ export function NewTopic({
         <PageLoading shape={PageLoadingShape.Lines} label="Loading the topic" />
       </Container>
     );
-  return <Loaded topic={loaded.topic} projects={projects} starter={starter} help={help} />;
+  return (
+    <Loaded
+      topic={loaded.topic}
+      projects={projects}
+      starter={starter}
+      recommended={recommended}
+      help={help}
+    />
+  );
 }
 
 function Loaded({
   topic,
   projects,
   starter,
+  recommended,
   help,
 }: {
   readonly topic: ResearchTopicDto;
   readonly projects: readonly ProjectViewDto[];
   readonly starter: TopicStarterId | undefined;
+  readonly recommended: boolean;
   readonly help: boolean;
 }) {
   const navigate = useNavigate();
+  const projectNames =
+    'ids' in topic.projects
+      ? topic.projects.ids
+          .map((id) => projects.find((p) => p.id === id)?.name ?? 'this project')
+          .join(', ')
+      : 'all projects';
   const form = useTopicForm(topic, true);
   const save = useSaveTopic(topic.id);
   const run = useRunTopic(topic.id);
@@ -184,7 +203,10 @@ function Loaded({
             void navigate({
               to: '/radar/topics/$topicId',
               params: { topicId: topic.id },
-              search: starter === undefined ? {} : { starter },
+              search: {
+                ...(starter === undefined ? {} : { starter }),
+                ...(recommended ? { recommended: 1 as const } : {}),
+              },
               replace: true,
             });
         },
@@ -215,9 +237,11 @@ function Loaded({
         <StepHeader
           title={STEP_TITLES[step]}
           description={
-            step === TopicStep.Topic && starter !== undefined
-              ? `From the ${TOPIC_STARTER_NAMES[starter]} template. Change anything, then save.`
-              : STEP_INTRO[step]
+            step === TopicStep.Topic && recommended
+              ? `Recommended for ${projectNames}. Change anything, then save.`
+              : step === TopicStep.Topic && starter !== undefined
+                ? `From the ${TOPIC_STARTER_NAMES[starter]} template. Change anything, then save.`
+                : STEP_INTRO[step]
           }
           action={
             step === TopicStep.Topic && !asking ? (

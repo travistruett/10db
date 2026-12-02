@@ -1,0 +1,1 @@
+ALTER TABLE `projects` ADD `copy_dev_login_command` text;
