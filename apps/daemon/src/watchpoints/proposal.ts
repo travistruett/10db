@@ -9,6 +9,7 @@ import {
   Urgency,
   WatchpointLoudness,
   WatchpointProposalScope,
+  withBrief,
   type InboxItemDto,
   type ProjectId,
   type ProjectWatchpointEntry,
@@ -24,6 +25,7 @@ import {
   storedWatchpointEntry,
   type WriteContext,
 } from '@10db/db';
+import { proposalBrief, proposalOptions } from '../inbox';
 import { quotedWords } from '../knowledge';
 
 /** The most characters a proposal card's title takes. */
@@ -140,25 +142,31 @@ export function proposeWatchpointChange(
     body: input.body,
     sourceId: input.sourceId,
   });
+  const options = proposalOptions(ProposalKind.Watchpoint);
   const card = insertInboxItem(ctx, {
     projectId: input.projectId,
     kind: InboxKind.Proposal,
     title,
     body: bodyOf(proposal, was, input.body),
-    options: [
-      { label: 'accept', description: 'Make the change to your watchpoints' },
-      { label: 'reject', description: 'Leave the watchpoints as they are' },
-    ],
+    options,
     recommendation: null,
     category: QuestionCategory.Product,
     urgency: Urgency.Low,
-    detail: {
-      proposalId,
-      proposalKind: ProposalKind.Watchpoint,
-      watchpoint: proposal,
-      watchpointBefore: was.stored,
-      ...decisionDetail({ decider: CardDecider.Builder, owns: BuilderOwns.Guardrails }),
-    },
+    detail: withBrief(
+      {
+        proposalId,
+        proposalKind: ProposalKind.Watchpoint,
+        watchpoint: proposal,
+        watchpointBefore: was.stored,
+        ...decisionDetail({ decider: CardDecider.Builder, owns: BuilderOwns.Guardrails }),
+      },
+      proposalBrief({
+        title,
+        reason:
+          'Watchpoints are your oversight of the agent, so only you can change them, and nothing changes until you accept.',
+      }),
+      options,
+    ),
     foldKey: null,
     targets: [],
   });

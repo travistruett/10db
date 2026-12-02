@@ -1,4 +1,5 @@
 import {
+  clipText,
   ConflictError,
   InboxKind,
   InboxState,
@@ -12,6 +13,7 @@ import {
   topicKeyFrom,
   Urgency,
   Answerer,
+  withBrief,
   type InboxAnswer,
   type InboxItemDto,
   type InboxOption,
@@ -89,7 +91,10 @@ function principleCardOptions(principle: Pick<PrincipleDto, 'area'>): InboxOptio
             description: `Confirm it for the ${principle.area} area of this project`,
           },
         ]),
-    { label: PrincipleVerdict.Reject, description: 'Reject it; it stays on record as withdrawn' },
+    {
+      label: PrincipleVerdict.Reject,
+      description: 'Reject it; it stays on record as withdrawn',
+    },
   ];
 }
 
@@ -147,16 +152,27 @@ export function proposePrinciple(
     sourceId: input.sourceId,
     principleId: principle.id,
   });
+  const options = principleCardOptions(principle);
   const card = insertInboxItem(ctx, {
     projectId: input.projectId,
     kind: InboxKind.Proposal,
     title: input.title,
     body: cardBody(principle, input.body, input.cardNote ?? null),
-    options: principleCardOptions(principle),
+    options,
     recommendation: VERDICT_FOR_SCOPE[principle.scope],
     category: QuestionCategory.Product,
     urgency: Urgency.Low,
-    detail: { proposalId, principleId: principle.id },
+    detail: withBrief(
+      { proposalId, principleId: principle.id },
+      {
+        happened: clipText(`An agent proposed a rule: ${principle.statement}`, 200),
+        yours:
+          'A rule steers every later session it covers, so only you can say whether it holds and how far it reaches.',
+        did: ['Changed nothing: the rule is not active until you accept it.'],
+        ifLeft: 'Stays here. The rule stays off until you answer.',
+      },
+      options,
+    ),
     foldKey: null,
     targets: [],
   });

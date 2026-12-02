@@ -2,6 +2,7 @@ import {
   AcceptanceChoice,
   AcceptanceDetail,
   AcceptanceVerdict,
+  briefOf,
   foundNote,
   type InboxItemDto,
 } from '@10db/contracts';
@@ -9,6 +10,7 @@ import { Accordion, List, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import type { ReactNode } from 'react';
 import { CardActions } from './card-actions';
+import { CardBriefBlock } from './card-brief';
 import { CardSurface } from './card-surface';
 import { acceptanceCounts, decisionLine } from './decision-line';
 import classes from './inbox-card.module.css';
@@ -77,6 +79,7 @@ export function AcceptanceCard({
     <CardSurface framed={framed}>
       <Stack gap={framed ? 'sm' : 'md'} className={framed ? undefined : classes['content']}>
         {header}
+        <CardBriefBlock item={item} />
         {tryIt ? (
           <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
             {item.body}
@@ -122,7 +125,8 @@ export function AcceptanceCard({
         framed={framed}
         start={[viewTask]}
         error={answer.failure}
-        decision={decisionLine(item)}
+        // The brief's own lines say what each button does.
+        decision={briefOf(item) === null ? decisionLine(item) : null}
         sendBack={
           canSendBack || tryIt
             ? {

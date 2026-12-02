@@ -178,6 +178,7 @@ export function stallOutOfMovesCard(stall: Stall, parts: StallOutOfMovesParts): 
     more: 1,
     batchId: null,
     workstreamId: stall.workstreamId,
+    subject: stall.title,
   });
   const shared = {
     projectId: stall.projectId,
@@ -217,6 +218,7 @@ export function stallOutOfMovesCard(stall: Stall, parts: StallOutOfMovesParts): 
     ...shared,
     tier: CardTier.Ask,
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
+    brief: fields.brief,
     detail: { ...fields.detail, [STALL_CARD]: detail },
     options: fields.options,
   };
