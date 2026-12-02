@@ -14,6 +14,8 @@ import { z } from 'zod';
 import type { StateStore } from '../events';
 import {
   CardTier,
+  CauseChoice,
+  causeSymptomsOf,
   decidedByBuilder,
   decidedByRule,
   OutOfMovesKind,
@@ -245,7 +247,17 @@ export function createStallCardAnswers(deps: {
   return (item, answer) => {
     if (item.kind !== InboxKind.Flag) return;
     const card = stallCardOf(item);
-    if (card === null) return;
+    if (card === null) {
+      // A failure card that lists waiting tasks offers Retry Dependency: the failed run is its target.
+      const failed = item.targets[0]?.workstreamId;
+      if (
+        answer.choice === CauseChoice.RetryDependency &&
+        causeSymptomsOf(item.detail) !== null &&
+        failed !== undefined
+      )
+        deps.retry(failed);
+      return;
+    }
     switch (answer.choice) {
       case StallAction.CancelRun:
         if (card.workstreamId !== null) cancel(card.workstreamId);

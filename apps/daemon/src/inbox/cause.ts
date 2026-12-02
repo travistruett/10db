@@ -1,0 +1,148 @@
+import {
+  CardDecider,
+  DecisionRule,
+  type InboxItemId,
+  type ProjectId,
+  type WorkstreamId,
+} from '@10db/contracts';
+import {
+  getInboxItem,
+  getWorkstreamRow,
+  updateInboxItem,
+  type DbReader,
+  type Json,
+  type WriteContext,
+} from '@10db/db';
+import { CardTier } from './card-tier';
+import {
+  CAUSE_KEYS_KEPT,
+  CAUSE_LINES_SHOWN,
+  CAUSE_SYMPTOMS,
+  causeSymptomsOf,
+  withCauseOptions,
+  withHoldingUp,
+  type CauseSymptoms,
+} from './cause-detail';
+import { openFailedCardFor } from './failed-card';
+import { postNotice } from './notice';
+
+/**
+ * The kinds of card that may attach to a cause instead of being raised. Anything not named here keeps its
+ * own card: a question, a proposal, a permission, a guardrail or sensitive path, an acceptance, a
+ * watchpoint, money, and every kind added later.
+ */
+export const SymptomKind = {
+  Stuck: 'stuck',
+  WaitsOn: 'waits-on',
+  GateHold: 'gate-hold',
+  ClaimWrite: 'claim-write',
+  WorkspaceProposal: 'workspace-proposal',
+} as const;
+export type SymptomKind = (typeof SymptomKind)[keyof typeof SymptomKind];
+
+export const ATTACHABLE_SYMPTOMS: Readonly<Record<SymptomKind, boolean>> = {
+  [SymptomKind.Stuck]: true,
+  [SymptomKind.WaitsOn]: true,
+  [SymptomKind.GateHold]: true,
+  [SymptomKind.ClaimWrite]: true,
+  [SymptomKind.WorkspaceProposal]: true,
+};
+
+/** Whether a card of `kind` may attach to a cause. A kind the table does not name never does. */
+export function isAttachable(kind: string): boolean {
+  return Object.entries(ATTACHABLE_SYMPTOMS).some(
+    ([known, attaches]) => known === kind && attaches,
+  );
+}
+
+/** A card a raiser would file, offered to a cause first. */
+export interface Symptom {
+  readonly kind: SymptomKind;
+  /** The card's own fold key: the cause keeps one line per key. */
+  readonly foldKey: string;
+  /** What the cause card says of it. */
+  readonly line: string;
+  /** The failed run it waits for, when it is a wait on one. */
+  readonly dependencyRunId?: WorkstreamId | null;
+}
+
+export interface AttachPlan {
+  readonly cardId: InboxItemId;
+  /** Whether attaching writes anything: a repeat that says the same changes nothing. */
+  readonly changed: boolean;
+  /** Whether the symptom is new to the cause. */
+  readonly isNew: boolean;
+}
+
+/**
+ * Where `symptom` would attach, read without writing: null when it keeps its own card (not on the
+ * allow-list, or no open cause holds it).
+ */
+export function planAttach(
+  db: DbReader,
+  projectId: ProjectId,
+  symptom: Symptom,
+): AttachPlan | null {
+  if (!isAttachable(symptom.kind)) return null;
+  const dependency = symptom.dependencyRunId ?? null;
+  if (dependency === null) return null;
+  const run = getWorkstreamRow(db, dependency);
+  if (run.projectId !== projectId) return null;
+  const card = openFailedCardFor(db, run);
+  if (card === undefined) return null;
+  const held = causeSymptomsOf(card.detail);
+  const isNew = !(held?.keys.includes(symptom.foldKey) ?? false);
+  const shown = held?.lines.find((l) => l.key === symptom.foldKey);
+  return {
+    cardId: card.id,
+    isNew,
+    // A known symptom past the shown lines has no line to compare, so it changes nothing.
+    changed: isNew || (shown?.line ?? symptom.line) !== symptom.line,
+  };
+}
+
+/**
+ * Attaches `symptom` to its open cause in the caller's write, or answers null so the raiser files its own
+ * card. A new symptom adds a line, counts, and says so in Activity once; a repeat changes nothing.
+ */
+export function causeFor(
+  ctx: WriteContext,
+  projectId: ProjectId,
+  symptom: Symptom,
+): AttachPlan | null {
+  const plan = planAttach(ctx.tx, projectId, symptom);
+  if (!plan?.changed) return plan;
+  const card = getInboxItem(ctx.tx, plan.cardId);
+  const held = causeSymptomsOf(card.detail) ?? { keys: [], lines: [] };
+  const entry = { key: symptom.foldKey, line: symptom.line, at: ctx.now };
+  const lines = plan.isNew
+    ? [entry, ...held.lines].slice(0, CAUSE_LINES_SHOWN)
+    : held.lines.map((l) => (l.key === entry.key ? entry : l));
+  const symptoms: CauseSymptoms = {
+    keys: plan.isNew ? [...held.keys, symptom.foldKey].slice(-CAUSE_KEYS_KEPT) : held.keys,
+    lines,
+  };
+  const detail: Record<string, Json> = { ...card.detail, [CAUSE_SYMPTOMS]: symptoms };
+  updateInboxItem(ctx, card.id, {
+    body: withHoldingUp(card.body, detail),
+    options: withCauseOptions(card.options, detail),
+    detail,
+  });
+  if (plan.isNew)
+    postNotice(ctx, {
+      tier: CardTier.Notice,
+      projectId,
+      taskId: null,
+      key: `cause:${symptom.foldKey}`,
+      tone: 'info',
+      line: `${symptom.line} is held up by "${card.title}"`,
+      body: `It has no card of its own: it is listed on the card of the task it waits for, which closes it when that card closes. If it is still stuck after that, it gets its own card.`,
+      decision: {
+        by: CardDecider.Rule,
+        rule: DecisionRule.StuckRun,
+        confidence: null,
+        undo: { state: 'final', reason: 'Nothing was changed: the task keeps waiting' },
+      },
+    });
+  return plan;
+}
