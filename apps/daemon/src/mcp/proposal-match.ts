@@ -21,7 +21,8 @@ import { wordOverlap } from './follow-up-match';
 
 /** What a lane's new-task proposal repeats, as the judge was sure enough to say. */
 export type ProposalRepeat =
-  | { readonly kind: 'task'; readonly taskId: TaskId; readonly callId: JudgeCallId }
+  /** `callId` is null when no judge was asked: the proposal named the owner's lane branch. */
+  | { readonly kind: 'task'; readonly taskId: TaskId; readonly callId: JudgeCallId | null }
   | {
       readonly kind: 'proposal';
       readonly proposalId: ProposalId;
@@ -61,8 +62,8 @@ interface Candidate {
  * The open or done task, waiting proposal or turned-down proposal of the same task that a lane's proposal
  * repeats, or null: no candidate shares a word with it, the judge can't be asked, is unsure, or answers that
  * none does. The candidates are bounded in SQL and ranked by word overlap, so the judge sees the few likeliest.
- * With `openWork` false only the turned-down proposals are compared: a prerequisite or a change to a task
- * joins no open work, but still asks for what the builder declined. Never throws: a failure is logged and
+ * With `openWork` false only the turned-down proposals are compared: a change to a task joins no open
+ * work, but still asks for what the builder declined. A prerequisite compares tasks, not waiting proposals. Never throws: a failure is logged and
  * answers null, so the proposal raises its card as before.
  */
 export async function findProposalRepeat(
@@ -77,6 +78,8 @@ export async function findProposalRepeat(
     readonly title: string;
     readonly body: string;
     readonly openWork: boolean;
+    /** Set for a prerequisite: it matches tasks only, since its lane waits on a task it can name. */
+    readonly prerequisite?: boolean;
   },
 ): Promise<ProposalRepeat | null> {
   try {
@@ -101,8 +104,11 @@ export async function findProposalRepeat(
       done: true,
       repeat: (callId: JudgeCallId): ProposalRepeat => ({ kind: 'task', taskId: t.id, callId }),
     }));
+    // A prerequisite waits on a task, so it can't join another lane's card.
     const proposals = (
-      input.openWork ? waitingProposalCandidates(deps.db, input.projectId) : []
+      input.openWork && input.prerequisite !== true
+        ? waitingProposalCandidates(deps.db, input.projectId)
+        : []
     ).map((p, i) => ({
       label: `proposal_${String(i + 1)}`,
       title: p.title,

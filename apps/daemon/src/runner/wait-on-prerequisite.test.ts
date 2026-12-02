@@ -7,10 +7,13 @@ import {
   insertTask,
   listInbox,
   listSessions,
+  patchWorkstream,
   setTaskStatus,
+  transitionWorkstream,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
+import { flagFailedRun } from '../inbox';
 import { handoffArgs, waitForAsync } from '../../test/fixtures';
 import type { FakeScriptBook } from '../sessions';
 
@@ -141,5 +144,72 @@ describe('a run waiting on a prerequisite', () => {
     await engine.runner.idle();
     expect(getWorkstream(db, workstream.id).state).toBe(WorkstreamState.Done);
     expect(getTask(db, task.id).dependsOn).toEqual([prerequisite.task.id]);
+  });
+
+  it('waits on the owner of a lane branch it names, and on a failed owner raises no card of its own', async () => {
+    const waiter: FakeScriptBook['Alpha'] = [];
+    const doomedWaiter: FakeScriptBook['Alpha'] = [];
+    engine = await createTestEngine({
+      Waiter: waiter,
+      DoomedWaiter: doomedWaiter,
+      Owner: [],
+      Dead: [],
+    });
+    const { db } = engine.store;
+    const laneBranchOf = (id: string) => `10db/lane/${id.slice(-8)}`;
+    const owner = engine.addTask('Owner');
+    const dead = engine.addTask('Dead');
+    engine.state.write((ctx) => {
+      patchWorkstream(ctx, owner.workstream.id, null, {
+        laneBranch: laneBranchOf(owner.workstream.id),
+      });
+      patchWorkstream(ctx, dead.workstream.id, null, {
+        laneBranch: laneBranchOf(dead.workstream.id),
+      });
+      transitionWorkstream(ctx, dead.workstream.id, { to: WorkstreamState.Starting, fence: null });
+      transitionWorkstream(ctx, dead.workstream.id, { to: WorkstreamState.Running, fence: null });
+      transitionWorkstream(ctx, dead.workstream.id, { to: WorkstreamState.Failed, fence: null });
+      flagFailedRun(ctx, dead.workstream, { body: 'Its gate failed' });
+    });
+    const waitOnBranch = (branch: string) => ({
+      do: 'mcp' as const,
+      tool: 'wait_on_prerequisite',
+      args: { opId: 'op-wait-branch', branch, why: 'The readers are committed on that lane' },
+    });
+    waiter.push([waitOnBranch(laneBranchOf(owner.workstream.id)), turn]);
+    doomedWaiter.push(
+      [waitOnBranch(laneBranchOf(dead.workstream.id)), handOff('op-wait-dead-h1'), turn],
+      [turn],
+    );
+    const first = engine.addTask('Waiter');
+    const second = engine.addTask('DoomedWaiter', ['ui']);
+
+    engine.launch(first.workstream.id);
+    await engine.runner.idle();
+    expect(getTask(db, first.task.id).dependsOn).toEqual([owner.task.id]);
+    expect(
+      findOpenByFoldKey(db, first.task.projectId, `waits-on:${first.task.id}:${owner.task.id}`),
+    ).toBeDefined();
+
+    // A failed owner stays the prerequisite: the waiter starts no further session and raises no card
+    // beside the owner's own failure card, and once the builder gets the owner landed it carries on.
+    engine.launch(second.workstream.id);
+    await engine.runner.idle();
+    expect(getTask(db, second.task.id).dependsOn).toEqual([dead.task.id]);
+    expect(getWorkstream(db, second.workstream.id).state).toBe(WorkstreamState.Queued);
+    expect(listSessions(db, second.workstream.id)).toHaveLength(1);
+    const ofWaiter = listInbox(db, {}).filter(
+      (item) =>
+        item.title.includes(second.task.title) ||
+        item.targets.some((t) => t.workstreamId === second.workstream.id),
+    );
+    expect(ofWaiter.map((item) => item.title)).toEqual([]);
+
+    engine.state.write((ctx) => {
+      setTaskStatus(ctx, dead.task.id, TaskStatus.Done);
+    });
+    engine.launch(second.workstream.id);
+    await engine.runner.idle();
+    expect(getWorkstream(db, second.workstream.id).state).toBe(WorkstreamState.Done);
   });
 });

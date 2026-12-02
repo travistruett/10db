@@ -399,9 +399,24 @@ export const McpToolInputs = {
   }),
   wait_on_prerequisite: z.object({
     opId: OpId,
-    taskId: TaskId.describe(
-      'The prerequisite: the task you filed with propose (its taskId is in the answer) or an existing task of this project.',
+    taskId: TaskId.optional().describe(
+      'The prerequisite: the task you filed with propose (its taskId is in the answer) or an existing task of this project. Give exactly one of taskId, branch and commit.',
     ),
+    branch: z
+      .string()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe(
+        'Instead of taskId: the lane branch (10db/lane/<id>) that holds work you need and has not landed. 10db finds the task that owns it, and you wait on that task.',
+      ),
+    commit: z
+      .string()
+      .regex(/^[0-9a-f]{7,64}$/i)
+      .optional()
+      .describe(
+        'Instead of taskId: a commit, on a lane branch that has not landed, that holds work you need. 10db finds the task that owns that lane, and you wait on it.',
+      ),
     why: z
       .string()
       .min(1)

@@ -4,12 +4,14 @@ import {
   clipText,
   ConflictError,
   InvalidError,
+  NotFoundError,
   PROPOSAL_ACCEPT_EFFECTS,
   ProposalAnswer,
   ProposalKind,
   Rigor,
   StepRole,
   StepStatus,
+  TaskId,
   WorkstreamId,
   isTerminal,
   kindsOfTask,
@@ -34,6 +36,7 @@ import {
   insertTaskFromProposal,
   proposalSourceTask,
   resolveProposal,
+  type DbReader,
   type WorkstreamRow,
   type WriteContext,
 } from '@10db/db';
@@ -83,6 +86,51 @@ function riskSentence(
     .join(' ');
 }
 
+/** The first line of a task 10db filed as a prerequisite: it names the task and the lane's task it is for. */
+function prerequisiteFirstLine(
+  title: string,
+  lane: { readonly title: string; readonly id: TaskId } | null,
+): string {
+  return `Filed by 10db without an Inbox card: "${title}" is a prerequisite of ${lane ? `the task "${lane.title}" (${lane.id})` : 'a lane’s task'}.`;
+}
+
+const PREREQUISITE_FIRST_LINE =
+  /^Filed by 10db without an Inbox card: ".*" is a prerequisite of the task ".*" \(([^()\s]+)\)\.$/;
+
+/** How many links of a prerequisite chain are followed before the walk gives up on a cycle it can't see. */
+const CHAIN_DEPTH_MAX = 50;
+
+/** The task `task` was auto-filed as a prerequisite of, read from its first line; null for any other task. */
+export function autoFiledPrerequisiteOf(task: Pick<TaskDto, 'description'>): TaskId | null {
+  const match = PREREQUISITE_FIRST_LINE.exec(task.description.split('\n', 1)[0] ?? '');
+  const id = TaskId.safeParse(match?.[1]);
+  return id.success ? id.data : null;
+}
+
+/**
+ * The task a chain of auto-filed prerequisites starts from: `task` is a prerequisite 10db filed for it, or
+ * for a prerequisite of it. Null when `task` was not auto-filed as one, or the task it was filed for is gone.
+ */
+export function prerequisiteRoot(db: DbReader, task: TaskDto): TaskDto | null {
+  const seen = new Set<TaskId>([task.id]);
+  let root: TaskDto | null = null;
+  for (let depth = 0; depth < CHAIN_DEPTH_MAX; depth += 1) {
+    const parent = autoFiledPrerequisiteOf(root ?? task);
+    if (parent === null || seen.has(parent)) break;
+    seen.add(parent);
+    try {
+      root = getTask(db, parent);
+    } catch (error) {
+      if (error instanceof NotFoundError) break;
+      throw error;
+    }
+  }
+  return root;
+}
+
+/** The fold key of the one card a prerequisite chain raises for the builder, by the task it starts from. */
+export const prerequisiteChainKey = (root: TaskId): string => `prerequisite-chain:${root}`;
+
 /**
  * Files a pending new-task proposal to the Icebox without a card and marks it accepted, in the
  * caller's write. The task's description opens with a line, shown in the task drawer, saying 10db filed
@@ -104,7 +152,7 @@ export function fileProposalByItself(
     : 'proposed by a lane';
   // A prerequisite's first line names it and the task it is for, so a lane that proposes it again files nothing.
   const first = prerequisite
-    ? `Filed by 10db without an Inbox card: "${fields.title}" is a prerequisite of ${lane ? `the task "${lane.title}" (${lane.id})` : 'a lane’s task'}.`
+    ? prerequisiteFirstLine(fields.title, lane)
     : `Filed by 10db without an Inbox card, ${origin}. It is small and none of its kinds needs a card.`;
   if (prerequisite) {
     const filed = findOpenTaskByFirstLine(ctx.tx, proposal.projectId, first);

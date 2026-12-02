@@ -103,6 +103,32 @@ export function getWorkstreamRow(db: DbReader, id: WorkstreamId): WorkstreamRow 
   return row;
 }
 
+/**
+ * The runs of the project pinned to lane branch `laneBranch`, oldest first. The branch is named by the
+ * last eight characters of a run's id, so two projects can hold the same name.
+ */
+export function findRunsByLaneBranch(
+  db: DbReader,
+  projectId: ProjectId,
+  laneBranch: string,
+): { readonly id: WorkstreamId; readonly taskId: TaskId; readonly createdAt: string }[] {
+  return db
+    .select({
+      id: schema.workstreams.id,
+      taskId: schema.workstreams.taskId,
+      createdAt: schema.workstreams.createdAt,
+    })
+    .from(schema.workstreams)
+    .where(
+      and(
+        eq(schema.workstreams.projectId, projectId),
+        eq(schema.workstreams.laneBranch, laneBranch),
+      ),
+    )
+    .orderBy(asc(schema.workstreams.createdAt), asc(schema.workstreams.id))
+    .all();
+}
+
 /** What a run's DTO reads beyond its own row, each read once for every run in the list. */
 interface RunFacts {
   readonly taskTitle: string | null;
