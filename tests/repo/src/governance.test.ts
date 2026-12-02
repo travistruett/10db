@@ -706,9 +706,9 @@ describe('the new-machine setup checklist', () => {
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
   });
 
-  it('runs the dev window through pnpm dev and dev:shell, as README.md and apps/desktop/AGENTS.md do', () => {
+  it('runs the dev window through pnpm dev and dev:shell, as docs/development.md and apps/desktop/AGENTS.md do', () => {
     expect(setup).not.toContain('pnpm tauri dev');
-    for (const doc of ['README.md', 'apps/desktop/AGENTS.md']) {
+    for (const doc of ['docs/development.md', 'apps/desktop/AGENTS.md']) {
       expect(readRepoFile(doc)).toContain('pnpm --filter @10db/desktop dev:shell');
     }
   });
