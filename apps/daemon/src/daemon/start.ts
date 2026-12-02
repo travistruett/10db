@@ -2,7 +2,8 @@ import { createEvalCandidateList } from './eval-candidate-list';
 import {
   applyAcceptanceAnswer,
   createUnprovenMoves,
-  recentlyShippedRuns,
+  recentlyLandedRuns,
+  settleFixTaskSource,
   settleLandedRuns,
 } from '../acceptance';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -46,7 +47,7 @@ import {
   type ShapeId,
   type SystemCheckDto,
   type CodexFeaturesDto,
-  type TaskId,
+  TaskId,
 } from '@10db/contracts';
 import {
   addStockHazardCommands,
@@ -2932,8 +2933,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       ],
       projectId,
     }).some((ws) => startWait(state.db, ws.id).waits > 0);
-  const settleLandedOfShippedBatches = (): void => {
-    settleLanded(recentlyShippedRuns(state.db, clock.now().getTime()));
+  const settleRecentlyLanded = (): void => {
+    settleLanded(recentlyLandedRuns(state.db, clock.now().getTime()));
   };
   const unsubscribeSettled = bus.subscribe((event) => {
     if (event.type === EventType.TaskChanged) {
@@ -2941,6 +2942,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       resolveFinishedFailedCards(state.db, inbox);
       resolveRerunFailedCards(state.db, inbox);
       resolveCoveredFindingCards(state.db, inbox);
+      // A fix task that was cancelled leaves its run's checks with no attempt: that run raises its card now.
+      const changed = TaskId.safeParse(event.entityId);
+      if (changed.success) {
+        try {
+          settleFixTaskSource({ state, log: logger }, changed.data);
+        } catch (error) {
+          logger.warn({ err: error }, 'could not settle the run a fix task was filed for');
+        }
+      }
     } else if (event.type === EventType.BatchUpdated) {
       // A failed run's card has nothing left to decide once its pull request merged or its batch is gone.
       resolveOverBatchCards(state.db, inbox);
@@ -3003,14 +3013,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
   if (closedAtStart > 0)
     logger.info({ closed: closedAtStart }, 'closed open cards with nothing left');
-  // A restart settles the changes that landed while the daemon was down.
-  settleLandedOfShippedBatches();
+  // A restart settles the changes that landed while the daemon was down, and the hourly sweep retries any whose
+  // settling failed when they landed.
+  settleRecentlyLanded();
   // A review card closes a day after its batch shipped, with no event to say the day passed: look hourly.
   const REVIEW_CARD_SWEEP_MS = 60 * 60_000;
   let reviewCardSweep = clock.setTimeout(function sweepReviewCards() {
     try {
       resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
-      settleLandedOfShippedBatches();
+      settleRecentlyLanded();
     } catch (error) {
       logger.warn({ err: error }, 'review cards of shipped batches not swept');
     } finally {

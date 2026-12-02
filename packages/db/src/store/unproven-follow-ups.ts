@@ -41,6 +41,17 @@ export function unprovenFollowUpOf(
   );
 }
 
+/** The run whose unproven criteria `taskId` was filed to fix, or null for a task no unproven run filed. */
+export function sourceRunOfFixTask(db: DbReader, taskId: TaskId): WorkstreamId | null {
+  return (
+    db
+      .select({ id: schema.unprovenFollowUps.sourceWorkstreamId })
+      .from(schema.unprovenFollowUps)
+      .where(eq(schema.unprovenFollowUps.taskId, taskId))
+      .get()?.id ?? null
+  );
+}
+
 /** Which fix round `taskId` is: the round it was filed as, or 1 for a task no unproven run filed. */
 export function fixRoundOf(db: DbReader, taskId: TaskId): number {
   const row = db

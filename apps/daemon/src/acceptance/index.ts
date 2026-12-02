@@ -7,5 +7,10 @@ export {
   noteFindingsFollowUp,
   raiseProductCallCard,
 } from './card';
-export { createUnprovenMoves, recentlyShippedRuns, settleLandedRuns } from './landed';
+export {
+  createUnprovenMoves,
+  recentlyLandedRuns,
+  settleFixTaskSource,
+  settleLandedRuns,
+} from './landed';
 export { acceptanceBrief } from './review-brief';

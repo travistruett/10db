@@ -22,10 +22,12 @@ import {
   hasCardByFoldKey,
   insertAcceptanceFollowUp,
   itemsForWorkstreamOfKind,
+  listInPlaceDoneWorkstreamIdsSince,
   listShippedBatchIdsSince,
   listWorkstreamIdsInBatches,
   newestEvidenceOfKind,
   setUnprovenFollowUp,
+  sourceRunOfFixTask,
   unprovenFollowUpOf,
   type DbReader,
   type WriteContext,
@@ -195,10 +197,25 @@ export function settleLandedRuns(
   return { steps, followUps, cards };
 }
 
-/** The runs of the batches that shipped within the window, for the sweeps that look for work now due. */
-export function recentlyShippedRuns(db: DbReader, nowMs: number): WorkstreamId[] {
+/**
+ * Settles the run a fix task was filed for, when `taskId` is one: a cancelled fix leaves the run's checks with no
+ * attempt, so it raises the card at once instead of waiting for a sweep that may never look at the run again.
+ */
+export function settleFixTaskSource(deps: LandedDeps, taskId: TaskId): Settled {
+  const source = sourceRunOfFixTask(deps.state.db, taskId);
+  return source === null ? NOTHING : settleLandedRuns(deps, [source]);
+}
+
+/**
+ * The runs that landed within the window, for the sweeps at start and every hour: the runs of the batches that
+ * shipped, and the runs delivered in place that finished, so a sweep missed at a run's end is made up.
+ */
+export function recentlyLandedRuns(db: DbReader, nowMs: number): WorkstreamId[] {
   const since = new Date(nowMs - LANDED_WINDOW_MS).toISOString();
-  return listWorkstreamIdsInBatches(db, listShippedBatchIdsSince(db, since));
+  return [
+    ...listWorkstreamIdsInBatches(db, listShippedBatchIdsSince(db, since)),
+    ...listInPlaceDoneWorkstreamIdsSince(db, since),
+  ];
 }
 
 /** The moves the Out of moves card's answers make for a landed run's unproven checks. */

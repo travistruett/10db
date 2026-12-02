@@ -36,8 +36,11 @@
   `reviewFollows`.
 - The landed sweep (`landed.ts`, `settleLandedRuns`) looks at a run once its change has landed (`runLanded`: its batch
   shipped with its pull request merged or never made, or, with no batch, the run is Done; no installed-build check). It
-  runs on `batch.updated`, on a run's Done, at daemon start and hourly, one `state.write` per run so a repeat finds what
-  the last one wrote. It never reads Linear. Per run, in order:
+  runs on `batch.updated`, on a run's Done, on any change to a fix task (`settleFixTaskSource` settles the run it was
+  filed for, found by `sourceRunOfFixTask`, so a cancelled fix raises its card at once), and at daemon start and hourly
+  over `recentlyLandedRuns`: the runs of batches shipped and the runs delivered in place that finished within
+  `LANDED_WINDOW_MS`, so a sweep missed or failed when a run landed is made up. Each run is one `state.write` so a
+  repeat finds what the last one wrote. It never reads Linear. Per run, in order:
   - It skips a run that has any Acceptance card that is not a product-call card (`builderOwnsOf`), in any state
     (`itemsForWorkstreamOfKind`): the old cards handled it. The first sweep after an upgrade therefore re-files nothing
     for earlier runs; `openUnprovenCriteria` also reads nothing from a row that was sent back or stored before
