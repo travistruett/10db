@@ -195,14 +195,19 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     const handed = new Promise<Ended>((resolve) => {
       sessions.set(taskId, resolve);
     });
-    const startedAt = deps.clock.now().getTime();
+    // The budget is the session's own time: it starts once the lane does, never while the run waits in the
+    // queue for a free lane.
+    let startedAt: number | null = null;
     const watch = (async (): Promise<Ended> => {
       for (;;) {
         await pause(timing.watchEveryMs, over.signal);
         if (over.signal.aborted) return { kind: 'stopped' };
-        if (deps.clock.now().getTime() - startedAt > timing.budgetMs) return { kind: 'spent' };
-        if (outOfTries(ranCommands(db, taskId))) return { kind: 'spent' };
         const ws = latestWorkstreamOf(db, taskId);
+        const now = deps.clock.now().getTime();
+        if (startedAt === null && ws !== undefined && ws.state !== WorkstreamState.Queued)
+          startedAt = now;
+        if (startedAt !== null && now - startedAt > timing.budgetMs) return { kind: 'spent' };
+        if (outOfTries(ranCommands(db, taskId))) return { kind: 'spent' };
         if (ws !== undefined && LANE_OVER.includes(ws.state)) return { kind: 'ended' };
       }
     })();

@@ -20,7 +20,7 @@ commands once and 10db saves them after checking them itself.
   stores plain words: each line is `maskedProse`, and a line with a backtick or starting with a program the session
   ran becomes "10db tried a command of its own".
 - **`createCopySetup().run`**: an earlier session left by a restart is dropped and the copy restored, then the
-  task and lane start; a spent budget (20 minutes, or the 9th run of something that names `$PORT` or
+  task and lane start; a spent budget (20 minutes of the lane's own time, counted from when it leaves the queue, or the 9th run of something that names `$PORT` or
   `$TENDB_APP_URL`: `ranTheApp`), the lane ending without a hand-over, a tool call or a stop end the wait. Whatever
   ended it, the last clean teardown runs (the handed one, else the last run that names `TENDB_COPY_ID` and says it
   takes something down, or a make/npm/pnpm/yarn/just/task target whose name says it takes down a copy, such as

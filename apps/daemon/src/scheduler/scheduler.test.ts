@@ -37,6 +37,7 @@ import {
   advanceTakeOut,
   endPassTurn,
   insertBatch,
+  insertCopySetupTask,
   insertBuilderMessage,
   insertPassTurn,
   insertTakeOut,
@@ -57,7 +58,7 @@ import {
   transitionWorkstream,
   type Store,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { seedSpend, tempDir, waitFor, type TempDir } from '../../test/fixtures';
 import {
   createAccountPauses,
@@ -1409,6 +1410,33 @@ describe('UI Workbench passes', () => {
     );
     expect(await scheduler().tick()).toBe(1);
     expect(launched.map((l) => l.id)).toEqual([again.id]);
+  });
+
+  it("gives a freed lane to a pass's copy setup before background work queued earlier", async () => {
+    const background = queue();
+    const project = seedProject(store, { delivery: 'pull_request', areas: PAGES });
+    const { pass, batch } = openPass(project);
+    // The setup runs in the pass's copy, on the pass's branch.
+    const copy = tempDir('copy');
+    onTestFinished(() => {
+      copy.cleanup();
+    });
+    state.write((ctx) => patchBatch(ctx, batch.id, { worktreePath: copy.path }));
+    branchOf.set(copy.path, '10db/polish-abc123');
+    const setup = state.write((ctx) => {
+      const task = insertCopySetupTask(ctx, project.id, pass.id, {
+        title: 'Set up the copy',
+        acceptanceCriteria: ['x'],
+        areas: ['api'],
+      });
+      return insertWorkstream(ctx, task.id, {
+        batchId: batch.id,
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      });
+    });
+    expect(await scheduler({ global: 1 }).tick()).toBe(1);
+    expect(launched.map((l) => l.id)).toEqual([setup.id]);
+    expect(launched.map((l) => l.id)).not.toContain(background.workstream.id);
   });
 
   it("leaves a pass's lanes out of its project's lane limit", async () => {

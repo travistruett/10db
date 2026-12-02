@@ -11,6 +11,8 @@
   `retain` never forgets it: the runner records it (`gateSlot`, `gateTurn`) and ends it (`endGate`), and a wait
   that begins and ends between two flushes emits nothing.
 
+- The line is `queueOrder` with the work the builder watches in the UI Workbench first: a pass's pages and its
+  copy's setup task (`QueuedTask.setsUpPass`), so a freed lane goes to them before the background queue.
 - A tick reads the queued runs in a fixed number of queries however many are queued: the per-run checks in
   `launchLine`, `endlessWait` and `branchSnapshot` take the run's row, task, project, account and batch, who
   holds a claim, the deadlock records and the dependency waits from `TickReads` (`tick-reads.ts`), never from

@@ -666,7 +666,13 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           : (byPass.get(ask.pass.id) ?? 0);
       waitForSession(ws.id, working);
     };
-    const line = reads.runs.toSorted(queueOrder);
+    // Work the builder is watching in the UI Workbench, a pass's pages and its copy's setup, goes first:
+    // a freed lane goes to it before the background queue, however long that queue is.
+    const watched = (ws: WorkstreamRow): number => {
+      const task = reads.task(ws.taskId);
+      return task.passId !== null || task.setsUpPass !== null ? 0 : 1;
+    };
+    const line = reads.runs.toSorted((a, b) => watched(a) - watched(b) || queueOrder(a, b));
     // Open passes whose page this tick held for Your folder being off the pass's branch.
     const folderHeld = new Set<PassId>();
     for (const ws of line) {
