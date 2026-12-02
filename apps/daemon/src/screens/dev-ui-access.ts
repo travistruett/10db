@@ -123,6 +123,8 @@ export const DEV_UI_REFUSED_READS: Readonly<Record<string, string>> = {
   '/system': 'A system check runs commands on the machine.',
   '/github': 'A GitHub status check runs gh on the machine.',
   '/workstreams/:id/changes': "A lane's changes are read by running git in its copy.",
+  '/radar/recommendations':
+    "Recommendations read the project's manifests with git, which only the 10db app does.",
   '/projects/:projectId/eval-suggest':
     "Only the 10db app's New Eval wizard asks whether the project has a model to ask.",
   '/projects/:projectId/evals/:suiteKey/live/billing':
