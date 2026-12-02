@@ -7,7 +7,8 @@
   `decisions/2026-11-27-a-claim-deadlock-is-broken-by-the-later-asker-yielding.md`,
   `decisions/2026-12-02-a-failed-lane-run-gives-up-claims-a-queued-lane-waits-for.md`
 
-Designed, not built; the plan is `docs/superpowers/plans/2026-12-02-lane-claims-cover-their-work.md`.
+Built in #1228; the plan is `docs/superpowers/plans/2026-12-02-lane-claims-cover-their-work.md`. A builder
+take-over of a run mid-park is not built: no run enters `TakenOver` today.
 
 ## Decision
 
