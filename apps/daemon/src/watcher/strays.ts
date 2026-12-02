@@ -167,16 +167,18 @@ function isInAnyClaim(
   );
 }
 
-/** Paths that no held claim covers: their owning claim is not held. */
+/** Paths no held claim names: none of their areas or hazards is held. */
 export function findStrays(
   paths: readonly string[],
   project: Pick<ProjectDto, 'areas' | 'hazards'>,
   claims: HeldClaims,
 ): string[] {
-  return paths.filter((rel) => !isClaimed(rel, project, claims));
+  // Which card a write raises reads any claim the path falls in, as `findForeignClaimWrites` does: a
+  // hazard file inside a held area is inside that claim for the builder, though only the hazard owns it.
+  return paths.filter((rel) => !isInAnyClaim(rel, project, claims));
 }
 
-/** Paths a held claim covers: the complement of `findStrays` over the same claims. */
+/** Paths whose owning claim is held (`owningClaim`): what a run owns, not which card a write raises. */
 export function findClaimed(
   paths: readonly string[],
   project: Pick<ProjectDto, 'areas' | 'hazards'>,
