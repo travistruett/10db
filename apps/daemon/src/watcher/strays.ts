@@ -162,31 +162,26 @@ export function findClaimed(
   return paths.filter((rel) => isClaimed(rel, project, held));
 }
 
-/** A claim a run held from `from` to `until` (epoch milliseconds), after which it was released. */
-export interface ClaimWindow {
-  readonly kind: ClaimKind;
-  readonly name: string;
+/** A span in which a run's session was open, `from` to `until` in epoch milliseconds, both ends included. */
+export interface SessionWindow {
   readonly from: number;
   readonly until: number;
 }
 
 /**
- * Paths a claim covered when they were last written: a run that released its claims on a pause (a wait on a
- * claim, a hazard or a lane) still owns the uncommitted files it wrote under them. `modifiedAt` gives a
- * path's last write time; a path it has none for (deleted) can't be dated and is not counted. A write after
- * the claim was released is no run's, so it stays a stray.
+ * Paths last written while one of the windows was open: a run that paused on a wait (a claim, a hazard or a
+ * lane) gave its claims up but still owns the uncommitted files it wrote during its sessions, whatever
+ * claims it held then. `modifiedAt` gives a path's last write time; a path it has none for (deleted) can't
+ * be dated and is not counted. A write between or after the sessions is no run's, so it stays a stray.
  */
-export function findWrittenUnderClaims(
+export function findWrittenDuring(
   paths: readonly string[],
-  project: Pick<ProjectDto, 'areas' | 'hazards'>,
-  windows: readonly ClaimWindow[],
+  windows: readonly SessionWindow[],
   modifiedAt: (path: string) => number | null,
 ): string[] {
   return paths.filter((rel) => {
     const at = modifiedAt(rel);
-    if (at === null) return false;
-    const open = windows.filter((w) => w.from <= at && at <= w.until);
-    return open.length > 0 && isClaimed(rel, project, heldClaims(open));
+    return at !== null && windows.some((w) => w.from <= at && at <= w.until);
   });
 }
 

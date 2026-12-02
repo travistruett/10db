@@ -5,7 +5,7 @@ import {
   findClaimed,
   findForeignClaimWrites,
   findStrays,
-  findWrittenUnderClaims,
+  findWrittenDuring,
   isAlwaysIgnored,
   isLefthookChecksum,
   isSensitivePath,
@@ -339,45 +339,31 @@ describe('changedConfigKeys', () => {
   });
 });
 
-describe('findWrittenUnderClaims', () => {
-  // Value: protects=a run that released its claims on a pause still owns the uncommitted files it wrote under
-  // them, while a file written after the release (the builder's) stays a stray;
+describe('findWrittenDuring', () => {
+  // Value: protects=a run that paused on a wait still owns the uncommitted files it wrote during its sessions,
+  // while a file written between or after them (the builder's) stays a stray;
   // fails_when=the paused run's own edits are carded as no task's, or a later write is excused;
   // why_new=escaped bug: a paused lane's own AGENTS.md note carded as a file no task was working on;
-  // no_claim=nothing about which run wrote a file inside the window, only that a claim covering it was held
-  const held = { kind: 'area' as const, name: 'api', from: 1_000, until: 2_000 };
+  // no_claim=nothing about which run wrote a file inside a window, only that a session was open then
+  const windows = [
+    { from: 1_000, until: 2_000 },
+    { from: 5_000, until: 6_000 },
+  ];
   const at = (times: Record<string, number | null>) => (path: string) => times[path] ?? null;
 
-  it('counts a file last written while a covering claim was held, and no other', () => {
+  it('counts a file last written while a session was open, ends included, and no other', () => {
     expect(
-      findWrittenUnderClaims(
-        [
-          'src/api/in.ts',
-          'src/api/later.ts',
-          'src/api/before.ts',
-          'src/api/gone.ts',
-          'src/ui/x.ts',
-        ],
-        project,
-        [held],
+      findWrittenDuring(
+        ['a.md', 'b.md', 'between.md', 'later.md', 'before.md', 'gone.md'],
+        windows,
         at({
-          'src/api/in.ts': 1_500,
-          'src/api/later.ts': 2_001,
-          'src/api/before.ts': 999,
-          'src/ui/x.ts': 1_500,
+          'a.md': 1_000,
+          'b.md': 6_000,
+          'between.md': 3_000,
+          'later.md': 6_001,
+          'before.md': 999,
         }),
       ),
-    ).toEqual(['src/api/in.ts']);
-  });
-
-  it('counts the ends of the window', () => {
-    expect(
-      findWrittenUnderClaims(
-        ['src/api/a.ts', 'src/api/b.ts'],
-        project,
-        [held],
-        at({ 'src/api/a.ts': 1_000, 'src/api/b.ts': 2_000 }),
-      ),
-    ).toEqual(['src/api/a.ts', 'src/api/b.ts']);
+    ).toEqual(['a.md', 'b.md']);
   });
 });

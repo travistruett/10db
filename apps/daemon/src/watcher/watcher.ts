@@ -24,8 +24,8 @@ import {
 } from '@10db/contracts';
 import {
   activeClaims,
-  claimsHeldBy,
   copyHazardNames,
+  listSessions,
   findOpenPass,
   passAreasOf,
   getAppSetting,
@@ -102,7 +102,7 @@ import {
   changedConfigKeys,
   findForeignClaimWrites,
   findStrays,
-  findWrittenUnderClaims,
+  findWrittenDuring,
   foreignBulkFoldKey,
   isAlwaysIgnored,
   isConfigFile,
@@ -994,36 +994,31 @@ export function createWatcher(deps: {
   }
 
   /**
-   * `strays` less each path a lane wrote under a claim it has since released: a run that pauses on a claim,
-   * hazard or lane wait gives its claims up but keeps its uncommitted edits in the checkout, and those are still
-   * its own work. A path counts when it was last written while a claim covering it was held, so a write after
-   * the release (the builder's, or a session outside 10db) is still a stray. Only lanes working in this
-   * checkout count, since an area claim is that copy's.
+   * `strays` less each path a paused run wrote during its own sessions: a run that pauses on a claim, hazard or
+   * lane wait goes back to the queue holding no claims but keeps its uncommitted edits in the checkout, and
+   * those are still its own work, whatever claims it held when it wrote them. A path counts when it was last
+   * written while a session of one of `lanes` that is not running now was open, so a write between or after
+   * the sessions (the builder's, or a session outside 10db) is still a stray. A running lane is judged as
+   * before: its write outside its claims is carded. Only lanes working in this checkout belong in `lanes`.
    */
-  function withoutReleasedWrites(
-    project: ProjectDto,
+  function withoutPausedWrites(
     root: string,
     strays: readonly string[],
     lanes: readonly WorkstreamId[],
   ): string[] {
-    if (strays.length === 0 || lanes.length === 0) return [...strays];
-    const windows = lanes.flatMap((lane) =>
-      claimsHeldBy(db, lane).flatMap((claim) =>
-        claim.releasedAt === null
-          ? []
-          : [
-              {
-                kind: claim.kind,
-                name: claim.name,
-                from: Date.parse(claim.createdAt),
-                until: Date.parse(claim.releasedAt),
-              },
-            ],
-      ),
-    );
+    if (strays.length === 0) return [...strays];
+    const now = deps.clock.now().getTime();
+    const windows = lanes
+      .filter((lane) => !LANE_STATES.includes(getWorkstreamRow(db, lane).state))
+      .flatMap((lane) =>
+        listSessions(db, lane).map((session) => ({
+          from: Date.parse(session.startedAt),
+          until: session.endedAt === null ? now : Date.parse(session.endedAt),
+        })),
+      );
     if (windows.length === 0) return [...strays];
     const own = new Set(
-      findWrittenUnderClaims(strays, project, windows, (rel) => {
+      findWrittenDuring(strays, windows, (rel) => {
         try {
           return Math.floor(lstatSync(join(root, rel)).mtimeMs);
         } catch {
@@ -1807,8 +1802,7 @@ export function createWatcher(deps: {
     const site = siteOf(project, batchId, entry.root);
     const unclaimed = straysIn(project, batchId, reported, ACTIVE_STATES, null);
     const candidates = unclaimed.candidates;
-    const strays = withoutReleasedWrites(
-      project,
+    const strays = withoutPausedWrites(
       entry.root,
       unclaimed.strays,
       listWorkstreamPlaces(db, { states: ACTIVE_STATES, projectId })
@@ -2029,11 +2023,13 @@ export function createWatcher(deps: {
         root,
         withoutBookkeeping(ws.projectId, root, await deps.git.changedPaths(root)),
       );
-      const unclaimed = straysIn(project, batchId, changed, STEP_END_CLAIM_STATES, workstreamId);
-      const candidates = unclaimed.candidates;
-      // A run that paused on a wait released its claims before this check, so its own edits left outside
-      // every claim now are told by when they were written.
-      const strays = withoutReleasedWrites(project, root, unclaimed.strays, [workstreamId]);
+      const { strays, candidates } = straysIn(
+        project,
+        batchId,
+        changed,
+        STEP_END_CLAIM_STATES,
+        workstreamId,
+      );
       // The ending lane's own write outside every claim is carded: its shell may have made it.
       const lanes = passLanes(project, batchId, workstreamId);
       const inPass =
