@@ -39,7 +39,11 @@ export function useQaChecklist(projectId: ProjectId | null, goalId: GoalId | nul
   });
 }
 
-/** Ticks a step, or opens it again; the checklists read again afterwards. */
+/**
+ * Ticks a step, or opens it again. The checklists show the mark at once, since the checkbox is controlled and
+ * would otherwise spring back until the daemon answers, and read again afterwards: that read also undoes the mark
+ * when the daemon refused it.
+ */
 export function useSetQaChecklistItemDone() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
@@ -52,6 +56,13 @@ export function useSetQaChecklistItemDone() {
         }),
         QaChecklistItemDto,
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: qaChecklistKeys.all }),
+    onMutate: async (input) => {
+      await queryClient.cancelQueries({ queryKey: qaChecklistKeys.all });
+      const doneAt = input.done ? new Date().toISOString() : null;
+      queryClient.setQueriesData<QaChecklistItemDto[]>({ queryKey: qaChecklistKeys.all }, (items) =>
+        items?.map((item) => (item.id === input.id ? { ...item, doneAt } : item)),
+      );
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: qaChecklistKeys.all }),
   });
 }

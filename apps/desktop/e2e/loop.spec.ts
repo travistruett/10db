@@ -451,7 +451,8 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await factoryProject.getByRole('button', { name: 'QA checklist (1 open)' }).click();
   const deviceStep = factoryProject.getByRole('checkbox', { name: DEVICE_STEP });
   await expect(deviceStep).not.toBeChecked();
-  await deviceStep.check();
+  // The ticked step moves under the collapsed Done fold at once, so `check()` has no element left to read.
+  await deviceStep.click();
   await expect(factoryProject.getByRole('button', { name: 'QA checklist (0 open)' })).toBeVisible();
   await page.reload();
   const reloadedProject = await openProject();
