@@ -139,6 +139,24 @@ describe('findForeignClaimWrites', () => {
   ])('%s', (_name, paths, holders, expected) => {
     expect(findForeignClaimWrites(paths, project, holders)).toEqual(expected);
   });
+
+  it.each([
+    ['a covering holder that wrote it and has stopped running', [a, b], []],
+    [
+      'only a lane that holds no covering claim wrote it',
+      [a],
+      [{ path: 'src/ui/a.tsx', holders: [b] }],
+    ],
+    ['nobody was running when it was written', [], [{ path: 'src/ui/a.tsx', holders: [b] }]],
+  ])('judged by who wrote it: %s', (_name, writers, expected) => {
+    const holders = [
+      { id: a, running: true, claims: [api] },
+      { id: b, running: false, claims: [ui] },
+    ];
+    expect(
+      findForeignClaimWrites(['src/ui/a.tsx'], project, holders, () => new Set(writers)),
+    ).toEqual(expected);
+  });
 });
 
 describe('findStrays', () => {

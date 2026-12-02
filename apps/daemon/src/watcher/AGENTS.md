@@ -49,6 +49,18 @@
   `file` entry that is not a regular file with no other name (a link, a directory, a second name) is judged as sensitive
   (`isPlainHousekeepingFile`, `notHousekeeping` in `watcher.ts`); a dropped write is logged at debug as "ignored git
   housekeeping".
+- **A write inside another task's claim is judged by who was running when it was written**
+  (decision `2026-12-01-a-foreign-claim-write-is-judged-against-the-lanes-running-when-it-was-written.md`). `enqueue`
+  records, per checkout and path, the lanes in `LANE_STATES` then (`writers`; read once per checkout and read again
+  after `sync`, so an fs event costs no query). A batch takes that record with `pending`. `findForeignClaimWrites`
+  cards a path only when no covering holder is among its writers, and the card names those writers, not the lanes
+  running when the batch is read. A path with no record (`recheckStrays` re-adds without `enqueue`) is judged by the
+  holders running now. A path whose bytes and mode equal what any active lane holds at its branch tip
+  (`withoutCommitted`) is that lane's committed work and is never foreign, whichever claim covers it; a sensitive path
+  is not excused this way, and a git error cards everything. Claims are exclusive by name only, while a file can
+  match the globs of several areas, so two lanes' claims can both cover one file: a file written under one lane's
+  claim is covered by the other's once the writer stops running. Each card is logged at info ("write inside another
+  task's claim") with the covering claims' `createdAt`, the file's modification time and the writers.
 - **Strays in `.git`** stay sensitive but are narrowed, never muted.
   - **Trust This Version.** A single stray-write card (and a single foreign-claim card, where it reads Keep It)
     carries `sha256`, `root` and `foldKey` in its detail, stamped when the watcher raises it (`flagStamped`), with
