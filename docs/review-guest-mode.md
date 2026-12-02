@@ -204,12 +204,12 @@ A worktree with its install takes about 1.5 GB for 10db's own UI; a link is refu
 
 ## Setting them through the API
 
-Settings › App Preview › Review Builds sets these. The same fields go through `PATCH /projects/:id` with the UI token (how to reach the daemon is in `docs/knowledge-api.md`,
+Settings › App Preview › Review Builds sets these. The same fields go through `PATCH /projects/:id` with the agent token (`agent-skill-token`; how to reach the daemon is in `docs/knowledge-api.md`,
 "Reaching the daemon"). A blank or null command forgets it; the hosts and the adapter are replaced whole.
 
 ```sh
 BASE="http://127.0.0.1:$(jq .port "$DATA/daemon.json")"
-AUTH="Authorization: Bearer $(cat "$DATA/ui-token")"
+AUTH="Authorization: Bearer $(cat "$DATA/agent-skill-token")"
 curl -s -X PATCH -H "$AUTH" -H 'Content-Type: application/json' "$BASE/projects/prj_…" -d '{
   "sandboxLoopback": true,
   "guestBuildCommand": "set -a; . ./.env.guest.example; set +a; pnpm build",

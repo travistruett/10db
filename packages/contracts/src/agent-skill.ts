@@ -3,6 +3,12 @@ import { z } from 'zod';
 /** The header the 10db-task skill sends with every call, carrying its `VERSION`. */
 export const SKILL_VERSION_HEADER = 'x-10db-skill-version';
 
+/**
+ * The file in the daemon's data dir holding the skill's own bearer token, made fresh at each start. A call that
+ * presents it is an agent's, never the builder's; the window reads only `ui-token`.
+ */
+export const AGENT_SKILL_TOKEN_FILE = 'agent-skill-token';
+
 /** The agent tools 10db links its skill into: Claude Code's `~/.claude/skills`, Codex's `~/.agents/skills`. */
 export const AgentSkillTool = { ClaudeCode: 'claude_code', Codex: 'codex' } as const;
 export type AgentSkillTool = (typeof AgentSkillTool)[keyof typeof AgentSkillTool];

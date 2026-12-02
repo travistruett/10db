@@ -16,7 +16,15 @@ Every route needs `Authorization: Bearer <token>`. The app keeps two files in it
 `~/Library/Application Support/10db`):
 
 - `daemon.json`: `{ "pid", "port", "protocolVersion", "startedAt" }`. The daemon listens on `http://127.0.0.1:<port>`.
-- `ui-token`: the token, as plain text. Both change whenever 10db restarts, so read them on every run.
+- `agent-skill-token`: your token, as plain text. Both change whenever 10db restarts, so read them on every run.
+
+The daemon holds a call with this token as an agent's, never the builder's: `POST /inbox/:id/answer` takes its
+answer as an agent's whatever headers it sends, and the builder-side routes (sharing and paired devices, trust and
+agent settings; `apps/daemon/src/api/agent-skill-access.ts` lists them) answer 403. Every route on this page takes
+it, and its writes still record the builder (`me`) as author, as the window's do. That includes accepting or
+rejecting a proposal, which closes the proposal's Inbox card as the builder's verdict. The `ui-token` beside it is
+the 10db window's own; a script or skill never reads it. An app too old to write `agent-skill-token` has none: update
+or restart 10db.
 
 A development daemon keeps its data in its own directory (`.dev/data` for `pnpm dev`).
 
@@ -26,7 +34,7 @@ lane's worktree lives elsewhere, but a builder session runs in the repository). 
 
 ```sh
 BASE="http://127.0.0.1:$(jq .port "$DATA/daemon.json")"
-AUTH="Authorization: Bearer $(cat "$DATA/ui-token")"
+AUTH="Authorization: Bearer $(cat "$DATA/agent-skill-token")"
 curl -s -H "$AUTH" "$BASE/projects"
 ```
 
@@ -56,7 +64,7 @@ Every refusal is JSON.
 | ------ | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | 400    | `{ "error": "invalid", "message": "area: …" }`                   | A domain refusal. The message **starts with the field**: `area: Billing has no area named xx`, `projectId: …`.         |
 | 400    | `{ "error": "invalid", "issues": [{ "path": "…", "message" }] }` | The body or query is malformed: `path` is the field (a misspelled one is named too, since unknown fields are refused). |
-| 401    | `{ "error": "unauthorized" }`                                    | No or a wrong token. Read `ui-token` again.                                                                            |
+| 401    | `{ "error": "unauthorized" }`                                    | No or a wrong token. Read `agent-skill-token` again: 10db makes a new one at each start.                               |
 | 404    | `{ "error": "not_found", "message": "…" }`                       | No such project, decision, principle or proposal, at any `scope`: a `you` record still needs a project that exists.    |
 | 409    | `{ "error": "conflict", "message": "…" }`                        | The record is not in a state for this. The message **says what to act on instead**; see below.                         |
 

@@ -67,6 +67,7 @@ async function daemonAnswering(
     dir.path,
     { pid, port, protocolVersion: 1, startedAt: '2026-10-29T10:00:00.000Z' },
     'the-ui-token',
+    'the-agent-skill-token',
   );
 }
 

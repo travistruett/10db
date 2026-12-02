@@ -27,6 +27,7 @@ import {
 import {
   addStockHazardCommands,
   createTestStore,
+  findOpenByFoldKey,
   getInboxItem,
   getProject,
   insertPermissionRule,
@@ -72,6 +73,7 @@ import {
   type InboxService,
   type WaitObserver,
 } from './index';
+import { secretReadCardFoldKey } from './read-card-fold';
 
 /** A git that reads no repository: a project with no reading gets none from it. */
 const NO_GIT = {
@@ -1894,52 +1896,76 @@ describe('permission broker in a sandboxed lane', () => {
     expect(readFileSync(join(reads, copy ?? ''), 'utf8')).toBe('TOKEN=abc\n');
   });
 
-  // Only an answer on the secret's own card opens it: a folder above the checkout is not the secret,
-  // however its card is answered, and the rule its Allow stores does not reach the secret either.
-  it("opens the checkout's .env only from its own card, never through a folder above it", async () => {
+  // A Grep, Glob or LS that reaches the secret is the builder's alone, as a Read of it is: a folder above
+  // the checkout that holds it gets the secret's builder-only card, which no stored folder rule answers,
+  // in this session or the next, where the folder is on the read list.
+  it("keeps every read tool's ask that reaches the checkout's .env on the builder's own card", async () => {
     const ws = seedWorkstream(base);
     const env = join(fileAccess.checkout, '.env');
     writeFileSync(env, 'TOKEN=abc\n');
     const reads = join(root, 'reads');
     mkdirSync(reads);
-    const decide = createPermissionBroker(
-      { state, inbox, git: NO_GIT, logger: silentLogger },
-      {
-        projectId: ws.project.id,
-        workstreamId: ws.workstream.id,
-        sessionId: mintId('Session'),
-        observer: { onWaitStart: () => undefined, onWaitEnd: () => undefined },
-        signal: controller.signal,
-        sandbox: {
-          fileAccess: { ...fileAccess, secretFiles: [env], secretsOnCard: [env] },
-          hazards: DEFAULT_HAZARDS,
-          secretReadsDir: reads,
+    const brokerReading = (readList: readonly string[]) =>
+      createPermissionBroker(
+        { state, inbox, git: NO_GIT, logger: silentLogger },
+        {
+          projectId: ws.project.id,
+          workstreamId: ws.workstream.id,
+          sessionId: mintId('Session'),
+          observer: { onWaitStart: () => undefined, onWaitEnd: () => undefined },
+          signal: controller.signal,
+          sandbox: {
+            fileAccess: { ...fileAccess, readList, secretFiles: [env], secretsOnCard: [env] },
+            hazards: DEFAULT_HAZARDS,
+            secretReadsDir: reads,
+          },
         },
-      },
-    );
+      );
+    const decide = brokerReading(fileAccess.readList);
     const folder = join(root, 'work');
-    const listing = decide(request('LS', { path: folder }));
-    await settle();
-    const secretRead = decide(request('Read', { file_path: env }));
-    await settle();
     const cardFor = (path: string): InboxItemDto => {
       const card = openCards().find((c) => c.body === path);
       if (card === undefined) throw new Error(`no open card for ${path}`);
       return card;
     };
-    expect(openCards()).toHaveLength(2);
-    expect(cardFor(env).detail?.[SECRET_READ_KEY]).toBe(true);
-    // A delegated agent's Allow for project on the folder lets the folder's read through, not the secret's.
+    const agentAllows = (path: string) => () =>
+      inbox.answer(cardFor(path).id, { choice: PermissionChoice.AllowProject }, Answerer.Agent);
     state.write((ctx) =>
       setDelegation(ctx, { kinds: [DelegableCard.ReadPermission], projectId: null, hours: null }),
     );
-    inbox.answer(cardFor(folder).id, { choice: PermissionChoice.AllowProject }, Answerer.Agent);
+    const listing = decide(request('LS', { path: folder }));
+    await settle();
+    const secretRead = decide(request('Read', { file_path: env }));
+    await settle();
+    expect(openCards()).toHaveLength(2);
+    expect(cardFor(folder).detail?.[SECRET_READ_KEY]).toBe(true);
+    expect(cardFor(env).detail?.[SECRET_READ_KEY]).toBe(true);
+    expect(findOpenByFoldKey(state.db, ws.project.id, secretReadCardFoldKey(folder))?.id).toBe(
+      cardFor(folder).id,
+    );
+    // Read cards are delegated, but not this one.
+    expect(agentAllows(folder)).toThrow(/Only the builder can allow this read/);
+    inbox.answer(cardFor(folder).id, { choice: PermissionChoice.AllowProject });
     expect((await listing).behavior).toBe('allow');
     await settle();
     expect(openCards().map((c) => c.body)).toEqual([env]);
     inbox.answer(cardFor(env).id, { choice: PermissionChoice.Deny });
     expect((await secretRead).behavior).toBe('deny');
     expect(readdirSync(reads)).toEqual([]);
+    // The folder's stored rule does not answer a later search of it, nor a Glob that would find the secret.
+    for (const [tool, input] of [
+      ['Grep', { pattern: 'TOKEN', path: folder }],
+      ['Glob', { path: folder, pattern: '**/.env' }],
+    ] as const) {
+      const search = decide(request(tool, input));
+      await settle();
+      expect(cardFor(folder).detail?.[SECRET_READ_KEY], tool).toBe(true);
+      inbox.answer(cardFor(folder).id, { choice: PermissionChoice.Deny });
+      expect((await search).behavior, tool).toBe('deny');
+    }
+    // A search of the secret itself is refused with no card.
+    expect((await decide(request('Grep', { pattern: 'TOKEN', path: env }))).behavior).toBe('deny');
+    expect(openCards()).toEqual([]);
     // The folder's stored rule answers later reads beneath it, but the secret is asked about again.
     void decide(request('Read', { file_path: env })).catch(() => undefined);
     await settle();
@@ -1949,6 +1975,19 @@ describe('permission broker in a sandboxed lane', () => {
     await settle();
     expect((await decide(request('Read', { file_path: env }))).behavior).toBe('allow');
     expect(openCards()).toEqual([]);
+    // The next session reads the allowed folder without asking, but a search of it that would reach the
+    // secret still asks the builder, though the folder and the secret both have stored rules.
+    const next = brokerReading([...fileAccess.readList, folder]);
+    expect(await next(request('LS', { path: join(folder, 'other') }))).toEqual({
+      behavior: 'allow',
+    });
+    expect(openCards()).toEqual([]);
+    const search = next(request('Grep', { pattern: 'TOKEN', path: folder }));
+    await settle();
+    expect(cardFor(folder).detail?.[SECRET_READ_KEY]).toBe(true);
+    expect(agentAllows(folder)).toThrow(/Only the builder can allow this read/);
+    inbox.answer(cardFor(folder).id, { choice: PermissionChoice.Deny });
+    expect((await search).behavior).toBe('deny');
   });
 
   // A Read the hook settles waits on its card inside the hook: when Claude Code cancels the hook
