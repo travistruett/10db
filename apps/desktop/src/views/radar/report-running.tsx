@@ -1,6 +1,7 @@
 import type { ResearchRunDto } from '@10db/contracts';
 import { ResearchRunState } from '@10db/contracts';
-import { Box, Group, Paper, Skeleton, Stack, Text } from '@mantine/core';
+import { Box, Button, Group, Paper, Skeleton, Stack, Text, Tooltip } from '@mantine/core';
+import { IconEye } from '@tabler/icons-react';
 import { toolDoing, WorkingLine } from '../../conversation';
 import { useConversation, useConversationLive } from '../../daemon/conversation-queries';
 import { SKELETON_ON_PANEL } from '../../shell/page-loading';
@@ -50,16 +51,19 @@ function RunWorking({ run }: { readonly run: ResearchRunDto }) {
 }
 
 /**
- * A queued or running run: what was asked, the working line (a running run only), how long it usually takes,
- * and where the findings will go. The report replaces it when it files.
+ * A queued or running run: what was asked, the working line (a running run only) with Watch It Work, which
+ * shows the agent's work read only, and how long it usually takes. The report replaces it when it files.
  */
 export function ReportRunning({
   run,
   queuedReason,
+  onWatch,
 }: {
   readonly run: ResearchRunDto;
   /** Why a queued run waits, in the queue's own words. */
   readonly queuedReason: string | null;
+  /** Opens the run's work; absent where there's no room to show it. */
+  readonly onWatch?: () => void;
 }) {
   const queued = run.state === ResearchRunState.Queued;
   return (
@@ -73,10 +77,25 @@ export function ReportRunning({
       ) : (
         <Stack gap={4}>
           <RunWorking run={run} />
-          <Group>
+          <Group gap="xs" wrap="nowrap">
             <Text size="xs" c="dimmed">
               Usually about 4 minutes. You can leave: the Inbox tells you when the report is filed.
             </Text>
+            {run.conversationId === null || onWatch === undefined ? null : (
+              <Tooltip
+                label="What the agent is reading and doing. It doesn’t interrupt the run."
+                openDelay={300}
+              >
+                <Button
+                  variant="subtle"
+                  size="compact-xs"
+                  leftSection={<IconEye size={12} stroke={1.5} />}
+                  onClick={onWatch}
+                >
+                  Watch It Work
+                </Button>
+              </Tooltip>
+            )}
           </Group>
         </Stack>
       )}

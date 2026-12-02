@@ -226,12 +226,12 @@ function ReleaseFields({
           />
         </Group>
       </Input.Wrapper>
-      <Input.Wrapper label="Count">
+      <Input.Wrapper label="Which releases">
         <Select
           mt={4}
           size="sm"
           w={200}
-          aria-label="Count"
+          aria-label="Which releases"
           allowDeselect={false}
           data={[
             { value: ReleaseLevel.Any, label: 'Any release' },
