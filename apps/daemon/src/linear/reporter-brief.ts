@@ -23,6 +23,7 @@ import {
   listWorkstreams,
   type DbReader,
 } from '@10db/db';
+import { isLoopTask } from './loop';
 import { plainFact, SIGNED_OUT_LINE } from './reporter-comment';
 import { reporterSettings } from './reporter-settings';
 import { moveText, transitionOf } from './reporter-status';
@@ -81,6 +82,8 @@ export interface ReporterFacts {
   /** The issue: Linear's key (`AMP-119`), Linear's own id, and its page. */
   readonly link: Pick<ExternalLink, 'id' | 'issueId' | 'url'>;
   readonly note: string;
+  /** The issue is a loop issue: 10db owns its status until Done, and the note steers none of it. */
+  readonly loop: boolean;
   /** The project's status convention: per transition, the status and label an update moves the issue to. */
   readonly convention: LinearStatusConvention;
   /** The rows this run takes. */
@@ -173,6 +176,7 @@ export function readReporterFacts(
         : { title: followUpOf.title, acceptanceCriteria: followUpOf.acceptanceCriteria },
     link,
     note: settings.note,
+    loop: isLoopTask(db, taskId),
     convention: settings.convention ?? {},
     owed: posts.map((p) => ({ id: p.id, event: p.event, attempt: p.attempt, detail: p.detail })),
     // A follow-up's issue is its chain's, so what 10db already set there includes every earlier task's rows.
@@ -224,12 +228,20 @@ const RULES = [
   "One comment per update, with real line breaks, never a typed `\\n`, and no footer (10db adds it). The status is set apart from the comment, and links and pictures are 10db's to set: do not write about doing them.",
   "10db picks the status, not you. For each owed update that names a status move, read the issue's status (`get_issue`) and every status of its own team (`list_issue_statuses` for the team `get_issue` shows), and give them to `report_linear_post` as `status`: `current`, the issue's status name, and `statuses`, each with its name and type, and its position only when Linear shows one. 10db refuses that update's `report_linear_post` without them. When 10db's answer lists a `save_issue` in `next`, make it with exactly those arguments; the guard refuses any other status. 10db records the status it set on the update's row.",
   'A `save_issue` in `next` that carries `addLabels` adds that label alone: send `addLabels` unchanged, and never `labels` or `removeLabels`, which the guard refuses.',
+];
+
+/** Who owns the status: the builder's note may steer it, or, in a loop project, 10db alone does until Done. */
+const STATUS_OWNER = [
   "The builder's note, when it steers status, overrides these defaults: follow it, and the guard then accepts the status the note names. A move the project's convention names is 10db's whatever the note says: make the `save_issue` 10db answers.",
   "Set no completed-type status unless the project note or the project's convention says so.",
 ];
+const STATUS_OWNER_LOOP = [
+  "In this project 10db owns the issue's status until Done. The builder's note does not change it. Make only the `save_issue` 10db answers, which may set a completed status.",
+];
 
-const rulesFor = (direct: boolean): readonly string[] => [
+const rulesFor = (direct: boolean, loop: boolean): readonly string[] => [
   ...RULES,
+  ...(loop ? STATUS_OWNER_LOOP : STATUS_OWNER),
   ...(direct ? HAND_OVER_DIRECT : HAND_OVER_AGENT),
   'Change nothing but this issue. Say nothing else.',
 ];
@@ -249,9 +261,10 @@ const shown = (c: Capped): string =>
 const moveOf = (
   post: ReporterFacts['owed'][number],
   convention: LinearStatusConvention,
+  loop: boolean,
 ): string => {
   const transition = transitionOf(post);
-  return moveText(transition, transition === null ? undefined : convention[transition]);
+  return moveText(transition, transition === null ? undefined : convention[transition], loop);
 };
 
 const FENCE_NOTE =
@@ -275,7 +288,7 @@ const commitsShown = (shas: readonly string[]): string => {
 export function reporterBrief(facts: ReporterFacts): string {
   const { task, link } = facts;
   const out: string[] = [
-    `Rules:\n${rulesFor(facts.direct)
+    `Rules:\n${rulesFor(facts.direct, facts.loop)
       .map((r, i) => `${String(i + 1)}. ${r}`)
       .join('\n')}`,
     FENCE_NOTE,
@@ -308,13 +321,13 @@ export function reporterBrief(facts: ReporterFacts): string {
         ]),
     facts.note.trim() === ''
       ? "The builder's note on how to update Linear: none."
-      : `The builder's note on how to update Linear (the one block that may steer status choices):\n${data('builder-note', facts.note)}`,
+      : `The builder's note on how to update Linear (${facts.loop ? 'it does not steer status in this project' : 'the one block that may steer status choices'}):\n${data('builder-note', facts.note)}`,
     `Updates owed now:\n${data(
       'owed-updates',
       facts.owed
         .map(
           (p) =>
-            `- ${p.id}: ${p.event}, attempt ${String(p.attempt)}, ${detailShown(p.detail)}, default status move: ${moveOf(p, facts.convention)}`,
+            `- ${p.id}: ${p.event}, attempt ${String(p.attempt)}, ${detailShown(p.detail)}, default status move: ${moveOf(p, facts.convention, facts.loop)}`,
         )
         .join('\n'),
       false,

@@ -14,6 +14,7 @@ import {
   McpToolName,
   McpToolOutputs,
   AcceptanceVerdict,
+  Delivery,
   EvidenceKind,
   type AcceptanceDetail,
   type AcceptanceRead,
@@ -240,6 +241,7 @@ import {
 } from '../briefing';
 import {
   isLaneLinearRead,
+  isLoopRun,
   laneLinearPrefixes,
   snapshotSection,
   type LinearSnapshot,
@@ -298,6 +300,7 @@ import {
   type MigrationsBase,
 } from '../delivery';
 import { createLiveFrames, type LiveFrames, type StateStore } from '../events';
+import { guardrailHits } from '../guardrails';
 import { readCommitted, readComposeServices } from '../folders';
 import {
   AccountLaunchError,
@@ -465,9 +468,13 @@ import {
   acceptanceMove,
   acceptedCriteria,
   checkAcceptance,
+  needsAcceptanceRead,
   noteFindingsFollowUp,
   noteDeferredCriteria,
-  raiseAcceptanceCard,
+  productCalls,
+  raiseProductCallCard,
+  runLanded,
+  unreadProvable,
 } from '../acceptance';
 import {
   coverageLinesOf,
@@ -481,6 +488,8 @@ import {
   askWatchpointQuestions,
   newestWatchpointRow,
   announceWatchpointReading,
+  loopReviewReason,
+  quietForLoop,
   raiseWarnedLookCard,
   warningsIn,
   warningsOnHits,
@@ -558,6 +567,9 @@ export type StopReason = 'cancelled' | 'paused' | 'shutdown' | 'closed' | 'stall
 
 /** How a stall's restart ended: see `Runner.restartStalled`. */
 export type StallRestartResult = 'restarted' | 'stop_hung' | 'not_active';
+
+/** How a re-read of a landed run's acceptance ended: see `Runner.rereadAcceptance`. */
+export type RereadOutcome = 'read' | 'not_ready' | 'unreachable' | 'not_needed';
 
 /** A stop whose lane ends without writing workstream state: the one that stopped it, or recovery, does. */
 function leavesStateAlone(reason: StopReason | null): boolean {
@@ -741,6 +753,14 @@ export interface Runner {
   ): Promise<StallRestartResult>;
   /** Whether a `restartStalled` call for the run has not returned. */
   isRestarting(id: WorkstreamId): boolean;
+  /**
+   * Reads the acceptance of a loop run that landed with no usable read, from its own commits (the base to the
+   * newest commit its evidence names, never the lane branch, which may be gone). `read`: a new Acceptance row was
+   * recorded; `not_ready`: the judge is off, has no account, the read was cut short or left a provable criterion unread (nothing is recorded); `unreachable`: the
+   * commits can't be found in the checkout; `not_needed`: the run is not a landed loop run, or its read is
+   * usable. Never throws, and never changes the run's state.
+   */
+  rereadAcceptance(id: WorkstreamId): Promise<RereadOutcome>;
   /**
    * Whether the lane waits for the start hold (an overloaded Mac, the update drain) before its next
    * session or its gate: it keeps its claims and frees none until the hold clears.
@@ -939,6 +959,42 @@ function thisAttemptsReport(step: WorkstreamStep | undefined): string | null {
 }
 
 /**
+ * What the acceptance check read of the criteria the task still names. A criterion the builder accepted while the
+ * calls ran counts as met.
+ */
+function readCriteria(
+  tx: DbReader,
+  id: WorkstreamId,
+  task: { readonly acceptanceCriteria: readonly string[] },
+  read: AcceptanceRead,
+): AcceptanceRead['criteria'] {
+  const named = new Set(task.acceptanceCriteria);
+  const accepted = acceptedCriteria(tx, id);
+  return read.criteria
+    .filter((c) => named.has(c.criterion))
+    .map((c) =>
+      accepted.has(c.criterion)
+        ? { ...c, verdict: AcceptanceVerdict.Met, note: 'accepted on its card' }
+        : c,
+    );
+}
+
+/** The one line an acceptance evidence row carries: how many criteria are not met, unclear or unread. */
+function acceptanceSummary(criteria: AcceptanceRead['criteria']): string {
+  const count = (v: AcceptanceVerdict): number => criteria.filter((c) => c.verdict === v).length;
+  const counted = [
+    `${String(count(AcceptanceVerdict.NotMet))} of ${String(criteria.length)} criteria not met`,
+    ...(count(AcceptanceVerdict.Unclear) > 0
+      ? [`${String(count(AcceptanceVerdict.Unclear))} unclear`]
+      : []),
+    ...(count(AcceptanceVerdict.Unread) > 0
+      ? [`${String(count(AcceptanceVerdict.Unread))} unread`]
+      : []),
+  ];
+  return `Acceptance: ${counted.join(', ')}`;
+}
+
+/**
  * Whether a question card, read afresh, goes to someone other than the builder. A card still waiting
  * for triage is the builder's until it is routed.
  */
@@ -1123,6 +1179,9 @@ const isAcceptanceSendBack = (evidence: EvidenceDto): boolean =>
 
 /** What `acceptanceAfter` answers when a stop cut its calls short. */
 const ACCEPTANCE_STOPPED = 'stopped';
+
+/** Why a loop run in a project with no gate is done: its own steps were the check. */
+const NO_GATE_VERIFIED_BY_STEPS = 'no gate: verified by its steps';
 
 interface Control {
   readonly fence: number;
@@ -2238,8 +2297,20 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
+   * Why a watchpoint reading forces a Review: in a loop run an Ask or Hold hit does, since nothing holds its pull
+   * request for the builder; elsewhere an Ask hit does.
+   */
+  function watchpointForcedReason(
+    row: WorkstreamRow,
+    detail: WatchpointDetail | null,
+  ): string | null {
+    return isLoopRun(db, row) ? loopReviewReason(detail) : watchpointReviewReason(detail);
+  }
+
+  /**
    * Records a watchpoint reading as the run's newest, in the write that moves the run on, and says for each
-   * eval definition file whose classification the reading adds or changes that it changed.
+   * eval definition file whose classification the reading adds or changes that it changed. A loop run records it
+   * quieted (`quietForLoop`): the builder is told in Activity, and no hit holds a pull request.
    */
   function recordWatchpointReading(
     ctx: WriteContext,
@@ -2247,6 +2318,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     detail: WatchpointDetail | null,
   ): void {
     if (detail === null) return;
+    const recorded = isLoopRun(ctx.tx, row) ? quietForLoop(detail) : detail;
     const id = row.id;
     const earlier = newestWatchpointRow(listEvidence(ctx.tx, id))?.detail;
     const told = new Set(
@@ -2281,7 +2353,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       projectId: task.projectId,
       taskId: task.id,
       taskTitle: task.title,
-      detail,
+      detail: recorded,
       landing: heldLandingOf(ctx.tx, id),
     });
     const files = detail.hits.reduce((n, h) => n + h.files.length, 0);
@@ -2304,7 +2376,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             : `${String(files)} file${files === 1 ? '' : 's'} under ${String(detail.hits.length)} watchpoint${detail.hits.length === 1 ? '' : 's'}.`,
       logPath: null,
       commitShas: [],
-      detail,
+      detail: recorded,
     });
   }
 
@@ -2553,7 +2625,7 @@ export function createRunner(opts: RunnerOptions): Runner {
    * Inside the write that starts Build without the builder's approval: one Activity row saying the plan went
    * ahead, by which rule, with the plan, so the builder can read what is being built.
    */
-  function postPlanAhead(ctx: WriteContext, row: WorkstreamRow): void {
+  function postPlanAhead(ctx: WriteContext, row: WorkstreamRow, afterDoubt: boolean): void {
     const task = getTask(ctx.tx, row.taskId);
     postNotice(ctx, {
       tier: CardTier.Notice,
@@ -2562,7 +2634,11 @@ export function createRunner(opts: RunnerOptions): Runner {
       key: `plan-ahead:${row.id}`,
       tone: 'info',
       line: `The plan for "${task.title}" went ahead after its review`,
-      body: `Its brief needs nothing from you, and its plan review found no call of yours it leaves out, so the build started without a card.\n\n${planOf(row)}`,
+      body: `${
+        afterDoubt
+          ? 'The plan still had doubt after being sent back to its planner within its rounds, and no call of yours was named, so the build started without a card.'
+          : 'Its brief needs nothing from you, and its plan review found no call of yours it leaves out, so the build started without a card.'
+      }\n\n${planOf(row)}`,
       decision: {
         by: CardDecider.Rule,
         rule: DecisionRule.PlanGoesAhead,
@@ -2572,6 +2648,51 @@ export function createRunner(opts: RunnerOptions): Runner {
           reason: 'The build has started; send the task back from its drawer to plan it again.',
         },
       },
+    });
+  }
+
+  /**
+   * Inside the write that ends a loop run's planning: the plan goes back to its Plan step with the reason it was
+   * doubted as the note, no card raised. The Plan step runs again in this lane, and each send-back counts as one of the
+   * rigor's rounds through the step's attempts.
+   */
+  function sendPlanBack(
+    ctx: WriteContext,
+    id: WorkstreamId,
+    ctl: Control,
+    row: WorkstreamRow,
+    planAt: number,
+    planStep: WorkstreamStep,
+    reason: string,
+    atLimit: AtLimit | null,
+  ): void {
+    const evidence = insertEvidence(ctx, {
+      workstreamId: id,
+      kind: EvidenceKind.Builder,
+      command: null,
+      exitCode: null,
+      summary: `10db's plan check, not the builder, found this: ${reason}. Plan it again, and say in your result which calls are the builder's, or that there are none.`,
+      logPath: null,
+      commitShas: [],
+    });
+    patchWorkstream(ctx, id, ctl.fence, {
+      steps: sendBackSteps(
+        stepsAdvanced(ctx, row, -1, atLimit),
+        row.stepIndex,
+        planAt,
+        planStep,
+        entryFor(ctx, id),
+      ),
+      stepIndex: planAt,
+      nextAction: { kind: 'fix', evidenceId: evidence.id, providerSessionId: null },
+      model: planStep.model,
+      effort: planStep.effort,
+    });
+    ctx.emit({
+      type: EventType.StepChanged,
+      entityType: 'workstream',
+      entityId: id,
+      data: { stepIndex: planAt, role: planStep.role, sentBackBy: 'plan_check' },
     });
   }
 
@@ -2649,15 +2770,27 @@ export function createRunner(opts: RunnerOptions): Runner {
   ): Promise<'next' | 'stop'> {
     const gateless = getProject(db, started.projectId).gateCommand === null;
     // Nothing checked a read-only approval either: the builder checks what the steps produced.
-    const facts = gateless ? await checkFacts(started, checkoutOf(db, started)) : null;
+    // A loop run has no builder to check it: its own steps did, unless its change needs the builder's call.
+    const loopLands =
+      gateless &&
+      isLoopRun(db, started) &&
+      !(await loopHoldsCheck(started, checkoutOf(db, started)));
+    const facts =
+      gateless && !loopLands ? await checkFacts(started, checkoutOf(db, started)) : null;
+    const doneReason = (qaSkipped: boolean) =>
+      loopLands ? NO_GATE_VERIFIED_BY_STEPS : ending.reason(qaSkipped);
     if (stopRequested(ctl) === 'cancelled') {
       cancelNow(id, ctl.fence);
       return 'stop';
     }
     const ended = opts.state.write((ctx) => {
       countFinished(ctx, step);
-      // A warning on a watched file reaches here only when no round was left to send the work back with it.
-      if (step.role === StepRole.Review || step.role === StepRole.Qa) {
+      // A warning on a watched file reaches here only when no round was left to send the work back with it. A loop
+      // run raises no card: the retry-limit follow-up holds the reviewer's findings.
+      if (
+        (step.role === StepRole.Review || step.role === StepRole.Qa) &&
+        !isLoopRun(ctx.tx, started)
+      ) {
         const task = getTask(ctx.tx, started.taskId);
         raiseWarnedLookCard(ctx, {
           workstreamId: id,
@@ -2684,8 +2817,24 @@ export function createRunner(opts: RunnerOptions): Runner {
       const to = nextStepIndex(row.steps, row.stepIndex);
       const next = row.steps[to];
       if (next && approvesPlanBefore(ctx.tx, row, to)) {
-        const asking = isRuleAsking(ctx.tx, row.projectId, DecisionRule.PlanGoesAhead);
-        const gate = planGate(row.steps, to, asking);
+        // A loop run has no builder to ask: doubt about a plan sends it back to its planner within the rigor's
+        // rounds and then lets it go ahead; only a call the plan names is a card. No rule mark is kept for it.
+        const loop = isLoopRun(ctx.tx, row);
+        const asking = !loop && isRuleAsking(ctx.tx, row.projectId, DecisionRule.PlanGoesAhead);
+        const planAt = row.steps.findLastIndex((s, i) => i < to && s.role === StepRole.Plan);
+        const planStep = row.steps[planAt];
+        const replansLeft =
+          planStep !== undefined &&
+          planStep.attempts <
+            rowProcess(
+              getTask(ctx.tx, row.taskId).effectiveRigor,
+              playbookInputs(ctx.tx, row.projectId).playbook,
+            ).reviewRounds;
+        const gate = planGate(row.steps, to, asking, loop ? { replansLeft } : undefined);
+        if (gate.kind === 'replan' && planStep !== undefined) {
+          sendPlanBack(ctx, id, ctl, row, planAt, planStep, gate.reason, ending.atLimit);
+          return { outcome: 'next' as const, qaSkipped };
+        }
         if (gate.kind === 'card') {
           // A plan that would have gone ahead is a card only because the rule asks.
           if (asking && planGate(row.steps, to, false).kind === 'ahead')
@@ -2700,7 +2849,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           );
           return { outcome: 'stop' as const, qaSkipped };
         }
-        postPlanAhead(ctx, row);
+        postPlanAhead(ctx, row, loop && planGate(row.steps, to, false).kind !== 'ahead');
       }
       if (next) {
         patchWorkstream(ctx, id, ctl.fence, {
@@ -2733,13 +2882,13 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (fullGateDue(ctx.tx, row)) return { outcome: 'full_gate' as const, qaSkipped };
       // A lane branch lands before the run is done, outside the write: it is git's work.
       if (laneBranchOf(row) !== null) return { outcome: 'land' as const, qaSkipped };
-      markDone(ctx, id, ctl.fence, row, ending.reason(qaSkipped));
+      markDone(ctx, id, ctl.fence, row, doneReason(qaSkipped));
       return { outcome: 'stop' as const, qaSkipped };
     });
     if (ended.qaSkipped)
       opts.logger.info({ workstreamId: id }, 'skipping the QA step: only docs changed');
     if (ended.outcome === 'land') {
-      await landThenDone(id, ctl.fence, ending.reason(ended.qaSkipped));
+      await landThenDone(id, ctl.fence, doneReason(ended.qaSkipped));
       return 'stop';
     }
     if (ended.outcome === 'full_gate') {
@@ -6201,6 +6350,28 @@ export function createRunner(opts: RunnerOptions): Runner {
     clearLease(ctx, id);
   }
 
+  /**
+   * Whether a loop run in a project with no gate still waits for the builder's check: its change touches a guardrail
+   * file and lands outside a pull request, where the ship's guardrail hold, which reads only a pull request's change,
+   * never sees it. A run that ships a pull request is left to that hold. A change git can't list keeps the check.
+   */
+  async function loopHoldsCheck(row: WorkstreamRow, checkout: string): Promise<boolean> {
+    const shipsPullRequest =
+      laneBranchOf(row) === null && getProject(db, row.projectId).delivery === Delivery.PullRequest;
+    if (shipsPullRequest) return false;
+    try {
+      const head = await opts.git.head(checkout);
+      const { ranges } = await ownWork(row, checkout, row.baseHead ?? head);
+      return guardrailHits(await filesOfRanges(opts.git, checkout, ranges)).length > 0;
+    } catch (err) {
+      opts.logger.warn(
+        { workstreamId: row.id, err: err instanceof Error ? err.message : String(err) },
+        "the loop run's changed files could not be listed; it waits for the builder's check",
+      );
+      return true;
+    }
+  }
+
   /** The end of a step in a project with no gate command (spec §9.4). */
   async function finishWithoutGate(
     id: WorkstreamId,
@@ -6215,26 +6386,42 @@ export function createRunner(opts: RunnerOptions): Runner {
       return;
     }
     const step = currentStep(row);
+    const loop = isLoopRun(db, row);
     const watchpoints = await watchpointReadingAfter(id, row, checkout);
     const evalCoverage = await withLastBefore(row, await evalCoverageAfter(id, row, checkout));
     const forced =
-      (await reviewForcedAfter(id, ctl, row, checkout)) ?? watchpointReviewReason(watchpoints);
+      (await reviewForcedAfter(id, ctl, row, checkout)) ?? watchpointForcedReason(row, watchpoints);
     const qa = await qaRoutingAfter(id, ctl, row, checkout);
     const testValue = await testValueFollowUpsAfter(id, ctl, row, checkout, forced);
+    // A loop run has no builder to read the work, so its acceptance criteria are read as a gated run's are.
+    const acceptance = loop
+      ? await acceptanceAfter(id, ctl, row, checkout, {
+          command: '',
+          summary: 'This project has no gate.',
+        })
+      : null;
+    const lands = loop && !(await loopHoldsCheck(row, checkout));
     if (stopRequested(ctl) === 'cancelled') {
       cancelNow(id, ctl.fence);
       return;
     }
-    opts.state.write((ctx) => {
-      recordWatchpointReading(ctx, row, watchpoints);
+    // Shutdown stopped it, or a stop cut the acceptance check short: record nothing, and the step ends again.
+    if (acceptance === ACCEPTANCE_STOPPED || (loop && leavesStateAlone(stopRequested(ctl)))) return;
+    const landing = opts.state.write((ctx): 'land' | null => {
       recordEvalCoverage(ctx, id, evalCoverage);
-      countFinished(ctx, step);
       // Planned again first: a rigor changed while the session ran decides whether a step follows, and a
       // step it put ahead of this one runs next.
       const plan = currentPlan(ctx.tx, id, ctl.accountId);
       const current = plan.row;
       const net = withSafetyNet(ctx.tx, ctl.accountId, current, forced, qa);
       noteAdded(ctx, plan, net);
+      if (
+        acceptance !== null &&
+        sendBackForAcceptance(ctx, id, ctl, row, current, net.steps, acceptance, facts.commits)
+      )
+        return null;
+      recordWatchpointReading(ctx, row, watchpoints);
+      countFinished(ctx, step);
       if (!reviewFollows(net.steps, current.stepIndex))
         fileTestValueFollowUps(ctx, row.taskId, testValue);
       const move = moveAfter(net.steps, current.stepIndex);
@@ -6253,21 +6440,34 @@ export function createRunner(opts: RunnerOptions): Runner {
           reason: `no gate command${safetyNetNotes(net)}; next: ${next.role}`,
         });
         clearLease(ctx, id);
-        return;
+        return null;
       }
       if (net.steps.length > 0)
         patchWorkstream(ctx, id, ctl.fence, {
           steps: advanceSteps(net.steps, current.stepIndex, -1, entryFor(ctx, id)),
         });
-      waitForBuilder(ctx, id, ctl.fence, current, facts);
+      if (!lands) {
+        waitForBuilder(ctx, id, ctl.fence, current, facts);
+        return null;
+      }
+      transitionWorkstream(ctx, id, {
+        to: S.Verifying,
+        fence: ctl.fence,
+        reason: 'steps complete',
+      });
+      // A lane branch lands before the run is done, outside the write: it is git's work.
+      if (laneBranchOf(current) !== null) return 'land';
+      markDone(ctx, id, ctl.fence, current, NO_GATE_VERIFIED_BY_STEPS);
+      return null;
     });
+    if (landing === 'land') await landThenDone(id, ctl.fence, NO_GATE_VERIFIED_BY_STEPS);
   }
 
   /**
    * Records what the acceptance check read and decides the run's move, inside the write that ends the step. A
    * criterion not met sends the run back to the implement step that just ended while the rigor's rounds last
-   * (true: the caller does no more); otherwise the run goes on, leaving one card for what stayed unsettled
-   * (false). Verdicts of a criterion the task no longer names are dropped.
+   * (true: the caller does no more); otherwise the run goes on (false), with a card only for a product call.
+   * Verdicts of a criterion the task no longer names are dropped.
    */
   function sendBackForAcceptance(
     ctx: WriteContext,
@@ -6280,16 +6480,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     commitShas: readonly string[],
   ): boolean {
     const task = getTask(ctx.tx, row.taskId);
-    const named = new Set(task.acceptanceCriteria);
-    // A criterion the builder accepted while the calls ran counts as met.
-    const accepted = acceptedCriteria(ctx.tx, id);
-    const criteria = read.criteria
-      .filter((c) => named.has(c.criterion))
-      .map((c) =>
-        accepted.has(c.criterion)
-          ? { ...c, verdict: AcceptanceVerdict.Met, note: 'accepted on its card' }
-          : c,
-      );
+    const criteria = readCriteria(ctx.tx, id, task, read);
     const step = current.steps[current.stepIndex];
     if (!step) return false;
     const { reviewRounds, fixBy } = rowProcess(
@@ -6309,22 +6500,12 @@ export function createRunner(opts: RunnerOptions): Runner {
       reviewFollows: reviewFollows(plan, current.stepIndex),
       tryIt: false,
     };
-    const count = (v: AcceptanceVerdict): number => criteria.filter((c) => c.verdict === v).length;
-    const counted = [
-      `${String(count(AcceptanceVerdict.NotMet))} of ${String(criteria.length)} criteria not met`,
-      ...(count(AcceptanceVerdict.Unclear) > 0
-        ? [`${String(count(AcceptanceVerdict.Unclear))} unclear`]
-        : []),
-      ...(count(AcceptanceVerdict.Unread) > 0
-        ? [`${String(count(AcceptanceVerdict.Unread))} unread`]
-        : []),
-    ];
     const record = insertEvidence(ctx, {
       workstreamId: id,
       kind: EvidenceKind.Acceptance,
       command: null,
       exitCode: null,
-      summary: `Acceptance: ${counted.join(', ')}`,
+      summary: acceptanceSummary(criteria),
       logPath: null,
       commitShas: [...commitShas],
       detail,
@@ -6335,15 +6516,16 @@ export function createRunner(opts: RunnerOptions): Runner {
       taskTitle: task.title,
       results: criteria,
     });
-    if (move === AcceptanceMove.GoOnWithCard)
-      raiseAcceptanceCard(ctx, {
+    // No card for what stayed unproven: the landed sweep files it, and the acceptance row records it. Only a
+    // product call is asked, at once, and the run goes on. A run with no commits asks none: nothing was built to
+    // decide on, and its `nothing_built` card says why.
+    const calls = productCalls(criteria);
+    if (!sentBack && commitShas.length > 0 && calls.length > 0)
+      raiseProductCallCard(ctx, {
         workstreamId: id,
         projectId: row.projectId,
         taskTitle: task.title,
-        detail,
-        reviewFollows: reviewFollows(plan, current.stepIndex),
-        evalLines: coverageLinesOf(ctx.tx, id),
-        commits: commitShas.length,
+        calls,
       });
     if (!sentBack) return false;
     // The fix resumes the step's own session when the rigor fixes in it; otherwise it runs fresh, a rung up.
@@ -6396,6 +6578,178 @@ export function createRunner(opts: RunnerOptions): Runner {
       data: { stepIndex: current.stepIndex, role: step.role, sentBackBy: 'acceptance' },
     });
     return true;
+  }
+
+  /** The re-reads of landed runs in flight, so a stop of everything ends their calls. */
+  const rereads = new Set<AbortController>();
+
+  /**
+   * Whether a landed loop run still lacks a usable acceptance read: it is a Done loop run whose change is out, and
+   * its newest read is missing, sent the run back or leaves a lane-provable criterion unread.
+   */
+  function needsReread(tx: DbReader, row: WorkstreamRow): boolean {
+    return (
+      row.state === S.Done &&
+      isLoopRun(tx, row) &&
+      runLanded(tx, row.id) &&
+      needsAcceptanceRead({
+        criteria: getTask(tx, row.taskId).acceptanceCriteria,
+        accepted: acceptedCriteria(tx, row.id),
+        evidence: listEvidence(tx, row.id),
+      })
+    );
+  }
+
+  /**
+   * The checkout that holds both commits: the run's own, else the project's, since a batch's worktree is gone once
+   * its batch shipped. Null when neither does.
+   */
+  async function checkoutHolding(
+    row: WorkstreamRow,
+    shas: readonly string[],
+  ): Promise<string | null> {
+    const own = checkoutOf(db, row);
+    const repo = getProject(db, row.projectId).repoPath;
+    for (const checkout of own === repo ? [own] : [own, repo]) {
+      try {
+        const held = await Promise.all(shas.map((sha) => opts.git.hasCommit(checkout, sha)));
+        if (held.every(Boolean)) return checkout;
+      } catch {
+        // A checkout that can't be read holds nothing; the next one is tried.
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The run's own commits from `base` to `head` and what they changed, read where a checkout still holds both; null
+   * when none does or git can't read them. Only the run's own ranges are diffed, never `base..head` whole: on a
+   * base that moved that would count other work as the run's.
+   */
+  async function ownDiffAfterLanding(
+    row: WorkstreamRow,
+    base: string,
+    head: string,
+  ): Promise<{
+    commits: readonly string[];
+    diff: Awaited<ReturnType<typeof diffOfRanges>>;
+  } | null> {
+    try {
+      const checkout = await checkoutHolding(row, [base, head]);
+      if (checkout === null) return null;
+      const own = await runCommits({ db, git: opts.git }, row, checkout, base, head);
+      // A lane branch removed after landing leaves no commits to read; the head descends from the base, so it
+      // holds the run's own.
+      const ranges =
+        own.ranges.length === 0 && laneBranchOf(row) !== null ? [{ base, head }] : own.ranges;
+      if (ranges.length === 0) return null;
+      return {
+        commits: own.commits,
+        diff: await diffOfRanges(opts.git, checkout, ranges, ACCEPTANCE_DIFF_CAP * 4),
+      };
+    } catch (error) {
+      opts.logger.warn(
+        { workstreamId: row.id, err: error instanceof Error ? error.message : String(error) },
+        "a landed run's commits could not be read for its acceptance",
+      );
+      return null;
+    }
+  }
+
+  /**
+   * Reads a landed loop run's acceptance from its own commits, between its base and the newest commit its evidence
+   * names: the lane branch it committed on may be gone after landing. Records the read as new evidence and
+   * changes nothing of the run itself, which is Done.
+   */
+  async function rereadNow(id: WorkstreamId): Promise<RereadOutcome> {
+    const row = getWorkstreamRow(db, id);
+    if (!needsReread(db, row)) return 'not_needed';
+    const task = getTask(db, row.taskId);
+    if (!(await opts.judge.ready(JudgeDecision.Acceptance, { projectId: task.projectId })))
+      return 'not_ready';
+    const evidence = listEvidence(db, id);
+    const built = evidence.findLast((e) => e.commitShas.length > 0);
+    const base = row.baseHead;
+    const head = built?.commitShas.at(-1);
+    if (base === null || built === undefined || head === undefined) return 'unreachable';
+    const reading = new AbortController();
+    rereads.add(reading);
+    try {
+      const work = await ownDiffAfterLanding(row, base, head);
+      if (work === null) return 'unreachable';
+      const { commits, diff } = work;
+      const decisions = getJudgeConfig(db).decisions;
+      const gate = newestEvidenceOfKind(db, id, EvidenceKind.Gate);
+      const read = await checkAcceptance(
+        {
+          judge: opts.judge,
+          floors: {
+            first: decisions[JudgeDecision.Acceptance].floor,
+            second: decisions[JudgeDecision.AcceptanceSecond].floor,
+          },
+        },
+        {
+          task: { title: task.title, why: task.why, description: task.description },
+          criteria: task.acceptanceCriteria,
+          accepted: acceptedCriteria(db, id),
+          diff,
+          gate: { command: gate?.command ?? '', summary: gate?.summary ?? '' },
+          report: thisAttemptsReport(row.steps.findLast((s) => s.role === StepRole.Implement)),
+          workstreamId: id,
+          taskId: row.taskId,
+        },
+        reading.signal,
+      );
+      if (read === null || reading.signal.aborted) return 'not_ready';
+      const commitShas = commits.length > 0 ? commits : built.commitShas;
+      return opts.state.write((ctx): RereadOutcome => {
+        // Another pass may have read the run since: its read stands.
+        if (!needsReread(ctx.tx, getWorkstreamRow(ctx.tx, id))) return 'not_needed';
+        const criteria = readCriteria(ctx.tx, id, task, read);
+        // A criterion still unread is no read of it: the run is tried again later, not recorded as read.
+        if (
+          unreadProvable({
+            criteria: task.acceptanceCriteria,
+            accepted: acceptedCriteria(ctx.tx, id),
+            results: criteria,
+          }).length > 0
+        )
+          return 'not_ready';
+        insertEvidence(ctx, {
+          workstreamId: id,
+          kind: EvidenceKind.Acceptance,
+          command: null,
+          exitCode: null,
+          summary: acceptanceSummary(criteria),
+          logPath: null,
+          commitShas: [...commitShas],
+          detail: {
+            criteria,
+            unasked: read.unasked,
+            sentBack: false,
+            reviewFollows: false,
+            tryIt: false,
+          },
+        });
+        noteDeferredCriteria(ctx, {
+          projectId: row.projectId,
+          taskId: row.taskId,
+          taskTitle: task.title,
+          results: criteria,
+        });
+        const calls = productCalls(criteria);
+        if (commitShas.length > 0 && calls.length > 0)
+          raiseProductCallCard(ctx, {
+            workstreamId: id,
+            projectId: row.projectId,
+            taskTitle: task.title,
+            calls,
+          });
+        return 'read';
+      });
+    } finally {
+      rereads.delete(reading);
+    }
   }
 
   /**
@@ -6758,7 +7112,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       const watchpoints = await watchpointReadingAfter(id, row, checkout);
       const evalCoverage = await withLastBefore(row, await evalCoverageAfter(id, row, checkout));
       const forced =
-        (await reviewForcedAfter(id, ctl, row, checkout)) ?? watchpointReviewReason(watchpoints);
+        (await reviewForcedAfter(id, ctl, row, checkout)) ??
+        watchpointForcedReason(row, watchpoints);
       // With no Review after this step, the judge's flags on the new tests become follow-up tasks.
       const qa = await qaRoutingAfter(id, ctl, row, checkout);
       const testValue = await testValueFollowUpsAfter(id, ctl, row, checkout, forced);
@@ -7425,6 +7780,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       await Promise.all(matching.map(([id]) => runner.stop(id, reason)));
     },
     async stopAll(reason) {
+      // A pause only stops sessions; a re-read of a landed run is not one.
+      if (reason !== 'paused') for (const reading of rereads) reading.abort();
       await Promise.all([...active.keys()].map((id) => runner.stop(id, reason)));
     },
     isRunning: (id) => active.has(id),
@@ -7438,6 +7795,17 @@ export function createRunner(opts: RunnerOptions): Runner {
       return call;
     },
     isRestarting: (id) => restarting.has(id),
+    async rereadAcceptance(id) {
+      try {
+        return await rereadNow(id);
+      } catch (error) {
+        opts.logger.warn(
+          { workstreamId: id, err: error instanceof Error ? error.message : String(error) },
+          "a landed run's acceptance could not be read again",
+        );
+        return 'not_ready';
+      }
+    },
     isParked: (id) => active.get(id)?.parked === true,
     handOff(projectId, accountId, reason) {
       for (const c of active.values())

@@ -286,3 +286,29 @@ these stores. Add a line here when a migration adds or changes a store.
   claims, open Watch findings, `not_doing` findings) are read from its runs, not stored. Settings › Radar is the app
   setting `radar`, read through `RadarSettingsDto` with the defaults when missing. Topic writes emit
   `research.topic_changed`.
+
+## Finishing with no human gate
+
+- Migration 0149 (generated, additive: two new tables, their indexes and one column with a default, no table
+  rebuild; spec `docs/superpowers/specs/2026-12-01-a-linear-project-runs-to-done-design.md`):
+  - `qa_checklist_items` holds a step the builder can try once a finished task is in their hands (`step`,
+    `created_at`, `done_at` null while open), unique on (`workstream_id`, `step`) and listed by (`project_id`,
+    `goal_id`). The project, task and run cascade, since a step means nothing without them; the goal is SET NULL,
+    so a removed goal's steps fall to the project's own list. `store/qa-checklist.ts`: `addQaChecklistSteps` trims
+    the steps, drops empty ones, cuts each to 2000 characters and skips one the run already listed, answering how
+    many it added; `listQaChecklist` reads a goal's list, or the project's steps outside any goal, open first and
+    then oldest first, with the task's title; `setQaChecklistItemDone` ticks a step (keeping when it was first
+    ticked) or opens it again, and throws `NotFoundError` for an unknown id.
+  - `unproven_follow_ups` holds the fix task a run's unproven criteria were filed as and its `round`, keyed by the
+    source run, which cascades. The fix task is SET NULL, so a deleted fix task leaves a row that says the run's
+    fix is gone. `store/unproven-follow-ups.ts`: `setUnprovenFollowUp` inserts or replaces the task and round,
+    `unprovenFollowUpOf` reads a run's row, and `fixRoundOf` answers a fix task's round, 1 for any other task.
+  - `workstreams.loop` (not null, default false) says the project ran a Linear project to done when the run was
+    made. `insertWorkstream` stamps it once from `projectLoop` (`store/linear-loop.ts`, the app setting
+    `linear-loop.<projectId>` read through `LinearLoop`, null when unset or damaged), so turning the loop off never
+    changes how a run already made finishes.
+  - `followUpChainOf` (`store/follow-up-chain.ts`) answers a task's whole follow-up chain, root first: up through
+    `skipFollowUpSourceTask` and `followUpSourceTask` to the root, then breadth-first down through
+    `tasks.follow_up_of_task_id`, the `skip_follow_ups` of the node's runs and the follow-ups its runs filed at the
+    retry limit. A cycle stops it.
+  - None of these writes appends an event; the caller emits in its own write.

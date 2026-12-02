@@ -14,7 +14,7 @@ import { CardBriefBlock } from './card-brief';
 import { CardSurface } from './card-surface';
 import { acceptanceCounts, decisionLine } from './decision-line';
 import classes from './inbox-card.module.css';
-import { isTryItCard } from './permission-labels';
+import { isProductCallCard, isTryItCard } from './permission-labels';
 import { useCardAnswer } from './use-card-answer';
 import { useViewTaskButton } from './view-task';
 
@@ -71,6 +71,8 @@ export function AcceptanceCard({
   // A try-it card asks for a quick test of a change that is in the builder's hands: its body says what to do, and
   // it has no evidence to show.
   const tryIt = isTryItCard(item);
+  // The builder's own product call reads as that call: Right As It Is, Not Needed, Change It.
+  const productCall = isProductCallCard(item);
   // Review findings already filed as a task: the card names it on its last line and offers no Needs Work.
   const canSendBack = item.options.some((o) => o.label === AcceptanceChoice.SendBack);
   const followUpLine = canSendBack || tryIt ? null : (item.body.split('\n').at(-1) ?? null);
@@ -131,7 +133,7 @@ export function AcceptanceCard({
           canSendBack || tryIt
             ? {
                 label: tryIt ? 'What Is Still Broken' : 'What Needs to Change',
-                buttonLabel: tryIt ? 'Still Broken' : 'Needs Work',
+                buttonLabel: tryIt ? 'Still Broken' : productCall ? 'Change It' : 'Needs Work',
                 description: 'A new task to fix it gets this note.',
                 note,
                 onNote,
@@ -156,7 +158,7 @@ export function AcceptanceCard({
             : []
         }
         primary={{
-          label: tryIt ? 'Works' : 'Looks Done',
+          label: tryIt ? 'Works' : productCall ? 'Right As It Is' : 'Looks Done',
           loading: answer.pending,
           onClick: () => {
             answer.respond({ choice: AcceptanceChoice.Accept });

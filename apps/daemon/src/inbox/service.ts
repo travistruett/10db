@@ -133,6 +133,7 @@ import {
 import { applyGateHostChoice } from './gate-host-card';
 import { applyHazardChoice } from './hazard-card';
 import { GRANT_CALL_DETAIL, LIMIT_DETAIL } from './limit-card';
+import { OUT_OF_MOVES_DETAIL, OutOfMovesDetail, OutOfMovesKind } from './out-of-moves-card';
 import { applyMcpApproval } from './mcp-approval';
 import {
   acceptPlanReview,
@@ -798,9 +799,14 @@ export function createInboxService(deps: {
   onCheckAnswer?(ctx: WriteContext, item: InboxItemDto, answer: InboxAnswer): () => void;
   /**
    * Acts on an open acceptance card's answer inside the write that closes the card: Send back files a follow-up
-   * task. Throwing keeps the card open. The card never reaches `onParkedAnswer`.
+   * task. Throwing keeps the card open. The card never reaches `onParkedAnswer`. A function it returns runs once
+   * the write has committed.
    */
-  onAcceptanceAnswer?(ctx: WriteContext, item: InboxItemDto, answer: InboxAnswer): void;
+  onAcceptanceAnswer?(
+    ctx: WriteContext,
+    item: InboxItemDto,
+    answer: InboxAnswer,
+  ): (() => void) | undefined;
   /**
    * Acts on an open Look card's answer as `onAcceptanceAnswer` does an acceptance card's. A card that holds a
    * pull request answers with what runs once that write has committed: arming it, or closing it.
@@ -1165,6 +1171,15 @@ export function createInboxService(deps: {
         // Throwing keeps the flag open, as it does for any flag whose answer cannot be acted on.
         const stuck = current.detail?.[REDELIVER_KEY];
         if (typeof stuck === 'string') service.redeliver(stuck as InboxItemId);
+        // Spending more fix tasks, or taking checks off a task, is the builder's own call, never delegated.
+        // The detail is JSON read back from the database: a boundary, so parse it.
+        const outOfMoves = OutOfMovesDetail.safeParse(current.detail?.[OUT_OF_MOVES_DETAIL]);
+        if (
+          outOfMoves.success &&
+          outOfMoves.data.kind === OutOfMovesKind.Unproven &&
+          answerer !== Answerer.Builder
+        )
+          throw new InboxAnswerRefused('Only the builder answers this card');
         deps.onFlagAnswer?.(current, answer);
       }
       if (current.kind === InboxKind.Check && current.state === InboxState.Open) {
@@ -1229,7 +1244,8 @@ export function createInboxService(deps: {
         assertKnownChoice(item, answer);
         if (item.kind === InboxKind.Check) afterCommit = deps.onCheckAnswer?.(ctx, item, answer);
         if (item.kind === InboxKind.Plan) afterCommit = deps.onPlanAnswer?.(ctx, item, answer);
-        if (item.kind === InboxKind.Acceptance) deps.onAcceptanceAnswer?.(ctx, item, answer);
+        if (item.kind === InboxKind.Acceptance)
+          afterCommit = deps.onAcceptanceAnswer?.(ctx, item, answer);
         if (item.kind === InboxKind.Watchpoint)
           afterCommit = deps.onWatchpointAnswer?.(ctx, item, answer, answerer);
         // Parking ends the run, so no session is handed the answer: the card closes with it. It is

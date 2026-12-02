@@ -116,6 +116,8 @@ import {
   listBoardColumns,
   listEventsAfter,
   listGoalSummaries,
+  listQaChecklist,
+  setQaChecklistItemDone,
   listInbox,
   listLinearPosts,
   pageActivity,
@@ -1079,6 +1081,13 @@ export function createServices(deps: {
       if (working) await deps.runner.stopPassLane(task.workstreamId);
     },
     listGoals: (projectId) => listGoalSummaries(db, projectId),
+    listQaChecklist: (projectId, goalId) => {
+      getProject(db, projectId);
+      if (goalId !== null) getGoal(db, goalId);
+      return listQaChecklist(db, { projectId, goalId });
+    },
+    setQaChecklistItemDone: (id, done) =>
+      deps.state.write((ctx) => setQaChecklistItemDone(ctx, id, done)),
     humanTouch: (projectId) => {
       getProject(db, projectId);
       return { days: humanTouchDays(db, projectId, deps.clock.now()) };

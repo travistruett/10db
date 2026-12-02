@@ -1,9 +1,10 @@
 import { createEvalCandidateList } from './eval-candidate-list';
 import {
   applyAcceptanceAnswer,
-  raiseTryItCards,
-  recentlyShippedRuns,
-  type TryItDeps,
+  createUnprovenMoves,
+  recentlyLandedRuns,
+  settleFixTaskSource,
+  settleLandedRuns,
 } from '../acceptance';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -12,6 +13,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serve, upgradeWebSocket, type WebSocketServerLike } from '@hono/node-server';
 import {
+  AcceptanceChoice,
   AccountKind,
   Provider,
   ConversationOwnerKind,
@@ -46,7 +48,7 @@ import {
   type ShapeId,
   type SystemCheckDto,
   type CodexFeaturesDto,
-  type TaskId,
+  TaskId,
 } from '@10db/contracts';
 import {
   addStockHazardCommands,
@@ -152,6 +154,9 @@ import {
   createConventionReader,
   createLinearReconciler,
   createLinearReporter,
+  loopLinkHolderOf,
+  queueIssueCheck,
+  rereadLoopRuns,
   reporterConversations,
   reporterHooks,
   reporterSettings,
@@ -583,7 +588,6 @@ import {
   createSelfUpdateCardAnswers,
   githubHeadOfMain,
   githubMainIsAhead,
-  githubPullIsIn,
   holdBoth,
   midSessionWork,
   passesInUse,
@@ -1421,6 +1425,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     onAcceptanceAnswer: (ctx, item, answer) => {
       applyAcceptanceAnswer(ctx, item, answer);
+      // Accepting or dropping a criterion can make a loop issue's chain verified, so its status is checked now.
+      if (answer.choice !== AcceptanceChoice.Accept && answer.choice !== AcceptanceChoice.Drop)
+        return undefined;
+      const target = item.targets[0];
+      const holder =
+        target === undefined
+          ? null
+          : loopLinkHolderOf(ctx.tx, getWorkstreamRow(ctx.tx, target.workstreamId).taskId);
+      if (holder === null) return undefined;
+      queueIssueCheck(ctx, holder, `answer:${item.id}`);
+      return () => lateLinearReporter?.poke(holder);
     },
     onWatchpointAnswer: (ctx, item, answer, answerer) => {
       // Merge or Send Back on a Look card that holds a pull request: the shipper arms it or closes it once committed.
@@ -2078,8 +2093,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     shipper,
   });
+  const unprovenMoves = createUnprovenMoves(state);
   answerOutOfMovesCard = createOutOfMovesAnswers({
     db,
+    ...unprovenMoves,
+    dropUnproven: (id) => {
+      unprovenMoves.dropUnproven(id);
+      // Dropping the open checks can make a loop issue's chain verified, so its status is checked now.
+      const holder = loopLinkHolderOf(db, getWorkstreamRow(db, id).taskId);
+      if (holder === null) return;
+      state.write((ctx) => {
+        queueIssueCheck(ctx, holder, `dropped:${id}:${ctx.now}`);
+      });
+      lateLinearReporter?.poke(holder);
+    },
     moreFixes: (id, more, forceInside) => {
       shipper.moreFixes(id, more, forceInside);
     },
@@ -2910,31 +2937,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       );
     });
   };
-  // A change only the builder can check is asked once it is in their hands: merged, and for 10db's own repository
-  // installed, which the running build answers by comparing with the pull request's merge commit.
-  const tryItGh = createSystemGhExec(ghTools);
-  const pullIsInRunningBuild = githubPullIsIn(tryItGh, () => ({
-    env: delivery.networkEnv(),
-    timeoutMs: delivery.limits.networkTimeoutMs,
-  }));
-  const tryIt: TryItDeps = {
-    state,
-    log: logger,
-    installed: async (batch) => {
-      const build = opts.build ?? null;
-      if (build?.updatable !== true || build.repository === null || batch.prUrl === null)
-        return null;
-      if (batch.repo?.toLowerCase() !== build.repository.toLowerCase()) return null;
-      return pullIsInRunningBuild(build.repository, batch.prUrl, build.commit);
-    },
-  };
-  const tryItRaises = new Set<Promise<unknown>>();
-  const askToTryIt = (ids: readonly WorkstreamId[]): void => {
+  // A change that landed has what a session could still prove filed as fix tasks, and what only the builder can try
+  // put on the QA checklist. It is a bus subscriber's work and an hourly sweep's, so it never throws.
+  const settleLanded = (ids: readonly WorkstreamId[]): void => {
     if (ids.length === 0) return;
-    const raised = raiseTryItCards(tryIt, ids).finally(() => {
-      tryItRaises.delete(raised);
-    });
-    tryItRaises.add(raised);
+    try {
+      settleLandedRuns({ state, log: logger }, ids);
+    } catch (error) {
+      logger.warn({ err: error }, 'could not settle the landed runs');
+    }
   };
   /** Whether a queued run of the project waits to start again on the account (its card is still true). */
   const waitsToStart = (accountId: AccountId, projectId: ProjectId): boolean =>
@@ -2948,8 +2959,28 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       ],
       projectId,
     }).some((ws) => startWait(state.db, ws.id).waits > 0);
-  const askToTryItOfShippedBatches = (): void => {
-    askToTryIt(recentlyShippedRuns(state.db, clock.now().getTime()));
+  const settleRecentlyLanded = (): void => {
+    settleLanded(recentlyLandedRuns(state.db, clock.now().getTime()));
+  };
+  // A loop run that landed with no usable acceptance read is read again from its own commits. The judge calls are
+  // slow, so a pass that has not finished makes the next tick wait for the one after.
+  let rereadInFlight = false;
+  const rereadLandedLoopRuns = (): void => {
+    if (rereadInFlight) return;
+    rereadInFlight = true;
+    rereadLoopRuns({
+      state,
+      log: logger,
+      nowMs: clock.now().getTime(),
+      runner,
+      onQueued: (holder) => lateLinearReporter?.poke(holder),
+    })
+      .catch((error: unknown) => {
+        logger.warn({ err: error }, 'could not read the landed loop runs again');
+      })
+      .finally(() => {
+        rereadInFlight = false;
+      });
   };
   const unsubscribeSettled = bus.subscribe((event) => {
     if (event.type === EventType.TaskChanged) {
@@ -2957,13 +2988,22 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       resolveFinishedFailedCards(state.db, inbox);
       resolveRerunFailedCards(state.db, inbox);
       resolveCoveredFindingCards(state.db, inbox);
+      // A fix task that was cancelled leaves its run's checks with no attempt: that run raises its card now.
+      const changed = TaskId.safeParse(event.entityId);
+      if (changed.success) {
+        try {
+          settleFixTaskSource({ state, log: logger }, changed.data);
+        } catch (error) {
+          logger.warn({ err: error }, 'could not settle the run a fix task was filed for');
+        }
+      }
     } else if (event.type === EventType.BatchUpdated) {
       // A failed run's card has nothing left to decide once its pull request merged or its batch is gone.
       resolveOverBatchCards(state.db, inbox);
       resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
       const batchId = BatchId.safeParse(event.entityId);
       if (batchId.success) {
-        askToTryIt(listWorkstreamIdsInBatches(state.db, [batchId.data]));
+        settleLanded(listWorkstreamIdsInBatches(state.db, [batchId.data]));
         reviewRejectedAgain(batchId.data);
       }
     } else if (
@@ -2980,8 +3020,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       const ended = WorkstreamId.safeParse(event.entityId);
       if (ended.success) {
         reviewRejectedAgain(getWorkstreamRow(state.db, ended.data).batchId);
-        // A run delivered in place has no batch to ship: its change is in the builder's hands once it is done.
-        if (event.data['to'] === WorkstreamState.Done) askToTryIt([ended.data]);
+        // A run delivered in place has no batch to ship: its change has landed once it is done.
+        if (event.data['to'] === WorkstreamState.Done) settleLanded([ended.data]);
       }
     }
   });
@@ -3019,14 +3059,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
   if (closedAtStart > 0)
     logger.info({ closed: closedAtStart }, 'closed open cards with nothing left');
-  // An update that took restarts the daemon on the new build: the changes it holds are asked about now.
-  askToTryItOfShippedBatches();
+  // A restart settles the changes that landed while the daemon was down, and the hourly sweep retries any whose
+  // settling failed when they landed.
+  settleRecentlyLanded();
+  rereadLandedLoopRuns();
   // A review card closes a day after its batch shipped, with no event to say the day passed: look hourly.
   const REVIEW_CARD_SWEEP_MS = 60 * 60_000;
   let reviewCardSweep = clock.setTimeout(function sweepReviewCards() {
     try {
       resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
-      askToTryItOfShippedBatches();
+      settleRecentlyLanded();
+      rereadLandedLoopRuns();
     } catch (error) {
       logger.warn({ err: error }, 'review cards of shipped batches not swept');
     } finally {

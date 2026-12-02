@@ -22,6 +22,7 @@ function run(over: Partial<ReporterRun> = {}): ReporterRun {
     comments: new Map(),
     uploads: new Map(),
     noteSteers: false,
+    loop: false,
     pickedStatuses: new Set(),
     pickedLabels: new Set(),
     ...over,
@@ -135,6 +136,12 @@ describe('judgeReporterCall', () => {
       run({ noteSteers: true }),
       call(`${L}save_issue`, { id: 'iss-119', state: 'Ready for Release' }),
       'allow',
+    ],
+    [
+      'save_issue state a steering note names, in a loop project',
+      run({ noteSteers: true, loop: true }),
+      call(`${L}save_issue`, { id: 'iss-119', state: 'Ready for Release' }),
+      'deny',
     ],
     // The convention's label is added beside the status, never a label set replaced, even when the note steers.
     [

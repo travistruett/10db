@@ -2,10 +2,12 @@ import {
   AcceptanceChoice,
   Answerer,
   DelegableCard,
+  InboxKind,
   mintId,
   PermissionChoice,
   QuestionCategory,
   Urgency,
+  type AcceptanceCriterionResult,
   type AcceptanceDetail,
   type DelegationHours,
   type InboxItemDto,
@@ -15,6 +17,7 @@ import {
 import {
   createTestStore,
   getInboxItem,
+  insertInboxItem,
   listDecisions,
   listPermissionRules,
   pageActivity,
@@ -23,7 +26,7 @@ import {
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { seedWorkstream } from '../../test/fixtures';
-import { acceptedCriteria, applyAcceptanceAnswer, raiseAcceptanceCard } from '../acceptance';
+import { acceptedCriteria, applyAcceptanceAnswer, raiseProductCallCard } from '../acceptance';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { ESCALATED_KEY, SECRET_READ_KEY } from '../permissions';
 import { delegableKindOf, delegationCovers, readDelegation, setDelegation } from './delegation';
@@ -48,6 +51,7 @@ beforeEach(() => {
     onParkedAnswer: () => undefined,
     onAcceptanceAnswer: (ctx, item, answer) => {
       applyAcceptanceAnswer(ctx, item, answer);
+      return undefined;
     },
   });
 });
@@ -96,26 +100,49 @@ const readCard = (
 ) => askCard(ws, 'permission', `Allow ${toolName}?`, summary, { toolName, summary, ...extra });
 
 function acceptanceCard(ws: ReturnType<typeof seedWorkstream>, tryIt: boolean): InboxItemDto {
+  const criteria: AcceptanceCriterionResult[] = [
+    {
+      criterion: 'it works',
+      verdict: 'unclear',
+      note: 'read as unclear',
+      standing: 'product_call',
+    },
+  ];
+  if (!tryIt) {
+    const card = state.write((ctx) =>
+      raiseProductCallCard(ctx, {
+        workstreamId: ws.workstream.id,
+        projectId: ws.project.id,
+        taskTitle: ws.task.title,
+        calls: criteria,
+      }),
+    );
+    if (card === null) throw new Error('no card was raised');
+    return card;
+  }
+  // A Try it card is raised by the landed sweep; a stored one stays answerable.
   const detail: AcceptanceDetail = {
-    criteria: [{ criterion: 'it works', verdict: 'not_met', note: 'read as not met' }],
+    criteria,
     unasked: null,
     sentBack: false,
     reviewFollows: false,
-    tryIt,
+    tryIt: true,
   };
-  const card = state.write((ctx) =>
-    raiseAcceptanceCard(ctx, {
-      workstreamId: ws.workstream.id,
+  return state.write((ctx) =>
+    insertInboxItem(ctx, {
       projectId: ws.project.id,
-      taskTitle: ws.task.title,
+      kind: InboxKind.Acceptance,
+      title: 'Try it',
+      body: 'Did it work?',
+      options: [{ label: AcceptanceChoice.Accept, description: 'It works' }],
+      recommendation: null,
+      category: 'product',
+      urgency: 'normal',
       detail,
-      reviewFollows: false,
-      evalLines: [],
-      commits: 1,
+      foldKey: null,
+      targets: [{ workstreamId: ws.workstream.id, sessionId: null }],
     }),
   );
-  if (card === null) throw new Error('no card was raised');
-  return card;
 }
 
 function delegate(

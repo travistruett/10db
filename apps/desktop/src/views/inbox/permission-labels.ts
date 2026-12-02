@@ -1,5 +1,7 @@
 import {
   AcceptanceChoice,
+  BuilderOwns,
+  builderOwnsOf,
   CheckChoice,
   InboxKind,
   MCP_TOOL_GRANT_DETAIL,
@@ -115,6 +117,24 @@ const TRY_IT_WORDS: Readonly<Record<string, string>> = {
   [AcceptanceChoice.Drop]: 'Skip',
 };
 
+/**
+ * The acceptance card that asks for the builder's own product call (declared Product and Taste): it is the
+ * builder's call to make, so its answers read as that call, not as a check of the work.
+ */
+export function isProductCallCard(item: InboxItemDto): boolean {
+  return (
+    item.kind === InboxKind.Acceptance &&
+    builderOwnsOf({ detail: item.detail, kind: item.kind }) === BuilderOwns.ProductAndTaste
+  );
+}
+
+/** The product-call card's answers. The stored choices are the acceptance ones. */
+const PRODUCT_CALL_WORDS: Readonly<Record<string, string>> = {
+  [AcceptanceChoice.Accept]: 'Right As It Is',
+  [AcceptanceChoice.Drop]: 'Not Needed',
+  [AcceptanceChoice.SendBack]: 'Change It',
+};
+
 /** A proposal card about a principle: the daemon puts the principle's id in its detail. */
 export function isPrincipleCard(item: InboxItemDto): boolean {
   return item.kind === InboxKind.Proposal && typeof item.detail?.['principleId'] === 'string';
@@ -139,6 +159,7 @@ export function optionLabel(
       : words;
   }
   if (isTryItCard(item)) return TRY_IT_WORDS[option.label] ?? option.label;
+  if (isProductCallCard(item)) return PRODUCT_CALL_WORDS[option.label] ?? option.label;
   if (item.kind === InboxKind.Proposal) {
     const words = proposalWords(item, option.label);
     if (words !== null) return words;

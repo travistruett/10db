@@ -29,6 +29,7 @@ import { goalKeys } from './goal-queries';
 import { cardTypesKeys } from './card-types-queries';
 import { humanTouchKeys } from './human-touch-queries';
 import { acceptanceFiguresKeys } from './acceptance-queries';
+import { qaChecklistKeys } from './qa-checklist-queries';
 import { rigorFiguresKeys } from './rigor-figures-queries';
 import { evalsKeys } from './evals-queries';
 import { HAZARD_ASSESSMENT_KEY } from './hazard-queries';
@@ -84,6 +85,8 @@ const WORK: readonly QueryKey[] = [
   queryKeys.runs,
   ['tasks'],
   goalKeys.all,
+  // A run's change landing adds its checklist steps, with no event of their own.
+  qaChecklistKeys.all,
 ];
 /** The batch sheet's proposal: its candidates, claims and step plans follow all of these. */
 const CANDIDATES: QueryKey = ['candidates'];
@@ -118,6 +121,7 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
     skipKeys.all,
     rigorFiguresKeys.all,
     acceptanceFiguresKeys.all,
+    qaChecklistKeys.all,
     shapeKeys.startCountsAll,
     // A follow-up's issue line follows its source, which a cancel releases.
     linearPostKeys.all,

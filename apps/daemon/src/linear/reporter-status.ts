@@ -78,11 +78,18 @@ export function canMove(transition: LinearTransition, step: LinearStatusStep | u
   return step.state !== null || step.label !== null;
 }
 
-/** An update's status move in words for the reporter's brief: the convention's step, the default, or none. */
+/**
+ * An update's status move in words for the reporter's brief: the convention's step, the default, or none. A
+ * landing in a loop project moves to Done when the issue's whole chain landed verified and to the review status
+ * otherwise; 10db reads the chain and answers which in `report_linear_post`.
+ */
 export function moveText(
   transition: LinearTransition | null,
   step: LinearStatusStep | undefined,
+  loop = false,
 ): string {
+  if (loop && transition === LinearTransition.Landed)
+    return "to the team's Done status (the completed-type one) when the issue's whole chain landed verified, else to its review status; 10db decides and answers in `next`";
   if (transition === null || !canMove(transition, step)) return 'none';
   if (step === undefined) return `to ${DEFAULT_MOVE_TEXT[transition] ?? ''}`;
   const parts = [
@@ -161,6 +168,34 @@ function firstUnstarted(statuses: readonly TeamStatus[]): TeamStatus | null {
   const unstarted = statuses.filter((s) => s.type === LinearStatusType.Unstarted);
   if (positioned(unstarted)) return [...unstarted].sort(byPosition)[0] ?? null;
   return unstarted.length === 1 ? (unstarted[0] ?? null) : null;
+}
+
+/**
+ * The team's Done status, the one a verified loop issue moves to: the completed-type status with the lowest
+ * position; with no positions, the one named done (in any case), else the only completed one. Null when several
+ * unnamed completed statuses leave it a guess.
+ */
+export function doneStatus(statuses: readonly TeamStatus[]): TeamStatus | null {
+  const completed = statuses.filter((s) => s.type === LinearStatusType.Completed);
+  if (completed.length === 0) return null;
+  if (positioned(completed)) return [...completed].sort(byPosition)[0] ?? null;
+  const named = completed.find((s) => s.name.toLowerCase() === 'done');
+  if (named !== undefined) return named;
+  return completed.length === 1 ? (completed[0] ?? null) : null;
+}
+
+/**
+ * The step a landing takes in a loop project, in place of the convention's landed step: Done when the issue's
+ * whole chain landed verified, else the review status, so an unread, unproven or open chain never reads as
+ * finished. With no Done status to name, a verified landing moves nothing.
+ */
+export function loopLandedStep(input: {
+  readonly verified: boolean;
+  readonly statuses: readonly TeamStatus[];
+  readonly review: LinearStatusStep | undefined;
+}): LinearStatusStep | undefined {
+  if (!input.verified) return input.review;
+  return { state: doneStatus(input.statuses)?.name ?? null, label: null };
 }
 
 /** What the recorded updates say of the issue: where 10db left it, and how recent the newest of them is. */
@@ -307,6 +342,11 @@ export function pickStatusMove(input: {
   readonly statuses: readonly TeamStatus[];
   readonly lastSet: LastStatusSet | null;
   readonly runPick?: string | null;
+  /**
+   * 10db owns the issue's started statuses (a loop issue): a status the builder set since 10db's last, while the
+   * issue is in a started type, is moved anyway. A completed or any other closed type is still left alone.
+   */
+  readonly ownsStarted?: boolean;
 }): StatusMove | null {
   const { transition, step, statuses } = input;
   // An update that happened before the newest recorded one that could move the issue is behind it: a retry of
@@ -316,7 +356,9 @@ export function pickStatusMove(input: {
   const picked = statuses.find((s) => s.name === (input.runPick ?? null));
   // A run that already picked a status found the issue where 10db left it; only its first pick asks. A status
   // the builder set since 10db's last is theirs: nothing moves it, and no step's label is added to it.
-  if (picked === undefined && lastSet !== null && lastSet !== input.current.name) return null;
+  const owned = input.ownsStarted === true && isStarted(input.current);
+  if (picked === undefined && lastSet !== null && lastSet !== input.current.name && !owned)
+    return null;
   const current = picked ?? input.current;
   if (!MOVABLE.has(current.type)) return null;
   if (step === undefined) {

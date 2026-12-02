@@ -1,6 +1,9 @@
 import {
   AcceptanceDetail,
+  BuilderOwns,
   CardBrief,
+  CardDecider,
+  decisionDetail,
   GUARDRAIL_DIFF_DETAIL,
   GuardrailDiffDetail,
   InboxKind,
@@ -20,7 +23,15 @@ import {
   type Json,
 } from '@10db/db';
 import { z } from 'zod';
-import { stampFile } from '../src/inbox';
+import {
+  BY_ANSWER,
+  CardTier,
+  decidedByBuilder,
+  flagCard,
+  OutOfMovesKind,
+  outOfMovesFields,
+  stampFile,
+} from '../src/inbox';
 
 /**
  * Seeds one open question card for the stakeholder-questions end-to-end check. A lane would raise it
@@ -33,12 +44,20 @@ const Seed = z.object({
   projectId: ProjectId,
   title: z.string().min(1),
   body: z.string(),
-  options: z.array(InboxOption).min(1),
+  /** The card's answers; an `unproven` card takes its own. */
+  options: z.array(InboxOption).default([]),
   /** The brief an acceptance card opens with, as the builders write it. */
   brief: CardBrief.nullable().default(null),
   workspaces: z.array(z.object({ teamId: z.string().min(1), teamName: z.string() })).default([]),
   people: z.array(PersonInput).default([]),
   acceptance: AcceptanceDetail.nullable().default(null),
+  /** With `acceptance`: the card asks for the builder's product call, as the one raised at the gate does. */
+  productCall: z.boolean().default(false),
+  /** Writes the Out of moves card of a landed run's unproven checks, with its own answers, instead of the rest. */
+  unproven: z
+    .object({ criteria: z.array(z.string().min(1)).min(1), attempts: z.number().int().positive() })
+    .nullable()
+    .default(null),
   /** A lane's write to a guardrail file, as the watcher raises its card: the file's stamp is read from disk here. */
   stray: z
     .object({ root: z.string().min(1), path: z.string().min(1), diff: GuardrailDiffDetail })
@@ -57,31 +76,75 @@ const strayDetail = (stray: NonNullable<typeof seed.stray>): Record<string, Json
   foldKey: `stray-write:${seed.projectId}:${stray.path}`,
   [GUARDRAIL_DIFF_DETAIL]: stray.diff,
 });
-store.write((ctx) =>
-  insertInboxItem(ctx, {
-    projectId: seed.projectId,
-    kind:
-      seed.stray !== null
-        ? InboxKind.Flag
-        : seed.acceptance === null
-          ? InboxKind.Question
-          : InboxKind.Acceptance,
-    title: seed.title,
-    body: seed.body,
-    options: seed.options,
-    recommendation: null,
-    category: QuestionCategory.Product,
-    urgency: Urgency.Normal,
-    detail:
-      seed.stray !== null
-        ? strayDetail(seed.stray)
-        : seed.brief === null || seed.acceptance === null
-          ? seed.acceptance
-          : withBrief(seed.acceptance, seed.brief, seed.options),
-    foldKey: null,
-    targets: [],
-  }),
-);
+const acceptanceDetail = (acceptance: AcceptanceDetail) => {
+  // A product-call card is declared the builder's, as `raiseProductCallCard` stores it.
+  const declared = {
+    ...acceptance,
+    ...(seed.productCall
+      ? decisionDetail({ decider: CardDecider.Builder, owns: BuilderOwns.ProductAndTaste })
+      : {}),
+  };
+  return seed.brief === null ? declared : withBrief(declared, seed.brief, seed.options);
+};
+const { unproven } = seed;
+if (unproven !== null) {
+  // The card of a landed run's checks that fix tasks could not prove, as `raiseUnprovenOutOfMoves` raises it. It
+  // names no run, so its answers act on nothing.
+  const { options, detail, brief } = outOfMovesFields({
+    kind: OutOfMovesKind.Unproven,
+    more: 1,
+    batchId: null,
+    workstreamId: null,
+    subject: seed.title,
+  });
+  const attempts = String(unproven.attempts);
+  store.write((ctx) =>
+    flagCard(ctx, {
+      projectId: seed.projectId,
+      workstreamId: null,
+      tier: CardTier.Ask,
+      urgency: Urgency.High,
+      closesWhen: BY_ANSWER,
+      decision: decidedByBuilder(BuilderOwns.OutOfMoves),
+      title: seed.title,
+      brief,
+      body: [
+        `10db filed fix tasks for these checks, and they are still unproven after ${attempts} attempts:`,
+        ...unproven.criteria.map((c) => `- ${c}`),
+      ].join('\n'),
+      options,
+      detail,
+      foldKey: `e2e-unproven:${seed.title}`,
+    }),
+  );
+} else {
+  if (seed.options.length === 0) throw new Error('a seeded card needs options');
+  store.write((ctx) =>
+    insertInboxItem(ctx, {
+      projectId: seed.projectId,
+      kind:
+        seed.stray !== null
+          ? InboxKind.Flag
+          : seed.acceptance === null
+            ? InboxKind.Question
+            : InboxKind.Acceptance,
+      title: seed.title,
+      body: seed.body,
+      options: seed.options,
+      recommendation: null,
+      category: QuestionCategory.Product,
+      urgency: Urgency.Normal,
+      detail:
+        seed.stray !== null
+          ? strayDetail(seed.stray)
+          : seed.acceptance === null
+            ? null
+            : acceptanceDetail(seed.acceptance),
+      foldKey: null,
+      targets: [],
+    }),
+  );
+}
 if (seed.workspaces.length > 0)
   store.write((ctx) => {
     setAppSetting(ctx, 'slack.workspaces', seed.workspaces);

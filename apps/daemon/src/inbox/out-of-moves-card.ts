@@ -29,8 +29,8 @@ export type OutOfMovesChoice = (typeof OutOfMovesChoice)[keyof typeof OutOfMoves
 
 /**
  * What ran out of moves: a batch's ship gate, a run's retries, a run's recovery, a pull request's CI fixes,
- * a run that stalled again after its one restart, or a run
- * that made no changes at all.
+ * a run that stalled again after its one restart, a run
+ * that made no changes at all, or a landed run whose checks fix tasks could not prove.
  */
 export const OutOfMovesKind = {
   Gate: 'gate',
@@ -39,6 +39,7 @@ export const OutOfMovesKind = {
   Ci: 'ci',
   Stall: 'stall',
   NothingBuilt: 'nothing_built',
+  Unproven: 'unproven',
 } as const;
 export type OutOfMovesKind = (typeof OutOfMovesKind)[keyof typeof OutOfMovesKind];
 
@@ -107,6 +108,12 @@ function options(input: {
               : 'Leaves this task out and ships the finished tasks; with none finished, cancels it and gives up the work',
         },
       ];
+    case OutOfMovesKind.Unproven:
+      return [
+        { label: OutOfMovesChoice.More, description: 'Files one more fix task' },
+        { label: OutOfMovesChoice.Change, description: 'Files one fix task with your note' },
+        { label: OutOfMovesChoice.Drop, description: 'Takes these checks off the task' },
+      ];
     case OutOfMovesKind.Run:
     case OutOfMovesKind.Recovery:
       return [
@@ -140,6 +147,7 @@ const HAPPENED: Readonly<Record<OutOfMovesKind, string>> = {
   [OutOfMovesKind.Ci]: "10db used up its fixes on a pull request's failing checks",
   [OutOfMovesKind.Stall]: 'A run stalled again after its one restart',
   [OutOfMovesKind.NothingBuilt]: 'A run ended with no changes at all',
+  [OutOfMovesKind.Unproven]: '10db could not prove some checks on a change that has landed',
 };
 
 const DID: Readonly<Record<OutOfMovesKind, string>> = {
@@ -149,6 +157,8 @@ const DID: Readonly<Record<OutOfMovesKind, string>> = {
   [OutOfMovesKind.Ci]: 'Started fix sessions and reran the checks as often as its limits allow.',
   [OutOfMovesKind.Stall]: 'Restarted the run once from its latest handoff.',
   [OutOfMovesKind.NothingBuilt]: 'Ran the task and found it changed nothing.',
+  [OutOfMovesKind.Unproven]:
+    'Filed fix tasks for the checks it could not prove, and checked again after each landed.',
 };
 
 const IF_LEFT: Readonly<Record<OutOfMovesKind, string>> = {
@@ -158,6 +168,8 @@ const IF_LEFT: Readonly<Record<OutOfMovesKind, string>> = {
   [OutOfMovesKind.Ci]: 'Stays here. The pull request stays open and unmerged until you answer.',
   [OutOfMovesKind.Stall]: 'Closes itself if the run moves again; until then it waits on you.',
   [OutOfMovesKind.NothingBuilt]: 'Stays here. The task goes no further until you answer.',
+  [OutOfMovesKind.Unproven]:
+    'Stays here. The change stays landed, and these checks stay unproven until you answer.',
 };
 
 /**
@@ -231,6 +243,13 @@ export interface OutOfMovesMoves {
   ): Promise<'restarted' | 'stop_hung' | 'not_active'>;
   /** A stop that did not finish: the run keeps its record and the card comes back. */
   stopHung(id: WorkstreamId): void;
+  /**
+   * Files one fix task for the landed run's open checks, with `note` or the attempt line, and counts it as the
+   * next round. It refuses when no check is open, so the card stays.
+   */
+  fixUnproven(id: WorkstreamId, note: string | null): void;
+  /** Takes the landed run's open checks off every task of its fix chain. */
+  dropUnproven(id: WorkstreamId): void;
   readonly log: Logger;
 }
 
@@ -316,6 +335,13 @@ export function createOutOfMovesAnswers(
         if (choice === OutOfMovesChoice.More) restart(card.workstreamId);
         else if (choice === OutOfMovesChoice.Change) restart(card.workstreamId, note);
         else cancel(card.workstreamId);
+        return;
+      }
+      case OutOfMovesKind.Unproven: {
+        if (card.workstreamId === null) return;
+        if (choice === OutOfMovesChoice.More) deps.fixUnproven(card.workstreamId, null);
+        else if (choice === OutOfMovesChoice.Change) deps.fixUnproven(card.workstreamId, note);
+        else deps.dropUnproven(card.workstreamId);
         return;
       }
       case OutOfMovesKind.Ci:
