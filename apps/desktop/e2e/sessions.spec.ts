@@ -1148,8 +1148,8 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   });
   // Every item is a tagged row, set-aside ones too, with a chip per tag; a row opens in the drawer.
   const actRow = page.getByRole('button', { name: /Drop the lane profile's disallowed list/ });
-  await expect(page.getByRole('radio', { name: 'Act 1' })).toBeVisible();
-  await expect(page.getByRole('radio', { name: 'Set aside 1' })).toBeVisible();
+  await expect(page.getByText('Act 1', { exact: true })).toBeVisible();
+  await expect(page.getByText('Set aside 1', { exact: true })).toBeVisible();
   await scan(page, [1280, 480], 'a filed report');
   await actRow.click();
   const finding = page
@@ -1160,14 +1160,15 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await expect(finding.getByText('Primary')).toBeVisible();
   await expect(finding.getByText(/^1 of \d$/)).toBeVisible();
 
-  // Home now lists the report to read, and the panel's Home row counts it.
+  // Home now lists the report to read, and the panel's Home row counts it; with no topic saved yet, the
+  // starters stay.
   await page.goto('/radar');
   const toRead = page.getByRole('region', { name: 'To read' });
   await expect(toRead.getByText('Should the lane profile list fewer entries?')).toBeVisible();
   await expect(
     page.getByRole('navigation', { name: 'Radar panel' }).getByText('1 to read'),
   ).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Keep watching' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Keep watching' })).toBeVisible();
 
   // The Inbox holds a card that opens the report, and it closes once every finding is acted on.
   await page.goto('/inbox');
@@ -1201,7 +1202,6 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   // The next finding is a step away in the drawer; Not Doing This wants a reason, then the row says what it
   // became.
   const tryRow = page.getByRole('button', { name: /Try the new tool search flag on one lane/ });
-  await actRow.click();
   await finding.getByRole('button', { name: 'Next finding' }).click();
   await expect(finding.getByText('Try the new tool search flag on one lane')).toBeVisible();
   await finding.getByRole('button', { name: 'Not Doing This' }).click();
@@ -1212,6 +1212,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await dialog.getByRole('textbox', { name: 'Reason' }).fill('One lane tells us nothing yet.');
   await dialog.getByRole('textbox', { name: 'Reason' }).press('Meta+Enter');
   await expect(dialog).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await expect(tryRow).toContainText('Not doing');
   await expect(page.getByText('2 of 2 decided')).toBeVisible();
 

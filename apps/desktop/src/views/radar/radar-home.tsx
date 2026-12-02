@@ -67,7 +67,7 @@ export function RadarHome({
       <TitleRow title="Radar" />
       <Stack gap="lg">
         <PageIntro
-          description="Radar keeps up with releases, posts and practices, and tells you what they mean for your projects."
+          description="Releases, posts and practices, checked against your projects."
           guide={<GuideLink onOpen={guide.opener.onOpen}>{RADAR_GUIDE}</GuideLink>}
         />
         <section aria-labelledby="radar-check-now">

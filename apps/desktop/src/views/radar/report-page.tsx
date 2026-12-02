@@ -53,43 +53,37 @@ function scopeWords(run: ResearchRunDto, projects: readonly ProjectViewDto[]): s
   return count(run.projectIds.length, 'project', 'projects');
 }
 
-/**
- * What the byline says: what the run checks against and on which account and, once it stops, when, how long,
- * what it read and what it cost. The working line under it says what it is doing now, so a running byline says nothing more.
- */
+/** What the byline says: what the run checks (or checked) against, and on which account. */
 function bylineOf(
   run: ResearchRunDto,
-  findings: readonly ResearchFindingDto[],
   projects: readonly ProjectViewDto[],
   account: string | null,
 ): string {
   const scope = scopeWords(run, projects);
-  const on = account === null ? null : `on ${account}`;
-  switch (run.state) {
-    case ResearchRunState.Queued:
-      return [`Waiting to check against ${scope}`, on].filter((p) => p !== null).join(' · ');
-    case ResearchRunState.Running:
-      return [`Checking against ${scope}`, on].filter((p) => p !== null).join(' · ');
-    case ResearchRunState.Filed:
-    case ResearchRunState.CutShort:
-    case ResearchRunState.Failed: {
-      const files = new Set(findings.flatMap((f) => f.evidencePaths)).size;
-      const read = [
-        run.sourcesRead > 0 ? count(run.sourcesRead, 'source', 'sources') : null,
-        files > 0 ? count(files, 'file', 'files') : null,
-      ].filter((part): part is string => part !== null);
-      return [
-        `Checked against ${scope}`,
-        on,
-        runWhen(run.endedAt ?? run.startedAt),
-        took(run),
-        read.length === 0 ? null : `read ${read.join(' and ')}`,
-        run.tokens === null ? null : tokenWords(run.tokens),
-      ]
-        .filter((part): part is string => part !== null)
-        .join(' · ');
-    }
-  }
+  const verb =
+    run.state === ResearchRunState.Queued
+      ? 'Waiting to check against'
+      : run.state === ResearchRunState.Running
+        ? 'Checking against'
+        : 'Checked against';
+  return account === null ? `${verb} ${scope}` : `${verb} ${scope} on ${account}`;
+}
+
+/** The run's own facts, under the report: when it finished, how long it took, what it read and what it cost. */
+function runFacts(run: ResearchRunDto, findings: readonly ResearchFindingDto[]): string {
+  const files = new Set(findings.flatMap((f) => f.evidencePaths)).size;
+  const read = [
+    run.sourcesRead > 0 ? count(run.sourcesRead, 'source', 'sources') : null,
+    files > 0 ? count(files, 'file', 'files') : null,
+  ].filter((part): part is string => part !== null);
+  return [
+    runWhen(run.endedAt ?? run.startedAt),
+    took(run),
+    read.length === 0 ? null : `read ${read.join(' and ')}`,
+    run.tokens === null ? null : tokenWords(run.tokens),
+  ]
+    .filter((part): part is string => part !== null)
+    .join(' · ');
 }
 
 function Gone() {
@@ -184,7 +178,6 @@ function LoadedReport({
         <PageIntro
           description={bylineOf(
             run,
-            findings,
             projects,
             accountWords(accounts?.find((a) => a.id === run.accountId)?.kind),
           )}
@@ -276,6 +269,11 @@ function LoadedReport({
               setTraced({ ...record, label });
             }}
           />
+        )}
+        {working ? null : (
+          <Text fz={12} c="dimmed">
+            {runFacts(run, findings)}
+          </Text>
         )}
       </Stack>
       <RunSessionDrawer

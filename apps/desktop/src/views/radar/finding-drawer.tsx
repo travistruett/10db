@@ -46,7 +46,7 @@ function forProject(
 /** A set-aside item, read only: what the run read, why it left it out, and its note. */
 function AsideBody({ item }: { readonly item: Extract<ReportItem, { kind: 'aside' }> }) {
   return (
-    <Stack gap="lg" px="lg" py="md">
+    <Stack gap="lg" pt="xs">
       <Stack gap={4}>
         <Title order={2} fz={18} fw={600} lh={1.35} c="var(--mantine-color-bright)">
           {item.entry.title}
@@ -141,6 +141,8 @@ export function FindingDrawer({
               color="gray"
               aria-label="Previous finding"
               disabled={previous === undefined}
+              // A step with nowhere to go fades rather than taking the disabled fill.
+              style={{ background: 'transparent' }}
               onClick={() => {
                 if (previous !== undefined) onOpen(previous.id);
               }}
@@ -154,6 +156,8 @@ export function FindingDrawer({
               color="gray"
               aria-label="Next finding"
               disabled={next === undefined}
+              // A step with nowhere to go fades rather than taking the disabled fill.
+              style={{ background: 'transparent' }}
               onClick={() => {
                 if (next !== undefined) onOpen(next.id);
               }}
@@ -182,7 +186,7 @@ export function FindingDrawer({
     >
       {item?.kind === 'aside' ? <AsideBody item={item} /> : null}
       {finding === undefined ? null : (
-        <Stack gap="lg" px="lg" py="md">
+        <Stack gap="lg" pt="xs">
           <Stack gap={4}>
             <Title order={2} fz={18} fw={600} lh={1.35} c="var(--mantine-color-bright)">
               {finding.title}

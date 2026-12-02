@@ -97,7 +97,8 @@ export function FindingActions({
     setDialog(null);
   };
   return (
-    <Stack gap={6}>
+    // The drawer's bottom bar sets its actions at its right: this row takes the bar's width, so Discuss sits left.
+    <Stack gap={6} style={{ flex: 1 }}>
       {problem === null ? null : (
         <Text size="xs" c="red" role="alert" ta="right">
           {problem}
