@@ -1,0 +1,1 @@
+ALTER TABLE `research_runs` ADD `archived_at` text;

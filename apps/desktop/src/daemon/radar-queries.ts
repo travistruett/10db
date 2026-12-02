@@ -197,6 +197,22 @@ export function useDiscussReport(id: ResearchRunId) {
   });
 }
 
+/** Archive or Unarchive a one-off check; the daemon's run event refreshes the lists. */
+export function useArchiveRun(id: ResearchRunId) {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async (archived: boolean) => {
+      const route = client.radar.runs[':id'][archived ? 'archive' : 'unarchive'];
+      return readJson(await route.$post({ param: { id } }), ResearchRunDto);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: radarKeys.all });
+    },
+  });
+}
+
 /** A finding by id, for a link that knows only the finding (a Knowledge record's source). */
 export function useRadarFinding(id: ResearchFindingId | null) {
   const { client } = useDaemon();

@@ -25,7 +25,7 @@ import {
   type ResearchTrigger,
   type TaskId,
 } from '@10db/contracts';
-import { asc, desc, eq, inArray } from 'drizzle-orm';
+import { asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 
@@ -107,6 +107,7 @@ export function toResearchRunDto(
     target: targetOf(row),
     accountId: row.accountId,
     topicId: row.topicId,
+    archivedAt: row.archivedAt,
     state: row.state,
     startedAt: row.startedAt,
     endedAt: row.endedAt,
@@ -181,11 +182,12 @@ export function requireResearchRun(db: DbReader, id: ResearchRunId): ResearchRun
   return row;
 }
 
-/** Runs newest first, each with its tally. */
+/** Runs newest first, each with its tally; archived runs are left out (search still finds them). */
 export function listResearchRuns(db: DbReader, limit = 100): ResearchRunDto[] {
   const rows = db
     .select()
     .from(schema.researchRuns)
+    .where(isNull(schema.researchRuns.archivedAt))
     .orderBy(desc(schema.researchRuns.startedAt), desc(schema.researchRuns.id))
     .limit(limit)
     .all();
@@ -288,6 +290,31 @@ export function markResearchRunRunning(
     .where(eq(schema.researchRuns.id, id))
     .run();
   emitRun(w, id);
+}
+
+/**
+ * Archives a settled one-off check, or brings it back. Nothing is deleted: the report stays readable and
+ * searchable. A run still going, or one a topic made, is refused with the reason.
+ */
+export function setResearchRunArchived(
+  w: WriteContext,
+  id: ResearchRunId,
+  archived: boolean,
+): ResearchRunRow {
+  const run = requireResearchRun(w.tx, id);
+  if (run.topicId !== null)
+    throw new ConflictError('Only a one-off check can be archived, not a topic’s run.');
+  if (archived && !isSettled(run))
+    throw new ConflictError('A check that is still running cannot be archived.');
+  if ((run.archivedAt !== null) === archived) return run;
+  const row = w.tx
+    .update(schema.researchRuns)
+    .set({ archivedAt: archived ? w.now : null, updatedAt: w.now })
+    .where(eq(schema.researchRuns.id, id))
+    .returning()
+    .get();
+  emitRun(w, id);
+  return row;
 }
 
 function isSettled(run: ResearchRunRow): boolean {

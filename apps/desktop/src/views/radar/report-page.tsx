@@ -17,14 +17,16 @@ import {
   Text,
   Tooltip,
 } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
 import { IconDots, IconRadar2 } from '@tabler/icons-react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAccounts } from '../../daemon/account-queries';
 import { DaemonRequestError } from '../../daemon/client';
 import type { RecordRef, TracedRecord } from '../../daemon/knowledge-queries';
-import { useResearchRun } from '../../daemon/radar-queries';
+import { useArchiveRun, useResearchRun } from '../../daemon/radar-queries';
 import { useTopicNames } from '../../daemon/radar-topic-queries';
+import { ARCHIVE_HINT } from './radar-row-menu';
 import { runLabel } from './run-label';
 import { ContentWidth } from '../../shell/content-width';
 import { HINTED_MENU_WIDTH, MenuItemText } from '../../shell/menu-item-text';
@@ -156,6 +158,7 @@ function LoadedReport({
   useEffect(() => {
     if (filed) markReportSeen(run.id);
   }, [filed, run.id]);
+  const archive = useArchiveRun(run.id);
   const again = useRunAgain(run, (next) => {
     // A topic's run goes back to its page, where the new report is listed; a one-off's goes to its report.
     if (run.topicId !== null)
@@ -177,11 +180,23 @@ function LoadedReport({
       <TitleRow title={runLabel(run, topicNames)} />
       <Stack gap="lg">
         <PageIntro
-          description={bylineOf(
-            run,
-            projects,
-            accountWords(accounts?.find((a) => a.id === run.accountId)?.kind),
-          )}
+          description={
+            <>
+              {bylineOf(
+                run,
+                projects,
+                accountWords(accounts?.find((a) => a.id === run.accountId)?.kind),
+              )}
+              {run.archivedAt === null ? null : (
+                <>
+                  {' · '}
+                  <Text span c="dimmed">
+                    Archived
+                  </Text>
+                </>
+              )}
+            </>
+          }
           actions={
             working ? undefined : (
               <Group gap="xs" wrap="nowrap">
@@ -240,6 +255,34 @@ function LoadedReport({
                             />
                           </Menu.Item>
                         ) : null}
+                        {run.topicId !== null ? null : (
+                          <Menu.Item
+                            disabled={archive.isPending}
+                            onClick={() => {
+                              archive.mutate(run.archivedAt === null, {
+                                onError: (error) => {
+                                  notifications.show({
+                                    color: 'red',
+                                    title:
+                                      run.archivedAt === null
+                                        ? 'Couldn’t archive the report'
+                                        : 'Couldn’t unarchive the report',
+                                    message: error.message,
+                                  });
+                                },
+                              });
+                            }}
+                          >
+                            {run.archivedAt === null ? (
+                              <MenuItemText label="Archive" hint={ARCHIVE_HINT} />
+                            ) : (
+                              <MenuItemText
+                                label="Unarchive"
+                                hint="Shows it in the rail and Home again."
+                              />
+                            )}
+                          </Menu.Item>
+                        )}
                         {run.conversationId === null ? null : (
                           <Menu.Item
                             onClick={() => {
