@@ -7,20 +7,11 @@ import {
   type PrecedentAnswer,
   type PrecedentCandidateDto,
 } from '@10db/contracts';
-import {
-  Alert,
-  Box,
-  Code,
-  Paper,
-  SegmentedControl,
-  Spoiler,
-  Stack,
-  Text,
-  TextInput,
-} from '@mantine/core';
+import { Alert, Box, Code, Paper, SegmentedControl, Stack, Text, TextInput } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 import { useAnswerPrecedents, usePrecedents } from '../../daemon/trust-queries';
 import { GRANT_LIMIT_LABELS, PRECEDENT_SCOPE_LABELS } from '../settings/trust-rows';
+import { ShowAllFold } from '../../shell/show-all-fold';
 import { CardActions } from './card-actions';
 import { CardSurface } from './card-surface';
 import { KEYS_IGNORE_ATTRIBUTE } from './use-inbox-keys';
@@ -86,16 +77,11 @@ function reportOf(c: PrecedentCandidateDto): string {
 /** The agent's text, shown as text and folded when long. */
 function Folded({ children }: { readonly children: string }) {
   return (
-    <Spoiler
-      maxHeight={120}
-      showLabel="Show All"
-      hideLabel="Show Less"
-      styles={{ control: { marginTop: 'var(--mantine-spacing-xs)' } }}
-    >
+    <ShowAllFold maxHeight={120}>
       <Code block style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
         {children}
       </Code>
-    </Spoiler>
+    </ShowAllFold>
   );
 }
 
