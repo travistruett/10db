@@ -33,13 +33,15 @@ Each step can run again after a crash and come to the same end. A run is parked 
 A run owes a park, read from its state and never from memory, when it is a lane run that is not running, holds
 claims, and is failed, cancelled, queued waiting on a prerequisite, queued waiting on a claim, queued behind another
 run after a claim deadlock, or queued or paused while a waiter needs one of its claims. A run waiting on a person
-keeps its claims while the folder holds its work (unchanged), and a run whose next step is its gate is never parked.
+keeps its claims while the folder holds its work (unchanged), and a queued run whose next step is its gate is never
+parked (a failed or cancelled one is).
 The scheduler parks what is owed on its tick, one park per task at a time, on the project's Cut queue under the
 folder's git hold; a restart loses only the in-flight park, which the next tick owes again.
 
 A run's next start asks for its task's areas, its claim waits and its kept work's claims; its kept work goes back
 (`putBackAtStart`) only for paths whose owning claim it now holds, and the rest stays saved and is named. A new start
-of a task takes the claims of the task's own older failed or cancelled run: that work is the task's.
+of a task takes the claims of the task's own older failed or cancelled run at its launch, even when that run's park
+was held: that work is the task's.
 
 A live session that must give up a claim over its work (the later asker in a claim deadlock) hands off instead: it is
 asked to commit, call `write_handoff` and end its turn, and is then queued behind the other run and parked. A session

@@ -47,7 +47,8 @@ generated client taking `:8800` down. "Whose file is this?" has one answer, the 
   `currentSessionId === null`, `leaseOwner === null` and `owedPark` still names a reason; its release write checks the
   same again.
 - A park's steps run in this order and each is idempotent: commit on lane, record kept work with claims, restore files,
-  release. A park never clears or narrows kept work.
+  release. A park never clears or narrows kept work, and its recorded claims are the union of the task's existing kept
+  claims and the parked paths' owning claims.
 - Parking holds `folderHold.reserveGitWhenFree` and runs on the project's Cut job queue, like today's take-out. No
   Cut-queue job waits on a claim (pass open returns its waits; verified), so a park never waits on itself.
 - Git per park is batched: one `hashOnDisk` and one `blobsAt` per commit for the whole path set, never one `ls-tree` per
@@ -116,17 +117,36 @@ export type ParkOutcome =
   /** The run no longer owes a park (started again, finished, taken over): nothing released. */
   | { readonly kind: 'not_owed' };
 export type ParkContext = Pick<DeliveryContext, 'state' | 'folderHold' | 'git' | 'jobs' | 'logger'>;
-/** Parks `id` on the project's Cut queue; resolves once claims are released or kept. */
-export function parkLane(ctx: ParkContext, id: WorkstreamId, signal: AbortSignal): Promise<ParkOutcome>;
+/** A claim a waiter needs from the holder: what `taken` releases it for and records with `recordTaken`. */
+export interface NeededClaim {
+  readonly waiter: WorkstreamId;
+  readonly kind: ClaimKind;
+  readonly name: string;
+}
+/** What a run owes: why, and for `taken` the waiters' claims. */
+export interface OwedPark {
+  readonly reason: ParkReason;
+  readonly takenBy: readonly NeededClaim[];
+}
+/**
+ * Parks `id` on the project's Cut queue; resolves once claims are released or kept. `owed` is asked at the job's
+ * start and again inside the release write; the caller closes it over what it knows (running runs, waiters' needs).
+ */
+export function parkLane(
+  ctx: ParkContext,
+  id: WorkstreamId,
+  owed: (row: WorkstreamRow) => OwedPark | null,
+  signal: AbortSignal,
+): Promise<ParkOutcome>;
 
 // scheduler/owed-park.ts (task 3). Database only.
-/** Why a lane run that is not running owes a park now, or null. `needed` = holders a waiter's conflict names. */
+/** What a lane run that is not running owes now, or null. `needed`: each holder's claims that waiters need. */
 export function owedPark(
   db: DbReader,
   row: WorkstreamRow,
   isRunning: (id: WorkstreamId) => boolean,
-  needed: ReadonlySet<WorkstreamId>,
-): ParkReason | null;
+  needed: ReadonlyMap<WorkstreamId, readonly NeededClaim[]>,
+): OwedPark | null;
 
 // delivery/kept-work-start.ts (task 3): the gate is per task.
 export interface KeptWorkGate {
@@ -136,10 +156,17 @@ export interface KeptWorkGate {
 }
 ```
 
-`owedPark` rules, in order: not a lane run, `isRunning(row.id)`, no active claim, or state `WaitingHuman`,
-`Verifying` or next action `verify` → null. `Failed` → `failed` (any run of the task, newest or not). `Cancelled` →
-`cancelled`. `Queued` with an open `dependencyWaits` → `prerequisite`; with `parkedClaims` → `claim_wait`; with
-`queuedBehind` → `yield`. `Queued` or `PausedLimit` and in `needed` → `taken`. Else null.
+`owedPark` rules, in order: not a lane run, `isRunning(row.id)` or no active claim → null. `Failed` → `failed` (any
+run of the task, newest or not, whatever its next action). `Cancelled` → `cancelled` (whatever its next action). Any
+other state but `Queued` or `PausedLimit` (`WaitingHuman`, `Verifying`, a live state) → null. Next action `verify` →
+null. `Queued` with an open `dependencyWaits` → `prerequisite`; with `parkedClaims` → `claim_wait`; with
+`queuedBehind` → `yield`. In `needed` → `taken`, with those claims. Else null. `takenBy` is `needed`'s entry for the
+run under every reason (a failed holder's waiters get `recordTaken` too).
+
+Same-task take-over: the scheduler's claim reads (`claimConflict` in the launch line, `endlessWait`,
+`reportLongParks`) ignore a holder that is a Failed or Cancelled run of the asker's own task and is not parking; the
+launch write releases that run's claims and acquires in one write, after its own conflict check passed, and throws to
+roll back if `acquireClaims` refuses.
 
 ## State table: where a lane run lets go (design, not a test list)
 
@@ -168,7 +195,7 @@ work and claims recorded · **S4** files restored · **S5** released.
 | Event                               | S0                                   | S1                                  | S2–S4 (job running)                                   |
 | ----------------------------------- | ------------------------------------ | ----------------------------------- | ----------------------------------------------------- |
 | Retry / message requeues the run    | no longer owed; launches with files  | launch waits (gate); job `not_owed` | launch waits; job finishes, `not_owed` at S5: claims kept, start puts back |
-| New start of the task (new run)     | new launch takes the old run's claims | launch waits (gate per task)       | launch waits; then takes claims, puts back            |
+| New start of the task (new run)     | launch takes the old run's claims    | launch waits (gate per task)        | launch waits; then takes over (even after `held`), puts back |
 | Cancel                              | owed `cancelled`                     | job parks, releases                 | job finishes, releases                                |
 | Prerequisite lands / claim frees    | no longer owed; launches             | job `not_owed`                      | as Retry                                              |
 | Second owed tick                    | —                                    | gate refuses a second (`parking` null) | same                                               |
@@ -176,12 +203,12 @@ work and claims recorded · **S4** files restored · **S5** released.
 | Folder off the base                 | job `held` `off_base`, project card  | same                                | restore refused (`expect` blobs) → `held changed`; retry finds `off_base` |
 | A file changes under the restore    | —                                    | —                                   | retried once in the job; still changed → `held changed` |
 | A session starts for the run        | impossible: not owed while running   | job `not_owed`                      | launch waits on the gate                              |
-| Builder takes the run over          | not owed (lease)                     | job `not_owed`                      | release write sees the lease: claims kept             |
+| Builder takes the run over          | not owed (lease)                     | job `not_owed`                      | take-over waits on the gate, then puts kept work back as a start does |
 
 ## Tracks and tasks
 
-One track, serial, one implementer per card: 1 → 2 → 3 → 4 → 5 → 6 → 7. Tasks 1 and 2 touch no common file and may run
-in parallel.
+One track, serial, one implementer per card: 1 → 2 → 3 → 4 → 5 → 6 → 7 (task 2 calls task 1's `folderOwners`). Tasks 3
+and 4 ship in one pull request: task 3 removes the start-time release that task 4's take-over replaces.
 
 1. [task-1](2026-12-02-lane-claims-cover-their-work/task-1.md): the partition (`owningClaim`) in the judge and the
    watcher; `folderOwners`; `claimedChanges` and `foreignOwner` on it.

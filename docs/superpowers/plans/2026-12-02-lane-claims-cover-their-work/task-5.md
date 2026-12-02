@@ -10,7 +10,7 @@ Read the plan index's Brief and Global Constraints first. Decision: the paragrap
 ## Interfaces
 
 Calls `folderOwners(db, projectId, paths)`, `owedPark` (`yield` for a queued-behind run), and
-`runner.stop(id, 'stalled')` (`StopReason`).
+`Runner.restartStalled(id, { note })`.
 
 ## Behaviour
 
@@ -20,8 +20,10 @@ Calls `folderOwners(db, projectId, paths)`, `owedPark` (`yield` for a queued-beh
   what it has, call `write_handoff`, end its turn; 10db puts its work aside and starts it again after the other task.
 - The run's next loop meets `queuedBehind` and requeues; the sweep parks it (`yield`) and the other run's poll
   acquires.
-- Deadline: if the session has not ended `YIELD_HANDOFF_MS` (5 min) after the answer, the daemon stops it with
-  `'stalled'`; the stall path requeues it with claims kept, and the sweep parks it.
+- Deadline: if the session has not ended `YIELD_HANDOFF_MS` (5 min) after the answer, the daemon calls
+  `restartStalled(id, { note })` (a bare `stop(id, 'stalled')` writes no state). The note says the run was stopped to
+  give way in a claim deadlock. Its restart attempt counts like a stall's, which is wanted: a session that ignores a
+  hand-off twice is stuck. It requeues with claims kept, meets `queuedBehind`, and the sweep parks it.
 - `task_start_dirt.handedBy` is no longer written for lane runs; old rows are read as before.
 
 ## Tests
