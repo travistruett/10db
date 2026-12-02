@@ -1149,7 +1149,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   // Every item is a tagged row, set-aside ones too, with a chip per tag; a row opens in the drawer.
   const actRow = page.getByRole('button', { name: /Drop the lane profile's disallowed list/ });
   await expect(page.getByText('Act 1', { exact: true })).toBeVisible();
-  await expect(page.getByText('Set aside 1', { exact: true })).toBeVisible();
+  await expect(page.getByText('Filtered 1', { exact: true })).toBeVisible();
   await scan(page, [1280, 480], 'a filed report');
   await actRow.click();
   const finding = page

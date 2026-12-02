@@ -60,7 +60,7 @@ export function ResearchBox({
         ref={fieldRef}
         variant="unstyled"
         aria-label="What to research"
-        placeholder="Paste a link or a report, or ask a question. For example: “Does the new Claude Code hook event change how our lanes stop?”"
+        placeholder="Paste a link or a release note, or ask a question: “Does the new hook event change how our lanes stop?”"
         autosize
         minRows={3}
         maxRows={12}

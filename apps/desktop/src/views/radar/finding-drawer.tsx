@@ -43,7 +43,7 @@ function forProject(
   return suggestedProject(finding, read)?.name ?? null;
 }
 
-/** A set-aside item, read only: what the run read, why it left it out, and its note. */
+/** A filtered item, read only: what the run read, why it left it out, and its note. */
 function AsideBody({ item }: { readonly item: Extract<ReportItem, { kind: 'aside' }> }) {
   return (
     <Stack gap="lg" pt="xs">
@@ -67,7 +67,7 @@ function AsideBody({ item }: { readonly item: Extract<ReportItem, { kind: 'aside
 /**
  * One item at a time, in a wide drawer beside the report: its tag and place in the list on the top edge with
  * arrows (and J and K) to the next and previous, then its title and argument and, pinned to the bottom, the
- * ways a finding ends. A decided finding's bottom says what it became; a set-aside item has nothing to decide.
+ * ways a finding ends. A decided finding's bottom says what it became; a filtered item has nothing to decide.
  */
 export function FindingDrawer({
   run,

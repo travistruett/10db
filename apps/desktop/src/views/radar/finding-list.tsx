@@ -10,7 +10,7 @@ const TAG_LABELS: Readonly<Record<ItemTag, string>> = {
   [ItemTag.Act]: 'Act',
   [ItemTag.Try]: 'Try',
   [ItemTag.Watch]: 'Watch',
-  [ItemTag.SetAside]: 'Set aside',
+  [ItemTag.SetAside]: 'Filtered',
 };
 
 const TAG_COLORS: Readonly<Record<ItemTag, string>> = {
@@ -68,7 +68,7 @@ export function ItemFilters({
   );
 }
 
-/** What a row says at its right: a finding's size, or what became of it; a set-aside item's reason. */
+/** What a row says at its right: a finding's size, or what became of it; a filtered item's reason. */
 function endOf(item: ReportItem): string {
   if (item.kind === 'aside') return SET_ASIDE_LABELS[item.entry.reason];
   return isFolded(item.finding.state)
@@ -78,7 +78,7 @@ function endOf(item: ReportItem): string {
 
 /**
  * A report's items as one raised list of rows: each says its tag, its title on up to two lines and its size,
- * outcome or reason, and opens in the drawer. A decided finding and a set-aside item read dimmer.
+ * outcome or reason, and opens in the drawer. A decided finding and a filtered item read dimmer.
  */
 export function FindingList({
   items,

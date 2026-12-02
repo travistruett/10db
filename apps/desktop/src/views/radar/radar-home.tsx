@@ -82,9 +82,8 @@ export function RadarHome({
             Check something now
           </Text>
           <Text size="sm" c="dimmed" mt={4} mb="sm">
-            Paste a link or a release note, or ask a question. Radar reads it against the project’s
-            code, goals and open tasks and files a report. Nothing goes on your Board until you say
-            so.
+            Radar reads it against the project’s code, goals and open tasks and files a report.
+            Nothing goes on your Board until you say so.
           </Text>
           <ResearchBox
             projects={projects}
