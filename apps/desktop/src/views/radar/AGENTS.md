@@ -9,6 +9,8 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   `?from=<runId>` is Track This, `?starter=<id>` a template and `?help=1` opens Help Me Draft docked. `?task=` opens `RadarTaskDrawer` over a report.
 - New Topic (`new-topic-modal.tsx`, from the panel's New Topic and the clock-plus beside Research It) is the one place
   a topic starts: Help Me Draft, the templates (`topic-templates.tsx`: names, lines, rhythms) or Start From Scratch.
+  A "For <project>" section leads it (one per project with any, three at most) with the release watches the daemon
+  recommends from the project's manifests; one starts a draft and opens `/radar/topics/<id>?recommended=1`.
 - Panel (`radar-panel.tsx`): the bar (`shell/panel-actions.tsx`: New Topic), search, a Home
   row (with "N to read"), then `FolderGroup`s (`shell/folder-group.tsx`, fold kept by `shell/collapsed-projects.ts`)
   only for projects with work: Across projects first when it has any, then a folder per project holding its topics

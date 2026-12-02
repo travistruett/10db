@@ -6,11 +6,19 @@ import {
   ResearchTopicDetailDto,
   ResearchTopicDto,
   ResearchTopicListDto,
+  TopicRecommendationsDto,
+  type ProjectId,
   type ResearchTopicId,
   type ResearchTopicPatch,
   type StartTopicDraftBody,
 } from '@10db/contracts';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { chatKeys } from './chat-queries';
 import { DaemonRequestError, readJson } from './client';
 import { useDaemon } from './provider';
@@ -34,6 +42,24 @@ export function useResearchTopics() {
   return useQuery({
     queryKey: topicKeys.list,
     queryFn: async () => readJson(await client.radar.topics.$get(), ResearchTopicListDto),
+    staleTime: LIST_FRESH_MS,
+  });
+}
+
+/** The recommendations of several projects at once, in the order given; they share the cache with the one-project hook. */
+export function useTopicRecommendationsOf(projects: readonly ProjectId[]) {
+  return useQueries({ queries: projects.map(useRecommendationOptions()) });
+}
+
+function useRecommendationOptions() {
+  const { client } = useDaemon();
+  return (project: ProjectId) => ({
+    queryKey: ['radar', 'recommendations', project] as const,
+    queryFn: async () =>
+      readJson(
+        await client.radar.recommendations.$get({ query: { project } }),
+        TopicRecommendationsDto,
+      ),
     staleTime: LIST_FRESH_MS,
   });
 }

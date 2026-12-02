@@ -125,16 +125,26 @@ function Existing({
   topicId,
   projects,
   starter,
+  recommended,
   help,
 }: {
   readonly topicId: ResearchTopicId;
   readonly projects: readonly ProjectViewDto[];
   readonly starter: TopicStarterId | undefined;
+  readonly recommended: boolean;
   readonly help: boolean;
 }) {
   const topic = useResearchTopic(topicId).data?.topic;
   if (topic?.state === TopicState.Draft)
-    return <NewTopic topicId={topicId} projects={projects} starter={starter} help={help} />;
+    return (
+      <NewTopic
+        topicId={topicId}
+        projects={projects}
+        starter={starter}
+        recommended={recommended}
+        help={help}
+      />
+    );
   return <TopicPage topicId={topicId} projects={projects} />;
 }
 
@@ -144,6 +154,7 @@ export function TopicRoute({
   project,
   from,
   starter,
+  recommended,
   help,
 }: {
   readonly topicId: ResearchTopicId | 'new';
@@ -151,12 +162,20 @@ export function TopicRoute({
   readonly project: ProjectId | null;
   readonly from: ResearchRunId | undefined;
   readonly starter: TopicStarterId | undefined;
+  /** The draft came from a recommendation for its project. */
+  readonly recommended: boolean;
   /** Opens the draft with Help Me Draft docked. */
   readonly help: boolean;
 }) {
   return topicId === 'new' ? (
     <StartDraft projects={projects} project={project} from={from} starter={starter} help={help} />
   ) : (
-    <Existing topicId={topicId} projects={projects} starter={starter} help={help} />
+    <Existing
+      topicId={topicId}
+      projects={projects}
+      starter={starter}
+      recommended={recommended}
+      help={help}
+    />
   );
 }
