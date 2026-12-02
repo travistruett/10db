@@ -156,6 +156,7 @@ import {
   createLinearReporter,
   loopLinkHolderOf,
   queueIssueCheck,
+  rereadLoopRuns,
   reporterConversations,
   reporterHooks,
   reporterSettings,
@@ -2961,6 +2962,26 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const settleRecentlyLanded = (): void => {
     settleLanded(recentlyLandedRuns(state.db, clock.now().getTime()));
   };
+  // A loop run that landed with no usable acceptance read is read again from its own commits. The judge calls are
+  // slow, so a pass that has not finished makes the next tick wait for the one after.
+  let rereadInFlight = false;
+  const rereadLandedLoopRuns = (): void => {
+    if (rereadInFlight) return;
+    rereadInFlight = true;
+    rereadLoopRuns({
+      state,
+      log: logger,
+      nowMs: clock.now().getTime(),
+      runner,
+      onQueued: (holder) => lateLinearReporter?.poke(holder),
+    })
+      .catch((error: unknown) => {
+        logger.warn({ err: error }, 'could not read the landed loop runs again');
+      })
+      .finally(() => {
+        rereadInFlight = false;
+      });
+  };
   const unsubscribeSettled = bus.subscribe((event) => {
     if (event.type === EventType.TaskChanged) {
       closeFinishedSkippedCards(state.db, inbox);
@@ -3041,12 +3062,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // A restart settles the changes that landed while the daemon was down, and the hourly sweep retries any whose
   // settling failed when they landed.
   settleRecentlyLanded();
+  rereadLandedLoopRuns();
   // A review card closes a day after its batch shipped, with no event to say the day passed: look hourly.
   const REVIEW_CARD_SWEEP_MS = 60 * 60_000;
   let reviewCardSweep = clock.setTimeout(function sweepReviewCards() {
     try {
       resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
       settleRecentlyLanded();
+      rereadLandedLoopRuns();
     } catch (error) {
       logger.warn({ err: error }, 'review cards of shipped batches not swept');
     } finally {

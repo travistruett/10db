@@ -22,6 +22,44 @@ import { unprovenResults } from './read';
 
 const REVIEWING: ReadonlySet<StepRole> = new Set([StepRole.Review, StepRole.Qa]);
 
+/** The criteria a session could prove in the lane: not a step only the builder can try, nor a deferred proof. */
+export function provableCriteria(criteria: readonly string[]): string[] {
+  return criteria.filter((c) => tryItStep(c) === null && deferredProof(c) === null);
+}
+
+/**
+ * The provable criteria `results` leave unread: absent from them or read as unread, and not accepted by the builder.
+ */
+export function unreadProvable(input: {
+  readonly criteria: readonly string[];
+  readonly accepted: ReadonlySet<string>;
+  readonly results: readonly AcceptanceCriterionResult[];
+}): string[] {
+  const read = new Map(input.results.map((r) => [r.criterion, r.verdict]));
+  return provableCriteria(input.criteria).filter(
+    (c) =>
+      !input.accepted.has(c) &&
+      (read.get(c) ?? AcceptanceVerdict.Unread) === AcceptanceVerdict.Unread,
+  );
+}
+
+/**
+ * Whether a run has no usable acceptance read of its lane-provable criteria: the newest row is missing, is a
+ * send-back or has no detail, or leaves one of them unread. False for a run with nothing provable to read.
+ */
+export function needsAcceptanceRead(input: {
+  readonly criteria: readonly string[];
+  readonly accepted: ReadonlySet<string>;
+  readonly evidence: readonly EvidenceDto[];
+}): boolean {
+  const row = input.evidence.findLast((e) => e.kind === EvidenceKind.Acceptance);
+  const results =
+    row?.kind === EvidenceKind.Acceptance && row.detail !== null && !row.detail.sentBack
+      ? row.detail.criteria
+      : [];
+  return unreadProvable({ criteria: input.criteria, accepted: input.accepted, results }).length > 0;
+}
+
 /**
  * Whether the run's evidence reads as verified: its newest gate passed, every Review and QA step approved, and
  * every criterion a session could prove was read as proved (or accepted by the builder). Pure, so the rule is
@@ -42,7 +80,7 @@ export function isVerified(input: {
   const reviewed = input.steps.filter((s) => REVIEWING.has(s.role));
   if (!reviewed.every((s) => s.result?.verdict === Verdict.Approve)) return false;
 
-  const provable = input.criteria.filter((c) => tryItStep(c) === null && deferredProof(c) === null);
+  const provable = provableCriteria(input.criteria);
   if (provable.length === 0) return true;
 
   const row = input.evidence.findLast((e) => e.kind === EvidenceKind.Acceptance);

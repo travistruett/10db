@@ -14,5 +14,11 @@ export {
   settleFixTaskSource,
   settleLandedRuns,
 } from './landed';
-export { chainVerified, runVerified, type ChainTask } from './verified';
+export {
+  chainVerified,
+  needsAcceptanceRead,
+  runVerified,
+  unreadProvable,
+  type ChainTask,
+} from './verified';
 export { acceptanceBrief } from './review-brief';
