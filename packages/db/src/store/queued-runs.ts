@@ -27,6 +27,8 @@ export interface QueuedTask {
   readonly title: string;
   readonly areas: string[];
   readonly passId: PassId | null;
+  /** The pass whose copy this task's session sets up (`tasks.copy_setup_pass_id`); null for any other task. */
+  readonly setsUpPass: PassId | null;
   readonly boardColumnId: string | null;
 }
 
@@ -93,6 +95,7 @@ export function readQueuedRuns(db: DbReader): QueuedRuns {
         title: schema.tasks.title,
         areas: schema.tasks.areas,
         passId: schema.tasks.passId,
+        setsUpPass: schema.tasks.copySetupPassId,
         boardColumnId: schema.tasks.boardColumnId,
       })
       .from(schema.tasks)
