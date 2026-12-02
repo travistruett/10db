@@ -667,12 +667,12 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await expect(settings.getByRole('button', { name: 'Mark Up Page' })).toBeVisible();
   await settings.getByRole('button', { name: 'More ways to open' }).click();
   await expect(page.getByRole('menuitem', { name: /^Mark Up Page/ })).toContainText(
-    'A 10db window',
+    'Click anything on the page',
   );
-  await expect(page.getByRole('menuitem', { name: 'Open in Browser' })).toBeVisible();
-  // Share for Review ends the menu, after a divider.
+  // The two ways to say what should change lead; the ways only to look follow a divider.
   const items = page.getByRole('menuitem');
-  await expect(items.last()).toHaveAccessibleName('Share for Review');
+  await expect(items.nth(1)).toHaveAccessibleName('Share for Review');
+  await expect(items.last()).toHaveAccessibleName('Copy Link');
   await page.keyboard.press('Escape');
 
   const live = await request.get(`${daemonUrl}/passes?live=true`, { headers: auth, maxRetries: 2 });
