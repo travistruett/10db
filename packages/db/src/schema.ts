@@ -397,6 +397,8 @@ export const projects = sqliteTable('projects', {
   copyTeardownCommand: text('copy_teardown_command'),
   /** Run in a copy's folder for the copy's own app address; null when copies serve no app. */
   copyAppCommand: text('copy_app_command'),
+  /** Signs a browser in at a copy's own app, run in the copy's folder; null when copies use the dev login. */
+  copyDevLoginCommand: text('copy_dev_login_command'),
   /** Where the builder's dev server answers, a loopback origin; null when the project has not said. */
   appUrl: text('app_url').$type<AppUrl>(),
   /** Prints the address that signs the browser for pictures in; null when the app needs no sign-in. */

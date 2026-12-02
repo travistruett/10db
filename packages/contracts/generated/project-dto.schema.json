@@ -377,6 +377,12 @@
         "null"
       ]
     },
+    "copyDevLoginCommand": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "appUrl": {
       "type": [
         "string",
@@ -594,6 +600,7 @@
     "localCopies",
     "copyTeardownCommand",
     "copyAppCommand",
+    "copyDevLoginCommand",
     "appUrl",
     "devLoginCommand",
     "readySelector",
