@@ -342,5 +342,8 @@ describe('a project with a dev login', () => {
       copyDevLoginCommand: COPY_LOGIN,
       devLoginCommand: SHARED_LOGIN,
     });
+    // Written from that dev login, it is forgotten once the builder changes it.
+    h.state.write((w) => patchProject(w, h.project.id, { devLoginCommand: COPY_LOGIN }));
+    expect(getProject(h.store.db, h.project.id).copyDevLoginCommand).toBeNull();
   });
 });

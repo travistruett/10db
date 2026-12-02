@@ -524,7 +524,7 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         key: `copy-setup-saved:${project.id}`,
         tone: 'info',
         line: `10db worked out how to start ${project.name}'s app in a copy and saved it`,
-        body: `Saved to ${project.name}'s settings: how to start the app in a copy${keepsTeardown ? '' : ', how to take it down'}${copyDevLogin === null ? '' : ', how to sign in to a copy'}.`,
+        body: `Saved to ${project.name}'s settings: how to start the app in a copy${keepsTeardown ? '' : ', how to take it down'}.${copyDevLogin === null ? '' : ' 10db also keeps a dev login of its own for copies, until the dev login, the app address or the copy app command changes.'}`,
       });
     });
     deps.logger.info({ passId }, 'copy setup saved');
