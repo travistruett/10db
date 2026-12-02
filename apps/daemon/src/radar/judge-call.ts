@@ -25,6 +25,7 @@ export function judgeRadarCall(call: Call, access: ShapeAccess, mode: ResearchSe
   if (WEB_TOOLS.has(call.toolName)) {
     const has =
       mode === ResearchSearchMode.Web ||
+      mode === ResearchSearchMode.CodexLive ||
       (mode === ResearchSearchMode.FetchOnly && call.toolName === 'WebFetch');
     return has
       ? judgeShapeCall(call, { ...access, judge: JudgeKind.Native })

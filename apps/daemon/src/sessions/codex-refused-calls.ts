@@ -2,6 +2,7 @@ import type { ToolCallView } from '@10db/contracts';
 import type { ClaudeDenial } from './claude-tool-calls';
 import { guardCalls, type HookInput } from './codex-guard';
 import { codexToolCalls, withDenial } from './codex-tool-calls';
+import { isCodexWebTool } from './codex-web-call';
 import { PatchHunk } from '../trust';
 
 /**
@@ -48,7 +49,13 @@ function refusedCallsOf(
   const times = { startedAtMs: atMs, completedAtMs: atMs };
   const declined = { id, status: 'declined' };
   const calls = guardCalls(hook);
-  if (calls === null) return [];
+  if (calls === null) {
+    // A web call 10db could not read still leaves a declined item, so the block is seen.
+    if (!isCodexWebTool(hook.tool_name)) return [];
+    return codexToolCalls({ ...declined, type: 'webSearch', query: '', action: null }, times).map(
+      (view) => withDenial(view, denial),
+    );
+  }
   const first = calls[0];
   if (hook.tool_name === 'Bash' && first !== undefined) {
     const command = first.input['command'];
@@ -91,6 +98,22 @@ function refusedCallsOf(
       },
       times,
     ).map((call) => withDenial(call, denial));
+  }
+  if (isCodexWebTool(hook.tool_name)) {
+    return calls.flatMap((call, index) => {
+      const query = call.input['query'];
+      const url = call.input['url'];
+      return codexToolCalls(
+        {
+          ...declined,
+          id: index === 0 ? id : `${id}#web${String(index)}`,
+          type: 'webSearch',
+          query: typeof query === 'string' ? query : '',
+          action: typeof url === 'string' ? { type: 'openPage', url } : null,
+        },
+        times,
+      ).map((view) => withDenial(view, denial));
+    });
   }
   return [];
 }

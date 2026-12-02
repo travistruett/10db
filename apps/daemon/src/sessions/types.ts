@@ -175,8 +175,8 @@ export interface AgentSessionCore {
    */
   readonly policy: TrustPolicy;
   /**
-   * Codex's web search for this thread: `live` with the Web switch on, run on OpenAI's servers where 10db's
-   * judge sees no search or page URL; `disabled` with it off, as when absent. Claude ignores it: its web is
+   * Codex's web search for this thread: `live` with the Web switch on, run on OpenAI's servers; its web tool is
+   * judged through the hook, a search Codex runs itself is not; `disabled` with it off, as when absent. Claude ignores it: its web is
    * WebSearch and WebFetch, judged through the hook.
    */
   readonly webSearch?: CodexWebSearch;

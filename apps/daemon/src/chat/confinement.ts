@@ -208,9 +208,12 @@ export function judgeChatCall(
   if (call.toolName === 'Bash')
     return judgeShapeCall(asSession, { ...access, gitWriteRefusal: CHAT_GIT_REFUSAL });
   if (WEB_TOOLS.has(call.toolName))
+    // Auto mode's classifier sees a native session's web call; on 10db's judge the hook's own judge reads it.
     return access.judge === JudgeKind.Native
       ? judgeShapeCall(asSession, access)
-      : deny(CHAT_NO_WEB);
+      : access.judge === JudgeKind.Tendb
+        ? judgeShapeCall(asSession, { ...access, judge: JudgeKind.Native })
+        : deny(CHAT_NO_WEB);
   if (call.toolName === 'Skill') return ALLOW;
   if (AGENT_TOOLS.has(call.toolName)) {
     // `isolation` makes a git worktree of the checkout, a write, or runs the agent out of this hook's sight.

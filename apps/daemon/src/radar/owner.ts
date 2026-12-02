@@ -1,6 +1,7 @@
 import {
   ConversationItemKind,
   DeniedBy,
+  JudgeKind,
   parseItemBody,
   Provider,
   RadarToolName,
@@ -20,11 +21,15 @@ import {
   type ConversationRow,
 } from '@10db/db';
 import { pictureLimitsFor, type ExploreOwnerHooks, type ExploreStart } from '../conversation';
+import type { Clock } from '../clock';
 import type { StateStore } from '../events';
+import { createHookJudge, createLimitNotes } from '../inbox';
+import type { Judge } from '../judge';
 import type { Git } from '../git';
 import type { Logger } from '../log';
 import { trustSwitchesFor, warnInvalidTrust } from '../permissions';
-import { capabilitiesOf } from '../sessions';
+import type { GuardVerdict } from '../guard';
+import { capabilitiesOf, type JudgedCallRequest } from '../sessions';
 import type { ShapeAccess, ShapeLaunch, ShapePrepared, ShapePrepareInput } from '../shape';
 import { buildTrustPolicy, precedentLines, sessionDevAccess } from '../trust';
 import { radarAccountOf } from './account';
@@ -54,6 +59,9 @@ const READ_TOOLS = ['Read', 'Grep', 'Glob', 'ToolSearch'] as const;
 export interface RadarHooksDeps {
   readonly state: StateStore;
   readonly log: Logger;
+  readonly clock: Clock;
+  /** 10db's judge, which reads a Codex run's web calls; absent, they are refused. */
+  readonly judge?: Judge;
   readonly git: Pick<Git, 'fileAt' | 'folderAt'>;
   readonly mcp: { readonly url: string };
   readonly runs: Pick<RadarRuns, 'startFailed' | 'turnEnded' | 'stateChanged' | 'usage'>;
@@ -63,6 +71,64 @@ export interface RadarHooksDeps {
   filesDir(runId: ResearchRunId): string;
   /** The read-only sandbox a session runs commands in; absent, a Codex run reads nothing. */
   readonly prepare?: (input: ShapePrepareInput) => Promise<ShapePrepared>;
+}
+
+const WEB_TOOLS: ReadonlySet<string> = new Set(['WebSearch', 'WebFetch']);
+
+/**
+ * 10db's judge for a Codex run's web calls, which the shape check let through: a page's address or a query can
+ * carry the project's data out. Claude's runs have auto mode's classifier for this. Any other call is allowed
+ * here, having passed `judgeRadarCall`; with no judge, or one that cannot answer, a web call is refused.
+ */
+function webJudge(
+  deps: RadarHooksDeps,
+  projectId: ProjectId,
+  policy: ReturnType<typeof buildTrustPolicy>,
+  access: ShapeAccess,
+  checkout: string,
+): (req: JudgedCallRequest) => Promise<GuardVerdict> {
+  const unavailable: GuardVerdict = {
+    decision: 'deny',
+    reason: "10db's judge is not available, so this run's web call was refused.",
+  };
+  const { judge } = deps;
+  if (judge === undefined)
+    return (req) =>
+      Promise.resolve(WEB_TOOLS.has(req.toolName) ? unavailable : { decision: 'allow' });
+  const judged = createHookJudge(
+    { judge, state: deps.state, logger: deps.log },
+    {
+      projectId,
+      workstreamId: null,
+      taskId: null,
+      fastPath: {
+        checkout,
+        tmpDir: checkout,
+        secretFiles: access.secretFiles ?? [],
+        preExisting: [],
+        setupReads: [],
+      },
+      policy,
+      allowLines: () => [],
+      builderNotes: [],
+      judgeNow: () => JudgeKind.Tendb,
+      coveredByBuilderRule: () => false,
+      floorVerdict: () => unavailable,
+      readCommitted: null,
+      skips: null,
+      limits: createLimitNotes(),
+      onFloor: (detail) => {
+        deps.log.warn({ detail }, "10db's judge could not read a Radar run's web call");
+      },
+      precedents: () => [],
+      inCopy: false,
+      onPrecedentPaused: () => undefined,
+      onPrecedentChanged: () => undefined,
+      clock: deps.clock,
+    },
+  );
+  return (req) =>
+    WEB_TOOLS.has(req.toolName) ? judged(req) : Promise.resolve({ decision: 'allow' });
 }
 
 export function radarHooks(deps: RadarHooksDeps): ExploreOwnerHooks {
@@ -207,7 +273,7 @@ export function radarHooks(deps: RadarHooksDeps): ExploreOwnerHooks {
           resumeProviderSessionId: null,
           env: launch.env,
           account: launch.account,
-          // Codex's live search runs at OpenAI with no hook call; the report says so.
+          // Codex's web tool is shape-checked and judged by 10db's judge through the hook; only a search Codex runs itself, outside the hook, is not.
           webSearch: mode === ResearchSearchMode.CodexLive ? 'live' : 'disabled',
           mcp: { url: deps.mcp.url, token: start.mcpToken, toolTimeoutMs: 60_000 },
           hookWaitMs: 60_000,
@@ -217,6 +283,9 @@ export function radarHooks(deps: RadarHooksDeps): ExploreOwnerHooks {
           claudeConnectors: false,
           canUseTool: () =>
             Promise.resolve({ behavior: 'deny', message: NOTHING_TO_ASK, by: DeniedBy.TenDb }),
+          ...(launch.account.harness === Provider.Codex
+            ? { judgeCall: webJudge(deps, first.id, policy, access, launch.cwd) }
+            : {}),
           preToolUse: (req) =>
             judgeRadarCall(
               {
