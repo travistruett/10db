@@ -1,5 +1,6 @@
 import {
   AcceptanceVerdict,
+  deferredProof,
   JudgeDecision,
   JudgeOutcome,
   type AcceptanceCriterionResult,
@@ -47,7 +48,26 @@ export interface AcceptanceInput {
 }
 
 const questionId = (index: number): string => `met_${String(index)}`;
-const judgeableId = (index: number): string => `judgeable_${String(index)}`;
+
+function deskQuestion(criterion: string): NoulQuestion {
+  return {
+    instructions: `Could the builder, at their desk with the app and this change, judge this criterion better than an agent working in a sandboxed copy of the repository: ${criterion}? A criterion about what many runs, a load or a later measurement show can't be judged better at a desk.`,
+    criteria: {
+      true: 'The builder could judge it better.',
+      false: 'The builder could not judge it better.',
+    },
+  };
+}
+
+function productQuestion(criterion: string): NoulQuestion {
+  return {
+    instructions: `Does settling this criterion need a product or taste call that only the builder can make, rather than more work or more proof: ${criterion}?`,
+    criteria: {
+      true: "It needs the builder's product call.",
+      false: 'It needs work or proof, not a product call.',
+    },
+  };
+}
 
 function judgeableQuestion(criterion: string): NoulQuestion {
   return {
@@ -90,31 +110,76 @@ function cappedDiff(diff: DiffSince): {
 }
 
 /**
+ * The extra question kinds the second call asks beside each criterion's own, each keyed by its id prefix. `desk`
+ * is not asked of a criterion the pattern table already decides (`deferredProof`).
+ */
+const ExtraQuestion = { Judgeable: 'judgeable', Desk: 'desk', Product: 'product' } as const;
+type ExtraQuestion = (typeof ExtraQuestion)[keyof typeof ExtraQuestion];
+
+const extraId = (kind: ExtraQuestion, index: number): string => `${kind}_${String(index)}`;
+
+function extraQuestion(kind: ExtraQuestion, criterion: string): NoulQuestion | null {
+  switch (kind) {
+    case ExtraQuestion.Judgeable:
+      return judgeableQuestion(criterion);
+    case ExtraQuestion.Desk:
+      return deferredProof(criterion) === null ? deskQuestion(criterion) : null;
+    case ExtraQuestion.Product:
+      return productQuestion(criterion);
+  }
+}
+
+/**
  * The criteria text by question id, and the questions: one per criterion in `only`, plus `unasked`, and with
- * `withJudgeable` one for whether each can be judged from the change.
+ * `extras` the second call's further question kinds for each.
  */
 function questionsFor(
   criteria: readonly string[],
   only: ReadonlySet<string>,
-  withJudgeable = false,
+  extras: readonly ExtraQuestion[] = [],
 ): {
   ids: Map<string, string>;
-  judgeableIds: Map<string, string>;
+  extraIds: Record<ExtraQuestion, Map<string, string>>;
   questions: Record<string, NoulQuestion>;
 } {
   const ids = new Map<string, string>();
-  const judgeableIds = new Map<string, string>();
+  const extraIds: Record<ExtraQuestion, Map<string, string>> = {
+    [ExtraQuestion.Judgeable]: new Map(),
+    [ExtraQuestion.Desk]: new Map(),
+    [ExtraQuestion.Product]: new Map(),
+  };
   const questions: Record<string, NoulQuestion> = {};
   criteria.forEach((criterion, index) => {
     if (!only.has(criterion)) return;
     ids.set(questionId(index), criterion);
     questions[questionId(index)] = criterionQuestion(criterion);
-    if (!withJudgeable) return;
-    judgeableIds.set(judgeableId(index), criterion);
-    questions[judgeableId(index)] = judgeableQuestion(criterion);
+    for (const kind of extras) {
+      const question = extraQuestion(kind, criterion);
+      if (question === null) continue;
+      extraIds[kind].set(extraId(kind, index), criterion);
+      questions[extraId(kind, index)] = question;
+    }
   });
   questions[UNASKED] = UNASKED_QUESTION;
-  return { ids, judgeableIds, questions };
+  return { ids, extraIds, questions };
+}
+
+const SECOND_CALL_EXTRAS: readonly ExtraQuestion[] = [
+  ExtraQuestion.Judgeable,
+  ExtraQuestion.Desk,
+  ExtraQuestion.Product,
+];
+
+/** Each extra kind's answers keyed by criterion text. */
+function extraAnswers(
+  extraIds: Record<ExtraQuestion, ReadonlyMap<string, string>>,
+  probabilities: Readonly<Record<string, number>>,
+): Record<ExtraQuestion, Record<string, number>> {
+  return {
+    [ExtraQuestion.Judgeable]: byCriterion(extraIds[ExtraQuestion.Judgeable], probabilities).byText,
+    [ExtraQuestion.Desk]: byCriterion(extraIds[ExtraQuestion.Desk], probabilities).byText,
+    [ExtraQuestion.Product]: byCriterion(extraIds[ExtraQuestion.Product], probabilities).byText,
+  };
 }
 
 /** A call's probabilities keyed by criterion text instead of question id; the unasked answer set aside. */
@@ -174,16 +239,22 @@ export async function checkAcceptance(
     only: ReadonlySet<string>,
     first: Readonly<Record<string, number>> | null,
   ): ((probabilities: Readonly<Record<string, number>>) => AssessReading) => {
-    const { ids: map, judgeableIds } = questionsFor(input.criteria, only, first !== null);
+    const { ids: map, extraIds } = questionsFor(
+      input.criteria,
+      only,
+      first === null ? [] : SECOND_CALL_EXTRAS,
+    );
     return (probabilities) => {
       const { byText } = byCriterion(map, probabilities);
-      const { byText: judgeable } = byCriterion(judgeableIds, probabilities);
+      const extra = extraAnswers(extraIds, probabilities);
       const results = readAcceptance({
         criteria: [...only],
         accepted: new Set(),
         first: first ?? byText,
         second: first === null ? null : byText,
-        judgeable: first === null ? null : judgeable,
+        judgeable: first === null ? null : extra.judgeable,
+        desk: first === null ? null : extra.desk,
+        product: first === null ? null : extra.product,
         firstFloor: floors.first,
         secondFloor: floors.second,
       });
@@ -212,10 +283,10 @@ export async function checkAcceptance(
     floors.first,
   );
   let second: ReturnType<typeof byCriterion> | null = null;
-  let judgeable: Record<string, number> | null = null;
+  let extra: ReturnType<typeof extraAnswers> | null = null;
   if (needSecond.length > 0) {
     const only = new Set(needSecond);
-    const secondAsk = questionsFor(input.criteria, only, true);
+    const secondAsk = questionsFor(input.criteria, only, SECOND_CALL_EXTRAS);
     const secondAnswer = await judge.assess({
       decision: JudgeDecision.AcceptanceSecond,
       state,
@@ -228,7 +299,7 @@ export async function checkAcceptance(
     });
     if (secondAnswer.kind === 'answered') {
       second = byCriterion(secondAsk.ids, secondAnswer.probabilities);
-      judgeable = byCriterion(secondAsk.judgeableIds, secondAnswer.probabilities).byText;
+      extra = extraAnswers(secondAsk.extraIds, secondAnswer.probabilities);
     }
   }
 
@@ -237,7 +308,9 @@ export async function checkAcceptance(
     accepted: input.accepted,
     first: first?.byText ?? null,
     second: second?.byText ?? null,
-    judgeable,
+    judgeable: extra?.judgeable ?? null,
+    desk: extra?.desk ?? null,
+    product: extra?.product ?? null,
     firstFloor: floors.first,
     secondFloor: floors.second,
   });
