@@ -5,6 +5,7 @@ import {
   getTaskKeptWork,
   getTaskStartDirt,
   getWorkstreamRow,
+  latestProjectNoticeBody,
   releaseClaims,
   setTaskKeptWork,
   type DbReader,
@@ -460,17 +461,21 @@ const UNOWNED_LISTED = 20;
 
 /** Tells the builder which changed files in Your folder no task holds; 10db leaves them as they are. */
 function postUnownedNotice(w: WriteContext, row: WorkstreamRow, unowned: readonly string[]): void {
+  const key = `lane-park-unowned:${row.projectId}`;
   const shown = unowned.slice(0, UNOWNED_LISTED).join(', ');
   const more =
     unowned.length > UNOWNED_LISTED ? ` and ${String(unowned.length - UNOWNED_LISTED)} more` : '';
+  const body = `These changed files in Your folder belong to no running task, so 10db left them as they are: ${shown}${more}.`;
+  // The same files, told again by the next park, are not news.
+  if (latestProjectNoticeBody(w.tx, row.projectId, key) === body) return;
   postNotice(w, {
     projectId: row.projectId,
     tier: CardTier.Notice,
     taskId: null,
-    key: `lane-park-unowned:${row.projectId}`,
+    key,
     tone: 'info',
     line: 'Files in Your folder no task holds',
-    body: `These changed files in Your folder belong to no running task, so 10db left them as they are: ${shown}${more}.`,
+    body,
   });
 }
 
@@ -518,6 +523,13 @@ function settle(
       return;
     }
     settleOffBaseCard(w, { projectId: row.projectId, taskId: row.taskId });
+    // A routine wait that left nothing to keep has nothing to tell.
+    if (
+      outcome.kind === 'nothing' &&
+      owes.reason !== ParkReason.Failed &&
+      owes.reason !== ParkReason.Cancelled
+    )
+      return;
     const note = noteFor(owes.reason, lane, outcome, extra);
     if (row.state === WorkstreamState.Failed && noteOnFailedCard(w, row, note)) return;
     postNotice(w, {

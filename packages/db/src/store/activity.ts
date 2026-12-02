@@ -185,3 +185,28 @@ export function hasNoticeKey(db: DbReader, projectId: ProjectId, key: string): b
       .get() !== undefined
   );
 }
+
+/** The body of the newest notice with this key posted under the project, or null when there is none. */
+export function latestProjectNoticeBody(
+  db: DbReader,
+  projectId: ProjectId,
+  key: string,
+): string | null {
+  const row = db
+    .select({ data: events.data })
+    .from(events)
+    .where(
+      and(
+        eq(events.entityType, 'project'),
+        eq(events.entityId, projectId),
+        isPostedNoticeByEntity,
+        sql`json_extract(${events.data}, '$.key') = ${key}`,
+      ),
+    )
+    .orderBy(desc(events.seq))
+    .limit(1)
+    .get();
+  // A logged event's data is JSON read back from the database: a boundary, so parse it.
+  const data = NoticePostedData.safeParse(row?.data);
+  return data.success ? data.data.body : null;
+}
