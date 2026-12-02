@@ -70,6 +70,8 @@ export interface KeptWorkGate {
    * still moving; and the run's next start puts its work back again, however often it has failed.
    */
   takingOut(id: WorkstreamId): () => void;
+  /** Whether a take-out of the failed run's work is queued or running. */
+  isTakingOut(id: WorkstreamId): boolean;
 }
 
 /** What the kept-work gate reads of the delivery context. */
@@ -125,6 +127,7 @@ export function createKeptWorkGate(ctx: KeptWorkGateContext): KeptWorkGate {
         ctx.onWorkQueued();
       };
     },
+    isTakingOut: (id) => leaving.has(id),
     ready(run) {
       if (leaving.has(run.id)) return false;
       if (back.has(run.id) || !waitsForPutBack(db, run)) return true;
