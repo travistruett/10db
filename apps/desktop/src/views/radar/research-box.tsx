@@ -1,6 +1,6 @@
 import { RESEARCH_INPUT_MAX, type ProjectViewDto, type ResearchRunDto } from '@10db/contracts';
 import { Box, Button, Group, Text, Textarea, Tooltip } from '@mantine/core';
-import type { Ref } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { useStartResearchRun } from '../../daemon/radar-queries';
 import { ProjectsField } from '../../shell/project-picker';
 import { projectsOf, type CheckedAgainst } from './check-against';
@@ -22,6 +22,7 @@ export function ResearchBox({
   onChecked,
   fieldRef,
   onStarted,
+  secondary,
 }: {
   readonly projects: readonly ProjectViewDto[];
   readonly text: string;
@@ -30,6 +31,8 @@ export function ResearchBox({
   readonly onChecked: (checked: CheckedAgainst) => void;
   readonly fieldRef: Ref<HTMLTextAreaElement>;
   readonly onStarted: (run: ResearchRunDto) => void;
+  /** A control beside Research It. */
+  readonly secondary?: ReactNode;
 }) {
   const start = useStartResearchRun();
   const length = text.trim().length;
@@ -98,6 +101,7 @@ export function ResearchBox({
               {start.error.message}
             </Text>
           ) : null}
+          {secondary}
           <Tooltip label="⌘↵" openDelay={500}>
             <Button
               size="sm"

@@ -1,11 +1,6 @@
-import {
-  TopicState,
-  type ProjectId,
-  type ProjectViewDto,
-  type ResearchRunDto,
-  type ResearchTopicDto,
-} from '@10db/contracts';
-import { Alert, Container, Stack, Text } from '@mantine/core';
+import type { ProjectId, ProjectViewDto, ResearchRunDto, ResearchTopicDto } from '@10db/contracts';
+import { ActionIcon, Alert, Container, Stack, Text, Tooltip } from '@mantine/core';
+import { IconClockPlus } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { ContentWidth } from '../../shell/content-width';
@@ -17,12 +12,12 @@ import { startingChecked, type CheckedAgainst } from './check-against';
 import { RADAR_GUIDE, RadarGuide } from './radar-guide';
 import { HomeReports, homeReports } from './report-lists';
 import { ResearchBox } from './research-box';
-import { StarterButtons } from './starter-topics';
+import { NewTopicModal } from './new-topic-modal';
 import { useSeenReports } from './seen-reports';
 
 /**
- * Radar's home: the Research It box with one line on what it does, then the reports (those to read stand out),
- * then Keep watching (the starters) until a topic is saved.
+ * Radar's home: the Research It box with one line on what it does (and beside Research It, New Topic's
+ * templates and help), then the reports, those to read standing out.
  */
 export function RadarHome({
   runs,
@@ -45,6 +40,7 @@ export function RadarHome({
   const guide = usePageGuide(RADAR_GUIDE);
   const seen = useSeenReports();
   const [text, setText] = useState('');
+  const [creating, setCreating] = useState(false);
   // Until the builder picks, the box's project follows the rail's.
   const [picked, setChecked] = useState<CheckedAgainst | null>(null);
   const checked = picked ?? startingChecked(railProject);
@@ -55,8 +51,6 @@ export function RadarHome({
   }, []);
   const all = runs.data ?? [];
   const loaded = runs.data !== undefined && topics !== undefined;
-  // A draft isn't watching anything yet, so the starters stay until a topic is saved.
-  const watching = topics?.some((t) => t.state !== TopicState.Draft) === true;
   return (
     <Container size={ContentWidth.Page} w="100%">
       <TitleRow title="Radar" />
@@ -69,6 +63,20 @@ export function RadarHome({
             checked={checked}
             onChecked={setChecked}
             fieldRef={field}
+            secondary={
+              <Tooltip label="New topic: a template, or draft one with help" openDelay={300}>
+                <ActionIcon
+                  variant="default"
+                  size={36}
+                  aria-label="New Topic"
+                  onClick={() => {
+                    setCreating(true);
+                  }}
+                >
+                  <IconClockPlus size={18} stroke={1.5} />
+                </ActionIcon>
+              </Tooltip>
+            }
             onStarted={(run) => {
               void navigate({ to: '/radar/runs/$runId', params: { runId: run.id } });
             }}
@@ -89,28 +97,16 @@ export function RadarHome({
             {all.length === 0 ? null : (
               <HomeReports runs={homeReports(all)} projects={projects} seen={seen} />
             )}
-            {watching ? null : (
-              <section aria-labelledby="radar-keep-watching">
-                <Text
-                  id="radar-keep-watching"
-                  fz={14}
-                  fw={600}
-                  c="var(--mantine-color-bright)"
-                  component="h2"
-                  m={0}
-                >
-                  Keep watching
-                </Text>
-                <Text fz={13} c="dimmed" mt={2} mb="sm">
-                  A topic checks on a schedule or when a release ships, and files a report when
-                  something changed.
-                </Text>
-                <StarterButtons project={railProject} />
-              </section>
-            )}
           </>
         )}
       </Stack>
+      <NewTopicModal
+        opened={creating}
+        onClose={() => {
+          setCreating(false);
+        }}
+        project={railProject}
+      />
       <RadarGuide guide={guide} />
     </Container>
   );
