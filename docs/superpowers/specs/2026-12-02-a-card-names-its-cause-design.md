@@ -284,6 +284,9 @@ delegation off. These reach the builder at once, as the roadmap's §2 promises.
 | 4     | Core    | Agent first (§6), if §9 still shows 5 or more delegable cards a day reaching Open. Its plan needs a state table for the hold (answer, send-up, timeout, window ends, heartbeat lapses, restart, card refresh, withdrawal).               |
 | 5     | Small   | The sign-in recheck while its card is open.                                                                                                                                                                                                 |
 
+Filed in 10db: stage 1 `tsk_01a2379d-b178`, stage 2 `tsk_01a2379d-b28a`, stage 3 `tsk_01a2379d-b394`, stage
+5 `tsk_01a2379d-b48a`. Stage 4 is filed only if §9 calls for it.
+
 Order: 1, 2, 3, measure, then 4. Stage 5 runs at any time. Each Core stage gets its own index and cards.
 
 Tests follow `.claude/rules/testing.md`:
