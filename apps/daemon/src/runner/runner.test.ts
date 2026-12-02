@@ -18,8 +18,10 @@ import { dirname, join } from 'node:path';
 import {
   ConflictError,
   EvidenceKind,
+  ExternalKind,
   InboxAnswerRefused,
   InboxKind,
+  linearLoopKey,
   LEFT_OUT_NOTICE_KEY,
   McpToolName,
   McpToolOutputs,
@@ -65,6 +67,7 @@ import {
   insertEvidence,
   insertWorkstream,
   insertInboxItem,
+  insertTask,
   insertKind,
   insertPrinciple,
   insertSource,
@@ -113,7 +116,7 @@ import { createFolderHold } from '../folder-hold';
 import { recordBreak } from '../mcp';
 import { createQueueWaits, createScheduler } from '../scheduler';
 import { GATE_FILES_POLL_MS } from './gate-foreign-hold';
-import { startTaskWithPlan } from '../team';
+import { insertPlannedWorkstream, planForStart, startTaskWithPlan } from '../team';
 import { setProjectLiveSystems } from '../trust';
 import { createInboxService } from '../inbox';
 import {
@@ -7230,6 +7233,72 @@ describe('without a gate command', () => {
     );
     neverDone(id, task.id);
   };
+
+  // A task of a Linear issue, filed after the project's loop setting when it has one: a run says at its start
+  // whether it is a loop run.
+  const addLinearTask = (inLoop: boolean) => {
+    if (inLoop)
+      engine.state.write((ctx) => {
+        setAppSetting(ctx, linearLoopKey(engine.project.id), {
+          linearProjectId: 'lp-1',
+          name: 'Loop',
+        });
+      });
+    return engine.state.write((ctx) => {
+      const task = insertTask(ctx, engine.project.id, {
+        title: 'Alpha',
+        acceptanceCriteria: ['it works'],
+        areas: ['api'],
+        rigor: 'standard',
+        external: {
+          kind: ExternalKind.Linear,
+          id: 'AMP-1',
+          issueId: 'issue-1',
+          url: 'https://linear.app/ampsio/issue/AMP-1',
+        },
+      });
+      return {
+        task,
+        workstream: insertPlannedWorkstream(ctx, task.id, planForStart(ctx.tx, task.id), null),
+      };
+    });
+  };
+
+  it('a no-gate loop run lands after its own steps with no card, unless it changes a guardrail file; a run outside the loop waits', async () => {
+    const guarded = [
+      write('.github/workflows/ci.yml', 'name: ci'),
+      commit('op-nogate-0072', ['.github/workflows/ci.yml']),
+      turn,
+    ];
+    const cases = [
+      { name: 'loop', inLoop: true, steps: implement('op-nogate-0071'), landed: true },
+      { name: 'guardrail', inLoop: true, steps: guarded, landed: false },
+      { name: 'no loop', inLoop: false, steps: implement('op-nogate-0073'), landed: false },
+    ];
+    for (const [i, { name, inLoop, steps, landed }] of cases.entries()) {
+      // The last engine is closed after the test; each earlier one is closed before the next starts.
+      if (i > 0) await engine.close();
+      engine = await createTestEngine(
+        { Alpha: [steps, [approve(`op-${name.replace(' ', '')}-review`), turn]] },
+        {
+          gateCommand: null,
+          areas: [{ name: 'api', globs: ['src/api/**', '.github/**'] }],
+        },
+      );
+      const { task, workstream } = addLinearTask(inLoop);
+      await runToWait(workstream.id);
+      await runToWait(workstream.id);
+      if (landed) {
+        expect(ws(workstream.id).state, name).toBe('DONE');
+        expect(getTask(engine.store.db, task.id).status, name).toBe('done');
+        expect(listInbox(engine.store.db, {}), name).toEqual([]);
+      } else {
+        expect(ws(workstream.id).state, name).toBe('WAITING_HUMAN');
+        expect(openChecks(), name).toHaveLength(1);
+        neverDone(workstream.id, task.id);
+      }
+    }
+  });
 
   it('a middle step advances without evidence, and a review step that is the last waits for the builder', async () => {
     engine = await createTestEngine(

@@ -14,6 +14,7 @@ import {
   McpToolName,
   McpToolOutputs,
   AcceptanceVerdict,
+  Delivery,
   EvidenceKind,
   type AcceptanceDetail,
   type AcceptanceRead,
@@ -299,6 +300,7 @@ import {
   type MigrationsBase,
 } from '../delivery';
 import { createLiveFrames, type LiveFrames, type StateStore } from '../events';
+import { guardrailHits } from '../guardrails';
 import { readCommitted, readComposeServices } from '../folders';
 import {
   AccountLaunchError,
@@ -1177,6 +1179,9 @@ const isAcceptanceSendBack = (evidence: EvidenceDto): boolean =>
 
 /** What `acceptanceAfter` answers when a stop cut its calls short. */
 const ACCEPTANCE_STOPPED = 'stopped';
+
+/** Why a loop run in a project with no gate is done: its own steps were the check. */
+const NO_GATE_VERIFIED_BY_STEPS = 'no gate: verified by its steps';
 
 interface Control {
   readonly fence: number;
@@ -2620,7 +2625,7 @@ export function createRunner(opts: RunnerOptions): Runner {
    * Inside the write that starts Build without the builder's approval: one Activity row saying the plan went
    * ahead, by which rule, with the plan, so the builder can read what is being built.
    */
-  function postPlanAhead(ctx: WriteContext, row: WorkstreamRow): void {
+  function postPlanAhead(ctx: WriteContext, row: WorkstreamRow, afterDoubt: boolean): void {
     const task = getTask(ctx.tx, row.taskId);
     postNotice(ctx, {
       tier: CardTier.Notice,
@@ -2629,7 +2634,11 @@ export function createRunner(opts: RunnerOptions): Runner {
       key: `plan-ahead:${row.id}`,
       tone: 'info',
       line: `The plan for "${task.title}" went ahead after its review`,
-      body: `Its brief needs nothing from you, and its plan review found no call of yours it leaves out, so the build started without a card.\n\n${planOf(row)}`,
+      body: `${
+        afterDoubt
+          ? 'The plan still had doubt after being sent back to its planner within its rounds, and no call of yours was named, so the build started without a card.'
+          : 'Its brief needs nothing from you, and its plan review found no call of yours it leaves out, so the build started without a card.'
+      }\n\n${planOf(row)}`,
       decision: {
         by: CardDecider.Rule,
         rule: DecisionRule.PlanGoesAhead,
@@ -2639,6 +2648,51 @@ export function createRunner(opts: RunnerOptions): Runner {
           reason: 'The build has started; send the task back from its drawer to plan it again.',
         },
       },
+    });
+  }
+
+  /**
+   * Inside the write that ends a loop run's planning: the plan goes back to its Plan step with the reason it was
+   * doubted as the note, no card raised. The Plan step runs again in this lane, and each send-back counts as one of the
+   * rigor's rounds through the step's attempts.
+   */
+  function sendPlanBack(
+    ctx: WriteContext,
+    id: WorkstreamId,
+    ctl: Control,
+    row: WorkstreamRow,
+    planAt: number,
+    planStep: WorkstreamStep,
+    reason: string,
+    atLimit: AtLimit | null,
+  ): void {
+    const evidence = insertEvidence(ctx, {
+      workstreamId: id,
+      kind: EvidenceKind.Builder,
+      command: null,
+      exitCode: null,
+      summary: `10db's plan check, not the builder, found this: ${reason}. Plan it again, and say in your result which calls are the builder's, or that there are none.`,
+      logPath: null,
+      commitShas: [],
+    });
+    patchWorkstream(ctx, id, ctl.fence, {
+      steps: sendBackSteps(
+        stepsAdvanced(ctx, row, -1, atLimit),
+        row.stepIndex,
+        planAt,
+        planStep,
+        entryFor(ctx, id),
+      ),
+      stepIndex: planAt,
+      nextAction: { kind: 'fix', evidenceId: evidence.id, providerSessionId: null },
+      model: planStep.model,
+      effort: planStep.effort,
+    });
+    ctx.emit({
+      type: EventType.StepChanged,
+      entityType: 'workstream',
+      entityId: id,
+      data: { stepIndex: planAt, role: planStep.role, sentBackBy: 'plan_check' },
     });
   }
 
@@ -2716,7 +2770,15 @@ export function createRunner(opts: RunnerOptions): Runner {
   ): Promise<'next' | 'stop'> {
     const gateless = getProject(db, started.projectId).gateCommand === null;
     // Nothing checked a read-only approval either: the builder checks what the steps produced.
-    const facts = gateless ? await checkFacts(started, checkoutOf(db, started)) : null;
+    // A loop run has no builder to check it: its own steps did, unless its change needs the builder's call.
+    const loopLands =
+      gateless &&
+      isLoopRun(db, started) &&
+      !(await loopHoldsCheck(started, checkoutOf(db, started)));
+    const facts =
+      gateless && !loopLands ? await checkFacts(started, checkoutOf(db, started)) : null;
+    const doneReason = (qaSkipped: boolean) =>
+      loopLands ? NO_GATE_VERIFIED_BY_STEPS : ending.reason(qaSkipped);
     if (stopRequested(ctl) === 'cancelled') {
       cancelNow(id, ctl.fence);
       return 'stop';
@@ -2755,8 +2817,24 @@ export function createRunner(opts: RunnerOptions): Runner {
       const to = nextStepIndex(row.steps, row.stepIndex);
       const next = row.steps[to];
       if (next && approvesPlanBefore(ctx.tx, row, to)) {
-        const asking = isRuleAsking(ctx.tx, row.projectId, DecisionRule.PlanGoesAhead);
-        const gate = planGate(row.steps, to, asking);
+        // A loop run has no builder to ask: doubt about a plan sends it back to its planner within the rigor's
+        // rounds and then lets it go ahead; only a call the plan names is a card. No rule mark is kept for it.
+        const loop = isLoopRun(ctx.tx, row);
+        const asking = !loop && isRuleAsking(ctx.tx, row.projectId, DecisionRule.PlanGoesAhead);
+        const planAt = row.steps.findLastIndex((s, i) => i < to && s.role === StepRole.Plan);
+        const planStep = row.steps[planAt];
+        const replansLeft =
+          planStep !== undefined &&
+          planStep.attempts <
+            rowProcess(
+              getTask(ctx.tx, row.taskId).effectiveRigor,
+              playbookInputs(ctx.tx, row.projectId).playbook,
+            ).reviewRounds;
+        const gate = planGate(row.steps, to, asking, loop ? { replansLeft } : undefined);
+        if (gate.kind === 'replan' && planStep !== undefined) {
+          sendPlanBack(ctx, id, ctl, row, planAt, planStep, gate.reason, ending.atLimit);
+          return { outcome: 'next' as const, qaSkipped };
+        }
         if (gate.kind === 'card') {
           // A plan that would have gone ahead is a card only because the rule asks.
           if (asking && planGate(row.steps, to, false).kind === 'ahead')
@@ -2771,7 +2849,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           );
           return { outcome: 'stop' as const, qaSkipped };
         }
-        postPlanAhead(ctx, row);
+        postPlanAhead(ctx, row, loop && planGate(row.steps, to, false).kind !== 'ahead');
       }
       if (next) {
         patchWorkstream(ctx, id, ctl.fence, {
@@ -2804,13 +2882,13 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (fullGateDue(ctx.tx, row)) return { outcome: 'full_gate' as const, qaSkipped };
       // A lane branch lands before the run is done, outside the write: it is git's work.
       if (laneBranchOf(row) !== null) return { outcome: 'land' as const, qaSkipped };
-      markDone(ctx, id, ctl.fence, row, ending.reason(qaSkipped));
+      markDone(ctx, id, ctl.fence, row, doneReason(qaSkipped));
       return { outcome: 'stop' as const, qaSkipped };
     });
     if (ended.qaSkipped)
       opts.logger.info({ workstreamId: id }, 'skipping the QA step: only docs changed');
     if (ended.outcome === 'land') {
-      await landThenDone(id, ctl.fence, ending.reason(ended.qaSkipped));
+      await landThenDone(id, ctl.fence, doneReason(ended.qaSkipped));
       return 'stop';
     }
     if (ended.outcome === 'full_gate') {
@@ -6272,6 +6350,28 @@ export function createRunner(opts: RunnerOptions): Runner {
     clearLease(ctx, id);
   }
 
+  /**
+   * Whether a loop run in a project with no gate still waits for the builder's check: its change touches a guardrail
+   * file and lands outside a pull request, where the ship's guardrail hold, which reads only a pull request's change,
+   * never sees it. A run that ships a pull request is left to that hold. A change git can't list keeps the check.
+   */
+  async function loopHoldsCheck(row: WorkstreamRow, checkout: string): Promise<boolean> {
+    const shipsPullRequest =
+      laneBranchOf(row) === null && getProject(db, row.projectId).delivery === Delivery.PullRequest;
+    if (shipsPullRequest) return false;
+    try {
+      const head = await opts.git.head(checkout);
+      const { ranges } = await ownWork(row, checkout, row.baseHead ?? head);
+      return guardrailHits(await filesOfRanges(opts.git, checkout, ranges)).length > 0;
+    } catch (err) {
+      opts.logger.warn(
+        { workstreamId: row.id, err: err instanceof Error ? err.message : String(err) },
+        "the loop run's changed files could not be listed; it waits for the builder's check",
+      );
+      return true;
+    }
+  }
+
   /** The end of a step in a project with no gate command (spec §9.4). */
   async function finishWithoutGate(
     id: WorkstreamId,
@@ -6286,26 +6386,42 @@ export function createRunner(opts: RunnerOptions): Runner {
       return;
     }
     const step = currentStep(row);
+    const loop = isLoopRun(db, row);
     const watchpoints = await watchpointReadingAfter(id, row, checkout);
     const evalCoverage = await withLastBefore(row, await evalCoverageAfter(id, row, checkout));
     const forced =
       (await reviewForcedAfter(id, ctl, row, checkout)) ?? watchpointForcedReason(row, watchpoints);
     const qa = await qaRoutingAfter(id, ctl, row, checkout);
     const testValue = await testValueFollowUpsAfter(id, ctl, row, checkout, forced);
+    // A loop run has no builder to read the work, so its acceptance criteria are read as a gated run's are.
+    const acceptance = loop
+      ? await acceptanceAfter(id, ctl, row, checkout, {
+          command: '',
+          summary: 'This project has no gate.',
+        })
+      : null;
+    const lands = loop && !(await loopHoldsCheck(row, checkout));
     if (stopRequested(ctl) === 'cancelled') {
       cancelNow(id, ctl.fence);
       return;
     }
-    opts.state.write((ctx) => {
-      recordWatchpointReading(ctx, row, watchpoints);
+    // Shutdown stopped it, or a stop cut the acceptance check short: record nothing, and the step ends again.
+    if (acceptance === ACCEPTANCE_STOPPED || (loop && leavesStateAlone(stopRequested(ctl)))) return;
+    const landing = opts.state.write((ctx): 'land' | null => {
       recordEvalCoverage(ctx, id, evalCoverage);
-      countFinished(ctx, step);
       // Planned again first: a rigor changed while the session ran decides whether a step follows, and a
       // step it put ahead of this one runs next.
       const plan = currentPlan(ctx.tx, id, ctl.accountId);
       const current = plan.row;
       const net = withSafetyNet(ctx.tx, ctl.accountId, current, forced, qa);
       noteAdded(ctx, plan, net);
+      if (
+        acceptance !== null &&
+        sendBackForAcceptance(ctx, id, ctl, row, current, net.steps, acceptance, facts.commits)
+      )
+        return null;
+      recordWatchpointReading(ctx, row, watchpoints);
+      countFinished(ctx, step);
       if (!reviewFollows(net.steps, current.stepIndex))
         fileTestValueFollowUps(ctx, row.taskId, testValue);
       const move = moveAfter(net.steps, current.stepIndex);
@@ -6324,14 +6440,27 @@ export function createRunner(opts: RunnerOptions): Runner {
           reason: `no gate command${safetyNetNotes(net)}; next: ${next.role}`,
         });
         clearLease(ctx, id);
-        return;
+        return null;
       }
       if (net.steps.length > 0)
         patchWorkstream(ctx, id, ctl.fence, {
           steps: advanceSteps(net.steps, current.stepIndex, -1, entryFor(ctx, id)),
         });
-      waitForBuilder(ctx, id, ctl.fence, current, facts);
+      if (!lands) {
+        waitForBuilder(ctx, id, ctl.fence, current, facts);
+        return null;
+      }
+      transitionWorkstream(ctx, id, {
+        to: S.Verifying,
+        fence: ctl.fence,
+        reason: 'steps complete',
+      });
+      // A lane branch lands before the run is done, outside the write: it is git's work.
+      if (laneBranchOf(current) !== null) return 'land';
+      markDone(ctx, id, ctl.fence, current, NO_GATE_VERIFIED_BY_STEPS);
+      return null;
     });
+    if (landing === 'land') await landThenDone(id, ctl.fence, NO_GATE_VERIFIED_BY_STEPS);
   }
 
   /**

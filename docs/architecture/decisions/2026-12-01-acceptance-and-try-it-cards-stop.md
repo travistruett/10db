@@ -19,6 +19,10 @@ A finished run raises no Acceptance card and no Try it card for what stayed unpr
 - **Steps only the builder can try** go on a QA checklist, added when the change lands. For 10db's own repository
   the checklist no longer waits for the installed build.
 - **A fix task the builder cancels** brings back one Out of moves card; it is never filed again silently.
+- **A loop run in a project with no gate** is read by the acceptance check at the end of its last Implement step, as a
+  gated run is, and lands with no Check card, with the reason "no gate: verified by its steps". Its plan gate asks
+  only for a call the plan or its review names; doubt sends the plan back to its planner within the rigor's rounds,
+  then goes ahead. A change that touches a guardrail file and lands outside a pull request still waits on one Check card.
 - **Cards already open** stay answerable: `applyAcceptanceAnswer`, `acceptedCriteria` and the refusals in
   `InboxService.answer` are unchanged.
 

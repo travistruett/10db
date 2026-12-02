@@ -101,8 +101,30 @@ describe('planGate', () => {
       asking: false,
       want: { kind: 'card', reason: 'no plan review approved it' },
     },
-  ])('$name', ({ steps, asking, want }) => {
-    expect(planGate(steps, steps.length - 1, asking)).toMatchObject(want);
+    {
+      name: 'in a loop, a brief that names a call is still a card, whatever rounds are left',
+      steps: [step(StepRole.Plan, { builderCalls: [money] }), approved(), build],
+      asking: true,
+      loop: { replansLeft: true },
+      want: { kind: 'card', owns: BuilderOwns.Money },
+    },
+    {
+      name: 'in a loop, a plan with no call list goes back to its planner while rounds are left',
+      steps: [step(StepRole.Plan, {}), approved(), build],
+      asking: true,
+      loop: { replansLeft: true },
+      want: { kind: 'replan', reason: "the plan didn't say whether its brief needs you" },
+    },
+    {
+      name: 'in a loop, a plan with no call list goes ahead once its rounds are used',
+      steps: [step(StepRole.Plan, {}), approved(), build],
+      asking: true,
+      loop: { replansLeft: false },
+      want: { kind: 'ahead' },
+    },
+  ])('$name', ({ steps, asking, want, ...rest }) => {
+    const loop = 'loop' in rest ? rest.loop : undefined;
+    expect(planGate(steps, steps.length - 1, asking, loop)).toMatchObject(want);
   });
 
   it('names the calls on the card', () => {
