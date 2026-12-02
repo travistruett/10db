@@ -42,6 +42,13 @@ import { SandboxTempDirError } from './temp-dir';
  * unless its pid and start time still match.
  */
 
+/**
+ * What keeps a ledger: a lane or gate session, a preview's app, or a lane browser. Only a session's
+ * names processes a lane may have started.
+ */
+export const LedgerKind = { Session: 'session', Preview: 'preview', Browser: 'browser' } as const;
+export type LedgerKind = (typeof LedgerKind)[keyof typeof LedgerKind];
+
 /** What the watch remembers about one process. */
 export interface ProcessMember {
   readonly pid: number;
@@ -84,6 +91,8 @@ export interface LaneProcessDeps {
 export interface LaneProcessWatchDeps extends LaneProcessDeps {
   /** Where the watch writes what it has seen; null keeps it in memory only. */
   readonly ledger: string | null;
+  /** What keeps the ledger, written into it; a session's when absent. */
+  readonly ledgerKind?: LedgerKind;
   /**
    * True for a session whose own process may return and leave its work running (a started app): what
    * stays in the root's process group, started since the root, is the session's after the root is gone.
@@ -107,7 +116,10 @@ export interface LaneProcessWatchDeps extends LaneProcessDeps {
 }
 
 /** How a session's processes are read, sampled and signalled: the watch's deps without its ledger. */
-export type LaneProcessSetup = Omit<LaneProcessWatchDeps, 'ledger' | 'onError' | 'places'>;
+export type LaneProcessSetup = Omit<
+  LaneProcessWatchDeps,
+  'ledger' | 'ledgerKind' | 'onError' | 'places'
+>;
 
 export interface LaneProcessWatch {
   /**
@@ -367,7 +379,12 @@ export function createLaneProcessWatch(deps: LaneProcessWatchDeps): LaneProcessW
 
   function persist(): void {
     if (deps.ledger === null) return;
-    const text = JSON.stringify({ version: 1, daemonGroup, members: known });
+    const text = JSON.stringify({
+      version: 1,
+      kind: deps.ledgerKind ?? LedgerKind.Session,
+      daemonGroup,
+      members: known,
+    });
     if (text === saved) return;
     try {
       writeLedger(deps.ledger, text);
@@ -635,6 +652,10 @@ const STAGING_NAME = /^(10db-proc-([1-9][0-9]*)-[0-9a-f]{12}\.json)\.[0-9a-f]{12
 
 const Ledger = z.object({
   version: z.literal(1),
+  /** Absent in a file an older daemon wrote: those were all sessions'. */
+  kind: z
+    .enum([LedgerKind.Session, LedgerKind.Preview, LedgerKind.Browser])
+    .default(LedgerKind.Session),
   /** The process group of the daemon that kept it; null (or absent) when no reading listed it. */
   daemonGroup: z.number().int().min(1).nullable().default(null),
   members: z.array(
@@ -650,12 +671,16 @@ const Ledger = z.object({
  * Creates an empty ledger in `root`, the files root, outside every lane temp dir, owned by the daemon
  * `owner`, and returns its path.
  */
-export function createProcessLedger(root: string, owner: number = process.pid): string {
+export function createProcessLedger(
+  root: string,
+  owner: number = process.pid,
+  kind: LedgerKind = LedgerKind.Session,
+): string {
   const name = `${LEDGER_PREFIX}${String(owner)}-${randomBytes(6).toString('hex')}${LEDGER_SUFFIX}`;
   const file = join(root, name);
   try {
     // `wx` never follows a link or reuses a file someone else left at the name.
-    writeFileSync(file, JSON.stringify({ version: 1, daemonGroup: null, members: [] }), {
+    writeFileSync(file, JSON.stringify({ version: 1, kind, daemonGroup: null, members: [] }), {
       flag: 'wx',
       mode: 0o600,
     });
@@ -691,6 +716,31 @@ function readLedger(file: string): z.infer<typeof Ledger> | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Every process any lane's ledger in `root` names, a session's or a lane browser's (never a preview's, which is the builder's app), as `${pid}:${startedAt}`: this daemon's
+ * sessions and any other daemon's alike, read from the files, so a caller needs no registry of sessions.
+ */
+export function ledgerMemberKeys(root: string): Set<string> {
+  const uid = process.getuid?.();
+  const keys = new Set<string>();
+  let names: string[];
+  try {
+    names = readdirSync(root);
+  } catch {
+    return keys;
+  }
+  for (const name of names) {
+    const file = join(root, name);
+    if (!LEDGER_NAME.test(name) || !ownFile(file, uid)) continue;
+    const ledger = readLedger(file);
+    if (ledger === null || ledger.kind === LedgerKind.Preview) continue;
+    for (const member of ledger.members) {
+      keys.add(`${String(member.pid)}:${member.startedAt}`);
+    }
+  }
+  return keys;
 }
 
 /** Whether `file` is a plain file of this user's (`uid`), never following a link. */

@@ -1,3 +1,4 @@
+import { APP_URL_IS_DAEMON } from '@10db/contracts';
 import { OUTBOUND_PATTERNS, SECRET_PATTERN_NAMES } from '../stakeholders';
 
 // What a dev login printed, fit to show the builder: its last lines with every sign-in address, token
@@ -56,4 +57,35 @@ export function loginOutputTail(output: string): string {
     .slice(-SHOWN_LINES)
     .map(maskLine)
     .join('\n');
+}
+
+const LOOPBACK_ORIGIN = String.raw`https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?/?`;
+
+/** The sentences `devLoginProblem`, `signIn` and the pictures' address checks say, whole and nothing else. */
+const LANE_SIGN_IN_SENTENCES: readonly RegExp[] = [
+  /^The dev login needs Docker: turn on Allow Docker in Settings › Sandbox$/,
+  /^The dev login command did not finish in \d+ seconds$/,
+  /^The dev login was stopped$/,
+  /^The dev login command failed \(exit (?:-?\d+|null)\)$/,
+  new RegExp(`^The dev login command printed no address on ${LOOPBACK_ORIGIN}$`),
+  /^The browser could not sign in at the address the dev login printed$/,
+  /^The project has no app address$/,
+];
+
+/** Said when the kept sign-in holds no cookie of the app's host. */
+export const NO_SESSION_PROBLEM = 'The kept sign-in holds no session for this app';
+
+const DEFAULT_LANE_SIGN_IN_PROBLEM = 'The dev login did not sign in';
+
+/**
+ * A sign-in problem as a lane may read it: one sentence of a closed set, never a command's output. The
+ * app's start failure carries the start command's output tail, so only its first words are kept; every
+ * other text outside the set, a passing sentence with more after it included, becomes the default.
+ */
+export function laneSignInProblem(problem: string): string {
+  if (problem.startsWith('The app did not start')) return 'The app did not start';
+  if (problem === APP_URL_IS_DAEMON || problem === NO_SESSION_PROBLEM) return problem;
+  return LANE_SIGN_IN_SENTENCES.some((sentence) => sentence.test(problem))
+    ? problem
+    : DEFAULT_LANE_SIGN_IN_PROBLEM;
 }

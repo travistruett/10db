@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
+import { AppUrl, StepRole, type CopyId } from '@10db/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ManualClock, systemClock } from '../clock';
 import { systemProcessTable, type ProcessMember } from '../sandbox';
@@ -11,6 +12,11 @@ import {
   type PortReadings,
   type PortSession,
 } from './lane-reach';
+import { builderAppFor } from './builder-app';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ledgerMemberKeys } from '../sandbox';
 import { createPortOwner, systemPortReaders, type PortReaders } from './port-owner';
 import type { LaneBrowserSession } from './session';
 
@@ -71,6 +77,8 @@ const session = (over: Partial<PortSession> = {}): PortSession => ({
   tempDir: '/work/tmp',
   registeredCheckouts: ['/home/me/app'],
   loopback: true,
+  builderAppPort: null,
+  laneMembers: new Set(),
   ...over,
 });
 const chain = (...pids: [number, string][]) => pids.map(([pid, startedAt]) => ({ pid, startedAt }));
@@ -282,6 +290,158 @@ describe('portVerdict: the compose rule', () => {
   });
 });
 
+describe('builderAppFor', () => {
+  const url = (raw: string): AppUrl => AppUrl.parse(raw);
+  const base = {
+    role: StepRole.Qa,
+    checkout: '/home/me/app',
+    repoPath: '/home/me/app',
+    copyId: null,
+    inPass: false,
+    appUrl: url('http://localhost:8800'),
+  };
+  it.each<[string, Partial<Parameters<typeof builderAppFor>[0]>, object | null]>([
+    ['a QA step in the builder folder', {}, { appUrl: 'http://localhost:8800', port: 8800 }],
+    ['an Implement step', { role: StepRole.Implement }, null],
+    ['a Review step', { role: StepRole.Review }, null],
+    ['a worktree checkout', { checkout: '/work/wt' }, null],
+    ['no app address', { appUrl: null }, null],
+    ['a localhost subdomain', { appUrl: url('http://app.localhost:8800') }, null],
+    ['a copy', { copyId: 'c1' as CopyId }, null],
+    ['a pass', { inPass: true }, null],
+  ])('%s', (_name, over, expected) => {
+    expect(builderAppFor({ ...base, ...over })).toEqual(expected);
+  });
+});
+
+describe('portVerdict: the builder app rule', () => {
+  const listener = (address: string, c = others) => ({ address, chain: c });
+  const withPort = (builderAppPort: number | null) => session({ builderAppPort });
+  it.each<[string, Readings, PortSession, number, object]>([
+    [
+      'a stranger on the builder port',
+      { listeners: [listener('*')], compose: null },
+      withPort(8800),
+      8800,
+      owned('127.0.0.1'),
+    ],
+    [
+      'the same port without a builder app',
+      { listeners: [listener('*')], compose: null },
+      withPort(null),
+      8800,
+      refused,
+    ],
+    [
+      'another stranger port',
+      { listeners: [listener('*')], compose: null },
+      withPort(8800),
+      9000,
+      refused,
+    ],
+    [
+      'an ipv6-only listener',
+      { listeners: [listener('[::1]')], compose: null },
+      withPort(8800),
+      8800,
+      owned('::1'),
+    ],
+    [
+      'a listener that is not loopback',
+      { listeners: [listener('192.168.1.5')], compose: null },
+      withPort(8800),
+      8800,
+      { kind: 'refused', why: '8800 is not bound to loopback' },
+    ],
+    [
+      'an acceptor that is not a listener',
+      {
+        listeners: [listener('*')],
+        acceptors: [{ chain: chain([777, 't7'], [1, 'x']) }],
+        compose: null,
+      },
+      withPort(8800),
+      8800,
+      { kind: 'refused', why: 'another process answers on port 8800' },
+    ],
+    [
+      "the daemon's port",
+      { listeners: [listener('*')], compose: null },
+      withPort(7433),
+      7433,
+      { kind: 'refused', why: "7433 is 10db's own port" },
+    ],
+    [
+      'a wildcard held by one process and 127.0.0.1 by another',
+      {
+        listeners: [
+          listener('*', chain([300, 't2'], [1, 'x'])),
+          listener('127.0.0.1', chain([301, 't3'], [1, 'x'])),
+        ],
+        compose: null,
+      },
+      withPort(8800),
+      8800,
+      { kind: 'refused', why: "8800 is shared with a server that isn't this lane's" },
+    ],
+    [
+      'a server and its worker as separate listeners',
+      {
+        listeners: [
+          listener('*', chain([300, 't2'], [1, 'x'])),
+          listener('127.0.0.1', chain([310, 't4'], [300, 't2'], [1, 'x'])),
+        ],
+        compose: null,
+      },
+      withPort(8800),
+      8800,
+      owned('127.0.0.1'),
+    ],
+    [
+      "a listener in another lane's ledger",
+      { listeners: [listener('127.0.0.1', others)], compose: null },
+      session({ builderAppPort: 8800, laneMembers: new Set(['250:t9']) }),
+      8800,
+      { kind: 'refused', why: "8800 is shared with a server that isn't this lane's" },
+    ],
+    [
+      "the lane's own listener",
+      { listeners: [listener('127.0.0.1', mine)], compose: null },
+      withPort(8800),
+      8800,
+      owned('127.0.0.1'),
+    ],
+  ])('%s', (_name, readings, s, p, expected) => {
+    expect(judge(readings, s, p)).toMatchObject(expected);
+  });
+});
+
+describe('ledgerMemberKeys', () => {
+  it("counts a session's and a browser's ledger and not a preview's", () => {
+    const root = mkdtempSync(join(tmpdir(), 'ledgers-'));
+    try {
+      const write = (name: string, kind: string | undefined, pid: number): void => {
+        writeFileSync(
+          join(root, name),
+          JSON.stringify({
+            version: 1,
+            ...(kind === undefined ? {} : { kind }),
+            members: [{ pid, startedAt: `t${String(pid)}`, pgid: pid }],
+          }),
+        );
+      };
+      write('10db-proc-5-aaaaaaaaaaaa.json', 'session', 10);
+      write('10db-proc-5-bbbbbbbbbbbb.json', 'preview', 11);
+      write('10db-proc-5-cccccccccccc.json', 'browser', 12);
+      // A file an older daemon wrote has no kind: it was a session's.
+      write('10db-proc-5-dddddddddddd.json', undefined, 13);
+      expect([...ledgerMemberKeys(root)].sort()).toEqual(['10:t10', '12:t12', '13:t13']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('createPortOwner', () => {
   const lane = (): LaneBrowserSession => {
     const members: ProcessMember[] = [{ pid: 100, startedAt: 't0', pgid: 100 }];
@@ -320,6 +480,7 @@ describe('createPortOwner', () => {
         daemonPort: () => 7433,
         proxyPorts: () => new Set(),
         browserPids: () => new Set(),
+        laneMembers: () => new Set(),
       },
       lane(),
     );
@@ -402,6 +563,7 @@ describe.skipIf(process.platform !== 'darwin')(
           daemonPort: () => null,
           proxyPorts: () => new Set(),
           browserPids: () => new Set(),
+          laneMembers: () => new Set(),
         },
         lane,
       );

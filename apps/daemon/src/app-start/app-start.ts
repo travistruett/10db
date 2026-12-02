@@ -5,6 +5,7 @@ import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import { clearAppStartCard, raiseAppStartCard, type InboxService } from '../inbox';
 import type { Logger } from '../log';
+import { loginOutputTail } from '../pictures';
 import { appAnswers } from '../preview';
 import type { GateResult, GateRunner } from '../verify';
 import { dockerAnswers, openDockerDesktop } from './docker-desktop';
@@ -132,7 +133,11 @@ export function createAppStart(deps: AppStartDeps): AppStart {
 
     const fail = (ran: string | null, saw: string): AppUp => {
       failures.set(project.id, { key, at: deps.clock.now().getTime(), why: saw });
-      log.warn({ projectId: project.id, ran: ran !== null, saw }, 'the app could not be started');
+      // The start command's output can hold addresses and secrets: the log gets its masked tail.
+      log.warn(
+        { projectId: project.id, ran: ran !== null, saw: loginOutputTail(saw) },
+        'the app could not be started',
+      );
       try {
         raiseAppStartCard(deps, {
           projectId: project.id,

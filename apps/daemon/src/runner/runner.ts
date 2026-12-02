@@ -401,7 +401,7 @@ import {
   SYSTEM_TEMP_ROOTS,
   programRunnable,
 } from '../sandbox';
-import type { LaneBrowserSession } from '../lane-browser';
+import { builderAppFor, type BuilderApp, type LaneBrowserSession } from '../lane-browser';
 import {
   handoffLines,
   SessionEndReason,
@@ -1057,6 +1057,7 @@ function laneBrowserSession(
   taskId: TaskId,
   workstreamId: WorkstreamId,
   projects: readonly ProjectDto[],
+  builderApp: BuilderApp | null,
 ): LaneBrowserSession {
   return {
     sessionId,
@@ -1069,6 +1070,7 @@ function laneBrowserSession(
     registeredCheckouts: projects.map((other) => realPathOr(other.repoPath)),
     loopback: project.sandboxLoopback,
     docker: project.sandboxDocker,
+    builderApp,
     members: () => laneSession.processMembers(),
   };
 }
@@ -3942,6 +3944,17 @@ export function createRunner(opts: RunnerOptions): Runner {
       step.role === StepRole.Qa && sessionCopyId !== null
         ? (getProject(db, row.projectId).copyAppCommand ?? null)
         : null;
+    // A QA step in the builder's own folder drives their running app instead, which the lane browser
+    // reaches too and is signed in to. Read once: the app is fixed for the session.
+    const stored = getProject(db, row.projectId);
+    const qaBuilderApp = builderAppFor({
+      role: step.role,
+      checkout,
+      repoPath: stored.repoPath,
+      copyId: sessionCopyId,
+      inPass: pass !== null,
+      appUrl: stored.appUrl,
+    });
     // The task's linked files and folders as they are now: the ones still there open in the sandbox
     // through the read list a stored Read rule uses, for Claude and Codex alike.
     const linked = linksForSession({ home: opts.builderHome, dataDir: opts.dataDir }, db, task.id);
@@ -4346,6 +4359,14 @@ export function createRunner(opts: RunnerOptions): Runner {
         project.appUrl !== null && takesPictures(project, task, [], taskInLocalCopy(db, task.id)),
       browser: laneSession !== null && opts.endLaneBrowser !== undefined,
       ...(qaAppCommand === null ? {} : { qaAppCommand }),
+      ...(qaBuilderApp === null
+        ? {}
+        : {
+            qaBuilderApp: {
+              appUrl: qaBuilderApp.appUrl,
+              devLogin: stored.devLoginCommand !== null,
+            },
+          }),
       generators: devStackElsewhere({ checkout, builderFolder: project.repoPath, devAccess }),
       sandboxed: Boolean(opts.laneSandbox),
       instructionsLoaded: projectInstructionsLoaded(setupPlan.instructions),
@@ -4725,6 +4746,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               task.id,
               id,
               listProjects(db),
+              qaBuilderApp,
             ),
             readRequest: createReadRequest(
               { state: opts.state, inbox: opts.inbox },
