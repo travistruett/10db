@@ -52,6 +52,7 @@ import { alias } from 'drizzle-orm/sqlite-core';
 import * as schema from '../schema';
 import { getBoardColumn } from './board-columns';
 import { recordLaneTime } from './lane-times';
+import { projectLoop } from './linear-loop';
 import { queuedCopyBatchIds } from './local-copies';
 import { passHoldingTask } from './passes';
 import { getProject } from './projects';
@@ -197,6 +198,7 @@ function toDto(row: WorkstreamRow, facts: RunFacts): WorkstreamDto {
     wait: null,
     revertTold: revertTold(row, facts.revertRecords),
     waitingOn: facts.waitingOn,
+    loop: row.loop,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -497,6 +499,7 @@ export function insertWorkstream(
     selfStarted: opts.selfStarted ?? false,
     autoRerun: false,
     handoffArm: percentPairArm(project.handoffPct, project.nudgePct),
+    loop: projectLoop(ctx.tx, project.id) !== null,
     createdAt: ctx.now,
     updatedAt: ctx.now,
   };
