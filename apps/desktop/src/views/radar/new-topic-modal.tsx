@@ -4,8 +4,18 @@ import { IconMessage2, IconTag, type Icon } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import { useProjects } from '../../daemon/queries';
-import { useStartTopicDraft, useTopicRecommendations } from '../../daemon/radar-topic-queries';
-import { STARTER_CARDS, STARTERS, useStartTopic, type TopicStart } from './topic-templates';
+import {
+  useStartTopicDraft,
+  useTopicRecommendations,
+  useTopicRecommendationsOf,
+} from '../../daemon/radar-topic-queries';
+import {
+  STARTER_CARDS,
+  STARTER_RELEASE_REPOSITORIES,
+  STARTERS,
+  useStartTopic,
+  type TopicStart,
+} from './topic-templates';
 import classes from './new-topic-modal.module.css';
 
 function Option({
@@ -122,6 +132,12 @@ export function NewTopicModal({
   const projects = useProjects().data ?? [];
   const shown =
     project === null ? projects.slice(0, SECTION_LIMIT) : projects.filter((p) => p.id === project);
+  // A template whose watch a section already recommends is not listed twice.
+  const recommendedWatches = new Set(
+    useTopicRecommendationsOf(shown.map((p) => p.id)).flatMap((found) =>
+      (found.data?.recommendations ?? []).map((r) => r.release.name),
+    ),
+  );
   const start = (how?: TopicStart): void => {
     onClose();
     onStarted?.();
@@ -184,7 +200,10 @@ export function NewTopicModal({
           />
         </Section>
         <Section title="Templates">
-          {STARTERS.map((id) => {
+          {STARTERS.filter((id) => {
+            const repository = STARTER_RELEASE_REPOSITORIES[id];
+            return repository === undefined || !recommendedWatches.has(repository);
+          }).map((id) => {
             const card = STARTER_CARDS[id];
             return (
               <Option

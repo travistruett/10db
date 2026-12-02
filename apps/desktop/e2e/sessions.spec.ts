@@ -1137,9 +1137,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
     .getByRole('button', { name: 'New Topic' })
     .click();
   const newTopic = page.getByRole('dialog', { name: 'New Topic' });
-  await expect(
-    newTopic.getByRole('button', { name: /how this project uses Claude Code/ }),
-  ).toBeVisible();
+  await expect(newTopic.getByRole('button', { name: /Claude Code releases/ })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(newTopic).toHaveCount(0);
   await expect(page.getByText('Nothing to read yet')).toHaveCount(0);
@@ -1359,19 +1357,19 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await page.getByRole('dialog').getByRole('button', { name: 'Discard Draft' }).click();
   await expect(page).toHaveURL(/\/radar$/);
 
-  // A template opens a filled wizard and starts no conversation; the assistant starts it, and what it writes
+  // A template (Claude Code's is hidden while a recommendation stands in for it) opens a filled wizard and starts no conversation; the assistant starts it, and what it writes
   // lands in the form. The draft is discarded so nothing is scheduled.
   await panel.getByRole('button', { name: 'New Topic' }).first().click();
   await page
     .getByRole('dialog', { name: 'New Topic' })
-    .getByRole('button', { name: /how this project uses Claude Code/ })
+    .getByRole('button', { name: /Codex releases/ })
     .click();
   await expect(page).toHaveURL(/\/radar\/topics\/rtp_/);
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(
-    'Claude Code releases',
+    'Codex releases',
     { timeout: 60_000 },
   );
-  await expect(page.getByText('From the Claude Code releases template.')).toBeVisible();
+  await expect(page.getByText('From the Codex releases template.')).toBeVisible();
   const chats = await (
     await request.get(`${daemonUrl}/chats?open=1`, { headers: auth, maxRetries: 2 })
   ).text();
@@ -1390,9 +1388,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await page.getByRole('button', { name: 'Close Help' }).click();
   // The starter's earlier steps hold, so the builder can jump straight to When and to the last step.
   await page.getByRole('button', { name: /^(\d )?When$/ }).click();
-  await expect(page.getByRole('textbox', { name: 'Release name' })).toHaveValue(
-    'anthropics/claude-code',
-  );
+  await expect(page.getByRole('textbox', { name: 'Release name' })).toHaveValue('openai/codex');
   await page.getByRole('button', { name: /^(\d )?Where to look$/ }).click();
   await expect(page.getByRole('button', { name: 'Save Topic' })).toBeVisible();
   await page.getByRole('button', { name: 'Discard Draft' }).click();
