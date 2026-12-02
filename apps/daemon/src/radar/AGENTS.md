@@ -15,6 +15,7 @@
   principle with `via: 'radar'`, a Plan chat) and then moves the finding in its own write; a finding that is not
   open or discussing is a 409. `finding-text.ts` renders the finding as the task's Markdown and holds
   `findingTaskDefaults`, the one place a task's title, criteria and area come from when the builder changes none.
+- Archive (`triage.ts` `archiveRun`, `POST /radar/runs/:id/archive` and `/unarchive`) hides a settled one-off check (`topicId === null`; a topic's or a running run is a 409) from `GET /radar/runs`, so the rail and Home leave it out; detail and search still return it. Archiving closes the report's open Inbox card whatever is open in it (`closeRunCard`). Nothing is deleted.
 - A report's Inbox card or Activity notice is `report-notice.ts`; the card closes once no Act or Try finding is
   open.
 - A finding's size is research output, so it only raises a task's rigor: Core makes it Careful when the project's default is lower; every other size leaves the default alone.
