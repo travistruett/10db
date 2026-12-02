@@ -92,8 +92,8 @@ Follow these steps in order on a new computer. Each one says how to check it wor
     | Every time                       | `pnpm dev:factory`, then open http://localhost:1420              |
     | To turn it off                   | `pnpm dev:factory:disable`, then quit and reopen 10db            |
 
-    The gotchas and the desktop-window variant are in the README's
-    [Hot-reload the UI over your real 10db](README.md#hot-reload-the-ui-over-your-real-10db).
+    The gotchas and the desktop-window variant are in
+    [Hot-reload the UI over your real 10db](docs/development.md#hot-reload-the-ui-over-your-real-10db).
 
 12. **Optional tools.** [Claude Code](https://claude.com/claude-code) and the
     [Codex CLI](https://github.com/openai/codex) for AI-assisted work; both read the rules in
@@ -113,7 +113,7 @@ Follow these steps in order on a new computer. Each one says how to check it wor
 To run 10db itself on your Mac, install GitHub's build of main instead of building the app: quit 10db (⌘Q),
 run `make install-app`, then open 10db. `make rollback-app` puts the previous app back. What each step does,
 and where the backups and the previous app go, is in
-[README.md](README.md#install-the-app-from-main). The installed app also installs main's newest finished build by
+[Install and update](docs/install.md). The installed app also installs main's newest finished build by
 itself when no task is mid-session; Settings > Updates turns that off.
 
 ## Commits
