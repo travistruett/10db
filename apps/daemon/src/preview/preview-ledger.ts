@@ -2,6 +2,7 @@ import {
   createLaneProcessWatch,
   createProcessLedger,
   LaneProcessFailure,
+  LedgerKind,
   removeProcessLedger,
   type LaneProcessSetup,
   type LedgerSweep,
@@ -33,11 +34,16 @@ export function openPreviewLedger(
   deps: PreviewLedgers,
   onError: (failure: LaneProcessFailure, error: unknown) => void,
 ): PreviewLedger {
-  const file = createProcessLedger(deps.root, deps.processes.ownPid ?? process.pid);
+  const file = createProcessLedger(
+    deps.root,
+    deps.processes.ownPid ?? process.pid,
+    LedgerKind.Preview,
+  );
   deps.sweep.hold(file);
   const watch = createLaneProcessWatch({
     ...deps.processes,
     ledger: file,
+    ledgerKind: LedgerKind.Preview,
     onError,
     // A started app's command returns and leaves the app in its group.
     keepRootGroup: true,

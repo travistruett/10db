@@ -8,6 +8,7 @@ import {
   REVIEW_ROLES,
   SkipKind,
   ToolAccess,
+  type AppUrl,
   type ClaimKind,
   type ContextPack,
   type QuestionRouteDto,
@@ -169,6 +170,8 @@ export interface PromptInput {
    * start the app in its copy so its browser can reach it. Absent when the project has none.
    */
   readonly qaAppCommand?: string;
+  /** For a QA step in the builder's folder: their running app, and whether 10db signs the browser in. */
+  readonly qaBuilderApp?: { readonly appUrl: AppUrl; readonly devLogin: boolean };
   /**
    * For a `feedback` action: the builder's message as the session reads it, and the thread's digest a
    * session with no conversation to resume starts from (null for one that resumes it).
@@ -1146,9 +1149,14 @@ function reviewFactsSection(role: StepRole, facts: ReviewFacts | undefined): str
  * the lane has no browser or the project no app command, it checks by reading, and the criteria it could not
  * exercise are listed rather than rejected.
  */
-function qaBrowserSection(browser: boolean, appCommand: string | undefined): string {
+function qaBrowserSection(
+  browser: boolean,
+  appCommand: string | undefined,
+  builderApp: { readonly appUrl: AppUrl; readonly devLogin: boolean } | undefined,
+): string {
   if (!browser)
     return 'Browser QA: this lane has no browser (no lane sandbox). Check each acceptance criterion by reading the code and its end-to-end flows, and list every criterion you could not exercise in an app under "Not verified here", with why. Do not reject because the app could not be driven.';
+  if (builderApp !== undefined) return builderAppSection(builderApp);
   const start =
     appCommand === undefined
       ? 'The project has no command that starts the app in a copy (Settings › App Preview), and your read-only shell cannot start one, so drive the app only if a server this lane started already answers; otherwise check by reading and list the criteria you could not exercise under "Not verified here", with why, and do not reject for that.'
@@ -1158,6 +1166,27 @@ function qaBrowserSection(browser: boolean, appCommand: string | undefined): str
     start,
     "Sign in through the app's own pages, create the synthetic data a criterion needs through those pages (made-up names, never real data), take a browser_screenshot per criterion with a note naming it, and name each flow you drove with report_pages: one story per flow, at most 12 steps, safe to repeat. 10db pictures those routes before and after the change and replays each story into a step GIF on the task.",
     'In your verdict list each criterion as met or not met with its evidence; reject for any not met, with numbered steps to reproduce it.',
+  ].join(' ');
+}
+
+/**
+ * A QA step in the builder's own folder: their running app serves the change, the lane browser reaches it,
+ * and 10db signs the browser in as the project's dev-login test user before the first browser call.
+ */
+function builderAppSection(builderApp: {
+  readonly appUrl: AppUrl;
+  readonly devLogin: boolean;
+}): string {
+  const signIn = builderApp.devLogin
+    ? "10db signs the browser in as the project's dev-login test user before your first browser call, and that answer's notes say whether it did. Don't sign in or out another way. If a page still asks you to sign in, say so and list the criteria that need a session under \"Not verified here\"."
+    : 'The project has no dev login. If the app asks for a sign-in, list those criteria under "Not verified here".';
+  return [
+    "Browser QA: this lane has 10db's browser, so check every acceptance criterion in the running app, as the persona the criterion names (the project's dev-login test user when it names none).",
+    `This task runs in the builder's own folder, and their running app at ${builderApp.appUrl} serves its change. Your browser reaches that address besides servers this lane started. Open it written exactly so: another spelling loads without the sign-in. Don't start or restart the app. If browser_open says nothing listens there, check by reading and list what you could not drive under "Not verified here".`,
+    signIn,
+    "Create the synthetic data a criterion needs through the app's pages, with made-up names and never real data. It lands in the builder's local dev database, under the test user. A criterion that names a persona the test user can't act as goes under \"Not verified here\", with why.",
+    'Take a browser_screenshot per criterion with a note naming it, and name each flow you drove with report_pages: one story per flow, at most 12 steps, safe to repeat. 10db pictures those routes before and after the change and replays each story into a step GIF on the task.',
+    'In your verdict list each criterion as met or not met with its evidence; reject for any not met, with numbered steps to reproduce it. Do not reject for a criterion that could not be driven.',
   ].join(' ');
 }
 
@@ -1198,7 +1227,10 @@ function stepSection(input: PromptInput): string[] {
     lines.push('', input.changeUnderReview);
   lines.push(...reviewFactsSection(step.role, input.reviewFacts));
   if (step.role === StepRole.Qa)
-    lines.push('', qaBrowserSection(input.browser === true, input.qaAppCommand));
+    lines.push(
+      '',
+      qaBrowserSection(input.browser === true, input.qaAppCommand, input.qaBuilderApp),
+    );
   const firstRound = !input.earlierResults.some((r) => r.verdict === Verdict.Reject);
   if (step.role === StepRole.Review && firstRound && input.testValue)
     lines.push('', input.testValue);

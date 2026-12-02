@@ -258,6 +258,8 @@ export function createPortOwner(
     readonly daemonPort: () => number | null;
     readonly proxyPorts: () => ReadonlySet<number>;
     readonly browserPids: () => ReadonlySet<number>;
+    /** `${pid}:${startedAt}` of every process in any lane session's ledger, read at each judgement. */
+    readonly laneMembers: () => ReadonlySet<string>;
   },
   session: LaneBrowserSession,
 ): PortOwner {
@@ -274,6 +276,8 @@ export function createPortOwner(
       tempDir: session.tempDir,
       registeredCheckouts: session.registeredCheckouts,
       loopback: session.loopback,
+      builderAppPort: session.builderApp?.port ?? null,
+      laneMembers: port === session.builderApp?.port ? deps.laneMembers() : new Set<string>(),
     };
     const judge = (readings: PortReadings): PortJudgement =>
       portVerdict({
