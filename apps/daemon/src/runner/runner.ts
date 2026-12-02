@@ -7405,9 +7405,9 @@ export function createRunner(opts: RunnerOptions): Runner {
       });
     };
     // The builder's Run Gate Again ends the hold like an abort that is not a stop; a stop still wins.
-    let released = false;
+    const release = { requested: false };
     ctl.releaseHold = () => {
-      released = true;
+      release.requested = true;
       abort.abort();
     };
     let endHold: (() => void) | null = null;
@@ -7511,7 +7511,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         cancelNow(id, ctl.fence);
         return false;
       }
-      if (released) outcome = 'settled';
+      if (release.requested) outcome = 'settled';
       return outcome === 'settled' && !leavesStateAlone(stopRequested(ctl));
     } finally {
       ctl.gateAbort = null;

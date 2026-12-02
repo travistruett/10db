@@ -429,16 +429,6 @@ function touchCard(ctx: WriteContext, card: InboxItemDto, cause: ProjectCause): 
   writeCard(ctx, card, cause, { ...detail, [CAUSE_ACTIVITY_AT]: ctx.now });
 }
 
-/** Says the cause is still going: a hold that stands touches it, so its quiet hour counts from now. */
-export function touchProjectCause(
-  ctx: WriteContext,
-  projectId: ProjectId,
-  cause: ProjectCause,
-): void {
-  const card = openProjectCause(ctx.tx, projectId, cause);
-  if (card !== undefined) touchCard(ctx, card, cause);
-}
-
 /**
  * Closes the project's cause under `key` as resolved by 10db, and remembers when: one that opens again
  * within a day is not pushed. A card the builder already answered is not open, so only the memory is kept.
@@ -461,15 +451,6 @@ export function closeCause(
     }
   }
   setAppSetting(ctx, closedKey(key), ctx.now);
-}
-
-/** The cause a fold key names, or null for a card that is not a project cause. */
-export function projectCauseOfKey(key: string): { cause: ProjectCause; projectId: string } | null {
-  for (const cause of Object.values(ProjectCause)) {
-    const prefix = `cause:${cause}:`;
-    if (key.startsWith(prefix)) return { cause, projectId: key.slice(prefix.length) };
-  }
-  return null;
 }
 
 const WRITES_SETTING = 'folder_cause.writes.';

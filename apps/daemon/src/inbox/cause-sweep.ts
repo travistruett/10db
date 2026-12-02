@@ -63,7 +63,7 @@ export function closeEndedCauses(ctx: WriteContext): number {
   return closed;
 }
 
-export interface CauseSweep {
+interface CauseSweep {
   start(): void;
   stop(): void;
 }
