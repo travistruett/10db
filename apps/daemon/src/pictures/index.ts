@@ -12,6 +12,7 @@ export type { LaneSignIn, Pictures, PicturesOutlook } from './pictures';
 export type { StorageState } from './storage-state';
 export { MISSED_AFTER_MS, startPictures } from './pictures';
 export { createSignInReporter } from './sign-in-record';
+export { isAppNotReady } from './page-ready';
 export {
   BROWSER_CLOSE_MS,
   BROWSER_IDLE_MS,

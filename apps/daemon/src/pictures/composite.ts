@@ -154,6 +154,7 @@ export async function composeRoutes(
   since: string,
   io: CompositeIo,
   signal: AbortSignal,
+  runStart?: string,
 ): Promise<ComposedRoute[]> {
   const composed: ComposedRoute[] = [];
   for (const verdict of verdicts.routes) {
@@ -167,7 +168,7 @@ export async function composeRoutes(
       .sort((a, b) => Number(!sameLook(a, verdict)) - Number(!sameLook(b, verdict)));
     const changes: Changed[] = [];
     for (const look of looks) {
-      const pair = lookPair(rows, verdict.route, look, since);
+      const pair = lookPair(rows, verdict.route, look, since, runStart);
       if (pair === null) continue;
       try {
         const change = changeOf(pair.before, pair.after, io);
