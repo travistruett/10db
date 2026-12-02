@@ -24,6 +24,7 @@ describe('copyAppAddress', () => {
     ["the daemon's own port", `http://localhost:${String(DAEMON_PORT)}`, null],
     ['a path', '/people', null],
     ['another host', 'http://elsewhere.example:9100', null],
+    ['a trailing slash', 'starting\nhttp://127.0.0.1:9100/\n', 'http://127.0.0.1:9100'],
     ['an address with a path', 'http://localhost:9100/people', null],
     ['nothing', '\n\n', null],
   ])('reads %s', (_case, output, expected) => {
