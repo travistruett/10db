@@ -23,6 +23,7 @@ import { useFrameSlots } from '../../shell/frame-slots';
 import { TitleRow } from '../../shell/title-row';
 import { passTitle } from './pass-title';
 import { medianTurnMinutes, timingLine } from './timing';
+import classes from './pass-header.module.css';
 
 // Workbench spec §4.3: the pass header holds the pass's own actions; a page's actions are on its own
 // title row (or bar, in a narrow window), so the two never share a bar.
@@ -119,7 +120,7 @@ export function PassMenu({
       }}
     >
       <Menu.Target>
-        <ActionIcon variant="subtle" color="gray" aria-label="More actions">
+        <ActionIcon variant="default" size={30} aria-label="More actions">
           <IconDots size={16} stroke={1.5} />
         </ActionIcon>
       </Menu.Target>
@@ -200,7 +201,7 @@ export function PassHeader(props: PassHeaderProps) {
   });
   const signedOff = statuses.includes(PageStatus.SignedOff);
   return (
-    <Stack gap={4}>
+    <Stack gap={4} className={classes['header']}>
       {panelShown && view.pages.length > 0 ? null : (
         <>
           <TitleRow

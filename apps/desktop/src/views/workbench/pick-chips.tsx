@@ -61,7 +61,7 @@ export function PickChips({ projectId, route, picks, onRemove, headRef }: PickCh
           {picks.length} pick{picks.length === 1 ? '' : 's'} from {route ?? 'the page'}
         </Text>
       </Group>
-      <Stack gap={4} component="ul" m={0} p={0}>
+      <Stack gap={6} component="ul" m={0} p={0}>
         {picks.map(({ pick, crop }, index) => {
           const source = pickSource(pick);
           return (
@@ -70,8 +70,8 @@ export function PickChips({ projectId, route, picks, onRemove, headRef }: PickCh
               component="li"
               wrap="nowrap"
               align="flex-start"
-              gap="xs"
-              p={6}
+              gap="sm"
+              p="xs"
               bg="var(--mantine-color-body)"
               style={{ listStyle: 'none', borderRadius: 'var(--mantine-radius-sm)' }}
             >
@@ -80,10 +80,10 @@ export function PickChips({ projectId, route, picks, onRemove, headRef }: PickCh
                 onClick={() => {
                   void flashPreviewPick(projectId, pick.id);
                 }}
-                style={{ display: 'flex', gap: 'var(--mantine-spacing-xs)', flex: 1, minWidth: 0 }}
+                style={{ display: 'flex', gap: 'var(--mantine-spacing-sm)', flex: 1, minWidth: 0 }}
               >
                 <Crop file={crop} />
-                <Stack gap={0} style={{ minWidth: 0, flex: 1 }}>
+                <Stack gap={2} style={{ minWidth: 0, flex: 1 }}>
                   <Group gap={6} wrap="nowrap">
                     <Badge size="xs" circle color="pink" variant="filled">
                       {index + 1}
@@ -177,20 +177,20 @@ export function ReviewNoteChips({ notes, route, onRemove, headRef }: ReviewNoteC
                 {route ?? 'the page'}
               </Text>
             </Group>
-            <Stack gap={4} component="ul" m={0} p={0}>
+            <Stack gap={6} component="ul" m={0} p={0}>
               {group.map((entry, index) => (
                 <Group
                   key={entry.note.id}
                   component="li"
                   wrap="nowrap"
                   align="flex-start"
-                  gap="xs"
-                  p={6}
+                  gap="sm"
+                  p="xs"
                   bg="var(--mantine-color-body)"
                   style={{ listStyle: 'none', borderRadius: 'var(--mantine-radius-sm)' }}
                 >
                   <Crop file={entry.crop} />
-                  <Stack gap={0} style={{ minWidth: 0, flex: 1 }}>
+                  <Stack gap={2} style={{ minWidth: 0, flex: 1 }}>
                     <Group gap={6} wrap="nowrap">
                       <Badge size="xs" circle color="grape" variant="light">
                         {index + 1}

@@ -209,10 +209,15 @@ size="xs"` with a Tabler `sparkles` icon and an × to dismiss, at most two at on
   Say what happened and what to do next.
 - **Panel lists:** every panel's list is drawn alike. Its head is full width, edge to edge with the rows: a
   search (`PanelSearch`, `shell/panel-search.tsx`) on the switch's darker track tone with no border, 12 px above
-  the first row. Rows are rounded, 12 px in from their edges, half a step up under the pointer and a full step
+  the first row. The body pads 12 px at its sides, so with a row's own 12 px a row's content starts 24 px
+  in, under the head's title and where a view without a panel starts its title. Rows are rounded, 12 px in
+  from their edges, half a step up under the pointer and a full step
   when selected (`--panel-row-hover`, `--panel-row-selected`, set on the panel's body); two-line rows (the Inbox,
   the Workbench's pages) part with a hairline inset by the row's padding, which goes beside a filled row. A row's
   own controls (Dismiss, ⋯) show on hover and on the selected row.
+- **⋯ menus:** a ⋯ that sits with buttons in a bar (a goal's actions, a pass's actions bar, a Radar topic's
+  controls) is an outline (`default`) icon button at those buttons' height, so it reads as one of the bar's
+  controls and is easy to find; a row's own ⋯ stays `subtle`, as there is one per row.
 - **Create buttons:** a button that makes a new thing in a list (Add Page, Add Task) is `CreateButton`
   (`shell/create-button.tsx`): a dashed slot with a + tile and the thing's name. Hovered, it fills, its border
   firms up and its + turns primary; pressed, it sinks a pixel. Never restyle a `Button` with a dashed border by hand.

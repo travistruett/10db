@@ -1,5 +1,12 @@
 import { ActionIcon, Alert, Button, Group, Menu, Stack, Text } from '@mantine/core';
-import { IconAlertTriangle, IconChevronDown, IconExternalLink } from '@tabler/icons-react';
+import {
+  IconAlertTriangle,
+  IconChevronDown,
+  IconExternalLink,
+  IconLink,
+  IconPointer,
+  IconUsers,
+} from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import { useRemoteHost } from '../../hosts/remote-host';
 import { SettingsSectionKey } from '../settings/sections';
@@ -16,8 +23,9 @@ const MARK_UP = 'Mark Up Page';
 /**
  * The page's open control, one split button everywhere (Pick on Page spec §2): Mark Up Page where the
  * desktop app has a Preview, else Open in Browser, which reads Copy Link once the page has been opened
- * in this pass. Its menu always lists Mark Up Page, Open in Browser, Copy Link and Share for Review, each
- * with a line saying what it does; Mark Up Page is off where there is no Preview, its line saying why. A
+ * in this pass. Its menu leads with the two ways to get changes said, Mark Up Page and Share for Review,
+ * then under a divider the two ways only to look, Open in Browser and Copy Link, each with an icon and a
+ * line saying what it does; Mark Up Page is off where there is no Preview, its line saying why. A
  * refusal is said by `OpenPageRefusal`. A window showing another Mac has no open control: the page's app
  * runs on that Mac, so a line says to open it there, beside Share for Review, which makes the link on the
  * Mac the window is showing.
@@ -67,7 +75,7 @@ export function OpenPageButton({ control }: { readonly control: OpenPageControl 
       >
         {primary.label}
       </Button>
-      <Menu position="bottom-end" width={300}>
+      <Menu position="bottom-end" width={340}>
         <Menu.Target>
           <Button
             variant="default"
@@ -82,32 +90,39 @@ export function OpenPageButton({ control }: { readonly control: OpenPageControl 
         <Menu.Dropdown>
           <MenuAction
             label={MARK_UP}
-            byline={previewOff ?? 'A 10db window: click parts of the page and say what to change.'}
+            strong
+            icon={<IconPointer size={18} stroke={1.5} />}
+            byline={
+              previewOff ??
+              'Click anything on the page and say what should change: each pick lands in your message with where it lives in the code.'
+            }
             disabled={preview === null}
             onClick={() => {
               if (preview !== null) void preview();
             }}
           />
+          {share === null ? null : (
+            <MenuAction
+              label="Share for Review"
+              strong
+              icon={<IconUsers size={18} stroke={1.5} />}
+              byline="Send someone one link: they click the page and leave notes, which come back here. No 10db needed."
+              onClick={startSharing}
+            />
+          )}
+          <Menu.Divider />
           <MenuAction
             label="Open in Browser"
+            icon={<IconExternalLink size={18} stroke={1.5} />}
             byline="Your own browser, on the app's address."
             onClick={() => void control.launch()}
           />
           <MenuAction
             label="Copy Link"
-            byline="The page's address, to paste anywhere on this Mac."
+            icon={<IconLink size={18} stroke={1.5} />}
+            byline="The page's address on this Mac."
             onClick={() => void control.copy()}
           />
-          {share === null ? null : (
-            <>
-              <Menu.Divider />
-              <MenuAction
-                label="Share for Review"
-                byline="One link for someone without 10db: they click the page and send notes."
-                onClick={startSharing}
-              />
-            </>
-          )}
         </Menu.Dropdown>
       </Menu>
       {shareDialog}
