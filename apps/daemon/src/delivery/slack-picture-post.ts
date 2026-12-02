@@ -30,12 +30,15 @@ import { SlackError, SlackFailure, type SlackClient, type SlackUploadFile } from
 import { raise, type DeliveryContext } from './context';
 import { signedOffTasks } from './pass-signed-off';
 import {
+  appNotReadyIn,
   imagePath,
   noteLines,
   pageScreensOf,
   pictureNotes,
   picturePlan,
   postedImages,
+  slackNoteLines,
+  storyOrAfterPlan,
   type PostedImage,
 } from './pr-pictures';
 import { passPostText, taskPostText } from './slack-picture-text';
@@ -118,6 +121,9 @@ function reasonOf(error: unknown): string {
 
 /** What a task's mark holds once its skipped pictures were said; an after's id replaces it when one is posted. */
 const SKIPPED_MARK = 'skipped';
+
+/** The suffix of the mark that says a task's post already told that the app was not ready. */
+const NOT_READY_MARK = ':not-ready';
 
 /** The message's cut: how many pictures did not fit in it. */
 const moreOf = (planned: number): number => planned - MAX_SLACK_PICTURES;
@@ -336,8 +342,12 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
     const pages = [pageScreensOf(deps.state.db, task)];
     // The verdict is made when the after capture ends, and that capture announces the task: wait for it.
     if (pages.some((page) => page.pending)) return settle(project);
-    const planned = postedImages(picturePlan(pages));
-    const notes = noteLines(pictureNotes(pages));
+    // An app that was not ready is said once: each retry that is not ready again has a new after, hence a new mark.
+    const marks = marksOf(deps.state.db, project.id);
+    const notReadyMark = `${taskId}${NOT_READY_MARK}`;
+    const notReady = appNotReadyIn(pages);
+    const planned = postedImages(storyOrAfterPlan(pages));
+    const notes = slackNoteLines(pages, marks[notReadyMark] === true);
     const files = await readFiles(planned);
     // A task with nothing to show says so in words; one with nothing to say either posts nothing.
     if (files.length === 0 && notes.length === 0) return settle(project);
@@ -357,6 +367,7 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
       setAppSetting(w, postedSetting(project.id), {
         ...marksOf(deps.state.db, project.id),
         [taskId]: newest,
+        ...(notReady ? { [notReadyMark]: true } : {}),
       });
     });
     settle(project);

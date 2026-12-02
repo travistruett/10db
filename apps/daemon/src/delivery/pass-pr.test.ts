@@ -868,11 +868,11 @@ describe('Pictures to Slack', () => {
     ]);
     expect(slack.uploads).toHaveLength(0);
 
-    // The retry posts one message with both pictures, the project and the task, and withdraws the item.
+    // The retry posts one message with the one after, the project and the task, and withdraws the item.
     slack.joinError = null;
     await post.retryTasks();
     expect(slack.uploads).toHaveLength(1);
-    expect(slack.uploads[0]).toMatchObject({ channel_id: 'C1', files: 2 });
+    expect(slack.uploads[0]).toMatchObject({ channel_id: 'C1', files: 1 });
     expect(slack.uploads[0]?.comment).toBe(
       [
         `*${h.project.name}* · <https://linear.app/acme/issue/AMP-84/billing-page|AMP-84> *Billing page* · landed on \`main\``,
@@ -985,10 +985,9 @@ describe('a task whose page looks the same', () => {
     return task;
   }
 
-  // The bug that escaped: a before and an after that looked alike were posted as if the page had changed.
-  it('is named in a line, and only the page that changed is pictured in Slack, as one image', async () => {
+  // The bug that escaped: a before and an after that looked alike, or an outlined pixel diff, were posted as the change.
+  it('posts a recorded story as its GIF and every other route as one after with no before or outlines, and says no story was recorded', async () => {
     const slack = slackOver();
-    // /that looks the same and has no story: it is named in the line and none of its files is posted.
     finished(
       'Billing page',
       { '/settings': 'same', '/people': 'changed', '/that': 'same' },
@@ -999,13 +998,20 @@ describe('a task whose page looks the same', () => {
     await waitFor(() => slack.uploads.length > 0 || undefined);
     await pictures.stop();
 
-    // Replayed once, frames kept: its GIF stands for /settings and /people keeps its composite.
+    // Replayed once, frames kept: its GIF stands for /settings; the others are their one after, never a composite.
     expect(cam.stories).toHaveLength(1);
     expect(cam.stories[0]?.frames).toBe(true);
     expect(slack.uploads).toHaveLength(1);
-    expect(slack.uploads[0]?.names.sort()).toEqual(['1-people-change.png', '1-settings-steps.gif']);
-    expect(slack.uploads[0]?.comment).toContain('Looked the same: `/that`');
-    expect(slack.uploads[0]?.names.some((name) => name.includes('that'))).toBe(false);
+    expect(slack.uploads[0]?.names.sort()).toEqual([
+      '1-people-after.png',
+      '1-settings-steps.gif',
+      '1-that-after.png',
+    ]);
+    const comment = slack.uploads[0]?.comment ?? '';
+    expect(comment).toContain('No story was recorded for `/people`');
+    expect(comment).toContain('No story was recorded for `/that`');
+    expect(comment).not.toContain('No story was recorded for `/settings`');
+    expect(comment).not.toContain('Looked the same');
   });
 
   it('posts the page as it looked, and the step that failed, when its story did not play whole', async () => {
@@ -1027,7 +1033,7 @@ describe('a task whose page looks the same', () => {
     await waitFor(() => slack.uploads.length > 0 || undefined);
     await pictures.stop();
 
-    expect(slack.uploads[0]?.names).toEqual(['1-people-change.png']);
+    expect(slack.uploads[0]?.names).toEqual(['1-people-after.png']);
     expect(slack.uploads[0]?.comment).toContain(
       "Steps on `/people`: step 2 failed: no element matched the step's target",
     );
@@ -1045,7 +1051,7 @@ describe('a task whose page looks the same', () => {
     await waitFor(() => slack.uploads.length > 0 || undefined);
     await pictures.stop();
 
-    expect(slack.uploads[0]?.names).toEqual(['1-people-change.png']);
+    expect(slack.uploads[0]?.names).toEqual(['1-people-after.png']);
     expect(slack.uploads[0]?.comment).toContain(
       'Steps on `/people` were not shown: the browser is not available',
     );

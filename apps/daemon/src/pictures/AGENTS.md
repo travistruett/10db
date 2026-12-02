@@ -174,10 +174,15 @@
   what is left of the launch's 20 s for a before, at least 2 s) waits for 10db's one fixed script (`EVIDENCE_SCRIPT`,
   never page- or project-supplied code) to find no busy marker (`BUSY_SELECTORS`) and no infinite animation in
   view, or, when the project sets `readySelector` (Settings › App Preview, plain CSS, no `>>`), for that selector
-  to show instead; the pure rule over the answer is `pageNotReady`. Then two shots in a row must be equal; the
+  to show instead; the pure rule over the answer is `pageNotReady`. The app's own error or loading state is
+  not ready either (`decisions/2026-12-02-slack-posts-one-clean-after-or-the-story.md`): a visible `role="alert"`
+  with text (`app error`), a fetch or XHR that failed during the load and was not answered by a later success of
+  the same method and path (`failed call`, `failedCallTracker` fed by `page.on('response'|'requestfailed')` in
+  `shoot`), a visible leaf that says only "loading" or "please wait" (`loading text`); `isAppNotReady` names these
+  three. Then two shots in a row must be equal; the
   grid cells (16 px) that differed between earlier unequal shots are the shot's `motionCells`. A `Shot` says
   `settled` and, when not, its `settleReason` (`busy marker`, `animation`, `ready selector missing`, `still
-changing`); `shootNow`, the sign-in check and design checks take the default 5 s and no fixed date. An
+changing`, `app error`, `failed call`, `loading text`); `shootNow`, the sign-in check and design checks take the default 5 s and no fixed date. An
   unsettled before or after is stored (`task_screens.settled` false) but left out of `listTaskScreens`, so no
   list, pair or post sees it; a turn picture is kept and shown whatever it was.
 - Follow the change (`picture-routes.ts` `pictureRoutes(…, changed)`): an After of a task outside a pass is taken of
@@ -192,8 +197,17 @@ changing`); `shootNow`, the sign-in check and design checks take the default 5 s
   pictures ends, written to `task_picture_verdicts`): per route, in the viewport and theme it was first pictured
   in, the first settled before against the newest after: `same` (one file, or no cluster, `clusterChanges`, of ten
   pixels once the two shots' motion cells are ignored, pixelmatch threshold 0.1), `changed`, `after_only` (no
-  settled before, with why) or `unsettled` (the after's reason). A capture with an unsettled after is asked once
-  more at the back of the queue (`afterRetries`, `afterTried`) and fires nothing; the retry's verdict is final.
+  settled before, with why) or `unsettled` (the after's reason). A before counts only when `usableBefore`: settled,
+  with a `page_time` (a row kept before readiness was checked has none), and, for a task outside a pass, taken
+  after its first run began (`runStartOf`; a pass page's befores come from the pass opening). A capture with an
+  unsettled after is asked once
+  more at the back of the queue (`afterRetries`, `afterTried`) and fires nothing; the retry's verdict is final,
+  except that an after whose reason is `isAppNotReady` is asked again by `scheduleNotReadyRetry` after 1, 5 and
+  15 minutes (`NOT_READY_DELAYS_MS`, cancelled by `stop`, cleared by any other verdict); each capture brings the
+  app up first, so a picture lands only once it answers. `afterFailedWhy` (in memory) holds the capture's own
+  reason when an after kept nothing (the camera's reason for the first shot, a failed sign-in, an app that did not
+  start); `outlook` answers it as `skipped` before the project's last sign-in failure, which applies only when the
+  capture said nothing.
   Live text is set aside (`live-text.ts`, `decisions/2026-12-01-a-verdict-sets-aside-live-text.md`): a shot with
   `keepPage` also keeps `Shot.liveBoxes` from 10db's own `LIVE_TEXT_SCRIPT` (never page code): every element the page
   declares live (role `timer` or `marquee`, a `<time>`, or `data-10db-live`, the opt-in a project uses to mark a
