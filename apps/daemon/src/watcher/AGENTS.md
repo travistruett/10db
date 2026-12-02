@@ -72,7 +72,9 @@
   claim is covered by the other's once the writer stops running. Each card is logged at info ("write inside another
   task's claim") with the covering claims' `createdAt`, the file's modification time and the writers.
   The card is the builder's only on a sensitive or guardrail path (`decisions/2026-12-02-a-foreign-claim-write-is-a-notice-off-guardrail-paths.md`):
-  any other path is an Activity notice (`noteQuietForeign`, `foreign-claim-write:<scope>:<path>` or `:bulk`, told
+  any other path is counted first (`noteClaimWrites`: attached to the project's open folder cause, else kept in the
+  app setting `folder_cause.writes.<projectId>` for an hour, and the third opens the cause with them on it; an
+  attached or opening write posts no notice of its own) and otherwise an Activity notice (`noteQuietForeign`, `foreign-claim-write:<scope>:<path>` or `:bulk`, told
   once per path and checkout, rule `StrayWrite`), unless the builder set that rule to ask. `daemon/notice-sweep.ts`
   closes the single cards of that kind that were open at start.
 - **Strays in `.git`** stay sensitive but are narrowed, never muted.

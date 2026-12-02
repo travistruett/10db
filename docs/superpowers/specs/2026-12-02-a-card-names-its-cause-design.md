@@ -1,6 +1,8 @@
 # A card names its cause
 
-**Status:** designed on 2026-12-02; nothing built. **Size:** a roadmap of five stages; each is sized in §8 by its own
+**Status:** designed on 2026-12-02; stages 1 to 3 built (stage 3 leaves out a run waiting on the folder cause for a
+prerequisite only the workspace setting can satisfy, Run Gate Again for ship-gate holds, and waits-on status cards
+attaching to a failed run's cause: each filed as a follow-up). **Size:** a roadmap of five stages; each is sized in §8 by its own
 code. **Amends:** `2026-11-27-what-reaches-the-builder-design.md` (the cards roadmap), whose §1 to §3 stand.
 
 ## Brief

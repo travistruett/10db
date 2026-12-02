@@ -50,5 +50,12 @@
   stop that outlasts its deadline (`STALL_STOP_DEADLINE_MS`, on the injected clock) answers `stop_hung` and writes
   nothing. A step that makes progress (`progressed`) clears the run's restart record with the attempts. Every place that
   reads a stop reason handles `stalled`: add a new reason to each, `leavesStateAlone` included.
+- `holdGate` tells the project's causes (`opts.causes`, `inbox/held-causes.ts`): a hold on others' files or the
+  project fix task calls `holdStarted`, whose 15-minute timer (the injected clock, in memory, so a restart starts
+  it again) opens the folder card and then touches it, and its `finally` stops the timer; a timed infra rerun
+  calls `gateCrashed`, which opens the gate-crash card at once. `Runner.releaseHeldGates(projectId)` (Run Gate
+  Again) calls each run's `ctl.releaseHold`, which aborts the hold and maps it to settled; a cancel is checked
+  first, and a stop that leaves state alone still wins. Ship-gate holds call the same hooks and are not released
+  by it; they rerun every 15 minutes.
 - `handoff-measures.ts`: measures no lane reads. Its peak, arm and crossing writes and the re-orientation rule are
   in `docs/architecture/db-storage.md`, "Handoff measures".
