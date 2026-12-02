@@ -8,6 +8,7 @@ import {
   Urgency,
   WORKSTREAM_FAILED_TITLE_PREFIX,
   type BatchId,
+  type InboxItemDto,
   type InboxOption,
   type ProjectId,
   type TaskId,
@@ -23,6 +24,7 @@ import {
 } from '@10db/db';
 import { z } from 'zod';
 import { CardTier, decidedByBuilder } from './card-tier';
+import { CAUSE_SYMPTOMS, causeSymptomsOf, withCauseOptions, withHoldingUp } from './cause-detail';
 import { flagCard, withdrawCard } from './service';
 
 /** A task has one failed card: a later run's failure folds into it. */
@@ -93,14 +95,18 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
       ...earlier,
     ]),
   ];
+  // What was attached to the card stays: a refresh replaces the detail, options and body.
+  const attached = causeSymptomsOf(open?.detail);
   const detail: Record<string, Json> = {
     ...content.detail,
+    ...(attached === null ? {} : { [CAUSE_SYMPTOMS]: attached }),
     ...(runs > 1 ? { [FAILED_RUNS]: runs } : {}),
     ...(released.length > 0 ? { [CARD_RELEASED_WORKSTREAMS]: released } : {}),
     ...(run.batchId === undefined || run.batchId === null
       ? {}
       : { [CARD_RESOLVES_WHEN]: { event: 'batch_over', batchId: run.batchId } }),
   };
+  const options = withCauseOptions(content.options ?? [], detail);
   const task = getTask(ctx.tx, run.taskId);
   const title =
     content.title ??
@@ -116,10 +122,10 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
     },
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
     title,
-    brief: failedBrief({ title, runs, hasAnswers: (content.options?.length ?? 0) > 0 }),
-    body: content.body,
+    brief: failedBrief({ title, runs, hasAnswers: options.length > 0 }),
+    body: withHoldingUp(content.body, detail),
     ...(content.recommendation === undefined ? {} : { recommendation: content.recommendation }),
-    ...(content.options === undefined ? {} : { options: content.options }),
+    ...(options.length === 0 ? {} : { options }),
     ...(Object.keys(detail).length === 0 ? {} : { detail }),
     foldKey,
     refresh: true,
@@ -142,6 +148,15 @@ export function openFailedCardTitle(
   return findOpenByFoldKey(db, run.projectId, failedCardKey(run.taskId))?.title ?? null;
 }
 
+/** The task's open failed card when it speaks for `run`: the cause that tasks waiting on the run attach to. */
+export function openFailedCardFor(
+  db: DbReader,
+  run: { readonly id: WorkstreamId; readonly projectId: ProjectId; readonly taskId: TaskId },
+): InboxItemDto | undefined {
+  const open = findOpenByFoldKey(db, run.projectId, failedCardKey(run.taskId));
+  return open?.targets.some((t) => t.workstreamId === run.id) ? open : undefined;
+}
+
 /**
  * Says on the task's open failed card, after the run's own reason, what became of the run's work once
  * it failed. Each call replaces the last one's words. Answers false when no open card speaks for the
@@ -152,9 +167,9 @@ export function noteOnFailedCard(
   run: FailedRun & { readonly failureReason: string | null },
   note: string,
 ): boolean {
-  const open = findOpenByFoldKey(ctx.tx, run.projectId, failedCardKey(run.taskId));
-  if (!open?.targets.some((t) => t.workstreamId === run.id)) return false;
+  const open = openFailedCardFor(ctx.tx, run);
+  if (open === undefined) return false;
   const reason = run.failureReason ?? 'The run failed.';
-  updateInboxItem(ctx, open.id, { body: `${reason}\n\n${note}` });
+  updateInboxItem(ctx, open.id, { body: withHoldingUp(`${reason}\n\n${note}`, open.detail) });
   return true;
 }

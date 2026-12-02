@@ -170,6 +170,18 @@
   the move the builder's: the plan gate, the plan-review route and a proposal's filing. Each site tests asking against
   what the rule would have done (`planGate`, `planReviewRoute` with `asking: false`), so a card raised for another
   reason is not counted. Settings › Decisions › Rules reads the marks (`ruleStats`, `GET /rules/stats`).
+- **A cause card carries the symptoms attached to it** (`cause.ts`, `cause-detail.ts`; spec
+  `docs/superpowers/specs/2026-12-02-a-card-names-its-cause-design.md`). A raiser of a symptom calls `planAttach`
+  (read only) or `causeFor` (in its write) first; null means it raises its own card. Only `SymptomKind`s with
+  `ATTACHABLE_SYMPTOMS` true attach, and `cause.test.ts` is that table: a new kind of card gets its own card by
+  default, and a question, proposal, permission, guardrail or sensitive path, acceptance, watchpoint or money card
+  is never added. The only cause built is a failed run's open failure card (`openFailedCardFor`), which a queued
+  run's Stuck stall attaches to by its dependency run. The card's detail keeps `causeSymptoms` (every attached fold
+  key, so a repeat is a no-op even past the 20 shown lines, and the newest 20 lines); its body ends in "Holding
+  up: N tasks" (`withHoldingUp`, which every rewrite of the body must reapply: `flagFailedRun`,
+  `noteOnFailedCard`) and it offers Retry Dependency. `flagFailedRun` carries `causeSymptoms`
+  forward because a refresh replaces the card's detail, options and body. One Activity notice per new symptom.
+  The lines close with the card; a waits-on status card does not attach yet.
 - A failed run's card in a batch carries `resolvesWhen: { event: 'batch_over', batchId }` (`flagFailedRun`, from the
   run's `batchId`), and `resolveOverBatchCards` (`delivery/stale-cards.ts`, at start and on every `batch.updated`)
   closes it once the batch's pull request merged, or the batch is closed or abandoned.

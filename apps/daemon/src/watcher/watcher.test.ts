@@ -599,7 +599,12 @@ describe('watcher', () => {
     });
   });
 
-  it('flags a write inside the claim of a workstream that is not running', async () => {
+  // Value: protects=a write inside another task's claim to an ordinary path is a notice in Activity naming
+  // writer and holder, told once, while a guardrail path inside the claim still raises the builder's card;
+  // fails_when=an ordinary claim write cards the builder again (29 in a day, all answered Keep It), or a
+  // guardrail path goes quiet; why_new=escaped noise in the claims (core): 29 Keep It cards in 24 hours;
+  // no_claim=sensitive paths, which the same split sends to a card
+  it('tells a write inside the claim of a workstream that is not running as a notice, but cards a guardrail path', async () => {
     const a = running('Alpha', ['api']);
     const idle = seedWorkstream(base, { project, title: 'Beta', areas: ['ui'] });
     state.write((ctx) => {
@@ -612,18 +617,27 @@ describe('watcher', () => {
     });
     watcher.sync();
     touch('src/ui/b.tsx');
+    touch('src/ui/AGENTS.md');
     touch('src/api/a.ts');
     emit('src/ui/b.tsx');
+    emit('src/ui/AGENTS.md');
     emit('src/api/a.ts');
     await watcher.flush();
+    emit('src/ui/b.tsx');
+    await watcher.flush();
+    const told = noticesPosted(base.db).filter((n) => n.key.startsWith('foreign-claim-write:'));
+    expect(told).toHaveLength(1);
+    expect(told[0]).toMatchObject({ line: "A write inside another task's claim: src/ui/b.tsx" });
+    expect(told[0]?.body).toContain('"Alpha"');
+    expect(told[0]?.body).toContain('"Beta"');
     const open = flags();
     expect(open).toHaveLength(1);
     expect(open[0]).toMatchObject({
-      body: 'src/ui/b.tsx',
+      body: 'src/ui/AGENTS.md',
       targets: [{ workstreamId: a.workstream.id, sessionId: null }],
     });
     expect(open[0]?.detail).toMatchObject({
-      path: 'src/ui/b.tsx',
+      path: 'src/ui/AGENTS.md',
       claimedBy: [idle.workstream.id],
     });
   });
@@ -662,8 +676,8 @@ describe('watcher', () => {
       const a = running('Alpha', ['api']);
       const idle = idleHolder('Beta', ['ui']);
       watcher.sync();
-      touch('src/ui/b.tsx');
-      emit('src/ui/b.tsx');
+      touch('src/ui/AGENTS.md');
+      emit('src/ui/AGENTS.md');
       leaveRunning(a.workstream.id);
       // Another lane that holds no claim starts after the write.
       const c = seedWorkstream(base, { project, title: 'Gamma', areas: ['api'] });
@@ -676,7 +690,7 @@ describe('watcher', () => {
       expect(open).toHaveLength(1);
       expect(open[0]?.targets).toMatchObject([{ workstreamId: a.workstream.id }]);
       expect(open[0]?.detail).toMatchObject({
-        path: 'src/ui/b.tsx',
+        path: 'src/ui/AGENTS.md',
         candidates: [a.workstream.id],
         claimedBy: [idle.workstream.id],
       });
@@ -714,16 +728,22 @@ describe('watcher', () => {
       await watcher.flush();
       expect(flags()).toEqual([]);
 
+      // An ordinary path is told in Activity, so what is told is read from the notices.
+      const told = () =>
+        noticesPosted(base.db)
+          .filter((n) => n.key.startsWith('foreign-claim-write:'))
+          .map((n) => n.key.split(':').slice(2).join(':'));
       writeFileSync(join(repo.path, 'src/ui/b.tsx'), 'something else');
       emit('src/ui/b.tsx');
       await watcher.flush();
-      expect(flags().map((f) => f.body)).toEqual(['src/ui/b.tsx']);
+      expect(told()).toEqual(['src/ui/b.tsx']);
 
       // Writing back the bytes a file held where the lane forked is no lane's commit, though its tip holds them.
       writeFileSync(join(repo.path, 'src/ui/c.tsx'), 'base');
       emit('src/ui/c.tsx');
       await watcher.flush();
-      expect(flags().map((f) => f.body)).toEqual(['src/ui/b.tsx', 'src/ui/c.tsx']);
+      expect(told()).toEqual(['src/ui/b.tsx', 'src/ui/c.tsx']);
+      expect(flags()).toEqual([]);
     });
   });
 

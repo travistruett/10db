@@ -22,6 +22,12 @@ The watchdog (`decisions/2026-11-25-queue-waits-live-in-the-scheduler.md`).
   with `STALL_NAMED_REASON`. A batch Stuck card's first answer is Keep Waiting, which loses no work: it writes
   `stall_kept:<key>` and the sweep skips that batch for one `batchMovingMs`, so the closed card is not raised again
   at the next look.
+- A queued run whose Dependency wait names a run with an open failure card (`planAttach`, `inbox/cause.ts`) raises no
+  Stuck card and feeds no batch Stuck card: `sweep.ts` takes it out of the queued runs before `findStalls` and lists
+  it on that failure card in one write (`causeFor`: "Holding up: N tasks", Retry Dependency). A repeat writes
+  nothing. An open Stuck card of such a run closes with `STALL_ATTACHED_REASON`. The line lives in the failure
+  card's detail, so it dies with the card; the next sweep then raises the run's own Stuck card if it still waits.
+  Retry Dependency on the failure card retries its run (`createStallCardAnswers`).
 - Silence is counted from `countFrom` at the earliest: the later of the sweep's creation (the daemon's start,
   so a resumed run is not blamed for the time the daemon was down) and the last sweep that found
   `admission.held()` (load, low disk or an update's drain), so a STARTING run waiting for the hold to clear is

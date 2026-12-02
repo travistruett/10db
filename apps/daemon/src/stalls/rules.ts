@@ -10,12 +10,13 @@ import {
   type WorkstreamDto,
   type WorkstreamId,
 } from '@10db/contracts';
+import { CauseChoice } from '../inbox';
 import { STALL, STALL_MINUTE_MS, UNCOUNTED_WAITS } from './thresholds';
 
 /** The ways out a Stuck card offers, as its option labels. */
 export const StallAction = {
   CancelRun: 'Cancel Run',
-  RetryDependency: 'Retry Dependency',
+  RetryDependency: CauseChoice.RetryDependency,
   CancelWaiting: 'Cancel Waiting Tasks',
   AbandonBatch: 'Abandon Batch',
   KeepWaiting: 'Keep Waiting',

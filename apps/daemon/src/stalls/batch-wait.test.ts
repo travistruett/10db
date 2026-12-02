@@ -1,8 +1,17 @@
-import { CopyWait } from '@10db/contracts';
+import {
+  CopyWait,
+  EventType,
+  QueueWaitKind,
+  type QueueWait,
+  type WorkstreamId,
+} from '@10db/contracts';
 import {
   createTestStore,
   getBatch,
   insertBatch,
+  insertTask,
+  insertWorkstream,
+  listEventsAfter,
   listInbox,
   patchBatch,
   seedProject,
@@ -16,7 +25,9 @@ import { createEventBus, createStateStore, type StateStore } from '../events';
 import {
   createInboxService,
   createStatusSweep,
+  flagFailedRun,
   STATUS_ESCALATES_AFTER_MS,
+  withdrawFailedCard,
   type InboxService,
 } from '../inbox';
 import { silentLogger } from '../log';
@@ -72,6 +83,100 @@ function shippingBatch() {
     listInbox(store.db, { states: ['OPEN'] }).filter((c) => c.title.startsWith(prefix));
   return { batch, sweep, stuck: () => open('Stuck:'), waitCards: () => open('"') };
 }
+
+/** A failed task with its failure card, a task queued behind it, and a sweep that sees the wait. */
+function behindFailedTask() {
+  const project = seedProject(store);
+  const make = (title: string) =>
+    state.write((ctx) => {
+      const task = insertTask(ctx, project.id, {
+        title,
+        acceptanceCriteria: ['it works'],
+        areas: ['api'],
+        dependsOn: [],
+        rigor: null,
+        kinds: [],
+      });
+      const run = insertWorkstream(ctx, task.id, {
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      });
+      return { task, run };
+    });
+  const failed = make('Build the api');
+  const waiting = make('Use the api');
+  state.write((ctx) => {
+    flagFailedRun(
+      ctx,
+      { id: failed.run.id, taskId: failed.task.id, projectId: project.id },
+      { body: 'The run failed.' },
+    );
+  });
+  const wait: QueueWait = {
+    kind: QueueWaitKind.Dependency,
+    line: 'for "Build the api", which failed',
+    endless: true,
+    since: clock.now().toISOString(),
+    on: { taskId: failed.task.id, workstreamId: failed.run.id },
+  };
+  const sweep = createStallSweep({
+    state,
+    inbox,
+    waits: { get: (id) => (id === waiting.run.id ? wait : undefined) },
+    held: () => false,
+    dataDir: '/nonexistent',
+    gateTimeoutFloorMs: 30 * 60_000,
+    clock,
+    logger: silentLogger,
+    restart: () => Promise.resolve('not_active' as const),
+    isRestarting: () => false,
+    isRunning: () => true,
+    maxRecoveryAttempts: 3,
+  });
+  const open = () => listInbox(store.db, { states: ['OPEN'] });
+  const failure = () => open().find((c) => c.title.startsWith('Task failed'));
+  const notices = () =>
+    listEventsAfter(store.db, 0, 10_000).filter((e) => e.type === EventType.NoticePosted).length;
+  return { failed, waiting, sweep, open, failure, notices };
+}
+
+describe('a task queued behind a failed one', () => {
+  it('is listed on the failure card once, and gets its own card only after that card is gone', () => {
+    const { failed, sweep, open, failure, notices } = behindFailedTask();
+    sweep.sweep();
+    expect(open().filter((c) => c.title.startsWith('Stuck:'))).toEqual([]);
+    const card = failure();
+    expect(card?.body).toContain('Holding up: 1 task\n- Use the api');
+    expect(card?.options.map((o) => o.label)).toEqual(['Retry Dependency']);
+    const told = notices();
+
+    sweep.sweep();
+    expect(failure()?.body).toBe(card?.body);
+    expect(notices()).toBe(told);
+
+    // Retry Dependency retries the failed run, whose cards close with it.
+    const retried: WorkstreamId[] = [];
+    const answer = createStallCardAnswers({
+      state,
+      cancel: () => Promise.resolve(),
+      retry: (id) => retried.push(id),
+      abandon: () => undefined,
+      log: silentLogger,
+    });
+    if (card === undefined) throw new Error('no failure card was raised');
+    answer(card, { choice: 'Retry Dependency' });
+    expect(retried).toEqual([failed.run.id]);
+
+    state.write((ctx) => {
+      withdrawFailedCard(ctx, {
+        id: failed.run.id,
+        taskId: failed.task.id,
+        projectId: failed.task.projectId,
+      });
+    });
+    sweep.sweep();
+    expect(open().filter((c) => c.title.startsWith('Stuck:'))).toHaveLength(1);
+  });
+});
 
 describe('a shipping batch past the stall threshold', () => {
   it('raises no Stuck card beside its wait card, and withdraws one raised before the wait card', () => {

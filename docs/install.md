@@ -1,0 +1,48 @@
+# Install and update 10db
+
+10db is built by GitHub Actions and installed from a checkout of this repository, so nothing compiles on your
+Mac. You need macOS on Apple Silicon and [`gh`](https://cli.github.com) signed in (`gh auth login`).
+
+```bash
+git clone https://github.com/travistruett/10db && cd 10db && make install-app
+```
+
+| When                                 | Run                                                                                  |
+| ------------------------------------ | ------------------------------------------------------------------------------------ |
+| Install or update 10db from main     | quit 10db (⌘Q), then `make install-app`, then open 10db                              |
+| Something's wrong with the new build | quit 10db, then `make rollback-app` (it prints the matching database backup command) |
+
+- GitHub builds it, so nothing compiles on your Mac. `make install-app` installs the newest commit of main
+  that has a finished build, even when main's head is still building, and prints which commit that was and
+  how many commits behind the head it is. Only when none of the last 100 commits has a finished build does it
+  wait for the head's build (about 15 minutes) or start one. `make install-app REF=<branch or tag>`
+  installs another ref. It needs `gh` signed in, and it refuses while 10db runs; it never quits 10db for you.
+- The build is unsigned, so install it only this way. Gatekeeper refuses a copy opened from a download, and the
+  Keychain may ask for access again after an update.
+- The database is backed up first, to `~/Library/Application Support/10db-backup-<stamp>/10db.sqlite`; the stamp
+  is the UTC time, such as `20261029T101500Z`. Each install keeps the newest 5 of the backups it made and deletes
+  older ones; a backup you named yourself is never deleted.
+- The app it replaced is kept as one zip, `~/Library/Application Support/10db-previous/10db-<stamp>.zip`, with
+  the same stamp. Nothing else is left in `/Applications`, so the Dock, Launchpad and Spotlight open the new
+  app; the install warns about any other `10db.app.*` copy there, which the Dock icon may still open. Each
+  install keeps only its newest zip; a zip you named yourself stays.
+- The installed app also follows main by itself
+  ([decision](architecture/decisions/2026-11-03-app-follows-main-by-itself.md)). Each minute 10db checks main's
+  head; when it is ahead of the commit the app runs, 10db fetches main's newest finished build while you work and
+  installs it once nothing is mid-session: no lane running, no gate, no batch being cut or shipped, no shaping turn under way (queued and
+  waiting tasks carry on afterwards). It quits, backs up the database, keeps the old app as above and opens the
+  new one, so `make rollback-app` works the same. The header shows the commit the app runs, and Settings >
+  Updates turns the self-update off; turning it off also stops a download under way, and nothing installs after.
+  An update that has waited past a limit (15 minutes unless you change it in Settings > Updates) pauses the factory:
+  10db starts no new step, session, gate or ship, lets what runs finish, then installs, and the lanes resume after
+  the restart. Nothing running is stopped. Settings and the Factory view say an update is waiting or draining and
+  since when; Install Now starts the pause at once, and turning the self-update off cancels it.
+  When a build or install fails, the app keeps running (or the previous app is put back), the lanes resume, and
+  one card in the Inbox names the failing step. Settings > Updates says why an app won't update itself: a copy
+  outside /Applications, a build with no repository, gh missing, signed out or offline, or a failed update.
+- `make rollback-app` unzips that app into place and keeps the one it replaces as the zip, so running it again
+  toggles back. It changes no data: it prints the commands that save the current database and restore the
+  matching backup. It notes the commit it rolled back from in
+  `~/Library/Application Support/10db/self-update/rolled-back-from`, so the self-update does not reinstall that
+  build: the app stays rolled back until main has a newer finished build, or until you turn Update 10db by itself
+  off and on in Settings.
