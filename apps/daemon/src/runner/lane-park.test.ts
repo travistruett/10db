@@ -80,6 +80,9 @@ async function world(crash: { at: Crash }) {
   writeFileSync(join(h.repo, 'src/api/committed.ts'), 'committed\n');
   writeFileSync(join(h.repo, 'src/api/uncommitted.ts'), 'uncommitted\n');
   writeFileSync(join(h.repo, 'src/ui/theirs.ts'), 'theirs\n');
+  // A changed secret in no run's claim: a park must not hash it, which would write its bytes to the store.
+  mkdirSync(join(h.repo, 'loose'), { recursive: true });
+  writeFileSync(join(h.repo, 'loose/.env.local'), 'API_KEY=park-secret\n');
   // The run's commit, made on its lane while the folder stays on the base, as the commit tool does.
   await h.git.commitOnBranch({
     repo: h.repo,
@@ -134,6 +137,10 @@ describe('parking a lane run in Your folder', () => {
         expect(h.git$('show', `${tip}:src/api/${file}.ts`)).toBe(file);
         expect(existsSync(join(h.repo, `src/api/${file}.ts`))).toBe(false);
       }
+      // The secret is where it was, and no object holds its bytes.
+      const secret = join(h.repo, 'loose/.env.local');
+      expect(existsSync(secret)).toBe(true);
+      expect(() => h.git$('cat-file', '-e', h.git$('hash-object', secret))).toThrow();
       // The other run's file is still its own, in the folder.
       expect(existsSync(join(h.repo, 'src/ui/theirs.ts'))).toBe(true);
       expect(h.git$('ls-tree', '-r', '--name-only', tip)).not.toContain('src/ui');
