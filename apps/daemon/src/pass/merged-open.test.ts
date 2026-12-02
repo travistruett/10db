@@ -26,6 +26,8 @@ import { PrState } from '../github';
 import {
   createPassPullRequests,
   passGateKind,
+  queuePassSettle,
+  settleClosedPass,
   subscribePassSettles,
   type PassPullRequests,
 } from '../delivery';
@@ -138,7 +140,20 @@ describe('a pull request that merges while its pass is open', () => {
     'closes with no gate or push, and carries the unfinished page and later sign-offs to a stacked follow-on pass',
     { timeout: 120_000 },
     async () => {
-      await world(undefined, { pageCap: 6 });
+      const { deps } = await world(undefined, { pageCap: 6 });
+      // As the daemon wires it: a carry-over that finished looks at its pass again. Without it the
+      // pass settles only if the settle the follow-on's stacking queues runs after the notice posts.
+      unsubscribe();
+      unsubscribe = subscribeMergedPasses(
+        w.h.bus,
+        w.h.store.db,
+        createPassCloses({
+          ...deps,
+          carriedOver: (passId) => {
+            queuePassSettle(w.h.ctx, passId, settleClosedPass);
+          },
+        }),
+      );
       settingsSignedOff();
       const { url, pushed } = await opened();
       // A page signed off after the push.
