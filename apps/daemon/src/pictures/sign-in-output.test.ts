@@ -85,6 +85,11 @@ describe('laneSignInProblem', () => {
       'The browser could not sign in at the address the dev login printed',
       'The browser could not sign in at the address the dev login printed',
     ],
+    [
+      'no session kept',
+      'The kept sign-in holds no session for this app',
+      'The kept sign-in holds no session for this app',
+    ],
     ['no app address', 'The project has no app address', 'The project has no app address'],
     [
       'the daemon address',

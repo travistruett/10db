@@ -74,6 +74,7 @@ const session = (over: Partial<PortSession> = {}): PortSession => ({
   registeredCheckouts: ['/home/me/app'],
   loopback: true,
   builderAppPort: null,
+  laneMembers: new Set(),
   ...over,
 });
 const chain = (...pids: [number, string][]) => pids.map(([pid, startedAt]) => ({ pid, startedAt }));
@@ -367,6 +368,26 @@ describe('portVerdict: the builder app rule', () => {
       { kind: 'refused', why: "7433 is 10db's own port" },
     ],
     [
+      'a wildcard held by one process and 127.0.0.1 by another',
+      {
+        listeners: [
+          listener('*', chain([300, 't2'], [1, 'x'])),
+          listener('127.0.0.1', chain([301, 't3'], [1, 'x'])),
+        ],
+        compose: null,
+      },
+      withPort(8800),
+      8800,
+      { kind: 'refused', why: "8800 is shared with a server that isn't this lane's" },
+    ],
+    [
+      "a listener in another lane's ledger",
+      { listeners: [listener('127.0.0.1', others)], compose: null },
+      session({ builderAppPort: 8800, laneMembers: new Set(['250:t9']) }),
+      8800,
+      { kind: 'refused', why: "8800 is shared with a server that isn't this lane's" },
+    ],
+    [
       "the lane's own listener",
       { listeners: [listener('127.0.0.1', mine)], compose: null },
       withPort(8800),
@@ -416,6 +437,7 @@ describe('createPortOwner', () => {
         daemonPort: () => 7433,
         proxyPorts: () => new Set(),
         browserPids: () => new Set(),
+        laneMembers: () => new Set(),
       },
       lane(),
     );
@@ -498,6 +520,7 @@ describe.skipIf(process.platform !== 'darwin')(
           daemonPort: () => null,
           proxyPorts: () => new Set(),
           browserPids: () => new Set(),
+          laneMembers: () => new Set(),
         },
         lane,
       );

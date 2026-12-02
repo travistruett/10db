@@ -693,6 +693,29 @@ function readLedger(file: string): z.infer<typeof Ledger> | null {
   }
 }
 
+/**
+ * Every process any lane session's ledger in `root` names, as `${pid}:${startedAt}`: this daemon's
+ * sessions and any other daemon's alike, read from the files, so a caller needs no registry of sessions.
+ */
+export function ledgerMemberKeys(root: string): Set<string> {
+  const uid = process.getuid?.();
+  const keys = new Set<string>();
+  let names: string[];
+  try {
+    names = readdirSync(root);
+  } catch {
+    return keys;
+  }
+  for (const name of names) {
+    const file = join(root, name);
+    if (!LEDGER_NAME.test(name) || !ownFile(file, uid)) continue;
+    for (const member of readLedger(file)?.members ?? []) {
+      keys.add(`${String(member.pid)}:${member.startedAt}`);
+    }
+  }
+  return keys;
+}
+
 /** Whether `file` is a plain file of this user's (`uid`), never following a link. */
 function ownFile(file: string, uid: number | undefined): boolean {
   try {

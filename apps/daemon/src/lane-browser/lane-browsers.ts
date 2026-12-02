@@ -17,7 +17,12 @@ import {
   type LaneSignIn,
   type StorageState,
 } from '../pictures';
-import type { LaneProcessFailure, LaneProcessSetup, LedgerSweep } from '../sandbox';
+import {
+  ledgerMemberKeys,
+  type LaneProcessFailure,
+  type LaneProcessSetup,
+  type LedgerSweep,
+} from '../sandbox';
 import type { LaneDriver, LaunchLaneDriver } from './driver';
 import { startLaneProxy, type LaneProxy } from './lane-proxy';
 import { createPortOwner, type PortReaders } from './port-owner';
@@ -276,6 +281,7 @@ export function createLaneBrowsers(deps: {
           daemonPort: deps.daemonPort,
           proxyPorts,
           browserPids,
+          laneMembers: () => ledgerMemberKeys(ledgers.root),
         },
         session,
       );

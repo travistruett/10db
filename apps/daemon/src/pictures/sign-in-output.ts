@@ -72,6 +72,9 @@ const LANE_SIGN_IN_SENTENCES: readonly RegExp[] = [
   /^The project has no app address$/,
 ];
 
+/** Said when the kept sign-in holds no cookie of the app's host. */
+export const NO_SESSION_PROBLEM = 'The kept sign-in holds no session for this app';
+
 const DEFAULT_LANE_SIGN_IN_PROBLEM = 'The dev login did not sign in';
 
 /**
@@ -81,7 +84,7 @@ const DEFAULT_LANE_SIGN_IN_PROBLEM = 'The dev login did not sign in';
  */
 export function laneSignInProblem(problem: string): string {
   if (problem.startsWith('The app did not start')) return 'The app did not start';
-  if (problem === APP_URL_IS_DAEMON) return problem;
+  if (problem === APP_URL_IS_DAEMON || problem === NO_SESSION_PROBLEM) return problem;
   return LANE_SIGN_IN_SENTENCES.some((sentence) => sentence.test(problem))
     ? problem
     : DEFAULT_LANE_SIGN_IN_PROBLEM;
