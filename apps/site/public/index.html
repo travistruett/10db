@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>10db: a software factory on your Mac</title>
+    <title>10db: the control plane for modern product engineering</title>
     <meta
       name="description"
-      content="10db runs Claude Code and Codex on your Mac the way a careful product engineer would, and brings you only the calls that are yours to make. Free and open source."
+      content="The control plane for modern product engineering. 10db runs your coding agents the right way, on your own Mac, and gives you a live workbench when the work needs an expert. Free and open source."
     />
     <link rel="canonical" href="https://10db.app/" />
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
@@ -16,10 +16,10 @@
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://10db.app/" />
     <meta property="og:site_name" content="10db" />
-    <meta property="og:title" content="10db: for product engineers who still love the work" />
+    <meta property="og:title" content="10db: the control plane for modern product engineering" />
     <meta
       property="og:description"
-      content="10db runs Claude Code and Codex on your Mac the way a careful product engineer would, and brings you only the calls that are yours to make. Free and open source."
+      content="The control plane for modern product engineering. 10db runs your coding agents the right way, on your own Mac, and gives you a live workbench when the work needs an expert. Free and open source."
     />
     <meta property="og:image" content="https://10db.app/og.png" />
     <meta property="og:image:width" content="1200" />
@@ -74,6 +74,7 @@
         box-sizing: border-box;
       }
       body {
+        margin: 0;
         background: var(--bg0);
         color: var(--fg0);
         font:
@@ -87,6 +88,10 @@
       a {
         color: var(--blue);
         text-decoration: none;
+      }
+      p,
+      li {
+        text-wrap: pretty;
       }
       a:hover {
         text-decoration: underline;
@@ -193,13 +198,12 @@
         background: var(--bg1);
         border-radius: 10px;
         min-width: 0;
-        max-width: 560px;
+        max-width: 780px;
       }
       .cmd code {
         flex: 1;
         min-width: 0;
-        overflow-x: auto;
-        white-space: nowrap;
+        overflow-wrap: anywhere;
         padding: 13px 16px;
         font-size: 13.5px;
         color: var(--fg1);
@@ -279,6 +283,142 @@
         line-height: 1;
         letter-spacing: -0.045em;
       }
+      .headline {
+        position: relative;
+      }
+      /* A defined term: no mark at rest; on hover, focus or tap it tints and a card says what it means. */
+      .term {
+        cursor: help;
+        outline: none;
+        transition: color 0.15s;
+      }
+      .term:hover,
+      .term:focus-visible {
+        color: var(--cyan);
+      }
+      .pop {
+        position: absolute;
+        left: 0;
+        top: 100%;
+        z-index: 5;
+        width: min(420px, 100%);
+        /* The gap above the card is the card's own padding, so the pointer can cross it. */
+        padding-top: 22px;
+        display: none;
+        font-size: 15px;
+        font-weight: 400;
+        line-height: 1.5;
+        letter-spacing: normal;
+        cursor: auto;
+      }
+      .headline:has(.term:hover, .term:focus) .pop,
+      .pop:hover,
+      .pop:focus-within {
+        display: block;
+        animation: pop-in 0.16s ease-out;
+      }
+      @keyframes pop-in {
+        from {
+          opacity: 0;
+          transform: translateY(6px);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .headline:has(.term:hover, .term:focus) .pop,
+        .pop:hover,
+        .pop:focus-within {
+          animation: none;
+        }
+      }
+      .pop::before {
+        content: '';
+        position: absolute;
+        inset: 22px 0 0;
+        z-index: -1;
+        background: var(--bg0);
+        border: 1px solid var(--bg2);
+        border-radius: 14px;
+        box-shadow:
+          0 1px 0 rgba(255, 255, 255, 0.04) inset,
+          0 28px 60px -24px rgba(16, 60, 72, 0.55),
+          0 10px 24px -12px rgba(16, 60, 72, 0.35);
+      }
+      .pop-k,
+      .pop-d {
+        display: block;
+        padding: 0 20px;
+      }
+      .pop-k {
+        padding-top: 18px;
+        font-size: 11.5px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--cyan);
+      }
+      .pop-d {
+        margin: 6px 0 12px;
+        color: var(--fg1);
+        font-size: 15.5px;
+        line-height: 1.45;
+      }
+      .pop button {
+        display: grid;
+        grid-template-columns: 28px 1fr auto;
+        align-items: center;
+        gap: 12px;
+        width: calc(100% - 16px);
+        margin: 0 8px;
+        padding: 8px 12px;
+        border: 0;
+        border-radius: 8px;
+        background: none;
+        color: var(--fg1);
+        text-align: left;
+        cursor: pointer;
+        transition: background 0.12s;
+      }
+      .pop button:last-child {
+        margin-bottom: 8px;
+      }
+      .pop button svg.i {
+        width: 28px;
+        height: 28px;
+        padding: 6px;
+        border-radius: 7px;
+        color: var(--tone);
+        background: color-mix(in srgb, var(--tone) 16%, transparent);
+      }
+      .pop button i {
+        font-style: normal;
+        font-size: 13px;
+        color: var(--dim);
+        transition: color 0.12s;
+      }
+      .pop button i::after {
+        content: '→';
+        display: inline-block;
+        margin-left: 6px;
+        opacity: 0;
+        transform: translateX(-4px);
+        transition:
+          opacity 0.12s,
+          transform 0.12s;
+      }
+      .pop button:hover,
+      .pop button:focus-visible {
+        background: var(--hover);
+        outline: none;
+      }
+      .pop button:hover i,
+      .pop button:focus-visible i {
+        color: var(--fg0);
+      }
+      .pop button:hover i::after,
+      .pop button:focus-visible i::after {
+        opacity: 1;
+        transform: none;
+      }
       .byline {
         margin: 0 0 34px;
         font-size: 1.24rem;
@@ -296,7 +436,8 @@
       }
       .hero-shot .win {
         position: absolute;
-        left: 0;
+        /* Pushed past the column so the window bleeds off the edge: the nav shows, the rest teases. */
+        left: 15%;
         top: 10px;
         width: 900px;
       }
@@ -592,30 +733,162 @@
         border-radius: 3px;
       }
 
-      /* segue: a dark band with terminals etched faintly behind the line */
+      /* segue: the band is one terminal window with ten tabs open. Earlier sessions scroll by faintly;
+   the line is typed at its prompt. */
       .segue {
+        /* A plain black terminal, the tool 10db replaces; only the answer is in 10db's teal. */
+        --bg0: #0f1011;
+        --bg1: #1c1e20;
+        --bg2: #303336;
+        --fg0: #a9afb5;
+        --fg1: #e8eaec;
+        --dim: #6e747a;
         position: relative;
         overflow: hidden;
         background: var(--bg0);
         color: var(--fg0);
-        margin-top: 160px;
+        width: calc(100% - 56px);
+        max-width: 1184px;
+        margin: 160px auto 0;
+        border-radius: 14px;
+        box-shadow:
+          0 0 0 1px rgba(0, 0, 0, 0.35),
+          0 40px 90px -40px rgba(0, 0, 0, 0.55),
+          0 14px 32px -18px rgba(0, 0, 0, 0.35);
+        font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
       }
-      .segue .wrap {
-        position: relative;
-        z-index: 1;
-        padding-block: 200px;
-        text-align: center;
+      .tchrome {
+        padding: 0 12px;
+        background: #181a1c;
+        box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+      }
+      .ttitle {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        height: 42px;
+        padding-left: 8px;
+        font-size: 13px;
+        line-height: 1;
+        color: var(--fg0);
+      }
+      .ttitle .lights {
+        height: auto;
+        margin: 0;
+        padding: 0;
+      }
+      .ttitle b {
+        font-weight: 500;
+        color: var(--fg1);
+      }
+      .ttitle em {
+        margin-left: auto;
+        padding-right: 8px;
+        font-style: normal;
+        color: var(--dim);
+      }
+      .ttabs {
+        display: flex;
+        gap: 3px;
+        padding-bottom: 10px;
+      }
+      .ttab {
+        flex: 1 1 0;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 32px;
+        padding: 0 9px;
+        border-radius: 7px;
+        font-size: 12px;
+        line-height: 1;
+        color: var(--dim);
+        background: rgba(255, 255, 255, 0.025);
+      }
+      .ttab.on {
+        color: var(--fg1);
+        background: var(--bg0);
+        box-shadow: 0 0 0 1px var(--bg1);
+      }
+      .ttab span {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      /* A tab's state: a spinner while its agent works, a blue dot while it waits on you. */
+      .ttab .run,
+      .ttab .ask {
+        flex: none;
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+      }
+      .ttab .ask {
+        background: var(--blue);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 22%, transparent);
+      }
+      .ttab .run {
+        border: 1.5px solid var(--bg2);
+        border-top-color: var(--fg0);
+        animation: spin 0.9s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      .tbody {
+        padding: 28px clamp(18px, 3vw, 40px) 0;
+      }
+      .scrollback {
+        margin: 0;
+        font-size: 14px;
+        line-height: 1.85;
+        white-space: pre;
+        overflow: hidden;
+        color: var(--fg0);
+        opacity: 0.34;
+        -webkit-mask-image: linear-gradient(transparent, #000 55%);
+        mask-image: linear-gradient(transparent, #000 55%);
+      }
+      .scrollback em {
+        font-style: normal;
+        color: var(--yellow);
+      }
+      .prompt {
+        display: flex;
+        gap: 0.6em;
+        margin-top: 22px;
+        padding-block: 26px;
+        border-block: 1px solid var(--bg2);
+        /* Sized so each line of the prompt holds on one line on a laptop and wider. */
+        font-size: clamp(1.25rem, 3.2vw, 2.5rem);
+      }
+      .prompt > b {
+        flex: none;
+        font-weight: 400;
+        line-height: 1.3;
+        color: var(--dim);
       }
       .segue h2 {
+        margin: 0;
+        font: inherit;
+        font-weight: 500;
+        line-height: 1.3;
+        letter-spacing: -0.02em;
         color: var(--fg1);
-        margin: 0 auto;
-        max-width: 17em;
-        font-size: clamp(2.4rem, 5vw, 4.2rem);
       }
       .segue h2 span {
         display: block;
-        font-weight: 600;
         color: var(--cyan);
+      }
+      @media (min-width: 900px) {
+        .segue h2 span {
+          white-space: nowrap;
+        }
       }
       .segue .nw {
         display: inline;
@@ -624,13 +897,12 @@
       }
       .cursor {
         display: inline-block;
-        width: 0.26em;
-        height: 0.62em;
-        margin-left: 0.16em;
-        vertical-align: baseline;
-        background: var(--cyan);
-        opacity: 0.55;
-        border-radius: 1px;
+        width: 0.55em;
+        height: 1.05em;
+        margin-left: 0.12em;
+        vertical-align: -0.2em;
+        background: var(--fg0);
+        opacity: 0.75;
         animation: blink 1.2s steps(1) infinite;
       }
       @keyframes blink {
@@ -638,61 +910,22 @@
           opacity: 0;
         }
       }
-      .etch {
-        position: absolute;
-        inset: 0;
-        pointer-events: none;
-        -webkit-mask-image: radial-gradient(
-          ellipse 46% 34% at 50% 50%,
-          transparent 0,
-          transparent 55%,
-          #000 100%
-        );
-        mask-image: radial-gradient(
-          ellipse 46% 34% at 50% 50%,
-          transparent 0,
-          transparent 55%,
-          #000 100%
-        );
-      }
-      .et {
-        position: absolute;
-        width: 250px;
-        border-radius: 9px;
-        box-shadow: inset 0 0 0 1px var(--bg1);
-        opacity: 0.9;
-      }
-      .eh {
+      .tstatus {
         display: flex;
-        align-items: center;
-        gap: 5px;
-        height: 24px;
-        padding: 0 10px;
-        box-shadow: inset 0 -1px 0 var(--bg1);
+        gap: 14px;
+        padding-block: 12px 16px;
+        font-size: 13px;
+        color: var(--fg0);
       }
-      .eh i {
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        box-shadow: inset 0 0 0 1px var(--bg2);
+      .tstatus i {
+        font-style: normal;
+        color: var(--dim);
       }
-      .eh span {
-        margin-left: 8px;
-        font:
-          500 10.5px 'Geist Mono',
-          ui-monospace,
-          monospace;
-        color: var(--bg2);
-      }
-      .et pre {
-        margin: 0;
-        padding: 9px 12px 12px;
-        font:
-          10.5px/1.75 'Geist Mono',
-          ui-monospace,
-          monospace;
-        color: var(--bg1);
-        white-space: pre;
+      @media (prefers-reduced-motion: reduce) {
+        .ttab .run,
+        .cursor {
+          animation: none;
+        }
       }
 
       /* features: a spine between the rail and the content ties them together.
@@ -758,6 +991,13 @@
         font-size: 14px;
         color: var(--fg0);
         line-height: 1.4;
+      }
+      .fr:focus {
+        outline: none;
+      }
+      .fr:focus-visible {
+        outline: 2px solid var(--blue);
+        outline-offset: 2px;
       }
       .fr:hover,
       .fr.on {
@@ -1201,6 +1441,7 @@
           height: 520px;
         }
         .hero-shot .win {
+          left: 0;
           top: 0;
           transform: none;
           width: 760px;
@@ -1223,24 +1464,25 @@
           font-size: 1.08rem;
         }
         .segue {
+          width: calc(100% - 36px);
           margin-top: 96px;
+          border-radius: 12px;
         }
-        .segue .wrap {
-          padding-block: 120px;
+        .tchrome {
+          padding: 0 8px;
         }
-        .et {
-          width: 190px;
+        .ttab:not(.on) span {
+          display: none;
         }
-        .etch {
-          opacity: 0.6;
-          -webkit-mask-image: linear-gradient(
-            #000 0,
-            #000 18%,
-            transparent 34%,
-            transparent 66%,
-            #000 82%
-          );
-          mask-image: linear-gradient(#000 0, #000 18%, transparent 34%, transparent 66%, #000 82%);
+        .ttab {
+          justify-content: center;
+          padding: 0 6px;
+        }
+        .ttab.on {
+          flex-grow: 3;
+        }
+        .scrollback {
+          font-size: 12px;
         }
         .feat {
           padding-block: 112px 20px;
@@ -1654,9 +1896,7 @@
       .route em {
         font-style: normal;
         color: var(--dim);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        line-height: 1.35;
       }
       .route b {
         color: var(--cyan);
@@ -2119,11 +2359,77 @@
         <div class="wrap">
           <div class="hero-copy">
             <span class="kicker"><b>Open Source</b>Free, on Your Mac</span>
-            <h1>For product engineers who still love the work.</h1>
+            <div class="headline">
+              <h1>
+                The control plane for
+                <span class="term" tabindex="0" aria-describedby="term-mpe"
+                  >modern product engineering</span
+                >.
+              </h1>
+              <div class="pop app" id="term-mpe" role="tooltip">
+                <span class="pop-k">Modern product engineering</span>
+                <span class="pop-d"
+                  >Everything it takes to ship great product with agents, in one place.</span
+                >
+                <button type="button" data-go="factory" style="--tone: var(--blue)">
+                  <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M3 21h18" />
+                    <path d="M5 21v-12l5 4v-4l5 4h4" />
+                    <path
+                      d="M19 21v-8l-1.436 -9.574a.5 .5 0 0 0 -.495 -.426h-1.145a.5 .5 0 0 0 -.494 .418l-1.43 8.582"
+                    />
+                    <path d="M9 17h1" />
+                    <path d="M14 17h1" /></svg
+                  ><span>Build it the right way</span><i>Factory</i>
+                </button>
+                <button type="button" data-go="evals" style="--tone: var(--violet)">
+                  <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M9 3l6 0" />
+                    <path d="M10 9l4 0" />
+                    <path d="M10 3v6l-4 11a.7 .7 0 0 0 .5 1h11a.7 .7 0 0 0 .5 -1l-4 -11v-6" /></svg
+                  ><span>Know it didn't get worse</span><i>Evals</i>
+                </button>
+                <button type="button" data-go="workbench" style="--tone: var(--orange)">
+                  <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M3 21h4l13 -13a1.5 1.5 0 0 0 -4 -4l-13 13v4" />
+                    <path d="M14.5 5.5l4 4" />
+                    <path d="M12 8l-5 -5l-4 4l5 5" />
+                    <path d="M7 8l-1.5 1.5" />
+                    <path d="M16 12l5 5l-4 4l-5 -5" />
+                    <path d="M16 17l-1.5 1.5" /></svg
+                  ><span>Get the last 20% right</span><i>UI Workbench</i>
+                </button>
+                <button type="button" data-go="knowledge" style="--tone: var(--yellow)">
+                  <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M3 12h1m8 -9v1m8 8h1m-15.4 -6.4l.7 .7m12.1 -.7l-.7 .7" />
+                    <path
+                      d="M9 16a5 5 0 1 1 6 0a3.5 3.5 0 0 0 -1 3a2 2 0 0 1 -4 0a3.5 3.5 0 0 0 -1 -3"
+                    />
+                    <path d="M9.7 17l4.6 0" /></svg
+                  ><span>Decide once</span><i>Knowledge</i>
+                </button>
+                <button type="button" data-go="radar" style="--tone: var(--cyan)">
+                  <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+                    <path d="M15.51 15.56a5 5 0 1 0 -3.51 1.44" />
+                    <path d="M18.832 17.86a9 9 0 1 0 -6.832 3.14" />
+                    <path d="M12 12v9" /></svg
+                  ><span>Keep up as it all changes</span><i>Radar</i>
+                </button>
+                <button type="button" data-go="inbox" style="--tone: var(--green)">
+                  <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12"
+                    />
+                    <path d="M4 13h3l3 3h4l3 -3h3" /></svg
+                  ><span>Make only your calls</span><i>Inbox</i>
+                </button>
+              </div>
+            </div>
             <p class="byline">
-              Build more of what you care about, <b>without giving up control.</b> 10db runs Claude
-              Code and Codex for you, the way a careful product engineer would, and brings you only
-              the calls that are yours to make.
+              10db runs your coding agents with the right process, saved decisions, and evals.
+              <b>When the work needs an expert,</b> you step in to make the calls, steer the code,
+              and finish the product.
             </p>
             <div class="cta">
               <a class="btn pri" href="#install">Install on Your Mac</a>
@@ -2135,7 +2441,7 @@
                 >Read the Code</a
               >
             </div>
-            <p class="fine">Free. Runs on the Claude or ChatGPT plan you already have.</p>
+            <p class="fine">Free. Runs on the coding agents and plans you already use.</p>
           </div>
 
           <div class="hero-shot">
@@ -2341,85 +2647,49 @@
       </section>
 
       <section class="segue app" id="segue">
-        <div class="etch" aria-hidden="true">
-          <div class="et" style="left: 2%; top: 8%">
-            <div class="eh"><i></i><i></i><i></i><span>claude · billing</span></div>
-            <pre>
+        <div class="tchrome" aria-hidden="true">
+          <div>
+            <div class="ttitle">
+              <span class="lights"><i></i><i></i><i></i></span><b>✳ billing (claude)</b
+              ><em>10 tabs</em>
+            </div>
+            <div class="ttabs">
+              <div class="ttab on"><span>billing</span></div>
+              <div class="ttab"><span>api</span><i class="run"></i></div>
+              <div class="ttab"><span>site</span><i class="ask"></i></div>
+              <div class="ttab"><span>onboarding</span><i class="ask"></i></div>
+              <div class="ttab"><span>mobile</span><i class="run"></i></div>
+              <div class="ttab"><span>docs</span><i class="ask"></i></div>
+              <div class="ttab"><span>infra</span><i class="ask"></i></div>
+              <div class="ttab"><span>search</span><i class="run"></i></div>
+              <div class="ttab"><span>admin</span><i class="ask"></i></div>
+              <div class="ttab"><span>emails</span><i class="run"></i></div>
+            </div>
+          </div>
+        </div>
+        <div class="tbody">
+          <pre class="scrollback" aria-hidden="true">
 ● Reading plans.ts
 ● Editing seats.ts (+42 −8)
 ● Running pnpm test
-  118 passed
-Allow pnpm db:migrate? [y/n]</pre>
+  ⎿ 118 passed
+● Allow pnpm db:migrate? <em>[y/n]</em> y
+● <em>Context 96%.</em> Compacting conversation…
+● How long is the trial? <em>Should I ask someone?</em>
+✻ Churned for 4m 12s
+● Allow git push --force? <em>[y/n]</em></pre>
+          <div class="prompt">
+            <b aria-hidden="true">❯</b>
+            <h2>
+              Stop running ten terminals.<span
+                >Get your focus back. Keep your
+                <span class="nw">standards.<i class="cursor" aria-hidden="true"></i></span
+              ></span>
+            </h2>
           </div>
-          <div class="et" style="left: 23%; top: -4%">
-            <div class="eh"><i></i><i></i><i></i><span>codex · api</span></div>
-            <pre>
-● Reading routes/
-● Reading auth.ts
-Context 96%. Compacting…</pre>
-          </div>
-          <div class="et" style="left: 44%; top: 4%">
-            <div class="eh"><i></i><i></i><i></i><span>claude · site</span></div>
-            <pre>
-● Built /pricing
-Allow rm -rf .next? [y/n]</pre>
-          </div>
-          <div class="et" style="left: 66%; top: -6%">
-            <div class="eh"><i></i><i></i><i></i><span>claude · onboarding</span></div>
-            <pre>
-● Drafted welcome flow
-How long is the trial?
-Should I ask someone?</pre>
-          </div>
-          <div class="et" style="left: 84%; top: 10%">
-            <div class="eh"><i></i><i></i><i></i><span>codex · mobile</span></div>
-            <pre>
-● Editing Tabs.tsx
-● Running lint
-● Fixing 3 errors
-● Editing Home.tsx</pre>
-          </div>
-          <div class="et" style="left: -3%; top: 58%">
-            <div class="eh"><i></i><i></i><i></i><span>claude · docs</span></div>
-            <pre>
-● Updated 6 pages
-✓ Done. What next?</pre>
-          </div>
-          <div class="et" style="left: 17%; top: 64%">
-            <div class="eh"><i></i><i></i><i></i><span>codex · infra</span></div>
-            <pre>
-● Planned 3 changes
-Apply to production? [y/n]</pre>
-          </div>
-          <div class="et" style="left: 74%; top: 60%">
-            <div class="eh"><i></i><i></i><i></i><span>claude · search</span></div>
-            <pre>
-● Indexing
-● Editing query.ts
-● Running tests
-● Editing rank.ts</pre>
-          </div>
-          <div class="et" style="left: 90%; top: 56%">
-            <div class="eh"><i></i><i></i><i></i><span>claude · admin</span></div>
-            <pre>
-● Committed 4 files
-Allow git push --force? [y/n]</pre>
-          </div>
-          <div class="et" style="left: 55%; top: 70%">
-            <div class="eh"><i></i><i></i><i></i><span>codex · emails</span></div>
-            <pre>
-● Editing welcome.mjml
-● Rendering
-● Editing reset.mjml</pre>
-          </div>
-        </div>
-        <div class="wrap">
-          <h2>
-            Stop running ten terminals.<span
-              >Get your life back, and keep
-              <span class="nw">control.<i class="cursor" aria-hidden="true"></i></span
-            ></span>
-          </h2>
+          <p class="tstatus" aria-hidden="true">
+            ▸▸ 6 tabs waiting on you <i>· 4 agents running</i>
+          </p>
         </div>
       </section>
 
@@ -2575,7 +2845,7 @@ Allow git push --force? [y/n]</pre>
               <h2>From a goal to a merged pull request, with the right amount of process.</h2>
               <p>
                 Describe a goal and it becomes tasks on a board. A small, fast
-                <b>judgement model</b> reads each task, names what it touches and sizes it: Light,
+                <b>judge model</b> reads each task, names what it touches and sizes it: Light,
                 Standard, Careful or Critical. The size picks the steps, the models and the reviews
                 from your <b>playbook</b>. Touch a migration or auth, and it can't be sized below
                 Careful.
@@ -2809,13 +3079,13 @@ Allow git push --force? [y/n]</pre>
                         <span>Product</span><em>What should it do?</em><b>Mark</b>
                       </div>
                       <div class="route">
-                        <span>Business</span><em>Is it allowed? What's the policy?</em><b>Priya</b>
+                        <span>Business</span><em>Is it allowed?</em><b>Priya</b>
                       </div>
                       <div class="route">
-                        <span>Design</span><em>How should it look, feel or read?</em><b>Ana</b>
+                        <span>Design</span><em>How should it look?</em><b>Ana</b>
                       </div>
                       <div class="route">
-                        <span>Engineering</span><em>How should it be built?</em><b>You</b>
+                        <span>Engineering</span><em>How to build it?</em><b>You</b>
                       </div>
                     </div>
                     <div class="card app">
@@ -2853,7 +3123,7 @@ Allow git push --force? [y/n]</pre>
               </div>
               <h2>Always learning. And it ends in a task, not a report.</h2>
               <p>
-                Radar runs research on a schedule: Claude Code and Codex releases, agentic coding
+                Radar runs research on a schedule: Claude Code and Codex releases, coding agent
                 practice, your dependencies, your stack. Each run reads your project first, gets
                 told what you've already decided, and <b>reports only what changed for you</b>,
                 citing where it touches your code. Every finding ends at a button.
@@ -2900,7 +3170,7 @@ Allow git push --force? [y/n]</pre>
               </div>
               <ul class="points">
                 <li>
-                  <b>Starters to begin with</b>Claude Code releases, Codex releases, agentic coding
+                  <b>Starters to begin with</b>Claude Code releases, Codex releases, coding agent
                   practice, dependency watch, stack best practices, model news.
                 </li>
                 <li>
@@ -3096,8 +3366,8 @@ Allow git push --force? [y/n]</pre>
                     </div>
                     <span class="mdl">Sonnet 5.5 · 6/6 gates</span>
                     <span class="dots"
-                      ><i class="g"></i><i class="g"></i><i class="g"></i><i class="r"></i
                       ><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i
+                      ><i class="g"></i><i class="g"></i
                     ></span>
                   </div>
                   <div class="er">
@@ -3109,7 +3379,7 @@ Allow git push --force? [y/n]</pre>
                     >
                     <span class="dots"
                       ><i class="g"></i><i class="g"></i><i class="r"></i><i class="g"></i
-                      ><i class="r"></i><i class="r"></i><i class="g"></i><i class="r"></i
+                      ><i class="r"></i><i class="g"></i
                     ></span>
                   </div>
                   <div class="er gap">
@@ -3140,16 +3410,14 @@ Allow git push --force? [y/n]</pre>
       <section class="closing" id="install">
         <div class="wrap">
           <h2>Run it on your Mac today.</h2>
-          <p>On the plan you already pay for.</p>
+          <p>On the agents and plans you already use.</p>
           <div class="cmd">
-            <code id="cmd"
-              >git clone https://github.com/travistruett/10db &amp;&amp; cd 10db &amp;&amp; make
-              install-app</code
-            >
+            <!-- prettier-ignore -->
+            <code id="cmd">git clone https://github.com/travistruett/10db &amp;&amp; cd 10db &amp;&amp; make install-app</code>
             <button type="button" id="copy">Copy</button>
           </div>
           <p class="fine">
-            macOS · needs <code>gh</code> ·
+            Apple Silicon · needs <code>gh</code> signed in · Apache-2.0 ·
             <a href="https://github.com/travistruett/10db/blob/main/docs/security.md"
               >Security model</a
             >
@@ -3198,6 +3466,13 @@ Allow git push --force? [y/n]</pre>
         items.forEach(function (b) {
           b.addEventListener('click', function () {
             go(b.dataset.k);
+          });
+        });
+        document.querySelectorAll('.pop button').forEach(function (b) {
+          b.addEventListener('click', function () {
+            b.blur();
+            document.activeElement && document.activeElement.blur();
+            go(b.dataset.go);
           });
         });
         document.querySelectorAll('.hero .nv').forEach(function (b) {
@@ -3269,7 +3544,9 @@ Allow git push --force? [y/n]</pre>
             btn.textContent = 'Press ⌘C';
           };
           try {
-            navigator.clipboard.writeText(code.textContent).then(done, select);
+            navigator.clipboard
+              .writeText(code.textContent.replace(/\s+/g, ' ').trim())
+              .then(done, select);
           } catch (e) {
             select();
           }
