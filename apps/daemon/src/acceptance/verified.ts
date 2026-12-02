@@ -8,6 +8,7 @@ import {
   Verdict,
   type AcceptanceCriterionResult,
   type EvidenceDto,
+  type TaskDto,
   type TaskId,
   type WorkstreamId,
   type WorkstreamStep,
@@ -127,40 +128,49 @@ export function runVerified(db: DbReader, workstreamId: WorkstreamId): boolean {
 /**
  * The tasks carrying a run's open checks: its unproven-checks fix, the follow-up filed for findings a Review or QA
  * step shipped at its limit while its last verdict is Reject, and the acceptance follow-ups the builder sent
- * back. Empty when a product call is open, which only the builder closes, and when the unproven fix is gone or
+ * back. Empty when a product call is open (named, unaccepted, with no Send Back filed for it), which only the builder closes, and when the unproven fix is gone or
  * cancelled, which leaves the checks with no one.
  */
 export function carriersOf(
   db: DbReader,
   workstreamId: WorkstreamId,
-  chain: readonly {
+  chain: readonly (Pick<TaskDto, 'description' | 'acceptanceCriteria'> & {
     readonly id: TaskId;
-    readonly description: string;
     readonly status: TaskStatus;
-  }[],
+  })[],
 ): TaskId[] {
   const row = getWorkstreamRow(db, workstreamId);
+  const ids = new Set<TaskId>();
+  const sentBack = chain.filter((t) => isAcceptanceFollowUpOf(t, row.taskId));
+
+  // A product call is open while the task still names it, the builder has not accepted it, and no follow-up
+  // was sent back for it (Change It files one).
+  const named = new Set(getTask(db, row.taskId).acceptanceCriteria);
   const accepted = acceptedCriteria(db, workstreamId);
   const acceptance = newestEvidenceOfKind(db, workstreamId, EvidenceKind.Acceptance);
-  if (
-    acceptance?.kind === EvidenceKind.Acceptance &&
-    acceptance.detail?.criteria.some(
-      (c) => c.standing === CriterionStanding.ProductCall && !accepted.has(c.criterion),
-    )
-  )
+  const calls =
+    acceptance?.kind === EvidenceKind.Acceptance
+      ? (acceptance.detail?.criteria ?? []).filter(
+          (c) =>
+            c.standing === CriterionStanding.ProductCall &&
+            named.has(c.criterion) &&
+            !accepted.has(c.criterion),
+        )
+      : [];
+  if (calls.some((c) => !sentBack.some((t) => t.acceptanceCriteria.includes(c.criterion))))
     return [];
+
   const unproven = unprovenFollowUpOf(db, workstreamId);
   if (unproven !== null) {
     const fix = chain.find((t) => t.id === unproven.taskId);
     if (fix === undefined || fix.status === TaskStatus.Cancelled) return [];
+    ids.add(fix.id);
   }
-  const ids = new Set<TaskId>();
-  if (unproven?.taskId) ids.add(unproven.taskId);
   for (const step of row.steps) {
     if (REVIEWING.has(step.role) && step.result?.verdict === Verdict.Reject && step.shippedAtLimit)
       ids.add(step.shippedAtLimit.followUpTaskId);
   }
-  for (const t of chain) if (isAcceptanceFollowUpOf(t, row.taskId)) ids.add(t.id);
+  for (const t of sentBack) ids.add(t.id);
   return [...ids];
 }
 
@@ -171,9 +181,9 @@ export interface ChainTask {
   readonly landedAt: string | null;
   /** Whether that run read as verified. */
   readonly verified: boolean;
-  readonly id: string;
+  readonly id: TaskId;
   /** The tasks that carry this one's open checks: the fix, retry-limit or Send Back follow-ups filed for them. */
-  readonly carriers: readonly string[];
+  readonly carriers: readonly TaskId[];
 }
 
 /**
