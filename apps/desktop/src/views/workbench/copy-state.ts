@@ -44,7 +44,7 @@ export const COPY_STEPS: readonly {
   },
   {
     state: PassCopyState.Starting,
-    label: 'App',
+    label: 'Start app',
     words: (name) =>
       `Starting ${name}'s app in the copy and loading its first page. A dev server builds a page the first time it loads, so this can take a minute.`,
   },

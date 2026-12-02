@@ -1,5 +1,5 @@
 import type { PassViewDto } from '@10db/contracts';
-import { Group } from '@mantine/core';
+import { Box, Group } from '@mantine/core';
 import { PassMenu, type PassActions } from './pass-header';
 import { PrControl } from './pr-button';
 
@@ -23,14 +23,16 @@ export function PassActionsBar({
       justify="space-between"
       wrap="nowrap"
       gap="xs"
-      px="sm"
       pb="sm"
       mb="xs"
       mih={38}
       style={{ borderBottom: '1px solid var(--mantine-color-default-border)' }}
     >
       <PrControl view={view} now={now} />
-      <PassMenu view={view} {...actions} />
+      {/* At the right even where no pull request control is drawn. */}
+      <Box ml="auto">
+        <PassMenu view={view} {...actions} />
+      </Box>
     </Group>
   );
 }

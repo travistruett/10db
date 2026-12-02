@@ -162,14 +162,14 @@ async function expectNoSideways(page: Page, width: number) {
 }
 
 /**
- * At `width` with the panel drawn (a wide window), the panel's head names the pass's pages, its ⋯ menu
+ * At `width` with the panel drawn (a wide window), the panel's head names the view, its ⋯ menu
  * (Finish, Discard) is on the actions bar over the queue, not in the title row, on screen, the title row
  * names the shown page, and nothing scrolls sideways.
  */
 async function panelHeadFits(page: Page, width: number) {
   await page.setViewportSize({ width, height: 900 });
   const head = framePanel(page).locator(':scope > [data-tauri-drag-region]');
-  await expect(head).toContainText('Settings and People');
+  await expect(head).toContainText('UI Workbench');
   await expect(head.getByRole('button', { name: 'More actions', exact: true })).toHaveCount(0);
   const menu = await framePanel(page)
     .getByRole('button', { name: 'More actions', exact: true })
@@ -334,7 +334,7 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   // The start page shows the copy's progress, and the workspace opens once the app answers.
   const copyCard = page.getByRole('region', { name: "The pass's copy" });
   await expect(copyCard).toBeVisible();
-  await expect(row(page, 'Settings')).toContainText('Your turn');
+  await expect(row(page, 'Settings')).toContainText('Not started');
   await expect(copyCard).toHaveCount(0);
 
   // On the Board a page waiting on its first message is in no line: its drawer says where it runs,
@@ -354,7 +354,7 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
 
   // The pages open waiting on the builder; each is sent its first message on its own page.
   for (const area of ['Settings', 'People']) {
-    await expect(row(page, area)).toContainText('Your turn');
+    await expect(row(page, area)).toContainText('Not started');
     await row(page, area)
       .getByRole('button', { name: new RegExp(`^${area}`) })
       .click();
@@ -655,7 +655,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await page.goto('/workbench');
   await page.getByRole('checkbox', { name: 'Settings', exact: true }).check();
   await page.getByRole('button', { name: 'Start Pass', exact: true }).click();
-  await expect(row(page, 'Settings')).toContainText('Your turn');
+  await expect(row(page, 'Settings')).toContainText('Not started');
   await row(page, 'Settings')
     .getByRole('button', { name: /^Settings/ })
     .click();

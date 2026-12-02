@@ -26,7 +26,8 @@
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: none;
-  padding: 8px 8px 10px;
+  /* A row's own 12 px padding then starts its content under the head's title. */
+  padding: 8px 12px 10px;
   background: var(--shell-panel-tone);
   border-top-left-radius: var(--shell-panel-corner, 0);
   /* Every panel list's rows take these: a hovered row half a step up, the selected one a full step. */
