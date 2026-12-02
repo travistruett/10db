@@ -64,18 +64,13 @@ export {
 } from './pass-pr';
 export { createSlackPicturePost, type SlackPicturePost } from './slack-picture-post';
 export { taskChangedFiles } from './task-changed-files';
-export { gateTailLines, readGateFailures, touchedBy, type GateStepFailure } from './gate-failures';
+export { gateTailLines, readGateFailures, touchedBy } from './gate-failures';
 export { failureSignature } from './gate-failure-action';
 export {
   fileUnownedFix,
-  fixOutcome,
   GATE_FILES_POLL_MS,
   INFRA_RERUN_MS,
-  readUnownedFix,
-  unownedFixKey,
   waitForUnownedFix,
-  type FixOutcome,
-  type UnownedFix,
 } from './unowned-fix';
 export {
   gateBlame,
@@ -83,15 +78,8 @@ export {
   type GateFacts,
   type GateFactsInput,
   type GateFileFacts,
-  type GateOwner,
 } from './gate-blame';
-export {
-  infraLineOf,
-  infraSignature,
-  INFRA_LINES,
-  TIMEOUT_LINE,
-  type InfraLine,
-} from './gate-infra-lines';
+export { infraLineOf, infraSignature, TIMEOUT_LINE } from './gate-infra-lines';
 export {
   MAX_POSTED_IMAGES,
   imagePath,
