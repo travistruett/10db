@@ -44,8 +44,9 @@
   paths with no glob characters. Codex searches the project with the baseline, which carries each project's key
   files. A denylist of shell arguments cannot be made safe (a flag, a glob or a `rev:path` argument reaches one more
   way each time), so grep, find, sed and git are not on the list. Residual: a broad Grep with no path can still
-  match lines inside a tracked key file. The web call that could carry it out is judged on Claude, but not on
-  Codex, whose search runs at OpenAI.
+  match lines inside a tracked key file. The web call that could carry it out is judged on both: Codex's web tool
+  (`web__run`, `webrun` to the hook) reaches the hook as a `WebFetch` per page and a `WebSearch` per query (`codex-web-call.ts`), judged as
+  Claude's are. Residual: a search Codex runs as its own `webSearch` item, with no hook call, is not judged.
 - An on-release topic (`TopicEvery.OnRelease`, M3) is checked on its daily or weekly schedule by `topics.ts`
   (`checkRelease`, in the background, never twice at once for one topic). `release-feed.ts` reads the public feed
   (GitHub `releases/latest`, npm `/latest`) through `outboundFetch` and keeps only a version that matches

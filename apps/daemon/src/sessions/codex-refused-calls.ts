@@ -2,6 +2,7 @@ import type { ToolCallView } from '@10db/contracts';
 import type { ClaudeDenial } from './claude-tool-calls';
 import { guardCalls, type HookInput } from './codex-guard';
 import { codexToolCalls, withDenial } from './codex-tool-calls';
+import { isCodexWebTool } from './codex-web-call';
 import { PatchHunk } from '../trust';
 
 /**
@@ -91,6 +92,22 @@ function refusedCallsOf(
       },
       times,
     ).map((call) => withDenial(call, denial));
+  }
+  if (isCodexWebTool(hook.tool_name)) {
+    return calls.flatMap((call, index) => {
+      const query = call.input['query'];
+      const url = call.input['url'];
+      return codexToolCalls(
+        {
+          ...declined,
+          id: index === 0 ? id : `${id}#web${String(index)}`,
+          type: 'webSearch',
+          query: typeof query === 'string' ? query : '',
+          action: typeof url === 'string' ? { type: 'openPage', url } : null,
+        },
+        times,
+      ).map((view) => withDenial(view, denial));
+    });
   }
   return [];
 }

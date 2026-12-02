@@ -207,7 +207,7 @@ export function radarHooks(deps: RadarHooksDeps): ExploreOwnerHooks {
           resumeProviderSessionId: null,
           env: launch.env,
           account: launch.account,
-          // Codex's live search runs at OpenAI with no hook call; the report says so.
+          // Codex's web tool is judged through the hook; a search it runs itself is not, and the report says so.
           webSearch: mode === ResearchSearchMode.CodexLive ? 'live' : 'disabled',
           mcp: { url: deps.mcp.url, token: start.mcpToken, toolTimeoutMs: 60_000 },
           hookWaitMs: 60_000,

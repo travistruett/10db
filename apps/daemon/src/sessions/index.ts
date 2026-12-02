@@ -16,7 +16,7 @@ export { completeWithCodex, type CodexCompleteOptions } from './codex-complete';
 export { McpAuthState } from './codex-mcp-auth';
 export { CODEX_COMMANDS } from './codex-commands';
 export { readCheckoutText } from './before-text';
-export { patchPaths } from './codex-guard';
+export { judgeHookCall, patchPaths, type HookInput } from './codex-guard';
 export { spawnAppServer, type CodexChild } from './codex-rpc';
 export { guardSocketPath } from './codex-session';
 export { codexLoginStatus } from './codex-sign-in-check';

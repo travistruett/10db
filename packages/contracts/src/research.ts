@@ -39,7 +39,7 @@ export type ResearchRunState = (typeof ResearchRunState)[keyof typeof ResearchRu
 export const ResearchSearchMode = {
   /** WebSearch and WebFetch, judged. */
   Web: 'web',
-  /** Codex's live search, which runs on OpenAI's servers and is not judged. */
+  /** Codex's live search: its web tool is judged through the hook, a search it runs itself is not. */
   CodexLive: 'codex_live',
   /** WebFetch only: Claude on Bedrock, or a judge that is not Native. */
   FetchOnly: 'fetch_only',
