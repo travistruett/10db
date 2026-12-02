@@ -85,7 +85,10 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
 - Listen on `127.0.0.1` only. The share listener is a second `127.0.0.1` port behind `tailscale serve`, tailnet only;
   `api/auth-matrix.ts` says which credential each route takes on each listener
   (`decisions/2026-11-25-a-shared-mac-answers-on-its-tailnet-address.md`).
-- `api/agent-skill-access.ts` names the builder-side routes the skill's token is refused; a new one is added there.
+- The skill's token reaches only the routes in `AGENT_SKILL_ALLOWED` (`api/agent-skill-access.ts`). A new route goes
+  there, naming the skill command that calls it, or into `AGENT_SKILL_REFUSED` (`api/agent-skill-refused.ts`);
+  `render-reads.test.ts` fails while it is in neither. `PATCH /projects/:projectId` takes only
+  `AGENT_SKILL_PROJECT_FIELDS` from the skill.
 - The review road is four modules: `review-door/` (a process of its own under the gate's sandbox, importing no
   daemon module), `review-tunnel/` (the pinned `cloudflared` under its own Seatbelt profile), `review-links/`
   (Connect This Mac, Test, Disconnect and the links) and `review-preview/` (a link's review commit and guest

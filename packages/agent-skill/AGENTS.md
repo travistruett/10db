@@ -18,6 +18,10 @@ API.
   digest marks the goal as viewed and moves its Δ window, and a read-only command must not.
 - The CLI reads the skill's own `agent-skill-token` (`AGENT_SKILL_TOKEN_FILE`), never the window's `ui-token`, and
   never prints it.
+- A command that calls a route the skill has not called before adds it to `AGENT_SKILL_ALLOWED` in
+  `apps/daemon/src/api/agent-skill-access.ts`, naming the command, in the same pull request: the daemon refuses the
+  skill's token every route not named there
+  (`docs/architecture/decisions/2026-12-01-the-agent-skill-reaches-only-the-routes-it-names.md`).
 - `httpApi` sends `x-10db-answerer: agent` with the skill's version on every call. The daemon holds the skill's token
   as the `agent_skill` principal, an agent's whatever headers it sends (`apps/daemon/src/api/answerer.ts`,
   `docs/architecture/decisions/2026-12-01-the-agent-skill-has-its-own-token.md`).

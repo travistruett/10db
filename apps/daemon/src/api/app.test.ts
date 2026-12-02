@@ -8,6 +8,7 @@ import {
 import { defineWebSocketHelper } from 'hono/ws';
 import { describe, expect, it } from 'vitest';
 import { devUiMayRead } from '../screens';
+import { AGENT_SKILL_ALLOWED, AGENT_SKILL_REFUSAL } from './agent-skill-access';
 import { createApp, MAX_BODY_BYTES } from './app';
 
 const TOKEN = 'ui-token-for-tests';
@@ -200,6 +201,68 @@ describe('who answered a card', () => {
 
     expect((await send('GET', '/projects', skill)).status).toBe(200);
     expect((await send('PATCH', `/tasks/${mintId('Task')}`, skill, {})).status).not.toBe(403);
+  });
+
+  it("refuses the skill's token every route it doesn't call, and a project's settings", async () => {
+    const calls = { patchProject: 0, patchAccount: 0, acceptProposal: 0, retirePrinciple: 0 };
+    const services = stubServices({
+      patchProject: () => {
+        calls.patchProject += 1;
+        throw new Error('reached patchProject');
+      },
+      patchAccount: () => {
+        calls.patchAccount += 1;
+        throw new Error('reached patchAccount');
+      },
+      acceptProposal: () => {
+        calls.acceptProposal += 1;
+        throw new Error('reached acceptProposal');
+      },
+      retirePrinciple: () => {
+        calls.retirePrinciple += 1;
+        throw new Error('reached retirePrinciple');
+      },
+    });
+    const api = app(services);
+    const skill = { Authorization: `Bearer ${SKILL_TOKEN}` };
+    const send = (method: string, path: string, body?: object) =>
+      api.request(path, {
+        method,
+        headers: { ...skill, 'Content-Type': 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const project = `/projects/${mintId('Project')}`;
+    const refused: [string, string, object][] = [
+      ['PATCH', project, { gateCommand: 'make gate' }],
+      ['PATCH', project, { hazards: [], gateCommand: 'make gate' }],
+      ['PATCH', project, { guestBuildCommand: 'pnpm build' }],
+      ['PATCH', `/accounts/${mintId('Account')}`, { label: 'Work' }],
+      ['POST', `/proposals/${mintId('Proposal')}/accept`, {}],
+      ['POST', `/principles/${mintId('Principle')}/retire`, { reason: 'No longer true' }],
+    ];
+    const refusal = JSON.stringify(AGENT_SKILL_REFUSAL);
+    for (const [method, path, body] of refused) {
+      const res = await send(method, path, body);
+      expect(res.status, `${method} ${path}`).toBe(403);
+      expect(await res.text(), `${method} ${path}`).toBe(refusal);
+    }
+    expect(calls).toEqual({
+      patchProject: 0,
+      patchAccount: 0,
+      acceptProposal: 0,
+      retirePrinciple: 0,
+    });
+
+    await send('PATCH', project, { hazards: [] });
+    expect(calls.patchProject).toBe(1);
+
+    // Every route the skill calls reaches its handler, whatever the handler then answers.
+    for (const route of Object.keys(AGENT_SKILL_ALLOWED)) {
+      const [method = '', pattern = ''] = route.split(' ');
+      const path = pattern.replace(/:(\w+)/g, (_, name: string) => `${name}-1`);
+      const res = await send(method, path, method === 'GET' ? undefined : {});
+      expect(await res.text(), route).not.toBe(refusal);
+    }
   });
 });
 
