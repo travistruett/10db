@@ -27,6 +27,9 @@ import {
   acquireClaims,
   acquireLease,
   activeClaims,
+  claimConflict as readClaimConflict,
+  getClaimHolderRun,
+  releaseClaims,
   claimRequestsForTask,
   copyHazardNames,
   copyInProgressOf,
@@ -52,6 +55,7 @@ import {
   passAreasOf,
   passCopyFacts,
   type claimConflict,
+  type ClaimHolderRun,
   type QueuedTask,
   type WorkstreamRow,
 } from '@10db/db';
@@ -197,6 +201,14 @@ export interface Scheduler {
   idle(): Promise<void>;
   start(): void;
   stop(): void;
+}
+
+/** A launch's claims were refused while it took over a finished run's: nothing it wrote stands. */
+class TakeOverRefusedError extends Error {
+  override readonly name = 'TakeOverRefusedError';
+  constructor(id: WorkstreamId) {
+    super(`run ${id} could not take its claims`);
+  }
 }
 
 /** What one tick read: each checkout's branch, and the worktrees that were not on disk. */
@@ -454,13 +466,30 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       : claimRequestsForTask(task, project);
     // A run parked on a claim takes it with its areas, so it starts again holding what it waited for.
     const parked = reads.parks(ws.id).map((park) => ({ kind: park.kind, name: park.name }));
+    // Saved work comes back with the claims that own its files, which may be none of the task's areas.
     return {
       projectId: project.id,
       workstreamId: ws.id,
-      requests: [...requests, ...parked],
+      requests: [...requests, ...parked, ...task.keptClaims],
       copyHazards: copyHazardNames(project),
       ...(areaScope ? { areaScope } : {}),
     };
+  }
+
+  /**
+   * Whether a claim holder is a finished run of the asker's own task that nothing is parking: its
+   * claims are the new run's to take at its launch, held park or none. While a park of the task is in
+   * flight it counts as a holder, so the launch waits for the park to finish.
+   */
+  function takenOver(
+    holder: Pick<ClaimHolderRun, 'taskId' | 'state'>,
+    ws: Pick<WorkstreamRow, 'taskId'>,
+  ): boolean {
+    return (
+      holder.taskId === ws.taskId &&
+      (holder.state === WorkstreamState.Failed || holder.state === WorkstreamState.Cancelled) &&
+      !(opts.parks?.gate.isParking(ws.taskId) ?? false)
+    );
   }
 
   /**
@@ -476,7 +505,9 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     for (const park of reads.parks(ws.id)) {
       if (park.reported || now - Date.parse(park.since) < CLAIM_PARK_REPORT_MS) continue;
       const claim = { kind: park.kind, name: park.name };
-      const conflict = reads.claimConflict({ ...ask, requests: [claim] });
+      const conflict = reads.claimConflict({ ...ask, requests: [claim] }, (id) =>
+        takenOver(reads.holder(id), ws),
+      );
       if (conflict === null) continue;
       const waiter = reads.holder(ws.id);
       const holder = reads.holder(conflict.heldBy);
@@ -592,6 +623,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     const project = reads.project(ws.projectId);
     const conflict = reads.claimConflict(
       claimAskOf(reads, ws, task, project, reads.passOf(task) ?? null),
+      (id) => takenOver(reads.holder(id), ws),
     );
     if (conflict === null) return null;
     const claim = claimWait(reads, ws.projectId, conflict);
@@ -936,7 +968,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         );
         continue;
       }
-      const conflict = reads.claimConflict(ask);
+      const conflict = reads.claimConflict(ask, (id) => takenOver(reads.holder(id), ws));
       if (conflict !== null) {
         needClaim(conflict.heldBy, { waiter: ws.id, kind: conflict.kind, name: conflict.name });
         waitForClaim(reads, ws.id, ws.projectId, notice, conflict);
@@ -950,25 +982,41 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         found(ws.id, queueWait.keptWork());
         continue;
       }
-      const fence = opts.state.write((ctx) => {
-        // The take and the start are both synchronous: read again here, a chat can't slip between.
-        if (firstInFolder && chatHolders(project.id).length > 0) return null;
-        // The turn is read again in the launch's write, so a take or a new queue between the two waits.
-        const pairs = queuingPairs(ctx.tx, ws.id);
-        if (pairs.some((pair) => !turnOver(ctx.tx, pair))) return null;
-        for (const pair of pairs) endTurn(ctx, pair);
-        const claimed = acquireClaims(ctx, { ...ask, leaseExpiresAt: leaseUntil });
-        if (!claimed.ok) return null;
-        clearParks(ctx, ws.id);
-        const f = acquireLease(ctx, ws.id, opts.instanceId, leaseUntil);
-        transitionWorkstream(ctx, ws.id, {
-          to: WorkstreamState.Starting,
-          fence: f,
-          patch: { runNextAt: null },
-          reason: 'lane granted',
+      let fence: ReturnType<typeof acquireLease> | null;
+      try {
+        fence = opts.state.write((ctx) => {
+          // The take and the start are both synchronous: read again here, a chat can't slip between.
+          if (firstInFolder && chatHolders(project.id).length > 0) return null;
+          // The turn is read again in the launch's write, so a take or a new queue between the two waits.
+          const pairs = queuingPairs(ctx.tx, ws.id);
+          if (pairs.some((pair) => !turnOver(ctx.tx, pair))) return null;
+          for (const pair of pairs) endTurn(ctx, pair);
+          // A finished run of this task that nothing parks gives its claims to the new run, whether its
+          // park was held or never ran; its files stay where they are, now under the new run's claims.
+          for (;;) {
+            const held = readClaimConflict(ctx.tx, ask);
+            if (held === null) break;
+            if (!takenOver(getClaimHolderRun(ctx.tx, held.heldBy), ws))
+              throw new TakeOverRefusedError(ws.id);
+            releaseClaims(ctx, held.heldBy);
+          }
+          const claimed = acquireClaims(ctx, { ...ask, leaseExpiresAt: leaseUntil });
+          if (!claimed.ok) throw new TakeOverRefusedError(ws.id);
+          clearParks(ctx, ws.id);
+          const f = acquireLease(ctx, ws.id, opts.instanceId, leaseUntil);
+          transitionWorkstream(ctx, ws.id, {
+            to: WorkstreamState.Starting,
+            fence: f,
+            patch: { runNextAt: null },
+            reason: 'lane granted',
+          });
+          return f;
         });
-        return f;
-      });
+      } catch (error) {
+        // The claims were refused after the old run's were released: the write rolled back whole.
+        if (error instanceof TakeOverRefusedError) continue;
+        throw error;
+      }
       // The launch's write took claims and ended turns: the next run reads them as they now stand.
       reads.launched();
       if (fence === null) continue;

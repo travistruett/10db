@@ -8,6 +8,7 @@ import {
   type WorkstreamDto,
 } from '@10db/contracts';
 import {
+  activeClaims,
   getBatch,
   getProject,
   getTask,
@@ -21,6 +22,7 @@ import {
 import type { EventBus } from '../events';
 import { checkoutOf } from './checkout';
 import type { DeliveryContext } from './context';
+import type { PutBackHolding } from './pass-open';
 import { jobKey, JobQueue } from './jobs';
 
 // Workbench spec §5.4, call 33: an ordinary start of a task taken out of a pass puts its saved work
@@ -35,16 +37,24 @@ const keptWorkRef = (taskId: TaskId): string => `${KEPT_PREFIX}${taskId}`;
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-/** Puts each task's saved Workbench work back in `checkout`. A put-back that fails is logged: the work stays saved. */
+/**
+ * Puts each task's saved Workbench work back in `checkout`; with `holding`, only the files its claims
+ * own. A put-back that fails is logged: the work stays saved.
+ */
 export async function putBackForStart(
   ctx: Pick<DeliveryContext, 'state' | 'putBack' | 'logger'>,
   taskIds: Iterable<TaskId>,
   checkout: string,
+  holding?: PutBackHolding,
 ): Promise<void> {
   for (const taskId of taskIds) {
     if (getTaskKeptWork(ctx.state.db, taskId) === null) continue;
     try {
-      const done = await ctx.putBack({ repo: checkout, taskId });
+      const done = await ctx.putBack({
+        repo: checkout,
+        taskId,
+        ...(holding === undefined ? {} : { holding }),
+      });
       ctx.logger.info(
         { taskId, checkout, applied: done.applied, left: done.left },
         'saved work put back for a start',
@@ -158,7 +168,11 @@ export async function putBackAtStart(
             return;
           }
           try {
-            await putBackForStart(ctx, [now.taskId], checkout);
+            // Your folder is shared: only the files this run's claims own go back, the rest stay saved.
+            await putBackForStart(ctx, [now.taskId], checkout, {
+              project: getProject(db, now.projectId),
+              claims: activeClaims(db, id),
+            });
           } finally {
             ctx.folderHold.releaseGit(token);
           }

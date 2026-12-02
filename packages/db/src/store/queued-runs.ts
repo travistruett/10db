@@ -4,6 +4,7 @@ import {
   type AccountId,
   type BatchDto,
   type BatchId,
+  type ClaimKind,
   type PassDto,
   type PassId,
   type ProjectDto,
@@ -30,6 +31,8 @@ export interface QueuedTask {
   /** The pass whose copy this task's session sets up (`tasks.copy_setup_pass_id`); null for any other task. */
   readonly setsUpPass: PassId | null;
   readonly boardColumnId: string | null;
+  /** The claims that own the task's saved work (`tasks.kept_claims`); empty with none saved. A start asks for them. */
+  readonly keptClaims: readonly { readonly kind: ClaimKind; readonly name: string }[];
 }
 
 /** Every queued run and what the scheduler's checks read around it, as the tables stood when it was read. */
@@ -97,6 +100,7 @@ export function readQueuedRuns(db: DbReader): QueuedRuns {
         passId: schema.tasks.passId,
         setsUpPass: schema.tasks.copySetupPassId,
         boardColumnId: schema.tasks.boardColumnId,
+        keptClaims: schema.tasks.keptClaims,
       })
       .from(schema.tasks)
       .where(inArray(schema.tasks.id, queuedTaskIds))

@@ -52,3 +52,8 @@
 - The missing-worktree and wrong-branch checks and the per-tick branch snapshot run for every queued batch that has a worktree, on any delivery, read from the batch; a pull-request project's shared batch is checked in the project folder as before. So a local project's separate copy never launches in Your folder.
 - A pass's page launches only while the pass's checkout (`passCheckout`: its copy, else Your folder) names the pass's branch; the tick's branch snapshot and the pass's folder card read that checkout.
 - A run whose last sessions ended before any prompt (`crashed:unsent`, `refused:unsent`) is held until `startWait` says (1, 5, then 15 minutes; `TickReads.startsAfter`); Run Next skips it. The runner requeues it without charging recovery attempts (`waitToStartAgain`). `decisions/2026-11-30-a-start-that-sent-no-prompt-waits-and-is-not-charged.md`.
+- A launch asks for the task's areas, the claims it was parked on and the claims of its saved work
+  (`QueuedTask.keptClaims`). A holder that is a Failed or Cancelled run of the asker's own task, with no park of the
+  task in flight (`gate.isParking`), is ignored by `claimConflict`, `endlessWait` and `reportLongParks`; the launch
+  write releases that run's claims and acquires in one write, and a refusal rolls it back (`TakeOverRefusedError`).
+  So a new start of a task is never locked out by its own old run, whether its park was held or never ran.

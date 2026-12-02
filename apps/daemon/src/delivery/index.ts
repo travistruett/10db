@@ -55,6 +55,7 @@ export {
   type PassOpened,
   type PassOpenInput,
   type PassPageWait,
+  type PutBackHolding,
   type PutBackKeptWork,
 } from './pass-open';
 export {

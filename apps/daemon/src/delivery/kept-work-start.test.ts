@@ -13,6 +13,9 @@ import {
   type WorkstreamDto,
 } from '@10db/contracts';
 import {
+  acquireClaims,
+  claimRequestsForTask,
+  getProject,
   insertChat,
   insertConversation,
   getBatch,
@@ -23,6 +26,7 @@ import {
   setTaskKeptWork,
   transitionBatch,
   transitionWorkstream,
+  type WriteContext,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
@@ -44,14 +48,20 @@ const keptRef = (task: TaskDto) => `refs/10db/kept/${task.id}`;
  * A task with saved work, as a take-out leaves it: a commit on the base holding its edit to
  * `src/api/a.ts` and a file it added, at its kept ref.
  */
-function taskWithSavedWork(opts: { readonly workspaceMode?: WorkspaceMode } = {}): TaskDto {
+function taskWithSavedWork(
+  opts: { readonly workspaceMode?: WorkspaceMode; readonly alsoUi?: boolean } = {},
+): TaskDto {
   h.commit('src/api/a.ts', 'a\n');
   h.git$('push', '-q', 'origin', 'main');
   const base = h.git$('rev-parse', 'HEAD');
-  const task = h.addTask('Settings page', { areas: ['api'], ...opts });
+  const task = h.addTask('Settings page', {
+    areas: ['api'],
+    ...(opts.workspaceMode === undefined ? {} : { workspaceMode: opts.workspaceMode }),
+  });
   h.git$('switch', '-q', '-c', 'saved');
   h.commit('src/api/a.ts', 'kept\n');
-  const kept = h.commit('src/api/new.ts', 'new\n');
+  h.commit('src/api/new.ts', 'new\n');
+  const kept = opts.alsoUi === true ? h.commit('src/ui/b.ts', 'ui\n') : h.git$('rev-parse', 'HEAD');
   h.git$('switch', '-q', 'main');
   h.git$('branch', '-q', '-D', 'saved');
   h.git$('update-ref', keptRef(task), kept);
@@ -59,6 +69,17 @@ function taskWithSavedWork(opts: { readonly workspaceMode?: WorkspaceMode } = {}
     setTaskKeptWork(ctx, task.id, { keptSha: kept, keptBaseSha: base, claims: [] });
   });
   return task;
+}
+
+/** The claims the scheduler grants a run at its launch: its task's areas. */
+function holdAreas(ctx: WriteContext, run: WorkstreamDto, task: TaskDto): void {
+  const claimed = acquireClaims(ctx, {
+    projectId: run.projectId,
+    workstreamId: run.id,
+    requests: claimRequestsForTask(getTask(ctx.tx, task.id), getProject(ctx.tx, run.projectId)),
+    leaseExpiresAt: '2999-01-01T00:00:00.000Z',
+  });
+  if (!claimed.ok) throw new Error('the run could not claim its areas');
 }
 
 const read = (dir: string, path: string) => readFileSync(join(dir, path), 'utf8');
@@ -79,6 +100,7 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
   function starting(task: TaskDto): WorkstreamDto {
     const run = runOf(task);
     h.state.write((ctx) => {
+      holdAreas(ctx, run, task);
       transitionWorkstream(ctx, run.id, { to: WorkstreamState.Starting, fence: null });
     });
     return runOf(task);
@@ -182,6 +204,24 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
     expect(existsSync(join(h.repo, 'src/api/new.ts'))).toBe(false);
   });
 
+  // Value: protects=a run puts back only the saved files its claims own in Your folder, and the rest
+  // stay saved and named; fails_when=a put-back writes a file another area owns into the shared
+  // folder; why_new=claims and recovery (core); no_claim=what a later run holding that area does.
+  it('puts back only the files its claims own in Your folder, and names the rest', async () => {
+    h = createDeliveryHarness({ delivery: 'local' } satisfies Partial<ProjectInput>);
+    const task = taskWithSavedWork({ alsoUi: true });
+    startTaskWithPlan(h.state, task.id);
+
+    await putBack(task);
+
+    expect(read(h.repo, 'src/api/a.ts')).toBe('kept\n');
+    expect(existsSync(join(h.repo, 'src/ui/b.ts'))).toBe(false);
+    expect(getTaskKeptWork(h.store.db, task.id)).not.toBeNull();
+    expect(notices(task)).toEqual([
+      'Put back its saved UI Workbench work: 2 files.\nStill saved, because this run does not hold the claim that owns them:\n- src/ui/b.ts (held by area ui)',
+    ]);
+  });
+
   it('puts a local run’s saved work back once, and a start after a restart finds it back', async () => {
     h = createDeliveryHarness({ delivery: 'local' } satisfies Partial<ProjectInput>);
     const task = taskWithSavedWork();
@@ -271,6 +311,7 @@ describe('a local run of a task with saved UI Workbench work', () => {
     const task = taskWithSavedWork();
     const run = startTaskWithPlan(h.state, task.id);
     h.state.write((ctx) => {
+      holdAreas(ctx, run, task);
       transitionWorkstream(ctx, run.id, { to: WorkstreamState.Starting, fence: null });
     });
     await putBackAtStart(h.ctx, run.id, new AbortController().signal);

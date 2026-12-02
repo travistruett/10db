@@ -7434,6 +7434,14 @@ export function createRunner(opts: RunnerOptions): Runner {
         // A pass's branch takes no base and runs no migrations step: its work lands at its close.
         await baseFirst(id, ctl);
         if (await migrationsBaseFirst(id, ctl)) return;
+        // A run that waits its turn puts nothing back: its work stays saved, and the sweep owes it a yield.
+        const first = getWorkstreamRow(db, id);
+        const verifyFirst = first.nextAction.kind === 'verify' || first.state === S.Verifying;
+        const turnBehind = verifyFirst ? null : queuedBehind(db, id);
+        if (turnBehind !== null) {
+          requeue(id, ctl, `queued behind ${taskTitleOf(turnBehind)}`, 'waits its turn');
+          return;
+        }
         await putBackFirst(id, ctl);
       }
       for (;;) {
