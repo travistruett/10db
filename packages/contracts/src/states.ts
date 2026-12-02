@@ -189,6 +189,11 @@ export const ProposalKind = {
   PlanReview: 'plan_review',
   /** A change to a watchpoint: only the builder's accept writes it. */
   Watchpoint: 'watchpoint',
+  /**
+   * A request for a different workspace (a copy, a pinned checkout or a 10db-managed source): a project
+   * setting, not a task, so it is counted on the project's shared-folder card and never becomes a card or a task.
+   */
+  Workspace: 'workspace',
 } as const;
 export type ProposalKind = ValueOf<typeof ProposalKind>;
 

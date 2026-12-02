@@ -15,6 +15,7 @@ export const PROPOSAL_ACCEPT_LABELS: Readonly<Record<ProposalKind, string>> = {
   [ProposalKind.Note]: 'Save Note',
   [ProposalKind.PlanReview]: 'Add Plan Review',
   [ProposalKind.Watchpoint]: 'Change Watchpoints',
+  [ProposalKind.Workspace]: 'Open Settings › Workspace',
 };
 
 /** The Reject button's label, the same for every kind. */
@@ -29,4 +30,5 @@ export const PROPOSAL_ACCEPT_EFFECTS: Readonly<Record<ProposalKind, string>> = {
   [ProposalKind.PlanReview]:
     'Adds a Plan Review step after the plan, while the plan is still being written',
   [ProposalKind.Watchpoint]: 'Changes your watchpoints as the card shows',
+  [ProposalKind.Workspace]: 'Counted on the project’s shared-folder card; the workspace is a setting',
 };
