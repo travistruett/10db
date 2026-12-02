@@ -1330,6 +1330,39 @@
         font-size: 1.15rem;
         line-height: 1.6;
       }
+      /* Three ways to work, side by side: the first two point elsewhere, the last is who 10db is for. */
+      .fit-sort {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 32px;
+        max-width: 960px;
+        margin: 64px auto 0;
+        padding: 0;
+        list-style: none;
+        text-align: left;
+      }
+      .fit-sort li {
+        min-width: 0;
+        padding-top: 18px;
+        border-top: 1px solid var(--bg2);
+        color: var(--dim);
+        font-size: 15px;
+        line-height: 1.55;
+      }
+      .fit-sort b {
+        display: block;
+        margin-bottom: 4px;
+        color: var(--fg0);
+        font-weight: 600;
+      }
+      .fit-sort li.you {
+        border-top: 2px solid var(--cyan);
+        padding-top: 17px;
+        color: var(--fg0);
+      }
+      .fit-sort li.you b {
+        color: var(--fg1);
+      }
       .closing {
         padding-block: 120px 120px;
         text-align: center;
@@ -1476,6 +1509,11 @@
       @media (max-width: 640px) {
         .fit {
           padding-block: 120px 24px;
+        }
+        .fit-sort {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 24px;
+          margin-top: 48px;
         }
         /* On a phone the walkthrough reads straight down; each part carries its own label and count. */
         .frail {
@@ -3440,10 +3478,21 @@
           <h2>For people who care about all of it.</h2>
           <p>
             The engineering principles, the product calls, the reviews, the evals, and knowing when
-            to pull the right person in. If you want a hosted builder that hides the code, 10db is
-            too much machinery. If you steer one agent at a time in your editor, you don't need it
-            yet. It's for when you're running several, on real repos, and won't let any of it slide.
+            to pull the right person in.
           </p>
+          <ul class="fit-sort">
+            <li>
+              <b>A hosted builder</b>If you'd rather the code stayed hidden, 10db is too much
+              machinery.
+            </li>
+            <li>
+              <b>One agent in your editor</b>If you steer one at a time, you don't need 10db yet.
+            </li>
+            <li class="you">
+              <b>Several agents on real repos</b>And you won't let any of it slide. This is who 10db
+              is for.
+            </li>
+          </ul>
         </div>
       </section>
 
