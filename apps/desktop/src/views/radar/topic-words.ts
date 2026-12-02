@@ -1,4 +1,12 @@
-import { TopicState, type ResearchTopicDto } from '@10db/contracts';
+import {
+  ReleaseCheck,
+  ReleaseLevel,
+  ReleaseSource,
+  TopicEvery,
+  TopicState,
+  type ResearchTopicDto,
+  type TopicRhythm,
+} from '@10db/contracts';
 import dayjs from 'dayjs';
 import { fromNow } from '../../shell/relative';
 
@@ -36,4 +44,31 @@ export function actedOnWords(topic: Pick<ResearchTopicDto, 'actedOn'>): string {
 /** A topic's name, or the placeholder a draft shows until it has one. */
 export function topicName(topic: Pick<ResearchTopicDto, 'name'>): string {
   return topic.name === '' ? 'Untitled topic' : topic.name;
+}
+
+const LEVEL_WORDS = {
+  [ReleaseLevel.Any]: 'any release',
+  [ReleaseLevel.Minor]: 'a minor release or bigger',
+  [ReleaseLevel.Major]: 'a major release',
+} as const;
+
+/** A rhythm in a sentence: "Weekly on Monday at 09:00", or what a release topic watches and how often it checks. */
+export function rhythmWords(rhythm: TopicRhythm): string {
+  const day = (weekday: number | undefined): string => WEEKDAYS[weekday ?? 1] ?? 'Monday';
+  switch (rhythm.every) {
+    case TopicEvery.Daily:
+      return `Daily at ${rhythm.time}`;
+    case TopicEvery.Weekly:
+      return `Weekly on ${day(rhythm.weekday)} at ${rhythm.time}`;
+    case TopicEvery.TwoWeeks:
+      return `Every two weeks on ${day(rhythm.weekday)} at ${rhythm.time}`;
+    case TopicEvery.Monthly:
+      return `Monthly on day ${String(rhythm.dayOfMonth ?? 1)} at ${rhythm.time}`;
+    case TopicEvery.OnRelease: {
+      const source = rhythm.release.source === ReleaseSource.Github ? 'GitHub' : 'npm';
+      const check =
+        rhythm.check === ReleaseCheck.Weekly ? `weekly on ${day(rhythm.weekday)}` : 'daily';
+      return `When ${LEVEL_WORDS[rhythm.release.level]} of ${rhythm.release.name} (${source}) ships, checked ${check} at ${rhythm.time}`;
+    }
+  }
 }

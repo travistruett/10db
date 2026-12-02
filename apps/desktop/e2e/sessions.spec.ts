@@ -1226,12 +1226,16 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await expect(page.getByRole('radiogroup', { name: 'Inbox state' })).toBeVisible();
   await expect(page.getByText('Report ready: Should the lane profile')).toHaveCount(0);
 
-  // New Topic is a form of real inputs, saved field by field as a draft; Claude is offered, not started.
+  // New Topic is a stepper over real inputs, saved field by field as a draft; the assistant is offered, named for
+  // the account it runs on (a Claude plan here), not started.
   await page.goto('/radar');
   await panel.getByRole('button', { name: 'New Topic' }).first().click();
   await expect(page).toHaveURL(/\/radar\/topics\/rtp_/);
   await expect(page.getByRole('button', { name: 'Draft with Claude' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ask Claude' })).toHaveCount(0);
   const name = page.getByRole('textbox', { name: 'Name', exact: true });
+  // A step opens only when the ones before it hold.
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
   await name.fill('Short lane prompts');
   await name.press('Enter');
   await page
@@ -1245,6 +1249,23 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await expect(page.getByText(/^Draft saved · \d/)).toBeVisible();
   await scan(page, [1280, 480], 'New Topic');
 
+  // Next walks When, Where to look and Review; Review summarises them and holds the options.
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Schedule' })).toBeVisible();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Measure' }).click();
+  await page.getByRole('textbox', { name: 'Measure 1' }).fill('Prompts stay under 40 lines');
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  const summary = page.getByRole('region', { name: 'Summary' });
+  await expect(summary.getByText('Short lane prompts')).toBeVisible();
+  await expect(summary.getByText('Prompts stay under 40 lines')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Options' })).toBeVisible();
+  await expect(page.getByText(/Leave empty to use Radar’s cap of \d+k tokens/)).toBeVisible();
+  // Edit goes back to its step.
+  await page.getByRole('button', { name: 'Edit When' }).click();
+  await expect(page.getByRole('group', { name: 'Schedule' })).toBeVisible();
+  await page.getByRole('button', { name: /^\d Review$/ }).click();
+
   // Save Topic checks what is needed and saves; the page becomes the topic's, with its status and facts.
   await page.getByRole('button', { name: 'Save Topic' }).click();
   await expect(page.getByText('Active', { exact: true })).toBeVisible();
@@ -1254,6 +1275,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
 
   // Settings is the same form: a change waits for Save Changes, and Discard drops it.
   await page.getByRole('tab', { name: 'Settings' }).click();
+  await expect(page.getByRole('region', { name: 'Options' })).toBeVisible();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Short lane prompts v2');
   await expect(page.getByText('1 unsaved change')).toBeVisible();
   await page.getByRole('button', { name: 'Discard', exact: true }).click();
@@ -1290,7 +1312,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await expect(page.getByRole('heading', { name: 'Keep watching' })).toHaveCount(0);
   await scan(page, [1280, 480], 'Home with a topic');
 
-  // A starter opens a filled form and starts no conversation; Ask Claude starts it, and what Claude writes
+  // A starter opens a filled wizard and starts no conversation; the assistant starts it, and what it writes
   // lands in the form. The draft is discarded so nothing is scheduled.
   await page.getByRole('button', { name: 'Start from a starter topic' }).click();
   await page.getByRole('menuitem', { name: 'Claude Code releases' }).click();
@@ -1299,26 +1321,32 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
     'Claude Code releases',
     { timeout: 60_000 },
   );
-  await expect(page.getByRole('textbox', { name: 'Release name' })).toHaveValue(
-    'anthropics/claude-code',
-  );
   await expect(page.getByText('From the Claude Code releases starter.')).toBeVisible();
   const chats = await (
     await request.get(`${daemonUrl}/chats?open=1`, { headers: auth, maxRetries: 2 })
   ).text();
   expect(chats).not.toContain('New Topic');
-  await page.getByRole('button', { name: 'Ask Claude' }).click();
+  await page.getByRole('button', { name: 'Draft with Claude' }).click();
   // Docked beside the form on a wide page, a drawer over it on a narrow one.
   await expect(
     page
-      .getByRole('complementary', { name: 'Ask Claude' })
-      .or(page.getByRole('dialog', { name: 'Ask Claude' })),
+      .getByRole('complementary', { name: 'Draft with Claude' })
+      .or(page.getByRole('dialog', { name: 'Draft with Claude' })),
   ).toBeVisible();
   const objective = page.getByRole('textbox', { name: 'What do you want to stay on top of?' });
   // What the assistant writes is outlined for a moment.
   await expect(page.locator('[data-changed]')).toHaveCount(1, { timeout: 60_000 });
   await expect(objective).toHaveValue('Lane prompts stay short and cheap', { timeout: 60_000 });
-  await page.getByRole('button', { name: 'Close Ask Claude' }).click();
+  await page.getByRole('button', { name: 'Close Claude' }).click();
+  // The starter's earlier steps hold, so the builder can jump straight to When and to Review.
+  await page.getByRole('button', { name: /^\d When$/ }).click();
+  await expect(page.getByRole('textbox', { name: 'Release name' })).toHaveValue(
+    'anthropics/claude-code',
+  );
+  await page.getByRole('button', { name: /^\d Review$/ }).click();
+  await expect(page.getByRole('region', { name: 'Summary' })).toContainText(
+    'anthropics/claude-code',
+  );
   await page.getByRole('button', { name: 'Discard Draft' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Discard Draft' }).click();
   await expect(page).toHaveURL(/\/radar$/);
