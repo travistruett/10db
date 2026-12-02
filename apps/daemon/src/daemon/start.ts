@@ -1710,6 +1710,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
             opts.laneBrowser.kind === 'given'
               ? opts.laneBrowser.readers
               : systemPortReaders(homedir(), process.env, laneProcesses.table, clock),
+          // `pictures` is set after this runs: it is read when a session's browser launches.
+          signIn: (projectId, signal) =>
+            pictures === null
+              ? Promise.resolve({ kind: 'failed', problem: 'The dev login did not sign in' })
+              : pictures.laneSignIn(projectId, signal),
           daemonPort: () => listenPort,
           clock,
           logger: logger.child({ component: 'lane-browser' }),

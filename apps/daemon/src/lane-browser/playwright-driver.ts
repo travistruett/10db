@@ -51,13 +51,14 @@ function isMainFrameNavigation(request: Request): boolean {
  * at most `BROWSER_MAX_PAGES` pages, and Playwright's routing as a first check above the proxy,
  * which is what holds.
  */
-export const launchPlaywrightDriver: LaunchLaneDriver = async (options, clock) => {
+export const launchPlaywrightDriver: LaunchLaneDriver = async (options, clock, storageState) => {
   const browser = await launchChromium(options);
   try {
     const context = await browser.newContext({
       acceptDownloads: false,
       serviceWorkers: 'block',
       viewport: { ...VIEWPORT },
+      ...(storageState === undefined ? {} : { storageState }),
     });
     const driver = new PlaywrightLaneDriver(browser, context, clock);
     await driver.guard();

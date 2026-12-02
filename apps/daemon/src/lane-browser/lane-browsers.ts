@@ -1,6 +1,6 @@
 import { chmod, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { SessionId } from '@10db/contracts';
+import type { ProjectId, SessionId } from '@10db/contracts';
 import type { Clock, Timer } from '../clock';
 import type { Logger } from '../log';
 import {
@@ -14,8 +14,15 @@ import {
   withDeadline,
   type BrowserLaunches,
   type BrowserLedger,
+  type LaneSignIn,
+  type StorageState,
 } from '../pictures';
-import type { LaneProcessFailure, LaneProcessSetup, LedgerSweep } from '../sandbox';
+import {
+  ledgerMemberKeys,
+  type LaneProcessFailure,
+  type LaneProcessSetup,
+  type LedgerSweep,
+} from '../sandbox';
 import type { LaneDriver, LaunchLaneDriver } from './driver';
 import { startLaneProxy, type LaneProxy } from './lane-proxy';
 import { createPortOwner, type PortReaders } from './port-owner';
@@ -25,6 +32,8 @@ import type { LaneBrowserSession } from './session';
 export const CALL_DEADLINE_MS = 60_000;
 /** How long a call waits for the pinned build to be found before it answers "fetching". */
 const BUILD_CHECK_MS = 1_000;
+/** How long a call waits for the browser's sign-in before it answers "signing in". */
+const SIGN_IN_CHECK_MS = 1_000;
 const FETCHING = '10db is fetching its browser; try again in a minute';
 const FRESH_BROWSER = 'a fresh browser: no cookies from earlier sessions';
 const IDLE_CLOSED =
@@ -71,6 +80,8 @@ interface Entry {
   launchedBefore: boolean;
   /** What the next call is told about the browser it finds. */
   carry: string[];
+  /** The sign-in a builder-app session's launch waits on, kept while it runs; never settles with a rejection. */
+  signingIn: Promise<LaneSignIn> | null;
 }
 
 /** Read through a call: the entry may end, and the daemon close, while a call awaits. */
@@ -101,6 +112,8 @@ export function createLaneBrowsers(deps: {
   /** The pinned build, shared with pictures: one fetch, and whether it is fetching now. */
   readonly build: { ready(): Promise<string>; fetching(): boolean };
   readonly launch: LaunchLaneDriver;
+  /** Signs a builder-app session's browser in; absent, it launches unsigned. */
+  readonly signIn?: (projectId: ProjectId, signal: AbortSignal) => Promise<LaneSignIn>;
   readonly readers: PortReaders;
   readonly daemonPort: () => number | null;
   readonly clock: Clock;
@@ -161,6 +174,56 @@ export function createLaneBrowsers(deps: {
     await rm(sessionDir(sessionId), { recursive: true, force: true });
   }
 
+  /**
+   * A builder-app session's sign-in, waited on up to `SIGN_IN_CHECK_MS`: the state to seed the browser
+   * with and the note that says what happened. The run goes on past the wait, and the next call joins it.
+   * Never logs the state.
+   */
+  async function signInFor(
+    entry: Entry,
+    session: LaneBrowserSession,
+    signal: AbortSignal,
+  ): Promise<{ readonly state: StorageState | undefined; readonly note: string | null }> {
+    const app = session.builderApp;
+    const signIn = deps.signIn;
+    if (app === null || signIn === undefined) return { state: undefined, note: null };
+    entry.signingIn ??= signIn(session.projectId, entry.end.signal).catch((): LaneSignIn => ({
+      kind: 'failed',
+      problem: '10db could not sign the browser in',
+    }));
+    const pending = entry.signingIn;
+    let result: LaneSignIn;
+    try {
+      result = await withDeadline(
+        deps.clock,
+        SIGN_IN_CHECK_MS,
+        () => pending,
+        () => undefined,
+        signal,
+      );
+    } catch (error) {
+      if (error instanceof DeadlineError) {
+        throw new LaneBrowserError(
+          `10db is signing the browser in to ${app.appUrl}; try again in a minute`,
+        );
+      }
+      throw new LaneBrowserError('the session ended');
+    }
+    // Settled: a relaunch asks again, and reads the kept state fresh.
+    entry.signingIn = null;
+    switch (result.kind) {
+      case 'signed-in':
+        return {
+          state: result.state,
+          note: `10db signed this browser in to ${app.appUrl} as the project's dev-login test user`,
+        };
+      case 'failed':
+        return { state: undefined, note: `10db could not sign this browser in: ${result.problem}` };
+      case 'no-dev-login':
+        return { state: undefined, note: null };
+    }
+  }
+
   async function launchBrowser(
     entry: Entry,
     session: LaneBrowserSession,
@@ -187,6 +250,8 @@ export function createLaneBrowsers(deps: {
       if (signal.aborted) throw new LaneBrowserError('the session ended');
       throw new LaneBrowserError(`10db's browser could not be fetched: ${message(error)}`);
     }
+    if (isClosed() || isEnded(entry)) throw new LaneBrowserError('the session ended');
+    const signedIn = await signInFor(entry, session, signal);
     if (isClosed() || isEnded(entry)) throw new LaneBrowserError('the session ended');
     const artifactsDir = join(sessionDir(session.sessionId), 'artifacts');
     await mkdir(artifactsDir, { recursive: true, mode: 0o700 });
@@ -216,6 +281,7 @@ export function createLaneBrowsers(deps: {
           daemonPort: deps.daemonPort,
           proxyPorts,
           browserPids,
+          laneMembers: () => ledgerMemberKeys(ledgers.root),
         },
         session,
       );
@@ -228,7 +294,7 @@ export function createLaneBrowsers(deps: {
       const options = launchOptions(exe, proxy.port, artifactsDir, env);
       await launches.one(async () => {
         await ledger.mark();
-        made.driver = await deps.launch(options, deps.clock);
+        made.driver = await deps.launch(options, deps.clock, signedIn.state);
         await ledger.track(exe);
       });
     } catch (error) {
@@ -248,6 +314,7 @@ export function createLaneBrowsers(deps: {
     if (made.driver === null) {
       throw new LaneBrowserError('the browser could not start');
     }
+    if (signedIn.note !== null) entry.carry.push(signedIn.note);
     logger.info({ sessionId: session.sessionId }, 'launched the lane browser');
     return { driver: made.driver, proxy, ledger };
   }
@@ -328,6 +395,7 @@ export function createLaneBrowsers(deps: {
           end: new AbortController(),
           launchedBefore: false,
           carry: [],
+          signingIn: null,
         };
         entries.set(sessionId, entry);
       }

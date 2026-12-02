@@ -125,6 +125,10 @@ export interface PortSession {
   readonly registeredCheckouts: readonly string[];
   /** The project lets lane commands bind localhost (`sandboxLoopback`). */
   readonly loopback: boolean;
+  /** The builder's app port a QA step in their folder may reach, whoever listens; null otherwise. */
+  readonly builderAppPort: number | null;
+  /** `${pid}:${startedAt}` of every process in any lane session's ledger, this one's and the others'. */
+  readonly laneMembers: ReadonlySet<string>;
 }
 
 export type PortVerdict =
@@ -213,6 +217,27 @@ export function portVerdict(input: {
       return { kind: 'refused', why: `${String(port)} is not bound to loopback` };
     }
     return accepted(connectTo, true);
+  }
+
+  // The builder's own app: whoever started it, but it must bind loopback and the process that accepts
+  // must be one of the listeners `lsof` shows. One process holds every listener, and none is a lane's
+  // (any session's): a lane that binds the port while the app is down, or beside it, is not the app.
+  if (port === session.builderAppPort) {
+    const inALane = listeners.some((l) =>
+      l.chain.some((p) => session.laneMembers.has(`${String(p.pid)}:${p.startedAt}`)),
+    );
+    // One listener is the server and the rest its workers: its pid is in every listener's chain. A
+    // chain shared only above the listeners (launchd) proves nothing.
+    const oneServer = listeners.some((head) => {
+      const pid = head.chain[0]?.pid;
+      return pid !== undefined && listeners.every((l) => l.chain.some((p) => p.pid === pid));
+    });
+    if (inALane || !oneServer) return sharedRefusal(port);
+    const connectTo = addressCovered(listeners.map((l) => bare(l.address)));
+    if (connectTo === null) {
+      return { kind: 'refused', why: `${String(port)} is not bound to loopback` };
+    }
+    return accepted(connectTo, false);
   }
 
   const pubs: NonNullable<Exclude<PortReadings['compose'], 'unanswered'>> =
