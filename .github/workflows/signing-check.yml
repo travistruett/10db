@@ -1,0 +1,56 @@
+name: signing-check
+
+# A manual run that signs, notarizes and staples a build of the chosen ref exactly as a release
+# does, without a tag or a GitHub release: to prove the Apple certificate, the API key and the
+# hardened runtime work before the first real release. Run it from the Actions tab, or with
+# `gh workflow run signing-check.yml --ref main`.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: signing-check-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  signed-build:
+    runs-on: macos-15
+    timeout-minutes: 90
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+        with:
+          version: 2026.10.25
+          cache: false
+          install_args: node pnpm rust
+      - run: pnpm install --frozen-lockfile
+      - name: Write the App Store Connect API key
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          umask 077
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+          echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
+      - name: Build, sign, notarize and staple
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash scripts/release/build-macos.sh signed
+      - name: Remove the API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-dmg
+          path: dist/release/
+          retention-days: 7
+          if-no-files-found: error
