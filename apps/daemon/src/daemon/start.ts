@@ -3504,6 +3504,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     });
 
   const token = opts.uiToken ?? randomBytes(32).toString('base64url');
+  // The 10db-task skill's own token, made fresh at each start: a call with it is an agent's, never the builder's.
+  const agentSkillToken = randomBytes(32).toString('base64url');
   const areaNamer = createAreaNamer({ adapter, launcher, db: state.db, scratchRoot: tmpdir() });
   // Reads each project's repository for its hazards: when it is added, when a commit changes a
   // manifest, lockfile, makefile, compose file or AGENTS.md, and when Settings asks. The model gets text
@@ -4468,6 +4470,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       ...(opts.devUiOrigin ? [opts.devUiOrigin] : []),
     ],
     token,
+    agentSkillToken,
     services,
     taskRemoval: services,
     builderMcp: createBuilderMcpHandler({ services, log: logger }),
@@ -4638,6 +4641,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       startedAt: startedAt.toISOString(),
     },
     token,
+    agentSkillToken,
   );
   // Once the daemon listens, off the event loop, which a lane can fill with names; `stop()` ends it.
   const systemTempAbort = new AbortController();

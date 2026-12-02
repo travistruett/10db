@@ -1,5 +1,8 @@
+import { AGENT_SKILL_TOKEN_FILE } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { connectionFrom, httpApi, TendbError } from './index';
+
+const TOKEN_PATH = `/app/${AGENT_SKILL_TOKEN_FILE}`;
 
 const files = (map: Record<string, string>) => (path: string) => {
   const text = map[path];
@@ -11,13 +14,13 @@ describe('connectionFrom', () => {
   const rows: { name: string; files: Record<string, string>; message: string }[] = [
     { name: 'no daemon.json', files: {}, message: "10db isn't running" },
     {
-      name: 'no ui-token',
-      files: { '/app/daemon.json': '{"port":1}' },
-      message: "10db isn't running",
+      name: 'no agent-skill-token, as from an older app',
+      files: { '/app/daemon.json': '{"port":1}', '/app/ui-token': 't' },
+      message: "10db isn't running, or is older than this skill",
     },
     {
       name: 'a non-integer port',
-      files: { '/app/daemon.json': '{"port":"x"}', '/app/ui-token': 't' },
+      files: { '/app/daemon.json': '{"port":"x"}', [TOKEN_PATH]: 't' },
       message: 'daemon.json has no port',
     },
   ];
@@ -32,14 +35,18 @@ describe('connectionFrom', () => {
     { name: 'a token with a control character', token: 'to\u0007ken' },
   ];
   it.each(tokens)("says 10db isn't running for $name", ({ token }) => {
-    const f = files({ '/app/daemon.json': '{"port":1}', '/app/ui-token': token });
+    const f = files({ '/app/daemon.json': '{"port":1}', [TOKEN_PATH]: token });
     expect(() => connectionFrom('/app', f)).toThrow("10db isn't running");
   });
 
   it('reads the port and trims the token', () => {
     const conn = connectionFrom(
       '/app',
-      files({ '/app/daemon.json': '{"port":4321}', '/app/ui-token': 'tok\n' }),
+      files({
+        '/app/daemon.json': '{"port":4321}',
+        '/app/ui-token': 'the-windows',
+        [TOKEN_PATH]: 'tok\n',
+      }),
     );
     expect(conn).toEqual({ base: 'http://127.0.0.1:4321', token: 'tok' });
   });

@@ -7,7 +7,8 @@ description: Use when the user asks to create, add, file or queue a task, card o
 
 The running 10db app takes tasks over a local API. `tendb.mjs` (next to this file) finds the app,
 reads its token, checks a draft against the New Task form's rules and posts it. Talk to the app only
-through it: never `cat`, echo or interpolate `ui-token` (not even in `$(...)`), and never print it.
+through it: never `cat`, echo or interpolate `agent-skill-token` or `ui-token` (not even in `$(...)`), and never
+print them.
 
 ```
 T=~/.10db/skills/10db-task/tendb.mjs

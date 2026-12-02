@@ -11,6 +11,7 @@ import { devUiMayRead } from '../screens';
 import { createApp, MAX_BODY_BYTES } from './app';
 
 const TOKEN = 'ui-token-for-tests';
+const SKILL_TOKEN = 'agent-skill-token-for-tests';
 const startedAt = new Date('2026-10-13T12:00:00.000Z');
 
 import type { Tickets } from '../devices';
@@ -34,6 +35,7 @@ function app(
     startedAt,
     allowedOrigins: ['http://localhost:1420'],
     token: TOKEN,
+    agentSkillToken: SKILL_TOKEN,
     services,
     upgradeWebSocket: noUpgrade,
     mcp: () => Promise.resolve(new Response('mcp')),
@@ -73,9 +75,19 @@ describe('who answered a card', () => {
     expect(await answeredAs({})).toBe(Answerer.Agent);
     expect(await answeredAs({ [ANSWERER_HEADER]: Answerer.Rule })).toBe(Answerer.Agent);
     expect(await answeredAs({ [ANSWERER_HEADER]: Answerer.Builder })).toBe(Answerer.Builder);
-    // The skill reads the window's token: its call is an agent's whatever header it sends.
+  });
+
+  it("records the skill's token as an agent whatever headers it sends", async () => {
+    const skill = { Authorization: `Bearer ${SKILL_TOKEN}` };
+    expect(await answeredAs({ ...skill, [ANSWERER_HEADER]: Answerer.Builder })).toBe(
+      Answerer.Agent,
+    );
     expect(
-      await answeredAs({ [ANSWERER_HEADER]: Answerer.Builder, [SKILL_VERSION_HEADER]: 'any' }),
+      await answeredAs({
+        ...skill,
+        [ANSWERER_HEADER]: Answerer.Builder,
+        [SKILL_VERSION_HEADER]: 'any',
+      }),
     ).toBe(Answerer.Agent);
   });
 
@@ -95,11 +107,99 @@ describe('who answered a card', () => {
       });
     expect((await put({})).status).toBe(403);
     expect(
-      (await put({ [ANSWERER_HEADER]: Answerer.Builder, [SKILL_VERSION_HEADER]: 'any' })).status,
+      (
+        await put({
+          Authorization: `Bearer ${SKILL_TOKEN}`,
+          [ANSWERER_HEADER]: Answerer.Builder,
+        })
+      ).status,
     ).toBe(403);
     expect(reached).toBe(0);
     expect((await put({ [ANSWERER_HEADER]: Answerer.Builder })).status).toBe(200);
     expect(reached).toBe(1);
+  });
+
+  it("refuses the skill's token every builder-side route, and only those", async () => {
+    const calls = {
+      approve: 0,
+      lanes: 0,
+      removeHost: 0,
+      runSkips: 0,
+      connect: 0,
+      liveSystems: 0,
+      patchChat: 0,
+    };
+    const services = stubServices({
+      approveYourMcpServer: () => {
+        calls.approve += 1;
+        throw new Error('reached approveYourMcpServer');
+      },
+      connectService: () => {
+        calls.connect += 1;
+        throw new Error('reached connectService');
+      },
+      setLiveSystems: () => {
+        calls.liveSystems += 1;
+        throw new Error('reached setLiveSystems');
+      },
+      patchChat: () => {
+        calls.patchChat += 1;
+        throw new Error('reached patchChat');
+      },
+      setLanePermissions: (autoMode) => {
+        calls.lanes += 1;
+        return { autoMode };
+      },
+      removeNetworkHost: () => {
+        calls.removeHost += 1;
+        throw new Error('reached removeNetworkHost');
+      },
+      runSkippedCalls: () => {
+        calls.runSkips += 1;
+        throw new Error('reached runSkippedCalls');
+      },
+    });
+    const api = app(services);
+    const skill = { Authorization: `Bearer ${SKILL_TOKEN}` };
+    const send = (method: string, path: string, headers: Record<string, string>, body?: object) =>
+      api.request(path, {
+        method,
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const hostPath = `/projects/${mintId('Project')}/network-hosts/api.example.com`;
+    const refused: [string, string, object?][] = [
+      ['POST', '/devices/pairing-code'],
+      ['PUT', '/sharing', { enabled: true }],
+      ['DELETE', `/devices/${mintId('Device')}`],
+      ['POST', '/settings/trust/mcp-servers/approve', {}],
+      ['PUT', '/settings/lane-permissions', { autoMode: true }],
+      ['DELETE', hostPath],
+      ['POST', `/workstreams/${mintId('Workstream')}/skips/run?routine=true`],
+      ['POST', '/settings/connect/linear', { projectId: mintId('Project') }],
+      ['PUT', `/projects/${mintId('Project')}/live-systems`, { liveSystems: [] }],
+      ['PATCH', `/chats/${mintId('Chat')}`, { fullAccess: true }],
+    ];
+    for (const [method, path, body] of refused)
+      expect((await send(method, path, skill, body)).status, `${method} ${path}`).toBe(403);
+    expect(calls).toEqual({
+      approve: 0,
+      lanes: 0,
+      removeHost: 0,
+      runSkips: 0,
+      connect: 0,
+      liveSystems: 0,
+      patchChat: 0,
+    });
+
+    expect((await send('POST', '/devices/pairing-code', auth.headers)).status).toBe(501);
+    const lanes = await send('PUT', '/settings/lane-permissions', auth.headers, { autoMode: true });
+    expect(lanes.status).toBe(200);
+    await send('DELETE', hostPath, auth.headers);
+    expect(calls).toMatchObject({ lanes: 1, removeHost: 1 });
+
+    expect((await send('GET', '/projects', skill)).status).toBe(200);
+    expect((await send('PATCH', `/tasks/${mintId('Task')}`, skill, {})).status).not.toBe(403);
   });
 });
 
