@@ -105,16 +105,8 @@ export {
   TrustChoice,
 } from './trusted-writes';
 export { blockedBySetup, failureCauseLine } from './failure-cause';
-export { CAUSE_SYMPTOMS, CauseChoice, causeSymptomsOf } from './cause-detail';
-export {
-  ATTACHABLE_SYMPTOMS,
-  causeFor,
-  isAttachable,
-  planAttach,
-  SymptomKind,
-  type AttachPlan,
-  type Symptom,
-} from './cause';
+export { CauseChoice, causeSymptomsOf } from './cause-detail';
+export { causeFor, planAttach, SymptomKind, type Symptom } from './cause';
 export {
   addToFailedCard,
   flagFailedRun,
