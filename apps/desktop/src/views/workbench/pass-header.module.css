@@ -1,0 +1,5 @@
+/* With the pass's title on the panel and nothing closing, the header holds only its hidden status line:
+   out of the flow then, so the view's gap is not taken above the page's bar, and the line still speaks. */
+.header:not(:has(> :not(:global(.mantine-VisuallyHidden-root)))) {
+  position: absolute;
+}

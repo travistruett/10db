@@ -102,7 +102,7 @@ export function CopyProgress(props: CopyProgressProps) {
     return (
       <Paper withBorder radius="md" p="md" role="region" aria-label="The pass's copy">
         <Stack gap="sm">
-          <Text size="sm">{`${project.name}'s app needs Allow Localhost to show its pages.`}</Text>
+          <Text size="sm">{`This project's app needs Allow Localhost to show its pages.`}</Text>
           {refusal === null ? null : (
             <Text size="sm" c="red" role="alert">
               {refusal}
