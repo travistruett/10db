@@ -50,7 +50,14 @@ export function DraftBar({
   const failure = runError ?? saveError;
   return (
     <Group justify="space-between" wrap="wrap" gap="xs">
-      <Button variant="subtle" color="gray" size="sm" style={{ flex: 'none' }} onClick={onDiscard}>
+      <Button
+        variant="subtle"
+        color="gray"
+        size="sm"
+        // Its text lines up with the content's left edge; the hover fill reaches into the bar's padding.
+        style={{ flex: 'none', marginLeft: 'calc(var(--button-padding-x) * -1)' }}
+        onClick={onDiscard}
+      >
         Discard Draft
       </Button>
       <Text

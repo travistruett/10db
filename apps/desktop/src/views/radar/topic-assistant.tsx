@@ -1,9 +1,10 @@
-import type { ResearchTopicDto } from '@10db/contracts';
+import type { ProjectViewDto, ResearchTopicDto } from '@10db/contracts';
 import { Alert, Button, Stack } from '@mantine/core';
 import { useEffect, useState } from 'react';
 import { useOpenChats } from '../../daemon/chat-queries';
 import { useStartTopicConversation } from '../../daemon/radar-topic-queries';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
+import { conversationProject, useAssistantName } from './assistant-name';
 import { TopicConversation } from './topic-conversation';
 
 /**
@@ -12,11 +13,10 @@ import { TopicConversation } from './topic-conversation';
  */
 export function TopicAssistant({
   topic,
-  assistant,
+  projects,
 }: {
   readonly topic: ResearchTopicDto;
-  /** What the assistant is called: Claude or Codex. */
-  readonly assistant: string;
+  readonly projects: readonly ProjectViewDto[];
 }) {
   const start = useStartTopicConversation(topic.id);
   const chats = useOpenChats();
@@ -32,6 +32,11 @@ export function TopicAssistant({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needsStart, attempt]);
   const chat = chats.data?.find((c) => c.id === topic.chatId) ?? null;
+  // Once the conversation exists its own project names its agent, whatever the topic's projects become since.
+  const assistant = useAssistantName(
+    chat?.projectId ?? conversationProject(topic.projects, projects),
+    projects,
+  );
   return (
     <>
       {chat !== null ? (
