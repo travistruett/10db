@@ -286,9 +286,14 @@ describe('watcher', () => {
     inbox.answer(tracked.id, { choice: 'Revert' });
     inbox.answer(untracked.id, { choice: 'Revert' });
     await waitFor(() => !existsSync(join(repo.path, '.github/workflows/new.yml')));
-    await waitFor(
-      () => readFileSync(join(repo.path, '.github/workflows/ci.yml'), 'utf8') === 'on: push\n',
-    );
+    // The restore may replace the file, so a read in between finds it missing: wait past that.
+    await waitFor(() => {
+      try {
+        return readFileSync(join(repo.path, '.github/workflows/ci.yml'), 'utf8') === 'on: push\n';
+      } catch {
+        return undefined;
+      }
+    });
     // The removed file's bytes are kept under the home, in a folder named for when and what they were.
     const kept = join(home.path, '.10db', 'kept', project.id);
     const [stamped = ''] = readdirSync(kept);
