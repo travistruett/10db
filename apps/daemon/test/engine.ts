@@ -133,6 +133,7 @@ import {
   createRunner,
   DEFAULT_RUNNER_LIMITS,
   handOverEdits,
+  ownsFolderWork,
   type Runner,
   type RunnerOptions,
 } from '../src/runner';
@@ -588,10 +589,12 @@ export async function createTestEngine(
       waitObserverFor: (id) => live.get(id)?.observer,
       sessionSignal: (id) => live.get(id)?.signal,
       askedToHandOff: (id) => live.get(id)?.askedToHandOff(),
+      askedToGiveWay: (id) => live.get(id)?.askedToGiveWay(),
       askedToMerge: (id) => live.get(id)?.askedToMerge(),
       ...(runnerOverrides.migrationsBase ? { migrationsBase: runnerOverrides.migrationsBase } : {}),
       awayFor: (id) => live.get(id)?.away,
       handOverClaim: (handover) => handOverEdits({ state, git }, handover),
+      ownsFolderWork: (id, claims) => ownsFolderWork({ state, git }, id, claims),
       // A claim deadlock's age is read from the engine's clock, as the daemon reads it from its own.
       now: () => clock.now().getTime(),
       // As the daemon does: a builder message the MCP side writes goes to the page's session.

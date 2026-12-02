@@ -28,6 +28,7 @@ import {
 } from '../delivery';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
+import { holdsOwner } from '../guard';
 import { findClaimed } from '../watcher';
 import { fileFingerprint, withoutStartDirt } from './start-dirt';
 
@@ -94,7 +95,7 @@ export async function claimedChanges(
  * untouched since, stays with the task that made it, and one that is the grantee's own comes back to
  * it. A path `from`'s record already counts as nobody's (the checkout's dirt at its launch, or one its
  * session named as another writer's) is not handed. Separate checkouts, one task's two workstreams
- * and a pass's page (charged with its pass's record) hand nothing. Answers the paths handed, sorted.
+ * and a pass's page (charged with its pass's record) hand nothing, nor does a lane run. Answers the paths handed, sorted.
  */
 export async function handOverEdits(
   deps: { readonly state: StateStore; readonly git: Pick<Git, 'changedPaths'> },
@@ -108,6 +109,8 @@ export async function handOverEdits(
   const to = getWorkstreamRow(db, handover.grantee);
   const giver = getWorkstreamRow(db, handover.from);
   if (to.taskId === giver.taskId) return [];
+  // A lane run's files left the folder with its park, so there are none of its edits to hand over.
+  if (laneBranchOf(giver) !== null) return [];
   const checkout = checkoutOf(db, to);
   if (checkoutOf(db, giver) !== checkout) return [];
   if (passHoldingTask(db, getTask(db, to.taskId))) return [];
@@ -128,6 +131,31 @@ export async function handOverEdits(
     handTaskPaths(ctx, to.taskId, handed);
   });
   return handed.map((e) => e.path);
+}
+
+/**
+ * Whether a lane run in the project's own folder has changed files that belong to `claims` and that it owns
+ * there, so giving the claims up needs its work moved first. Git unreadable counts as yes: the run's work may
+ * be there.
+ */
+export async function ownsFolderWork(
+  deps: { readonly state: StateStore; readonly git: Pick<Git, 'changedPaths'> },
+  id: WorkstreamId,
+  claims: readonly { readonly kind: ClaimKind; readonly name: string }[],
+): Promise<boolean> {
+  const db = deps.state.db;
+  const run = getWorkstreamRow(db, id);
+  if (laneBranchOf(run) === null) return false;
+  let changed: readonly string[];
+  try {
+    changed = await deps.git.changedPaths(checkoutOf(db, run));
+  } catch {
+    return true;
+  }
+  const project = getProject(db, run.projectId);
+  const given = changed.filter((path) => holdsOwner(path, project, claims));
+  const owners = folderOwners(db, run.projectId, given);
+  return given.some((path) => owners.get(path) === id);
 }
 
 /** Whose edit a path the giver leaves is, by the giver's record of it; null when it is nobody's. */

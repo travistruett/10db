@@ -14,6 +14,8 @@ export interface LiveSession {
    * run is sent to its merge step in its own copy.
    */
   askedToMerge(): void;
+  /** The session was told to hand off to give way in a claim deadlock: it has `YIELD_HANDOFF_MS` to end its turn. */
+  askedToGiveWay(): void;
   /** Why 10db asked the session to hand off, or null while it has not asked. */
   handoffCause(): HandoffCause | null;
   /**

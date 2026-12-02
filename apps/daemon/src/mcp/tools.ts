@@ -231,6 +231,19 @@ export interface McpDeps {
     readonly from: WorkstreamId;
     readonly claim: { readonly kind: ClaimKind; readonly name: string };
   }): Promise<readonly string[]>;
+  /**
+   * Whether `workstreamId`, a lane run in the project's folder, has files there that belong to `claims`
+   * (the runner's `ownsFolderWork`).
+   */
+  ownsFolderWork(
+    workstreamId: WorkstreamId,
+    claims: readonly { readonly kind: ClaimKind; readonly name: string }[],
+  ): Promise<boolean>;
+  /**
+   * A lane session was told to hand off to give way in a claim deadlock; the runner stops it if it has not
+   * ended its turn in time. Absent, no deadline runs.
+   */
+  askedToGiveWay?(sessionId: SessionId): void;
   /** Every session's claim waits; the daemon shares them with the scheduler. */
   readonly claimWaits?: ClaimWaits;
   /** How often a task waiting for a claim looks again; tests shorten it. */
@@ -512,6 +525,12 @@ export function createToolHandlers(
    * A claim call's settled result, recorded under its opId, with `line` added to the task's thread
    * when it is the call that records it.
    */
+  /** Asks the session to hand off, and starts the deadline by which it must have ended its turn. */
+  const handOffToGiveWay = (): void => {
+    deps.askedToHandOff(sessionId);
+    deps.askedToGiveWay?.(sessionId);
+  };
+
   const recordClaim = (opId: string, settled: ClaimResult): Out<'request_claim'> => {
     const out = deps.state.write((ctx) => {
       // Two calls with the same opId can share one wait; the first records it, the second reads it.
@@ -1142,14 +1161,15 @@ export function createToolHandlers(
       // Claims the builder made this task give up are told before anything else is granted.
       // A queued refusal asks for a handoff: the task waits its turn behind the other one.
       const given = claimWaits.pendingYield(workstreamId);
-      if (given) {
-        if (given.queued) deps.askedToHandOff(sessionId);
+      // The builder's yield of a lane run is settled by its wait, which looks at its files first.
+      if (given && given.settle === undefined) {
+        if (given.queued) handOffToGiveWay();
         return recordClaim(input.opId, yieldRefusal(db, given, { kind, name: input.name }));
       }
       // A task queued behind another gets nothing until its turn: it is answered at once, without a wait.
       const behind = queuedBehind(db, workstreamId);
       if (behind !== null) {
-        deps.askedToHandOff(sessionId);
+        handOffToGiveWay();
         return recordClaim(
           input.opId,
           queuedRefusal(db, workstreamId, behind, { kind, name: input.name }),
@@ -1174,6 +1194,7 @@ export function createToolHandlers(
         ...(shared ? { shared } : {}),
         handOver: (from) =>
           deps.handOverClaim({ grantee: workstreamId, from, claim: { kind, name: input.name } }),
+        ownsFolderWork: (claims) => deps.ownsFolderWork(workstreamId, claims),
         reportRepeat: reportClaimDeadlock,
       });
       let timer: NodeJS.Timeout | undefined;
@@ -1259,7 +1280,7 @@ export function createToolHandlers(
             instruction: settled.instruction,
           };
         }
-        if (!settled.granted && settled.queued) deps.askedToHandOff(sessionId);
+        if (!settled.granted && settled.queued) handOffToGiveWay();
         return recordClaim(input.opId, settled);
       } finally {
         clearTimeout(timer);

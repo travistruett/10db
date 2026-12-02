@@ -676,6 +676,7 @@ describe('scheduler', () => {
         pollMs: 5,
         now: () => clock.now().getTime(),
         handOver: () => Promise.resolve([]),
+        ownsFolderWork: () => Promise.resolve(false),
         reportRepeat: () => null,
       });
       expect(wait.state.heldBy).toBe(a.workstream.id);

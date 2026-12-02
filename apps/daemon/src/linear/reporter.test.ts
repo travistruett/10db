@@ -349,6 +349,7 @@ beforeEach(async () => {
       sessionSignal: () => undefined,
       askedToHandOff: () => undefined,
       handOverClaim: (handover) => handOverEdits({ state, git: createGit() }, handover),
+      ownsFolderWork: () => Promise.resolve(false),
       // Reads the reporter at call time: a test swaps it for a new one over the same store.
       reporter: {
         reportPost: (id, input) => reporter.reportPost(id, input),

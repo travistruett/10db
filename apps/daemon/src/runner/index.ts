@@ -27,5 +27,10 @@ export { untakenMessages } from './lane-messages';
 export { endTurnSteps, finishEndedTurn, passOfWorkstream, queueUntaken } from './pass-turn';
 export { raisePassCheck, raiseTurnFailed } from './pass-check';
 export { startTurnChecks, TURN_CHECK_TIMEOUT_MS, withTurnChecks } from './turn-checks';
-export { claimedChanges, handOverEdits, yieldClaimsWhileWaiting } from './claim-yield';
+export {
+  claimedChanges,
+  handOverEdits,
+  ownsFolderWork,
+  yieldClaimsWhileWaiting,
+} from './claim-yield';
 export { fileFingerprint } from './start-dirt';

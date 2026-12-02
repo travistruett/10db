@@ -382,6 +382,7 @@ import {
   yourMcpForSession,
 } from '../session-setup';
 import { takeFoundHostsReading } from '../registries';
+import { YIELD_HANDOFF_MS, YIELD_STOP_NOTE } from './give-way';
 import { clearRestart, postRestartNotice, recordRestart, STALL_STOP_DEADLINE_MS } from '../stalls';
 import {
   escalateStep,
@@ -1281,6 +1282,8 @@ interface SessionState {
    */
   waitingOn: Map<InboxItemId, number>;
   waitTimer: Timer | null;
+  /** Stops the session if it has not ended its turn in time after being told to give way in a claim deadlock. */
+  giveWayTimer: Timer | null;
   /** The commands the session started in the background that still run, as the adapter last reported. */
   backgroundTasks: readonly { readonly id: string; readonly description: string }[];
   /**
@@ -4694,6 +4697,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       parkedFor: null,
       waitingOn: new Map(),
       waitTimer: null,
+      giveWayTimer: null,
       backgroundTasks: [],
       heldForBackground: false,
       backgroundTimer: null,
@@ -4889,6 +4893,17 @@ export function createRunner(opts: RunnerOptions): Runner {
       },
       askedToMerge: () => {
         ctl.mergeAsked = true;
+      },
+      askedToGiveWay: () => {
+        if (st.giveWayTimer !== null || queuedBehind(db, id) === null) return;
+        st.giveWayTimer = opts.clock.setTimeout(() => {
+          st.giveWayTimer = null;
+          // A run whose turn is over, or that no longer waits behind another, has nothing to give way for.
+          if (queuedBehind(db, id) === null || !active.has(id)) return;
+          runner.restartStalled(id, { note: YIELD_STOP_NOTE }).catch((error: unknown) => {
+            log.warn({ err: error }, 'a session that did not hand off was not stopped');
+          });
+        }, YIELD_HANDOFF_MS);
       },
       handoffCause: () => (st.handoffRequested ? st.handoffCause : null),
       // Codex's code mode answers a script text only, so the pictures a tool returned reach its model as a
@@ -5956,6 +5971,8 @@ export function createRunner(opts: RunnerOptions): Runner {
         }
         items.unserve();
       }
+      st.giveWayTimer?.cancel();
+      st.giveWayTimer = null;
       opts.live.unregister(session.id);
       await endLaneBrowser(opts.endLaneBrowser, session.id, opts.logger);
       // However the session ended (finished, cancelled, handed off, the daemon stopping), nothing

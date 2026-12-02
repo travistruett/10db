@@ -545,6 +545,7 @@ import {
   createRunner,
   DEFAULT_RUNNER_LIMITS,
   handOverEdits,
+  ownsFolderWork,
   type Runner,
   type RunnerLimits,
   type StopPassLane,
@@ -4570,6 +4571,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       handoffCauseOf: (id) => live.get(id)?.handoffCause() ?? null,
       claimWaits,
       handOverClaim: (handover) => handOverEdits({ state, git }, handover),
+      ownsFolderWork: (id, claims) => ownsFolderWork({ state, git }, id, claims),
+      askedToGiveWay: (id) => live.get(id)?.askedToGiveWay(),
       deliverMessage: (taskId, messageId) =>
         createdRunner.deliverMessage(taskId, messageId, { redo: false }),
       migrationsBase,

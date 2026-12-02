@@ -10,6 +10,7 @@ import {
   type WorkstreamId,
 } from '@10db/contracts';
 import { activeClaims, getWorkstreamRow, releaseClaim, type Json } from '@10db/db';
+import { laneBranchOf } from '../delivery';
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import { withdrawCard } from '../inbox';
@@ -29,6 +30,8 @@ const DeadlockChoice = z.object({
 type DeadlockChoice = z.infer<typeof DeadlockChoice>;
 
 const DeadlockDetail = z.object({ choices: z.array(DeadlockChoice) });
+/** The two tasks of a deadlock: the asker, and the holder of the claim it waits for. */
+const DeadlockPair = z.object({ heldBy: z.string(), asker: z.string() });
 
 export interface DeadlockTask {
   readonly workstreamId: WorkstreamId;
@@ -132,15 +135,28 @@ export function createClaimDeadlockAnswers(deps: {
       if (isTerminal(getWorkstreamRow(deps.state.db, id).state)) return;
       // The task is told through its wait, so a claim is released only from a task that waits: one
       // that does not is in no deadlock, and losing a claim untold would let two tasks edit one area.
+      // A lane run's yield is settled by its wait, which looks at its files first: with work in the folder
+      // the claims stay until the run has handed off and been parked. The task that wants them is the
+      // asker, or for the asker's own yield the holder.
+      const pair = DeadlockPair.safeParse(item.detail);
+      const other = !pair.success
+        ? null
+        : id === pair.data.asker
+          ? pair.data.heldBy
+          : pair.data.asker;
+      const settles = other !== null && laneBranchOf(getWorkstreamRow(deps.state.db, id)) !== null;
       if (
         !deps.waits.yielded(id, {
           claims: choice.claims,
           inboxId: item.id,
           to: null,
           queued: false,
+          // Both ids come from the card the daemon wrote.
+          ...(settles ? { settle: { other: other as WorkstreamId } } : {}),
         })
       )
         refuseEnded(deps, item.id);
+      if (settles) return;
       deps.state.write((ctx) => {
         for (const claim of activeClaims(ctx.tx, id))
           if (choice.claims.some((c) => c.kind === claim.kind && c.name === claim.name))
