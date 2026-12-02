@@ -54,14 +54,20 @@ readonly signIn?: (projectId: ProjectId, signal: AbortSignal) => Promise<LaneSig
    Promise<StorageState | null> }>`:
    - The run's controller is in `nowRuns`, so `stop()` ends it. `onProjectChanged` aborts it before it calls
      `forgetStorageState`, when the address or the command changed.
-   - It goes through `signInOnce`'s per-project lock. Once it holds the lock, it calls `readStorageState` again
-     and returns that state when another sign-in just wrote one.
+   - It goes through `signInOnce`'s per-project lock. The lock lives only inside `signInOnce`; no caller takes
+     it, and `laneSignIn` never holds it around `runSignIn` or `signInOnce`. The re-read is an option on
+     `signInOnce`, passed through `runSignIn` (`reuseKept: true`): after acquiring the lock and before `appUp`,
+     it returns the kept state when one now exists. The chain is `previous.then(run, run)`, so a rejected or
+     aborted holder still releases. A waiter checks its `signal` when it acquires and returns null without
+     running.
+   - The run's own resulting state (steps 5 and 6) is cut the same way as a kept state before it is handed to
+     the lane.
    - Its `laneRuns` entry is deleted in `finally`.
    - A lane whose session ends stops waiting on its own `signal`, but doesn't abort the run other lanes share.
 6. A null result answers `failed`.
 
 **Cutting the state.** Keep only cookies whose `domain` is the app's host (`new URL(appUrl).hostname`, with or
-without a leading dot), and only the `origins` entry whose `origin === appUrl`.
+without a leading dot, IPv6 brackets stripped on both sides, so `[::1]` matches `::1`), and only the `origins` entry whose `origin === appUrl`.
 
 **The lock.** `signInOnce` with no copy site chains on a per-project promise, so the shared app's dev logins run
 one at a time: captures, Preview, Check Sign-in and QA. A copy's sign-in (`site.copy` set) is not locked, as
@@ -76,6 +82,9 @@ today.
   passes through. Match them by exact text, or by a fixed pattern for the exit code, the seconds and the app
   address.
 - is anything else becomes "The dev login did not sign in".
+
+The patterns are anchored whole-string (`^...$`), and the address part matches a loopback origin only. Add one
+table row: a passing sentence with a second line appended gives the default "The dev login did not sign in".
 
 **In `lane-browsers.ts` (S4-S7).** In `launchBrowser`, place the sign-in wait right after the build check and
 its `isClosed() || isEnded(entry)` check (~line 190), before `openBrowserLedger`. It applies when

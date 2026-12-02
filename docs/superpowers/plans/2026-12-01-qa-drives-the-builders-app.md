@@ -194,7 +194,7 @@ keeps a memo of it (`entry.signingIn`).
 | Idle close, then a relaunch after a failure                             | The memo was cleared, so the relaunch asks `laneSignIn` again: the kept state if a later sign-in wrote one, else a new run. A run starts only when a call launches the browser.                                               |
 | A second lane, same project                                             | It joins the run in `laneRuns`, so there is no second dev login. The `laneRuns` entry is deleted in `finally`.                                                                                                                |
 | The app address or dev login changes mid-run                            | `onProjectChanged` aborts the project's lane run before it forgets the state. `signIn` checks `signal.aborted` right before `writeStorageState`, so the old run writes nothing back. Waiting lanes get `failed` (closed set). |
-| Pictures' own sign-in runs at the same time                             | Every shared-app dev login (`signInOnce` with no copy site: captures, Preview, the check, QA) holds a per-project lock. Once QA's run holds it, it reads the kept state again before running its own.                         |
+| Pictures' own sign-in runs at the same time                             | Every shared-app dev login (`signInOnce` with no copy site) holds a per-project lock that lives only inside `signInOnce`; no caller takes it. `runSignIn` passes `reuseKept: true` for QA's run, so once it holds the lock it returns a state another sign-in just wrote before `appUp`. A waiter whose `signal` aborted returns null without running. The chain is `previous.then(run, run)`, so a rejected holder still releases. |
 
 ## Tracks and tasks
 
