@@ -1,7 +1,8 @@
 # Task 3: the QA brief for the builder's app, the notes, and the live check
 
 Read the index's Brief and Global Constraints first. Size: Feature (brief text and docs), closing a Core
-milestone. Depends on tasks 1 and 2.
+milestone. Depends on tasks 1 and 2. Implements the decision's **Brief** section, and **Reach** and
+**Sign-in** in the module notes.
 
 **Files:**
 
@@ -11,17 +12,19 @@ milestone. Depends on tasks 1 and 2.
   `qaBuilderApp` when task 1's `qaBuilderApp` is not null:
   `{ appUrl: qaBuilderApp.appUrl, devLogin: <the project's devLoginCommand> !== null }`.
 - `apps/daemon/src/lane-browser/AGENTS.md`:
-  - a **builder app rule** bullet after the compose rule;
+  - a **builder app rule** bullet after the compose rule, which says `builderApp` is fixed at session start (a
+    changed app address takes effect at the next session);
   - in **Lifecycle**, the sign-in at launch, the 1 s "signing in" answer and the notes;
   - in **The driver**, the seeded context.
-- `apps/daemon/src/pictures/AGENTS.md`: one sentence beside `signInForPreview`. `laneSignIn` keeps the shared
-  app's state for a QA lane, running the dev login once per project when none is kept, and answers no
-  credential.
+- `apps/daemon/src/pictures/AGENTS.md`: two sentences beside `signInForPreview`.
+  - `laneSignIn` hands a QA lane the shared app's state, cut to its host and origin. When none is kept, it runs
+    the dev login once per project, shared by every lane.
+  - Its problems are a closed set (`laneSignInProblem`), and the shared app's dev logins run one at a time.
 - `apps/daemon/src/guard/AGENTS.md`: the `appCommand` line says "the lane browser reaches only servers the lane
   started". Add: "or, for a QA step in the builder's folder, their app address
   (`decisions/2026-12-01-a-your-folder-qa-step-drives-the-builders-running-app.md`)".
 
-**Implements, exactly:**
+**Implements, exactly** (as in the index's Interfaces):
 
 ```ts
 readonly qaBuilderApp?: { readonly appUrl: AppUrl; readonly devLogin: boolean };
@@ -37,8 +40,8 @@ sentence and the "Sign in through the app's own pages" clause. The text may be r
 point:
 
 > This task runs in the builder's own folder, and their running app at `<appUrl>` serves its change. Your
-> browser reaches that address, written exactly so (another spelling is refused), besides servers this lane
-> started. Don't start or restart the app. If browser_open says nothing listens there, check by reading and
+> browser reaches that address besides servers this lane started. Open it written exactly so: another spelling
+> loads without the sign-in. Don't start or restart the app. If browser_open says nothing listens there, check by reading and
 > list what you could not drive under "Not verified here".
 
 With `devLogin`:
