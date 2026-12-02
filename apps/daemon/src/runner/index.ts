@@ -20,5 +20,9 @@ export { endTurnSteps, finishEndedTurn, passOfWorkstream, queueUntaken } from '.
 export { raisePassCheck, raiseTurnFailed } from './pass-check';
 export { startTurnChecks, TURN_CHECK_TIMEOUT_MS, withTurnChecks } from './turn-checks';
 export { claimedChanges, handOverEdits, yieldClaimsWhileWaiting } from './claim-yield';
-export { releaseReplacedLaneRun, subscribeLaneTakeOut } from './lane-take-out';
+export {
+  releaseFailedLaneClaims,
+  releaseReplacedLaneRun,
+  subscribeLaneTakeOut,
+} from './lane-take-out';
 export { fileFingerprint } from './start-dirt';

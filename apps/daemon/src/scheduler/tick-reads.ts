@@ -2,6 +2,7 @@ import {
   NotFoundError,
   OPEN_PASS_STATES,
   passHoldsTasks,
+  WorkstreamState,
   type AccountId,
   type BatchDto,
   type BatchId,
@@ -28,6 +29,7 @@ import {
   type QueuedTask,
   type WorkstreamRow,
 } from '@10db/db';
+import { openFailedCardTitle } from '../inbox';
 import { parksReader, queuingPairsReader, type ClaimPark } from '../mcp';
 import { startWait } from '../runner';
 
@@ -66,6 +68,8 @@ export interface TickReads {
   claimConflict(ask: ClaimAsk): ReturnType<typeof claimConflictIn>;
   /** The run that holds a claim, with its task's title. */
   holder(id: WorkstreamId): ClaimHolderRun;
+  /** The title of the open failed card of a failed claim holder's task, or null when none is open. */
+  holderCard(projectId: ProjectId, holder: ClaimHolderRun): string | null;
   /** The deadlock records that queue this run behind another. */
   queuingPairs(id: WorkstreamId): DeadlockPairs;
   /** The claims the run was parked on, which its launch takes with its task's areas. */
@@ -87,6 +91,7 @@ export function createTickReads(db: DbReader): TickReads {
   let live: PassDto[] | null = null;
   let active: ProjectDto[] | null = null;
   const holders = new Map<WorkstreamId, ClaimHolderRun>();
+  const cards = new Map<TaskId, string | null>();
   const waits = new Map<TaskId, readonly DependencyWait[]>();
   const startsAfter = new Map<WorkstreamId, Date | null>();
 
@@ -132,6 +137,12 @@ export function createTickReads(db: DbReader): TickReads {
       const known = holders.get(id) ?? getClaimHolderRun(db, id);
       holders.set(id, known);
       return known;
+    },
+    holderCard(projectId, holder) {
+      if (holder.state !== WorkstreamState.Failed) return null;
+      if (!cards.has(holder.taskId))
+        cards.set(holder.taskId, openFailedCardTitle(db, { projectId, taskId: holder.taskId }));
+      return cards.get(holder.taskId) ?? null;
     },
     queuingPairs(id) {
       pairs ??= queuingPairsReader(db);
