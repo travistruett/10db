@@ -14,7 +14,6 @@ import { focusIsPreviews, onPicksFocus, pendingPicksFocus } from './preview-focu
 import { DiscardPageModal } from './discard-page-modal';
 import { PagePane } from './page-pane';
 import { PassActionsBar } from './pass-actions-bar';
-import { passTitle } from './pass-title';
 import { PageSteps } from './page-steps';
 import type { PassWorkspaceProps } from './pass-workspace-props';
 import { QueueList } from './queue-list';
@@ -203,7 +202,8 @@ export function PassWorkspace(props: PassWorkspaceProps) {
   return (
     <Flex direction="column" style={{ flex: 1, minHeight: 0 }}>
       {/* Always mounted, so the frame knows the section has a panel; it holds the queue only while drawn. */}
-      <Panel section="workbench" title={passTitle(view.pages, view.pass.name)}>
+      {/* The panel names the view, as other panels do: the shown page's name is the title row's. */}
+      <Panel section="workbench" title="UI Workbench">
         {panelShown ? (
           <div ref={queue}>
             {/* Each row says its own state, so the head holds no counts. */}
