@@ -59,11 +59,11 @@ export interface GateFacts {
   readonly baseChanged: readonly string[];
   /** The failure's own signature, for the one fix task a failure gets; null when it can't be read. */
   readonly signature: string | null;
-  /** The infrastructure line the output shows, when it names no file. */
+  /** The infrastructure line the output shows, whatever files it names; null for a timeout. */
   readonly infra: InfraLine | null;
   /** Another run of the project failed with the same infrastructure signature within the hour. */
   readonly infraSeenElsewhere: boolean;
-  /** This run's gate already ran again once for an infrastructure failure. */
+  /** This run's gate already ran again once for a crash or a timeout. */
   readonly rerunUsed: boolean;
   /**
    * The project's fix task for the named files would claim an area this run holds, so it could not
@@ -93,7 +93,11 @@ function own(why: string): GateBlame {
 }
 
 /**
- * Whom a failed gate is charged to. The first row that matches wins:
+ * Whom a failed gate is charged to. A crash or a timeout is read first: the output shows an
+ * infrastructure line, or the check ran past its limit, so the files it names say nothing of who broke
+ * them (a dropped database connection fails every test that was running). It reruns once for free; a
+ * second one reruns on a timer only when another run of the project hit the same line within the hour,
+ * and is otherwise the run's own (rows 6 and 7). Then the first row that matches wins:
  *
  * 1. a named file is the run's: its own;
  * 2. every named file has a run that can still settle it: foreign, held with no attempt;
@@ -103,14 +107,21 @@ function own(why: string): GateBlame {
  *    unless the fix task would need an area the run claims, where it would wait on the run that
  *    waits on it: then the run's own;
  * 5. every named file is one the base changed, in a copy: the base's;
- * 6. no file is named and the output shows an infrastructure line: infra, rerun once for free, then
- *    again on a timer only when another run of the project hit it too, else the run's own;
- * 7. a timeout is the run's own unless two runs share it;
  * 8. anything else, or output that can't be read: its own.
  *
  * Files of mixed classes fall to row 8, as a gate failure always has.
  */
 export function gateBlame(facts: GateFacts): GateBlame {
+  const line = facts.timedOut ? TIMEOUT_LINE : facts.infra;
+  if (line !== null) {
+    if (!facts.rerunUsed) return { kind: 'infra', line, rerun: 'once' };
+    if (facts.infraSeenElsewhere) return { kind: 'infra', line, rerun: 'timed' };
+    return own(
+      facts.timedOut
+        ? 'the check timed out twice and no other run timed out the same way'
+        : 'the check crashed again and no other run hit it',
+    );
+  }
   const files = facts.named;
   if (facts.ownNamed) return own('the failure names a file the run changed');
   if (files.length > 0) {
@@ -133,17 +144,6 @@ export function gateBlame(facts: GateFacts): GateBlame {
       return { kind: 'base', paths };
     }
     return own('the failure blames files of more than one kind');
-  }
-  if (facts.timedOut) {
-    return facts.infraSeenElsewhere
-      ? { kind: 'infra', line: TIMEOUT_LINE, rerun: 'timed' }
-      : own('the check timed out and no other run timed out the same way');
-  }
-  if (facts.infra !== null) {
-    if (!facts.rerunUsed) return { kind: 'infra', line: facts.infra, rerun: 'once' };
-    return facts.infraSeenElsewhere
-      ? { kind: 'infra', line: facts.infra, rerun: 'timed' }
-      : own('the check crashed again and no other run hit it');
   }
   return own('the failure names no file and shows no infrastructure line');
 }

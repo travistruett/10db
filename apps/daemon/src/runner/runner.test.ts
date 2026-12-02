@@ -8155,6 +8155,34 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
   });
 });
 
+describe('a gate whose database connection drops', () => {
+  // The first run loses its connection with the run's own file in its output, as a dropped database
+  // fails whatever was running; the second passes. The flag lives in .git, outside what git lists.
+  const dropsOnce = [
+    'if test -f .git/dropped-once; then exit 0; fi',
+    'touch .git/dropped-once',
+    "echo 'src/api/a.txt:1:1: psycopg.OperationalError: server closed the connection unexpectedly'",
+    'exit 1',
+  ].join('; ');
+
+  it('runs the gate again once with no attempt used, and keeps the crash on record', async () => {
+    engine = await createTestEngine(
+      { Alpha: [[write('src/api/a.txt', 'a'), commit('op-drop-alpha', ['src/api/a.txt']), turn]] },
+      { delivery: 'local', gateCommand: 'true', changedCheckCommand: dropsOnce },
+    );
+    const alpha = engine.addTask('Alpha', ['api']).workstream;
+    engine.launch(alpha.id);
+
+    await waitFor(() => ws(alpha.id).state === 'DONE' || undefined);
+    expect(ws(alpha.id).attempt).toBe(0);
+    expect(
+      listEvidence(engine.store.db, alpha.id)
+        .filter((e) => e.kind === 'gate')
+        .map((e) => e.exitCode),
+    ).toEqual([1, 0]);
+  });
+});
+
 describe('a gate that fails on a file another task committed after this run started', () => {
   // Alpha's own file breaks a check that names Beta's committed one.
   const breaks = [

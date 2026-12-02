@@ -93,7 +93,8 @@ export async function gateFacts(
       writerPassed: input.scope === 'folder' && (await writer(path)),
     });
   }
-  const infra = named.length === 0 && !ownNamed && !input.timedOut ? infraLineOf(input.tail) : null;
+  // Read whatever the output names: a dropped connection fails every test that was running.
+  const infra = input.timedOut ? null : infraLineOf(input.tail);
   const line = input.timedOut ? TIMEOUT_LINE : infra;
   const held = new Set(input.heldAreas);
   const fixAreas =

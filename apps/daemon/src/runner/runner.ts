@@ -7070,6 +7070,21 @@ export function createRunner(opts: RunnerOptions): Runner {
       cancelNow(id, ctl.fence);
       return;
     }
+    const output = gateSummary(
+      before.update === null ? null : gateNote(before.update),
+      result.tail,
+    );
+    const evidence = {
+      workstreamId: id,
+      kind: 'gate' as const,
+      command: gateCommand,
+      exitCode: result.exitCode,
+      // The step's record names every test that failed once and passed on rerun, so the note on them
+      // stays outside what a gate summary caps.
+      summary: flaky.length > 0 ? `${flakeNote(flaky)}\n\n${output}` : output,
+      logPath: result.logPath,
+      commitShas,
+    };
     // A failure that is not this run's costs no attempt: another task's files, files nobody owns and a
     // crashed gate each hold or rerun the gate instead (`gateBlame`). The run's own failure goes on.
     if (result.exitCode !== 0 && before.update?.kind !== 'uncarried') {
@@ -7088,6 +7103,12 @@ export function createRunner(opts: RunnerOptions): Runner {
       });
       if (blame === null || blame.kind === 'own' || blame.kind === 'base') ctl.infraRerun = false;
       if (blame !== null && blame.kind !== 'own' && blame.kind !== 'base') {
+        // A crash or a timeout is kept before the gate runs again: another run's second one within the
+        // hour reads it (the two-run rule), and Activity shows what was run again.
+        if (blame.kind === 'infra')
+          opts.state.write((ctx) => {
+            insertEvidence(ctx, evidence);
+          });
         if (!(await holdGate(id, ctl, row, checkout, blame, result.tail))) return;
         await verify(id, ctl, asked);
         return;
@@ -7095,21 +7116,6 @@ export function createRunner(opts: RunnerOptions): Runner {
     } else if (result.exitCode === 0) {
       ctl.infraRerun = false;
     }
-    const output = gateSummary(
-      before.update === null ? null : gateNote(before.update),
-      result.tail,
-    );
-    const evidence = {
-      workstreamId: id,
-      kind: 'gate' as const,
-      command: gateCommand,
-      exitCode: result.exitCode,
-      // The step's record names every test that failed once and passed on rerun, so the note on them
-      // stays outside what a gate summary caps.
-      summary: flaky.length > 0 ? `${flakeNote(flaky)}\n\n${output}` : output,
-      logPath: result.logPath,
-      commitShas,
-    };
     if (flaky.length > 0)
       opts.state.write((ctx) => {
         fileFlakyTests(ctx, row.taskId, flaky);

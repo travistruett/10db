@@ -895,9 +895,9 @@ export function createShipper(deps: ShipperDeps): Shipper {
 
   /**
    * Whom a failed ship gate is charged to. In the project's own folder `gateBlame` reads the facts of
-   * the failure (`deps.gateFacts`); in a worktree or copy, where other tasks' files arrive only
-   * through the base, a failure outside the batch's change is the base's, a crash is the machinery's,
-   * and anything else is the batch's own.
+   * the failure (`deps.gateFacts`). In a worktree or copy, where other tasks' files arrive only through
+   * the base, a crash is read by the same table, since the tests it fails say nothing of who broke
+   * them; any other failure outside the batch's change is the base's, and the rest is the batch's own.
    */
   async function shipBlame(
     batch: BatchDto,
@@ -908,7 +908,15 @@ export function createShipper(deps: ShipperDeps): Shipper {
     reran: boolean,
   ): Promise<GateBlame> {
     const inFolder = batch.worktreePath === null;
-    if (inFolder && deps.gateFacts !== undefined) {
+    const crashed = infraLineOf(gate.tail);
+    // Without the facts a crash still runs once more before it is charged.
+    const crashedAlone = (): GateBlame | null =>
+      crashed === null
+        ? null
+        : reran
+          ? { kind: 'own', why: 'the check crashed again' }
+          : { kind: 'infra', line: crashed, rerun: 'once' };
+    if ((inFolder || crashed !== null) && deps.gateFacts !== undefined) {
       try {
         const own = await ownWorkOfBatch(batch.id, checkout);
         const [first] = own.taskIds;
@@ -918,7 +926,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
             row: { projectId: batch.projectId, taskId: first },
             ownTaskIds: own.taskIds,
             checkout,
-            scope: 'folder',
+            scope: inFolder ? 'folder' : 'copy',
             startHead: own.startHead,
             command,
             tail: gate.tail,
@@ -936,13 +944,12 @@ export function createShipper(deps: ShipperDeps): Shipper {
           { batchId: batch.id, err: error instanceof Error ? error.message : String(error) },
           'ship gate failure not attributed; counting it as the batch’s own',
         );
-        return { kind: 'own', why: 'the facts of the failure could not be read' };
+        return crashedAlone() ?? { kind: 'own', why: 'the facts of the failure could not be read' };
       }
     }
+    const alone = crashedAlone();
+    if (alone !== null) return alone;
     if (await outsideTheBatch(batch.id, checkout, steps)) return { kind: 'base', paths: [] };
-    const namesTests = steps.some((s) => s.tests.length > 0);
-    const line = namesTests ? null : infraLineOf(gate.tail);
-    if (line !== null && !reran) return { kind: 'infra', line, rerun: 'once' };
     return { kind: 'own', why: 'the failure is inside the batch’s change' };
   }
 
@@ -1640,8 +1647,10 @@ export function createShipper(deps: ShipperDeps): Shipper {
     }
     if (first.gate.exitCode !== 0 && !flakesPassed) {
       // A separate copy gates before its landing writes the folder, so reopening it for a fix task
-      // loses nothing. A pass's batch ships only through its pass's close, which gates the pass's tip
-      // on its own path, so a fix task here could never ship it: it keeps the gate's card.
+      // loses nothing. A pass's batch never gates here: ship, `checkBatch` and recovery all pass it by,
+      // and its close gates the pass's tip itself, where a failure in the pass's pages starts their fix
+      // (`pass/close.ts`). Were one to reach here, a fix task in its batch could never ship it, so the
+      // card stays its guard.
       type Run = NonNullable<Awaited<ReturnType<typeof gateOnce>>>;
       // What a failed run leads to: one more run, a fix task in the batch, or the card.
       const decide = async (
