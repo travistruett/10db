@@ -1,8 +1,10 @@
-import { BuilderOwns, type ProjectId, TaskId, Urgency } from '@10db/contracts';
+import { BuilderOwns, type InboxItemDto, type ProjectId, TaskId, Urgency } from '@10db/contracts';
 import {
   findOpenByFoldKey,
   getTask,
+  listOpenByFoldKeyPrefix,
   updateInboxItem,
+  type DbReader,
   type Json,
   type WriteContext,
 } from '@10db/db';
@@ -18,8 +20,10 @@ interface HeldRun {
   readonly title: string;
 }
 
+const FOLD_PREFIX = 'lane-park-off-base:';
+
 function foldKey(projectId: ProjectId): string {
-  return `lane-park-off-base:${projectId}`;
+  return `${FOLD_PREFIX}${projectId}`;
 }
 
 function heldRuns(detail: Record<string, Json> | null | undefined): HeldRun[] {
@@ -105,12 +109,43 @@ export function settleOffBaseCard(
 ): void {
   const open = findOpenByFoldKey(ctx.tx, input.projectId, foldKey(input.projectId));
   if (open === undefined) return;
-  const all = heldRuns(open.detail);
-  const runs = all.filter((run) => run.taskId !== input.taskId);
-  if (runs.length === all.length) return;
+  narrowCard(
+    ctx,
+    open,
+    heldRuns(open.detail).filter((run) => run.taskId !== input.taskId),
+  );
+}
+
+/** The projects whose off-base card is open. */
+export function projectsWithOffBaseCard(db: DbReader): ProjectId[] {
+  return listOpenByFoldKeyPrefix(db, FOLD_PREFIX).map((card) => card.projectId);
+}
+
+/**
+ * Keeps on the project's off-base card only the runs whose tasks are in `held`, and withdraws the card
+ * when none are. A run stops being held without its park settling when it starts again, is moved out
+ * of Failed or has its claims taken, so the card follows what is held, not what settled. Answers
+ * whether the card changed.
+ */
+export function keepOffBaseRuns(
+  ctx: WriteContext,
+  projectId: ProjectId,
+  held: ReadonlySet<TaskId>,
+): boolean {
+  const open = findOpenByFoldKey(ctx.tx, projectId, foldKey(projectId));
+  if (open === undefined) return false;
+  return narrowCard(
+    ctx,
+    open,
+    heldRuns(open.detail).filter((run) => held.has(run.taskId)),
+  );
+}
+
+function narrowCard(ctx: WriteContext, open: InboxItemDto, runs: readonly HeldRun[]): boolean {
+  if (runs.length === heldRuns(open.detail).length) return false;
   if (runs.length === 0) {
     withdrawCard(ctx, open.id);
-    return;
+    return true;
   }
   const { branch, base } = open.detail ?? {};
   const words = wording(
@@ -122,4 +157,5 @@ export function settleOffBaseCard(
     ...words,
     detail: { ...open.detail, ...runsDetail(runs) },
   });
+  return true;
 }

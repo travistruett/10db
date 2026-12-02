@@ -17,6 +17,7 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { SecretHandling, type Git } from '../git';
+import { createParkSweep } from '../scheduler';
 import { parkLane, ParkReason, type OwedPark } from './lane-park';
 
 let h: DeliveryHarness;
@@ -177,6 +178,37 @@ describe('parking a lane run in Your folder', () => {
 
     h.git$('checkout', '-q', 'main');
     expect(await park()).toMatchObject({ kind: 'kept' });
+    expect(findOpenByFoldKey(h.store.db, h.project.id, key)).toBeUndefined();
+  });
+
+  // Value: protects=the off-base card drops a run that stops owing a park without one settling;
+  // fails_when=the card keeps naming a run that is moved out of Failed and escalates about work that
+  // is gone; why_new=an escaped defect found in review before merge (recovery, core);
+  // no_claim=the card's wording or the sweep's retry timing.
+  it('closes the off-base card when its run stops owing a park without a park settling', async () => {
+    const { failed } = await world({ at: null });
+    const key = `lane-park-off-base:${h.project.id}`;
+    h.git$('checkout', '-q', '-b', 'elsewhere');
+    expect(
+      await parkLane(h.ctx, failed, owedFailed(failed), new AbortController().signal),
+    ).toMatchObject({
+      kind: 'held',
+    });
+    expect(findOpenByFoldKey(h.store.db, h.project.id, key)).toBeDefined();
+
+    h.state.write((ctx) => {
+      transitionWorkstream(ctx, failed, { to: WorkstreamState.Queued, fence: null });
+    });
+    const sweep = createParkSweep({
+      db: h.store.db,
+      ctx: h.ctx,
+      gate: { parking: () => () => undefined, isParking: () => false },
+      isRunning: () => false,
+      now: () => Date.now(),
+      logger: h.ctx.logger,
+    });
+    await sweep.run(new Map());
+
     expect(findOpenByFoldKey(h.store.db, h.project.id, key)).toBeUndefined();
   });
 

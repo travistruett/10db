@@ -1,4 +1,4 @@
-import { WorkstreamState, type WorkstreamId } from '@10db/contracts';
+import { WorkstreamState, type TaskId, type WorkstreamId } from '@10db/contracts';
 import {
   activeClaims,
   dependencyWaits,
@@ -8,6 +8,7 @@ import {
   type WorkstreamRow,
 } from '@10db/db';
 import { laneBranchOf, type KeptWorkGate } from '../delivery';
+import { keepOffBaseRuns, projectsWithOffBaseCard } from '../inbox';
 import type { Logger } from '../log';
 import { parkedClaims, queuedBehind } from '../mcp';
 import { parkLane, ParkReason, type NeededClaim, type OwedPark, type ParkContext } from '../runner';
@@ -88,12 +89,27 @@ function heldWhy(outcome: {
 export function createParkSweep(opts: ParkSweepOptions): ParkSweep {
   let latest: ReadonlyMap<WorkstreamId, readonly NeededClaim[]> = new Map();
   /** When each run's park last kept its claims, and why. */
-  const heldAt = new Map<WorkstreamId, { readonly at: number; readonly why: string | null }>();
+  const heldAt = new Map<
+    WorkstreamId,
+    { readonly at: number; readonly why: string | null; readonly offBase: boolean }
+  >();
   let abort = new AbortController();
+  /**
+   * The off-base card names the runs held off their base; a run that stops owing its park without one
+   * settling (started again, moved out of Failed, claims taken) comes off it here.
+   */
+  function reconcileOffBaseCards(held: ReadonlySet<TaskId>): void {
+    for (const projectId of projectsWithOffBaseCard(opts.db))
+      opts.ctx.state.write((w) => {
+        keepOffBaseRuns(w, projectId, held);
+      });
+  }
   return {
     run(needed) {
       latest = needed;
       const started: Promise<void>[] = [];
+      /** Tasks whose run still owes a park and was last held, or not yet tried, for Your folder's branch. */
+      const offBase = new Set<TaskId>();
       for (const id of workstreamsHoldingClaims(opts.db)) {
         const row = getWorkstreamRow(opts.db, id);
         if (owedPark(opts.db, row, opts.isRunning, latest) === null) {
@@ -101,23 +117,30 @@ export function createParkSweep(opts: ParkSweepOptions): ParkSweep {
           continue;
         }
         const held = heldAt.get(id);
+        if (held === undefined || held.offBase) offBase.add(row.taskId);
         if (held !== undefined && opts.now() - held.at < PARK_RETRY_MS) continue;
         const release = opts.gate.parking(row);
         if (release === null) continue;
+        const signal = abort.signal;
         started.push(
           parkLane(
             opts.ctx,
             id,
             (current) => owedPark(opts.db, current, opts.isRunning, latest),
-            abort.signal,
+            signal,
           )
             .then((outcome) => {
               if (outcome.kind === 'held')
-                heldAt.set(id, { at: opts.now(), why: heldWhy(outcome) });
+                heldAt.set(id, {
+                  at: opts.now(),
+                  why: heldWhy(outcome),
+                  offBase: outcome.cause === 'off_base',
+                });
               // A park that no longer applied left the claims as they were: it waits out the retry too,
-              // with no reason to show on a wait line.
-              else if (outcome.kind === 'not_owed') heldAt.set(id, { at: opts.now(), why: null });
-              else heldAt.delete(id);
+              // with no reason to show on a wait line. One cut short by a stop owes again at once.
+              else if (outcome.kind === 'not_owed') {
+                if (!signal.aborted) heldAt.set(id, { at: opts.now(), why: null, offBase: false });
+              } else heldAt.delete(id);
             })
             .catch((error: unknown) => {
               opts.logger.warn(
@@ -128,6 +151,7 @@ export function createParkSweep(opts: ParkSweepOptions): ParkSweep {
             .finally(release),
         );
       }
+      reconcileOffBaseCards(offBase);
       return Promise.all(started).then(() => undefined);
     },
     held: (id) => heldAt.get(id)?.why ?? null,
