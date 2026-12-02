@@ -65,6 +65,7 @@ import {
   isEqualOrUnder,
   isSecretOnCard,
   outsideCopyRefusal,
+  reachesSecretOnCard,
   readAccess,
   readPathsOf,
   singleQuoted,
@@ -678,8 +679,8 @@ export function createPermissionBroker(
       if (remembered) return { behavior: 'allow' };
     }
     const stored = listPermissionRules(deps.state.db, ctx.projectId, ctx.workstreamId);
-    // A Read of the checkout's secret is answered only by a rule for the secret itself, which only an answer on
-    // the secret's own card stores: a folder's rule above it never opens it.
+    // A read tool's ask that reaches the checkout's secret is answered only by a rule for the secret itself, which
+    // only an answer on the secret's own card stores: a folder's rule above it never opens it.
     const fileAccess = ctx.sandbox?.fileAccess;
     const rules =
       ask?.secret === true
@@ -748,13 +749,15 @@ export function createPermissionBroker(
           : optionsFor(storable);
     // A sandboxed lane's Read card is folded by path: a path under a folder with an open card joins it, and the
     // builder's Allow on the folder covers it (`readCardFoldKeyFor`), as for a Codex session's request_read.
-    // A Read of the checkout's secret keeps a card of its own, which no folder's card joins or covers.
-    const [secretPath] = ask?.secret === true ? (ask.realPaths ?? []) : [];
+    // A read tool's ask that reaches the checkout's secret keeps a card of its own, which no folder's card joins
+    // or covers; one that names several paths folds with nothing.
     const readFold =
       judged || onceOnly || !storable || !isReadTool(req.toolName) || ask?.realPaths === undefined
         ? null
-        : secretPath !== undefined
-          ? secretReadCardFoldKey(secretPath)
+        : ask.secret === true
+          ? ask.realPaths.length === 1 && ask.realPaths[0] !== undefined
+            ? secretReadCardFoldKey(ask.realPaths[0])
+            : null
           : ctx.workstreamId === null
             ? null
             : readCardFoldKeyFor(deps.state.db, ctx.projectId, ask.realPaths);
@@ -1030,8 +1033,7 @@ export function createPermissionBroker(
     const [first] = asking;
     if (first === undefined && !req.escalated) return { behavior: 'allow' };
     const body = asking.length > 1 ? asking.join('\n') : undefined;
-    const secret =
-      req.toolName === 'Read' && asking.some((path) => isSecretOnCard(path, sandbox.fileAccess));
+    const secret = asking.some((path) => reachesSecretOnCard(path, sandbox.fileAccess));
     return {
       summary: first ?? summarize(req),
       ...(body === undefined ? {} : { body }),
@@ -1159,7 +1161,8 @@ export function createPermissionBroker(
 
   /**
    * An allowed Read of the checkout's secret, pointed at a copy in the session's reads folder:
-   * Claude Code's deny rule on the secret stays, since its Grep and Glob honour only that.
+   * Claude Code's deny rule on the secret stays. Any read tool's ask that reaches the secret gets the
+   * secret's own card, but inside the checkout Claude Code's Grep and Glob are kept off it only by that rule.
    */
   function servedSecretRead(
     req: ToolRequest,

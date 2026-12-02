@@ -35,7 +35,7 @@ export function leftOutNote(items: readonly LeftOut[]): string | null {
 
 /** Why 10db's own skill is never loaded from the builder's folders. */
 export const OWN_SKILL_REASON =
-  "10db's own skill acts for you with the app's token, so it never comes along";
+  "10db's own skill is for agents outside 10db; a session here has 10db's tools instead, so it never comes along";
 
 /** Why an item the builder turned off for the project by hand is left out. */
 export const SWITCHED_OFF_REASON = 'turned off in Settings › Trust';

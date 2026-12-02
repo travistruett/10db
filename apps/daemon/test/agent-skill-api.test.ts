@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { runCommand, httpApi, type CommandDeps } from '@10db/agent-skill';
+import { connectionFrom, runCommand, httpApi, type CommandDeps } from '@10db/agent-skill';
 import { mintId, ProjectDto, TaskAttachmentDto } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -60,7 +60,11 @@ afterEach(async () => {
 function skill(version: string = VERSION) {
   const lines: string[] = [];
   const deps: CommandDeps = {
-    api: httpApi({ base: daemon.url, token: daemon.token }, version),
+    // The connection the CLI reads: the daemon's own daemon.json and agent-skill-token, never the window's token.
+    api: httpApi(
+      connectionFrom(data.path, (path) => readFileSync(path, 'utf8')),
+      version,
+    ),
     out: (line) => lines.push(line),
     cwd: repo.path,
     git: (args, cwd) => {

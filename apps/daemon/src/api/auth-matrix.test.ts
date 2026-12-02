@@ -6,7 +6,7 @@ const P = AuthVerdict.Pass;
 const U = AuthVerdict.Unauthorized;
 const N = AuthVerdict.NotFound;
 
-// Column order: none, ui, dev_ui, render, device, ticket, unknown.
+// Column order: none, ui, dev_ui, render, device, ticket, unknown, agent_skill.
 const CREDENTIALS = [
   Credential.None,
   Credential.Ui,
@@ -15,30 +15,31 @@ const CREDENTIALS = [
   Credential.Device,
   Credential.Ticket,
   Credential.Unknown,
+  Credential.AgentSkill,
 ] as const;
 
 const EXPECTED: Record<Listener, Record<RouteClass, readonly AuthVerdict[]>> = {
   main: {
-    health: [P, P, P, P, P, P, P],
-    mcp: [P, U, U, U, U, U, P],
-    builder_mcp: [U, P, U, U, U, U, U],
-    screens_claim: [U, P, P, P, U, U, U],
-    stream: [U, U, U, U, U, P, U],
-    ticket: [U, P, P, U, U, U, U],
-    pair: [N, N, N, N, N, N, N],
-    app_static: [N, N, N, N, N, N, N],
-    api: [U, P, P, P, U, U, U],
+    health: [P, P, P, P, P, P, P, P],
+    mcp: [P, U, U, U, U, U, P, U],
+    builder_mcp: [U, P, U, U, U, U, U, U],
+    screens_claim: [U, P, P, P, U, U, U, U],
+    stream: [U, U, U, U, U, P, U, U],
+    ticket: [U, P, P, U, U, U, U, U],
+    pair: [N, N, N, N, N, N, N, N],
+    app_static: [N, N, N, N, N, N, N, N],
+    api: [U, P, P, P, U, U, U, P],
   },
   share: {
-    health: [P, P, P, P, P, P, P],
-    mcp: [N, N, N, N, N, N, N],
-    builder_mcp: [N, N, N, N, N, N, N],
-    screens_claim: [U, U, U, U, P, U, U],
-    stream: [U, U, U, U, U, P, U],
-    ticket: [U, U, U, U, P, U, U],
-    pair: [P, U, U, U, U, U, U],
-    app_static: [P, U, U, U, U, U, U],
-    api: [U, U, U, U, P, U, U],
+    health: [P, P, P, P, P, P, P, P],
+    mcp: [N, N, N, N, N, N, N, N],
+    builder_mcp: [N, N, N, N, N, N, N, N],
+    screens_claim: [U, U, U, U, P, U, U, U],
+    stream: [U, U, U, U, U, P, U, U],
+    ticket: [U, U, U, U, P, U, U, U],
+    pair: [P, U, U, U, U, U, U, U],
+    app_static: [P, U, U, U, U, U, U, U],
+    api: [U, U, U, U, P, U, U, U],
   },
 };
 

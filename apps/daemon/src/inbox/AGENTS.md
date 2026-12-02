@@ -109,10 +109,12 @@
   such card, and `InboxService.answer` of Allow for project or for this task on a folder closes the open Read cards
   beneath it (`closeCoveredReadCards`), answered `allow_once` by the rule with a note, storing no rule of its own;
   a task's allow closes only cards its lanes raised. Several paths in one call fold only into a card for a folder
-  that holds them all. A conversation's, escalated, once-only or limit-noted Read card never folds. A Read of the
-  checkout's secret folds only with Reads of the same secret (`secretReadCardFoldKey`, `read-secret:<path>`), so no
-  folder's card joins it or closes it, and no rule for a folder above it answers it (the broker keeps only rules whose
-  pattern `isSecretOnCard`). It answers at once and never waits or withdraws: the card outlives the session. Like
+  that holds them all. A conversation's, escalated, once-only or limit-noted Read card never folds. A read tool's
+  ask that reaches the checkout's secret (a Read of it, or a Grep, Glob or LS of a folder that holds it:
+  `reachesSecretOnCard`) folds only with asks for the same path (`secretReadCardFoldKey`, `read-secret:<path>`), and
+  only when the call names one path, so no folder's card joins it or closes it, and no rule for a folder above it
+  answers it (the broker keeps only rules whose pattern `isSecretOnCard`). A request for a folder on the read list
+  that holds the secret is answered "already readable", its secret files staying closed. It answers at once and never waits or withdraws: the card outlives the session. Like
   `judgeHost`'s card, an answer can wake a lane parked on another card (`deliverParkedAnswer`).
 - `repo-mcp-servers.ts` (`createRepoMcpServers`) is Settings › Trust's view of the repo's `.mcp.json` servers: `list`
   raises no card, and `set` answers the server's open approval card through `InboxService` (so `applyMcpApproval`

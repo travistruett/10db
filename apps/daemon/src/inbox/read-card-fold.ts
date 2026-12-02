@@ -16,8 +16,8 @@ export function readCardFoldKey(real: string): string {
 }
 
 /**
- * The fold key of a card for a Read of the checkout's secret at `real`. It folds only with Reads of that same
- * secret: the secret is opened by an answer on its own card, never by one on a folder above it.
+ * The fold key of a read tool's card for `real`, the checkout's secret or a folder that holds it. It folds only
+ * with asks for that same path: the secret is opened by an answer on its own card, never by one on a folder above it.
  */
 export function secretReadCardFoldKey(real: string): string {
   return `${SECRET_PREFIX}${real}`;

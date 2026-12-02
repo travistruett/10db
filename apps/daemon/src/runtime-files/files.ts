@@ -1,5 +1,6 @@
 import { chmodSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { AGENT_SKILL_TOKEN_FILE } from '@10db/contracts';
 import { z } from 'zod';
 
 const RuntimeInfo = z.object({
@@ -19,15 +20,22 @@ function writeAtomically(path: string, content: string, mode: number): void {
 }
 
 /**
- * `daemon.json` tells the UI where to connect; `ui-token` (0600) holds its bearer token.
+ * `daemon.json` tells the UI and the 10db-task skill where to connect; `ui-token` (0600) holds the window's
+ * bearer token and `agent-skill-token` (0600) the skill's.
  *
- * A crashed daemon leaves its `daemon.json` behind, so that goes before the new token is written:
- * a reader that sees the new token then finds no `daemon.json`, or the new one, and never pairs
+ * A crashed daemon leaves its `daemon.json` behind, so that goes before the new tokens are written:
+ * a reader that sees a new token then finds no `daemon.json`, or the new one, and never pairs
  * the new token with the old port.
  */
-export function writeRuntimeFiles(dataDir: string, info: RuntimeInfo, token: string): void {
+export function writeRuntimeFiles(
+  dataDir: string,
+  info: RuntimeInfo,
+  uiToken: string,
+  agentSkillToken: string,
+): void {
   rmSync(join(dataDir, 'daemon.json'), { force: true });
-  writeAtomically(join(dataDir, 'ui-token'), token, 0o600);
+  writeAtomically(join(dataDir, 'ui-token'), uiToken, 0o600);
+  writeAtomically(join(dataDir, AGENT_SKILL_TOKEN_FILE), agentSkillToken, 0o600);
   writeAtomically(join(dataDir, 'daemon.json'), `${JSON.stringify(info, null, 2)}\n`, 0o644);
 }
 
