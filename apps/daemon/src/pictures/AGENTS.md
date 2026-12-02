@@ -135,7 +135,10 @@
   holds only while the copy stays ready at that address. A closing pass's afters are taken in its copy, which
   stands until the close ends; the retire drops (`dropPass`, the queue's `pass_dropped`) any such capture still
   queued and aborts the one running, waiting for it at most 15 s, before it removes the copy. The Preview window's sign-in (`signInForPreview`) signs
-  in at the live pass's copy, under its own storage state. A shot at an origin `devUiOrigins`
+  in at the live pass's copy, under its own storage state. `laneSignIn` hands a QA lane the shared app's state,
+  cut to the app's host cookies and origin (`cutToApp`); when none is kept it runs the dev login once per
+  project, shared by every lane. Its problems are a closed set (`laneSignInProblem`), and the shared app's dev
+  logins (`signInOnce` with no copy site) run one at a time under a lock held only inside `signInOnce`. A shot at an origin `devUiOrigins`
   (`screens/dev-ui-origins.ts`) names, 10db's own UI in a pass copy included, is handed the daemon's connection
   and may read it; the daemon's CORS check and `/health` read the same set at each request, and a closed pass's
   or another project's copy is never in it.

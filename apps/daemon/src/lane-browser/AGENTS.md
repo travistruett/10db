@@ -25,6 +25,14 @@ The browser a lane drives against its own servers: its reach (what a page may lo
   `127.0.0.1`; or `0.0.0.0` or `::` while no `lsof` listener on the port is bound to `127.0.0.1` (a `::`
   counts only beside `0.0.0.0` or `127.0.0.1`). Any other address is refused. The probe's acceptor must be
   one of the `lsof` listeners (Docker's own process, never the lane's).
+- **The builder app rule** (`builder-app.ts`, `builderAppFor`): a QA step whose checkout is the project's own
+  folder (`repoPath`), in no copy and no pass, on a project whose `appUrl` passes `laneUrlTarget`, also reaches
+  that port whoever started the server on it (`PortSession.builderAppPort`), signed in at launch. It sits after
+  the ledger rule and before the compose rule: the port must have an `lsof` listener bound to loopback and the
+  process that accepts the probe must be one of them; a port the lane's own ledger owns keeps the ledger rule,
+  and `fixedPortRefusal` still refuses the daemon's and a proxy's. `builderApp` is fixed at session start, so a
+  changed app address takes effect at the next session
+  (`decisions/2026-12-01-a-your-folder-qa-step-drives-the-builders-running-app.md`).
 - **Cache and rate** (`port-owner.ts`): an owned verdict is kept `PORT_CACHE_MS`, a refusal
   `PORT_REFUSAL_CACHE_MS`; a session gets `PORT_CHECKS_PER_MINUTE` fresh checks a minute, counting only ports
   with no owned verdict in the last minute, past which a new port is refused (cached ones still answer). A failed reading (`lsof`, `docker ps`, the process table) is a refusal that says so.
@@ -42,9 +50,15 @@ The browser a lane drives against its own servers: its reach (what a page may lo
   browser. A `BrowserStuckError` closes the browser; idle five minutes closes it; each says so in the next
   answer's `notes`. `end` runs as the session does (`RunnerOptions.endLaneBrowser`), after any launch under
   way, and later calls for that id are refused. A browser a crash leaves is reaped by the ledger sweep at the
-  next start. With no sandbox roots (`ledgers` null) every call is refused.
+  next start. With no sandbox roots (`ledgers` null) every call is refused. A builder-app session's launch
+  also asks `deps.signIn` (`Pictures.laneSignIn`) for the project's sign-in, memoized on the entry
+  (`signingIn`) while it runs: past `SIGN_IN_CHECK_MS` (1 s) the call answers "10db is signing the browser in
+  to <appUrl>; try again in a minute" and the run goes on. Once it settles the memo is cleared, so a relaunch
+  reads the kept state fresh. The launch's `notes` say it signed in as the dev-login test user, or that it
+  could not and why (a closed-set sentence, never a command's output); a project with no dev login launches
+  unsigned with no note. The state is never logged.
 - **The driver** (`playwright-driver.ts`, `launchPlaywrightDriver`): one context per launched browser (its
-  cookie jar), downloads refused, service workers blocked. Playwright's routing is the first check and the
+  cookie jar; seeded with the sign-in's `storageState` for a builder-app session), downloads refused, service workers blocked. Playwright's routing is the first check and the
   proxy is what holds: an http(s) request passes when `laneUrlTarget` names a port; `data:` and `blob:`
   pass unless they are a main-frame navigation; every other scheme is aborted. WebSockets connect only to a
   loopback target. A main-frame navigation the route cannot see (to a scheme other than http(s)) is sent to

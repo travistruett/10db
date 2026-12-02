@@ -4358,6 +4358,14 @@ export function createRunner(opts: RunnerOptions): Runner {
         project.appUrl !== null && takesPictures(project, task, [], taskInLocalCopy(db, task.id)),
       browser: laneSession !== null && opts.endLaneBrowser !== undefined,
       ...(qaAppCommand === null ? {} : { qaAppCommand }),
+      ...(qaBuilderApp === null
+        ? {}
+        : {
+            qaBuilderApp: {
+              appUrl: qaBuilderApp.appUrl,
+              devLogin: stored.devLoginCommand !== null,
+            },
+          }),
       generators: devStackElsewhere({ checkout, builderFolder: project.repoPath, devAccess }),
       sandboxed: Boolean(opts.laneSandbox),
       instructionsLoaded: projectInstructionsLoaded(setupPlan.instructions),
