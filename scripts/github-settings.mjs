@@ -2,7 +2,7 @@
 // Applies .github/repo-settings.json and every .github/rulesets/*.json to this checkout's GitHub
 // repository through the gh CLI: main-protection, main-review, tags-create and tags-immutable.
 // Rulesets go first (tags-immutable before tags-create), then the repository settings, then the
-// release-bot and release environments with their reviewers and deployment policies. A failed
+// release-bot, release and site environments with their reviewers and deployment policies. A failed
 // call doesn't stop the rest: the script finishes, lists every failure and exits non-zero.
 // Idempotent: rulesets are matched by name and replaced, each setting is a PUT or PATCH of the
 // whole value, and an environment's live deployment policies are matched to the file's, the rest
