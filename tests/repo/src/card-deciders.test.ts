@@ -61,7 +61,6 @@ const NOT_YET_BRIEFED: Readonly<Record<string, number>> = {
 /** Builders that insert a card of their own instead of a flag literal; each must call `withBrief`. */
 const BRIEFED_WITHOUT_FLAG: readonly string[] = [
   'apps/daemon/src/acceptance/card.ts',
-  'apps/daemon/src/acceptance/try-it.ts',
   'apps/daemon/src/inbox/read-request.ts',
   'apps/daemon/src/knowledge/proposals.ts',
   'apps/daemon/src/watchpoints/proposal.ts',

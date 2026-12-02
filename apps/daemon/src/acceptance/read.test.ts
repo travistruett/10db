@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DeferredProof,
+  deferredProof,
   NOT_MET_NOTE,
   type AcceptanceCriterionResult,
   type AcceptanceVerdict,
@@ -7,6 +9,7 @@ import {
 import {
   AcceptanceMove,
   acceptanceMove,
+  productCalls,
   readAcceptance,
   secondQuestions,
   unaskedDescription,
@@ -28,6 +31,8 @@ describe('readAcceptance', () => {
       first: null,
       second: null,
       judgeable: null,
+      desk: null,
+      product: null,
       firstFloor: 0.8,
       secondFloor: 0.7,
       ...over,
@@ -56,6 +61,39 @@ describe('readAcceptance', () => {
       'not_met',
       'met',
     ]);
+  });
+
+  it('sets a standing on a criterion nothing can prove or only the builder can settle, and on no other', () => {
+    const flaky = 'the suite is no longer flaky';
+    const standings = (out: readonly AcceptanceCriterionResult[]) => out.map((r) => r.standing);
+    const second = { [A]: 0.05, [B]: 0.5, [C]: 0.5 };
+    // A pattern criterion is unprovable whatever the judge says.
+    const byPattern = read({ criteria: [flaky], first: {}, second: { [flaky]: 0.05 } });
+    expect(standings(byPattern)).toEqual(['unprovable']);
+    expect(verdicts(byPattern)).toEqual(['not_met']);
+    // Unclear because it can't be judged, and the builder at a desk couldn't judge it better.
+    const cantJudge = {
+      first: {},
+      second: { [A]: 0.05, [B]: 0.05, [C]: 0.9 },
+      judgeable: { [A]: 0.9, [B]: 0.1, [C]: 0.9 },
+    };
+    expect(standings(read({ ...cantJudge, desk: { [B]: 0.1 } }))).toEqual([
+      undefined,
+      'unprovable',
+      undefined,
+    ]);
+    // The same, with the builder able to judge it better: no standing, so it is sent back as before.
+    expect(standings(read({ ...cantJudge, desk: { [B]: 0.9 } }))).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    // Unclear and a product call: a standing. Not met and a product call: none.
+    const product = read({ first: {}, second, product: { [A]: 0.9, [B]: 0.1, [C]: 0.9 } });
+    expect(verdicts(product)).toEqual(['not_met', 'unclear', 'unclear']);
+    expect(standings(product)).toEqual([undefined, undefined, 'product_call']);
+    // A missing answer sets nothing.
+    expect(standings(read(cantJudge))).toEqual([undefined, undefined, undefined]);
   });
 
   it('counts an accepted criterion as met and never asks about it', () => {
@@ -93,13 +131,23 @@ describe('acceptanceMove', () => {
   const move = (results: AcceptanceCriterionResult[], reviewFollows: boolean, atLimit: boolean) =>
     acceptanceMove({ results, reviewFollows, atLimit });
 
-  it('sends an unproven criterion back for proof while the budget lasts, and raises a card only when it is spent', () => {
+  it('sends an unproven criterion back for proof while the budget lasts, and goes on unproven when it is spent', () => {
     expect(move(rs('met', 'not_met'), true, false)).toBe(AcceptanceMove.SendBack);
-    expect(move(rs('not_met'), true, true)).toBe(AcceptanceMove.GoOnWithCard);
+    expect(move(rs('not_met'), true, true)).toBe(AcceptanceMove.GoOnUnproven);
     expect(move(rs('unclear'), false, false)).toBe(AcceptanceMove.SendBack);
     expect(move(rs('unclear'), true, false)).toBe(AcceptanceMove.GoOn);
     expect(move(rs('met', 'unread'), false, false)).toBe(AcceptanceMove.GoOn);
-    expect(move(rs('unread', 'unclear'), false, true)).toBe(AcceptanceMove.GoOnWithCard);
+    expect(move(rs('unread', 'unclear'), false, true)).toBe(AcceptanceMove.GoOnUnproven);
+  });
+
+  it('never sends back a criterion with a standing, and hands a product call to productCalls', () => {
+    const results: AcceptanceCriterionResult[] = [
+      { criterion: 'c0', verdict: 'unclear', note: '', standing: 'unprovable' },
+      { criterion: 'c1', verdict: 'unclear', note: '', standing: 'product_call' },
+    ];
+    expect(move(results, false, false)).toBe(AcceptanceMove.GoOn);
+    expect(productCalls(results)).toEqual([results[1]]);
+    expect(move([...results, ...rs('not_met')], false, false)).toBe(AcceptanceMove.SendBack);
   });
 
   it('neither sends back nor asks about a criterion only the pull request or later can show', () => {
@@ -108,8 +156,26 @@ describe('acceptanceMove', () => {
       { criterion: 'it holds over the next ~300 CI runs', verdict: 'unclear', note: '' },
       { criterion: 'before/after measurements show it faster', verdict: 'not_met', note: '' },
     ];
+    const unprovable = [
+      'passes on its first run, under load too, with no rerun',
+      'the suite is no longer flaky',
+      'the import holds under heavy parallel load',
+      'passes on its first run with no reruns',
+      'passes 20 consecutive CI runs',
+    ];
+    for (const criterion of unprovable) {
+      expect(deferredProof(criterion)).toBe(DeferredProof.Unprovable);
+      deferred.push({ criterion, verdict: 'not_met', note: '' });
+    }
+    for (const criterion of [
+      'the first-run screen shows',
+      'under the loading spinner',
+      'every run of the wizard saves',
+    ]) {
+      expect(deferredProof(criterion)).toBeNull();
+    }
     expect(move(deferred, false, false)).toBe(AcceptanceMove.GoOn);
-    expect(move([...deferred, ...rs('not_met')], false, true)).toBe(AcceptanceMove.GoOnWithCard);
+    expect(move([...deferred, ...rs('not_met')], false, true)).toBe(AcceptanceMove.GoOnUnproven);
   });
 
   it('still sends back a criterion that only sounds like one the pull request or later settles', () => {
@@ -128,18 +194,18 @@ describe('acceptanceMove', () => {
     }
   });
 
-  it('raises the your-hands card at once for a criterion only the builder can prove', () => {
+  it('leaves a criterion only the builder can prove to the checklist at landing, never sending it back', () => {
     const hands: AcceptanceCriterionResult[] = [
       { criterion: 'the picker works on a real device', verdict: 'not_met', note: '' },
     ];
-    expect(move(hands, true, false)).toBe(AcceptanceMove.GoOnWithCard);
+    expect(move(hands, true, false)).toBe(AcceptanceMove.GoOn);
     const mixed = [...hands, ...rs('not_met')];
     expect(move(mixed, true, false)).toBe(AcceptanceMove.SendBack);
-    expect(move(mixed, true, true)).toBe(AcceptanceMove.GoOnWithCard);
+    expect(move(mixed, true, true)).toBe(AcceptanceMove.GoOnUnproven);
     const unclearHands: AcceptanceCriterionResult[] = [
       { criterion: 'it works on the host', verdict: 'unclear', note: '' },
     ];
-    expect(move(unclearHands, true, false)).toBe(AcceptanceMove.GoOnWithCard);
+    expect(move(unclearHands, true, false)).toBe(AcceptanceMove.GoOn);
   });
 });
 

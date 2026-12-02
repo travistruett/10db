@@ -36,6 +36,9 @@ import {
   FolderInspectInput,
   GoalAdoptInput,
   GoalPatch,
+  QaChecklistItemId,
+  QaChecklistItemPatch,
+  QaChecklistQuery,
   PlanExportInput,
   PlanImportInput,
   PlanRecordList,
@@ -2001,6 +2004,28 @@ export function createApp(deps: ApiDeps) {
     )
     .get('/projects/:projectId/goals', (c) =>
       c.json(deps.services.listGoals(ProjectId.parse(c.req.param('projectId')))),
+    )
+    .get(
+      '/projects/:projectId/qa-checklist',
+      validator('query', (value): QaChecklistQuery => QaChecklistQuery.parse(value)),
+      (c) =>
+        c.json(
+          deps.services.listQaChecklist(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('query').goalId ?? null,
+          ),
+        ),
+    )
+    .patch(
+      '/qa-checklist/:itemId',
+      validator('json', (value): QaChecklistItemPatch => QaChecklistItemPatch.parse(value)),
+      (c) =>
+        c.json(
+          deps.services.setQaChecklistItemDone(
+            QaChecklistItemId.parse(c.req.param('itemId')),
+            c.req.valid('json').done,
+          ),
+        ),
     )
     .get('/projects/:projectId/human-touch', (c) =>
       c.json(deps.services.humanTouch(ProjectId.parse(c.req.param('projectId')))),

@@ -1,0 +1,222 @@
+import {
+  AcceptanceVerdict,
+  Answerer,
+  EvidenceKind,
+  InboxKind,
+  InboxState,
+  WorkstreamState,
+  type AcceptanceDetail,
+  type TaskId,
+  type WorkstreamId,
+} from '@10db/contracts';
+import {
+  cancelNeverStartedTask,
+  createTestStore,
+  followUpChainOf,
+  getTask,
+  insertEvidence,
+  insertInboxItem,
+  insertTask,
+  insertWorkstream,
+  listInbox,
+  listQaChecklist,
+  seedProject,
+  transitionWorkstream,
+  type Store,
+} from '@10db/db';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createEventBus, createStateStore, type StateStore } from '../events';
+import {
+  createInboxService,
+  createOutOfMovesAnswers,
+  OutOfMovesChoice,
+  OutOfMovesKind,
+  type InboxService,
+} from '../inbox';
+import {
+  createUnprovenMoves,
+  recentlyLandedRuns,
+  settleFixTaskSource,
+  settleLandedRuns,
+} from './landed';
+
+const LANE = 'The API answers 404 for an unknown id';
+const HANDS = 'The phone app says Tailscale is off on your phone instead of loading forever';
+
+let close: () => void;
+let base: Store;
+let state: StateStore;
+let inbox: InboxService;
+
+beforeEach(() => {
+  const test = createTestStore();
+  base = test.store;
+  close = test.close;
+  state = createStateStore(test.store, createEventBus());
+  const noop = () => undefined;
+  inbox = createInboxService({
+    state,
+    onParkedAnswer: noop,
+    onFlagAnswer: createOutOfMovesAnswers({
+      db: state.db,
+      ...createUnprovenMoves(state),
+      moreFixes: noop,
+      fixWithNote: noop,
+      abandon: noop,
+      shipWithout: noop,
+      retry: noop,
+      cancel: () => Promise.resolve(),
+      restartStalled: () => Promise.resolve('not_active'),
+      stopHung: noop,
+      log: { error: noop, warn: noop, info: noop, debug: noop } as never,
+    }),
+  });
+});
+afterEach(() => {
+  close();
+});
+
+const sweep = (...ids: WorkstreamId[]) => settleLandedRuns({ state, log: { warn: noop } }, ids);
+function noop(): void {
+  return undefined;
+}
+
+/** A run delivered in place that finished, whose acceptance check left the lane-provable criterion not met. */
+function landRun(taskId: TaskId, criterion: string, others: string[] = []): WorkstreamId {
+  const run = base.write((ctx) =>
+    insertWorkstream(ctx, taskId, {
+      batchId: null,
+      first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+    }),
+  ).value;
+  const detail: AcceptanceDetail = {
+    criteria: [
+      { criterion, verdict: AcceptanceVerdict.NotMet, note: 'not met' },
+      ...others.map((c) => ({ criterion: c, verdict: AcceptanceVerdict.Unclear, note: 'unclear' })),
+    ],
+    unasked: null,
+    sentBack: false,
+    reviewFollows: false,
+    tryIt: false,
+  };
+  base.write((ctx) =>
+    insertEvidence(ctx, {
+      workstreamId: run.id,
+      kind: EvidenceKind.Acceptance,
+      command: null,
+      exitCode: null,
+      summary: 'Acceptance',
+      logPath: null,
+      commitShas: [],
+      detail,
+    }),
+  );
+  state.write((ctx) => {
+    for (const to of [
+      WorkstreamState.Starting,
+      WorkstreamState.Verifying,
+      WorkstreamState.Done,
+    ] as const)
+      transitionWorkstream(ctx, run.id, { to, fence: null });
+  });
+  return run.id;
+}
+
+const unprovenCards = () =>
+  listInbox(state.db, { states: [InboxState.Open] }).filter(
+    (c) => c.kind === InboxKind.Flag && c.detail?.['outOfMoves'] !== undefined,
+  );
+
+describe('the sweep of changes that landed', () => {
+  it('files a fix task per landed attempt, then one out-of-moves card, and repeats nothing', () => {
+    const project = seedProject(base);
+    const task = base.write((ctx) =>
+      insertTask(ctx, project.id, {
+        title: 'Answer 404',
+        acceptanceCriteria: [LANE, HANDS],
+        areas: ['api'],
+      }),
+    ).value;
+    const first = landRun(task.id, LANE, [HANDS]);
+
+    // One checklist step for the hands-only criterion, one fix task at round 2; a repeat does nothing.
+    expect(sweep(first)).toEqual({ steps: 1, followUps: 1, cards: 0 });
+    expect(sweep(first)).toEqual({ steps: 0, followUps: 0, cards: 0 });
+    expect(listQaChecklist(state.db, { projectId: project.id, goalId: null })).toHaveLength(1);
+    const chain = () => followUpChainOf(state.db, task.id);
+    expect(chain()).toHaveLength(2);
+
+    // The fix lands unproven too: the second and last fix task is filed, then the card, once.
+    const fixAt = (index: number): TaskId => {
+      const id = chain()[index];
+      if (id === undefined) throw new Error(`no task at ${String(index)} of the chain`);
+      return id;
+    };
+    const second = landRun(fixAt(1), LANE);
+    expect(sweep(second)).toEqual({ steps: 0, followUps: 1, cards: 0 });
+    const third = landRun(fixAt(2), LANE);
+    expect(sweep(third)).toEqual({ steps: 0, followUps: 0, cards: 1 });
+    expect(sweep(first, second, third)).toEqual({ steps: 0, followUps: 0, cards: 0 });
+    expect(chain()).toHaveLength(3);
+    const [card, ...others] = unprovenCards();
+    expect(others).toEqual([]);
+    expect(card?.title).toContain(LANE);
+
+    // A run an older acceptance card already handled gets nothing.
+    const old = base.write((ctx) =>
+      insertTask(ctx, project.id, {
+        title: 'Old',
+        acceptanceCriteria: [LANE],
+        areas: ['api'],
+      }),
+    ).value;
+    const oldRun = landRun(old.id, LANE);
+    base.write((ctx) =>
+      insertInboxItem(ctx, {
+        projectId: project.id,
+        kind: InboxKind.Acceptance,
+        title: 'Old card',
+        body: 'Did it work?',
+        options: [],
+        recommendation: null,
+        category: 'product',
+        urgency: 'normal',
+        detail: {},
+        foldKey: null,
+        targets: [{ workstreamId: oldRun, sessionId: null }],
+      }),
+    );
+    expect(sweep(oldRun)).toEqual({ steps: 0, followUps: 0, cards: 0 });
+
+    // The builder spends one more attempt; the fix is cancelled, and the sweep raises one new card.
+    if (card === undefined) throw new Error('no card');
+    inbox.answer(card.id, { choice: OutOfMovesChoice.More }, Answerer.Builder);
+    expect(chain()).toHaveLength(4);
+    const fourth = fixAt(3);
+    expect(sweep(third)).toEqual({ steps: 0, followUps: 0, cards: 0 });
+    state.write((ctx) => cancelNeverStartedTask(ctx, fourth));
+    // The cancel itself settles the run the fix was filed for, and the in-place runs stay in the hourly sweep.
+    expect(settleFixTaskSource({ state, log: { warn: noop } }, fourth)).toEqual({
+      steps: 0,
+      followUps: 0,
+      cards: 1,
+    });
+    expect(recentlyLandedRuns(state.db, Date.now())).toEqual(
+      expect.arrayContaining([first, second, third]),
+    );
+    expect(sweep(third)).toEqual({ steps: 0, followUps: 0, cards: 0 });
+    const [again, ...rest] = unprovenCards();
+    expect(rest).toEqual([]);
+    if (again === undefined) throw new Error('no new card');
+    expect(again.detail?.['outOfMoves']).toMatchObject({ kind: OutOfMovesKind.Unproven });
+
+    // An agent cannot drop the checks; the builder's drop takes them off every task of the chain.
+    expect(() => inbox.answer(again.id, { choice: OutOfMovesChoice.Drop }, Answerer.Agent)).toThrow(
+      /Only the builder/,
+    );
+    inbox.answer(again.id, { choice: OutOfMovesChoice.Drop }, Answerer.Builder);
+    for (const id of chain().slice(0, 3))
+      expect(getTask(state.db, id).acceptanceCriteria).not.toContain(LANE);
+    expect(getTask(state.db, task.id).acceptanceCriteria).toEqual([HANDS]);
+  });
+});

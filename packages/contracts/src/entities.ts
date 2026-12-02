@@ -1378,6 +1378,8 @@ export const WorkstreamDto = z.object({
    * replace one. The failure line reads it to say where Retry restarts the run.
    */
   revertTold: z.boolean().default(false),
+  /** The run was made while its project ran a Linear project to done; stamped once, when the run is made. */
+  loop: z.boolean().default(false),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });

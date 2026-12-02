@@ -782,6 +782,19 @@ export function followUpSourceTask(db: DbReader, taskId: TaskId): TaskId | null 
   return row?.source ?? retryLimitSourceOf(db, taskId)?.id ?? null;
 }
 
+const ACCEPTANCE_FOLLOW_UP_LEAD = 'Sent back from the acceptance check of the task ';
+
+/** Whether `task` was filed from an acceptance check of `sourceId` (a Send Back or an unproven-checks fix). */
+export function isAcceptanceFollowUpOf(
+  task: Pick<TaskDto, 'description'>,
+  sourceId: TaskId,
+): boolean {
+  return (
+    task.description.includes(ACCEPTANCE_FOLLOW_UP_LEAD) &&
+    task.description.endsWith(`(${sourceId}).`)
+  );
+}
+
 /**
  * Files what the builder sent back from an acceptance card: a task in the project's Ready column (planned, no
  * human column) touching the source's areas, with the criteria the card listed and the builder's note. The source
@@ -800,7 +813,7 @@ export function insertAcceptanceFollowUp(
     workspaceMode: placementFor(project, undefined),
     reason: null,
     title: Title.parse(title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1)}…` : title),
-    description: `${input.note}\n\nSent back from the acceptance check of the task "${source.title}" (${source.id}).`,
+    description: `${input.note}\n\n${ACCEPTANCE_FOLLOW_UP_LEAD}"${source.title}" (${source.id}).`,
     acceptanceCriteria: input.criteria.length > 0 ? [...input.criteria] : [title],
     areas: source.areas,
     dependsOn: [],

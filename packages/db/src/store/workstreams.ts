@@ -40,6 +40,7 @@ import {
   desc,
   eq,
   gt,
+  gte,
   inArray,
   isNotNull,
   isNull,
@@ -52,6 +53,7 @@ import { alias } from 'drizzle-orm/sqlite-core';
 import * as schema from '../schema';
 import { getBoardColumn } from './board-columns';
 import { recordLaneTime } from './lane-times';
+import { projectLoop } from './linear-loop';
 import { queuedCopyBatchIds } from './local-copies';
 import { passHoldingTask } from './passes';
 import { getProject } from './projects';
@@ -197,6 +199,7 @@ function toDto(row: WorkstreamRow, facts: RunFacts): WorkstreamDto {
     wait: null,
     revertTold: revertTold(row, facts.revertRecords),
     waitingOn: facts.waitingOn,
+    loop: row.loop,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -290,6 +293,23 @@ export function listWorkstreamIdsInBatches(
     .select({ id: schema.workstreams.id })
     .from(schema.workstreams)
     .where(inArray(schema.workstreams.batchId, [...batchIds]))
+    .orderBy(asc(schema.workstreams.createdAt), asc(schema.workstreams.id))
+    .all()
+    .map((r) => r.id);
+}
+
+/** The ids of the runs delivered in place (no batch) that are Done and last changed at or after `sinceIso`, oldest first. */
+export function listInPlaceDoneWorkstreamIdsSince(db: DbReader, sinceIso: string): WorkstreamId[] {
+  return db
+    .select({ id: schema.workstreams.id })
+    .from(schema.workstreams)
+    .where(
+      and(
+        eq(schema.workstreams.state, WorkstreamState.Done),
+        isNull(schema.workstreams.batchId),
+        gte(schema.workstreams.updatedAt, sinceIso),
+      ),
+    )
     .orderBy(asc(schema.workstreams.createdAt), asc(schema.workstreams.id))
     .all()
     .map((r) => r.id);
@@ -497,6 +517,7 @@ export function insertWorkstream(
     selfStarted: opts.selfStarted ?? false,
     autoRerun: false,
     handoffArm: percentPairArm(project.handoffPct, project.nudgePct),
+    loop: projectLoop(ctx.tx, project.id) !== null,
     createdAt: ctx.now,
     updatedAt: ctx.now,
   };

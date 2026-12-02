@@ -120,6 +120,8 @@ import type {
   GoalDto,
   GoalId,
   GoalListDto,
+  QaChecklistItemDto,
+  QaChecklistItemId,
   CardTypesDto,
   HumanTouchDto,
   RigorFiguresDto,
@@ -600,6 +602,13 @@ export interface ApiServices extends PlanRecordServices {
    * it, and the Ungrouped group. Leaves every view mark as it was.
    */
   listGoals(projectId: ProjectId): GoalListDto;
+  /**
+   * A goal's QA checklist, or with no goal the project's steps in no goal: open steps first, then done
+   * ones. Throws NotFoundError for an unknown project or goal.
+   */
+  listQaChecklist(projectId: ProjectId, goalId: GoalId | null): QaChecklistItemDto[];
+  /** Ticks a QA checklist step, or opens it again. Throws NotFoundError for an unknown step. */
+  setQaChecklistItemDone(id: QaChecklistItemId, done: boolean): QaChecklistItemDto;
   /**
    * How often a person was needed in the project over the last 14 days, today first. Throws
    * NotFoundError for an unknown project.

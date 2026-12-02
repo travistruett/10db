@@ -1,11 +1,25 @@
 export { ACCEPTANCE_DIFF_CAP, checkAcceptance } from './ask';
-export { AcceptanceMove, acceptanceMove } from './read';
+export { AcceptanceMove, acceptanceMove, productCalls } from './read';
 export {
   acceptedCriteria,
   applyAcceptanceAnswer,
   noteDeferredCriteria,
   noteFindingsFollowUp,
-  raiseAcceptanceCard,
+  raiseProductCallCard,
 } from './card';
-export { raiseTryItCards, recentlyShippedRuns, type TryItDeps } from './try-it';
+export {
+  createUnprovenMoves,
+  recentlyLandedRuns,
+  runLanded,
+  settleFixTaskSource,
+  settleLandedRuns,
+} from './landed';
+export {
+  carriersOf,
+  chainVerified,
+  needsAcceptanceRead,
+  runVerified,
+  unreadProvable,
+  type ChainTask,
+} from './verified';
 export { acceptanceBrief } from './review-brief';

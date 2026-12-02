@@ -120,6 +120,7 @@ export {
   OutOfMovesKind,
   outOfMovesEscalation,
   outOfMovesFields,
+  type OutOfMovesMoves,
 } from './out-of-moves-card';
 export { raiseStartHoldCard, withdrawStartHoldCard } from './start-hold-card';
 export {

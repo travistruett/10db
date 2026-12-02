@@ -11,11 +11,23 @@ export const AcceptanceVerdict = {
 } as const;
 export type AcceptanceVerdict = (typeof AcceptanceVerdict)[keyof typeof AcceptanceVerdict];
 
+/**
+ * Why a criterion that was not shown met still lets the task finish: no one can prove it before the merge, or it is
+ * a product call the builder answers when the change is in their hands.
+ */
+export const CriterionStanding = { Unprovable: 'unprovable', ProductCall: 'product_call' } as const;
+export type CriterionStanding = (typeof CriterionStanding)[keyof typeof CriterionStanding];
+
 export const AcceptanceCriterionResult = z.object({
   criterion: z.string().min(1),
   verdict: z.enum(['met', 'not_met', 'unclear', 'unread']),
   /** Which call read it, and how sure it was: "read as not met (0.86, second opinion)". */
   note: z.string(),
+  /**
+   * Absent on rows stored before standings were recorded, and on a criterion that has none. Exact, so a result
+   * stays plain JSON for the inbox detail it is stored in.
+   */
+  standing: z.enum(CriterionStanding).exactOptional(),
 });
 export type AcceptanceCriterionResult = z.infer<typeof AcceptanceCriterionResult>;
 

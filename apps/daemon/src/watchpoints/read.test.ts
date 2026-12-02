@@ -1,6 +1,14 @@
-import { WatchpointLoudness, WatchpointReadVerdict } from '@10db/contracts';
+import {
+  WatchpointFileStatus,
+  WatchpointLoudness,
+  WatchpointReadVerdict,
+  type WatchpointDetail,
+  type WatchpointHit,
+} from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { holdsMerge, readVerdict } from './read';
+import { watchpointReviewReason } from './card';
+import { loopReviewReason, quietForLoop } from './loop';
+import { holdingHits, holdsMerge, readVerdict } from './read';
 import { readActs } from './read-agreement';
 
 const FLOOR = 0.8;
@@ -283,5 +291,65 @@ const ACTS: readonly ActsRow[] = [
 describe('readActs', () => {
   it.each(ACTS)('$name', ({ input, result }) => {
     expect(readActs(input)).toEqual(result);
+  });
+});
+
+const hitOn = (key: string, label: string, loudness: WatchpointLoudness): WatchpointHit => ({
+  watchpoint: { key, label, why: '', guidance: '', loudness },
+  files: [
+    {
+      path: `${key}/a.ts`,
+      status: WatchpointFileStatus.Modified,
+      added: 1,
+      removed: 0,
+      patch: '',
+      clipped: false,
+    },
+  ],
+});
+
+describe('a loop run quiets its watchpoints', () => {
+  // Value: protects=a loop run never holds a pull request on a watchpoint, yet is still reviewed;
+  // fails_when=a quieted hit still holds, or no review is forced; why_new=core: what may merge without the
+  // builder; no_claim=the guardrail hold, which is separate
+  const reading: WatchpointDetail = {
+    hits: [
+      hitOn('migrations', 'Migrations', WatchpointLoudness.Hold),
+      hitOn('contracts', 'Contracts', WatchpointLoudness.Ask),
+    ],
+    head: 'abc123',
+    skipped: null,
+    reads: [
+      {
+        key: 'migrations',
+        verdict: WatchpointReadVerdict.Hold,
+        meets: null,
+        destructive: null,
+        acted: false,
+      },
+      {
+        key: 'contracts',
+        verdict: WatchpointReadVerdict.Finding,
+        meets: 0.1,
+        destructive: 0.1,
+        acted: true,
+      },
+    ],
+  };
+
+  it('holds nothing once quieted, still forces a review, and keeps the judge read', () => {
+    expect(holdingHits(reading).map((h) => h.watchpoint.key)).toEqual(['migrations', 'contracts']);
+    expect(watchpointReviewReason(reading)).not.toBeNull();
+
+    const quiet = quietForLoop(reading);
+    expect(holdingHits(quiet)).toEqual([]);
+    expect(watchpointReviewReason(quiet)).toBeNull();
+    expect(quiet.reads?.map((r) => r.verdict)).toEqual(reading.reads?.map((r) => r.verdict));
+
+    const reason = loopReviewReason(reading);
+    expect(reason).toContain('Migrations');
+    expect(reason).toContain('Contracts');
+    expect(loopReviewReason(null)).toBeNull();
+    expect(loopReviewReason({ ...reading, hits: [] })).toBeNull();
   });
 });

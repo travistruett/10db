@@ -31,6 +31,9 @@ const TASK = 'Write the greeting';
 const OTHER = 'Tidy the readme';
 const COPY_TASK = 'Add the farewell';
 const QUESTION = 'Which greeting?';
+/** A criterion only the builder can try: it becomes a QA checklist step once the change lands. */
+const DEVICE_CRITERION = 'On your device: the greeting shows Hello';
+const DEVICE_STEP = /the greeting shows Hello/;
 type View = 'Board' | 'Factory' | 'Inbox' | 'Knowledge' | 'Settings';
 
 /** The Board draws no title, so its link in the rail marks it as the open view. */
@@ -197,7 +200,7 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     headers: { Authorization: `Bearer ${E2E_TOKEN}` },
     data: {
       title: TASK,
-      acceptanceCriteria: ['src/greeting/hello.txt exists'],
+      acceptanceCriteria: ['src/greeting/hello.txt exists', DEVICE_CRITERION],
       areas: ['greeting'],
       external: {
         kind: 'linear',
@@ -435,6 +438,27 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     updates.getByRole('listitem', { name: 'Run Ended' }).getByText('Recorded'),
   ).toBeVisible();
   await page.keyboard.press('Escape');
+
+  // The criterion only the builder can try (a device) is a step on the project's QA checklist, added when the
+  // change landed. The builder ticks it when they like; it stays ticked, under Done, after a reload.
+  const openProject = async (): Promise<Locator> => {
+    await open(page, 'Factory');
+    const row = page.getByRole('button', { name: /^e2e / });
+    if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click();
+    return page.getByRole('region', { name: /^e2e / });
+  };
+  const factoryProject = await openProject();
+  await factoryProject.getByRole('button', { name: 'QA checklist (1 open)' }).click();
+  const deviceStep = factoryProject.getByRole('checkbox', { name: DEVICE_STEP });
+  await expect(deviceStep).not.toBeChecked();
+  // The ticked step moves under the collapsed Done fold at once, so `check()` has no element left to read.
+  await deviceStep.click();
+  await expect(factoryProject.getByRole('button', { name: 'QA checklist (0 open)' })).toBeVisible();
+  await page.reload();
+  const reloadedProject = await openProject();
+  await reloadedProject.getByRole('button', { name: 'QA checklist (0 open)' }).click();
+  await reloadedProject.getByRole('button', { name: 'Done (1)' }).click();
+  await expect(reloadedProject.getByRole('checkbox', { name: DEVICE_STEP })).toBeChecked();
 
   // Settings › Linear: the docs are read for a status convention on the first visit. The e2e repository's docs
   // name no Linear convention, so the card says so; the builder fills in a row, saves, and it stays after a reload.

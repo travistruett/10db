@@ -8,6 +8,7 @@ import {
   InvalidError,
   LinearEventKind,
   LinearPostState,
+  LinearTransition,
   LinearWithheldPattern,
   TaskStatus,
   type LinearLinkResult,
@@ -88,6 +89,7 @@ import {
   parseWrittenLines,
   saysSignedOut,
 } from './reporter-comment';
+import { isLoopTask, issueVerified, linkHolderOf } from './loop';
 import { judgeReporterCall, secretIn, type ReporterRun } from './reporter-guard';
 import { nothingToReport } from './reporter-needs';
 import {
@@ -101,6 +103,7 @@ import {
   appliedStatuses,
   canMove,
   lastStatusSet,
+  loopLandedStep,
   pickStatusMove,
   transitionOf,
   withoutHeldLabel,
@@ -1156,11 +1159,15 @@ export function createLinearReporter(
     if (transition === null) return null;
     // A transition the project's convention names is 10db's to move, whatever the note says.
     const convention = reporterSettings(state.db, flight.projectId).convention;
-    const step = convention?.[transition];
-    if (guard.noteSteers && step === undefined) return null;
+    // A loop issue's status is 10db's until Done: the note steers nothing there, and a landing's step is
+    // picked below from the whole chain once the issue's statuses are read.
+    const loop = guard.loop;
+    const landing = loop && transition === LinearTransition.Landed;
+    let step = convention?.[transition];
+    if (!loop && guard.noteSteers && step === undefined) return null;
     // What can move nothing (waiting with no step, a step naming neither status nor label) is told "none" in
     // the brief, so it is never refused for the statuses it has no use for.
-    if (!canMove(transition, step)) return null;
+    if (!landing && !canMove(transition, step)) return null;
     // An update handed over again keeps what of its pick is still allowed: a later update may have moved past it.
     const earlier = flight.picked.get(post.id);
     if (earlier !== undefined) {
@@ -1176,6 +1183,15 @@ export function createLinearReporter(
     // would go back.
     if (flight.runPickAt !== null && post.createdAt < flight.runPickAt) return null;
     if (read === undefined) throw new InvalidError(STATUS_NEEDED);
+    if (landing) {
+      // Done only when the issue's whole chain landed verified; anything short of that is review.
+      step = loopLandedStep({
+        verified: issueVerified(state.db, linkHolderOf(state.db, flight.taskId) ?? flight.taskId),
+        statuses: read.statuses,
+        review: convention?.review,
+      });
+      if (!canMove(transition, step)) return null;
+    }
     const check = isCheck(post);
     // A check adds its step's label only to an issue that lacks it, so it needs the labels the issue has.
     if (check && step?.label != null && read.labels === undefined)
@@ -1204,6 +1220,7 @@ export function createLinearReporter(
       // than the newest recorded one that could move the issue is a retry behind it, and moves nothing.
       lastSet: lastStatusSet(history, convention),
       runPick: flight.runPick,
+      ownsStarted: loop,
     });
     const picked = pick !== null && check ? withoutHeldLabel(pick, read.labels ?? []) : pick;
     // The update is the newest the run took that could move the issue, whatever was picked for it: a start
@@ -1383,6 +1400,7 @@ export function createLinearReporter(
           direct: false,
           comments: new Map(),
           noteSteers: false,
+          loop: false,
           uploads: new Map(),
           pickedStatuses: new Set(),
           pickedLabels: new Set(),
@@ -1413,6 +1431,7 @@ export function createLinearReporter(
         direct: input.writer !== null,
         comments: new Map(),
         noteSteers: reporterSettings(state.db, flight.projectId).note.trim() !== '',
+        loop: isLoopTask(state.db, flight.taskId),
         uploads: new Map(),
         pickedStatuses: new Set(),
         pickedLabels: new Set(),

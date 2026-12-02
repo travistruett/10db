@@ -4,15 +4,22 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
 import {
+  AcceptanceVerdict,
   AccountKind,
   ConversationOwnerKind,
+  CriterionStanding,
   EventType,
+  EvidenceKind,
   ExternalKind,
   LinearEventKind,
   LinearPostState,
+  linearLoopKey,
   LinearVia,
   Provider,
   ScreenKind,
+  TaskStatus,
+  WorkstreamState,
+  type AcceptanceDetail,
   type AccountId,
   type LinearPostId,
   type LinearSignInRowDto,
@@ -25,6 +32,7 @@ import {
   findOpenByFoldKey,
   getSession,
   getTask,
+  insertEvidence,
   insertTask,
   insertTaskScreen,
   insertWorkstream,
@@ -33,6 +41,8 @@ import {
   seedAccount,
   seedProject,
   setAppSetting,
+  setTaskStatus,
+  transitionWorkstream,
   type Store,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -474,6 +484,105 @@ describe('the Linear reporter', () => {
     // The Settings switch and note save no convention: the stored one stays.
     reporter.setSettings(project.id, { on: true, note: '' });
     expect(reporter.settings(project.id).convention).toEqual(convention);
+  });
+
+  it('moves a loop issue to Done on a verified landing and to review otherwise', async () => {
+    store.write((ctx) => {
+      setAppSetting(ctx, linearLoopKey(project.id), { linearProjectId: 'lp-1', name: 'Loop' });
+    });
+    // The run finished in place with its one criterion read as met; the task is done.
+    const run = store.write((ctx) =>
+      insertWorkstream(ctx, task.id, {
+        batchId: null,
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      }),
+    ).value;
+    const acceptance = (standing?: CriterionStanding) => {
+      const detail: AcceptanceDetail = {
+        criteria: [
+          standing === undefined
+            ? { criterion: 'search works', verdict: AcceptanceVerdict.Met, note: 'read as met' }
+            : {
+                criterion: 'search works',
+                verdict: AcceptanceVerdict.Unclear,
+                note: 'unclear',
+                standing,
+              },
+        ],
+        unasked: null,
+        sentBack: false,
+        reviewFollows: true,
+        tryIt: false,
+      };
+      store.write((ctx) =>
+        insertEvidence(ctx, {
+          workstreamId: run.id,
+          kind: EvidenceKind.Acceptance,
+          command: null,
+          exitCode: null,
+          summary: 'Acceptance',
+          logPath: null,
+          commitShas: [],
+          detail,
+        }),
+      );
+    };
+    acceptance();
+    state.write((ctx) => {
+      for (const to of [
+        WorkstreamState.Starting,
+        WorkstreamState.Verifying,
+        WorkstreamState.Done,
+      ] as const)
+        transitionWorkstream(ctx, run.id, { to, fence: null });
+      setTaskStatus(ctx, task.id, TaskStatus.Done);
+    });
+    const landed = (key: string) =>
+      oweOne(key, LinearEventKind.Landed, {
+        detail: { baseBranch: 'build', commit: 'a'.repeat(40), localCopy: true },
+      });
+    // One script per reporter run, in the order the runs start.
+    const scripts: FakeStep[][] = [];
+    book[KEY] = scripts;
+    const settle = async (id: LinearPostId, set: string, read = STATUS) => {
+      scripts.push([
+        { do: 'mcp', tool: 'report_linear_post', args: { postId: id, body: BODY, status: read } },
+        {
+          do: 'tool',
+          toolName: `${PREFIX}save_comment`,
+          input: { issueId: ISSUE, body: '$comment.body' },
+          result: JSON.stringify({ id: 'comment-1' }),
+        },
+        {
+          do: 'tool',
+          toolName: `${PREFIX}save_issue`,
+          input: { id: ISSUE, state: set },
+          result: '{}',
+        },
+        { do: 'say', text: `${id}: comment-1` },
+        { do: 'turn_complete' },
+      ]);
+      // The reporter may still be winding down the run before; its next wake takes this row once it is due.
+      await expect
+        .poll(
+          () => {
+            clock.advance(30_000);
+            return rows().find((r) => r.id === id)?.state;
+          },
+          { timeout: 10_000 },
+        )
+        .toBe(LinearPostState.Recorded);
+    };
+    // Verified, with a note that would steer status in another project: Done, from a status the builder chose.
+    reporter.setSettings(project.id, { on: true, note: 'Use Ready for Release.' });
+    const first = landed('landed:bat-1');
+    await settle(first, 'Done', { current: 'In Progress', statuses: TEAM_STATUSES });
+    expect(rows().find((r) => r.id === first)?.statusSet).toBe('Done');
+    // A product call still open on the same chain keeps the issue at review.
+    acceptance(CriterionStanding.ProductCall);
+    const second = landed('landed:bat-2');
+    await settle(second, 'In Review', { current: 'In Progress', statuses: TEAM_STATUSES });
+    expect(rows().find((r) => r.id === second)?.statusSet).toBe('In Review');
   });
 
   it("brings a drifted issue to its task's step on a daily check, with no comment, and tells what it changed", async () => {

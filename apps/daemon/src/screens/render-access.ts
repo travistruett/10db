@@ -20,6 +20,9 @@ export const RENDER_READS: readonly { readonly route: string }[] = [
   { route: '/tasks/:taskId' },
   { route: '/projects/:projectId/batches' },
   { route: '/projects/:projectId/goals' },
+  // The goal page and Factory draw a goal's or a project's QA checklist: a database read. Ticking a step is
+  // a PATCH, which a screen cannot send.
+  { route: '/projects/:projectId/qa-checklist' },
   { route: '/projects/:projectId/shapes' },
   { route: '/projects/:projectId/board-columns' },
   // Every screen's project tile draws the project's icon: one file read from the data directory.

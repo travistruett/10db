@@ -1106,6 +1106,10 @@
           "default": false,
           "type": "boolean"
         },
+        "loop": {
+          "default": false,
+          "type": "boolean"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

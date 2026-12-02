@@ -224,6 +224,7 @@ import type {
   ResearchRunState,
   ResearchSearchMode,
   ResearchTopicId,
+  QaChecklistItemId,
   ResearchTrigger,
   TellMe,
   TopicRhythm,
@@ -833,6 +834,11 @@ export const workstreams = sqliteTable(
      * Null on a row made before arms were recorded.
      */
     handoffArm: text('handoff_arm'),
+    /**
+     * The project ran a Linear project to done when the run was made. Stamped once, when the run is made, so
+     * turning the loop off later never changes how a run already made finishes.
+     */
+    loop: integer('loop', { mode: 'boolean' }).notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -3175,6 +3181,56 @@ export const skipFollowUps = sqliteTable('skip_follow_ups', {
     .$type<BatchId>()
     .references(() => batches.id),
   startedAt: text('started_at'),
+  createdAt: createdAt(),
+});
+
+/**
+ * A step the builder can try once a finished task is in their hands, gathered per goal (or per project for a task
+ * outside one). Gone with its project, task or run; a removed goal's steps fall to the project's list.
+ */
+export const qaChecklistItems = sqliteTable(
+  'qa_checklist_items',
+  {
+    id: text('id').$type<QaChecklistItemId>().primaryKey(),
+    projectId: text('project_id')
+      .$type<ProjectId>()
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    goalId: text('goal_id')
+      .$type<GoalId>()
+      .references(() => goals.id, { onDelete: 'set null' }),
+    taskId: text('task_id')
+      .$type<TaskId>()
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    workstreamId: text('workstream_id')
+      .$type<WorkstreamId>()
+      .notNull()
+      .references(() => workstreams.id, { onDelete: 'cascade' }),
+    step: text('step').notNull(),
+    createdAt: createdAt(),
+    /** When the builder ticked it; null while it is open. */
+    doneAt: text('done_at'),
+  },
+  (t) => [
+    uniqueIndex('qa_checklist_items_step_idx').on(t.workstreamId, t.step),
+    index('qa_checklist_items_list_idx').on(t.projectId, t.goalId),
+  ],
+);
+
+/**
+ * The fix task a run's unproven criteria were filed as, and which fix round it is. Keyed by the run, which it goes
+ * with; a deleted fix task leaves the row with no task, so the sweep sees the run's fix is gone.
+ */
+export const unprovenFollowUps = sqliteTable('unproven_follow_ups', {
+  sourceWorkstreamId: text('source_workstream_id')
+    .$type<WorkstreamId>()
+    .primaryKey()
+    .references(() => workstreams.id, { onDelete: 'cascade' }),
+  taskId: text('task_id')
+    .$type<TaskId>()
+    .references(() => tasks.id, { onDelete: 'set null' }),
+  round: integer('round').notNull(),
   createdAt: createdAt(),
 });
 

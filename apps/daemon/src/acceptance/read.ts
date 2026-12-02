@@ -1,5 +1,7 @@
 import {
   AcceptanceVerdict,
+  CriterionStanding,
+  DeferredProof,
   deferredProof,
   NOT_MET_NOTE,
   UNCLEAR_NOTE,
@@ -53,15 +55,26 @@ function result(
   criterion: string,
   verdict: AcceptanceVerdict,
   note: string,
+  standing?: CriterionStanding,
 ): AcceptanceCriterionResult {
-  return { criterion, verdict, note };
+  return standing === undefined
+    ? { criterion, verdict, note }
+    : { criterion, verdict, note, standing };
 }
 
 /**
- * Each criterion's verdict. The first call settles a criterion only as met; the second reads the rest: met at or
- * above its floor, not met at or below one minus it, unclear between. A criterion reads not met only when the second
- * call also found the change enough to judge it either way (`judgeable` at its floor, or not asked): a result 10db
- * didn't see can't be not met. A call that gave no answer leaves what it was asked unread.
+ * Each criterion's verdict and, where it is neither sent back nor counted unproven, its standing. The first call
+ * settles a criterion only as met; the second reads the rest: met at or above its floor, not met at or below one
+ * minus it, unclear between. A criterion reads not met only when the second call also found the change enough to
+ * judge it either way (`judgeable` at its floor, or not asked): a result 10db didn't see can't be not met. A call
+ * that gave no answer leaves what it was asked unread.
+ *
+ * Standing, first match for a criterion that is not accepted, not asked and not met:
+ * - it matches the unprovable pattern table: unprovable, whatever the judge said;
+ * - unclear because it can't be judged from the change, and the builder at a desk couldn't judge it better
+ *   (`desk` at or under one minus the floor): unprovable;
+ * - unclear, and settling it needs the builder's product call (`product` at the floor): a product call.
+ * A missing `desk` or `product` answer sets nothing.
  */
 export function readAcceptance(input: {
   criteria: readonly string[];
@@ -70,6 +83,10 @@ export function readAcceptance(input: {
   second: Probabilities;
   /** The second call's answers to whether each criterion can be judged from the change; null when not asked. */
   judgeable: Probabilities;
+  /** Whether the builder at their desk could judge each criterion better than a lane; null when not asked. */
+  desk: Probabilities;
+  /** Whether settling each criterion needs a product or taste call only the builder makes; null when not asked. */
+  product: Probabilities;
   firstFloor: number;
   secondFloor: number;
 }): AcceptanceCriterionResult[] {
@@ -84,31 +101,67 @@ export function readAcceptance(input: {
       return result(criterion, AcceptanceVerdict.Met, 'read as met');
     }
     const p = input.second?.[criterion];
-    if (p === undefined) return result(criterion, AcceptanceVerdict.Unread, UNREAD_NOTE);
+    if (p === undefined) {
+      const standing = unprovableByPattern(criterion);
+      return result(criterion, AcceptanceVerdict.Unread, UNREAD_NOTE, standing);
+    }
     // 1 − p is compared to the floor, so a probability of exactly 1 − f is read as not met in floating point.
     if (p >= f2) return result(criterion, AcceptanceVerdict.Met, 'read as met');
+    const pattern = unprovableByPattern(criterion);
     if (1 - p >= f2) {
       const j = input.judgeable?.[criterion];
-      if (j !== undefined && j < f2)
-        return result(criterion, AcceptanceVerdict.Unclear, "can't be judged from the change");
-      return result(criterion, AcceptanceVerdict.NotMet, NOT_MET_NOTE);
+      if (j !== undefined && j < f2) {
+        const desk = input.desk?.[criterion];
+        const standing =
+          pattern ??
+          (desk !== undefined && desk <= 1 - f2 ? CriterionStanding.Unprovable : undefined);
+        return result(
+          criterion,
+          AcceptanceVerdict.Unclear,
+          "can't be judged from the change",
+          standing ?? productStanding(input.product, criterion, f2),
+        );
+      }
+      return result(criterion, AcceptanceVerdict.NotMet, NOT_MET_NOTE, pattern);
     }
-    return result(criterion, AcceptanceVerdict.Unclear, UNCLEAR_NOTE);
+    return result(
+      criterion,
+      AcceptanceVerdict.Unclear,
+      UNCLEAR_NOTE,
+      pattern ?? productStanding(input.product, criterion, f2),
+    );
   });
+}
+
+function unprovableByPattern(criterion: string): CriterionStanding | undefined {
+  return deferredProof(criterion) === DeferredProof.Unprovable
+    ? CriterionStanding.Unprovable
+    : undefined;
+}
+
+function productStanding(
+  product: Probabilities,
+  criterion: string,
+  floor: number,
+): CriterionStanding | undefined {
+  const p = product?.[criterion];
+  return p !== undefined && p >= floor ? CriterionStanding.ProductCall : undefined;
 }
 
 export const AcceptanceMove = {
   GoOn: 'go_on',
   SendBack: 'send_back',
-  GoOnWithCard: 'go_on_with_card',
+  GoOnUnproven: 'go_on_unproven',
 } as const;
 export type AcceptanceMove = (typeof AcceptanceMove)[keyof typeof AcceptanceMove];
 
 /**
  * The results that are unproven: not met, or unclear where no Review follows to read it (a Review reads an
- * unclear criterion itself, unless only the builder can prove it). Unread never counts: the call that would have
- * read it gave no answer. A criterion left to the pull request's checks or to later (`deferredProof`) never counts
- * either: no round and no builder can prove it before the merge.
+ * unclear criterion itself). Unread never counts: the call that would have read it gave no answer. Never counted:
+ * - a criterion left to the pull request's checks or to later (`deferredProof`): no round and no builder can prove
+ *   it before the merge;
+ * - one with a standing (unprovable, or a product call that is asked at once);
+ * - one only the builder can prove (`proofNeedsHands`), which goes on the checklist when the change lands.
  */
 export function unprovenResults(
   results: readonly AcceptanceCriterionResult[],
@@ -117,25 +170,30 @@ export function unprovenResults(
   return results.filter(
     (r) =>
       deferredProof(r.criterion) === null &&
+      r.standing === undefined &&
+      proofNeedsHands(r.criterion) === null &&
       (r.verdict === AcceptanceVerdict.NotMet ||
-        (r.verdict === AcceptanceVerdict.Unclear &&
-          (!reviewFollows || proofNeedsHands(r.criterion) !== null))),
+        (r.verdict === AcceptanceVerdict.Unclear && !reviewFollows)),
   );
 }
 
 /**
- * What the run does next. An unproven criterion goes back for proof while the fix budget lasts, with no card; the
- * budget spent leaves one card, and nothing here ever accepts the criterion: only the builder's answer to that card
- * does. A criterion only the builder can prove (`proofNeedsHands`) is not sent back, since no round could prove it:
- * it leaves its card at once, unless another unproven one still has a round to use first.
+ * What the run does next. An unproven criterion goes back for proof while the fix budget lasts; at the limit the
+ * run goes on and the landed sweep files what is still open. Nothing here raises a card or accepts a criterion.
+ * Every unproven result can be proved by a session, so any of them is worth a round.
  */
 export function acceptanceMove(input: {
   results: readonly AcceptanceCriterionResult[];
   reviewFollows: boolean;
   atLimit: boolean;
 }): AcceptanceMove {
-  const unproven = unprovenResults(input.results, input.reviewFollows);
-  if (unproven.length === 0) return AcceptanceMove.GoOn;
-  const sessionCanProve = unproven.some((r) => proofNeedsHands(r.criterion) === null);
-  return sessionCanProve && !input.atLimit ? AcceptanceMove.SendBack : AcceptanceMove.GoOnWithCard;
+  if (unprovenResults(input.results, input.reviewFollows).length === 0) return AcceptanceMove.GoOn;
+  return input.atLimit ? AcceptanceMove.GoOnUnproven : AcceptanceMove.SendBack;
+}
+
+/** The results whose standing is a product call: the builder is asked, the run is never sent back for them. */
+export function productCalls(
+  results: readonly AcceptanceCriterionResult[],
+): AcceptanceCriterionResult[] {
+  return results.filter((r) => r.standing === CriterionStanding.ProductCall);
 }

@@ -7,6 +7,13 @@
   goes to `secondQuestions`. The second call (`acceptance_second`) reads met (`p >= f`), not met (`1 - p >= f`) or
   unclear. A call with no answer leaves what it was asked `unread`, which never holds a run up. Floors are
   clamped to at least 0.5. `acceptanceMove` is the order the runner decides in, inside its write.
+- The second call asks three extra questions per criterion beside `met_<n>`, keyed by `questionsFor` and read back
+  with `byCriterion`: `judgeable_<n>` (can it be judged from the change), `desk_<n>` (could the builder at their desk
+  judge it better than a lane; not asked when `deferredProof` already decides the criterion) and `product_<n>` (does
+  settling it need a product or taste call only the builder makes). `readAcceptance` turns them into a
+  `standing` on the result, first match wins: a criterion matching `DeferredProof.Unprovable` is `unprovable`;
+  unclear because it can't be judged and `desk <= 1 - floor` is `unprovable`; unclear and `product >= floor` is
+  `product_call`. A missing `desk` or `product` answer sets nothing, so the criterion falls to the send-back path.
 - `ask.ts` is the one place that calls the judge (`checkAcceptance`): it maps question ids (`met_<n>`) to and from
   criterion text, caps the diff at `ACCEPTANCE_DIFF_CAP` characters (past it: the file list and each file's first
   hunks), and never throws. It returns null when the first decision isn't ready. The runner calls it outside its
@@ -14,42 +21,74 @@
 
 ## Unproven criteria (`what-reaches-the-builder` spec §3, §9 stage 7)
 
-- A criterion is unproven when it reads not met, or unclear with no Review to read it (`unprovenResults`). While the
-  rigor's rounds last, `acceptanceMove` sends the run back for proof with no card; nothing a rule, judge or agent does
+- A criterion is unproven when it reads not met, or unclear with no Review to read it (`unprovenResults`), and has no
+  `standing` and is not hands-only (`proofNeedsHands`: those go to the QA checklist when the change lands). A
+  `product_call` is never sent back (`productCalls` lists them for the card). While the rigor's rounds last,
+  `acceptanceMove` sends the run back for proof; at the limit it is `GoOnUnproven`, which raises no card at the gate
+  (the acceptance row records what stayed open, and the landed sweep files it as a fix task). Nothing a rule, judge or agent does
   accepts it. `Accept` and `Drop` on the card are refused unless the builder answers (`InboxService.answer` throws
   `InboxAnswerRefused` for any other `Answerer`) or a coordinating agent answers a kind the builder delegated to it
   (`inbox/delegation.ts`; `acceptance` for an ordinary card, `try_it` for a Try it card). `acceptedCriteria` counts
   only answers `isBuildersAnswer` accepts: the builder's own, or an agent's stored with `onBehalfOf: builder`.
 - A criterion only the builder can prove (a device, the host, a sign-in, a live run: `proofNeedsHands` in `hands.ts`, a closed
-  pattern table) is never sent back, since no round could prove it, and `raiseAcceptanceCard` raises no card for it at
+  pattern table) is never sent back, since no round could prove it, and no card is raised for it at
   the run's gate: the change is not landed yet, so the builder has nothing to try. The acceptance evidence row records
-  `reviewFollows`, and `raiseTryItCards` (`try-it.ts`) raises one "Try it" card per run (fold key `try-it:<run>`) once
-  the run's batch shipped with its pull request merged (or the run was delivered in place and is done), and, for 10db's
-  own repository, once the running build holds the merge commit (`githubPullIsIn`). It runs on `batch.updated`, on a
-  run's Done, at daemon start (an update restarts onto the new build) and hourly. Its body is the steps taken from the
-  criteria (`tryItStep`) and "Did it work?", with no word of review, proof or criteria; `detail.tryIt` is true.
-  `resolveShippedReviewCards` never closes it. When the budget is spent the one card is "10db couldn't confirm this is
-  done". Both offer a stored `accept`, `drop` (`dropTaskCriteria` takes the criteria off the task) and `send_back`, and
-  never recommend one. The stored values never change; only the words the builder reads do (Looks Done, Not Needed,
-  Needs Work; on the try-it card Works, Skip, Still Broken).
+  `reviewFollows`.
+- The landed sweep (`landed.ts`, `settleLandedRuns`) looks at a run once its change has landed (`runLanded`: its batch
+  shipped with its pull request merged or never made, or, with no batch, the run is Done; no installed-build check). It
+  runs on `batch.updated`, on a run's Done, on any change to a fix task (`settleFixTaskSource` settles the run it was
+  filed for, found by `sourceRunOfFixTask`, so a cancelled fix raises its card at once), and at daemon start and hourly
+  over `recentlyLandedRuns`: the runs of batches shipped and the runs delivered in place that finished within
+  `LANDED_WINDOW_MS`, so a sweep missed or failed when a run landed is made up. Each run is one `state.write` so a
+  repeat finds what the last one wrote. It never reads Linear. Per run, in order:
+  - It skips a run that has any Acceptance card that is not a product-call card (`builderOwnsOf`), in any state
+    (`itemsForWorkstreamOfKind`): the old cards handled it. The first sweep after an upgrade therefore re-files nothing
+    for earlier runs; `openUnprovenCriteria` also reads nothing from a row that was sent back or stored before
+    `reviewFollows` was recorded.
+  - Each hands-only criterion the task names (`tryItStep`) goes on the QA checklist (`addQaChecklistSteps`), unless the
+    run already has a stored Try it card (fold key `try-it:<run>`). Stored Try it cards stay answerable
+    (`applyAcceptanceAnswer`, delegation kind `try_it`), but none is raised.
+  - The criteria the last acceptance row left unproven that the task still names and the builder has not accepted file
+    one fix task (`insertAcceptanceFollowUp`, with the note "Attempt n of 3 …"), recorded in `unproven_follow_ups` with
+    its round (`setUnprovenFollowUp`). A chain has three rounds in all (`MAX_FIX_ROUNDS`): the original attempt and at
+    most two fix tasks. A fix task's own landed run is swept the same way, with its round from `fixRoundOf`.
+  - At the limit, or when the fix task was cancelled or its row is gone, `raiseUnprovenOutOfMoves` raises one Out of
+    moves card (`OutOfMovesKind.Unproven`, fold key `unproven:<run>:<round>`, counted over every state) so it is never
+    raised twice and never silent. Its answers (`createUnprovenMoves`): More and Change each file one fix task, with no
+    limit, since only the builder's answer reaches them, and count it as the next round, so a second cancelled fix
+    raises one new card; Drop takes the open criteria off every task of the chain (`followUpChainOf`).
+
+## Verified (`verified.ts`, the rule for Linear Done)
+
+- `isVerified` (pure) is true only on a full read of a run: its newest gate passed, every Review and QA step approved
+  (a review rejected at its limit keeps its Reject, so shipping it never counts), and every provable criterion (not
+  hands-only, not `deferredProof`) is accepted or has a result in the newest acceptance row that is not unread, not a
+  product call and not `unprovenResults`. No acceptance row, or a send-back as the newest, is an unread run. Hands-only
+  criteria alone need no row. `runVerified` reads those inputs from the store.
+- `chainVerified` (pure) is the issue's rule over its follow-up chain: something landed, no task is open, the newest
+  landing is verified, and every landing that is not was followed by a live later task. `linear/loop.ts` builds the
+  chain (`issueVerified`) and `statusMoveOf` calls it; nothing here reads or writes Linear.
 
 ## Criteria no lane can prove before the merge
 
 - `deferredProof` (`packages/contracts/src/deferred-proof.ts`, a closed pattern table the agent skill's `create` warns from
   too) names two kinds: a criterion about the pull request's checks ("green on its pull request"), which 10db reads
   from the pull request, and one about later runs or a later measurement ("over the next ~300 CI runs", before/after
-  numbers). `unprovenResults` never counts either, so neither is sent back and neither is a card or a Try it step;
+  numbers). `unprovenResults` never counts either, so neither is sent back and neither is a card or a checklist step;
   `noteDeferredCriteria` posts one notice per criterion on the task (so it shows in Activity), dated for the later kind.
+  It also notes a `DeferredProof.Unprovable` criterion, or one whose `standing` is `unprovable`, as "Recorded as
+  unproven": never sent back, never asked.
 - A timing under the "live run" cause (`isTiming`, `laneCanTime` in `hands.ts`) is taken by the lane, so it is sent back
-  for proof like any other and never put on a Try it card.
-- A run with no commits raises no acceptance card (`raiseAcceptanceCard`'s `commits`); the failed run's `nothing_built`
-  card says nothing was built and why.
+  for proof like any other and never put on the QA checklist.
+- A run with no commits raises no product-call card (`sendBackForAcceptance` checks its `commitShas`); its
+  acceptance is still read, and the failed run's `nothing_built` card says nothing was built and why.
 
 ## In the runner
 
-- The pass (spec `docs/superpowers/specs/2026-11-25-acceptance-checks-each-criterion-design.md`; `acceptance/`). After the last Implement step's gate passes (never a no-gate project, never a plan with a `fixedPlan` step), `acceptanceAfter` asks the Acceptance decisions about the task's criteria outside the write (it asks `judge.ready` before any git work, and its calls end on a stop but not on a pause: `Control.acceptAbort`; a read a stop cut short leaves the run Verifying, so the gate and the check run again). `sendBackForAcceptance`, inside the step-ending write, records one `acceptance` evidence row and moves by `acceptanceMove`: a criterion not met goes back to the implement step that just ended while `atRoundLimit(step.acceptanceSentBack, reviewRounds)` allows, as `fix` with `providerSessionId` (and `fixFresh: Pending`) when the rigor's `fixBy` is resumed and the step has a session, else fresh one rung up, with `step.changed` `sentBackBy: 'acceptance'` and no `attempt` counted; at the limit, or with an unclear criterion and no Review, the run goes on and leaves one `acceptance` card the run never waits on (`settle` and recovery skip it). Only an acceptance row with `detail.sentBack` is fix evidence (`outstandingFixEvidence`). A resumed `fix` is kept through a crash, another account or a model change as a fresh one (`nextActionAfterCrash`, `nextActionOnAnotherAccount`, `reviseAfterModelDrift`); `withFreshFixEscalated` steps a fresh `fix` up only for an acceptance send-back (a later gate failure's fix is escalated once, by the gate). A retry clears `acceptanceSentBack` and drops a kept fix's session. A Review's first round is told the unclear criteria of its own implement step's pass.
+- The pass (spec `docs/superpowers/specs/2026-11-25-acceptance-checks-each-criterion-design.md`; `acceptance/`). After the last Implement step's gate passes (never a no-gate project outside the Linear loop, whose runs `finishWithoutGate` reads as the gate path does; never a plan with a `fixedPlan` step), `acceptanceAfter` asks the Acceptance decisions about the task's criteria outside the write (it asks `judge.ready` before any git work, and its calls end on a stop but not on a pause: `Control.acceptAbort`; a read a stop cut short leaves the run Verifying, so the gate and the check run again). `sendBackForAcceptance`, inside the step-ending write, records one `acceptance` evidence row and moves by `acceptanceMove`: a criterion not met goes back to the implement step that just ended while `atRoundLimit(step.acceptanceSentBack, reviewRounds)` allows, as `fix` with `providerSessionId` (and `fixFresh: Pending`) when the rigor's `fixBy` is resumed and the step has a session, else fresh one rung up, with `step.changed` `sentBackBy: 'acceptance'` and no `attempt` counted; at the limit, or with an unclear criterion and no Review, the run goes on with no card; only a `product_call` criterion raises `raiseProductCallCard`, which the run never waits on (`settle` and recovery skip it). Only an acceptance row with `detail.sentBack` is fix evidence (`outstandingFixEvidence`). A resumed `fix` is kept through a crash, another account or a model change as a fresh one (`nextActionAfterCrash`, `nextActionOnAnotherAccount`, `reviseAfterModelDrift`); `withFreshFixEscalated` steps a fresh `fix` up only for an acceptance send-back (a later gate failure's fix is escalated once, by the gate). A retry clears `acceptanceSentBack` and drops a kept fix's session. A Review's first round is told the unclear criteria of its own implement step's pass.
 
 ## What the card says
 
-- Each open criterion is shown with what was found (`foundNote`; the notes in `read.ts` are plain sentences, and the older stored fallbacks are reworded when shown). When the run's review findings are filed as a follow-up task, `noteFindingsFollowUp` names it on the open card and drops Needs Work, which would file a second one. `resolveCoveredFindingCards` (`delivery/stale-cards.ts`) closes the card only when a task made after it carries every open criterion word for word; the review-findings follow-up carries the findings, not the criteria, so it never closes it.
+- The card raised at the gate is the product-call card (`raiseProductCallCard`): kind `acceptance`, category `product`, declared Product and Taste, titled "Your call: <task>", worded "10db can't tell whether this is done without a call of yours:" with one line per call (`foundNote`), and closing "Say it is right as it is, that it is not needed, or what to change." Its detail lists only the calls, so Accept and Drop reach nothing else. A workstream has one live card; a second pass updates it. Its answers are the stored acceptance ones (Accept counts through `acceptedCriteria`, Drop takes the criteria off the task, Send Back files a follow-up), and the run lands whichever way it is left.
+- Cards raised before this stay answerable. Each open criterion on one is shown with what was found (`foundNote`; the notes in `read.ts` are plain sentences, and the older stored fallbacks are reworded when shown). When the run's review findings are filed as a follow-up task, `noteFindingsFollowUp` names it on the open card and drops Needs Work, which would file a second one. `resolveCoveredFindingCards` (`delivery/stale-cards.ts`) closes the card only when a task made after it carries every open criterion word for word; the review-findings follow-up carries the findings, not the criteria, so it never closes it.
 - A run with no commits that review rejected at the limit fails as `nothing_built` (`runner/limit-ship.ts`, `decisions/2026-11-30-a-run-that-built-nothing-never-ends-done.md`). An acceptance card raised before the review stays open until the builder answers it or a later task carries its criteria.

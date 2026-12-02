@@ -8,6 +8,7 @@ export {
   DEFAULT_RUNNER_LIMITS,
   type Runner,
   type RunnerLimits,
+  type RereadOutcome,
   type RunnerOptions,
   type StallRestartResult,
   type StopPassLane,
