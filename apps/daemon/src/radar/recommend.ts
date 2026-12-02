@@ -84,10 +84,10 @@ function fromRequirements(path: string, text: string): Use[] {
 }
 
 const Requirements = z.array(z.string());
-const PoetryTable = z.record(
-  z.string(),
-  z.union([z.string(), z.looseObject({ version: z.string().optional() })]),
-);
+// A Poetry table's entries are read one by one, so one in a shape not understood costs only itself.
+const PoetryTable = z.record(z.string(), z.unknown());
+const PoetryVersioned = z.looseObject({ version: z.string().optional() });
+const PoetrySpec = z.union([z.string(), PoetryVersioned, z.array(PoetryVersioned)]);
 const Pyproject = z.looseObject({
   project: z
     .looseObject({
@@ -128,12 +128,13 @@ function fromPyproject(path: string, text: string): Use[] {
   const poetry = (table: z.infer<typeof PoetryTable> | undefined, dev: boolean): Use[] =>
     Object.entries(table ?? {})
       .filter(([name]) => name !== 'python')
-      .map(([name, spec]) => ({
-        name: normalizePython(name),
-        ...specOf(typeof spec === 'string' ? spec : (spec.version ?? '')),
-        dev,
-        path,
-      }));
+      .flatMap(([name, value]): Use[] => {
+        const spec = PoetrySpec.safeParse(value);
+        if (!spec.success) return [];
+        const first = Array.isArray(spec.data) ? spec.data[0] : spec.data;
+        const text = typeof first === 'string' ? first : (first?.version ?? '');
+        return [{ name: normalizePython(name), ...specOf(text), dev, path }];
+      });
   return [
     ...lines(project?.dependencies, false),
     ...Object.values(project?.['optional-dependencies'] ?? {}).flatMap((list) => lines(list, true)),
@@ -177,9 +178,18 @@ export interface RecommendInput {
   readonly watched: readonly Pick<TopicRelease, 'source' | 'name'>[];
 }
 
+const WHY_MAX = 300;
+
+/** A path cut from the front to fit, keeping the file name and as much of the tail as there is room for. */
+const elide = (path: string, room: number): string =>
+  path.length <= room ? path : `…${path.slice(path.length - Math.max(room - 1, 1))}`;
+
+/** What the project uses and where, never longer than the contract's limit however deep the manifest is. */
 const whyOf = (project: string, use: Use): string => {
-  if (use.version === null) return `${project} uses ${use.name} (${use.path})`;
-  return `${project} ${use.exact ? 'pins' : 'uses'} ${use.name} ${use.version} (${use.path})`;
+  const verb = use.version !== null && use.exact ? 'pins' : 'uses';
+  const dependency = use.version === null ? use.name : `${use.name} ${use.version}`;
+  const lead = `${project.slice(0, 80)} ${verb} ${dependency} (`;
+  return `${lead}${elide(use.path, WHY_MAX - lead.length - 1)})`;
 };
 
 /** The recommendations: runtime dependencies before dev ones, then the table's order, at most five. */
@@ -192,7 +202,13 @@ export function recommend(input: RecommendInput): TopicRecommendation[] {
   const best = new Map<RecommendEntry, Use>();
   for (const manifest of input.manifests) {
     for (const use of usesOf(manifest.path, manifest.text)) {
-      const entry = RECOMMEND_TABLE.find((candidate) => candidate.packages.includes(use.name));
+      // A package.json names npm packages and every other manifest names Python ones, so a name is matched in its own
+      // ecosystem only.
+      const js = basename(manifest.path) === 'package.json';
+      const entry = RECOMMEND_TABLE.find(
+        (candidate) =>
+          (candidate.source === ReleaseSource.Npm) === js && candidate.packages.includes(use.name),
+      );
       if (entry === undefined) continue;
       const kept = best.get(entry);
       if (kept === undefined || (kept.dev && !use.dev)) best.set(entry, use);

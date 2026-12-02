@@ -4,11 +4,7 @@ import { IconMessage2, IconTag, type Icon } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import { useProjects } from '../../daemon/queries';
-import {
-  useStartTopicDraft,
-  useTopicRecommendations,
-  useTopicRecommendationsOf,
-} from '../../daemon/radar-topic-queries';
+import { useStartTopicDraft, useTopicRecommendationsOf } from '../../daemon/radar-topic-queries';
 import {
   STARTER_CARDS,
   STARTER_RELEASE_REPOSITORIES,
@@ -23,16 +19,19 @@ function Option({
   name,
   line,
   note,
+  disabled,
   onClick,
 }: {
   readonly icon: Icon;
   readonly name: string;
   readonly line: string;
   readonly note?: string;
+  /** While the rows are still settling, or a draft is starting, so a click never lands on a row that moved. */
+  readonly disabled: boolean;
   readonly onClick: () => void;
 }) {
   return (
-    <UnstyledButton className={classes['option']} onClick={onClick}>
+    <UnstyledButton className={classes['option']} disabled={disabled} onClick={onClick}>
       <span className={classes['tile']}>
         <OptionIcon size={16} stroke={1.5} />
       </span>
@@ -69,28 +68,18 @@ const SECTION_LIMIT = 3;
 
 const RELEASE_NOTE = 'When a release ships';
 
-/** Release watches read from one project's own manifests; nothing is shown while it loads in a list, or when none. */
+/** Release watches read from one project's own manifests. */
 function RecommendedSection({
-  project,
   name,
-  alone,
+  list,
+  disabled,
   onStart,
 }: {
-  readonly project: ProjectId;
   readonly name: string;
-  /** The rail shows one project, so a row-shaped skeleton holds the place while it loads. */
-  readonly alone: boolean;
-  readonly onStart: (project: ProjectId, recommendation: TopicRecommendation) => void;
+  readonly list: readonly TopicRecommendation[];
+  readonly disabled: boolean;
+  readonly onStart: (recommendation: TopicRecommendation) => void;
 }) {
-  const found = useTopicRecommendations(project);
-  const list = found.data?.recommendations ?? [];
-  if (found.isPending && alone)
-    return (
-      <Section title={`For ${name}`}>
-        <Skeleton height={54} radius={0} />
-      </Section>
-    );
-  if (list.length === 0) return null;
   return (
     <Section title={`For ${name}`}>
       {list.map((recommendation) => (
@@ -100,8 +89,9 @@ function RecommendedSection({
           name={`${recommendation.displayName} releases`}
           line={recommendation.why}
           note={RELEASE_NOTE}
+          disabled={disabled}
           onClick={() => {
-            onStart(project, recommendation);
+            onStart(recommendation);
           }}
         />
       ))}
@@ -129,15 +119,22 @@ export function NewTopicModal({
   const navigate = useNavigate();
   const startDraft = useStartTopicDraft();
   const [failure, setFailure] = useState<string | null>(null);
-  const projects = useProjects().data ?? [];
-  const shown =
-    project === null ? projects.slice(0, SECTION_LIMIT) : projects.filter((p) => p.id === project);
-  // A template whose watch a section already recommends is not listed twice.
+  const projectList = useProjects();
+  const candidates = (projectList.data ?? []).filter((p) => project === null || p.id === project);
+  const found = useTopicRecommendationsOf(candidates.map((p) => p.id));
+  // Rows are held still until every project's recommendations are in: sections and the templates a section stands
+  // in for come and go at that moment, and a click must not land on a row that moved.
+  const loaded = !projectList.isPending && found.every((query) => !query.isPending);
+  const sections = candidates
+    .flatMap((p, index) => {
+      const list = found[index]?.data?.recommendations ?? [];
+      return list.length === 0 ? [] : [{ project: p, list }];
+    })
+    .slice(0, SECTION_LIMIT);
   const recommendedWatches = new Set(
-    useTopicRecommendationsOf(shown.map((p) => p.id)).flatMap((found) =>
-      (found.data?.recommendations ?? []).map((r) => r.release.name),
-    ),
+    sections.flatMap((section) => section.list.map((r) => r.release.name)),
   );
+  const held = !loaded || startDraft.isPending;
   const start = (how?: TopicStart): void => {
     onClose();
     onStarted?.();
@@ -180,18 +177,26 @@ export function NewTopicModal({
             {failure}
           </Alert>
         )}
-        {shown.map((p) => (
+        {!loaded && project !== null && candidates[0] !== undefined ? (
+          <Section title={`For ${candidates[0].name}`}>
+            <Skeleton height={54} radius={0} />
+          </Section>
+        ) : null}
+        {sections.map((section) => (
           <RecommendedSection
-            key={p.id}
-            project={p.id}
-            name={p.name}
-            alone={shown.length === 1}
-            onStart={startRecommended}
+            key={section.project.id}
+            name={section.project.name}
+            list={section.list}
+            disabled={held}
+            onStart={(recommendation) => {
+              startRecommended(section.project.id, recommendation);
+            }}
           />
         ))}
         <Section title="Brainstorm">
           <Option
             icon={IconMessage2}
+            disabled={held}
             name="Help Me Draft"
             line="Say what you want to stay on top of; the assistant drafts the topic with you."
             onClick={() => {
@@ -209,6 +214,7 @@ export function NewTopicModal({
               <Option
                 key={id}
                 icon={card.icon}
+                disabled={held}
                 name={TOPIC_STARTER_NAMES[id]}
                 line={card.line}
                 note={card.rhythm}
@@ -222,6 +228,7 @@ export function NewTopicModal({
         <Group justify="flex-end">
           <Button
             variant="default"
+            disabled={held}
             onClick={() => {
               start();
             }}

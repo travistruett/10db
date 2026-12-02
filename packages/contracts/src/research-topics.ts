@@ -190,15 +190,20 @@ export const TopicRecommendationsDto = z.strictObject({
 export type TopicRecommendationsDto = z.infer<typeof TopicRecommendationsDto>;
 
 /** `POST /radar/topics/draft`: a draft the builder fills in; it starts no conversation. */
-export const StartTopicDraftBody = z.strictObject({
-  projects: ResearchProjects,
-  /** Track This passes the one-off run's input; the draft's objective starts as its first 2,000 characters. */
-  seedText: z.string().trim().min(1).max(100_000).optional(),
-  /** A starter fills the draft's brief. */
-  starter: z.enum(TopicStarterId).optional(),
-  /** A recommended release watch fills the draft's brief for a dependency, in the body's project. */
-  recommendation: TopicRecommendation.pick({ release: true, displayName: true }).optional(),
-});
+export const StartTopicDraftBody = z
+  .strictObject({
+    projects: ResearchProjects,
+    /** Track This passes the one-off run's input; the draft's objective starts as its first 2,000 characters. */
+    seedText: z.string().trim().min(1).max(100_000).optional(),
+    /** A starter fills the draft's brief. */
+    starter: z.enum(TopicStarterId).optional(),
+    /** A recommended release watch fills the draft's brief for a dependency, in the body's project. */
+    recommendation: TopicRecommendation.pick({ release: true, displayName: true }).optional(),
+  })
+  .refine((body) => body.starter === undefined || body.recommendation === undefined, {
+    message: 'A draft starts from a template or a recommendation, not both',
+    path: ['recommendation'],
+  });
 export type StartTopicDraftBody = z.infer<typeof StartTopicDraftBody>;
 
 export const TopicActedOn = z.strictObject({
