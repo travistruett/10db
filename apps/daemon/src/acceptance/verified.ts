@@ -134,14 +134,14 @@ export function runVerified(db: DbReader, workstreamId: WorkstreamId): boolean {
 export function carriersOf(
   db: DbReader,
   workstreamId: WorkstreamId,
-  chain: readonly (Pick<TaskDto, 'description' | 'acceptanceCriteria'> & {
+  chain: readonly (Pick<TaskDto, 'acceptanceCriteria'> & {
     readonly id: TaskId;
     readonly status: TaskStatus;
   })[],
 ): TaskId[] {
   const row = getWorkstreamRow(db, workstreamId);
   const ids = new Set<TaskId>();
-  const sentBack = chain.filter((t) => isAcceptanceFollowUpOf(t, row.taskId));
+  const sentBack = chain.filter((t) => isAcceptanceFollowUpOf(db, t.id, row.taskId));
 
   // A product call is open while the task still names it, the builder has not accepted it, and no follow-up
   // was sent back for it (Change It files one).

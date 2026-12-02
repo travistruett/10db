@@ -302,7 +302,12 @@ these stores. Add a line here when a migration adds or changes a store.
   - `unproven_follow_ups` holds the fix task a run's unproven criteria were filed as and its `round`, keyed by the
     source run, which cascades. The fix task is SET NULL, so a deleted fix task leaves a row that says the run's
     fix is gone. `store/unproven-follow-ups.ts`: `setUnprovenFollowUp` inserts or replaces the task and round,
-    `unprovenFollowUpOf` reads a run's row, and `fixRoundOf` answers a fix task's round, 1 for any other task.
+    `unprovenFollowUpOf` reads a run's row, and `fixRoundOf` answers a fix task's round counted along its whole
+    follow-up chain: the higher of its own row's round (1 when it has none) and one more than the fix tasks the
+    chain already holds.
+  - `acceptance_follow_ups` links a task filed from an acceptance check (a Send Back, or a sweep or Spend More fix)
+    to its source task, keyed by the follow-up; both cascade. `insertAcceptanceFollowUp` writes the row in the write
+    that files the task, and `isAcceptanceFollowUpOf` reads it, so editing the task's description never detaches it.
   - `workstreams.loop` (not null, default false) says the project ran a Linear project to done when the run was
     made. `insertWorkstream` stamps it once from `projectLoop` (`store/linear-loop.ts`, the app setting
     `linear-loop.<projectId>` read through `LinearLoop`, null when unset or damaged), so turning the loop off never

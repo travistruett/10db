@@ -15,6 +15,9 @@ import {
   insertTask,
   insertWatchpointFollowUp,
   insertWorkstream,
+  latestDoneWorkstream,
+  patchTask,
+  patchWorkstream,
   seedProject,
   setTaskStatus,
   transitionWorkstream,
@@ -29,7 +32,9 @@ let close: () => void;
 let store: Store;
 
 beforeEach(() => {
-  const test = createTestStore();
+  // Each write is a second later, so a run's landing time and its last patch can differ.
+  let tick = 0;
+  const test = createTestStore(() => new Date(Date.UTC(2026, 0, 1) + 1000 * tick++));
   store = test.store;
   close = test.close;
 });
@@ -119,6 +124,34 @@ describe('whether an issue landed verified, on real rows', () => {
       insertAcceptanceFollowUp(ctx, root, { criteria: [CRITERION], note: 'Change it.' }),
     ).value;
     expect(issueVerified(store.db, root)).toBe(false);
+    land(sentBack.id, 'met');
+    expect(issueVerified(store.db, root)).toBe(true);
+  });
+
+  it('decides by the newest landing, which a later patch to an older run does not displace', () => {
+    const root = rooted();
+    land(root, 'product_call');
+    const sentBack = store.write((ctx) =>
+      insertAcceptanceFollowUp(ctx, root, { criteria: [CRITERION], note: 'Change it.' }),
+    ).value;
+    land(sentBack.id, 'met');
+    const older = latestDoneWorkstream(store.db, root);
+    if (older === undefined) throw new Error('the root has no finished run');
+    store.write((ctx) => {
+      patchWorkstream(ctx, older.id, null, { attempt: 2 });
+    });
+    expect(issueVerified(store.db, root)).toBe(true);
+  });
+
+  it('counts a Send Back follow-up through its stored link, whatever its description now says', () => {
+    const root = rooted();
+    land(root, 'product_call');
+    const sentBack = store.write((ctx) =>
+      insertAcceptanceFollowUp(ctx, root, { criteria: [CRITERION], note: 'Change it.' }),
+    ).value;
+    store.write((ctx) => {
+      patchTask(ctx, sentBack.id, { description: 'Reworded by the builder.' });
+    });
     land(sentBack.id, 'met');
     expect(issueVerified(store.db, root)).toBe(true);
   });

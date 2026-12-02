@@ -3235,6 +3235,22 @@ export const unprovenFollowUps = sqliteTable('unproven_follow_ups', {
 });
 
 /**
+ * The task an acceptance check filed `taskId` to finish: what the builder sent back from an acceptance card, or an
+ * unproven-checks fix. A stored link, so editing the task's words never detaches it. Gone with either task.
+ */
+export const acceptanceFollowUps = sqliteTable('acceptance_follow_ups', {
+  taskId: text('task_id')
+    .$type<TaskId>()
+    .primaryKey()
+    .references(() => tasks.id, { onDelete: 'cascade' }),
+  sourceTaskId: text('source_task_id')
+    .$type<TaskId>()
+    .notNull()
+    .references(() => tasks.id, { onDelete: 'cascade' }),
+  createdAt: createdAt(),
+});
+
+/**
  * A call the builder allowed in a project from now on (Always in this project, trust line §5): the limit its
  * card named, or none, and a one-line target every judge reads. Gone with its project.
  */
