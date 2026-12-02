@@ -12,7 +12,9 @@
   that begins and ends between two flushes emits nothing.
 
 - The line is `queueOrder` with the work the builder watches in the UI Workbench first: a pass's pages and its
-  copy's setup task (`QueuedTask.setsUpPass`), so a freed lane goes to them before the background queue.
+  copy's setup task (`QueuedTask.setsUpPass`), so a freed lane goes to them before the background queue. That
+  work also takes one lane over the daemon-wide cap per pass (`roomForLane`: a copy setup, or a pass's first
+  running lane), so the builder never waits on background runs; the account's and the pass's caps still hold.
 - A tick reads the queued runs in a fixed number of queries however many are queued: the per-run checks in
   `launchLine`, `endlessWait` and `branchSnapshot` take the run's row, task, project, account and batch, who
   holds a claim, the deadlock records and the dependency waits from `TickReads` (`tick-reads.ts`), never from

@@ -670,7 +670,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     // a freed lane goes to it before the background queue, however long that queue is.
     const watched = (ws: WorkstreamRow): number => {
       const task = reads.task(ws.taskId);
-      return task.passId !== null || task.setsUpPass !== null ? 0 : 1;
+      return reads.passOf(task) !== undefined || task.setsUpPass !== null ? 0 : 1;
     };
     const line = reads.runs.toSorted((a, b) => watched(a) - watched(b) || queueOrder(a, b));
     // Open passes whose page this tick held for Your folder being off the pass's branch.
@@ -683,7 +683,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         !overCaps &&
         global >= opts.caps.global &&
         (warm ??= warmLanes()).length === 0 &&
-        !reads.passOf(reads.task(ws.taskId))
+        watched(ws) !== 0
       ) {
         if (!opts.runner.isRunning(ws.id)) found(ws.id, queueWait.lane());
         continue;
@@ -779,6 +779,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           projectId: project.id,
           accountId: account.id,
           pass: inPass && { id: inPass.id, pageCap: inPass.pageCap },
+          setsUp: task.setsUpPass,
           global: opts.caps.global,
           maxLanes: project.maxLanes,
           accountCap: account.laneCap,

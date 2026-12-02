@@ -1412,7 +1412,9 @@ describe('UI Workbench passes', () => {
     expect(launched.map((l) => l.id)).toEqual([again.id]);
   });
 
-  it("gives a freed lane to a pass's copy setup before background work queued earlier", async () => {
+  it("starts a pass's copy setup at the daemon-wide cap, ahead of background work queued earlier", async () => {
+    const running = queue();
+    expect(await scheduler({ global: 1 }).tick()).toBe(1);
     const background = queue();
     const project = seedProject(store, { delivery: 'pull_request', areas: PAGES });
     const { pass, batch } = openPass(project);
@@ -1434,8 +1436,9 @@ describe('UI Workbench passes', () => {
         first: { model: 'claude-sonnet-5-5', effort: 'medium' },
       });
     });
+    // The one lane is taken: the setup the builder waits on starts over the cap, the background run waits.
     expect(await scheduler({ global: 1 }).tick()).toBe(1);
-    expect(launched.map((l) => l.id)).toEqual([setup.id]);
+    expect(launched.map((l) => l.id)).toEqual([running.workstream.id, setup.id]);
     expect(launched.map((l) => l.id)).not.toContain(background.workstream.id);
   });
 
