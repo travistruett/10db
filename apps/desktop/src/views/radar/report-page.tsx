@@ -27,6 +27,7 @@ import { useResearchRun } from '../../daemon/radar-queries';
 import { useTopicNames } from '../../daemon/radar-topic-queries';
 import { runLabel } from './run-label';
 import { ContentWidth } from '../../shell/content-width';
+import { HINTED_MENU_WIDTH, MenuItemText } from '../../shell/menu-item-text';
 import { EmptyState } from '../../shell/empty-state';
 import { PageIntro } from '../../shell/page-intro';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
@@ -209,7 +210,7 @@ function LoadedReport({
                 ) : (
                   <>
                     {filed ? <DiscussReport run={run} projects={projects} /> : null}
-                    <Menu position="bottom-end" withinPortal>
+                    <Menu position="bottom-end" withinPortal width={HINTED_MENU_WIDTH}>
                       <Menu.Target>
                         <Tooltip label="More" openDelay={500}>
                           <ActionIcon variant="default" size="input-sm" aria-label="More">
@@ -218,7 +219,12 @@ function LoadedReport({
                         </Tooltip>
                       </Menu.Target>
                       <Menu.Dropdown>
-                        <Menu.Item onClick={again.start}>Run Again</Menu.Item>
+                        <Menu.Item onClick={again.start}>
+                          <MenuItemText
+                            label="Run Again"
+                            hint="Checks the same thing now and files a new report."
+                          />
+                        </Menu.Item>
                         {filed && run.topicId === null ? (
                           <Menu.Item
                             onClick={() => {
@@ -228,7 +234,10 @@ function LoadedReport({
                               });
                             }}
                           >
-                            Check This Regularly
+                            <MenuItemText
+                              label="Check This Regularly"
+                              hint="Makes a topic from this check, so Radar repeats it on a schedule and reports only what changed."
+                            />
                           </Menu.Item>
                         ) : null}
                         {run.conversationId === null ? null : (
@@ -237,7 +246,10 @@ function LoadedReport({
                               setSessionOpen(true);
                             }}
                           >
-                            See What It Did
+                            <MenuItemText
+                              label="See What It Did"
+                              hint="The run's session, read only: what it searched, read and decided."
+                            />
                           </Menu.Item>
                         )}
                       </Menu.Dropdown>

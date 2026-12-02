@@ -56,10 +56,12 @@ function RunRow({
   run,
   selected,
   fresh,
+  onPicked,
 }: {
   readonly run: ResearchRunDto;
   readonly selected: boolean;
   readonly fresh: boolean;
+  readonly onPicked: () => void;
 }) {
   const now = useNow();
   const mark =
@@ -99,7 +101,7 @@ function RunRow({
           <span className={classes['age']}>{shortAge(run.startedAt, now)}</span>
         </span>
       </Link>
-      <RunRowMenu run={run} />
+      <RunRowMenu run={run} onPicked={onPicked} />
     </div>
   );
 }
@@ -108,10 +110,12 @@ function TopicRow({
   topic,
   selected,
   unread,
+  onPicked,
 }: {
   readonly topic: ResearchTopicDto;
   readonly selected: boolean;
   readonly unread: boolean;
+  readonly onPicked: () => void;
 }) {
   const paused = topic.state === TopicState.Paused;
   const Icon = topic.rhythm?.every === TopicEvery.OnRelease ? IconTag : IconClock;
@@ -146,7 +150,7 @@ function TopicRow({
           ) : null}
         </span>
       </Link>
-      <TopicRowMenu topic={topic} selected={selected} />
+      <TopicRowMenu topic={topic} selected={selected} onPicked={onPicked} />
     </div>
   );
 }
@@ -257,6 +261,7 @@ export function RadarPanel({
                 topic={topic}
                 selected={topic.id === selectedTopicId}
                 unread={unreadTopics.has(topic.id)}
+                onPicked={onPicked}
               />
             ))}
             {folderRuns.length === 0 ? null : (
@@ -267,6 +272,7 @@ export function RadarPanel({
                     run={run}
                     selected={run.id === selectedRunId}
                     fresh={isReadyToRead(run) && !seen.has(run.id)}
+                    onPicked={onPicked}
                   />
                 ))}
                 {all || folderRuns.length <= ONE_OFFS_SHOWN ? null : (

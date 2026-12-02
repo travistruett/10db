@@ -179,6 +179,14 @@ function Loaded({
         opened: asking,
         onClose: () => {
           setAsking(false);
+          // Help came from the address; once closed, a reload or Forward doesn't open it again.
+          if (help)
+            void navigate({
+              to: '/radar/topics/$topicId',
+              params: { topicId: topic.id },
+              search: starter === undefined ? {} : { starter },
+              replace: true,
+            });
         },
         content: <TopicAssistant topic={topic} projects={projects} />,
       }}

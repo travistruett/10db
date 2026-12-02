@@ -18,6 +18,15 @@ export function homeReports(runs: readonly ResearchRunDto[]): readonly ResearchR
   return runs.filter((run, i) => i < RECENT || isReadyToRead(run));
 }
 
+/** A line of Markdown as plain text: no heading or list marks, emphasis, code ticks or link targets. */
+function plainLine(markdown: string): string {
+  return markdown
+    .replace(/^\s*(#{1,6}\s+|[-*+]\s+|\d+\.\s+|>\s*)/, '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/(\*\*|__|\*|_|`)/g, '')
+    .trim();
+}
+
 function isFiled(run: ResearchRunDto): boolean {
   return run.state === ResearchRunState.Filed || run.state === ResearchRunState.CutShort;
 }
@@ -62,7 +71,8 @@ export function HomeReports({
         {runs.map((run) => {
           const label = runLabel(run, names);
           const filed = isFiled(run);
-          const headline = filed && run.brief !== null ? firstSentence(run.brief) : label;
+          const found = filed && run.brief !== null ? plainLine(firstSentence(run.brief)) : '';
+          const headline = found === '' ? label : found;
           const ready = isReadyToRead(run);
           const fresh = ready && !seen.has(run.id);
           const meta = [
