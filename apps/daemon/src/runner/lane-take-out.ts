@@ -24,7 +24,7 @@ import {
 } from '../delivery';
 import type { EventBus } from '../events';
 import { SecretHandling } from '../git';
-import { CardTier, noteOnFailedCard, postNotice } from '../inbox';
+import { addToFailedCard, CardTier, noteOnFailedCard, postNotice } from '../inbox';
 import { findClaimed } from '../watcher';
 import { withoutStartDirt } from './start-dirt';
 
@@ -162,6 +162,36 @@ export function releaseReplacedLaneRun(w: WriteContext, id: WorkstreamId): void 
     line: 'The replaced run’s files may still be in Your folder',
     body: `A new run of this task starts in place of a failed one whose work was not taken out of Your folder. What the failed run committed is on branch ${lane.lane}; any of its files still in Your folder stay there, and the new run starts with them.`,
   });
+}
+
+/**
+ * A failed lane run whose take-out could not move its files, or has not run, keeps its claims; a
+ * queued task that needs one of them gives them up here rather than wait for the builder to answer
+ * the run's card. The card says so, with where the work is and that Retry takes the areas again.
+ * Answers whether it released anything: it does nothing unless the run is still failed, is its
+ * task's newest run and holds claims, so a Retry or a new start since the caller read it wins.
+ */
+export function releaseFailedLaneClaims(
+  w: WriteContext,
+  id: WorkstreamId,
+  waiter: string,
+): boolean {
+  const row = getWorkstreamRow(w.tx, id);
+  const lane = laneBranchOf(row);
+  if (row.state !== WorkstreamState.Failed || lane === null || !isLatest(w.tx, row)) return false;
+  if (releaseClaims(w, id) === 0) return false;
+  const note = `10db gave up this run’s areas because “${waiter}” waits for them. Its files may still be in Your folder; what it committed is on branch ${lane.lane}. Retry takes the areas again and puts the work back.`;
+  if (!addToFailedCard(w, row, note))
+    postNotice(w, {
+      projectId: row.projectId,
+      tier: CardTier.Notice,
+      taskId: row.taskId,
+      key: `lane-claims-released:${row.taskId}`,
+      tone: 'warning',
+      line: 'The failed run gave up its areas to a waiting task',
+      body: note,
+    });
+  return true;
 }
 
 /** Every claim another workstream of the project holds now. */

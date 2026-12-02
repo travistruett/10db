@@ -1,8 +1,10 @@
 import {
   BatchState,
   EventType,
+  isTerminal,
   QUEUE_WAIT_LINE_MAX,
   QueueWaitKind,
+  WorkstreamState,
   type BatchDto,
   type QueueWait,
   type TaskId,
@@ -127,6 +129,13 @@ const ENDED_BATCH: ReadonlySet<string> = new Set([
   BatchState.Closed,
 ]);
 
+/** Names a failed run that holds a claim and the card its answer waits on. */
+export function failedHolderWords(holderTitle: string, card: string | null): string {
+  return card === null
+    ? `${holderTitle}, which failed`
+    : `${holderTitle}, which failed and waits for you on "${card}"`;
+}
+
 /** The plain words of each wait the scheduler records, with whether it can end by itself. */
 export const queueWait = {
   lane: (): FoundWait => ({
@@ -229,19 +238,31 @@ export const queueWait = {
       on: { taskId: dep.taskId, workstreamId: dep.failedRunId },
     };
   },
+  /**
+   * A claim another run holds. A failed holder whose card is open waits for the builder's answer there,
+   * which can end; a finished holder, or a failed one with no card, never frees it by itself.
+   */
   claim: (input: {
     readonly name: string;
     readonly holderTitle: string;
     readonly holder: { readonly taskId: TaskId; readonly workstreamId: WorkstreamId };
-    readonly holderEnded: boolean;
-  }): FoundWait => ({
-    kind: QueueWaitKind.Claim,
-    line: input.holderEnded
-      ? `for ${input.name}, still held by ${input.holderTitle}, which has finished`
-      : `for ${input.holderTitle} to finish with ${input.name}`,
-    endless: input.holderEnded,
-    on: input.holder,
-  }),
+    readonly holderState: WorkstreamState;
+    /** The title of the failed holder's open card, if it has one. */
+    readonly card: string | null;
+  }): FoundWait => {
+    const onCard = input.holderState === WorkstreamState.Failed && input.card !== null;
+    const ended = isTerminal(input.holderState) && !onCard;
+    return {
+      kind: QueueWaitKind.Claim,
+      line: onCard
+        ? `for ${input.name}, still held by ${failedHolderWords(input.holderTitle, input.card)}`
+        : ended
+          ? `for ${input.name}, still held by ${input.holderTitle}, which has finished`
+          : `for ${input.holderTitle} to finish with ${input.name}`,
+      endless: ended,
+      on: input.holder,
+    };
+  },
   /** 10db reached its daily limit in the project; this run it started itself starts tomorrow or on Carry On Today. */
   ceiling: (): FoundWait => ({
     kind: QueueWaitKind.Ceiling,

@@ -25,7 +25,9 @@
   counts a path held as the lane's tip has it as committed. A waiting or failed lane run keeps its claims:
   `lane-take-out.ts` moves a failed run's work onto the lane, puts its files back, records the kept work the
   kept-work gate restores before every Retry (`takingOut` holds the run), then releases the claims
-  (`decisions/2026-11-26-a-commit-directly-lane-commits-on-its-own-branch-until-its-gate-passes.md`).
+  (`decisions/2026-11-26-a-commit-directly-lane-commits-on-its-own-branch-until-its-gate-passes.md`). A failed
+  run whose take-out kept them still gives them up once a queued task needs one and no take-out is running
+  (`releaseFailedLaneClaims`, called by the scheduler; `decisions/2026-12-02-a-failed-lane-run-gives-up-claims-a-queued-lane-waits-for.md`).
 - Acceptance pass: how the runner checks criteria after the last gate, sends back through a resumable `fix`, and leaves the `acceptance` card is in `acceptance/AGENTS.md`.
 - A task has one failed card (`inbox/failed-card.ts`, fold key `failed:<taskId>`): `flagFailedRun`, which the runner and
   startup recovery call, folds a later run's failure into the open card. The card then speaks for that run: its body,

@@ -3,7 +3,6 @@ import {
   ClaimKind,
   CopyStep,
   Delivery,
-  isTerminal,
   passHeldAreas,
   FOLDER_HOLD_WAIT_NOTICE_KEY,
   FolderAsker,
@@ -85,10 +84,10 @@ import {
   type AwaitedClaim,
 } from '../mcp';
 import { createTickReads, type TickReads } from './tick-reads';
-import { untakenMessages } from '../runner';
+import { releaseFailedLaneClaims, untakenMessages } from '../runner';
 import { roomForLane } from './lane-room';
 import { passLaunch, PassLaunch } from './pass-launch';
-import { queueWait, type FoundWait, type QueueWaits } from './queue-waits';
+import { failedHolderWords, queueWait, type FoundWait, type QueueWaits } from './queue-waits';
 import { FREE_SESSION_WAIT_KEY, freeSessionWait, laneToYield, type WarmLane } from './warm-yield';
 
 /** The notice key of a queued task that waits for a claim another task holds. */
@@ -164,6 +163,11 @@ export interface SchedulerOptions {
    */
   readonly keptWork: {
     ready(run: Pick<WorkstreamRow, 'id' | 'state' | 'taskId' | 'batchId' | 'projectId'>): boolean;
+    /**
+     * Whether a take-out of a failed run's work is queued or running. Such a run keeps its claims; one
+     * with none to wait for gives them up to a queued task that needs them. Without it none is waited for.
+     */
+    isTakingOut?(id: WorkstreamId): boolean;
   };
   /** Where each tick records what every queued run it passed over waits for. */
   readonly waits?: QueueWaits;
@@ -325,12 +329,17 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
   function waitForClaim(
     reads: TickReads,
     id: WorkstreamId,
+    projectId: ProjectId,
     notice: WorkstreamDto['notice'],
     conflict: NonNullable<ReturnType<typeof claimConflict>>,
   ): void {
     if (notice !== null && notice.key !== CLAIM_WAIT_NOTICE_KEY) return;
     const holder = reads.holder(conflict.heldBy);
-    const line = `Waits for ${holder.title} to finish with ${conflict.name}`;
+    const card = reads.holderCard(projectId, holder);
+    const line =
+      card === null
+        ? `Waits for ${holder.title} to finish with ${conflict.name}`
+        : `Waits for ${conflict.name}, still held by ${failedHolderWords(holder.title, card)}`;
     if (notice?.line === line) return;
     opts.state.write((ctx) => {
       setWorkstreamNotice(ctx, id, {
@@ -511,6 +520,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
 
   function claimWait(
     reads: TickReads,
+    projectId: ProjectId,
     conflict: NonNullable<ReturnType<typeof claimConflict>>,
   ): FoundWait {
     const holder = reads.holder(conflict.heldBy);
@@ -518,8 +528,50 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       name: conflict.name,
       holderTitle: holder.title,
       holder: { taskId: holder.taskId, workstreamId: holder.workstreamId },
-      holderEnded: isTerminal(holder.state),
+      holderState: holder.state,
+      card: reads.holderCard(projectId, holder),
     });
+  }
+
+  /**
+   * A failed lane run keeps its claims until its take-out has moved its files, and for good when the
+   * take-out could not. A queued run that needs one of them takes it from the failed run now, rather
+   * than wait for the builder to answer the failed card; a failed run whose take-out is still queued or
+   * running keeps them. The card says what was given up, and a Retry takes the areas again.
+   */
+  function freeFailedLaneClaims(reads: TickReads): void {
+    for (const ws of reads.runs) {
+      if (opts.runner.isRunning(ws.id)) continue;
+      const task = reads.task(ws.taskId);
+      const ask = claimAskOf(
+        reads,
+        ws,
+        task,
+        reads.project(ws.projectId),
+        reads.passOf(task) ?? null,
+      );
+      const waiter = task.title;
+      // Each release empties one failed run's claims, so the loop ends.
+      for (;;) {
+        const conflict = reads.claimConflict(ask);
+        if (conflict === null) break;
+        const holder = reads.holder(conflict.heldBy);
+        if (
+          holder.state !== WorkstreamState.Failed ||
+          opts.keptWork.isTakingOut?.(holder.workstreamId) === true
+        )
+          break;
+        const released = opts.state.write((ctx) =>
+          releaseFailedLaneClaims(ctx, holder.workstreamId, waiter),
+        );
+        reads.launched();
+        if (!released) break;
+        opts.logger.info(
+          { component: 'scheduler', workstreamId: holder.workstreamId, waiter: ws.id },
+          'a failed lane run gave up its claims to a queued task',
+        );
+      }
+    }
   }
 
   /** Why a run's batch is not open: its copy waits for the copy in progress, or is being cut. */
@@ -546,7 +598,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       claimAskOf(reads, ws, task, project, reads.passOf(task) ?? null),
     );
     if (conflict === null) return null;
-    const claim = claimWait(reads, conflict);
+    const claim = claimWait(reads, ws.projectId, conflict);
     return claim.endless ? claim : null;
   }
 
@@ -578,6 +630,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           if (!opts.runner.isRunning(ws.id)) found(ws.id, queueWait.machine());
         return 0;
       }
+      freeFailedLaneClaims(reads);
       return launchLine(reads, snapshot, found, launchedIds);
     } finally {
       if (opts.waits) {
@@ -878,9 +931,9 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       }
       const conflict = reads.claimConflict(ask);
       if (conflict !== null) {
-        waitForClaim(reads, ws.id, notice, conflict);
+        waitForClaim(reads, ws.id, ws.projectId, notice, conflict);
         reportLongParks(reads, ws, ask);
-        found(ws.id, claimWait(reads, conflict));
+        found(ws.id, claimWait(reads, ws.projectId, conflict));
         continue;
       }
       if (!opts.keptWork.ready(getWorkstream(db, ws.id))) {

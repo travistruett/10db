@@ -72,7 +72,7 @@ import { ManualClock } from '../clock';
 import { ClaimWaits, parkedClaims, parkOnClaim } from '../mcp';
 import { createEventBus, createStateStore, type EventBus, type StateStore } from '../events';
 import { createGit, GitTrustError } from '../git';
-import { createInboxService, type InboxService } from '../inbox';
+import { createInboxService, flagFailedRun, type InboxService } from '../inbox';
 import { createStatusService } from '../status';
 import { silentLogger } from '../log';
 import { recoverOnStartup, systemProcesses } from '../recovery';
@@ -158,7 +158,10 @@ function scheduler(
   caps = { global: 4 },
   awaited: ReadonlySet<WorkstreamId> = new Set(),
   // The launch rule for saved Workbench work is the delivery harness's (kept-work-start.test.ts).
-  keptWork: { ready(run: WorkstreamDto): boolean } = { ready: () => true },
+  keptWork: {
+    ready(run: WorkstreamDto): boolean;
+    isTakingOut?(id: WorkstreamId): boolean;
+  } = { ready: () => true },
   waits?: ReturnType<typeof createQueueWaits>,
   claimWaits?: ClaimWaits,
 ) {
@@ -694,6 +697,49 @@ describe('scheduler', () => {
       expect(await scheduler(undefined, undefined, undefined, undefined, waits).tick()).toBe(1);
       expect(launched.map((l) => l.id)).toEqual([a.workstream.id]);
       expect(held(a.workstream.id)).toEqual(['api', 'ui']);
+    });
+
+    // Value: protects=queued lanes launch while a failed lane run's card is unanswered, and Retry takes its areas again; fails_when=a failed lane run keeps claims a queued lane needs, or Retry cannot take them back; why_new=core claims and recovery, the Ampsio incident where seven lanes sat behind one unanswered out-of-moves card; no_claim=real take-out outcomes against git, or the wording on screen.
+    it('gives up the claims of a failed lane run a queued lane waits for, unless its take-out is running, and takes them again on Retry', async () => {
+      const failed = queue({}, ['api']);
+      const waiter = add(failed.project, ['api']);
+      claim(failed.workstream.id, failed.project, 'api');
+      state.write((ctx) => {
+        patchWorkstream(ctx, failed.workstream.id, null, {
+          branch: 'main',
+          laneBranch: '10db/lane-failed',
+        });
+        transitionWorkstream(ctx, failed.workstream.id, { to: 'STARTING', fence: null });
+        transitionWorkstream(ctx, failed.workstream.id, { to: 'FAILED', fence: null });
+        flagFailedRun(ctx, getWorkstreamRow(ctx.tx, failed.workstream.id), {
+          body: 'Out of moves.',
+        });
+      });
+
+      // A take-out still moving its files keeps the claims.
+      const takingOut = { ready: () => true, isTakingOut: () => true };
+      expect(await scheduler(undefined, undefined, takingOut).tick()).toBe(0);
+      expect(held(failed.workstream.id)).toEqual(['api']);
+
+      expect(await scheduler().tick()).toBe(1);
+      expect(launched.map((l) => l.id)).toEqual([waiter.workstream.id]);
+      expect(held(failed.workstream.id)).toEqual([]);
+      expect(held(waiter.workstream.id)).toEqual(['api']);
+      const card = listInbox(store.db, { states: ['OPEN'] }).find((c) =>
+        c.targets.some((t) => t.workstreamId === failed.workstream.id),
+      );
+      expect(card?.body).toContain('Retry');
+      expect(card?.body).toContain('10db/lane-failed');
+
+      // Retry queues the run again; once the other lane is done it takes its area back.
+      moveWorkstream(failed.workstream.id, 'QUEUED');
+      state.write((ctx) => {
+        for (const to of ['RUNNING', 'VERIFYING', 'DONE'] as const)
+          transitionWorkstream(ctx, waiter.workstream.id, { to, fence: null });
+        releaseClaims(ctx, waiter.workstream.id);
+      });
+      expect(await scheduler().tick()).toBe(1);
+      expect(held(failed.workstream.id)).toEqual(['api']);
     });
 
     it('launches a run parked on a claim holding it once it frees, and says once in the Inbox when the wait passes an hour', async () => {
