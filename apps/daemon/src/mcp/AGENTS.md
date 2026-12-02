@@ -87,3 +87,10 @@
   propose it again if it is new. The judge accepts a `done_task_N` only when that task already did everything the
   proposal asks, and a builder who set `ProposalFiled` to ask still gets the card. A repeat of a waiting
   proposal joins its card (`inbox/proposal-join.ts`), and the `note` names how many lanes asked.
+- `propose` of a `new_task` (a prerequisite too) or a `change_task` that asks again for what the builder turned down on
+  the same task (`answeredNoCandidates`: a new task answered Not Now, a change task rejected, over every lane of the
+  task) is held: it is resolved as rejected, no card is raised, and the tool's `note` carries the earlier answer and the
+  builder's own words (`heldNote`, `not-now-match.ts`). A match is the word-overlap rule (`overlappingNotNow`) or the
+  judge's `proposal_match` choosing a `declined_N` candidate (`findProposalRepeat`, which compares only those when the
+  proposal joins no open work). The match is made across the two kinds, so a reworded change to the task's settings is
+  held by an earlier Not Now on a new task, and the other way round. Different work is raised as before.

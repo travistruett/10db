@@ -1,4 +1,4 @@
-import { and, desc, eq, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import {
   InboxState,
   ProposalKind,
@@ -9,7 +9,6 @@ import {
   type ProjectId,
   type ProposalId,
   type TaskId,
-  type WorkstreamId,
 } from '@10db/contracts';
 import * as schema from '../schema';
 import type { DbReader } from './store';
@@ -103,11 +102,16 @@ export function doneTaskCandidates(
     .filter((task) => landed.has(task.id));
 }
 
-/** How many of a lane's answered-no proposals a new proposal is compared with, newest first. */
+/** How many of a task's answered-no proposals a new proposal is compared with, newest first. */
 export const ANSWERED_NO_CANDIDATES = 20;
+
+/** The kinds of proposal that ask for work, so a no to one is a no to the others' same ask. */
+const WORK_KINDS = [ProposalKind.NewTask, ProposalKind.ChangeTask] as const;
 
 export interface AnsweredNoCandidate {
   readonly id: ProposalId;
+  /** A new task was answered Not Now; a change to a task was rejected. */
+  readonly kind: (typeof WORK_KINDS)[number];
   readonly title: string;
   readonly body: string;
   /** What the builder wrote with the answer; null when nothing. */
@@ -115,18 +119,19 @@ export interface AnsweredNoCandidate {
 }
 
 /**
- * The new-task proposals one lane raised that the builder turned down on a card of their own (Not Now),
- * newest first and bounded. A proposal that was merged into open work or joined another's card was never
- * put to the builder, so it is not one.
+ * The new-task and change-task proposals the lanes of one task raised that the builder turned down on a card
+ * of their own (Not Now, or Reject), newest first and bounded. A proposal that was merged into open work or
+ * joined another's card was never put to the builder, so it is not one.
  */
 export function answeredNoCandidates(
   db: DbReader,
   projectId: ProjectId,
-  workstreamId: WorkstreamId,
+  taskId: TaskId,
 ): AnsweredNoCandidate[] {
   return db
     .select({
       id: schema.proposals.id,
+      kind: schema.proposals.kind,
       title: schema.proposals.title,
       body: schema.proposals.body,
       note: schema.proposals.rationale,
@@ -145,13 +150,16 @@ export function answeredNoCandidates(
       and(
         eq(schema.proposals.projectId, projectId),
         eq(schema.proposals.status, 'rejected'),
-        eq(schema.proposals.kind, ProposalKind.NewTask),
-        sql`json_extract(${schema.sources.ref}, '$.workstreamId') = ${workstreamId}`,
+        inArray(schema.proposals.kind, WORK_KINDS),
+        sql`json_extract(${schema.sources.ref}, '$.workstreamId') in (select ${schema.workstreams.id} from ${schema.workstreams} where ${schema.workstreams.taskId} = ${taskId})`,
       ),
     )
     .orderBy(desc(schema.proposals.createdAt), desc(schema.proposals.id))
     .limit(ANSWERED_NO_CANDIDATES)
-    .all();
+    .all()
+    .flatMap(({ kind, ...rest }) =>
+      kind === ProposalKind.NewTask || kind === ProposalKind.ChangeTask ? [{ ...rest, kind }] : [],
+    );
 }
 
 /**

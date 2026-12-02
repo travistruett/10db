@@ -166,7 +166,7 @@ import { queuedBehind } from './claim-deadlock-pairs';
 import { parkOnClaim } from './claim-parks';
 import { reportClaimDeadlock } from './claim-deadlock-report';
 import { matchEarlierFollowUps } from './follow-up-match';
-import { notNowReason, overlappingNotNow } from './not-now-match';
+import { heldNote, overlappingNotNow } from './not-now-match';
 import { findProposalRepeat, type ProposalRepeat } from './proposal-match';
 import type { Judge } from '../judge';
 import { createPlanToolHandlers, PLAN_TOOL_DESCRIPTIONS } from './plan-tools';
@@ -747,7 +747,7 @@ export function createToolHandlers(
       }
       // The judge is asked before the write, which can't wait on it; the write checks its answer still holds.
       const repeatOf =
-        input.kind === ProposalKind.NewTask && input.prerequisite !== true
+        input.kind === ProposalKind.NewTask || input.kind === ProposalKind.ChangeTask
           ? findProposalRepeat(
               { judge: deps.judge, db, log: deps.log },
               {
@@ -757,6 +757,7 @@ export function createToolHandlers(
                 ownScope: ownScope(getTask(db, getWorkstreamRow(db, workstreamId).taskId)),
                 title: input.title,
                 body: input.body,
+                openWork: input.kind === ProposalKind.NewTask && input.prerequisite !== true,
               },
             )
           : Promise.resolve(null);
@@ -902,6 +903,7 @@ export function createToolHandlers(
           // A repeat of open work joins it, when what the judge matched is still open: a note on the task,
           // or one more lane on the waiting proposal's card.
           const joinRepeat = (found: ProposalRepeat): Out<'propose'> | null => {
+            if (found.kind === 'declined') return null;
             if (found.kind === 'task') {
               const task = getTask(ctx.tx, found.taskId);
               if (task.status === TaskStatus.Done) {
@@ -957,6 +959,30 @@ export function createToolHandlers(
               note: `Another lane already proposed this work as "${other.title}", so 10db added yours to its card instead of raising another (${String(asked)} lanes asked). The builder's answer to that card answers yours. Don't propose it again.`,
             };
           };
+          // What the builder turned down on this task's lanes is theirs to have decided: asked again, in other
+          // words or as the other kind of proposal, the lane gets the answer back and no card is raised.
+          if (input.kind === ProposalKind.NewTask || input.kind === ProposalKind.ChangeTask) {
+            const turnedDown = answeredNoCandidates(ctx.tx, project.id, ws.taskId);
+            const judged =
+              repeat?.kind === 'declined'
+                ? turnedDown.find((e) => e.id === repeat.proposalId)
+                : undefined;
+            const held = judged ?? overlappingNotNow(input, turnedDown);
+            if (held !== null) {
+              resolveProposal(ctx, proposalId, {
+                status: 'rejected',
+                rationale: `Asks again for ${held.id}, which the builder turned down`,
+              });
+              if (judged !== undefined && repeat !== null)
+                recordJudgeOutcome(ctx, repeat.callId, JudgeOutcome.Acted);
+              return record(
+                'propose',
+                input.opId,
+                { proposalId, taskId: null, principleId: null, note: heldNote(held) },
+                ctx,
+              );
+            }
+          }
           const joined = repeat === null ? null : joinRepeat(repeat);
           if (joined !== null) return record('propose', input.opId, joined, ctx);
           if (input.kind === ProposalKind.PlanReview) {
@@ -1015,18 +1041,6 @@ export function createToolHandlers(
             stepCapReached: stepFilings(ctx.tx, ws) >= MAX_FOLLOW_UPS,
             prerequisite: input.prerequisite,
           });
-          // Work the builder answered Not Now is theirs to decide again, however it is worded or sized: a
-          // narrower prerequisite included. The card names the earlier answer.
-          const declined =
-            input.kind === ProposalKind.NewTask
-              ? overlappingNotNow(input, answeredNoCandidates(ctx.tx, project.id, workstreamId))
-              : null;
-          if (declined !== null)
-            return raiseCard(
-              [filing.file ? null : filing.reason, `${notNowReason(declined)}.`]
-                .filter((s) => s !== null)
-                .join(' '),
-            );
           if (!filing.file) return raiseCard(filing.reason);
           if (isRuleAsking(ctx.tx, project.id, DecisionRule.ProposalFiled))
             return raiseCard('You asked to decide these yourself.', DecisionRule.ProposalFiled);
