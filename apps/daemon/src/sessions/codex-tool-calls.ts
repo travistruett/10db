@@ -66,6 +66,7 @@ const McpItem = z.looseObject({
 const WebSearchItem = z.looseObject({
   type: z.literal('webSearch'),
   id: Id,
+  status: z.string().optional(),
   query: z.string().nullable().optional(),
   action: z
     .looseObject({ type: z.string(), url: z.string().nullable().optional() })
@@ -312,7 +313,13 @@ function untitled(item: unknown, times: ItemTimes): UntitledToolCall[] {
     const query = web.data.query ?? null;
     return [
       {
-        ...common(web.data.id, 'web_search', statusOf('', times, false), times, undefined),
+        ...common(
+          web.data.id,
+          'web_search',
+          statusOf(web.data.status ?? '', times, false),
+          times,
+          undefined,
+        ),
         kind: 'web',
         query: query === '' ? null : query,
         url,

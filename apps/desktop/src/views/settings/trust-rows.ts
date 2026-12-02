@@ -25,7 +25,7 @@ const ROWS: Readonly<Record<TrustSwitchKey, Omit<TrustRow, 'key'>>> = {
     providers:
       "On: Claude in auto mode judges each search and fetch, with no card; Claude on a model auto mode doesn't run is judged by 10db's judge. Off: no session searches or fetches without asking.",
     whileOn:
-      "Codex searches the web live on OpenAI's servers, so 10db's judge doesn't see a search or page URL before it is fetched.",
+      "Codex's web tool runs on OpenAI's servers, but each page address and query goes through 10db's judge first. A search Codex runs by itself, outside its hook, is not judged.",
   },
   projectInstructions: {
     label: 'Project Instructions',

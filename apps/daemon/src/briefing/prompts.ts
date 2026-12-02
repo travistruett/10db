@@ -479,7 +479,7 @@ const SANDBOX_RULES = [
 
 /** What a Codex session's web search is, with the Web switch on. */
 const CODEX_WEB_RULE =
-  "Your web search runs live on OpenAI's servers, where 10db's judge sees no search or page URL before it is fetched: put nothing from the project, its code or its secrets in a query or a URL.";
+  "Your web search runs live on OpenAI's servers, and 10db's judge reads each page address and query the hook sees, but not a search Codex runs itself: put nothing from the project, its code or its secrets in a query or a URL.";
 
 /** Codex has no auto mode, and a command it cannot run loses its output instead of stopping on a prompt. */
 const CODEX_HOSTS_RULE =

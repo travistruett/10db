@@ -5,6 +5,7 @@ import { DeniedBy } from '@10db/contracts';
 import { z } from 'zod';
 import { PatchHunk } from '../trust';
 import type { ClaudeDenial } from './claude-tool-calls';
+import { codexWebCalls, isCodexWebTool } from './codex-web-call';
 import { judgedVerdict } from './session-judge';
 import type { AgentSessionCore } from './types';
 
@@ -134,6 +135,7 @@ export function guardCalls(hook: HookInput): readonly GuardCall[] | null {
     const input = InputRecord.safeParse(hook.tool_input ?? {});
     return input.success ? [{ toolName: name, input: input.data, hunk: null }] : null;
   }
+  if (isCodexWebTool(name)) return codexWebCalls(hook.tool_input);
   return null;
 }
 
@@ -159,7 +161,7 @@ function ranForBuilder(ran: { command: string; exitCode: number; output: string 
 
 function unreadable(toolName: string): string {
   if (toolName === 'apply_patch') return '10db could not read this patch, so it was refused.';
-  if (toolName === 'Bash' || toolName.startsWith('mcp__'))
+  if (toolName === 'Bash' || toolName.startsWith('mcp__') || isCodexWebTool(toolName))
     return '10db could not read this call, so it was refused.';
   return `10db does not allow the tool "${toolName}" in this session.`;
 }
@@ -190,7 +192,7 @@ export async function judgeHookCall(
   };
   const calls = guardCalls(hook);
   if (calls === null) return refused(refusedByTenDb(unreadable(hook.tool_name)));
-  if (calls.length === 0)
+  if (calls.length === 0 && !isCodexWebTool(hook.tool_name))
     return refused(refusedByTenDb('10db found no file path in this patch, so it was refused.'));
   for (const call of calls) {
     if (signal.aborted)

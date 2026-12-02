@@ -277,6 +277,40 @@ describe('judgeHookCall', () => {
     expect(answer.allow ? '' : answer.reason).toContain('Plan writes no code');
   });
 
+  // Codex's web tool reaches the hook as `webrun`: each page and query is judged as Claude's WebFetch and WebSearch.
+  it("judges Codex's web tool as the session judges a web call, and refuses a call it cannot read", async () => {
+    const access: ShapeAccess = {
+      checkout: '/w/repo',
+      home: '/Users/b',
+      protectedReads: [],
+      filesDir: '/d/chats/c1',
+      sandboxRoots: [],
+      judge: JudgeKind.Native,
+    };
+    const spec: Spec = {
+      ...ALLOW_ALL,
+      preToolUse: (req) =>
+        judgeShapeCall({ toolName: req.toolName, toolInput: req.input, cwd: req.cwd }, access),
+    };
+    const web = (tool_input: unknown): HookInput => ({ tool_name: 'webrun', tool_input });
+    const page = (ref_id: string) => web({ open: [{ ref_id }] });
+    expect(
+      await judgeHookCall(spec, page('https://docs.djangoproject.com/en/6.1/releases/6.1/'), NEVER),
+    ).toEqual({ allow: true });
+    expect(
+      await judgeHookCall(spec, web({ search_query: [{ q: 'django 6.1 release notes' }] }), NEVER),
+    ).toEqual({ allow: true });
+    for (const refused of [
+      page('http://docs.djangoproject.com/'),
+      page('https://localhost/admin'),
+      page('file:///etc/passwd'),
+      web({ open: [{ ref_id: 'https://docs.djangoproject.com/' }], weather: [{ location: 'x' }] }),
+      web({}),
+      web({ response_length: 'long' }),
+    ])
+      expect(await judgeHookCall(spec, refused, NEVER)).toMatchObject({ allow: false });
+  });
+
   // The hook's `tool_use_id` is the item's id, so a refusal is told with it for the item's tool call to carry.
   describe('who refused a call', () => {
     const call: HookInput = { ...bash('make'), tool_use_id: 'call-9' };
