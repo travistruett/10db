@@ -19,6 +19,7 @@ fn main() {
             "open_preview",
             "drop_preview_picks",
             "flash_preview_pick",
+            "close_preview",
             "preview_target",
             "add_pick",
             "remove_pick",
