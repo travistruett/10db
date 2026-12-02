@@ -226,7 +226,7 @@ export const queueWait = {
   }),
   keptWork: (): FoundWait => ({
     kind: QueueWaitKind.KeptWork,
-    line: 'for its saved Workbench work to go back in Your folder',
+    line: 'for the failed run’s work to come out of Your folder',
     endless: false,
     on: null,
   }),

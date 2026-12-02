@@ -85,6 +85,7 @@ import {
   applySkippedChoice,
   createDeliveryJobs,
   createKeptWorkGate,
+  putBackAtStart,
   skipFollowUpStarter,
   type DeliveryJobs,
   type KeptWorkGate,
@@ -608,6 +609,7 @@ export async function createTestEngine(
   const mcpUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/mcp`;
   const frames = createLiveFrames();
   const laneLive = createLiveRegistry();
+  const folderHold = createFolderHold({ state, bus });
   const created = createRunner({
     judge: triageJudge,
     // The daemon's own git and gh, as `startDaemon` resolves them.
@@ -626,6 +628,20 @@ export async function createTestEngine(
       gate: (_batchId, _signal, run) => run(),
       atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
     },
+    // As the daemon does: the run's saved work goes back once it holds its lane and claims.
+    putBackSaved: (id, signal) =>
+      putBackAtStart(
+        {
+          state,
+          jobs,
+          folderHold,
+          logger: silentLogger,
+          putBack: (input) =>
+            putBackKeptWork({ state, git, inbox, jobs, logger: silentLogger, clock }, input),
+        },
+        id,
+        signal,
+      ),
     clock,
     logger: silentLogger,
     // No test declares an AWS profile; one that did would have no CLI to ask.
@@ -668,17 +684,8 @@ export async function createTestEngine(
   });
   runner = created;
   // As start.ts wires it: a failed Your-folder run of a Commit Directly project leaves the folder.
-  // The scheduler's kept-work gate holds the run's Retry meanwhile, then puts the work back.
-  const folderHold = createFolderHold({ state, bus });
-  const keptWork = createKeptWorkGate({
-    state,
-    jobs,
-    folderHold,
-    logger: silentLogger,
-    onWorkQueued: () => undefined,
-    putBack: (input) =>
-      putBackKeptWork({ state, git, inbox, jobs, logger: silentLogger, clock }, input),
-  });
+  // The scheduler's kept-work gate holds the run's Retry meanwhile; the run's start puts the work back.
+  const keptWork = createKeptWorkGate({ onWorkQueued: () => undefined });
   const unsubscribeLaneTakeOut = subscribeLaneTakeOut(
     bus,
     { state, folderHold, git, jobs, logger: silentLogger },

@@ -36,7 +36,6 @@ import {
   getProject,
   getTask,
   getTaskMessageRow,
-  getWorkstream,
   getWorkstreamRow,
   lastTakeOut,
   listBatchIds,
@@ -158,11 +157,12 @@ export interface SchedulerOptions {
   /** Accounts with no model profile yet: their queued work is left alone, not claimed and given back each tick. */
   readonly modelWait?: Pick<ModelListWait, 'holds'>;
   /**
-   * Whether a run may launch as far as its task's saved Workbench work goes (call 33): false while
-   * its work is put back in its checkout. Asked last, of a run every other check would launch now.
+   * Whether a run may launch as far as its task's saved Workbench work goes (call 33): false while a
+   * take-out is moving a failed run's work out of Your folder. It writes nothing: the work goes back
+   * only once the run holds its lane and claims. Asked last, of a run every other check would launch now.
    */
   readonly keptWork: {
-    ready(run: Pick<WorkstreamRow, 'id' | 'state' | 'taskId' | 'batchId' | 'projectId'>): boolean;
+    ready(run: Pick<WorkstreamRow, 'id'>): boolean;
     /**
      * Whether a take-out of a failed run's work is queued or running. Such a run keeps its claims; one
      * with none to wait for gives them up to a queued task that needs them. Without it none is waited for.
@@ -926,8 +926,6 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       }
       const leaseUntil = new Date(opts.clock.now().getTime() + opts.leaseMs).toISOString();
       const ask = claimAskOf(reads, ws, task, project, inPass);
-      // Last, just before the claim, and only with the claim free: a put-back starts only for a run
-      // that would launch now, and never writes where another lane holds the area.
       // A task queued behind the one it deadlocked with twice waits its turn; the launch ends a turn that is over.
       const turn = reads.queuingPairs(ws.id).find((pair) => !turnOver(db, pair))?.queued ?? null;
       if (turn !== null) {
@@ -948,7 +946,9 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         found(ws.id, claimWait(reads, ws.projectId, conflict));
         continue;
       }
-      if (!opts.keptWork.ready(getWorkstream(db, ws.id))) {
+      // With the claim free: a Retry waits while its failed work leaves Your folder. Nothing is put
+      // back here; the run's own start does that once it holds its lane and claims.
+      if (!opts.keptWork.ready(ws)) {
         found(ws.id, queueWait.keptWork());
         continue;
       }

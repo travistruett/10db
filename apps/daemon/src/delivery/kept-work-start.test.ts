@@ -10,6 +10,7 @@ import {
   WorkstreamState,
   type ProjectInput,
   type TaskDto,
+  type WorkstreamDto,
 } from '@10db/contracts';
 import {
   insertChat,
@@ -26,11 +27,11 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { startTaskWithPlan } from '../team';
-import { createKeptWorkGate, subscribeKeptWorkLanding } from './index';
+import { createKeptWorkGate, putBackAtStart, subscribeKeptWorkLanding } from './index';
 
 // Workbench spec §5.4, call 33: an ordinary start of a task taken out of a pass puts its saved work
-// back in the checkout it runs in before any lane can launch, names a file that did not go back on
-// its thread, and the saved work's ref goes once the work lands.
+// back in the checkout it runs in once the run holds its lane and claims, names a file that did not
+// go back on its thread, and the saved work's ref goes once the work lands.
 
 let h: DeliveryHarness;
 afterEach(() => {
@@ -74,15 +75,22 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
     return getWorkstream(h.store.db, id);
   };
 
-  /** What the scheduler does before a launch: asks the gate, and on no, waits for the put-back. */
-  async function launchable(task: TaskDto): Promise<void> {
-    const gate = createKeptWorkGate(h.ctx);
-    expect(gate.ready(runOf(task))).toBe(false);
-    await h.jobs.idle();
-    expect(gate.ready(runOf(task))).toBe(true);
+  /** The run holds its lane and claims: the scheduler has started it. */
+  function starting(task: TaskDto): WorkstreamDto {
+    const run = runOf(task);
+    h.state.write((ctx) => {
+      transitionWorkstream(ctx, run.id, { to: WorkstreamState.Starting, fence: null });
+    });
+    return runOf(task);
   }
 
-  it('puts the work back in Your folder before its run can launch, and changes nothing before', async () => {
+  /** What a run does as it starts, once it holds its lane and claims. */
+  async function putBack(task: TaskDto): Promise<void> {
+    const run = starting(task);
+    await putBackAtStart(h.ctx, run.id, new AbortController().signal);
+  }
+
+  it('puts the work back in Your folder as its run starts, and changes nothing before', async () => {
     h = createDeliveryHarness({}, { trigger: false });
     const task = taskWithSavedWork();
 
@@ -92,8 +100,14 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
     // The cut wrote nothing of the saved work: a start refused there would leave it as it was.
     expect(read(h.repo, 'src/api/a.ts')).toBe('a\n');
     expect(getTaskKeptWork(h.store.db, task.id)).not.toBeNull();
+    // A run waiting in the queue is asked about and writes nothing, however often.
+    const gate = createKeptWorkGate(h.ctx);
+    expect(gate.ready(runOf(task))).toBe(true);
+    await putBackAtStart(h.ctx, runOf(task).id, new AbortController().signal);
+    await h.jobs.idle();
+    expect(read(h.repo, 'src/api/a.ts')).toBe('a\n');
 
-    await launchable(task);
+    await putBack(task);
 
     expect(read(h.repo, 'src/api/a.ts')).toBe('kept\n');
     expect(read(h.repo, 'src/api/new.ts')).toBe('new\n');
@@ -101,37 +115,39 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
     expect(notices(task)).toEqual(['Put back its saved UI Workbench work: 2 files.']);
   });
 
-  it('waits for a chat’s turn before it writes in Your folder, and goes back once the turn ends', async () => {
+  it('waits for a chat’s turn before it writes in Your folder, and goes back at the next start', async () => {
     h = createDeliveryHarness({ delivery: 'local' } satisfies Partial<ProjectInput>);
     const task = taskWithSavedWork();
-    const run = startTaskWithPlan(h.state, task.id);
+    const queued = startTaskWithPlan(h.state, task.id);
     const chat = h.state.write((ctx) => {
       const id = mintId('Chat');
       const conv = insertConversation(ctx, {
-        projectId: run.projectId,
+        projectId: queued.projectId,
         owner: { kind: ConversationOwnerKind.Chat, id },
         profile: ConversationProfile.Explore,
         state: ConversationState.IdleCold,
       });
       return insertChat(ctx, {
         id,
-        projectId: run.projectId,
+        projectId: queued.projectId,
         conversationId: conv.id,
         title: 'Retry login',
         tabPosition: 0,
       }).id;
     });
-    h.ctx.folderHold.takeTurn(run.projectId, chat);
-    const gate = createKeptWorkGate(h.ctx);
+    h.ctx.folderHold.takeTurn(queued.projectId, chat);
+    const run = starting(task);
 
-    expect(gate.ready(run)).toBe(false);
-    await h.jobs.idle();
-    // Nothing went back while the chat held the folder, and the gate asks again.
+    // A start stopped while it waits for the chat's turn writes nothing and leaves the work saved.
+    const stopped = new AbortController();
+    const waiting = putBackAtStart(h.ctx, run.id, stopped.signal);
+    stopped.abort();
+    await waiting;
     expect(read(h.repo, 'src/api/a.ts')).toBe('a\n');
+    expect(getTaskKeptWork(h.store.db, task.id)).not.toBeNull();
+
     h.ctx.folderHold.releaseTurn(chat);
-    expect(gate.ready(run)).toBe(false);
-    await h.jobs.idle();
-    expect(gate.ready(run)).toBe(true);
+    await putBackAtStart(h.ctx, run.id, new AbortController().signal);
     expect(read(h.repo, 'src/api/a.ts')).toBe('kept\n');
   });
 
@@ -143,7 +159,7 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
 
     h.starter.startTask(task.id);
     await h.jobs.idle();
-    await launchable(task);
+    await putBack(task);
 
     expect(read(h.repo, 'src/api/a.ts')).toBe('moved on\n');
     expect(read(h.repo, 'src/api/new.ts')).toBe('new\n');
@@ -153,37 +169,32 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
     expect(getTaskKeptWork(h.store.db, task.id)).not.toBeNull();
   });
 
-  it('puts the work back in a separate copy before its run can launch', async () => {
+  it('puts the work back in a separate copy as its run starts', async () => {
     h = createDeliveryHarness({}, { trigger: false });
     const task = taskWithSavedWork({ workspaceMode: WorkspaceMode.Worktree });
 
     const batch = h.starter.startTask(task.id);
     await h.jobs.idle();
-    await launchable(task);
+    await putBack(task);
 
     const path = getBatch(h.store.db, batch.id).worktreePath ?? '';
     expect(read(path, 'src/api/a.ts')).toBe('kept\n');
     expect(existsSync(join(h.repo, 'src/api/new.ts'))).toBe(false);
   });
 
-  it('launches a local run only once its saved work is back in Your folder, after a restart too', async () => {
+  it('puts a local run’s saved work back once, and a start after a restart finds it back', async () => {
     h = createDeliveryHarness({ delivery: 'local' } satisfies Partial<ProjectInput>);
     const task = taskWithSavedWork();
-    const run = startTaskWithPlan(h.state, task.id);
-    const gate = createKeptWorkGate(h.ctx);
-
-    expect(gate.ready(run)).toBe(false);
-    // Asked again before the put-back has run, it queues no second one.
-    expect(gate.ready(run)).toBe(false);
+    startTaskWithPlan(h.state, task.id);
     expect(read(h.repo, 'src/api/a.ts')).toBe('a\n');
-    await h.jobs.idle();
 
-    expect(gate.ready(run)).toBe(true);
+    await putBack(task);
     expect(read(h.repo, 'src/api/a.ts')).toBe('kept\n');
     expect(notices(task)).toEqual(['Put back its saved UI Workbench work: 2 files.']);
-    // A restart's gate knows nothing of the put-back: it finds the work already back.
-    expect(createKeptWorkGate(h.ctx).ready(run)).toBe(true);
-    expect(getWorkstream(h.store.db, run.id).state).toBe(WorkstreamState.Queued);
+
+    // The run starts again after a restart: the saved work is gone from the record, so nothing more is written.
+    await putBackAtStart(h.ctx, runOf(task).id, new AbortController().signal);
+    expect(notices(task)).toEqual(['Put back its saved UI Workbench work: 2 files.']);
   });
 
   it.each([
@@ -218,12 +229,11 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
         h.starter.startTask(task.id);
         await h.jobs.idle();
       }
-      const gate = createKeptWorkGate(h.ctx);
-      expect(gate.ready(runOf(task))).toBe(false);
+      const run = starting(task);
 
-      // What the scheduler asked about changes before the put-back's job runs.
+      // The run or its batch changes before the start's put-back runs.
       act(task);
-      await h.jobs.idle();
+      await putBackAtStart(h.ctx, run.id, new AbortController().signal);
 
       expect(read(h.repo, 'src/api/a.ts')).toBe('a\n');
       expect(existsSync(join(h.repo, 'src/api/new.ts'))).toBe(false);
@@ -238,7 +248,7 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
     const task = taskWithSavedWork();
     const batch = h.starter.startTask(task.id);
     await h.jobs.idle();
-    await launchable(task);
+    await putBack(task);
     expect(h.git$('for-each-ref', keptRef(task))).not.toBe('');
 
     // The run commits the work that went back, as its commit tool would.
@@ -260,9 +270,10 @@ describe('a local run of a task with saved UI Workbench work', () => {
     const unsubscribe = subscribeKeptWorkLanding(h.bus, h.ctx);
     const task = taskWithSavedWork();
     const run = startTaskWithPlan(h.state, task.id);
-    const gate = createKeptWorkGate(h.ctx);
-    gate.ready(run);
-    await h.jobs.idle();
+    h.state.write((ctx) => {
+      transitionWorkstream(ctx, run.id, { to: WorkstreamState.Starting, fence: null });
+    });
+    await putBackAtStart(h.ctx, run.id, new AbortController().signal);
     expect(h.git$('for-each-ref', keptRef(task))).not.toBe('');
 
     h.settle(run.id, 'DONE');
