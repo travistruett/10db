@@ -13,6 +13,11 @@ export interface PageLoad {
   readonly overlayText: string | null;
   /** Nothing answered at the app's address: the connection was refused, reset or garbled. */
   readonly unanswered: boolean;
+  /**
+   * The first of the page's own data requests (fetch or XHR, on the app's origin) that answered 500 or more
+   * while it loaded, as its status and path; null when none did.
+   */
+  readonly dataError: { readonly status: number; readonly path: string } | null;
 }
 
 export interface Outcome {
@@ -41,7 +46,8 @@ function origin(raw: string): string {
  * app's origin is `failed` ("left the app's address"), never `elsewhere`, so a redirect to another port
  * neither counts as the app nor asks for a sign-in; another path of the app is `elsewhere`; an overlay
  * is `overlay`, even on a document that answered 500, since a dev server's build error answers so and
- * its text is what says what broke; a document that answered 500 or more is `failed`; else `clean`.
+ * its text is what says what broke; a document that answered 500 or more is `failed`; a page whose own data
+ * request answered 500 or more is `failed` too, since it shows the app's error, not its pages; else `clean`.
  */
 export function shotOutcome(appUrl: string, route: string, load: PageLoad): Outcome {
   const asked = routeUrl(appUrl, route);
@@ -63,6 +69,12 @@ export function shotOutcome(appUrl: string, route: string, load: PageLoad): Outc
   if (load.overlayText !== null) return { outcome: ShotOutcome.Overlay, reason: null };
   if (load.status !== null && load.status >= 500) {
     return { outcome: ShotOutcome.Failed, reason: `the page answered ${String(load.status)}` };
+  }
+  if (load.dataError !== null) {
+    return {
+      outcome: ShotOutcome.Failed,
+      reason: `the app's ${load.dataError.path} answered ${String(load.dataError.status)}`,
+    };
   }
   return { outcome: ShotOutcome.Clean, reason: null };
 }
