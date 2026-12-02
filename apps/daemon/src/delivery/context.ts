@@ -109,6 +109,7 @@ function flagOf(projectId: ProjectId, card: Card) {
     ...(card.escalation ? { escalation: card.escalation } : {}),
     ...(card.detail ? { detail: card.detail } : {}),
     ...(card.options ? { options: card.options } : {}),
+    ...(card.brief ? { brief: card.brief } : {}),
   };
 }
 

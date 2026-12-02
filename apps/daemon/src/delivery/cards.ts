@@ -3,6 +3,8 @@ import {
   BatchState,
   BuilderOwns,
   CardDecider,
+  clipText,
+  type CardBrief,
   type CardDecision,
   type DecisionRule,
   OPEN_INTEGRATIONS_DETAIL,
@@ -77,6 +79,8 @@ export interface Card {
   readonly decision: CardDecision;
   /** What a status card turns into if its cause stands; see `FlagInput.escalation`. */
   readonly escalation?: StatusEscalation;
+  /** What a builder card opens with; see `FlagInput.brief`. */
+  readonly brief?: CardBrief;
 }
 
 /** A refusal's words, before the step that raises it says how it closes (`forTasks`). */
@@ -99,8 +103,9 @@ function branchOffer(batch: BatchDto): Pick<Card, 'options' | 'detail'> {
       {
         label: BranchChoice.Delete,
         description: `Delete ${batch.branch ?? 'the branch'} from your repository`,
+        undo: 'no',
       },
-      { label: BranchChoice.Keep, description: 'Leave the branch where it is' },
+      { label: BranchChoice.Keep, description: 'Leave the branch where it is', undo: 'yes' },
     ],
     detail: { batchId: batch.id, [BRANCH_CARD_DETAIL]: { batchId: batch.id } },
   };
@@ -970,7 +975,7 @@ export const shipFailureFoldKey = (batchId: BatchId): string => `ship-failed:${b
  */
 function shipCard(
   batch: BatchDto,
-  text: Pick<Card, 'title' | 'body' | 'detail' | 'options'>,
+  text: Pick<Card, 'title' | 'body' | 'detail' | 'options' | 'brief'>,
 ): Card {
   return {
     ...text,
@@ -1024,10 +1029,12 @@ export const shipCards = {
       batchId: batch.id,
       workstreamId: null,
       outside: reason === OutOfMovesReason.OutsideTwice,
+      subject: batch.title,
     });
     return {
       failure: BatchFailure.GateFailed,
       card: shipCard(batch, {
+        brief: fields.brief,
         title: `Out of moves: ${gateFailureWords(check, steps)} · ${batch.title}`,
         body: [
           why,
@@ -1559,6 +1566,7 @@ export const prCards = {
       more: maxCiFixes,
       batchId: root.id,
       workstreamId: null,
+      subject: root.title,
     });
     return {
       tier: CardTier.Ask,
@@ -1568,6 +1576,7 @@ export const prCards = {
         when: "the pull request's CI passes or it ends (clearCiStop)",
       },
       decision: decidedByBuilder(BuilderOwns.OutOfMoves),
+      brief: fields.brief,
       title: `Out of moves: CI failing on ${root.title}: ${failing.map((job) => job.name).join(', ') || 'a required check'}`,
       body: [
         link,
@@ -1794,6 +1803,19 @@ export const branchCards = {
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.OneWayDoor),
+    brief: {
+      happened: clipText(
+        `${batch.branch ?? 'A branch'} holds ${commitsOf(commits.length)} found nowhere else, and its task was given up.`,
+        200,
+      ),
+      yours:
+        'Deleting a branch cannot be undone, and only you know whether that work is wanted, so 10db will not delete it.',
+      did: [
+        'Checked every other branch and origin: none of them has these commits.',
+        'Kept the branch as it was.',
+      ],
+      ifLeft: 'Stays here. The branch stays too, and nothing is deleted.',
+    },
     title: `Delete ${batch.branch ?? 'the branch'}? It holds ${commitsOf(commits.length)}`,
     body: `"${batch.title}" was given up, and its branch ${batch.branch ?? '(none)'} holds ${commitsOf(commits.length)} found on no other branch and not on origin:\n${listCommits(commits)}\n\n10db keeps it until you answer: Delete Branch removes it from your repository, so that work is gone; Keep leaves it.`,
     foldKey: branchCardKey.offer(batch.id),
@@ -1838,6 +1860,16 @@ export const branchCards = {
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.OneWayDoor),
+    brief: {
+      happened: clipText(
+        `${batch.branch ?? 'The branch'} was not deleted, because git has it checked out.`,
+        200,
+      ),
+      yours:
+        'Only you can switch that folder to another branch, and deleting the branch cannot be undone.',
+      did: ['Tried to delete the branch, and git refused.'],
+      ifLeft: 'Stays here. The branch stays too, and nothing is deleted.',
+    },
     title: `${batch.branch ?? 'The branch'} was not deleted: it is checked out`,
     body: `${batch.branch ?? 'The branch'} is checked out in ${path}, and git won't delete a branch that is in use. Switch ${path} to another branch, then answer again.`,
     foldKey: branchCardKey.offer(batch.id),
@@ -1858,6 +1890,13 @@ export const branchCards = {
     urgency: Urgency.Normal,
     closesWhen: { by: 'withdrawn', when: 'no branch under 10db/ lacks a task (branch-sweep)' },
     decision: decidedByBuilder(BuilderOwns.OneWayDoor),
+    brief: {
+      happened: `${String(held.length)} local branch${held.length === 1 ? '' : 'es'} under 10db/ ${held.length === 1 ? 'has' : 'have'} no task and hold${held.length === 1 ? 's' : ''} commits found nowhere else.`,
+      yours:
+        'Nothing records that 10db made these branches and deleting them cannot be undone, so only you can say whether the work is wanted.',
+      did: ['Checked every other branch and origin: none of them has these commits.'],
+      ifLeft: 'Stays here. The branches stay too, and nothing is deleted.',
+    },
     title: `${String(held.length)} local branch${held.length === 1 ? '' : 'es'} under 10db/ without a task`,
     body: `10db has no task for these local branches, and each holds commits found on no other branch and not on origin, so it can't tell whether they are yours and leaves them alone:\n${held
       .map(
@@ -1880,8 +1919,9 @@ export const branchCards = {
       {
         label: StrayBranchChoice.Delete,
         description: `Delete the ${String(held.length)} listed branch${held.length === 1 ? '' : 'es'}`,
+        undo: 'no',
       },
-      { label: StrayBranchChoice.Keep, description: 'Leave them where they are' },
+      { label: StrayBranchChoice.Keep, description: 'Leave them where they are', undo: 'yes' },
     ],
     detail: { [STRAY_BRANCHES_DETAIL]: held.map((entry) => entry.branch) },
   }),

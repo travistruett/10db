@@ -16,6 +16,8 @@ import {
   ReleasedWorkstreams,
   AcceptanceChoice,
   Answerer,
+  type CardBrief,
+  withBrief,
   WatchpointChoice,
   CheckChoice,
   PlanChoice,
@@ -259,6 +261,8 @@ export interface FlagInput {
   readonly options?: readonly InboxOption[];
   /** The label of the option the card recommends. */
   readonly recommendation?: string | null;
+  /** What a builder card opens with; a repo test refuses a builder card that has none. */
+  readonly brief?: CardBrief;
 }
 
 /** What a reword changes besides the body. */
@@ -338,8 +342,11 @@ export function flagCard(ctx: WriteContext, input: FlagInput): InboxItemDto {
   if (input.tier === CardTier.Status && builderDecides)
     throw new StatusCardError(`the status card "${input.title}" names the builder as its decider`);
   const closesItself = input.closesWhen.by === 'event';
+  // The brief is part of what the card says, so a repeat that keeps the builder's card keeps the new brief too.
+  const said: Record<string, Json> | undefined =
+    input.brief === undefined ? input.detail : withBrief(input.detail, input.brief, input.options);
   const stored: Record<string, Json> = {
-    ...input.detail,
+    ...said,
     ...decisionDetail(input.decision),
     ...(input.escalation === undefined || builderDecides
       ? {}
@@ -357,7 +364,7 @@ export function flagCard(ctx: WriteContext, input: FlagInput): InboxItemDto {
         updateInboxItem(ctx, existing.id, {
           title: input.title,
           body: input.body,
-          detail: { ...existing.detail, ...input.detail },
+          detail: { ...existing.detail, ...said },
         });
       return getInboxItem(ctx.tx, existing.id);
     }
@@ -378,7 +385,7 @@ export function flagCard(ctx: WriteContext, input: FlagInput): InboxItemDto {
         title: input.title,
         body: input.body,
         options: keepsBuilder ? existing.options : (input.options ?? []),
-        detail: keepsBuilder ? { ...existing.detail, ...input.detail } : stored,
+        detail: keepsBuilder ? { ...existing.detail, ...said } : stored,
       });
       // A status that became the builder's is as new to them as a card that just opened.
       if (builderDecides && !isBuilderCard(existing))

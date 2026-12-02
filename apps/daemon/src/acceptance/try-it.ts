@@ -2,12 +2,15 @@ import {
   AcceptanceChoice,
   AcceptanceVerdict,
   BatchState,
+  clipText,
   EvidenceKind,
   InboxKind,
   PullRequestState,
+  withBrief,
   WorkstreamState,
   type AcceptanceDetail,
   type BatchDto,
+  type CardBrief,
   type InboxOption,
   type WorkstreamId,
 } from '@10db/contracts';
@@ -62,9 +65,27 @@ const OPTIONS: readonly InboxOption[] = [
   {
     label: AcceptanceChoice.SendBack,
     description: 'Still broken: files a fix task with your note',
+    needsNote: true,
   },
-  { label: AcceptanceChoice.Drop, description: 'Skip: 10db stops asking about this' },
+  { label: AcceptanceChoice.Drop, description: 'Skip: 10db stops asking about this', undo: 'no' },
 ];
+
+/** What the card opens with: the change is in the builder's hands, and only they can try it. */
+function tryItBrief(input: {
+  readonly taskTitle: string;
+  readonly place: TryItPlace;
+  readonly count: number;
+}): CardBrief {
+  return {
+    happened: clipText(
+      `${input.place === TryItPlace.Installed ? 'The change is installed' : 'The change has landed'}: "${input.taskTitle}".`,
+      200,
+    ),
+    yours: `${input.count === 1 ? 'A criterion' : 'Some criteria'} for it need a device, a sign-in or your own hands, which no lane has, so only you can try it.`,
+    did: ['Checked every criterion a lane could prove.'],
+    ifLeft: 'Stays here. Nothing waits on it, and what only you can check stays unchecked.',
+  };
+}
 
 /** What the builder reads: that the change is in their hands, the steps to try, and the question. */
 export function tryItBody(input: {
@@ -143,7 +164,7 @@ export async function raiseTryItCards(
         const task = getTask(ctx.tx, row.taskId);
         const steps = owed.criteria.flatMap((c) => tryItStep(c) ?? []);
         if (steps.length === 0) return 0;
-        const detail: AcceptanceDetail = {
+        const checks: AcceptanceDetail = {
           criteria: owed.criteria.map((criterion) => ({
             criterion,
             verdict: AcceptanceVerdict.Unclear,
@@ -154,6 +175,11 @@ export async function raiseTryItCards(
           reviewFollows: false,
           tryIt: true,
         };
+        const detail = withBrief(
+          checks,
+          tryItBrief({ taskTitle: task.title, place, count: owed.criteria.length }),
+          OPTIONS,
+        );
         insertInboxItem(ctx, {
           projectId: row.projectId,
           kind: InboxKind.Acceptance,

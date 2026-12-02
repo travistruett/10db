@@ -1,9 +1,11 @@
 import {
   BuilderOwns,
   CeilingMeasure,
+  clipText,
   ProjectId,
   Urgency,
   type AutoCeilingTodayDto,
+  type CardBrief,
   type InboxAnswer,
   type InboxItemDto,
   type InboxOption,
@@ -112,6 +114,7 @@ export function autoCeilingCard(input: {
   body: string;
   options: InboxOption[];
   detail: Record<string, Json>;
+  brief: CardBrief;
 } {
   const { project, today } = input;
   // A project that moved to its fallback account is on a metered one: the dollars are what the card is about.
@@ -135,11 +138,22 @@ export function autoCeilingCard(input: {
     title,
     body,
     options: [
-      { label: AutoCeilingChoice.Carry, description: sentence(carryEffect) },
-      { label: AutoCeilingChoice.Wait, description: sentence(waitEffect) },
+      { label: AutoCeilingChoice.Carry, description: sentence(carryEffect), undo: 'no' },
+      { label: AutoCeilingChoice.Wait, description: sentence(waitEffect), undo: 'yes' },
     ],
     detail: {
       [AUTO_CEILING_DETAIL]: { projectId: project.id, day: today.day, carryOns: today.carryOns },
+    },
+    brief: {
+      happened: clipText(passed(today, project), 200),
+      yours:
+        'The limit is money you set for what 10db starts by itself, so only you can say whether to spend past it today.',
+      did: [
+        input.waiting.length === 1
+          ? 'Held 1 run until you answer.'
+          : `Held ${String(input.waiting.length)} runs until you answer.`,
+      ],
+      ifLeft: 'Stays here. The waiting runs start at local midnight, when the limit resets.',
     },
   };
 }
@@ -186,6 +200,7 @@ export function createAutoCeilingCards(deps: {
             when: 'a later day closes it (closeEarlierDays); an answer closes it',
           },
           decision: decidedByBuilder(BuilderOwns.Money),
+          brief: card.brief,
           workstreamId: null,
           title: card.title,
           body: card.body,

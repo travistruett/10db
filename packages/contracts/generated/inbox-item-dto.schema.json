@@ -55,6 +55,16 @@
           },
           "description": {
             "type": "string"
+          },
+          "undo": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no"
+            ]
+          },
+          "needsNote": {
+            "type": "boolean"
           }
         },
         "required": [
