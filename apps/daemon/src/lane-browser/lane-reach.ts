@@ -226,8 +226,13 @@ export function portVerdict(input: {
     const inALane = listeners.some((l) =>
       l.chain.some((p) => session.laneMembers.has(`${String(p.pid)}:${p.startedAt}`)),
     );
-    const holders = new Set(listeners.map((l) => l.chain[0]?.pid ?? -1));
-    if (inALane || holders.size !== 1 || holders.has(-1)) return sharedRefusal(port);
+    // One listener is the server and the rest its workers: its pid is in every listener's chain. A
+    // chain shared only above the listeners (launchd) proves nothing.
+    const oneServer = listeners.some((head) => {
+      const pid = head.chain[0]?.pid;
+      return pid !== undefined && listeners.every((l) => l.chain.some((p) => p.pid === pid));
+    });
+    if (inALane || !oneServer) return sharedRefusal(port);
     const connectTo = addressCovered(listeners.map((l) => bare(l.address)));
     if (connectTo === null) {
       return { kind: 'refused', why: `${String(port)} is not bound to loopback` };

@@ -13,6 +13,10 @@ import {
   type PortSession,
 } from './lane-reach';
 import { builderAppFor } from './builder-app';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ledgerMemberKeys } from '../sandbox';
 import { createPortOwner, systemPortReaders, type PortReaders } from './port-owner';
 import type { LaneBrowserSession } from './session';
 
@@ -381,6 +385,19 @@ describe('portVerdict: the builder app rule', () => {
       { kind: 'refused', why: "8800 is shared with a server that isn't this lane's" },
     ],
     [
+      'a server and its worker as separate listeners',
+      {
+        listeners: [
+          listener('*', chain([300, 't2'], [1, 'x'])),
+          listener('127.0.0.1', chain([310, 't4'], [300, 't2'], [1, 'x'])),
+        ],
+        compose: null,
+      },
+      withPort(8800),
+      8800,
+      owned('127.0.0.1'),
+    ],
+    [
       "a listener in another lane's ledger",
       { listeners: [listener('127.0.0.1', others)], compose: null },
       session({ builderAppPort: 8800, laneMembers: new Set(['250:t9']) }),
@@ -396,6 +413,32 @@ describe('portVerdict: the builder app rule', () => {
     ],
   ])('%s', (_name, readings, s, p, expected) => {
     expect(judge(readings, s, p)).toMatchObject(expected);
+  });
+});
+
+describe('ledgerMemberKeys', () => {
+  it("counts a lane session's ledger and not a preview's or a browser's", () => {
+    const root = mkdtempSync(join(tmpdir(), 'ledgers-'));
+    try {
+      const write = (name: string, kind: string | undefined, pid: number): void => {
+        writeFileSync(
+          join(root, name),
+          JSON.stringify({
+            version: 1,
+            ...(kind === undefined ? {} : { kind }),
+            members: [{ pid, startedAt: `t${String(pid)}`, pgid: pid }],
+          }),
+        );
+      };
+      write('10db-proc-5-aaaaaaaaaaaa.json', 'session', 10);
+      write('10db-proc-5-bbbbbbbbbbbb.json', 'preview', 11);
+      write('10db-proc-5-cccccccccccc.json', 'browser', 12);
+      // A file an older daemon wrote has no kind: it was a session's.
+      write('10db-proc-5-dddddddddddd.json', undefined, 13);
+      expect([...ledgerMemberKeys(root)].sort()).toEqual(['10:t10', '13:t13']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

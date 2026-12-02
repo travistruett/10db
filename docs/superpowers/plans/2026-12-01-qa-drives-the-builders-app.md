@@ -59,7 +59,8 @@ folder, the project has no copy app command, and the lane browser refuses a serv
 - Work only in the files each card names. In `apps/daemon/src/runner/runner.ts` change only `laneBrowserSession`
   (~line 1052), the `qaAppCommand` block (~3940) and the two places that pass it on (`buildSessionPrompt` ~4347,
   the `browser:` session ~4720). M1 is editing the rest of `runner.ts` at the same time.
-- The dev login's output, the URL it prints, and the start command's output never reach the model or a log. A
+- The dev login's output and the URL it prints never reach the model or a log, and the start command's output
+  never reaches the model; a masked tail of it may reach the daemon log. A
   failure reaches the lane only as one sentence from a closed set (`laneSignInProblem`, card 2). The storage
   state is never logged. It is cut to the app host's cookies and the app's own origin before it is handed over.
   Its session cookie is readable by a lane server on `localhost`, which is accepted (decision, Accepted costs).

@@ -43,8 +43,9 @@ state (`browser/<project id>/state.json`), cut to the cookies of the app's host 
   written back.
 - **Slow or failed sign-ins.** A sign-in still running after a second answers the call "10db is signing the
   browser in; try again in a minute". A failed one launches the browser unsigned. Its note is one sentence from
-  a closed set. The start command's output, the dev login's output and the address it printed never reach a
-  log, a note or a model.
+  a closed set. The dev login's output and the address it printed never reach a log, a note or a model. The
+  start command's output never reaches a note or a model; a masked tail of it (addresses, queries and secrets
+  masked, as the Inbox card shows it) may reach the daemon log.
 - A project with no dev login command launches unsigned.
 
 ### Brief

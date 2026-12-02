@@ -6,6 +6,7 @@ import {
   createLaneProcessWatch,
   createProcessLedger,
   LaneProcessFailure,
+  LedgerKind,
   removeProcessLedger,
   type LaneProcessSetup,
   type LedgerSweep,
@@ -159,11 +160,12 @@ export interface BrowserLedger {
 /** Creates the ledger file and holds it in the sweep at once, before the browser starts. */
 export function openBrowserLedger(deps: BrowserLedgerDeps): BrowserLedger {
   const ownPid = deps.processes.ownPid ?? process.pid;
-  const file = createProcessLedger(deps.root, ownPid);
+  const file = createProcessLedger(deps.root, ownPid, LedgerKind.Browser);
   deps.sweep.hold(file);
   const watch = createLaneProcessWatch({
     ...deps.processes,
     ledger: file,
+    ledgerKind: LedgerKind.Browser,
     ...(deps.onError === undefined ? {} : { onError: deps.onError }),
   });
   const commands = deps.commands ?? systemCommands;

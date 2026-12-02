@@ -29,6 +29,7 @@ export {
   createLedgerSweep,
   createProcessLedger,
   LaneProcessFailure,
+  LedgerKind,
   ledgerMemberKeys,
   reapLaneProcessLedgers,
   removeProcessLedger,

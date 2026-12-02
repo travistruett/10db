@@ -277,7 +277,7 @@ export function createPortOwner(
       registeredCheckouts: session.registeredCheckouts,
       loopback: session.loopback,
       builderAppPort: session.builderApp?.port ?? null,
-      laneMembers: session.builderApp === null ? new Set() : deps.laneMembers(),
+      laneMembers: port === session.builderApp?.port ? deps.laneMembers() : new Set<string>(),
     };
     const judge = (readings: PortReadings): PortJudgement =>
       portVerdict({
