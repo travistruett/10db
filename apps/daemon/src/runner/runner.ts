@@ -643,6 +643,12 @@ export interface RunnerOptions {
    * start; absent, it isn't.
    */
   readonly migrationsBase?: MigrationsBase;
+  /**
+   * Puts the run's task's saved work back in the checkout it runs in, once the run holds its lane and
+   * claims and before its first session; a run with nothing saved writes nothing. A wait that
+   * `signal` aborts leaves the work saved.
+   */
+  readonly putBackSaved: (id: WorkstreamId, signal: AbortSignal) => Promise<void>;
   /** Reads the project's eval results, to say what a covered suite last showed before a task; absent, the line says none. */
   readonly evals?: Pick<EvalsService, 'standing'>;
   readonly clock: Clock;
@@ -7341,6 +7347,29 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
+   * A retried or restarted run's saved work goes back in its checkout before its session begins, now
+   * that the run holds its lane and claims: a run waiting in the queue never has files in a shared
+   * folder. A put-back that fails is logged and the work stays saved. Stopped like a gate is.
+   */
+  async function putBackFirst(id: WorkstreamId, ctl: Control): Promise<void> {
+    const row = getWorkstreamRow(db, id);
+    if (row.nextAction.kind === 'verify' || row.state === S.Verifying) return;
+    const abort = new AbortController();
+    ctl.gateAbort = abort;
+    if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) abort.abort();
+    try {
+      await opts.putBackSaved(id, abort.signal);
+    } catch (error) {
+      opts.logger.warn(
+        { workstreamId: id, err: error instanceof Error ? error.message : String(error) },
+        'saved work not put back at start',
+      );
+    } finally {
+      ctl.gateAbort = null;
+    }
+  }
+
+  /**
    * A run that holds the migrations hazard from its start (the task names it among its areas) takes
    * its base first, as request_claim does, so a migration it generates is numbered after the base's
    * latest. A branch that can't take its base gives the hazard back: the session runs without it, and
@@ -7404,6 +7433,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         // A pass's branch takes no base and runs no migrations step: its work lands at its close.
         await baseFirst(id, ctl);
         if (await migrationsBaseFirst(id, ctl)) return;
+        await putBackFirst(id, ctl);
       }
       for (;;) {
         const row = getWorkstreamRow(db, id);

@@ -24,8 +24,9 @@ import type { DeliveryContext } from './context';
 import { jobKey, JobQueue } from './jobs';
 
 // Workbench spec §5.4, call 33: an ordinary start of a task taken out of a pass puts its saved work
-// back in the checkout it runs in before its lane can launch; a file that does not go back is named
-// on its thread. From there it is an ordinary task, and the saved work's ref goes once its work lands.
+// back in the checkout it runs in before its session begins, once the run holds its lane and claims;
+// a file that does not go back is named on its thread. From there it is an ordinary task, and the
+// saved work's ref goes once its work lands.
 
 /** Where taken-out tasks' saved work is kept, one ref each (the pass module's `keptRef`). */
 const KEPT_PREFIX = 'refs/10db/kept/';
@@ -57,13 +58,12 @@ export async function putBackForStart(
 /** What the scheduler asks, last, before it launches a run. */
 export interface KeptWorkGate {
   /**
-   * Whether the run may launch as far as its task's saved Workbench work goes. The scheduler asks it
-   * of a run every other check would launch now. A run whose task has saved work waits while a job
-   * puts the work back in the checkout it runs in (its batch's copy, or Your folder), once for that
-   * run, and launches on the tick after. Runs of a pass, runs of a batch that is not open, and runs
-   * W9 holds pass: their own rules hold them. A restart asks again; the put-back is idempotent.
+   * Whether the run may launch while a take-out of its failed work is moving files. It writes
+   * nothing: a run's saved work goes back only once the run holds its lane and claims
+   * (`putBackAtStart`), so a run that waits in the queue never leaves files in the checkout where
+   * another lane's gate would read them.
    */
-  ready(run: Pick<WorkstreamDto, 'id' | 'state' | 'taskId' | 'batchId' | 'projectId'>): boolean;
+  ready(run: Pick<WorkstreamDto, 'id'>): boolean;
   /**
    * A failed run's work is about to leave Your folder for its lane branch. Until the returned
    * function is called the run does not launch, so a Retry never starts on files the take-out is
@@ -75,48 +75,15 @@ export interface KeptWorkGate {
 }
 
 /** What the kept-work gate reads of the delivery context. */
-export type KeptWorkGateContext = Pick<
-  DeliveryContext,
-  'state' | 'jobs' | 'folderHold' | 'putBack' | 'logger' | 'onWorkQueued'
->;
+export type KeptWorkGateContext = Pick<DeliveryContext, 'onWorkQueued'>;
 
-/**
- * Whether `run` waits for its task's saved work: it is queued, its task has saved work and no pass
- * holds the task, and its batch, if it has one, is open.
- */
-function waitsForPutBack(
-  db: DbReader,
-  run: Pick<WorkstreamDto, 'state' | 'taskId' | 'batchId' | 'projectId'>,
-): boolean {
-  if (run.state !== WorkstreamState.Queued) return false;
-  const task = getTask(db, run.taskId);
-  if (getTaskKeptWork(db, task.id) === null || passHoldingTask(db, task) !== undefined)
-    return false;
-  const batch = run.batchId === null ? null : getBatch(db, run.batchId);
-  if (batch !== null && batch.state !== BatchState.Open) return false;
-  return true;
-}
-
-/**
- * Call 33's launch rule, the one invariant for every start: a run never launches before its task's
- * saved work is back in its checkout, whether it was started, started again, joined a batch or was
- * found queued after a restart. The put-back's job asks again as it runs, since the run, its batch
- * or Your folder may have changed since the scheduler asked: a run no longer waiting gets nothing
- * written, and is asked again if it comes to wait once more.
- */
+/** Holds a failed run back while its work leaves Your folder. */
 export function createKeptWorkGate(ctx: KeptWorkGateContext): KeptWorkGate {
-  const db = ctx.state.db;
-  /** Runs whose put-back has run since their work was last taken out. */
-  const back = new Set<WorkstreamId>();
-  /** Runs whose put-back is queued or running. */
-  const putting = new Set<WorkstreamId>();
   /** Runs whose failed work is leaving Your folder, with how many take-outs are still to finish. */
   const leaving = new Map<WorkstreamId, number>();
   return {
     takingOut(id) {
       leaving.set(id, (leaving.get(id) ?? 0) + 1);
-      // The take-out saves the run's work again: its next start has a put-back of its own to do.
-      back.delete(id);
       let finished = false;
       return () => {
         if (finished) return;
@@ -128,43 +95,97 @@ export function createKeptWorkGate(ctx: KeptWorkGateContext): KeptWorkGate {
       };
     },
     isTakingOut: (id) => leaving.has(id),
-    ready(run) {
-      if (leaving.has(run.id)) return false;
-      if (back.has(run.id) || !waitsForPutBack(db, run)) return true;
-      if (putting.has(run.id)) return false;
-      putting.add(run.id);
-      const batch = run.batchId === null ? null : getBatch(db, run.batchId);
-      ctx.jobs.run(
-        jobKey(batch ?? { projectId: run.projectId, worktreePath: null }, JobQueue.Cut),
-        async () => {
-          const now = getWorkstream(db, run.id);
-          if (!waitsForPutBack(db, now)) {
-            putting.delete(run.id);
+    ready: (run) => !leaving.has(run.id),
+  };
+}
+
+/** What the start's put-back reads of the delivery context. */
+export type PutBackAtStartContext = Pick<
+  DeliveryContext,
+  'state' | 'jobs' | 'folderHold' | 'putBack' | 'logger'
+>;
+
+/**
+ * Call 33's rule: a run that starts has its task's saved work back in the checkout it runs in before
+ * its session begins, whether it was started, started again, joined a batch or restarted mid-start.
+ * The run already holds its lane and claims, so nothing waits in the queue with files in the folder.
+ * Runs of a pass, runs of a batch that is not open, and runs of a task with no saved work get nothing
+ * written. In Your folder it waits for a chat's turn at the folder; a wait that `signal` cancels
+ * leaves the work saved, and the next start puts it back. The put-back is idempotent.
+ */
+export async function putBackAtStart(
+  ctx: PutBackAtStartContext,
+  id: WorkstreamId,
+  signal: AbortSignal,
+): Promise<void> {
+  const db = ctx.state.db;
+  const run = getWorkstream(db, id);
+  if (!isStartingWithSavedWork(db, run)) return;
+  const batch = run.batchId === null ? null : getBatch(db, run.batchId);
+  // The job queue runs it in order with the project's other cuts; a stopped queue never runs it, so
+  // the wait also ends when the run is stopped.
+  await new Promise<void>((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    signal.addEventListener(
+      'abort',
+      () => {
+        resolve();
+      },
+      { once: true },
+    );
+    ctx.jobs.run(
+      jobKey(batch ?? { projectId: run.projectId, worktreePath: null }, JobQueue.Cut),
+      async (jobSignal) => {
+        try {
+          // The job waited its turn: the run, its batch or Your folder may have changed since.
+          const now = getWorkstream(db, id);
+          if (signal.aborted || !isStartingWithSavedWork(db, now)) return;
+          const checkout = checkoutOf(db, now);
+          if (checkout !== getProject(db, now.projectId).repoPath) {
+            await putBackForStart(ctx, [now.taskId], checkout);
             return;
           }
-          // In Your folder the put-back writes files: it waits for a chat's turn, and is asked for again
-          // when the folder frees.
-          const inFolder = checkoutOf(db, now) === getProject(db, now.projectId).repoPath;
-          const reserved = inFolder
-            ? ctx.folderHold.reserveGit(now.projectId, 'putting saved work back in Your folder')
-            : null;
-          if (reserved?.reserved === false) {
-            putting.delete(run.id);
+          const either = AbortSignal.any([signal, jobSignal]);
+          let token: symbol;
+          try {
+            token = await ctx.folderHold.reserveGitWhenFree(
+              now.projectId,
+              'putting saved work back in Your folder',
+              { signal: either },
+            );
+          } catch {
             return;
           }
           try {
-            await putBackForStart(ctx, [now.taskId], checkoutOf(db, now));
+            await putBackForStart(ctx, [now.taskId], checkout);
           } finally {
-            if (reserved?.reserved === true) ctx.folderHold.releaseGit(reserved.token);
+            ctx.folderHold.releaseGit(token);
           }
-          putting.delete(run.id);
-          back.add(run.id);
-          ctx.onWorkQueued();
-        },
-      );
-      return false;
-    },
-  };
+        } finally {
+          resolve();
+        }
+      },
+    );
+  });
+}
+
+/**
+ * Whether `run` is starting, its task has saved work and no pass holds the task, and its batch, if
+ * it has one, is open.
+ */
+function isStartingWithSavedWork(
+  db: DbReader,
+  run: Pick<WorkstreamDto, 'state' | 'taskId' | 'batchId'>,
+): boolean {
+  if (run.state !== WorkstreamState.Starting) return false;
+  const task = getTask(db, run.taskId);
+  if (getTaskKeptWork(db, task.id) === null || passHoldingTask(db, task) !== undefined)
+    return false;
+  const batch = run.batchId === null ? null : getBatch(db, run.batchId);
+  return batch === null || batch.state === BatchState.Open;
 }
 
 /** Deletes the saved-work refs of these tasks, in the project's queue; a failure is logged. */

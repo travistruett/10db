@@ -75,7 +75,12 @@ export {
   postedImages,
   type PostedImage,
 } from './pr-pictures';
-export { createKeptWorkGate, subscribeKeptWorkLanding, type KeptWorkGate } from './kept-work-start';
+export {
+  createKeptWorkGate,
+  putBackAtStart,
+  subscribeKeptWorkLanding,
+  type KeptWorkGate,
+} from './kept-work-start';
 export {
   answerPassRetargetCard,
   queuePassSettle,
