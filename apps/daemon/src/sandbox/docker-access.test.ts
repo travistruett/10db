@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { dockerAccess, dockerEnvNames } from './docker-access';
 
@@ -5,7 +8,7 @@ const HOME = '/Users/builder';
 
 describe('dockerAccess', () => {
   it('opens the engine sockets, the one DOCKER_HOST names, and the CLI files, and nothing else', () => {
-    const { sockets, reads } = dockerAccess(HOME, {});
+    const { sockets, reads, writes } = dockerAccess(HOME, {});
     expect
       .soft(sockets, 'Docker Desktop, Colima, OrbStack and Rancher Desktop sockets')
       .toEqual(
@@ -26,9 +29,22 @@ describe('dockerAccess', () => {
           `${HOME}/.docker/config.json`,
           `${HOME}/.docker/cli-plugins`,
           `${HOME}/.docker/contexts`,
+          `${HOME}/.docker/buildx`,
+          `${HOME}/.orbstack/bin/docker`,
+          `${HOME}/Applications/OrbStack.app/Contents/MacOS/xbin`,
         ]),
       );
-    expect.soft(reads, 'no other file of ~/.docker').not.toContain(`${HOME}/.docker`);
+    expect
+      .soft(writes, "buildx's builder state, the one write")
+      .toEqual([`${HOME}/.docker/buildx`]);
+    expect
+      .soft(
+        [...new Set([...reads, ...writes].filter((path) => path.startsWith(`${HOME}/.docker/`)))]
+          .map((path) => path.slice(`${HOME}/.docker/`.length))
+          .sort(),
+        'nothing else of ~/.docker',
+      )
+      .toEqual(['bin', 'buildx', 'cli-plugins', 'config.json', 'contexts']);
 
     expect
       .soft(dockerAccess(HOME, { DOCKER_HOST: 'unix:///opt/vm/docker.sock' }).sockets, 'unix host')
@@ -48,6 +64,34 @@ describe('dockerAccess', () => {
         'a socket the profile cannot spell',
       )
       .toBe(false);
+
+    // A lane holds a write grant on buildx, so it can put a link there: the next profile must not
+    // follow it.
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'docker-access-')));
+    try {
+      mkdirSync(join(home, '.docker'));
+      mkdirSync(join(home, 'elsewhere'));
+      symlinkSync(join(home, 'elsewhere'), join(home, '.docker', 'buildx'));
+      const linked = dockerAccess(home, {});
+      expect.soft(linked.writes, 'a buildx that is a link: no write').toEqual([]);
+      expect
+        .soft(
+          linked.reads.filter((path) => path.endsWith('/buildx') || path.includes('elsewhere')),
+          'a buildx that is a link: neither it nor its target is read',
+        )
+        .toEqual([]);
+
+      // A linked ~/.docker is the builder's own: buildx opens under its real path too, before
+      // buildx has made it.
+      mkdirSync(join(home, 'dotfiles'));
+      mkdirSync(join(home, 'other'));
+      symlinkSync(join(home, 'dotfiles'), join(home, 'other', '.docker'));
+      expect
+        .soft(dockerAccess(join(home, 'other'), {}).writes, 'a linked ~/.docker')
+        .toEqual([join(home, 'other', '.docker', 'buildx'), join(home, 'dotfiles', 'buildx')]);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });
 

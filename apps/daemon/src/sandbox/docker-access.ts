@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs';
+import { lstatSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { isSandboxPath } from './profile';
 
@@ -12,6 +12,11 @@ export interface DockerAccess {
   readonly sockets: readonly string[];
   /** What the CLI and its compose plugin read: exact files and dirs, never `~/.docker` whole. */
   readonly reads: readonly string[];
+  /**
+   * The builder state buildx reads and writes on every build (current, instances, refs, activity):
+   * `~/.docker/buildx` only. Each is in `reads` too, since a write grant opens nothing for reading.
+   */
+  readonly writes: readonly string[];
 }
 
 /** Where Docker Desktop, Colima, OrbStack and Rancher Desktop put the engine's socket. */
@@ -40,10 +45,30 @@ function withRealPath(path: string): string[] {
   }
 }
 
+function isLink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
 /**
- * The sockets and reads for a project with Docker on. `config.json` is opened as the one file: the
- * CLI reads it to find the engine's context and plugins, and anything else in `~/.docker` stays shut.
- * Docker already reaches the whole host, so the file adds nothing the socket does not.
+ * buildx's builder state under `docker`, as written and under the real path of `docker`. A lane
+ * holds the write grant on this directory, so it can put a link in its place; the link's target is
+ * never resolved, and a `buildx` that is a link opens nothing, or a lane would choose what the next
+ * profile opens. Opened whether or not it exists yet: buildx makes it on its first build.
+ */
+function buildxState(docker: string): string[] {
+  const paths = [...new Set(withRealPath(docker).map((dir) => join(dir, 'buildx')))];
+  return paths.some(isLink) ? [] : paths.filter(isSandboxPath);
+}
+
+/**
+ * The sockets, reads and writes for a project with Docker on. Of `~/.docker`, `config.json` is the
+ * one file read (the CLI finds the engine's context and plugins there; its `auths` stay read-only),
+ * `buildx` the one directory written, and `cli-plugins`, `contexts` and `bin` are read; nothing else
+ * there opens. Docker already reaches the whole host, so these add nothing the socket does not.
  */
 export function dockerAccess(home: string, env: Readonly<Record<string, string>>): DockerAccess {
   const named = hostSocket(env);
@@ -51,16 +76,26 @@ export function dockerAccess(home: string, env: Readonly<Record<string, string>>
     .flatMap(withRealPath)
     .filter(isSandboxPath);
   const docker = join(home, '.docker');
+  const writes = buildxState(docker);
   const reads = [
     '/Applications/Docker.app',
     // OrbStack links /usr/local/bin/docker and the compose and buildx plugins into its bundle.
     '/Applications/OrbStack.app/Contents/MacOS/xbin',
+    // OrbStack installed without admin rights: its docker link and a bundle in ~/Applications.
+    join(home, '.orbstack', 'bin', 'docker'),
+    join(home, 'Applications', 'OrbStack.app', 'Contents', 'MacOS', 'xbin'),
     '/usr/local/lib/docker',
     join(docker, 'config.json'),
     join(docker, 'cli-plugins'),
     join(docker, 'contexts'),
+    // Docker Desktop's user install links its CLIs here, into its bundle.
+    join(docker, 'bin'),
   ].flatMap(withRealPath);
-  return { sockets: [...new Set(sockets)], reads: [...new Set(reads.filter(isSandboxPath))] };
+  return {
+    sockets: [...new Set(sockets)],
+    reads: [...new Set([...reads.filter(isSandboxPath), ...writes])],
+    writes,
+  };
 }
 
 /** The names a Docker command reads to find its engine and compose project. */
