@@ -79,6 +79,14 @@ const SENSITIVE_SAMPLES = [
   'a/b/server.pem',
 ] as const;
 
+/**
+ * A sensitive sample that a plain filter by file type also reaches, paired with an ordinary file of that type. A
+ * glob that reaches both, such as `*.json`, picks files by type rather than aiming at the secret; a broad Grep with
+ * no glob already reads the same files, so refusing it guards nothing. A glob that reaches only the sample, such as
+ * `cred*.json`, is aimed at it and is refused.
+ */
+const ORDINARY_TWINS: ReadonlyMap<string, string> = new Map([['credentials.json', 'package.json']]);
+
 /** Glob and extglob syntax; a target holding any is matched, and extglob groups are refused outright. */
 const GLOB_CHARS = /[*?[\]{}()@+!]/;
 const EXTGLOB = /[@+!*?]\(/;
@@ -100,7 +108,8 @@ export function isBroadGlob(glob: string): boolean {
 /**
  * Whether a path or glob in a Read, Grep or Glob call reaches a key, credential or secret file or git's own
  * files. A literal path is judged by name. A glob that is not broad is matched, ignoring case and with dot names
- * included, against one sample of each sensitive kind, and refused if it can reach any.
+ * included, against one sample of each sensitive kind, and refused if it can reach any that its ordinary twin of
+ * the same file type does not show it to be filtering by type.
  */
 export function targetRefused(target: string): boolean {
   if (
@@ -114,7 +123,11 @@ export function targetRefused(target: string): boolean {
   const glob = target.normalize('NFC').toLowerCase();
   // `matchesGlob` lets no wildcard match a leading dot, so both sides swap dots for a private-use character.
   const swap = (text: string): string => text.replaceAll('.', '\uE000');
-  return SENSITIVE_SAMPLES.some((sample) => matchesGlob(swap(sample), swap(glob)));
+  const matches = (path: string): boolean => matchesGlob(swap(path), swap(glob));
+  return SENSITIVE_SAMPLES.some((sample) => {
+    const twin = ORDINARY_TWINS.get(sample);
+    return matches(sample) && !(twin !== undefined && matches(twin));
+  });
 }
 
 /**

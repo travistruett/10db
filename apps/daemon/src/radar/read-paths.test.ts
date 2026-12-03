@@ -50,6 +50,10 @@ describe('refusedRead', () => {
       ['**/*', false],
       ['src/**', false],
       ['{src,docs}/**/*.md', false],
+      ['*.{json,toml,ts,md}', false],
+      ['**/*.json', false],
+      ['**/cred*.json', true],
+      ['**/credentials.*', true],
     ];
     for (const [target, refused] of targets)
       expect.soft(targetRefused(target), target).toBe(refused);
