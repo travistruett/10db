@@ -41,7 +41,15 @@ export function useRunAgain(run: ResearchRunDto, onStarted: (run: ResearchRunDto
     error: active.isError ? active.error.message : null,
     start: (): void => {
       if (topicId === null)
-        start.mutate({ text: run.input, projects: projectsOfRun(run) }, { onSuccess: onStarted });
+        start.mutate(
+          {
+            text: run.input,
+            projects: projectsOfRun(run),
+            model: run.model,
+            effort: run.effort,
+          },
+          { onSuccess: onStarted },
+        );
       else
         topicRun.mutate(undefined, {
           onSuccess: (started) => {

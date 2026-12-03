@@ -23,7 +23,8 @@ export function DiscussReport({
   const discussIn = (project: ProjectViewDto | null): void => {
     discuss.mutate(project?.id ?? null, {
       onSuccess: ({ chatId }) => {
-        (dock ?? open)(chatId);
+        if (dock === null) open(chatId);
+        else dock(chatId, 'report');
       },
     });
   };

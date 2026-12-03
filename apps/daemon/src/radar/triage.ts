@@ -283,7 +283,7 @@ export function createRadarTriage(
         setChatTitle(
           ctx,
           chat.id,
-          cutTitle(topic !== null && topic.name !== '' ? topic.name : run.input),
+          cutTitle(run.name ?? (topic !== null && topic.name !== '' ? topic.name : run.input)),
           ChatTitleSource.Builder,
         );
       });

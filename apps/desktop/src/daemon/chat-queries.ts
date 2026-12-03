@@ -6,6 +6,7 @@ import {
   ChatSearchPage,
   FullAccessPreviewDto,
   ProjectFileMatchDto,
+  type AccountId,
   type ChatId,
   type ChatPatchInput,
   type ConversationId,
@@ -25,7 +26,8 @@ export const chatKeys = {
   all: ['chats'],
   open: ['chats', 'open'],
   recent: (projectId: ProjectId) => ['chats', 'recent', projectId] as const,
-  models: (projectId: ProjectId) => ['chat-models', projectId] as const,
+  models: (projectId: ProjectId, accountId: AccountId | null = null) =>
+    ['chat-models', projectId, accountId] as const,
   files: (conversationId: ConversationId, q: string) =>
     ['conversation-files', conversationId, q] as const,
   search: (q: string) => ['chats', 'search', q] as const,
@@ -89,15 +91,18 @@ export function useRecentChats(projectId: ProjectId | null) {
 }
 
 /** What a chat in the project may run on, or the words saying why it runs none yet. */
-export function useChatModels(projectId: ProjectId | null) {
+export function useChatModels(projectId: ProjectId | null, accountId: AccountId | null = null) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: projectId === null ? ['chat-models', 'none'] : chatKeys.models(projectId),
+    queryKey: projectId === null ? ['chat-models', 'none'] : chatKeys.models(projectId, accountId),
     queryFn: async () =>
       projectId === null
         ? Promise.reject(new Error('No project'))
         : readJson(
-            await client.projects[':projectId']['chat-models'].$get({ param: { projectId } }),
+            await client.projects[':projectId']['chat-models'].$get({
+              param: { projectId },
+              query: accountId === null ? {} : { account: accountId },
+            }),
             ChatModelsDto,
           ),
     enabled: projectId !== null,

@@ -21,6 +21,7 @@ import {
   TaskStatus,
   TASK_MESSAGE_PICTURES_MAX,
   TASK_MESSAGE_PICTURES_MAX_BYTES,
+  type AccountId,
   type ChatCreateInput,
   type ChatSearchPage,
   type ChatSearchQuery,
@@ -169,7 +170,8 @@ export interface ChatService {
   patch(id: ChatId, input: ChatPatchInput): Promise<ChatDto>;
   /** The setup lines of the Full access confirmation: where this chat's settings, plugins and servers come from. */
   fullAccessPreview(id: ChatId): FullAccessPreviewDto;
-  models(projectId: ProjectId): ChatModelsDto;
+  /** What a chat in the project may run on; `accountId` asks for another account's list (Radar's picker). */
+  models(projectId: ProjectId, accountId?: AccountId): ChatModelsDto;
   /**
    * Archives the chat. On a branch with a worktree the request carries the files the builder was warned Archive
    * would lose; a later list that holds more is a `ChatArchiveWarning` with the fresh preview, and nothing changes.
@@ -242,7 +244,10 @@ export interface ChatServiceDeps {
   readonly log: Logger;
   readonly now: () => Date;
   /** The models a project's account offers for a conversation, and its default. */
-  modelsOf(projectId: ProjectId): { default: string | null; offered: readonly ShapeModelOption[] };
+  modelsOf(
+    projectId: ProjectId,
+    accountId?: AccountId,
+  ): { default: string | null; offered: readonly ShapeModelOption[] };
   /** Whether the agent of the project's account searches the web (`capabilities.webSearch`). */
   webSearchOf(projectId: ProjectId): boolean;
   /** The takeover service, read when a chat is archived (it is made after this service). */
@@ -453,8 +458,8 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       return { notes: deps.fullAccessNotes(getChat(state.db, id).projectId) };
     },
 
-    models(projectId) {
-      const models = deps.modelsOf(projectId);
+    models(projectId, accountId) {
+      const models = deps.modelsOf(projectId, accountId);
       return {
         default: models.default,
         offered: [...models.offered],

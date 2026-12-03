@@ -964,7 +964,7 @@ export interface ApiServices extends PlanRecordServices {
   stopChatWaiting(id: ChatId): ChatDto;
   /** Who holds the project's checkout now, and the branch it is on. */
   projectFolder(projectId: ProjectId): Promise<FolderDto>;
-  chatModels(projectId: ProjectId): ChatModelsDto;
+  chatModels(projectId: ProjectId, accountId?: AccountId): ChatModelsDto;
   /** What the Full access confirmation says of where the chat's setup comes from. */
   fullAccessPreview(id: ChatId): FullAccessPreviewDto;
   sessionsSettings(): SessionsSettingsDto;

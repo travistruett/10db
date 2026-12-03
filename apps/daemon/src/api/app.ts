@@ -1435,8 +1435,18 @@ export function createApp(deps: ApiDeps) {
     .get('/chats/:chatId/full-access/preview', (c) =>
       c.json(deps.services.fullAccessPreview(ChatId.parse(c.req.param('chatId')))),
     )
-    .get('/projects/:projectId/chat-models', (c) =>
-      c.json(deps.services.chatModels(ProjectId.parse(c.req.param('projectId')))),
+    .get(
+      '/projects/:projectId/chat-models',
+      validator('query', (value): { account?: AccountId | undefined } =>
+        z.object({ account: AccountId.optional() }).parse(value),
+      ),
+      (c) =>
+        c.json(
+          deps.services.chatModels(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('query').account,
+          ),
+        ),
     )
     .post('/conversations/:conversationId/send-now', (c) =>
       c.json(

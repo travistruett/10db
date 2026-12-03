@@ -38,8 +38,8 @@ import { draftKey, useSessionDraft } from '../sessions/session-drafts';
 export interface DockedCopy {
   /** The conversation region's name. */
   readonly label: string;
-  /** The first line of 10db's own setup message, which the builder did not write. */
-  readonly setupFirstLine: string;
+  /** 10db's own setup message, which the builder did not write: the first message and nothing else. */
+  readonly setup: RegExp;
   /** What the composer asks, given the agent's name when known. */
   readonly placeholder: (assistant: string | null) => string;
   /** What shows above the first reply; null for nothing. */
@@ -50,7 +50,7 @@ export interface DockedCopy {
 
 export const TOPIC_COPY: DockedCopy = {
   label: 'New Topic conversation',
-  setupFirstLine: 'New Topic draft',
+  setup: /^New Topic draft/,
   placeholder: (assistant) =>
     assistant === null ? 'Ask about this topic' : `Ask ${assistant} about this topic`,
   intro: (assistant) => (
@@ -67,15 +67,23 @@ export const TOPIC_COPY: DockedCopy = {
   modelChip: false,
 };
 
-/** A report's or a finding's discussion: the setup line is a Radar finding's or report's. */
-export const DISCUSSION_COPY: DockedCopy = {
-  label: 'Radar discussion',
-  setupFirstLine: 'Radar ',
-  placeholder: (assistant) =>
-    assistant === null ? 'Ask about this report' : `Ask ${assistant} about this report`,
-  intro: null,
-  modelChip: true,
-};
+/** What a report's or a finding's discussion is about. */
+export type DiscussionAbout = 'report' | 'finding';
+
+/**
+ * A report's or a finding's discussion. Its setup message is the fixed one the daemon sends (a line naming the id,
+ * then "Let's talk about this Radar …"), so a message of the builder's own that starts with "Radar" still shows.
+ */
+export function discussionCopy(about: DiscussionAbout): DockedCopy {
+  return {
+    label: 'Radar discussion',
+    setup: /^Radar (finding|report) \S+\n\nLet's talk about this Radar (finding|report)\./,
+    placeholder: (assistant) =>
+      assistant === null ? `Ask about this ${about}` : `Ask ${assistant} about this ${about}`,
+    intro: null,
+    modelChip: true,
+  };
+}
 
 /** The Sessions model chip for a docked chat: a change takes effect between turns. */
 function DockedModel({
@@ -144,7 +152,7 @@ export function TopicConversation({
 }) {
   /** Hides the setup message; every other item is the conversation kit's to draw. */
   const ownItem = (item: ConversationItemDto): ConversationEntry | null | undefined =>
-    item.kind === 'message' && item.text.startsWith(copy.setupFirstLine) ? null : undefined;
+    item.kind === 'message' && copy.setup.test(item.text) ? null : undefined;
   const conversation = useConversation(chat.conversationId).data ?? chat.conversation;
   const { items, loading } = useConversationItemsState(chat.conversationId);
   const live = useConversationLive(chat.conversationId);

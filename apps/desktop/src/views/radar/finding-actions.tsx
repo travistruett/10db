@@ -86,7 +86,9 @@ export function FindingActions({
   const discussIn = (project: ProjectViewDto | null): void => {
     discuss.mutate(project?.id ?? null, {
       onSuccess: ({ finding: discussed }) => {
-        if (discussed.chatId !== null) (dock ?? open)(discussed.chatId);
+        if (discussed.chatId === null) return;
+        if (dock === null) open(discussed.chatId);
+        else dock(discussed.chatId, 'finding');
       },
     });
   };
@@ -289,6 +291,7 @@ export function FindingActions({
             choice: finding.proposedDecision.choice,
             rationale: `From a Radar finding: ${finding.title}`,
           }}
+          fixedTarget={`Saved as a decision for ${where}.`}
           pending={decision.isPending}
           error={decision.error?.message ?? null}
           onSubmit={({ question, choice, rationale }) => {

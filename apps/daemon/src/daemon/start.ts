@@ -2475,8 +2475,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       inbox.withdraw(id);
     },
   });
-  const conversationModels = (projectId: ProjectId) => {
-    const project = getProject(db, projectId);
+  const conversationModels = (projectId: ProjectId, accountId?: AccountId) => {
+    const found = getProject(db, projectId);
+    // Radar's picker lists the account a run resolves to, which may not be the project's own.
+    const project = accountId === undefined ? found : { ...found, accountId };
     const inputs = routingInputs(db, project);
     return {
       default: planConversationModel(db, project, null)?.model ?? null,

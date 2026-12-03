@@ -68,7 +68,7 @@ export type FindingSize = (typeof FindingSize)[keyof typeof FindingSize];
 export const FindingConfidence = { High: 'high', Medium: 'medium', Low: 'low' } as const;
 export type FindingConfidence = (typeof FindingConfidence)[keyof typeof FindingConfidence];
 
-/** A finding's triage state. `decided` and `watching` are reserved for later milestones. */
+/** A finding's triage state. `watching` is reserved for a later milestone. */
 export const FindingState = {
   Open: 'open',
   Tasked: 'tasked',
@@ -217,7 +217,7 @@ export const StartResearchRunBody = z.strictObject({
   text: z.string().trim().min(1).max(RESEARCH_INPUT_MAX),
   projects: ResearchProjects,
   /** The model and effort the run launches on; left out or null, the account's default. */
-  model: z.string().min(1).nullable().optional(),
+  model: z.string().min(1).max(200).nullable().optional(),
   effort: z.enum(Effort).nullable().optional(),
 });
 export type StartResearchRunBody = z.infer<typeof StartResearchRunBody>;

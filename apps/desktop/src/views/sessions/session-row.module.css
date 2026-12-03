@@ -73,8 +73,8 @@
   place-items: center;
 }
 
-/* Hovered or focused, the × takes the mark's place and adds no width. A warning stays, beside the ×, so what
-   needs the builder is still readable while the pointer is on the row. */
+/* Hovered or focused, the × takes the place of a mark that is not a warning. A warning stays, beside the ×, so
+   what needs the builder is still readable while the pointer is on the row. */
 .row:hover .close,
 .row:focus-within .close {
   display: grid;

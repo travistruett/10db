@@ -151,7 +151,7 @@ export const ResearchTopicPatch = TopicBriefFields.partial().extend({
   capTokens: z.int().min(1000).max(5_000_000).nullable().optional(),
   tellMe: z.enum(TellMe).nullable().optional(),
   /** null returns the topic's runs to the account's default model and effort. */
-  model: z.string().min(1).nullable().optional(),
+  model: z.string().min(1).max(200).nullable().optional(),
   effort: z.enum(Effort).nullable().optional(),
 });
 export type ResearchTopicPatch = z.infer<typeof ResearchTopicPatch>;

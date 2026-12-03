@@ -23,7 +23,8 @@ export function DiscussingLine({ chatId }: { readonly chatId: ChatId }) {
         fz={12}
         style={{ flex: 'none' }}
         onClick={() => {
-          (dock ?? open)(chatId);
+          if (dock === null) open(chatId);
+          else dock(chatId, 'finding');
         }}
       >
         {dock === null ? 'Open Session' : 'Open Discussion'}

@@ -66,7 +66,7 @@ export interface RadarHooksDeps {
   readonly git: Pick<Git, 'fileAt' | 'folderAt'>;
   readonly mcp: { readonly url: string };
   readonly runs: Pick<RadarRuns, 'startFailed' | 'turnEnded' | 'stateChanged' | 'usage'>;
-  /** The launch at a capable tier on the account named, else the project's. */
+  /** The launch on the account named, else the project's, on the model and effort picked, else the chat default. */
   launch(projectId: ProjectId, accountId: AccountId | null, pick: RadarPick): ShapeLaunch;
   /** A folder a run's files belong in; never read by a session, only named. */
   filesDir(runId: ResearchRunId): string;

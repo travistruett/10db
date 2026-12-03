@@ -41,6 +41,7 @@ import { PinnedBarPage } from './pinned-bar-page';
 import { useFoldRadarPanel } from './radar-panel-fold';
 import { RenameRunModal } from './rename-run-modal';
 import { OpenDiscussionContext, ReportDiscussion } from './report-discussion';
+import type { DiscussionAbout } from './topic-conversation';
 import { ReportBody } from './report-body';
 import { ReportFailed } from './report-failed';
 import { ReportRunning } from './report-running';
@@ -160,7 +161,10 @@ function LoadedReport({
   const [sessionOpen, setSessionOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   // The discussion docked beside the report; a new object each time, so reopening the same chat shows it again.
-  const [discussion, setDiscussion] = useState<{ readonly chatId: ChatId } | null>(null);
+  const [discussion, setDiscussion] = useState<{
+    readonly chatId: ChatId;
+    readonly about: DiscussionAbout;
+  } | null>(null);
   // The report gives the discussion the width, as Help Me Draft does the topic form.
   useFoldRadarPanel(discussion !== null);
   const filed = run.state === ResearchRunState.Filed || run.state === ResearchRunState.CutShort;
@@ -178,8 +182,8 @@ function LoadedReport({
   const working = run.state === ResearchRunState.Queued || run.state === ResearchRunState.Running;
   const failed = run.state === ResearchRunState.Failed;
   const hashed = hash.startsWith('finding-') ? hash : null;
-  const openDiscussion = (chatId: ChatId): void => {
-    setDiscussion({ chatId });
+  const openDiscussion = (chatId: ChatId, about: DiscussionAbout): void => {
+    setDiscussion({ chatId, about });
   };
   const openTask = (taskId: TaskId): void => {
     void navigate({
@@ -200,7 +204,11 @@ function LoadedReport({
           },
           content:
             discussion === null ? null : (
-              <ReportDiscussion chatId={discussion.chatId} projects={projects} />
+              <ReportDiscussion
+                chatId={discussion.chatId}
+                about={discussion.about}
+                projects={projects}
+              />
             ),
         }}
       >

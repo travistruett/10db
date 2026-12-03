@@ -16,7 +16,6 @@ import { CREATE_SLOT_CLASS } from '../../shell/create-button';
 import { RowMark, type RowState } from './row-state';
 import classes from './session-row.module.css';
 
-/** The mark at a row's right: a spinner (a still dot under reduced motion) or a glyph, each its own shape. */
 /** The marks that say a session needs the builder or has stopped, which hovering the row does not hide. */
 const WARNING_MARKS: ReadonlySet<RowMark> = new Set([
   RowMark.NeedsYou,
@@ -24,6 +23,7 @@ const WARNING_MARKS: ReadonlySet<RowMark> = new Set([
   RowMark.Paused,
 ]);
 
+/** The mark at a row's right: a spinner (a still dot under reduced motion) or a glyph, each its own shape. */
 function MarkIcon({ mark }: { readonly mark: RowMark }): ReactNode {
   switch (mark) {
     case RowMark.Working:
