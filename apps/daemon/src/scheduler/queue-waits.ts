@@ -222,16 +222,17 @@ export const queueWait = {
   }),
   /**
    * The run's batch is not open with its copy made: still being cut, or over for good. `ahead` names
-   * the copy in progress when the batch's copy waits its turn, which no cut has begun for.
+   * how many copies of the project are at work when the batch's copy waits its turn, which no cut has
+   * begun for; 0 when it waits only for admission or the copies ahead of it in line.
    */
-  copy: (batch: BatchDto | null, ahead?: { readonly title: string } | null): FoundWait => {
+  copy: (batch: BatchDto | null, ahead?: number): FoundWait => {
     const ended = batch !== null && ENDED_BATCH.has(batch.state);
     const turn =
       ahead === undefined
         ? null
-        : ahead === null
+        : ahead === 0
           ? 'for its turn to be cut as the next copy'
-          : `for the copy in progress (${ahead.title}) to ship or be abandoned, then its turn as the next copy`;
+          : `for one of ${String(ahead)} ${ahead === 1 ? 'copy' : 'copies'} to finish its work, then its turn as the next copy`;
     return {
       kind: QueueWaitKind.Copy,
       line: ended

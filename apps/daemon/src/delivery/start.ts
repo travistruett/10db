@@ -30,7 +30,7 @@ import {
 import {
   deleteCuttingBatch,
   findUnfinishedBatch,
-  copyInProgressOf,
+  copiesAtWorkOf,
   getBatch,
   getBoardColumn,
   getProject,
@@ -42,7 +42,9 @@ import {
   insertLocalCopy,
   isLivePromoting,
   queuedCopiesOf,
+  pendingSkipFollowUps,
   queuedCopyBatchIds,
+  unfinishedCopiesOf,
   listBatches,
   listWorkstreams,
   patchBatch,
@@ -99,8 +101,8 @@ export interface BatchStarter {
   startBatch(projectId: ProjectId, input: BatchStartInput): BatchDto[];
   /**
    * One task in a local project that works in a separate copy: a new batch of its own, cut at once, or,
-   * while another copy of the project is unfinished, held until that copy ships or is abandoned
-   * (`advanceCopyQueue` then cuts it); a dependent of a task that is held joins its batch. Otherwise one
+   * while the project has as many copies at work as its lane cap allows, held until one ships or is
+   * abandoned (`advanceCopyQueue` then cuts it); a dependent of a task that is held joins its batch. Otherwise one
    * task in a pull-request project: in Your folder, a member of the open shared batch or a new
    * one titled after it; in a separate copy, always a new batch of its own.
    */
@@ -319,8 +321,9 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
 
   /**
    * One task of a local project in a copy: the CUTTING row, its journal and its run in one write, then
-   * the cut. While another copy of the project is unfinished, or another is waiting ahead of it, the
-   * journal says `queued` and no cut is queued: `advanceCopyQueue` cuts the copy in its turn. A task
+   * the cut. While the project's copies at work fill its Most Tasks at Once, or another is waiting
+   * ahead of it, or admission is held, the journal says `queued` and no cut is queued:
+   * `advanceCopyQueue` cuts the copy in its turn. A task
    * whose dependencies are all in a waiting copy joins that copy instead.
    */
   function startLocalCopy(project: ProjectDto, task: TaskDto): BatchDto {
@@ -346,7 +349,8 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       ctx.state.write((w) => insertPlannedWorkstream(w, task.id, plan, joined.id));
       return joined;
     }
-    const queued = waiting.length > 0 || copyInProgressOf(db, project.id) !== null;
+    const queued =
+      waiting.length > 0 || ctx.held() || copiesAtWorkOf(db, project.id).length >= project.maxLanes;
     const target = sharedLanding(project, [task], 'worktree');
     const root = madeWorktreeRoot(ctx.worktreeRoot);
     const plans: Plans = new Map([[task.id, plan]]);
@@ -422,10 +426,14 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
           ctx.state.write((w) => {
             deleteCuttingBatch(w, batch.id, 'every task waiting for this copy was cancelled');
           });
-      while (copyInProgressOf(db, projectId) === null) {
+      // A refused copy is deleted and takes no lane, so the loop goes on to the next in line.
+      while (
+        !ctx.held() &&
+        copiesAtWorkOf(db, projectId).length < getProject(db, projectId).maxLanes
+      ) {
         const next = queuedCopiesOf(db, projectId)[0];
         if (next === undefined) break;
-        if (cutWaitingCopy(next, liveTasksOf(next))) break;
+        cutWaitingCopy(next, liveTasksOf(next));
       }
     }
   }
@@ -456,11 +464,16 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
   }
 
   /**
-   * A local project starts only one task at a time, except a lone fix task sent with the `batchId`
-   * of its own separate copy while that copy is open or failed: it joins or reopens the copy.
+   * A local project starts only one task at a time, except a lone task sent with the `batchId` of its
+   * own separate copy: while the copy is failed any open task reopens it as a fix; while it is open
+   * only a dependent of a member or a pending follow-up of a member's run joins it. Anything else is
+   * refused here, with the reason. A follow-up's join and the builder's Add a Fix Task send the same
+   * request, so the two are told apart by what the task is, never by how it was sent.
    */
   function isCopyFixStart(project: ProjectDto, input: BatchStartInput): boolean {
-    if (input.batchId === undefined || input.taskIds.length !== 1) return false;
+    const [taskId] = input.taskIds;
+    if (input.batchId === undefined || taskId === undefined || input.taskIds.length !== 1)
+      return false;
     let batch: BatchDto;
     try {
       batch = getBatch(db, input.batchId);
@@ -468,10 +481,27 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       if (error instanceof NotFoundError) return false;
       throw error;
     }
-    return (
-      batch.projectId === project.id &&
-      (batch.state === BatchState.Open || batch.state === BatchState.Failed) &&
-      getLocalCopy(db, batch.id) !== null
+    if (
+      batch.projectId !== project.id ||
+      (batch.state !== BatchState.Open && batch.state !== BatchState.Failed) ||
+      getLocalCopy(db, batch.id) === null
+    )
+      return false;
+    if (batch.state === BatchState.Open && !belongsToOpenCopy(batch, getTask(db, taskId)))
+      throw new InvalidError(
+        'A separate copy takes a fix task only after it fails; start this task on its own',
+      );
+    return true;
+  }
+
+  /** Whether the task depends on a member of the copy or is a pending follow-up of a member's run. */
+  function belongsToOpenCopy(batch: BatchDto, task: TaskDto): boolean {
+    const members = new Set(listWorkstreams(db, { batchId: batch.id }).map((run) => run.taskId));
+    if (task.dependsOn.some((id) => members.has(id))) return true;
+    return pendingSkipFollowUps(db).some(
+      (follow) =>
+        follow.taskId === task.id &&
+        getWorkstreamRow(db, follow.sourceWorkstreamId).batchId === batch.id,
     );
   }
 
@@ -655,9 +685,11 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     sameStart?: SameStart,
   ): StartStep {
     // Nothing starts in Your folder while a separate copy's landing may have half written it.
-    const landing = copyInProgressOf(db, project.id);
-    const landingCopy = landing === null ? null : getLocalCopy(db, landing.id);
-    if (landing !== null && landingCopy !== null && isLivePromoting(landingCopy))
+    const landing = unfinishedCopiesOf(db, project.id).find((b) => {
+      const copy = getLocalCopy(db, b.id);
+      return copy !== null && isLivePromoting(copy);
+    });
+    if (landing !== undefined)
       throw new ConflictError(
         `Batch "${landing.title}": a landing is settling in your folder, so ${tasks.map((t) => t.title).join(', ')} can't start there yet. Start again once it has settled.`,
       );

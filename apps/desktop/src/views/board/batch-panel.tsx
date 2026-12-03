@@ -43,6 +43,8 @@ export interface BatchPanelProps {
   readonly workstreams: readonly WorkstreamSummaryDto[];
   /** The project's gate command, named beside a failed gate's exit code. */
   readonly gateCommand: string | null;
+  /** The batch is a separate copy of a project that delivers locally, not a pull request's worktree. */
+  readonly localCopy?: boolean | undefined;
   /** Opens the Workbench, from a Workbench pass's batch. */
   readonly onOpenWorkbench?: (() => void) | undefined;
 }
@@ -51,7 +53,13 @@ export interface BatchPanelProps {
  * Where a task's work ships: its branch, why a ship failed and what the builder can do about it. The
  * pull request link is on the drawer's status line, beside the CI link, and is not repeated here.
  */
-export function BatchPanel({ batch, workstreams, gateCommand, onOpenWorkbench }: BatchPanelProps) {
+export function BatchPanel({
+  batch,
+  workstreams,
+  gateCommand,
+  localCopy = false,
+  onOpenWorkbench,
+}: BatchPanelProps) {
   const ship = useShipBatch();
   const abandon = useAbandonBatch();
   const [fixOpen, fix] = useDisclosure(false);
@@ -70,8 +78,9 @@ export function BatchPanel({ batch, workstreams, gateCommand, onOpenWorkbench }:
   const canAbandon = batch.state === B.Open || failed;
   const path = batch.worktreePath;
   // A fix task joins a separate copy's batch; the shared batch takes tasks through the sheet. A batch
-  // is a separate copy while it has a worktree.
-  const canAddFix = path !== null && canAbandon;
+  // is a separate copy while it has a worktree. A local copy takes one only after it fails: while it is
+  // open, a run that failed is retried instead.
+  const canAddFix = path !== null && (localCopy ? failed : canAbandon);
   const note = abandonNote(batch, workstreams);
   const error = ship.error ?? abandon.error;
   // Each action clears the other's error first, so the panel shows only the latest action's refusal.
@@ -202,7 +211,13 @@ export function BatchPanel({ batch, workstreams, gateCommand, onOpenWorkbench }:
         </Alert>
       ) : null}
       {canAddFix ? (
-        <AddFixTask batch={batch} workstreams={workstreams} opened={fixOpen} onClose={fix.close} />
+        <AddFixTask
+          batch={batch}
+          workstreams={workstreams}
+          localCopy={localCopy}
+          opened={fixOpen}
+          onClose={fix.close}
+        />
       ) : null}
     </Stack>
   );

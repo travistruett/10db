@@ -1,6 +1,13 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { getBatch, getLocalCopy, listWorkstreams, patchTask, transitionBatch } from '@10db/db';
+import {
+  getBatch,
+  getLocalCopy,
+  insertSkipFollowUp,
+  listWorkstreams,
+  patchTask,
+  transitionBatch,
+} from '@10db/db';
 import { COPY_NEEDS_REVIEW, WorkstreamState, type TaskDto } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
@@ -29,13 +36,38 @@ function inCopy(title: string): TaskDto {
 }
 
 describe('a local project with a separate copy', () => {
-  it('takes a fix task into its failed copy batch and reopens it, and refuses any other batch start', async () => {
+  it('takes a fix task into its failed copy batch and reopens it, joins only a follow-up while open, and refuses any other batch start', async () => {
     const first = inCopy('Alpha');
     const batch = h.starter.startTask(first.id);
     await h.jobs.idle();
     const [run] = listWorkstreams(h.store.db, { batchId: batch.id });
     if (!run) throw new Error('no workstream');
     h.settle(run.id, WorkstreamState.Done);
+
+    // While the copy is open only a follow-up of a member's run joins; any other task waits for a failure.
+    const unrelated = inCopy('Unrelated');
+    expect(() =>
+      h.starter.startBatch(h.project.id, {
+        title: 'x',
+        taskIds: [unrelated.id],
+        batchId: batch.id,
+      }),
+    ).toThrow(/only after it fails/);
+    const followUp = inCopy('Alpha follow-up');
+    h.store.write((w) => {
+      insertSkipFollowUp(w, {
+        taskId: followUp.id,
+        sourceWorkstreamId: run.id,
+        sourceBatchId: batch.id,
+      });
+    });
+    expect(() =>
+      h.starter.startBatch(h.project.id, { title: 'x', taskIds: [followUp.id], batchId: batch.id }),
+    ).not.toThrow();
+    await h.jobs.idle();
+    expect(listWorkstreams(h.store.db, { batchId: batch.id }).map((w) => w.taskId)).toContain(
+      followUp.id,
+    );
     h.store.write((w) =>
       transitionBatch(w, batch.id, {
         to: 'FAILED',

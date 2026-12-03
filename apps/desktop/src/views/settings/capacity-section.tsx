@@ -20,6 +20,7 @@ import { SettingRow, SettingsCard } from './setting-row';
 /** The machine-wide limit's label, naming the Mac whose daemon it holds. */
 const machineLabel = (host: string | null): string => `Tasks at Once on ${host ?? 'This Mac'}`;
 const DISK_LABEL = 'Free Disk to Keep';
+const MEMORY_LABEL = 'Memory Floor';
 const GATES_LABEL = 'Gates at Once';
 const GIB = 1024 ** 3;
 
@@ -115,6 +116,8 @@ function fieldLabel(field: CapacityField, machineCap: string): string {
       return machineCap;
     case CapacityField.DiskFloorGb:
       return DISK_LABEL;
+    case CapacityField.MemoryFloorGb:
+      return MEMORY_LABEL;
     case CapacityField.GateSlots:
       return GATES_LABEL;
   }
@@ -190,6 +193,7 @@ export function CapacitySection() {
   const limits: CapacitySettingsInput = {
     machineLaneCap: current.machineLaneCap,
     diskFloorGb: current.diskFloorGb,
+    memoryFloorGb: current.memoryFloorGb,
     gateSlots: current.gateSlots,
   };
   const loaded = capacity.data !== undefined;
@@ -293,6 +297,23 @@ export function CapacitySection() {
             disabled={!loaded}
             onSave={(diskFloorGb) => {
               save.mutate({ ...limits, diskFloorGb });
+            }}
+          />
+        </SettingRow>
+        <SettingRow
+          label={MEMORY_LABEL}
+          description={`New tasks wait while the container engine has less memory free than this. 0 turns it off. Default ${String(DEFAULT_CAPACITY_SETTINGS.memoryFloorGb)} GB.`}
+        >
+          <SavedNumberInput
+            key={current.memoryFloorGb}
+            label={MEMORY_LABEL}
+            value={current.memoryFloorGb}
+            min={0}
+            max={1000}
+            suffix=" GB"
+            disabled={!loaded}
+            onSave={(memoryFloorGb) => {
+              save.mutate({ ...limits, memoryFloorGb });
             }}
           />
         </SettingRow>
