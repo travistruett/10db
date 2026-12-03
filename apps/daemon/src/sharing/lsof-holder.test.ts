@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { holderFromLsof, lsofFailureMessage, LsofUnreadableError } from './lsof-holder';
+import { lsofFailureMessage, LsofUnreadableError } from '../lsof';
+import { holderFromLsof } from './lsof-holder';
 
 describe('lsofFailureMessage', () => {
   it.each<[string, { killed?: boolean; code?: unknown }, string]>([

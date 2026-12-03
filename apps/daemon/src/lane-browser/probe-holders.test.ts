@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LsofUnreadableError } from '../lsof';
 import { parseAcceptors } from './probe-holders';
 
 const probe = { server: '127.0.0.1', port: 3000, client: '127.0.0.1', clientPort: 55555 };
@@ -26,5 +27,11 @@ describe('parseAcceptors', () => {
     ['a listener', 'p300\nn*:3000\n', []],
   ])('%s', (_name, output, expected) => {
     expect(parseAcceptors(output, probe)).toEqual(expected);
+  });
+
+  it('throws LsofUnreadableError on a pid it cannot read, never answering no holder', () => {
+    expect(() => parseAcceptors('pabc\nn127.0.0.1:3000->127.0.0.1:55555\n', probe)).toThrow(
+      LsofUnreadableError,
+    );
   });
 });
