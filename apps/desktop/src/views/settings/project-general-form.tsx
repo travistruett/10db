@@ -1,15 +1,20 @@
 import { Delivery, ProjectLanding, WorkspaceMode, type ProjectDto } from '@10db/contracts';
 import {
   Anchor,
+  Badge,
+  Group,
   NumberInput,
+  Radio,
   SegmentedControl,
   Select,
   Stack,
   TagsInput,
+  Text,
   TextInput,
 } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import type { GuideOpener } from '../../shell/page-guide';
+import { FOLDER_EXPERIMENTAL_LINE } from '../board/placement';
 import { FIELD_HOMES } from './general-field-homes';
 import { useFocusTarget } from './focus-target';
 import { shownWorkspaceMode } from './general-values';
@@ -371,24 +376,38 @@ export function ProjectGeneralForm({
           helpWidth={460}
           searchTerms={['Separate Copies', 'Your Folder', 'Default for New Tasks']}
         >
-          <SegmentedControl
+          <Radio.Group
             aria-label="Where Tasks Work"
-            fullWidth
             value={workspaceMode}
-            data={[
-              { value: WorkspaceMode.Shared, label: 'Your Folder' },
-              { value: WorkspaceMode.Worktree, label: 'Separate Copies', disabled: needsGate },
-            ]}
             onChange={(value) => {
               if (value !== WorkspaceMode.Worktree) set({ workspaceMode: WorkspaceMode.Shared });
               else
                 set(
                   pullRequests
-                    ? { workspaceMode: value }
-                    : { workspaceMode: value, localCopies: true },
+                    ? { workspaceMode: WorkspaceMode.Worktree }
+                    : { workspaceMode: WorkspaceMode.Worktree, localCopies: true },
                 );
             }}
-          />
+          >
+            <Stack gap="xs">
+              <Radio value={WorkspaceMode.Worktree} label="Separate Copies" disabled={needsGate} />
+              <Text size="xs" c="dimmed">
+                Advanced
+              </Text>
+              <Radio
+                value={WorkspaceMode.Shared}
+                label={
+                  <Group gap="xs" wrap="nowrap">
+                    Your Folder
+                    <Badge size="sm" variant="light" color="orange">
+                      Experimental
+                    </Badge>
+                  </Group>
+                }
+                description={FOLDER_EXPERIMENTAL_LINE}
+              />
+            </Stack>
+          </Radio.Group>
         </SettingRow>
         <MoveOpenTasksRow project={project} dirty={fields.dirty} />
         {pullRequests || values.localCopies ? (

@@ -177,6 +177,7 @@ describe('kill -9 mid-step', () => {
         name: 'crash',
         repoPath: repo.path,
         gateCommand: 'test -f src/x/two.txt',
+        workspaceMode: 'shared',
         defaultRigor: 'light',
         areas: [{ name: 'x', globs: ['src/x/**'] }],
       });

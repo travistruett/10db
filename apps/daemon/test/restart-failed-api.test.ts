@@ -78,6 +78,7 @@ async function failedInOpenBatch() {
     areas: [{ name: 'src', globs: ['src/**'] }],
     delivery: 'pull_request',
     prTitlePrefix: 'feat(app)',
+    workspaceMode: 'shared',
   });
   const task = await api().post(`/projects/${project.id}/tasks`, TaskDto, {
     title: 'Alpha',
@@ -146,6 +147,7 @@ describe('POST /tasks/:id/start on a task whose failed lane run kept its claims'
       gateCommand: 'true',
       areas: [{ name: 'src', globs: ['src/**'] }],
       delivery: 'local',
+      workspaceMode: 'shared',
     });
     const task = await api().post(`/projects/${project.id}/tasks`, TaskDto, {
       title: 'Alpha',

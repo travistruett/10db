@@ -79,6 +79,7 @@ describe('a pass app over HTTP', () => {
       name: 'demo',
       repoPath: repo.path,
       gateCommand: 'true',
+      workspaceMode: 'shared',
       sandboxLoopback: true,
       areas: [{ name: 'people', globs: ['src/people/**'], role: 'page', route: '/people' }],
     });

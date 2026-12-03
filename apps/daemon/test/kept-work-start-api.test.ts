@@ -71,6 +71,7 @@ describe('POST /tasks/:id/start of a task with saved UI Workbench work', () => {
       name: 'demo',
       repoPath: repo.path,
       gateCommand: 'true',
+      workspaceMode: 'shared',
       delivery: Delivery.Local,
       areas: [{ name: 'src', globs: ['src/**'] }],
     });

@@ -48,6 +48,7 @@ async function seed() {
     name: 'demo',
     repoPath: repo.path,
     gateCommand: 'true',
+    workspaceMode: 'shared',
     areas: [
       { name: 'repo', globs: ['**'] },
       { name: 'docs', globs: ['docs/**'] },
@@ -125,6 +126,7 @@ describe('POST /projects/:projectId/goals/adopt', () => {
       name: 'demo',
       repoPath: repo.path,
       gateCommand: 'true',
+      workspaceMode: 'shared',
       areas: [
         { name: 'repo', globs: ['**'] },
         { name: 'docs', globs: ['docs/**'] },

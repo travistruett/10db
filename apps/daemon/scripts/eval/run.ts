@@ -342,6 +342,8 @@ async function runCase(d: Daemon, c: EvalCase, run: number, opts: EvalOptions): 
     name: `eval-${slot}`,
     repoPath: repo,
     gateCommand: GATE[opts.agent],
+    // An eval's one task works in the scratch repository itself, as every earlier run did.
+    workspaceMode: 'shared',
     areas: opts.project.areas,
     maxLanes: 1,
     defaultRigor: opts.rigor,

@@ -50,16 +50,21 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   await expect(name).toBeVisible();
   await expectAccessible(page, 'add a project');
 
-  // Where Tasks Work is asked after When Work Is Finished. This repository has no GitHub remote, so it is
-  // Commit Directly: Your Folder is the recommended start, and Separate Copies waits for a gate command.
+  // Where Tasks Work is asked after When Work Is Finished. Separate Copies comes first, recommended, and
+  // Your Folder sits under Advanced, marked experimental. This repository has no GitHub remote, so it is
+  // Commit Directly: until a gate command is typed copies can't land, and the form starts on Your Folder.
   const yourFolder = page.getByRole('radio', { name: /^Your Folder/ });
   const separateCopies = page.getByRole('radio', { name: /^Separate Copies/ });
-  await expect(yourFolder).toHaveAttribute('aria-checked', 'true');
-  await expect(yourFolder).toContainText('Recommended');
+  await expect(separateCopies).toContainText('Recommended');
   await expect(separateCopies).toBeDisabled();
   await expect(separateCopies).toContainText('Needs a gate command.');
+  await expect(yourFolder).toHaveAttribute('aria-checked', 'true');
+  await expect(yourFolder).toContainText('Experimental');
+  await expect(yourFolder).toContainText(
+    "Runs one task at a time in your own checkout, for a project that can't run in copies yet.",
+  );
+  // A gate command brings copies back on their own.
   await page.getByRole('textbox', { name: 'Gate Command' }).fill('true');
-  await separateCopies.click();
   await expect(separateCopies).toHaveAttribute('aria-checked', 'true');
 
   await name.fill(PROJECT);

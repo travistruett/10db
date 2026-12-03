@@ -52,6 +52,7 @@ async function task(): Promise<TaskId> {
     name: 'demo',
     repoPath: repo.path,
     gateCommand: 'true',
+    workspaceMode: 'shared',
     delivery: Delivery.Local,
     areas: [{ name: 'src', globs: ['src/**'] }],
   });

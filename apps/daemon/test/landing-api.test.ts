@@ -61,6 +61,7 @@ async function start(projectLanding?: 'merge' | 'hold') {
     name: 'shop',
     repoPath: remote.repo.path,
     gateCommand: 'true',
+    workspaceMode: 'shared',
     defaultRigor: 'light',
     areas: [{ name: 'api', globs: ['src/api/**'] }],
     delivery: 'pull_request',

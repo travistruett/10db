@@ -49,6 +49,7 @@ async function seed(): Promise<ProjectId> {
     name: 'demo',
     repoPath: repo.path,
     gateCommand: 'true',
+    workspaceMode: 'shared',
     defaultRigor: 'light',
     areas: [
       { name: 'api', globs: ['src/api/**'] },

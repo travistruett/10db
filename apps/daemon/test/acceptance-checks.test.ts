@@ -87,6 +87,7 @@ beforeAll(async () => {
     name: 'checks',
     repoPath: repo.path,
     gateCommand: 'test -d src',
+    workspaceMode: 'shared',
     defaultRigor: 'light',
     maxLanes: 2,
     areas: [

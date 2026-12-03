@@ -90,6 +90,7 @@ async function seedProject(): Promise<ProjectDto> {
     name: 'demo',
     repoPath: repo.path,
     gateCommand: 'true',
+    workspaceMode: 'shared',
     areas: [{ name: 'src', globs: ['src/**'] }],
   });
 }
@@ -298,6 +299,7 @@ describe('network hosts of a project', () => {
       name: 'other',
       repoPath: createOtherRepo(),
       gateCommand: 'true',
+      workspaceMode: 'shared',
       areas: [{ name: 'src', globs: ['src/**'] }],
     });
     await send('POST', hostsPath(one.id), { host: 'index.crates.io' });

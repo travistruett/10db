@@ -49,6 +49,7 @@ describe('archiving a project through the API', () => {
       name: 'demo',
       repoPath: repo.path,
       gateCommand: 'true',
+      workspaceMode: 'shared',
       defaultRigor: 'light',
       areas: [{ name: 'src', globs: ['src/**'] }],
     });
@@ -56,6 +57,7 @@ describe('archiving a project through the API', () => {
       name: 'second',
       repoPath: other.path,
       gateCommand: 'true',
+      workspaceMode: 'shared',
       defaultRigor: 'light',
       areas: [{ name: 'src', globs: ['src/**'] }],
     });
@@ -90,6 +92,7 @@ describe('archiving a project through the API', () => {
         name: 'again',
         repoPath: repo.path,
         gateCommand: 'true',
+        workspaceMode: 'shared',
         areas: [{ name: 'src', globs: ['src/**'] }],
       }),
     });

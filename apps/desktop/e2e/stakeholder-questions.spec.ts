@@ -31,6 +31,7 @@ async function projectId(request: APIRequestContext): Promise<string> {
       handoffPct: 40,
       nudgePct: 50,
       delivery: 'local',
+      workspaceMode: 'shared',
     },
   });
   expect(created.ok()).toBe(true);

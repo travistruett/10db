@@ -1,6 +1,6 @@
 import { WorkspaceMode, type TaskDto } from '@10db/contracts';
-import { Group, SegmentedControl, Text } from '@mantine/core';
-import { placementLabel } from './placement';
+import { Badge, Group, SegmentedControl, Text, Tooltip } from '@mantine/core';
+import { FOLDER_EXPERIMENTAL_LINE, PLACEMENT_ORDER, placementLabel } from './placement';
 
 export interface PlacementChoiceProps {
   readonly task: Pick<TaskDto, 'title' | 'workspaceMode' | 'placementReason'>;
@@ -10,7 +10,29 @@ export interface PlacementChoiceProps {
   readonly onChange: (mode: WorkspaceMode) => void;
 }
 
-/** Where the task will run: Your folder or a separate copy, with the reason it was proposed beside it. */
+/** A segment's label: Your folder carries its Experimental badge, with the reason as a tooltip. */
+function segmentLabel(mode: WorkspaceMode) {
+  switch (mode) {
+    case WorkspaceMode.Worktree:
+      return placementLabel(mode);
+    case WorkspaceMode.Shared:
+      return (
+        <Group gap={4} wrap="nowrap" justify="center">
+          {placementLabel(mode)}
+          <Tooltip label={FOLDER_EXPERIMENTAL_LINE} multiline w={240} withArrow>
+            <Badge size="xs" variant="light" color="orange">
+              Experimental
+            </Badge>
+          </Tooltip>
+        </Group>
+      );
+  }
+}
+
+/**
+ * Where the task will run: a separate copy, the default, or Your folder, with the reason it was
+ * proposed beside it.
+ */
 export function PlacementChoice({
   task,
   pending,
@@ -24,12 +46,9 @@ export function PlacementChoice({
         aria-label={`Where ${task.title} runs`}
         value={task.workspaceMode}
         disabled={pending}
-        data={Object.values(WorkspaceMode).map((mode) => ({
-          value: mode,
-          label: placementLabel(mode),
-        }))}
+        data={PLACEMENT_ORDER.map((mode) => ({ value: mode, label: segmentLabel(mode) }))}
         onChange={(value) => {
-          const mode = Object.values(WorkspaceMode).find((m) => m === value);
+          const mode = PLACEMENT_ORDER.find((m) => m === value);
           if (mode !== undefined && mode !== task.workspaceMode) onChange(mode);
         }}
       />

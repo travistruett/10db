@@ -122,6 +122,7 @@ async function project(more: Record<string, unknown> = {}): Promise<ProjectDto> 
     name: 'demo',
     repoPath: repo.path,
     gateCommand: 'test -d src',
+    workspaceMode: 'shared',
     areas: [PEOPLE, { name: 'src', globs: ['src/**'], role: 'shared' }],
     ...more,
   });
