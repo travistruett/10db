@@ -9,6 +9,7 @@ export {
   classifyPath,
   foldPathCase,
   hasGitPart,
+  isEnvTemplateName,
   isOverLongPath,
   isSecretFileName,
   isWithin,

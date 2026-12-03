@@ -2139,7 +2139,12 @@ describe.skipIf(SANDBOXED)('secretFilesIn', () => {
       writeIn(checkout, '.env.example.local'),
       writeIn(checkout, 'apps/a/.env.local'),
     ];
-    for (const template of ['.env.example', 'apps/a/.env.local.sample', 'apps/a/.env.template']) {
+    for (const template of [
+      '.env.example',
+      'apps/a/.env.local.sample',
+      'apps/a/.env.template',
+      'apps/a/.env.dist',
+    ]) {
       writeIn(checkout, template);
     }
     expect(await secretFilesIn(checkout)).toEqual(closed.sort());

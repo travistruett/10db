@@ -1,5 +1,5 @@
 import { ClaimKind, WHOLE_PROJECT_PAGE, type ProjectDto, type WorkstreamId } from '@10db/contracts';
-import { classifyPath, holdsOwner } from '../guard';
+import { classifyPath, holdsOwner, isEnvTemplateName } from '../guard';
 import { guardrailOf } from '../guardrails';
 import { isGitHousekeeping, isInsideClaudeCodeBookkeeping, nestedGitHousekeepingAt } from '../git';
 import { foldCase, GitDirPart, gitDirPart } from './git-dir-part';
@@ -9,15 +9,24 @@ export const STRAY_BULK_THRESHOLD = 50;
 
 /**
  * Paths a session can use to change what runs or what is visible, so a write to one is flagged even when
- * git ignores it or never reports it: agent and tool config, secrets, and the parts of every git directory
- * that hold hooks, local rules and config (`gitDirPart`: a rule can hide later writes; config can name
- * programs git runs). Compared case folded, as APFS compares names.
+ * git ignores it or never reports it: agent and tool config, secrets (`.env` and `.env.*` but a template,
+ * `isEnvSecretName`), and the parts of every git directory that hold hooks, local rules and config
+ * (`gitDirPart`: a rule can hide later writes; config can name programs git runs). Compared case folded, as
+ * APFS compares names.
  */
 const SENSITIVE_DIRECTORIES = ['.claude', '.codex'] as const;
 const SENSITIVE_FILES = ['.mcp.json'] as const;
 const SENSITIVE_BASENAME = /^\.env(\..+)?$/;
 
 const basename = (rel: string): string => rel.slice(rel.lastIndexOf('/') + 1);
+
+/**
+ * Whether a case-folded file name is a `.env` file that may hold secrets: `.env` or `.env.*`, but not a
+ * template (`isEnvTemplateName`), which holds placeholders and is committed to be shared.
+ */
+export function isEnvSecretName(name: string): boolean {
+  return SENSITIVE_BASENAME.test(name) && !isEnvTemplateName(name);
+}
 
 /**
  * A sensitive directory itself counts: moving one into place arrives as a single event for its own path.
@@ -38,7 +47,7 @@ export function isSensitivePath(rel: string): boolean {
   if (SENSITIVE_DIRECTORIES.some((dir) => folded === dir || folded.startsWith(`${dir}/`)))
     return true;
   if (SENSITIVE_FILES.some((file) => file === folded)) return true;
-  return SENSITIVE_BASENAME.test(basename(folded));
+  return isEnvSecretName(basename(folded));
 }
 
 const GUARDRAIL_BASENAME = /^(agents\.md|claude\.md|lefthook\.ya?ml|\.lefthook\.ya?ml)$/;
