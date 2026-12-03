@@ -4,6 +4,9 @@ import type { InboxItemDto } from './entities';
 import { InboxItemId } from './ids';
 import { RoutedBy, SendState } from './states';
 
+/** The detail key a card carries when it opened again too soon after closing to be worth a push. */
+export const CARD_NO_PUSH = 'noPush';
+
 /**
  * Whether a card that just opened is worth a notification: a builder card (every one is, whatever its urgency
  * says), not one triage is still placing, and not one that went straight out to someone, since neither needs
@@ -11,6 +14,8 @@ import { RoutedBy, SendState } from './states';
  */
 export function shouldNotifyOpened(item: InboxItemDto): boolean {
   if (!isBuilderCard(item)) return false;
+  // A cause that reopened soon after it closed is on the board but never pushed again.
+  if (item.detail?.[CARD_NO_PUSH] === true) return false;
   if (item.routedBy === RoutedBy.TriagePending) return false;
   const send = item.send;
   if (send?.state === SendState.Sent || send?.state === SendState.Sending) return false;

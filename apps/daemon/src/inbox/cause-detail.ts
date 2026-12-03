@@ -2,6 +2,17 @@ import type { InboxOption } from '@10db/contracts';
 import type { Json } from '@10db/db';
 import { z } from 'zod';
 
+/** The kinds of symptom a cause card can hold. Their allow-list is in `cause.ts`. */
+export const SymptomKind = {
+  Stuck: 'stuck',
+  WaitsOn: 'waits-on',
+  GateHold: 'gate-hold',
+  GateCrash: 'gate-crash',
+  ClaimWrite: 'claim-write',
+  WorkspaceProposal: 'workspace-proposal',
+} as const;
+export type SymptomKind = (typeof SymptomKind)[keyof typeof SymptomKind];
+
 /** The answers a cause card adds for the symptoms attached to it. */
 export const CauseChoice = { RetryDependency: 'Retry Dependency' } as const;
 export type CauseChoice = (typeof CauseChoice)[keyof typeof CauseChoice];
@@ -30,6 +41,24 @@ export function causeSymptomsOf(
 ): CauseSymptoms | null {
   const parsed = CauseSymptoms.safeParse(detail?.[CAUSE_SYMPTOMS]);
   return parsed.success && parsed.data.keys.length > 0 ? parsed.data : null;
+}
+
+/**
+ * `held` with one symptom added, or its line replaced when its key is already there. A new one goes first
+ * and counts; the lines shown and the keys kept are capped, the count past them still standing.
+ */
+export function withSymptom(
+  held: CauseSymptoms | null,
+  entry: { readonly key: string; readonly line: string; readonly at: string },
+): CauseSymptoms {
+  const was = held ?? { keys: [], lines: [] };
+  const isNew = !was.keys.includes(entry.key);
+  return {
+    keys: isNew ? [...was.keys, entry.key].slice(-CAUSE_KEYS_KEPT) : was.keys,
+    lines: isNew
+      ? [entry, ...was.lines].slice(0, CAUSE_LINES_SHOWN)
+      : was.lines.map((l) => (l.key === entry.key ? entry : l)),
+  };
 }
 
 const HOLDING_UP = '\n\nHolding up: ';
