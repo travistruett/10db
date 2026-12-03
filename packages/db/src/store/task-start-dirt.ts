@@ -82,6 +82,31 @@ export function handTaskPaths(
 }
 
 /**
+ * Adds `set` to the task's record as edits another writer made, files the task's last session could
+ * not have written, each as the file stands when judged: the task is not charged for them while they
+ * stay so, and a further write to one is judged again. A path a session of the task named as someone
+ * else's keeps that entry; any other entry for the path is replaced; a task with no record gets one
+ * holding only these.
+ */
+export function setAsideTaskPaths(
+  ctx: WriteContext,
+  taskId: TaskId,
+  set: readonly { readonly path: string; readonly fingerprint: string | null }[],
+): void {
+  if (set.length === 0) return;
+  const before = getTaskStartDirt(ctx.tx, taskId) ?? [];
+  const left = new Set(before.filter((e) => e.leftBy !== undefined).map((e) => e.path));
+  const added = set.filter((e) => !left.has(e.path));
+  const replaced = new Set(added.map((e) => e.path));
+  const entries = [...before.filter((e) => !replaced.has(e.path)), ...added];
+  ctx.tx
+    .insert(schema.taskStartDirt)
+    .values({ taskId, entries, createdAt: ctx.now })
+    .onConflictDoUpdate({ target: schema.taskStartDirt.taskId, set: { entries } })
+    .run();
+}
+
+/**
  * Whether any session has run for the task, in any of its workstreams, a pass page's included: once
  * one has, what the checkout holds uncommitted may be the task's own work.
  */
