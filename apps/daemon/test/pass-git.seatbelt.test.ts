@@ -241,8 +241,12 @@ describe.skipIf(!SEATBELT)("a pass's approved commit under the sandbox (Seatbelt
         ])
           expect(existsSync(join(checkout, '.git', ref)), ref).toBe(false);
         const hookEnv = readFileSync(join(checkout, 'hook-env.txt'), 'utf8');
-        expect(hookEnv).not.toContain(token);
+        // The builder's config never reaches the hook: not its token, not its URL rewrite, and not
+        // their home as HOME. The refused `cat` names the file's path, so the path itself may appear.
         expect(hookEnv).not.toContain(gitToken);
+        expect(hookEnv).not.toContain('x-access-token');
+        expect(hookEnv).not.toContain('insteadOf');
+        expect(hookEnv).not.toContain(`HOME=${builderHome}`);
         // The identity the includeIf gives this checkout is the commit's.
         expect(git('log', '-1', '--format=%an <%ae>')).toBe('Builder <work@example.com>');
       } finally {
