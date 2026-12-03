@@ -1,0 +1,76 @@
+import { TaskStatus, type TaskDto, type TaskId } from '@10db/contracts';
+import { Button, Group, Modal, Stack, Text } from '@mantine/core';
+import { useTasks } from '../../daemon/queries';
+
+export type WaitingTask = Pick<TaskDto, 'id' | 'title'>;
+
+/** The open tasks among `tasks` that wait on `taskId`; the daemon refuses to retire it while any do. */
+export function waitingOn(
+  tasks: Iterable<Pick<TaskDto, 'id' | 'title' | 'status' | 'dependsOn'>>,
+  taskId: TaskId,
+): WaitingTask[] {
+  const waiting: WaitingTask[] = [];
+  for (const t of tasks) {
+    if (t.status === TaskStatus.Open && t.dependsOn.includes(taskId)) {
+      waiting.push({ id: t.id, title: t.title });
+    }
+  }
+  return waiting;
+}
+
+/** For a view that holds no task list: the project's loaded tasks that wait on `task`. */
+export function useWaitingOn(task: Pick<TaskDto, 'id' | 'projectId'>): WaitingTask[] {
+  const tasks = useTasks(task.projectId);
+  return waitingOn(tasks.data ?? [], task.id);
+}
+
+/** The first three titles, then "and N more". */
+function namesOf(waiting: readonly WaitingTask[]): string {
+  const shown = waiting.slice(0, 3).map((t) => t.title);
+  const rest = waiting.length - shown.length;
+  return rest > 0 ? `${shown.join(', ')} and ${String(rest)} more` : shown.join(', ');
+}
+
+export interface ReleaseDependentsModalProps {
+  readonly verb: 'Close' | 'Remove';
+  /** The tasks that wait on the one being retired; null while the confirm is closed. */
+  readonly waiting: readonly WaitingTask[] | null;
+  readonly pending: boolean;
+  readonly onConfirm: () => void;
+  readonly onClose: () => void;
+}
+
+/** The confirm before a task that open tasks wait on is closed or removed and they are released. */
+export function ReleaseDependentsModal({
+  verb,
+  waiting,
+  pending,
+  onConfirm,
+  onClose,
+}: ReleaseDependentsModalProps) {
+  const count = waiting?.length ?? 0;
+  return (
+    <Modal
+      opened={waiting !== null}
+      onClose={onClose}
+      title="Tasks Wait on This One"
+      centered
+      size="sm"
+    >
+      <Stack>
+        <Text size="sm">{waiting ? `Waiting: ${namesOf(waiting)}.` : ''}</Text>
+        <Text size="sm">
+          They stop waiting on this task. They start by themselves if they were waiting to run.
+        </Text>
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>
+            Keep Task
+          </Button>
+          <Button color="red" loading={pending} onClick={onConfirm}>
+            {`${verb} and Release ${String(count)} ${count === 1 ? 'Task' : 'Tasks'}`}
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}
