@@ -2,12 +2,15 @@ import {
   RadarSearchDto,
   RadarSearchStatusDto,
   RadarSettingsDto,
+  RunTargetDto,
   ResearchRunDto,
   ResearchTopicDetailDto,
   ResearchTopicDto,
   ResearchTopicListDto,
   TopicRecommendationsDto,
+  type AccountId,
   type ProjectId,
+  type ResearchProjects,
   type ResearchTopicId,
   type ResearchTopicPatch,
   type StartTopicDraftBody,
@@ -214,6 +217,34 @@ export function usePutRadarSettings() {
       queryClient.setQueryData(topicKeys.settings, saved);
       void queryClient.invalidateQueries({ queryKey: radarKeys.all });
     },
+  });
+}
+
+/**
+ * The project and account a run over these projects would use, as the daemon resolves them for the launch.
+ * Nothing is asked while no project is chosen.
+ */
+export function useRunTarget(projects: ResearchProjects | null, account: AccountId | null) {
+  const { client } = useDaemon();
+  const param =
+    projects === null
+      ? null
+      : 'all' in projects
+        ? 'all'
+        : projects.ids.length === 0
+          ? null
+          : projects.ids.join(',');
+  return useQuery({
+    queryKey: ['radar', 'run-target', param, account] as const,
+    enabled: param !== null,
+    queryFn: async () =>
+      readJson(
+        await client.radar['run-target'].$get({
+          query: { projects: param ?? 'all', ...(account === null ? {} : { account }) },
+        }),
+        RunTargetDto,
+      ),
+    placeholderData: keepPreviousData,
   });
 }
 

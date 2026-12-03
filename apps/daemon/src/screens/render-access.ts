@@ -249,6 +249,7 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/radar/findings/:id': 'Only the Radar view draws it, and it is not a screen.',
   '/radar/topics': 'Only the Radar view draws it, and it is not a screen.',
   '/radar/topics/:id': 'Only the Radar view draws it, and it is not a screen.',
+  '/radar/run-target': 'Only the Radar view draws it, and it is not a screen.',
   '/radar/search-status': 'Only Settings and the Radar view draw it, and neither is a screen.',
   '/radar/search': 'Only the Radar panel draws it, and it is not a screen.',
   '/radar/recommendations': 'Only New Topic draws it, and it is not a screen.',

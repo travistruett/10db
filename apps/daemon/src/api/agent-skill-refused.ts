@@ -249,6 +249,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /radar/recommendations',
   'GET /radar/runs',
   'GET /radar/runs/:id',
+  'GET /radar/run-target',
   'GET /radar/search',
   'GET /radar/search-status',
   'GET /radar/topics',

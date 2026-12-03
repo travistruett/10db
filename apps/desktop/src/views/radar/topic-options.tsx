@@ -1,14 +1,12 @@
-import { TellMe, type ProjectId } from '@10db/contracts';
+import { TellMe } from '@10db/contracts';
 import { Box, Input, NumberInput, Paper, SegmentedControl, Stack, Text } from '@mantine/core';
 import { useEffect, useRef } from 'react';
 import { useAccounts } from '../../daemon/account-queries';
 import { useRadarSettings } from '../../daemon/radar-topic-queries';
 import { AccountSelect } from '../settings/account-select';
-import { useProjects } from '../../daemon/queries';
 import { RadarModelChip } from './radar-model-chip';
 import { useRunAccount } from './run-account';
 import { Field } from './topic-field';
-import type { BriefValues } from './brief-values';
 import type { TopicForm } from './use-topic-form';
 
 /** What an empty cap means: Settings › Radar's, said with its number once it is known. */
@@ -18,18 +16,12 @@ function capDescription(capTokens: number | undefined): string {
     : `Leave empty to use Radar’s cap of ${String(Math.round(capTokens / 1000))}k tokens.`;
 }
 
-/** The projects a topic's model is picked through; none when it reads every project. */
-function idsOf(projects: BriefValues['projects']): readonly ProjectId[] {
-  return 'all' in projects ? [] : projects.ids;
-}
-
 /** The account a topic runs on, what a run may spend and who is told: one bordered block, never folded. */
 export function TopicOptions({ form }: { readonly form: TopicForm }) {
   const accounts = useAccounts().data ?? [];
   const radar = useRadarSettings().data;
   const { values } = form;
-  const projects = useProjects().data ?? [];
-  const run = useRunAccount(idsOf(values.projects), projects, values.accountId);
+  const run = useRunAccount(values.projects, values.accountId);
   // A pick belongs to the account it was made on: when the run's account moves, the pick would
   // silently fall back to the default, so it is cleared and the chip says so.
   const pickedOn = useRef(run.accountId);

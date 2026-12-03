@@ -239,6 +239,7 @@ import {
   StartTopicDraftBody,
   ResearchFindingId,
   ResearchRunId,
+  RunTargetQuery,
   StartResearchRunBody,
   RunRenameBody,
 } from '@10db/contracts';
@@ -966,6 +967,11 @@ export function createApp(deps: ApiDeps) {
       await deps.radar.deleteTopic(ResearchTopicId.parse(c.req.param('id')));
       return c.body(null, 204);
     })
+    .get('/radar/run-target', (c) =>
+      deps.radar
+        ? c.json(deps.radar.runTarget(RunTargetQuery.parse(c.req.query())))
+        : c.json({ error: 'not_implemented' }, 501),
+    )
     .get('/radar/search-status', (c) =>
       deps.radar ? c.json(deps.radar.searchStatus()) : c.json({ error: 'not_implemented' }, 501),
     )

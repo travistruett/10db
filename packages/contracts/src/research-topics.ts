@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import { AccountId, ChatId, ResearchFindingId, ResearchRunId, ResearchTopicId } from './ids';
+import {
+  AccountId,
+  ChatId,
+  ProjectId,
+  ResearchFindingId,
+  ResearchRunId,
+  ResearchTopicId,
+} from './ids';
 import { HttpsUrl, ResearchProjects, ResearchRunDto, ResearchSearchMode } from './research';
 import { Effort } from './states';
 
@@ -288,6 +295,32 @@ export const DEFAULT_RADAR_SETTINGS: RadarSettingsDto = {
   capTokens: RADAR_DEFAULT_CAP_TOKENS,
   tellMe: TellMe.Actionable,
 };
+
+/**
+ * `GET /radar/run-target` query: what a run would read (`all`, or project ids joined by commas) and the account
+ * a topic itself chose, when it did.
+ */
+export const RunTargetQuery = z.strictObject({
+  projects: z.union([
+    z.literal('all'),
+    z
+      .string()
+      .transform((ids) => ids.split(','))
+      .pipe(z.array(ProjectId).min(1)),
+  ]),
+  account: AccountId.optional(),
+});
+export type RunTargetQuery = z.infer<typeof RunTargetQuery>;
+
+/**
+ * `GET /radar/run-target`: the project a run's conversation goes to and the account it is billed to, resolved as
+ * the launch resolves them. Null while there is no project to check.
+ */
+export const RunTargetDto = z.strictObject({
+  projectId: ProjectId.nullable(),
+  accountId: AccountId.nullable(),
+});
+export type RunTargetDto = z.infer<typeof RunTargetDto>;
 
 /** `GET /radar/search-status`: the web each account's research runs have. */
 export const RadarSearchStatusDto = z.strictObject({

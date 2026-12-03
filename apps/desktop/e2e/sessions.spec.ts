@@ -1149,14 +1149,14 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await page.getByRole('option').filter({ hasText: 'sessions-radar' }).click();
   await expect(field).toContainText('sessions-radar');
   await expect(field).not.toContainText('projects');
-  // The model chip is the Sessions one, over the project's account; it is off for All projects.
+  // The model chip is the Sessions one, over the project's account; it stays for All projects, whose run the daemon resolves to a first project and Settings › Radar's account.
   const chip = page
     .getByRole('region', { name: 'Check' })
     .getByRole('button', { name: 'Model and effort' });
   await expect(chip).toBeVisible();
   await field.click();
   await page.getByRole('option').filter({ hasText: 'All projects' }).click();
-  await expect(chip).toHaveCount(0);
+  await expect(chip).toBeVisible();
   await field.click();
   await page.getByRole('option').filter({ hasText: 'sessions-radar' }).click();
   await expect(chip).toBeVisible();

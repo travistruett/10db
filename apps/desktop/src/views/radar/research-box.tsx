@@ -57,8 +57,7 @@ export function ResearchBox({
   const body = projectsOf(checked, projects);
   const canStart = length > 0 && !tooLong && body !== null;
   // Models belong to an account, so a pick is kept only for the account it was made under.
-  const ids = body === null || 'all' in body ? [] : body.ids;
-  const { projectId: modelProject, accountId } = useRunAccount(ids, projects, null);
+  const { projectId: modelProject, accountId } = useRunAccount(body, null);
   const [pick, setPick] = useState<{
     readonly accountId: string;
     readonly model: string | null;

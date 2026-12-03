@@ -44,6 +44,7 @@ export const DEV_UI_READS: readonly string[] = [
   '/radar/findings/:id',
   '/radar/topics',
   '/radar/topics/:id',
+  '/radar/run-target',
   '/radar/search-status',
   '/radar/search',
   '/settings/radar',
