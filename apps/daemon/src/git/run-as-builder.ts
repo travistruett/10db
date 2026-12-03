@@ -1,10 +1,11 @@
-import { spawn } from 'node:child_process';
-import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { systemClock, type Clock } from '../clock';
 import { SECRET_VARIABLES } from '../environment';
 import { isProtected, type PassGitCall } from '../guard';
 import { singleQuoted, type GateRunInput, type GateSandbox } from '../sandbox';
+import { carriedGlobalConfig } from './carried-git-config';
 import { NO_ATTRIBUTES_CONFIG } from './git';
 import { NO_REPLACE_OBJECTS } from './run';
 import { shellWord } from './shell-word';
@@ -179,30 +180,60 @@ export interface PassGitSandbox {
   readonly gate: GateSandbox;
   /** The project's gate input: its env (never the account's credentials), rules and checkouts. */
   readonly input: Pick<GateRunInput, 'project' | 'env' | 'rules' | 'checkouts'>;
-  /** The builder's home, where their git config gives the commit its identity. */
+  /**
+   * The builder's home, where 10db reads their git config, outside the sandbox: whether it signs
+   * every commit, and the identity keys it carries in (`carriedGlobalConfig`).
+   */
   readonly home: string;
 }
 
 const withoutSecrets = (env: Readonly<Record<string, string>>): Record<string, string> =>
   Object.fromEntries(Object.entries(env).filter(([name]) => !SECRET_VARIABLES.includes(name)));
 
-/** A path's real path, or the path itself when it has none. */
-function realOr(path: string): string {
-  try {
-    return realpathSync.native(path);
-  } catch {
-    return path;
-  }
+/** How long 10db waits for git to print a config value before it takes the read as failed. */
+const CONFIG_READ_TIMEOUT_MS = 30_000;
+
+/**
+ * What a `git config` read printed on its standard output, or null when it failed. Only config is
+ * read: no hook or program the repository names runs.
+ */
+function readConfig(
+  git: string,
+  args: readonly string[],
+  cwd: string,
+  env: Readonly<Record<string, string>>,
+  signal: AbortSignal,
+): Promise<string | null> {
+  return new Promise((done) => {
+    execFile(
+      git,
+      ['config', ...args],
+      { cwd, env, signal, timeout: CONFIG_READ_TIMEOUT_MS, encoding: 'utf8', maxBuffer: 1 << 20 },
+      (error, stdout) => {
+        done(error === null ? stdout : null);
+      },
+    );
+  });
 }
 
-/** The builder's global git config, as git finds it: `~/.gitconfig`, else the XDG one. */
-function globalGitConfig(home: string, env: Readonly<Record<string, string>>): string | null {
-  const xdg = env['XDG_CONFIG_HOME'];
-  const candidates = [
-    join(home, '.gitconfig'),
-    join(xdg !== undefined && isAbsolute(xdg) ? xdg : join(home, '.config'), 'git', 'config'),
-  ];
-  return candidates.find((file) => existsSync(file)) ?? null;
+/** Options with which a commit or a merge writes no new commit, or writes it unsigned. */
+const UNSIGNED_OPTIONS: ReadonlySet<string> = new Set([
+  '--no-gpg-sign',
+  '--ff-only',
+  '--squash',
+  '--abort',
+]);
+
+/** The branch's ref and reflog folders, made before the call: a sandboxed git can't make them. */
+function makeBranchFolders(gitDir: string, branch: string): boolean {
+  if (branch.split('/').some((part) => part === '' || part === '.' || part === '..')) return false;
+  try {
+    for (const dir of ['refs', join('logs', 'refs')])
+      mkdirSync(dirname(join(gitDir, dir, 'heads', branch)), { recursive: true });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -213,11 +244,12 @@ function globalGitConfig(home: string, env: Readonly<Record<string, string>>): s
  * and gh binaries, prompts off and no account credential in the environment. A commit or a merge
  * runs inside the gate's sandbox (`sandbox`), so its hooks run contained: the hook runners read
  * files a lane writes (`lefthook-local.yml`, `.husky/`, `node_modules/.bin`). It writes the git
- * dir but its hooks and config, and reads the builder's git config for their identity. A push and
- * a pull request merge need the builder's credentials, so they run outside it, with
- * `core.hooksPath` at `/dev/null`: the repository's push hooks don't run. A push goes only to a
- * remote the checkout lists, and a push of the current branch only when that branch is neither
- * `main` nor `baseBranch`. `signal` ends it with its session.
+ * dir but its hooks, its config and every ref but the current branch's, and gets the identity keys
+ * of the builder's git config, never the file; a config that signs every commit, or a reftable
+ * checkout, is refused. A push and a pull request merge need the builder's credentials, so they
+ * run outside it, with `core.hooksPath` at `/dev/null`: the repository's push hooks don't run. A
+ * push goes only to a remote the checkout lists, and a push of the current branch only when that
+ * branch is neither `main` nor `baseBranch`. `signal` ends it with its session.
  */
 export async function runPassGit(
   call: Extract<PassGitCall, { kind: 'run' }>,
@@ -250,8 +282,11 @@ export async function runPassGit(
   const config = Object.entries({
     ...NO_ATTRIBUTES_CONFIG,
     'core.fsmonitor': 'false',
-    // Nor is a submodule pushed along, whatever the repository's config says.
-    ...(contained ? {} : { 'core.hooksPath': '/dev/null', 'push.recurseSubmodules': 'no' }),
+    // Nor is a submodule pushed along, whatever the repository's config says; nor does a
+    // contained call start housekeeping, which would repack the refs closed to it.
+    ...(contained
+      ? { 'gc.auto': '0', 'maintenance.auto': 'false' }
+      : { 'core.hooksPath': '/dev/null', 'push.recurseSubmodules': 'no' }),
   });
   const gitEnv = {
     GIT_DIR: place.gitDir,
@@ -314,30 +349,46 @@ export async function runPassGit(
     }
   }
   if (contained && opts.sandbox !== null) {
-    // The call moves the current branch alone: HEAD and every other ref, `main`, the base branch
-    // and other lanes' branches among them, stay closed to it and to the hooks it starts.
+    // The call moves the current branch alone: HEAD and every other ref, `main`, the base branch,
+    // other lanes' branches and any new name among them, stay closed to it and to its hooks. That
+    // holds for refs kept as files; a reftable store is one set of files every ref shares.
+    const config = (configArgs: readonly string[], builderHome?: string) =>
+      readConfig(
+        opts.bins.git,
+        configArgs,
+        place.root,
+        builderHome === undefined ? env : { ...env, HOME: builderHome },
+        opts.signal,
+      );
+    const refStorage = (await config(['--local', '--get', 'extensions.refStorage']))?.trim() ?? '';
+    if (refStorage !== '' && refStorage.toLowerCase() !== 'files')
+      return refused(
+        `This checkout keeps its refs in ${refStorage} (extensions.refStorage), where 10db can't keep an approved commit's hooks to the current branch's ref, so 10db didn't run it. Run it yourself in a terminal.`,
+      );
     const current = branchOfHead(readHead(place.gitDir));
     if (current === null)
       return refused(
         "This checkout's HEAD names no branch, and 10db runs a pass's commit or merge only on one. Switch to a branch first.",
       );
-    const refs = await git('for-each-ref', '--format=%(refname)', 'refs/heads');
-    if (refs.exitCode !== 0)
-      return refused("10db couldn't list this checkout's branches, so it won't run the call.");
-    const own = `refs/heads/${current}`.toLowerCase();
-    const closed = [
-      ...new Set([
-        ...refs.output.split('\n').filter((ref) => ref !== ''),
-        'refs/heads/main',
-        `refs/heads/${opts.baseBranch}`,
-      ]),
-    ].filter((ref) => ref.toLowerCase() !== own);
+    const { home } = opts.sandbox;
+    const signs = (await config(['--type=bool', '--get', 'commit.gpgsign'], home))?.trim();
+    if (signs === 'true' && !args.some((arg) => UNSIGNED_OPTIONS.has(arg)))
+      return refused(
+        "Your git config signs every commit (commit.gpgsign), and the hooks of an approved commit run in a sandbox that can't reach your signing key, so 10db didn't run it. Ask for the commit with --no-gpg-sign to make it unsigned.",
+      );
+    if (!makeBranchFolders(place.gitDir, current))
+      return refused(
+        `10db couldn't prepare the ref of ${current}, the branch this call moves, so it won't run the call.`,
+      );
+    // Read here, outside the sandbox, with the includes this checkout matches; a builder with no
+    // global config has none to carry.
+    const listing = await config(['--global', '--includes', '-z', '--list'], home);
     return runContained(
       opts.bins.git,
       args,
       opts.sandbox,
       place,
-      closed,
+      { branch: current, globalConfig: carriedGlobalConfig(listing ?? '') },
       {
         ...gitEnv,
         GIT_ATTR_SOURCE: attrSource,
@@ -368,24 +419,21 @@ export async function runPassGit(
 
 /**
  * A commit or merge inside the gate's sandbox: git runs with the daemon's hardening and the
- * builder's git config, as srt's command, and the sandbox's files go once it ends.
+ * builder's carried git config, as srt's command, and the sandbox's files go once it ends.
  */
 async function runContained(
   git: string,
   args: readonly string[],
   sandbox: PassGitSandbox,
   place: { readonly root: string; readonly gitDir: string },
-  closedRefs: readonly string[],
+  moves: { readonly branch: string; readonly globalConfig: string },
   gitEnv: Readonly<Record<string, string>>,
   signal: AbortSignal,
   clock: Clock,
 ): Promise<BuilderRun | BuilderRefusal> {
-  const identity = globalGitConfig(sandbox.home, sandbox.input.env);
-  const assignments = Object.entries({
-    ...gitEnv,
-    // The sandbox points git at no global config; the builder's own gives the commit its author.
-    GIT_CONFIG_GLOBAL: identity ?? '/dev/null',
-  }).map(([name, value]) => `${name}=${singleQuoted(value)}`);
+  const assignments = Object.entries(gitEnv).map(
+    ([name, value]) => `${name}=${singleQuoted(value)}`,
+  );
   const command = ['exec /usr/bin/env', ...assignments, ...[git, ...args].map(singleQuoted)].join(
     ' ',
   );
@@ -395,12 +443,7 @@ async function runContained(
       ...sandbox.input,
       env: withoutSecrets(sandbox.input.env),
       command,
-      approvedGit: {
-        gitDir: place.gitDir,
-        // A dotfiles link opens the file it leads to as well; the builder's home is no lane's to write.
-        globalConfig: identity === null ? [] : [...new Set([identity, realOr(identity)])],
-        closedRefs,
-      },
+      approvedGit: { gitDir: place.gitDir, ...moves },
     });
   } catch (error) {
     return refused(

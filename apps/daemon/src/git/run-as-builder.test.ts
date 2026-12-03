@@ -17,6 +17,7 @@ import {
   FAKE_SRT,
   isolatedGitEnv,
   SANDBOXED,
+  tempDir,
   waitFor,
 } from '../../test/fixtures';
 import { passGitCall } from '../guard';
@@ -61,7 +62,7 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-function sandboxFor(checkout: string): PassGitSandbox {
+function sandboxFor(checkout: string, builderHome = home): PassGitSandbox {
   const gitDirs = createGit();
   return {
     gate: createGateSandbox({
@@ -82,7 +83,7 @@ function sandboxFor(checkout: string): PassGitSandbox {
       rules: [],
       checkouts: [checkout],
     },
-    home,
+    home: builderHome,
   };
 }
 
@@ -132,6 +133,83 @@ describe.skipIf(SANDBOXED)('runPassGit', () => {
       expect(hookEnv).not.toContain('bedrock-canary');
     } finally {
       repo.cleanup();
+    }
+  });
+
+  // The hooks get the identity keys of the builder's global config, an includeIf's among them,
+  // never the file itself. A config that signs every commit, or a reftable checkout, is refused
+  // with a reason rather than run.
+  it("carries the builder's identity but not their whole git config, and refuses a signing config or a reftable checkout with a reason", async (ctx) => {
+    const repo = createTempRepo();
+    const builder = mkdtempSync(join(root, 'builder-'));
+    try {
+      const checkout = realpathSync(repo.path);
+      // The template's local identity and signing would beat the builder's global ones.
+      for (const key of ['user.name', 'user.email', 'commit.gpgsign'])
+        git(checkout, 'config', '--local', '--unset', key);
+      writeFileSync(join(builder, 'work.gitconfig'), '[user]\n\temail = work@example.com\n');
+      const global = [
+        '[user]',
+        '\tname = Builder',
+        '[url "https://x-access-token:ghp-canary@github.com/"]',
+        '\tinsteadOf = https://github.com/',
+        `[includeIf "gitdir:${checkout}/"]`,
+        `\tpath = ${join(builder, 'work.gitconfig')}`,
+        '',
+      ].join('\n');
+      writeFileSync(join(builder, '.gitconfig'), global);
+      const seen = join(checkout, 'hook-config.txt');
+      writeFileSync(
+        join(checkout, '.git', 'hooks', 'pre-commit'),
+        `#!/bin/sh\ngit config --global --list > '${seen}' 2>&1\n`,
+        { mode: 0o755 },
+      );
+      const commit = (command: string) =>
+        runPassGit(callOf(command), {
+          checkout,
+          baseBranch: 'main',
+          env,
+          signal,
+          bins,
+          sandbox: sandboxFor(checkout, builder),
+        });
+      expect(await commit('git commit --allow-empty -m carried')).toMatchObject({ exitCode: 0 });
+      expect(git(checkout, 'log', '-1', '--format=%an <%ae>')).toBe('Builder <work@example.com>');
+      const hookConfig = readFileSync(seen, 'utf8');
+      expect(hookConfig).toContain('user.email=work@example.com');
+      expect(hookConfig).not.toContain('ghp-canary');
+
+      writeFileSync(join(builder, '.gitconfig'), `${global}[commit]\n\tgpgsign = true\n`);
+      const head = git(checkout, 'rev-parse', 'HEAD');
+      expect(await commit('git commit --allow-empty -m signed')).toEqual({
+        refused: expect.stringContaining('--no-gpg-sign') as string,
+      });
+      expect(git(checkout, 'rev-parse', 'HEAD')).toBe(head);
+      expect(await commit('git commit --no-gpg-sign --allow-empty -m unsigned')).toMatchObject({
+        exitCode: 0,
+      });
+      expect(git(checkout, 'log', '-1', '--format=%s')).toBe('unsigned');
+    } finally {
+      repo.cleanup();
+      rmSync(builder, { recursive: true, force: true });
+    }
+
+    const reftable = tempDir('reftable');
+    try {
+      try {
+        execFileSync('git', ['init', '-q', '-b', 'main', '--ref-format=reftable', reftable.path], {
+          env: isolatedGitEnv(),
+          stdio: 'pipe',
+        });
+      } catch {
+        ctx.skip('this git makes no reftable repository');
+      }
+      const checkout = realpathSync(reftable.path);
+      expect(await runIn(checkout, 'git commit --allow-empty -m x')).toEqual({
+        refused: expect.stringContaining('reftable') as string,
+      });
+    } finally {
+      reftable.cleanup();
     }
   });
 
