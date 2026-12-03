@@ -82,11 +82,11 @@ export function handTaskPaths(
 }
 
 /**
- * Adds `entries` to the task's record as edits another writer made after the task's last session
- * ended, each as the file stood then: the task is not charged for them while they stay so, and a
- * further write to one is judged again. A path a session of the task named as someone else's keeps
- * that entry; any other entry for the path is replaced; a task with no record gets one holding only
- * these.
+ * Adds `set` to the task's record as edits another writer made, files the task's last session could
+ * not have written, each as the file stands when judged: the task is not charged for them while they
+ * stay so, and a further write to one is judged again. A path a session of the task named as someone
+ * else's keeps that entry; any other entry for the path is replaced; a task with no record gets one
+ * holding only these.
  */
 export function setAsideTaskPaths(
   ctx: WriteContext,
