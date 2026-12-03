@@ -42,6 +42,7 @@ import {
   insertLocalCopy,
   isLivePromoting,
   queuedCopiesOf,
+  pendingSkipFollowUps,
   queuedCopyBatchIds,
   unfinishedCopiesOf,
   listBatches,
@@ -463,11 +464,16 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
   }
 
   /**
-   * A local project starts only one task at a time, except a lone fix task sent with the `batchId`
-   * of its own separate copy while that copy is open or failed: it joins or reopens the copy.
+   * A local project starts only one task at a time, except a lone task sent with the `batchId` of its
+   * own separate copy: while the copy is failed any open task reopens it as a fix; while it is open
+   * only a dependent of a member or a pending follow-up of a member's run joins it. Anything else is
+   * refused here, with the reason. A follow-up's join and the builder's Add a Fix Task send the same
+   * request, so the two are told apart by what the task is, never by how it was sent.
    */
   function isCopyFixStart(project: ProjectDto, input: BatchStartInput): boolean {
-    if (input.batchId === undefined || input.taskIds.length !== 1) return false;
+    const [taskId] = input.taskIds;
+    if (input.batchId === undefined || taskId === undefined || input.taskIds.length !== 1)
+      return false;
     let batch: BatchDto;
     try {
       batch = getBatch(db, input.batchId);
@@ -475,10 +481,27 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       if (error instanceof NotFoundError) return false;
       throw error;
     }
-    return (
-      batch.projectId === project.id &&
-      (batch.state === BatchState.Open || batch.state === BatchState.Failed) &&
-      getLocalCopy(db, batch.id) !== null
+    if (
+      batch.projectId !== project.id ||
+      (batch.state !== BatchState.Open && batch.state !== BatchState.Failed) ||
+      getLocalCopy(db, batch.id) === null
+    )
+      return false;
+    if (batch.state === BatchState.Open && !belongsToOpenCopy(batch, getTask(db, taskId)))
+      throw new InvalidError(
+        'A separate copy takes a fix task only after it fails; start this task on its own',
+      );
+    return true;
+  }
+
+  /** Whether the task depends on a member of the copy or is a pending follow-up of a member's run. */
+  function belongsToOpenCopy(batch: BatchDto, task: TaskDto): boolean {
+    const members = new Set(listWorkstreams(db, { batchId: batch.id }).map((run) => run.taskId));
+    if (task.dependsOn.some((id) => members.has(id))) return true;
+    return pendingSkipFollowUps(db).some(
+      (follow) =>
+        follow.taskId === task.id &&
+        getWorkstreamRow(db, follow.sourceWorkstreamId).batchId === batch.id,
     );
   }
 
