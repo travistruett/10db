@@ -12,7 +12,7 @@ Read the index's Brief, Global constraints and Interfaces first. Spec section: "
 - `apps/daemon/src/scheduler/scheduler.ts` `copyWait` and `scheduler/queue-waits.ts` (the wait line).
 - `packages/contracts/src/local-copy.ts` (the `Queued` step's doc), `apps/daemon/src/delivery/AGENTS.md`.
 - `apps/desktop/src/views/settings/project-general-form.tsx`: drop "One copy runs at a time." from the help.
-- A new decision, `docs/architecture/decisions/2026-12-02-a-commit-directly-project-runs-copies-up-to-its-task-cap.md`,
+- A new decision file in the decisions folder, named `2026-12-02-a-commit-directly-project-runs-copies-up-to-its-task-cap`,
   superseding the one-at-a-time part of `2026-11-24-a-commit-directly-project-may-use-separate-copies.md` and
   amending `2026-11-25-a-copy-task-waits-for-the-copy-in-progress.md`.
 

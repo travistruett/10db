@@ -41,6 +41,12 @@ export interface MemoryReading {
   readonly engineFreeBytes: number | null;
   readonly floorBytes: number;
 }
+export interface MemoryHoldOptions {
+  /** Whether a lane or gate of 10db's is running; wired in `daemon/start.ts` by track A. */
+  busy(): boolean;
+  floorBytes(): number;
+  // the readers, the clock, the inbox and the logger, as `DiskHoldOptions` has them
+}
 export interface MemoryHold {
   /** Whether new lanes and cuts wait for memory. */
   holding(): boolean;

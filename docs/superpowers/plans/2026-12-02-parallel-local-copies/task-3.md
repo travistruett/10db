@@ -18,7 +18,7 @@ Read the index's Brief, Global constraints and Interfaces first. Spec section: "
 - `apps/daemon/src/sandbox/engine-call.ts` and `sandbox/docker-access.ts`: read only, for the engine socket.
 - `apps/desktop/src/views/factory/admission-note.tsx` (pill "Memory Low") and the Capacity settings page (one number
   field, "Memory Floor", GB, beside the disk floor).
-- A new decision, `docs/architecture/decisions/2026-12-02-new-work-waits-while-memory-is-short.md`, amending
+- A new decision file in the decisions folder, named `2026-12-02-new-work-waits-while-memory-is-short`, amending
   `2026-11-14-one-admission-gate-holds-lanes-on-load-disk-and-a-machine-cap.md`.
 
 ## What it must do
@@ -38,7 +38,10 @@ Read the index's Brief, Global constraints and Interfaces first. Spec section: "
   - pressure is 2 (warning) **and** a lane or gate is running (inject `busy: () => boolean`): with nothing of
     10db's running, a warning is the builder's own apps and holding would never ease it; or
   - engine free is below the floor. A floor of 0 turns this clause off.
-- Clears when none holds and engine free is above the floor plus 1 GB (or null). A null reading never holds.
+- Clears when none holds and engine free is above the floor plus 1 GB (or null). With a floor of 0 the engine clause
+  is off, so no margin is waited for. A null reading never holds.
+- Under a standing warning the hold lifts when the last lane ends, the next tick launches up to the cap, and it
+  holds again: a burst throttle, not a bound. Say so in the module note.
 - It holds new lanes and cuts through `admission.held()` only (a cut is held through track A's injected `held`). It
   is **not** passed to `limitGates`, the runner's gate hold, ship, teardown or dev-migrate: those free memory.
 - `held()` also stops the next step of a copy that is already open, so a hold can outlast all work. A hold that has
