@@ -627,8 +627,9 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
           // The env file is read to set up each command's shell, in case that happens in the sandbox;
           // the files root lies in no protected read, so the grant stays.
           extraReads: [envFile, ...access.gitReads, ...(docker?.reads ?? [])],
-          // Claude Code opens the checkout for writing itself.
-          extraWrites: [],
+          // Claude Code opens the checkout for writing itself; Docker's builder state is the only
+          // other write.
+          extraWrites: docker?.writes ?? [],
           // Claude Code would otherwise open the checkout's git state with the checkout, and a
           // project nested in it.
           denyWrites: [

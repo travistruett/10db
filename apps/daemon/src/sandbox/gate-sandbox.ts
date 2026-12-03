@@ -466,7 +466,11 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
             ...(input.ownFolder?.programReads ?? []),
           ],
           // srt opens nothing for writing by itself, unlike Claude Code, which opens the checkout.
-          extraWrites: [checkout, ...(lockPath === null ? [] : [lockPath])],
+          extraWrites: [
+            checkout,
+            ...(lockPath === null ? [] : [lockPath]),
+            ...(docker?.writes ?? []),
+          ],
           denyWrites: [
             ...(approved === undefined
               ? access.gitState

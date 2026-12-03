@@ -256,6 +256,11 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
         expect.arrayContaining([on.tmpDir, '/var/run/docker.sock']),
       );
       expect(on.spec.settings.filesystem.allowRead).toContain(join(home, '.docker', 'cli-plugins'));
+      // Codex's lane permissions are built from this same list.
+      expect(on.spec.settings.filesystem.allowWrite).toContain(join(home, '.docker', 'buildx'));
+      expect(off.spec.settings.filesystem.allowWrite).not.toContain(
+        join(home, '.docker', 'buildx'),
+      );
       expect(on.spec.shellEnv['DOCKER_HOST']).toBe('unix:///var/run/docker.sock');
       expect(on.spec.shellEnv['COMPOSE_PROJECT_NAME']).toBe('amps');
       expect(on.spec.settings.credentials.envVars.map((v) => v.name)).not.toContain('DOCKER_HOST');
@@ -296,6 +301,9 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
       expect(session.spec.settings.network.allowUnixSockets).toEqual([session.tmpDir]);
       expect(session.spec.settings.filesystem.allowRead).not.toContain(
         join(home, '.docker', 'cli-plugins'),
+      );
+      expect(session.spec.settings.filesystem.allowWrite).not.toContain(
+        join(home, '.docker', 'buildx'),
       );
       expect(session.spec.shellEnv['DOCKER_HOST']).toBeUndefined();
       expect(session.spec.shellEnv['COMPOSE_PROJECT_NAME']).toBeUndefined();
