@@ -779,10 +779,19 @@ export function createServices(deps: {
       const project = getProject(db, projectId);
       // A task with a join pending keeps its placement, as a single rule move does; so does one the
       // project's copies could not take, which would only start in Your folder again.
+      // A task whose plan cannot be made yet (no areas, a step over the ceiling) stays with that as its
+      // reason: one such task must not fail the move for every other.
+      const unfit = (taskId: TaskId): string | null => {
+        try {
+          return deps.starter.copyUnfit(project, getTask(db, taskId));
+        } catch (error) {
+          return error instanceof Error ? error.message : String(error);
+        }
+      };
       const skip = (taskId: TaskId) =>
         deps.starter.joiningProblem(taskId) ??
         (project.delivery === Delivery.Local && project.workspaceMode === WorkspaceMode.Worktree
-          ? deps.starter.copyUnfit(project, getTask(db, taskId))
+          ? unfit(taskId)
           : null);
       if (input.dryRun === true) return openTasksToMove(db, projectId, skip);
       return deps.state.write((ctx) => moveOpenTasks(ctx, projectId, skip));
