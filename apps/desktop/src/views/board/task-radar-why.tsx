@@ -40,7 +40,7 @@ export function TaskRadarWhy({ taskId }: { readonly taskId: TaskId }) {
   const found = useTaskRadarFinding(taskId).data;
   if (found === undefined || found === null) return null;
   const { finding, run } = found;
-  const name = runName(run.input);
+  const name = run.name ?? runName(run.input);
   return (
     <Stack gap="xs" data-testid="radar-why">
       <Text size="xs" fw={600} c="dimmed" tt="uppercase">

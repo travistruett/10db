@@ -4,6 +4,7 @@ import {
   ReleaseSource,
   TopicEvery,
   type AccountId,
+  type Effort,
   type TellMe,
   type ResearchProjects,
   type ResearchTopicDto,
@@ -25,6 +26,8 @@ export interface BriefValues {
   readonly accountId: AccountId | null;
   readonly capTokens: number | null;
   readonly tellMe: TellMe | null;
+  readonly model: string | null;
+  readonly effort: Effort | null;
 }
 export type BriefField = keyof BriefValues;
 
@@ -41,6 +44,8 @@ export function valuesOf(topic: ResearchTopicDto): BriefValues {
     accountId: topic.accountId,
     capTokens: topic.capTokens,
     tellMe: topic.tellMe,
+    model: topic.model,
+    effort: topic.effort,
   };
 }
 
@@ -66,6 +71,8 @@ export function patchBetween(before: BriefValues, after: BriefValues): ResearchT
   if (after.accountId !== before.accountId) patch.accountId = after.accountId;
   if (after.capTokens !== before.capTokens) patch.capTokens = after.capTokens;
   if (after.tellMe !== before.tellMe) patch.tellMe = after.tellMe;
+  if (after.model !== before.model) patch.model = after.model;
+  if (after.effort !== before.effort) patch.effort = after.effort;
   return patch;
 }
 

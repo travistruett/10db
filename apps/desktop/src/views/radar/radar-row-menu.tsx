@@ -10,9 +10,12 @@ import { notifications } from '@mantine/notifications';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useArchiveRun } from '../../daemon/radar-queries';
+import { useTopicNames } from '../../daemon/radar-topic-queries';
 import { useDeleteTopic, useRunTopic, useSetTopicPaused } from '../../daemon/radar-topic-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
 import { HINTED_MENU_WIDTH, MenuItemText } from '../../shell/menu-item-text';
+import { RenameRunModal } from './rename-run-modal';
+import { runLabel } from './run-label';
 import { topicName } from './topic-words';
 import { useRunAgain } from './use-run-again';
 import classes from './radar-panel.module.css';
@@ -66,6 +69,8 @@ export function RunRowMenu({
 }) {
   const navigate = useNavigate();
   const archive = useArchiveRun(run.id);
+  const topicNames = useTopicNames();
+  const [renaming, setRenaming] = useState(false);
   const again = useRunAgain(run, (next) => {
     onPicked();
     void navigate({ to: '/radar/runs/$runId', params: { runId: next.id } });
@@ -76,34 +81,55 @@ export function RunRowMenu({
       notifications.show({ color: 'red', title: 'Couldn’t run it again', message: again.error });
   }, [again.error]);
   return (
-    <RowMenu label="Report actions">
-      <Menu.Item disabled={again.pending} onClick={again.start}>
-        <MenuItemText label="Run Again" hint="Checks the same thing now and files a new report." />
-      </Menu.Item>
-      {run.topicId === null ? (
+    <>
+      <RowMenu label="Report actions">
         <Menu.Item
           onClick={() => {
-            onPicked();
-            void navigate({ to: '/radar/topics/new', search: { from: run.id } });
+            setRenaming(true);
           }}
         >
+          <MenuItemText label="Rename" hint="Gives the report a name of your own." />
+        </Menu.Item>
+        <Menu.Item disabled={again.pending} onClick={again.start}>
           <MenuItemText
-            label="Check This Regularly"
-            hint="Makes a topic from this check, so Radar repeats it on a schedule and reports only what changed."
+            label="Run Again"
+            hint="Checks the same thing now and files a new report."
           />
         </Menu.Item>
-      ) : null}
-      {run.topicId === null && settled(run) ? (
-        <Menu.Item
-          disabled={archive.isPending}
-          onClick={() => {
-            archive.mutate(true, { onError: failed('Couldn’t archive the report') });
+        {run.topicId === null ? (
+          <Menu.Item
+            onClick={() => {
+              onPicked();
+              void navigate({ to: '/radar/topics/new', search: { from: run.id } });
+            }}
+          >
+            <MenuItemText
+              label="Check This Regularly"
+              hint="Makes a topic from this check, so Radar repeats it on a schedule and reports only what changed."
+            />
+          </Menu.Item>
+        ) : null}
+        {run.topicId === null && settled(run) ? (
+          <Menu.Item
+            disabled={archive.isPending}
+            onClick={() => {
+              archive.mutate(true, { onError: failed('Couldn’t archive the report') });
+            }}
+          >
+            <MenuItemText label="Archive" hint={ARCHIVE_HINT} />
+          </Menu.Item>
+        ) : null}
+      </RowMenu>
+      {renaming ? (
+        <RenameRunModal
+          run={run}
+          current={runLabel(run, topicNames)}
+          onClose={() => {
+            setRenaming(false);
           }}
-        >
-          <MenuItemText label="Archive" hint={ARCHIVE_HINT} />
-        </Menu.Item>
+        />
       ) : null}
-    </RowMenu>
+    </>
   );
 }
 

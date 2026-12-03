@@ -197,6 +197,23 @@ export function useDiscussReport(id: ResearchRunId) {
   });
 }
 
+/** Names a report; the daemon's run event refreshes the lists. */
+export function useRenameRun(id: ResearchRunId) {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async (name: string) =>
+      readJson(
+        await client.radar.runs[':id'].$patch({ param: { id }, json: { name } }),
+        ResearchRunDto,
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: radarKeys.all });
+    },
+  });
+}
+
 /** Archive or Unarchive a one-off check; the daemon's run event refreshes the lists. */
 export function useArchiveRun(id: ResearchRunId) {
   const { client } = useDaemon();

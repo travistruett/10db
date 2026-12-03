@@ -1,9 +1,11 @@
-import { TellMe } from '@10db/contracts';
+import { TellMe, type ProjectId } from '@10db/contracts';
 import { Box, Input, NumberInput, Paper, SegmentedControl, Stack, Text } from '@mantine/core';
 import { useAccounts } from '../../daemon/account-queries';
 import { useRadarSettings } from '../../daemon/radar-topic-queries';
 import { AccountSelect } from '../settings/account-select';
+import { RadarModelChip } from './radar-model-chip';
 import { Field } from './topic-field';
+import type { BriefValues } from './brief-values';
 import type { TopicForm } from './use-topic-form';
 
 /** What an empty cap means: Settings › Radar's, said with its number once it is known. */
@@ -11,6 +13,11 @@ function capDescription(capTokens: number | undefined): string {
   return capTokens === undefined
     ? 'Leave empty to use Radar’s cap.'
     : `Leave empty to use Radar’s cap of ${String(Math.round(capTokens / 1000))}k tokens.`;
+}
+
+/** The project whose account a topic's model is picked from: its first; none when it reads every project. */
+function projectOf(projects: BriefValues['projects']): ProjectId | null {
+  return 'all' in projects ? null : (projects.ids[0] ?? null);
 }
 
 /** The account a topic runs on, what a run may spend and who is told: one bordered block, never folded. */
@@ -38,6 +45,24 @@ export function TopicOptions({ form }: { readonly form: TopicForm }) {
               form.update('accountId', accounts.find((a) => a.id === next)?.id ?? null, true);
             }}
           />
+        </Field>
+        <Field form={form} name="model">
+          <Input.Wrapper
+            label="Model"
+            description="What each run thinks with. Leave it on the default for the account's Balanced model."
+          >
+            <Box mt={4}>
+              <RadarModelChip
+                projectId={projectOf(values.projects)}
+                model={values.model}
+                effort={values.effort}
+                onPick={(model, effort) => {
+                  form.update('model', model, true);
+                  form.update('effort', effort, true);
+                }}
+              />
+            </Box>
+          </Input.Wrapper>
         </Field>
         <Field form={form} name="capTokens">
           <NumberInput

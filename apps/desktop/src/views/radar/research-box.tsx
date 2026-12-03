@@ -1,9 +1,15 @@
-import { RESEARCH_INPUT_MAX, type ProjectViewDto, type ResearchRunDto } from '@10db/contracts';
+import {
+  RESEARCH_INPUT_MAX,
+  type Effort,
+  type ProjectViewDto,
+  type ResearchRunDto,
+} from '@10db/contracts';
 import { Box, Button, Group, Text, Textarea, Tooltip } from '@mantine/core';
-import type { ReactNode, Ref } from 'react';
+import { useState, type ReactNode, type Ref } from 'react';
 import { useStartResearchRun } from '../../daemon/radar-queries';
 import { ProjectsField } from '../../shell/project-picker';
 import { projectsOf, type CheckedAgainst } from './check-against';
+import { RadarModelChip } from './radar-model-chip';
 
 /** Past this many characters a count shows under the field. */
 const COUNT_FROM = 80_000;
@@ -39,10 +45,22 @@ export function ResearchBox({
   const tooLong = length > RESEARCH_INPUT_MAX;
   const body = projectsOf(checked, projects);
   const canStart = length > 0 && !tooLong && body !== null;
+  // Models belong to an account, so a pick is kept only for the project it was made under.
+  const modelProject = body === null || 'all' in body ? null : (body.ids[0] ?? null);
+  const [pick, setPick] = useState<{
+    readonly projectId: string;
+    readonly model: string | null;
+    readonly effort: Effort | null;
+  } | null>(null);
+  const picked = pick !== null && pick.projectId === modelProject ? pick : null;
   const submit = (): void => {
     if (!canStart || start.isPending) return;
     start.mutate(
-      { text: text.trim(), projects: body },
+      {
+        text: text.trim(),
+        projects: body,
+        ...(picked === null ? {} : { model: picked.model, effort: picked.effort }),
+      },
       {
         onSuccess: (run) => {
           onText('');
@@ -101,6 +119,14 @@ export function ResearchBox({
               {start.error.message}
             </Text>
           ) : null}
+          <RadarModelChip
+            projectId={modelProject}
+            model={picked?.model ?? null}
+            effort={picked?.effort ?? null}
+            onPick={(model, effort) => {
+              if (modelProject !== null) setPick({ projectId: modelProject, model, effort });
+            }}
+          />
           {secondary}
           <Tooltip label="⌘↵" openDelay={500}>
             <Button

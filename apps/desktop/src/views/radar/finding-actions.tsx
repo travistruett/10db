@@ -20,6 +20,7 @@ import { SplitButton } from '../../shell/split-button';
 import { PrincipleDialog } from '../knowledge/principle-dialog';
 import { placeOf } from '../knowledge/target-select';
 import { useOpenSessionNotice } from '../sessions/open-session';
+import { useOpenDiscussion } from './report-discussion';
 import { readProjects, suggestedProject, targetName } from './finding-projects';
 import { NotDoingDialog } from './not-doing-dialog';
 
@@ -73,6 +74,7 @@ export function FindingActions({
   const discuss = useDiscussFinding(finding.id);
   const previews = usePrincipleReplacePreview();
   const { open, notice } = useOpenSessionNotice();
+  const dock = useOpenDiscussion();
   const where = targetName(run, projects);
   const principleProject = suggested ?? read[0] ?? projects[0];
   const makeIn = (project: ProjectViewDto): void => {
@@ -81,7 +83,7 @@ export function FindingActions({
   const discussIn = (project: ProjectViewDto | null): void => {
     discuss.mutate(project?.id ?? null, {
       onSuccess: ({ finding: discussed }) => {
-        if (discussed.chatId !== null) open(discussed.chatId);
+        if (discussed.chatId !== null) (dock ?? open)(discussed.chatId);
       },
     });
   };
