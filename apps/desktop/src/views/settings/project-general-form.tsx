@@ -1,14 +1,15 @@
 import { Delivery, ProjectLanding, WorkspaceMode, type ProjectDto } from '@10db/contracts';
 import {
-  Group,
+  Anchor,
   NumberInput,
   SegmentedControl,
   Select,
   Stack,
-  Switch,
   TagsInput,
   TextInput,
 } from '@mantine/core';
+import { shownWorkspaceMode } from './general-values';
+import { MoveOpenTasksRow } from './move-open-tasks-row';
 import { asNumber, MONO_INPUT, useProjectFields } from './project-fields-state';
 import { ProjectArchiveCard } from './project-archive-card';
 import { ProjectIconRow } from './project-icon-row';
@@ -62,6 +63,9 @@ export function ProjectGeneralForm({ project }: { readonly project: ProjectDto }
     pullRequests || errors.baseBranch !== undefined || errors.prTitlePrefix !== undefined;
 
   const showCopyFields = values.delivery === Delivery.Local;
+  const workspaceMode = shownWorkspaceMode(values);
+  // Under Commit Directly a copy lands only after the gate runs, so copies need one.
+  const needsGate = !pullRequests && values.gateCommand.trim() === '';
 
   return (
     <Stack gap="xl">
@@ -179,34 +183,12 @@ export function ProjectGeneralForm({ project }: { readonly project: ProjectDto }
               { value: Delivery.Local, label: 'Commit Directly' },
             ]}
             onChange={(value) => {
-              const delivery =
-                value === Delivery.PullRequest ? Delivery.PullRequest : Delivery.Local;
-              // A worktree per task needs pull-request delivery, so leaving it returns to the shared checkout.
-              set(
-                delivery === Delivery.PullRequest
-                  ? { delivery }
-                  : { delivery, workspaceMode: WorkspaceMode.Shared },
-              );
+              set({
+                delivery: value === Delivery.PullRequest ? Delivery.PullRequest : Delivery.Local,
+              });
             }}
           />
         </SettingRow>
-        {showCopyFields ? (
-          <SettingRow
-            label="Separate Copies"
-            description="A task can run in its own copy and lands only after review and the gate."
-            help="A task you place in a Separate Copy gets its own branch, folder and databases. 10db moves the base branch to its work only after review accepts it and the gate passes on the exact commit that lands, by fast-forward. Changing Delivery waits until no copy is unfinished."
-          >
-            <Group justify="flex-end">
-              <Switch
-                aria-label="Separate Copies"
-                checked={values.localCopies}
-                onChange={(e) => {
-                  set({ localCopies: e.currentTarget.checked });
-                }}
-              />
-            </Group>
-          </SettingRow>
-        ) : null}
         {showCopyFields && values.localCopies ? (
           <SettingRow
             label="Teardown Command"
@@ -343,40 +325,63 @@ export function ProjectGeneralForm({ project }: { readonly project: ProjectDto }
             }}
           />
         </SettingRow>
-        {pullRequests ? (
-          <SettingRow
-            label="Default for New Tasks"
-            description={
-              values.workspaceMode === WorkspaceMode.Worktree
-                ? 'Each task works in its own copy of the repository.'
-                : 'Tasks change files in your checkout.'
-            }
-            help={`${
-              values.workspaceMode === WorkspaceMode.Worktree
-                ? 'Separate copy: each new task works in its own copy of the repository under ~/.10db/worktrees, so any tasks can run together. Your checkout is left alone. You see the work in its pull request.'
-                : 'Your folder: new tasks change files in your checkout, so you can watch them land in your editor and dev server. While they run, 10db switches this checkout to a new branch cut from the base branch, and it needs the checkout clean (no uncommitted changes) to start. When the batch ships, closes or is abandoned, 10db switches the checkout back to where it was, as long as it is still on that branch with nothing uncommitted. Otherwise 10db leaves it where it is, and a card says why unless you moved it yourself.'
-            } ${DEFAULT_CHANGE_NOTE}`}
-          >
-            <SegmentedControl
-              aria-label="Default for New Tasks"
-              fullWidth
-              value={values.workspaceMode}
-              data={[
-                { value: WorkspaceMode.Shared, label: 'Your Folder' },
-                { value: WorkspaceMode.Worktree, label: 'Separate Copy' },
-              ]}
-              onChange={(value) => {
-                set({
-                  workspaceMode:
-                    value === WorkspaceMode.Worktree
-                      ? WorkspaceMode.Worktree
-                      : WorkspaceMode.Shared,
-                });
-              }}
-            />
-          </SettingRow>
-        ) : null}
-        {pullRequests ? (
+        <SettingRow
+          label="Where Tasks Work"
+          description={
+            needsGate ? (
+              <>
+                Needs a gate command:{' '}
+                <Anchor
+                  component="button"
+                  type="button"
+                  inherit
+                  onClick={() => {
+                    document
+                      .querySelector<HTMLInputElement>('input[aria-label="Gate Command"]')
+                      ?.focus();
+                  }}
+                >
+                  set one
+                </Anchor>
+              </>
+            ) : workspaceMode === WorkspaceMode.Worktree ? (
+              'Each task works in its own copy of the repository.'
+            ) : (
+              'Tasks change files in your checkout.'
+            )
+          }
+          help={
+            pullRequests
+              ? `${
+                  workspaceMode === WorkspaceMode.Worktree
+                    ? 'Separate copy: each new task works in its own copy of the repository under ~/.10db/worktrees, so any tasks can run together. Your checkout is left alone. You see the work in its pull request.'
+                    : 'Your folder: new tasks change files in your checkout, so you can watch them land in your editor and dev server. While they run, 10db switches this checkout to a new branch cut from the base branch, and it needs the checkout clean (no uncommitted changes) to start. When the batch ships, closes or is abandoned, 10db switches the checkout back to where it was, as long as it is still on that branch with nothing uncommitted. Otherwise 10db leaves it where it is, and a card says why unless you moved it yourself.'
+                } ${DEFAULT_CHANGE_NOTE}`
+              : `A task in a separate copy gets its own branch, folder and databases. 10db moves the base branch to its work only after review accepts it and the gate passes on the exact commit that lands, by fast-forward. ${DEFAULT_CHANGE_NOTE}`
+          }
+          searchTerms={['Separate Copies', 'Your Folder', 'Default for New Tasks']}
+        >
+          <SegmentedControl
+            aria-label="Where Tasks Work"
+            fullWidth
+            value={workspaceMode}
+            data={[
+              { value: WorkspaceMode.Shared, label: 'Your Folder' },
+              { value: WorkspaceMode.Worktree, label: 'Separate Copies', disabled: needsGate },
+            ]}
+            onChange={(value) => {
+              if (value !== WorkspaceMode.Worktree) set({ workspaceMode: WorkspaceMode.Shared });
+              else
+                set(
+                  pullRequests
+                    ? { workspaceMode: value }
+                    : { workspaceMode: value, localCopies: true },
+                );
+            }}
+          />
+        </SettingRow>
+        <MoveOpenTasksRow project={project} dirty={fields.dirty} />
+        {pullRequests || values.localCopies ? (
           <SettingRow
             label="Separate Copy for These Areas"
             description="Area and hazard names that get their own copy."

@@ -35,7 +35,7 @@ export const FIELD_HOMES: Readonly<Record<keyof GeneralValues, FieldHome>> = {
   sandboxLoopback: { label: 'Allow localhost', section: NetworkHosts },
   sandboxDocker: { label: 'Allow Docker', section: NetworkHosts },
   prPictures: { label: 'Pictures in Pull Requests', section: Sharing },
-  workspaceMode: { label: 'Default for New Tasks', section: General },
+  workspaceMode: { label: 'Where Tasks Work', section: General },
   worktreeSeed: { label: "Copy Into Each Task's Copy", section: General },
   isolate: { label: 'Separate Copy for These Areas', section: General },
   localCopies: { label: 'Separate Copies', section: General },
