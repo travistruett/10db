@@ -18,6 +18,7 @@ import {
   getWorkstream,
   getWorkstreamRow,
   insertBatch,
+  insertInboxItem,
   insertKind,
   insertSession,
   insertTask,
@@ -43,6 +44,9 @@ import {
   InboxState,
   JudgeKind,
   mintId,
+  PermissionChoice,
+  QuestionCategory,
+  Urgency,
   TaskId,
   TaskStatus,
   WorkstreamState,
@@ -73,6 +77,7 @@ import {
   dropPair,
   forgetEndedYields,
   mintSessionToken,
+  releaseAnsweredHolds,
 } from './index';
 
 const GUARDED = protectedPaths({
@@ -115,6 +120,8 @@ let migrationsBaseTaken: WorkstreamId[] = [];
 let installDependencies: DependencyChanges['install'];
 /** The batches a dependency change was installed for, in order. */
 let dependencyInstalls: BatchId[] = [];
+/** The prerequisites the daemon was asked to start, in order. */
+let startedPrerequisites: TaskId[] = [];
 /** Holders the update drain has parked, as far as the claim waits are told. */
 let parkedHolders = new Set<WorkstreamId>();
 /** The clock a claim wait reads for a deadlock's age; a test moves it on. */
@@ -201,6 +208,7 @@ beforeEach(async () => {
   migrationsBaseTaken = [];
   takeMigrationsBase = () => Promise.resolve({ kind: 'ready' });
   dependencyInstalls = [];
+  startedPrerequisites = [];
   installDependencies = () => Promise.resolve({ kind: 'installed', changed: [], logPath: 'x.log' });
   parkedHolders = new Set();
   claimWaits = new ClaimWaits({
@@ -229,6 +237,9 @@ beforeEach(async () => {
     now: () => nowMs,
     get claimWaitSliceMs() {
       return claimWaitSliceMs;
+    },
+    startPrerequisite: (id) => {
+      startedPrerequisites.push(id);
     },
     migrationsBase: {
       take: (id, signal) => {
@@ -965,6 +976,52 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     expect(reworded.json).toMatchObject({ taskId: open.id });
     expect(reworded.json?.['note']).toContain('wait_on_prerequisite');
     expect(listTasks(state.db, lane.project.id)).toHaveLength(before);
+  });
+
+  it('holds a prerequisite that needs a Read grant on that card, and starts it once the builder answers', async () => {
+    const lane = await seedSession(['api']);
+    const folder = join(homedir(), 'Projects', 'agent-os');
+    const options = [
+      { label: PermissionChoice.AllowProject, description: 'Allow' },
+      { label: PermissionChoice.Deny, description: 'Deny' },
+    ];
+    const card = state.write((ctx) =>
+      insertInboxItem(ctx, {
+        projectId: lane.project.id,
+        kind: 'permission',
+        title: `Allow reading ${folder}?`,
+        body: 'A session wants to read it.',
+        options,
+        recommendation: null,
+        category: QuestionCategory.Access,
+        urgency: Urgency.Normal,
+        detail: { toolName: 'Read', summary: folder },
+        foldKey: `read:${folder}`,
+        targets: [],
+      }),
+    );
+    const filed = await lane.call('propose', {
+      opId: 'read-grant-prereq',
+      kind: 'new_task',
+      title: 'Get a Read grant for ~/Projects/agent-os',
+      body: 'The instructions import ~/Projects/agent-os/instructions/AGENTS.md; the task cannot read it.',
+      prerequisite: true,
+    });
+    const prerequisiteId = TaskId.parse(filed.json?.['taskId']);
+    const waiting = await lane.call('wait_on_prerequisite', {
+      opId: 'read-grant-wait',
+      taskId: prerequisiteId,
+      why: 'The agent-os instructions are unreadable',
+    });
+    expect(waiting.json).toMatchObject({ waiting: true });
+    expect(waiting.json?.['message']).toContain('until they answer that card');
+    // The builder has not answered, so nothing starts and nothing is released.
+    expect(startedPrerequisites).toEqual([]);
+    expect(state.write((ctx) => releaseAnsweredHolds(ctx))).toEqual([]);
+
+    inbox.answer(card.id, { choice: PermissionChoice.AllowProject });
+    expect(state.write((ctx) => releaseAnsweredHolds(ctx))).toEqual([prerequisiteId]);
+    expect(state.write((ctx) => releaseAnsweredHolds(ctx))).toEqual([]);
   });
 
   it('files a prerequisite once, and a prerequisite of that prerequisite joins one card on the root', async () => {

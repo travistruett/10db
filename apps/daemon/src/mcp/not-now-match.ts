@@ -12,7 +12,7 @@ const SAME_WORK_TEXT = 0.3;
 const SLASH_WORDS = /[\w.~-]*(?:\/[\w.~-]+)+/g;
 
 /** The paths a text names: slash-joined tokens deep, home-relative or with an extension, so "and/or" is not one. */
-function pathsOf(text: string): Set<string> {
+export function pathsOf(text: string): Set<string> {
   const tokens = text.match(SLASH_WORDS) ?? [];
   return new Set(
     tokens.filter((t) => t.startsWith('~') || t.includes('.') || t.split('/').length > 2),
