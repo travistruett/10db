@@ -16,11 +16,19 @@ describe('the capacity setting', () => {
       ['gateSlots'],
     ],
     ['a corrupt lane cap', { machineLaneCap: 'x', diskFloorGb: 30 }, 4, 30, 1, ['machineLaneCap']],
-    ['not an object', 'garbage', 4, 20, 1, ['machineLaneCap', 'diskFloorGb', 'gateSlots']],
+    [
+      'not an object',
+      'garbage',
+      4,
+      20,
+      1,
+      ['machineLaneCap', 'diskFloorGb', 'memoryFloorGb', 'gateSlots'],
+    ],
   ])('reads %s', (_, stored, machineLaneCap, diskFloorGb, gateSlots, unreadable) => {
     expect(readCapacitySetting(stored)).toEqual({
       machineLaneCap,
       diskFloorGb,
+      memoryFloorGb: 2,
       gateSlots,
       unreadable,
     });

@@ -268,6 +268,7 @@ export function baseHandlers(
           holds: [],
           freeBytes: null,
           diskFloorBytes: 20_000_000_000,
+          memory: { pressure: null, engineFreeBytes: null, floorBytes: 2_000_000_000 },
           lanesRunning: 0,
           machineLaneCap: 4,
         }),

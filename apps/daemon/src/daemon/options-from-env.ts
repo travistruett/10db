@@ -71,7 +71,7 @@ export function daemonOptionsFromEnv(env: DaemonEnv): EnvDaemonOptions {
     ...(env.TENDB_SLACK_API === undefined
       ? {}
       : { fetch: slackApiAt(env.TENDB_SLACK_API, outboundFetch) }),
-    ...(env.TENDB_DISK === 'off' ? {} : { disk: {} }),
+    ...(env.TENDB_DISK === 'off' ? {} : { disk: {}, memory: {} }),
     catalogueSync: env.TENDB_CATALOGUE !== 'off',
     pictures: { kind: 'pinned' },
     ...(env.TENDB_LANE_BROWSER === 'off' ? {} : { laneBrowser: { kind: 'pinned' } }),

@@ -22,8 +22,8 @@ const ALL_FIELDS: readonly CapacityField[] = Object.values(CapacityField);
 /**
  * Settings › This Mac › Capacity from its stored value, one field at a time, so a corrupt field
  * takes its default without resetting the others, and is named in `unreadable`. A save writes the
- * lane cap and the disk floor together, so either missing is unreadable; a missing gate limit is a
- * save older than it. Nothing stored reads as the defaults.
+ * lane cap and the disk floor together, so either missing is unreadable; a missing gate limit or memory
+ * floor is a save older than it. Nothing stored reads as the defaults.
  */
 export function readCapacitySetting(stored: Json | undefined): CapacitySettingsDto {
   if (stored === undefined) return DEFAULT_CAPACITY_SETTINGS;
@@ -36,11 +36,14 @@ export function readCapacitySetting(stored: Json | undefined): CapacitySettingsD
   if (!lane.success) unreadable.push(CapacityField.MachineLaneCap);
   const floor = shape.diskFloorGb.safeParse(stored[CapacityField.DiskFloorGb]);
   if (!floor.success) unreadable.push(CapacityField.DiskFloorGb);
+  const memory = shape.memoryFloorGb.safeParse(stored[CapacityField.MemoryFloorGb]);
+  if (!memory.success) unreadable.push(CapacityField.MemoryFloorGb);
   const gates = shape.gateSlots.safeParse(stored[CapacityField.GateSlots]);
   if (!gates.success) unreadable.push(CapacityField.GateSlots);
   return {
     machineLaneCap: lane.success ? lane.data : DEFAULT_CAPACITY_SETTINGS.machineLaneCap,
     diskFloorGb: floor.success ? floor.data : DEFAULT_CAPACITY_SETTINGS.diskFloorGb,
+    memoryFloorGb: memory.success ? memory.data : DEFAULT_CAPACITY_SETTINGS.memoryFloorGb,
     gateSlots: gates.success ? gates.data : DEFAULT_CAPACITY_SETTINGS.gateSlots,
     unreadable,
   };
@@ -61,17 +64,20 @@ export function savedGateSlots(db: DbReader): number | undefined {
 
 /**
  * Saves the setting. A body without `gateSlots` (from an app older than it) keeps the saved limit,
- * or still none, so `TENDB_GATE_SLOTS` goes on setting it.
+ * or still none, so `TENDB_GATE_SLOTS` goes on setting it; a body without `memoryFloorGb` keeps the
+ * saved floor, or the default.
  */
 export function setCapacitySettings(
   state: StateStore,
   input: CapacitySettingsInput,
 ): CapacitySettingsDto {
   const gateSlots = input.gateSlots ?? savedGateSlots(state.db);
+  const memoryFloorGb = input.memoryFloorGb ?? capacitySettings(state.db).memoryFloorGb;
   state.write((ctx) => {
     setAppSetting(ctx, KEY, {
       machineLaneCap: input.machineLaneCap,
       diskFloorGb: input.diskFloorGb,
+      memoryFloorGb,
       ...(gateSlots === undefined ? {} : { gateSlots }),
     });
   });

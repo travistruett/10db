@@ -1,0 +1,92 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { z } from 'zod';
+import { distinctSockets, engineCall } from '../sandbox';
+
+const run = promisify(execFile);
+
+/** Each read of the engine, and the sysctl, gives up after this long. */
+export const READ_LIMIT_MS = 5000;
+
+/** The levels `kern.memorystatus_vm_pressure_level` takes: normal, warning, critical. */
+const PressureLevel = z
+  .string()
+  .trim()
+  .pipe(z.coerce.number())
+  .pipe(z.union([z.literal(1), z.literal(2), z.literal(4)]));
+
+/** macOS memory pressure now; null on any failure or a level that is not 1, 2 or 4. */
+export async function systemMemoryPressure(): Promise<number | null> {
+  try {
+    const { stdout } = await run(
+      '/usr/sbin/sysctl',
+      ['-n', 'kern.memorystatus_vm_pressure_level'],
+      {
+        timeout: READ_LIMIT_MS,
+      },
+    );
+    const parsed = PressureLevel.safeParse(stdout);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+const EngineInfo = z.object({ MemTotal: z.number().nonnegative() });
+const ContainerList = z.array(z.object({ Id: z.string().min(1) }));
+const ContainerStats = z.object({
+  memory_stats: z.object({
+    usage: z.number().nonnegative().optional(),
+    stats: z
+      .object({
+        // cgroup v2 names it inactive_file, v1 total_inactive_file.
+        inactive_file: z.number().nonnegative().optional(),
+        total_inactive_file: z.number().nonnegative().optional(),
+      })
+      .optional(),
+  }),
+});
+
+async function getJson(socket: string, path: string): Promise<unknown> {
+  const { status, bytes } = await engineCall(socket, 'GET', path, READ_LIMIT_MS);
+  if (status !== 200) throw new Error(`${path} answered ${String(status)}`);
+  return JSON.parse(bytes.toString('utf8'));
+}
+
+/** The engine's memory limit less what its running containers use (page cache left out), or null with no engine. */
+async function freeOnSocket(socket: string): Promise<number | null> {
+  try {
+    const { MemTotal } = EngineInfo.parse(await getJson(socket, '/info'));
+    const containers = ContainerList.parse(await getJson(socket, '/containers/json'));
+    const used = await Promise.all(
+      containers.map(async ({ Id }) => {
+        const { memory_stats: memory } = ContainerStats.parse(
+          await getJson(socket, `/containers/${Id}/stats?stream=false&one-shot=true`),
+        );
+        const cache = memory.stats?.inactive_file ?? memory.stats?.total_inactive_file ?? 0;
+        return Math.max(0, (memory.usage ?? 0) - cache);
+      }),
+    );
+    return Math.max(0, MemTotal - used.reduce((sum, bytes) => sum + bytes, 0));
+  } catch {
+    // No engine behind the socket, a slow one and one that answers wrongly are all no reading.
+    return null;
+  }
+}
+
+/**
+ * The container engine's free memory: the lowest over the sockets that answer, or null when none
+ * does or when `wanted()` says no project uses Docker. OrbStack reports its ceiling as `MemTotal`,
+ * so the figure reads high there.
+ */
+export function engineFreeBytes(opts: {
+  sockets(): readonly string[];
+  wanted(): boolean;
+}): () => Promise<number | null> {
+  return async () => {
+    if (!opts.wanted()) return null;
+    const free = await Promise.all(distinctSockets(opts.sockets()).map(freeOnSocket));
+    const known = free.filter((bytes): bytes is number => bytes !== null);
+    return known.length === 0 ? null : Math.min(...known);
+  };
+}

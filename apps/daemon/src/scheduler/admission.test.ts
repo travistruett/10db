@@ -16,6 +16,7 @@ const CAP_LINE =
 const calm: AdmissionFacts = {
   overload: null,
   disk: null,
+  memory: null,
   lanes: { running: 1, cap: 3, queued: 0 },
 };
 const overload = { since: SINCE, load: 25, cores: 10, factor: 2 };
@@ -46,7 +47,7 @@ describe('admissionHolds', () => {
     },
     {
       name: 'all three, in the order load, disk, cap',
-      facts: { overload, disk: lowDisk, lanes: { running: 3, cap: 3, queued: 1 } },
+      facts: { overload, disk: lowDisk, memory: null, lanes: { running: 3, cap: 3, queued: 1 } },
       lines: [
         [AdmissionHoldKind.Load, LOAD_LINE],
         [AdmissionHoldKind.Disk, DISK_LINE],
