@@ -30,7 +30,7 @@ import {
   toolResultMessage,
   toolUseBlock,
 } from './claude-test-support';
-import { createClaudeToolCalls } from './claude-tool-calls';
+import { claudeToolCall, createClaudeToolCalls } from './claude-tool-calls';
 import type { SessionMcpServer } from './types';
 
 /** A session's mapping state; `streamed` names messages that came as partial frames first. */
@@ -462,6 +462,57 @@ describe('mapSdkMessage', () => {
     expect(mapSdkMessage(backgroundTasksChanged([]), ctx)).toEqual([
       { type: 'background_tasks', tasks: [] },
     ]);
+  });
+});
+
+describe('claudeToolCall', () => {
+  it('shows a replace_all edit whose result would pass the before-text cap as its one replacement', () => {
+    const card = (name: string, input: unknown, text: string) => {
+      const patches: string[] = [];
+      const view = claudeToolCall(
+        { id: 'toolu_edit', name, input, parentId: null },
+        {
+          startedAt: new Date('2026-11-12T10:00:00.000Z'),
+          before: () => ({ kind: 'text', text }),
+          patch: (p) => patches.push(p),
+        },
+      );
+      if (view.kind !== 'edit') throw new Error(`expected an edit card, got ${view.kind}`);
+      return { view, patches };
+    };
+    const path = '/repo/a.txt';
+
+    const big = card(
+      'Edit',
+      { file_path: path, old_string: 'a', new_string: 'bb', replace_all: true },
+      'a'.repeat(1_000_000),
+    );
+    expect(big.view.truncated).toBe(true);
+    expect(big.view.hunks.map((h) => [h.before, h.after])).toEqual([['a', 'bb']]);
+    expect([big.view.addedLines, big.view.removedLines]).toEqual([1, 1]);
+    expect(big.patches.join('').length).toBeLessThan(100);
+
+    const small = card(
+      'Edit',
+      { file_path: path, old_string: 'a', new_string: 'b', replace_all: true },
+      'x\na\ny\na\n',
+    );
+    expect(small.view.truncated).toBe(false);
+    expect([small.view.addedLines, small.view.removedLines]).toEqual([2, 2]);
+
+    const multi = card(
+      'MultiEdit',
+      {
+        file_path: path,
+        edits: [
+          { old_string: 'a', new_string: 'b', replace_all: true },
+          { old_string: 'b', new_string: 'c', replace_all: true },
+        ],
+      },
+      'a'.repeat(600_000),
+    );
+    expect(multi.view.truncated).toBe(true);
+    expect(multi.view.hunks.map((h) => [h.before, h.after]).at(-1)).toEqual(['b', 'c']);
   });
 });
 

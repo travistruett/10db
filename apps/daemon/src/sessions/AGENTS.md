@@ -25,7 +25,9 @@
   `exitCode` is 0 for a result that is no error, the number of the "Exit code <n>" first line of an error result
   (Claude Code 2.1.302 formats a failed shell command as `is_error` with that line, read in its binary), and null
   for a denied call or an error with no such line, an interrupt or a timeout), with a written file's
-  previous text read in the PreToolUse hook (`before-text.ts`) and diffed by `hunks.ts`; every deny records who
+  previous text read in the PreToolUse hook (`before-text.ts`) and diffed by `hunks.ts` (a replace_all edit's
+  whole-file result is built only while the call's results fit `BEFORE_TEXT_MAX_BYTES`, and past it the card
+  shows the one replacement, truncated); every deny records who
   made it (`ToolDecision.by`, auto mode's through `judge-denial.ts`), and the session reports its commands after
   `started` (`supportedCommands`). The decision is
   `decisions/2026-11-12-agent-output-streams-as-live-frames.md`. The fake is
