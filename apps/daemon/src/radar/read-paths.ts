@@ -124,21 +124,28 @@ export function grepGlobRefused(glob: string): boolean {
   const closes = glob.match(/\}/g)?.length ?? 0;
   if (opens !== closes) return true;
   const plain = glob.split(/[\s,{}]+/).filter((piece) => piece !== '');
-  return [...globPieces(glob), ...plain].some(grepPieceRefused);
+  return globPieces(glob).some(grepPieceRefused) || plain.some(tailRefused);
 }
 
 /**
  * One `--glob` a Grep hands ripgrep. A glob overrides .gitignore there, so a wildcard-only piece (`*`, `src/**`)
  * would reach every ignored secret: it is refused, since leaving the glob out runs the same search with .gitignore
- * kept and `path` narrows the folder. Its last segment is also matched against the samples' own names, so a
- * folder in front (`config/*.json`) cannot carry it past samples that sit at the root.
+ * kept and `path` narrows the folder.
  */
 function grepPieceRefused(piece: string): boolean {
   if (targetRefused(piece)) return true;
   const bare = piece.replace(/^(?:!|\.?\/)+/, '');
   if (GLOB_CHARS.test(bare) && isBroadGlob(bare)) return true;
-  const last = bare.split(/[\\/]/).at(-1) ?? bare;
-  return last !== bare && targetRefused(last);
+  return tailRefused(bare);
+}
+
+/**
+ * Whether a glob, or any tail of its segments, can reach a sample: a folder in front (`config/*.json`, or
+ * `.aws/credentials` under a folder) cannot carry it past samples that sit at the root.
+ */
+function tailRefused(piece: string): boolean {
+  const segments = piece.replace(/^(?:!|\.?\/)+/, '').split(/[\\/]/);
+  return segments.some((_, index) => targetRefused(segments.slice(index).join('/')));
 }
 
 /** Glob and extglob syntax; a target holding any is matched, and extglob groups are refused outright. */

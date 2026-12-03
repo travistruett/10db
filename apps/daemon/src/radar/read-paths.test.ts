@@ -73,6 +73,8 @@ describe('refusedRead', () => {
       ['src/**', true],
       ['config/*.json', true],
       ['config/*.ts', false],
+      ['x/.*/credentials', true],
+      ['**/{index,main}.ts', false],
       ['[]{]x,{.npm,.npmr}c,[]}]', true],
       ['[{]x,{.npm,.npmr}c,[}]', true],
       ['[{]x,{.npm,.npmr}c,\\}', true],
