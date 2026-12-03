@@ -11,7 +11,6 @@ import type { Clock } from '../clock';
 import {
   failureSignature,
   infraLineOf,
-  infraSignature,
   landedRunOf,
   TIMEOUT_LINE,
   unownedFixAreas,
@@ -22,13 +21,10 @@ import {
 import type { Git } from '../git';
 import { namedGateFiles } from './gate-foreign-failure';
 import { foreignOwner } from './gate-foreign-owner';
+import { infraPeers, type InfraPeers } from './gate-infra-peers';
 
 /** The most of a failing step's log read for the files it names. */
 const LOG_BYTES_MAX = 256 * 1024;
-/** How far back another run's crash counts as the same crash. */
-export const INFRA_MEMORY_MS = 60 * 60 * 1000;
-/** A gate that ran past its limit records this exit code. */
-const TIMEOUT_EXIT = 124;
 
 type FactsGit = Pick<
   Git,
@@ -96,6 +92,16 @@ export async function gateFacts(
   // Read whatever the output names: a dropped connection fails every test that was running.
   const infra = input.timedOut ? null : infraLineOf(input.tail);
   const line = input.timedOut ? TIMEOUT_LINE : infra;
+  const peers: InfraPeers =
+    line === null
+      ? { seen: [], latest: [] }
+      : infraPeers(db, {
+          projectId: input.row.projectId,
+          ownTaskIds: input.ownTaskIds,
+          command: input.command,
+          line,
+          now: deps.clock.now(),
+        });
   const held = new Set(input.heldAreas);
   const fixAreas =
     held.size === 0 || named.length === 0
@@ -112,7 +118,8 @@ export async function gateFacts(
     baseChanged: input.baseChanged,
     signature: failureSignature(input.steps, input.tail),
     infra,
-    infraSeenElsewhere: line !== null && seenElsewhere(deps, input, line),
+    infraSeenElsewhere: peers.seen.length > 0,
+    infraPeers: peers.latest,
     rerunUsed: input.rerunUsed,
     fixBlocked: fixAreas.some((a) => held.has(a)),
   };
@@ -174,23 +181,4 @@ function writerCheck(
     }
     return found;
   };
-}
-
-/** Another run of the project failed its gate the same infrastructure way within the hour. */
-function seenElsewhere(
-  deps: { readonly db: DbReader; readonly clock: Clock },
-  input: GateFactsInput,
-  line: { readonly id: string; readonly label: string },
-): boolean {
-  const since = new Date(deps.clock.now().getTime() - INFRA_MEMORY_MS).toISOString();
-  const wanted = infraSignature(line, input.command);
-  const mine = new Set(input.ownTaskIds);
-  return projectGateVerdicts(deps.db, input.row.projectId, { since }).some((v) => {
-    if (mine.has(v.taskId) || v.exitCode === null || v.exitCode === 0) return false;
-    if (line.id === TIMEOUT_LINE.id) {
-      return v.exitCode === TIMEOUT_EXIT && v.command === input.command;
-    }
-    const found = infraLineOf(v.summary);
-    return found !== null && infraSignature(found, input.command) === wanted;
-  });
 }

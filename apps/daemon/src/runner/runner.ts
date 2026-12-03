@@ -7602,6 +7602,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             key: id,
             line: `"${title}": ${blame.line.label}`,
             label: blame.line.label,
+            peers: blame.peers,
           });
           ctl.releaseHold = () => {
             release.requested = true;

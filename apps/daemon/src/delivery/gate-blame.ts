@@ -63,6 +63,8 @@ export interface GateFacts {
   readonly infra: InfraLine | null;
   /** Another run of the project failed with the same infrastructure signature within the hour. */
   readonly infraSeenElsewhere: boolean;
+  /** Of those runs, the ones whose newest gate verdict is that failure: they crashed and nothing since. */
+  readonly infraPeers: readonly WorkstreamId[];
   /** This run's gate already ran again once for a crash or a timeout. */
   readonly rerunUsed: boolean;
   /**
@@ -86,6 +88,11 @@ export type GateBlame =
       readonly line: InfraLine;
       /** 'once': the free rerun. 'timed': a shared failure, rerun on a timer with the run held. */
       readonly rerun: 'once' | 'timed';
+      /**
+       * The other runs that hit the line, for a timed rerun: one that crashed twice before this run
+       * did was charged as its own, and belongs on the crash card with this one.
+       */
+      readonly peers?: readonly WorkstreamId[];
     };
 
 function own(why: string): GateBlame {
@@ -115,7 +122,9 @@ export function gateBlame(facts: GateFacts): GateBlame {
   const line = facts.timedOut ? TIMEOUT_LINE : facts.infra;
   if (line !== null) {
     if (!facts.rerunUsed) return { kind: 'infra', line, rerun: 'once' };
-    if (facts.infraSeenElsewhere) return { kind: 'infra', line, rerun: 'timed' };
+    if (facts.infraSeenElsewhere) {
+      return { kind: 'infra', line, rerun: 'timed', peers: facts.infraPeers };
+    }
     return own(
       facts.timedOut
         ? 'the check timed out twice and no other run timed out the same way'
