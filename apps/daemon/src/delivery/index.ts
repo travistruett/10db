@@ -144,7 +144,7 @@ export {
   syncBaseRedCards,
 } from './base-red-hold';
 export { baseVerdictOf, gatedBaseOf, judgeGateFailure, recordBaseVerdict } from './base-red-gate';
-export { createBaseRedResume, type BaseRedResume } from './base-red-resume';
+export { createBaseRedResume } from './base-red-resume';
 export { GateFailureClass } from './gate-failure-class';
 export { createWorktreeCardAnswers } from './worktree-card';
 export { resolveBranchReadyCards } from './branch-ready';
