@@ -45,6 +45,7 @@ import { OpenPlanSession } from '../sessions/plan/open-plan-session';
 import { TaskGoalLink } from '../goals/task-goal-link';
 import { OpenTaskLink } from '../sessions/open-task-link';
 import { PlanContextDisclosure } from './plan-context-disclosure';
+import { ReleaseDependentsModal, useWaitingOn } from './release-dependents-modal';
 import { TaskSizeLine } from '../sessions/plan/task-size-line';
 import {
   useCloseTask,
@@ -788,6 +789,9 @@ function StatusLine({
   const start = useStartTask();
   const startOver = useStartTaskOver();
   const remove = useRemoveTask();
+  // Open tasks that wait on this one: closing or removing it asks first, then releases them.
+  const waiting = useWaitingOn(task);
+  const [releasing, setReleasing] = useState<'Close' | 'Remove' | null>(null);
   const failed = workstream !== undefined && canRetry(workstream.state);
   // A run the daemon would refuse to retry (shipped anyway, closed, parked, replaced, moved) offers no
   // Retry; once its pull request closed, the panel below closes it.
@@ -900,7 +904,8 @@ function StatusLine({
               disabled={busy}
               loading={remove.isPending}
               onClick={() => {
-                remove.mutate(taskId, { onSuccess: onClosed });
+                if (waiting.length > 0) setReleasing('Remove');
+                else remove.mutate(taskId, { onSuccess: onClosed });
               }}
             >
               Remove
@@ -958,7 +963,8 @@ function StatusLine({
               loading={closeTask.isPending}
               onClick={() => {
                 retry.reset();
-                closeTask.mutate(taskId, { onSuccess: onClosed });
+                if (waiting.length > 0) setReleasing('Close');
+                else closeTask.mutate(taskId, { onSuccess: onClosed });
               }}
             >
               Close Task
@@ -1023,6 +1029,25 @@ function StatusLine({
       {closeTask.error ? (
         <Text size="xs" c="red" role="alert">{`Couldn't close: ${closeTask.error.message}`}</Text>
       ) : null}
+      <ReleaseDependentsModal
+        verb={releasing ?? 'Close'}
+        waiting={releasing ? waiting : null}
+        pending={closeTask.isPending || remove.isPending}
+        onClose={() => {
+          setReleasing(null);
+        }}
+        onConfirm={() => {
+          const input = { taskId, releaseDependents: true } as const;
+          const done = {
+            onSuccess: onClosed,
+            onSettled: () => {
+              setReleasing(null);
+            },
+          };
+          if (releasing === 'Remove') remove.mutate(input, done);
+          else closeTask.mutate(input, done);
+        }}
+      />
     </Stack>
   );
 }
@@ -1045,6 +1070,8 @@ function ClosedPullRequest({
 }) {
   const reopen = useReopenTask();
   const closeTask = useCloseTask();
+  const waiting = useWaitingOn({ id: taskId, projectId: batch.projectId });
+  const [releasing, setReleasing] = useState(false);
   const error = reopen.error ?? closeTask.error;
   return (
     <Stack gap={4}>
@@ -1083,7 +1110,8 @@ function ClosedPullRequest({
           loading={closeTask.isPending}
           onClick={() => {
             reopen.reset();
-            closeTask.mutate(taskId, { onSuccess: onClosed });
+            if (waiting.length > 0) setReleasing(true);
+            else closeTask.mutate(taskId, { onSuccess: onClosed });
           }}
         >
           Close Task
@@ -1098,6 +1126,25 @@ function ClosedPullRequest({
       {error ? (
         <Text size="xs" c="red" role="alert">{`Couldn't update the task: ${error.message}`}</Text>
       ) : null}
+      <ReleaseDependentsModal
+        verb="Close"
+        waiting={releasing ? waiting : null}
+        pending={closeTask.isPending}
+        onClose={() => {
+          setReleasing(false);
+        }}
+        onConfirm={() => {
+          closeTask.mutate(
+            { taskId, releaseDependents: true },
+            {
+              onSuccess: onClosed,
+              onSettled: () => {
+                setReleasing(false);
+              },
+            },
+          );
+        }}
+      />
     </Stack>
   );
 }

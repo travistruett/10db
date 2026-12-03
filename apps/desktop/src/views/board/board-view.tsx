@@ -82,6 +82,7 @@ import { canCancelRun } from './task-cancel';
 import { holdOption, isHeld } from './task-hold';
 import { isSpent } from './task-spent';
 import { CancelRunModal } from './cancel-run-modal';
+import { ReleaseDependentsModal, waitingOn, type WaitingTask } from './release-dependents-modal';
 import { useUnsavedGuard } from '../../shell/unsaved-guard';
 import { ProjectTaskDrawer } from './project-task-drawer';
 import { useBoardActions } from './use-board-actions';
@@ -137,7 +138,10 @@ function closedPullRequestAwaits(
 /** The first unfinished dependency that sits in a human column, if any. */
 function parkedDependencyOf(
   task: TaskDto,
-  peers: ReadonlyMap<TaskId, Pick<TaskDto, 'title' | 'status' | 'boardStatus' | 'boardColumnId'>>,
+  peers: ReadonlyMap<
+    TaskId,
+    Pick<TaskDto, 'id' | 'title' | 'status' | 'boardStatus' | 'boardColumnId' | 'dependsOn'>
+  >,
 ): string | null {
   for (const id of task.dependsOn) {
     const peer = peers.get(id);
@@ -162,7 +166,7 @@ interface BoardColumnsProps {
   readonly project: ProjectViewDto;
   readonly peers: ReadonlyMap<
     TaskId,
-    Pick<TaskDto, 'title' | 'status' | 'boardStatus' | 'boardColumnId'>
+    Pick<TaskDto, 'id' | 'title' | 'status' | 'boardStatus' | 'boardColumnId' | 'dependsOn'>
   >;
   /** For each task, a dependent that has started and waits on it; such a task can't be parked. */
   readonly started: ReadonlyMap<TaskId, string>;
@@ -208,6 +212,11 @@ function BoardColumns({
   const attachWithNotice = useAttachWithNotice();
   // The run the builder is being asked to confirm cancelling, from a card's menu or the drawer.
   const [cancelling, setCancelling] = useState<WorkstreamSummaryDto | null>(null);
+  // The task being closed while open tasks wait on it, and those tasks, until the builder decides.
+  const [releasing, setReleasing] = useState<{
+    readonly taskId: TaskId;
+    readonly waiting: readonly WaitingTask[];
+  } | null>(null);
   // What checks a step, as the daemon picks it: the changed-packages check where the project has one.
   const stepCheck =
     project.gateCommand === null ? null : (project.changedCheckCommand ?? project.gateCommand);
@@ -513,7 +522,9 @@ function BoardColumns({
                           retry.reset();
                           abandon.reset();
                           reopenTask.reset();
-                          closeTask.mutate(task.id);
+                          const waiting = waitingOn(peers.values(), task.id);
+                          if (waiting.length > 0) setReleasing({ taskId: task.id, waiting });
+                          else closeTask.mutate(task.id);
                         },
                         closeLine: closeNote(batch),
                       }
@@ -570,6 +581,25 @@ function BoardColumns({
           }}
         />
       ) : null}
+      <ReleaseDependentsModal
+        verb="Close"
+        waiting={releasing?.waiting ?? null}
+        pending={closeTask.isPending}
+        onClose={() => {
+          setReleasing(null);
+        }}
+        onConfirm={() => {
+          if (!releasing) return;
+          closeTask.mutate(
+            { taskId: releasing.taskId, releaseDependents: true },
+            {
+              onSettled: () => {
+                setReleasing(null);
+              },
+            },
+          );
+        }}
+      />
       <CancelRunModal
         run={cancelling}
         onClose={() => {
