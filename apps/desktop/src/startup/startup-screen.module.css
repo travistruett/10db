@@ -8,6 +8,20 @@
   padding: 2rem 1rem;
 }
 
+/*
+ * Everything under the mark takes a fixed room: the status line's, the gap and Show Steps. What grows past it (a
+ * second status line, Details, the steps, an error) hangs below, so the centred mark never moves between states.
+ */
+.below {
+  flex: none;
+  height: 6.625rem;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2rem;
+}
+
 /* About 760 px at 1440 px wide, scaling with the window. */
 .mark {
   width: clamp(240px, 52.8vw, 1400px);
