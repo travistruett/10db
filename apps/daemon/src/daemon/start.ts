@@ -266,6 +266,7 @@ import {
   type SlackPicturePost,
   passGateKind,
   createShipper,
+  type Shipper,
   createNodeModulesTemplates,
   createWorktreeDependencies,
   createWorktreeGenerators,
@@ -1233,12 +1234,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // The inbox, pauses and runner call into each other, so each reaches the others through these
   // references; they are set before anything can fire a callback.
   let runner: Runner | null = null;
+  let shipperRef: Shipper | null = null;
   let chatWorkRef: ChatWorkService | null = null;
   let scheduler: Scheduler | null = null;
   let stallWatch: StallSweep | null = null;
   // An answer to a project's gate-crash card closes it; Run Gate Again frees the project's held gates.
   const gateCrashAnswers = createGateCrashAnswers({
-    releaseHeldGates: (projectId) => runner?.releaseHeldGates(projectId) ?? 0,
+    releaseHeldGates: (projectId) =>
+      (runner?.releaseHeldGates(projectId) ?? 0) + (shipperRef?.releaseHeldGates(projectId) ?? 0),
   });
   // A waiting update drains the factory: no lane, session, task gate or ship starts until it installs.
   const updateDrain = createDrain();
@@ -2084,6 +2087,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     load: loadGuard,
     gateFacts: (input) => gateFacts({ db: state.db, git: delivery.git, clock }, input),
   });
+  shipperRef = shipper;
   guardrailHoldAnswers = createGuardrailHoldAnswers(delivery, shipper);
   watchpointHoldAnswers = createWatchpointHoldAnswers(delivery, shipper);
   // Where a project's pictures go in Slack: a pass's pull request and a finished task each post once.
