@@ -68,6 +68,11 @@ describe('refusedRead', () => {
       ['*.ts,id_rsa', true],
       ['*.{ts,tsx}', false],
       ['*.[jt]s', false],
+      ['*', true],
+      ['**', true],
+      ['src/**', true],
+      ['config/*.json', true],
+      ['config/*.ts', false],
       ['[]{]x,{.npm,.npmr}c,[]}]', true],
       ['[{]x,{.npm,.npmr}c,[}]', true],
       ['[{]x,{.npm,.npmr}c,\\}', true],
@@ -78,6 +83,7 @@ describe('refusedRead', () => {
       ['*.ts},.npmrc', true],
       ['\\{x,.npmrc}', true],
       ['{src,docs}/**/*.ts', false],
+      ['src/**/*.ts', false],
     ];
     for (const [glob, refused] of greps) expect.soft(grepGlobRefused(glob), glob).toBe(refused);
     const commands: [string, boolean][] = [
