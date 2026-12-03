@@ -168,7 +168,7 @@ export function createRadarRuns(deps: RadarRunsDeps): RadarRuns {
       // Only a scheduled report is quiet by default; Research It and Run Now are the builder's own asks.
       const tellMe = topic?.tellMe ?? getRadarSettings(state.db).tellMe;
       postRunNotice(deps.inbox, projectId, run, {
-        label: topic?.name ?? null,
+        label: run.name ?? topic?.name ?? null,
         everyReport: run.trigger === ResearchTrigger.Scheduled && tellMe === TellMe.Every,
       });
     } catch (error) {

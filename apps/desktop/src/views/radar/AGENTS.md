@@ -52,6 +52,13 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   tabs (the open tab is local state). Watch It Work on a running report, and See What It Did in a report's ⋯, open
   `run-session-drawer.tsx`, read only, every step unfolded.
 - Archive (`useArchiveRun`) is in a one-off check's rail ⋯ and its report's ⋯; an archived report, still readable by URL, shows a dim "Archived" in its byline and Unarchive in its ⋯. The daemon leaves archived runs out of the runs list, so the rail and Home drop it on the run event; opening it from the rail stays on the report.
-- Discuss Report: `discuss-report.tsx`, the report header's one button; Run Again and Check This Regularly are in
-  its ⋯.
+- Discuss Report: `discuss-report.tsx`, the report header's one button; Run Again, Rename and Check This Regularly are in
+  its ⋯. Discuss, on the report or on a finding, docks the chat beside the report (`report-discussion.tsx`: the report page
+  provides `OpenDiscussionContext` and `PinnedBarPage`'s aside holds `TopicConversation` with `DISCUSSION_COPY`, which hides
+  the "Radar …" setup message and adds the Sessions model chip) and folds the rail; opening one closes a finding's drawer.
+- A report's name is `runLabel` (`run.name`, then the topic's, then the input) in the rail, Home, the title and the
+  task's Why This Exists; Rename (`rename-run-modal.tsx`) is in the rail ⋯ and the report ⋯.
+- The model chip (`radar-model-chip.tsx`) is the Sessions `ModelMenu` over the first picked project's `chat-models`, in the
+  Research It box and a topic's Options; it is hidden for All projects. Make a Task in `finding-actions.tsx` is a split button
+  whose menu offers Keep as Principle or Record a Decision only when the run proposed one, opening the dialog prefilled.
 - Settings › Radar is `views/settings/radar-section.tsx`.
