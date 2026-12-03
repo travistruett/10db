@@ -2,7 +2,6 @@ import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -91,22 +90,8 @@ async function bundleWorker(): Promise<string> {
   return output.text;
 }
 
-async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, LOOPBACK, () => {
-      const address = server.address();
-      const port = typeof address === 'object' && address !== null ? address.port : 0;
-      server.close(() => {
-        resolve(port);
-      });
-    });
-  });
-}
-
 export async function startStandin(options: StandinOptions = {}): Promise<Standin> {
-  const [script, date, port] = await Promise.all([bundleWorker(), compatibilityDate(), freePort()]);
+  const [script, date] = await Promise.all([bundleWorker(), compatibilityDate()]);
   const persistDir = await mkdtemp(join(tmpdir(), '10db-router-'));
   const cloudflare = createCloudflareStandin();
   const strayFetches: string[] = [];
@@ -135,10 +120,15 @@ export async function startStandin(options: StandinOptions = {}): Promise<Standi
     return new Response('the stand-in refuses this host', { status: 502 });
   }
 
-  const miniflare = new Miniflare(
+  const labelKey = randomBytes(32).toString('base64url');
+  const sessionKey = randomBytes(32).toString('base64url');
+  const apiToken = randomBytes(32).toString('base64url');
+  // Port 0 asks the kernel for a free port at the moment Miniflare binds it, so two shards or two
+  // tests never pick the same one; a port found first and released before Miniflare binds is a race.
+  const miniflareOptions = (publicPort: string) =>
     convertV4MiniflareOptions({
       host: LOOPBACK,
-      port,
+      port: 0,
       modules: [{ type: 'ESModule', path: join(ROUTER, 'worker.js'), contents: script }],
       compatibilityDate: date,
       bindings: {
@@ -147,18 +137,21 @@ export async function startStandin(options: StandinOptions = {}): Promise<Standi
         CF_ZONE_ID: cloudflare.zoneId,
         CONTROL_HOST,
         PUBLIC_SCHEME: 'http',
-        PUBLIC_PORT: String(port),
-        LABEL_KEY: randomBytes(32).toString('base64url'),
-        SESSION_KEY: randomBytes(32).toString('base64url'),
+        PUBLIC_PORT: publicPort,
+        LABEL_KEY: labelKey,
+        SESSION_KEY: sessionKey,
         SETUP_KEY: setupKey,
-        CF_API_TOKEN: randomBytes(32).toString('base64url'),
+        CF_API_TOKEN: apiToken,
       },
       durableObjects: { INSTALL: { className: 'Install', useSQLite: true } },
       outboundService: outbound,
       resourcePersistencePath: persistDir,
-    }),
-  );
-  await miniflare.ready;
+    });
+  const miniflare = new Miniflare(miniflareOptions(''));
+  const port = Number((await miniflare.ready).port);
+  // The Worker builds its origins from the port it is served on, which is known only now. An update
+  // that keeps port 0 keeps the socket Miniflare already holds.
+  await miniflare.setOptions(miniflareOptions(String(port)));
   return {
     url: `http://${CONTROL_HOST}:${String(port)}`,
     setupKey,
