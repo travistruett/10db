@@ -26,6 +26,8 @@ import {
   ROOT_PACKAGE,
 } from './install-health';
 import { lockfileBackupPath, repairLockfile, withoutPnpmfileChecksum } from './lockfile-checksum';
+import type { NodeResolution } from './node-binary';
+import type { NodePin } from './node-pin';
 import {
   templateKey,
   templateKeysIn,
@@ -53,6 +55,14 @@ function recordedPnpm(path: string): string {
 
 const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
 
+/** What a builder reads when the node a project pins is not installed here. */
+function unmetNodeSentence(pin: NodePin): string {
+  const exact = /^\d+(?:\.\d+){0,2}$/.test(pin.spec);
+  return `This project pins node ${pin.spec} (${pin.source}), which is not installed on this Mac, so the install did not run. Install ${
+    exact ? `it with mise (mise install node@${pin.spec})` : 'a node in that range with mise'
+  } or your version manager, then try again.`;
+}
+
 /**
  * Brings a seeded `node_modules` in line with the worktree's own lockfile, with a pnpm the daemon
  * resolved (`pnpm`, an absolute path outside every checkout). The scripts and the pnpmfile are off: a
@@ -64,7 +74,9 @@ const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
  * (`decisions/2026-11-30-a-frozen-install-lays-down-the-lockfiles-tree-without-its-pnpmfile.md`). The
  * program is a pnpm the daemon found itself: the one on the login PATH, or, for a project pinning another
  * major, an installed one of the pinned major (`decisions/2026-11-30-a-pinned-pnpm-picks-among-installed-ones.md`);
- * corepack and `packageManager` never fetch one. The repository does not choose where pnpm writes
+ * corepack and `packageManager` never fetch one. The node it runs on is the project's pin too: when
+ * `nodeBinDir` is given, that folder leads the install's PATH
+ * (`decisions/2026-12-03-an-install-runs-on-the-node-the-project-pins.md`). The repository does not choose where pnpm writes
  * (`.npmrc` and workspace settings can name a store, a modules
  * directory and a virtual store, so all three are given on the command line).
  */
@@ -72,11 +84,14 @@ export function installCommand(
   pnpm: string,
   mode: InstallMode = 'frozen',
   packageDir: string = ROOT_PACKAGE,
+  nodeBinDir: string | null = null,
 ): string {
   // A package below the root installs from its own folder, where its lockfile is.
   const enter = packageDir === ROOT_PACKAGE ? [] : [`cd ${quoted(packageDir)} &&`];
   return [
     ...enter,
+    // The node the project pins goes first, so pnpm's engine check and its child programs run on it.
+    ...(nodeBinDir === null ? [] : [`PATH=${quoted(nodeBinDir)}:"$PATH"`]),
     // A blocked registry host answers every request with a refusal; the default retries, a minute
     // apart, would keep the cut waiting for minutes before it says so.
     'pnpm_config_fetch_retries=1 pnpm_config_fetch_retry_mintimeout=1000 pnpm_config_fetch_retry_maxtimeout=5000',
@@ -120,6 +135,8 @@ export type DependencyRefresh =
       readonly leftBroken?: string;
       /** The pnpm (`10.25.0`) the project pins when none of its major is installed here, so the install ran another. */
       readonly unmetPnpmPin?: string;
+      /** The node the project pins when none in its range is installed here: no install ran (`installs` is 0). */
+      readonly unmetNodePin?: NodePin;
     }
   /** Shutdown stopped the install. */
   | { readonly kind: 'aborted' };
@@ -212,6 +229,17 @@ export interface WorktreeDependenciesDeps {
    * working tree); `resolvePnpm` prefers an installed pnpm of its major. Without it no pin applies.
    */
   readonly pnpmPin?: (project: ProjectDto, packageDir: string) => Promise<string | null>;
+  /**
+   * The node the package pins (`mise.toml`, `.tool-versions`, `.nvmrc` or `engines`), read from the base's
+   * commit (never a copy's working tree, nor a lane's `mise.toml`). Without it the install runs on the PATH's node.
+   */
+  readonly nodePin?: (project: ProjectDto, packageDir: string) => Promise<NodePin | null>;
+  /** The node an install runs on for that pin, found outside every checkout; `missing` stops the install. */
+  readonly resolveNode?: (
+    env: Readonly<Record<string, string>>,
+    checkouts: readonly string[],
+    pin: NodePin | null,
+  ) => Promise<NodeResolution>;
   /**
    * The version of that pnpm, or null when it can't be read. Without it, a copy made by another pnpm
    * is told from the daemon's only by the install that fails on it.
@@ -370,6 +398,26 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
           reasons.push("10db's template for its lockfile was damaged, and was removed");
         }
       }
+      // A clone above ran no program, so only an install needs the project's node.
+      const nodePin = (await deps.nodePin?.(project, packageDir)) ?? null;
+      const node = (await deps.resolveNode?.(env, checkouts, nodePin)) ?? { kind: 'default' };
+      if (node.kind === 'missing' && nodePin !== null) {
+        const tail = unmetNodeSentence(nodePin);
+        mkdirSync(dirname(logPath), { recursive: true });
+        writeFileSync(logPath, `${tail}\n`);
+        return {
+          kind: 'failed',
+          exitCode: 127,
+          timedOut: false,
+          installs: 0,
+          startedOver,
+          tail,
+          logPath,
+          blockedHosts: [],
+          unmetNodePin: nodePin,
+        };
+      }
+      const nodeBinDir = node.kind === 'installed' ? node.binDir : null;
       onWay?.(PassCopyDependencies.Installing);
       const store = env['pnpm_config_store_dir'];
       const health = checkInstall(path);
@@ -396,7 +444,7 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
         const run = (): ReturnType<typeof deps.gate.run> =>
           deps.gate.run({
             project: { repoPath: worktree, sandboxLoopback: project.sandboxLoopback },
-            command: installCommand(pnpm, mode, packageDir),
+            command: installCommand(pnpm, mode, packageDir, nodeBinDir),
             copyId: owner.kind === 'batch' ? deps.copyIdOf(BatchId.parse(owner.id)) : null,
             logPath: attemptLog,
             timeoutMs: deps.timeoutMs,

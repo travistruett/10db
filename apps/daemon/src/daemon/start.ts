@@ -283,6 +283,8 @@ import {
   retryPassCopy,
   readPnpmVersion,
   readPnpmPin,
+  readNodePin,
+  resolveNode,
   recoverBatches,
   keptRoot,
   closeFinishedSkippedCards,
@@ -1988,6 +1990,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     resolvePnpm,
     pnpmPin: (project: ProjectDto, packageDir: string) => readPnpmPin(git, project, packageDir),
     pnpmVersion: readPnpmVersion,
+    nodePin: (project: ProjectDto, packageDir: string) => readNodePin(git, project, packageDir),
+    resolveNode,
     templates: createNodeModulesTemplates({
       root: templatesRoot(opts.dataDir),
       logger: logger.child({ component: 'node-modules-template' }),

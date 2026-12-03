@@ -192,6 +192,8 @@ export { seedDirs } from './worktree-seed';
 export { createDevMigrate, DEV_MIGRATE_TIMEOUT_MS } from './dev-migrate';
 export { readPnpmVersion, resolvePnpm } from './pnpm-binary';
 export { readPnpmPin } from './pnpm-pin';
+export { resolveNode } from './node-binary';
+export { readNodePin } from './node-pin';
 export {
   applySkippedChoice,
   closeFinishedSkippedCards,
