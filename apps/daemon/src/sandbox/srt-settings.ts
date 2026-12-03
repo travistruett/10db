@@ -26,6 +26,12 @@ export interface SrtSettings {
      * Writes are closed through `denyWrite`.
      */
     readonly denyReadData?: readonly string[];
+    /**
+     * Exact files reopened for writing inside a `denyWrite` entry, allowed after every write
+     * deny so the deny still holds for every other name there: a field of the srt 10db runs
+     * (`patches/`), on macOS only, which srt refuses to run without.
+     */
+    readonly allowWriteWithinDeny?: readonly string[];
   };
   readonly allowAppleEvents: false;
 }
@@ -39,6 +45,7 @@ export function srtSettings(
   statVisibleSecrets: readonly string[] = [],
 ): SrtSettings {
   const { network, filesystem } = profile;
+  const writeAllows = filesystem.allowWriteWithinDeny ?? [];
   return {
     network: {
       allowedDomains: network.allowedDomains,
@@ -54,6 +61,7 @@ export function srtSettings(
       allowWrite: filesystem.allowWrite,
       denyWrite: filesystem.denyWrite,
       ...(statVisibleSecrets.length > 0 ? { denyReadData: statVisibleSecrets } : {}),
+      ...(writeAllows.length > 0 ? { allowWriteWithinDeny: writeAllows } : {}),
     },
     allowAppleEvents: false,
   };

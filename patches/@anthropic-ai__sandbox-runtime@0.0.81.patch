@@ -1,5 +1,5 @@
 diff --git a/dist/sandbox/macos-sandbox-utils.js b/dist/sandbox/macos-sandbox-utils.js
-index 0e598b612d84d24b09ec2ab0d7ccc9b009c9457b..4c913f4dd7771ea0fa28fd8f3d17ac85a771a309 100644
+index 0e598b612..89b335efc 100644
 --- a/dist/sandbox/macos-sandbox-utils.js
 +++ b/dist/sandbox/macos-sandbox-utils.js
 @@ -245,6 +245,9 @@ libraryDenies) {
@@ -22,7 +22,23 @@ index 0e598b612d84d24b09ec2ab0d7ccc9b009c9457b..4c913f4dd7771ea0fa28fd8f3d17ac85
      // Block file movement to prevent bypass via mv/rename
      rules.push(...generateMoveBlockingRules(resolved.denies, logTag));
      // Re-allow file-write-unlink / file-write-create for paths that are explicitly
-@@ -1018,6 +1024,14 @@ function generateSandboxProfile({ readConfig, libraryDenyEntries, writeConfig, h
+@@ -745,6 +751,15 @@ function generateWriteRules(config, logTag, allowGitConfig, writeRoots) {
+         }
+     }
+     rules.push(...renderRule('deny', ['file-write-unlink', 'file-write-create'], moveFilters, logTag));
++    // Exact paths reopened for writing inside a denied subtree. Last, after every write deny and
++    // move-blocking deny, so the deny still holds for every other name there. Create and unlink
++    // are named beside file-write*: a specific operation's deny is not overridden by a later
++    // wildcard allow, and git creates a ref's lock and renames it onto the ref.
++    const allowWithinDeny = new Set((config.allowWriteWithinDeny ?? [])
++        .map(toLiteralPathEntry)
++        .flatMap(entry => inBothSpellings('allow', entry))
++        .map(entry => `(literal ${escapePath(entry.path)})`));
++    rules.push(...renderRule('allow', ['file-write*', 'file-write-unlink', 'file-write-create'], allowWithinDeny, logTag));
+     return rules;
+ }
+ /**
+@@ -1018,6 +1033,14 @@ function generateSandboxProfile({ readConfig, libraryDenyEntries, writeConfig, h
              profile.push(...unlinkRules);
          }
      }
@@ -38,7 +54,7 @@ index 0e598b612d84d24b09ec2ab0d7ccc9b009c9457b..4c913f4dd7771ea0fa28fd8f3d17ac85
      if (allowPty) {
          profile.push('');
 diff --git a/dist/sandbox/sandbox-config.js b/dist/sandbox/sandbox-config.js
-index 76b00b1dc82a2d42a451a9f58068cbbd5e68da75..44abc584fac2461ded43fcccc39d4e90901c7331 100644
+index 76b00b1dc..bdd1e6f36 100644
 --- a/dist/sandbox/sandbox-config.js
 +++ b/dist/sandbox/sandbox-config.js
 @@ -817,6 +817,13 @@ export const FilesystemConfigSchema = z.object({
@@ -55,11 +71,48 @@ index 76b00b1dc82a2d42a451a9f58068cbbd5e68da75..44abc584fac2461ded43fcccc39d4e90
      allowRead: z
          .array(filesystemPathEntrySchema)
          .optional()
+@@ -828,6 +835,12 @@ export const FilesystemConfigSchema = z.object({
+     denyWrite: z
+         .array(filesystemPathEntrySchema)
+         .describe('Paths denied for writing (takes precedence over allowWrite)'),
++    allowWriteWithinDeny: z
++        .array(z.string())
++        .optional()
++        .describe('Literal absolute paths that stay writable inside a denyWrite entry (macOS only: ' +
++        'file-write*, file-write-create and file-write-unlink are allowed on the exact path after every ' +
++        'write deny and move-blocking deny, so the deny still holds for every other name). Refused on other platforms.'),
+     allowGitConfig: z
+         .boolean()
+         .optional()
 diff --git a/dist/sandbox/sandbox-manager.js b/dist/sandbox/sandbox-manager.js
-index d475e55977bf54a2fe00a0c6aba38313761d55aa..5f1c51dcfdc2c55d26c0a2da4bf298b881a50a98 100644
+index d475e5597..a6cc0d3c6 100644
 --- a/dist/sandbox/sandbox-manager.js
 +++ b/dist/sandbox/sandbox-manager.js
-@@ -1911,11 +1911,18 @@ async function wrapWithSandboxOnce(walkEnded, restarts, command, binShell, custo
+@@ -1516,6 +1516,7 @@ function getFsWriteConfig() {
+         allowOnly,
+         denyWithinAllow: denyPaths,
+         ...literalWriteLists(config.filesystem.allowWrite, config.filesystem.denyWrite),
++        allowWriteWithinDeny: [...(config.filesystem.allowWriteWithinDeny ?? [])],
+     };
+ }
+ /**
+@@ -1866,7 +1867,15 @@ async function wrapWithSandboxOnce(walkEnded, restarts, command, binShell, custo
+                 config?.filesystem.denyWrite ??
+                 []),
+             ...literalWriteLists(customConfig?.filesystem?.allowWrite ?? config?.filesystem.allowWrite, customConfig?.filesystem?.denyWrite ?? config?.filesystem.denyWrite),
++            allowWriteWithinDeny: [
++                ...(customConfig?.filesystem?.allowWriteWithinDeny ??
++                    config?.filesystem.allowWriteWithinDeny ??
++                    []),
++            ],
+         };
++        if (writeConfig.allowWriteWithinDeny.length > 0 && getPlatform() !== 'macos') {
++            throw new Error('filesystem.allowWriteWithinDeny is enforced on macOS only; refusing to run without it');
++        }
+         // For a caller that never reads checkDependencies(), the CLI among them.
+         if (!ownInstallLogged) {
+             ownInstallLogged = true;
+@@ -1911,11 +1920,18 @@ async function wrapWithSandboxOnce(walkEnded, restarts, command, binShell, custo
          listings.clear();
          if (expandedDenyRead === REPLACED)
              return startOver();

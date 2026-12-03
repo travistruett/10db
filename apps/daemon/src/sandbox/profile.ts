@@ -150,6 +150,8 @@ const LaneSandboxSettingsSchema = z.strictObject({
     allowRead: z.array(sandboxReadEntry),
     allowWrite: z.array(sandboxPath),
     denyWrite: z.array(sandboxPath),
+    /** srt's alone (`patches/`): Claude Code's sandbox has no such field, and no lane sets it. */
+    allowWriteWithinDeny: z.array(sandboxPath).optional(),
   }),
   network: z.strictObject({
     allowedDomains: z.array(sandboxDomain),
@@ -191,6 +193,11 @@ export interface LaneProfileInput {
   extraWrites: readonly string[];
   /** Exact paths no command may write, even where Claude Code opens their directory for writing. */
   denyWrites: readonly string[];
+  /**
+   * Exact files reopened for writing inside a `denyWrites` entry, and nothing under them: each
+   * must lie strictly under one. srt's alone (`patches/`), so only a profile srt runs sets it.
+   */
+  writeAllowsWithinDeny?: readonly string[];
   /**
    * Every root 10db keeps sandboxes' temp dirs and files in. Closed to reads but for this sandbox's
    * own temp dir and `ownFiles`, so no read list or toolchain opens another's; a profile whose
@@ -531,6 +538,15 @@ export function buildLaneProfile(input: LaneProfileInput): LaneSandboxSettings {
     opened: [...readable, ...setupReads, ...writable],
     listed: listings.flatMap((pattern) => listingDir(pattern) ?? []),
   });
+  const denyWrite = denyWritesOnce([...new Set(input.denyWrites)], [checkout, ...writable]);
+  const allowWriteWithinDeny = [...new Set(input.writeAllowsWithinDeny ?? [])];
+  for (const path of allowWriteWithinDeny) {
+    if (!denyWrite.some((deny) => isEqualOrUnder(path, deny) && !pathsEqual(path, deny)))
+      throw new SandboxProfileError(
+        'writeAllowsWithinDeny',
+        `${path} lies under no path the profile closes to writes`,
+      );
+  }
   const candidate: LaneSandboxSettings = {
     enabled: true,
     failIfUnavailable: true,
@@ -548,7 +564,8 @@ export function buildLaneProfile(input: LaneProfileInput): LaneSandboxSettings {
       ],
       allowRead: [...readable, ...listings, ...setupReads],
       allowWrite: writable,
-      denyWrite: denyWritesOnce([...new Set(input.denyWrites)], [checkout, ...writable]),
+      denyWrite,
+      ...(allowWriteWithinDeny.length > 0 ? { allowWriteWithinDeny } : {}),
     },
     network: {
       allowedDomains: [...input.allowedDomains],
