@@ -350,12 +350,17 @@ export async function createTestEngine(
     readonly openRouter?: { readonly fetch: typeof fetch; readonly key?: string };
     /** A fake Slack: with it routed questions are drafted and sent through it, as the daemon does. */
     readonly slack?: SlackClient;
+    /**
+     * Where the test clock starts. A test whose runner times must agree with the system clock, which
+     * stamps files and an adapter's calls, starts it at the system's time.
+     */
+    readonly clockStart?: Date;
   } = {},
 ): Promise<TestEngine> {
   const repo = createTempRepo();
   const data = tempDir('engine-data');
   // The store stamps sessions with the test clock, so the monthly cap reads the clock's month.
-  const clock = new ManualClock();
+  const clock = new ManualClock(setup.clockStart);
   const { store, close } = createTestStore(() => clock.now());
   const bus = createEventBus();
   const state = createStateStore(store, bus);
