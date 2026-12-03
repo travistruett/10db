@@ -31,13 +31,29 @@ interface Options {
 }
 
 const COMMIT: Options = {
-  flags: new Set(['--no-edit', '--allow-empty', '--all', '--quiet', '--no-verify']),
+  flags: new Set([
+    '--no-edit',
+    '--allow-empty',
+    '--all',
+    '--quiet',
+    '--no-verify',
+    '--no-gpg-sign',
+  ]),
   values: new Set(['--message']),
   shortFlags: 'aq',
   shortValues: 'm',
 };
 const MERGE: Options = {
-  flags: new Set(['--no-edit', '--no-ff', '--ff', '--ff-only', '--squash', '--quiet', '--abort']),
+  flags: new Set([
+    '--no-edit',
+    '--no-ff',
+    '--ff',
+    '--ff-only',
+    '--squash',
+    '--quiet',
+    '--abort',
+    '--no-gpg-sign',
+  ]),
   values: new Set(['--message']),
   shortFlags: 'q',
   shortValues: 'm',

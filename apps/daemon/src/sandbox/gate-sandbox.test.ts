@@ -226,7 +226,7 @@ describe.skipIf(SANDBOXED)('createGateSandbox', () => {
 
   // A commit the builder allowed runs its hooks in here: it writes the checkout's git dir, never
   // what git reads to run a program (hooks, config, info) or a pointer to another git dir.
-  it("an approved commit writes the checkout's git dir but its hooks, config, pointers and kept refs, and reads the builder's git identity", async () => {
+  it("an approved commit writes the checkout's git dir but its hooks, config, pointers and every ref but its branch's, and gets the builder's identity in a file of its own", async () => {
     const other = createTempRepo();
     const gitDir = join(checkout, '.git');
     const identity = join(home, '.gitconfig');
@@ -235,17 +235,14 @@ describe.skipIf(SANDBOXED)('createGateSandbox', () => {
       await withRun(
         input({
           checkouts: [repo.path, other.path],
-          approvedGit: {
-            gitDir,
-            globalConfig: [identity, join(home, '.config', 'git', 'config')],
-            closedRefs: ['refs/heads/main', 'refs/heads/develop'],
-          },
+          approvedGit: { gitDir, branch: 'feat/page', globalConfig: '[user]\n\tname = Builder\n' },
         }),
         (run) => {
           const { filesystem } = settingsOf(run);
           expect(filesystem['allowWrite']).toEqual([run.tmpDir, checkout]);
           const denyWrite = filesystem['denyWrite'] ?? [];
           expect(denyWrite).not.toContain(gitDir);
+          const carried = join(run.tmpDir, 'gitconfig');
           expect(denyWrite).toEqual(
             expect.arrayContaining([
               ...['hooks', 'config', 'config.worktree', 'info', 'modules', 'worktrees'].map(
@@ -254,21 +251,29 @@ describe.skipIf(SANDBOXED)('createGateSandbox', () => {
               ...['commondir', 'gitdir', 'HEAD', 'rebase-merge', 'rebase-apply', 'sequencer'].map(
                 (name) => join(gitDir, name),
               ),
-              join(gitDir, 'logs', 'refs', 'heads', 'main'),
-              // The branches 10db lands work on, and every ref but the session's own branches.
-              ...['refs/heads/main', 'refs/heads/develop', 'refs/remotes', 'refs/tags'].map(
-                (name) => join(gitDir, name),
-              ),
-              join(gitDir, 'packed-refs'),
+              // Every ref and reflog, the packed refs and a reftable store.
+              ...['refs', 'logs', 'reftable', 'packed-refs'].map((name) => join(gitDir, name)),
+              carried,
               // Another project is read-only as a whole, so its git dir is closed by that entry.
               realpathSync(other.path),
             ]),
           );
-          // Only the builder's config that is there is opened.
-          expect(filesystem['allowRead']).toContain(identity);
-          expect(filesystem['allowRead']).not.toContain(join(home, '.config', 'git', 'config'));
+          // The branch's ref, its lock and its reflog, and HEAD's reflog, alone reopen.
+          expect(filesystem['allowWriteWithinDeny']).toEqual([
+            join(gitDir, 'refs', 'heads', 'feat', 'page'),
+            join(gitDir, 'refs', 'heads', 'feat', 'page.lock'),
+            join(gitDir, 'logs', 'HEAD'),
+            join(gitDir, 'logs', 'refs', 'heads', 'feat', 'page'),
+          ]);
+          // The builder's identity is in the run's own file; their config file is never opened.
+          expect(run.commandEnv['GIT_CONFIG_GLOBAL']).toBe(carried);
+          expect(readFileSync(carried, 'utf8')).toBe('[user]\n\tname = Builder\n');
+          expect(filesystem['allowRead']).not.toContain(identity);
         },
       );
+      // A branch name that would leave refs/heads opens nothing.
+      const bad = input({ approvedGit: { gitDir, branch: '../../config', globalConfig: '' } });
+      await expect(sandbox().forRun(bad)).rejects.toBeInstanceOf(SandboxProfileError);
     } finally {
       other.cleanup();
     }

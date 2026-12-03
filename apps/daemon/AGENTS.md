@@ -199,7 +199,11 @@ write a module's notes there, not here. This file keeps what crosses modules.
   `~/.codex/config.toml`, their plugins), which run outside the sandbox from the home once approved, and only
   after `sandbox/your-mcp-launch.ts` finds no lane-writable path in them; and a pass's plain commit, push or merge the builder allowed on a card,
   which 10db runs once as the builder would (`git/run-as-builder.ts`: in the checkout's own git dir, a commit or merge inside the gate's
-  sandbox, whose hooks then run contained, and a push or `gh pr merge` outside it with no hook; the card says which), and what the builder installed: Claude Code reads the builder's skills and plugins (Settings ›
+  sandbox, whose hooks then run contained and write only the current branch's ref and reflog, never another ref, a new one or
+  the packed refs, and read the identity keys of the builder's global git config (`git/carried-git-config.ts`), never the file; a
+  config that signs every commit is refused unless the call says `--no-gpg-sign`, and a reftable checkout is refused
+  (`decisions/2026-12-03-an-approved-commit-writes-only-its-own-branch-ref.md`); a push or `gh pr merge` runs outside it with no
+  hook; the card says which), and what the builder installed: Claude Code reads the builder's skills and plugins (Settings ›
   Trust) outside the sandbox, and each skill or plugin whose real path a lane could write is left out. Their
   hooks and `allowed-tools` run as in Claude Code (live checks L3b and L3c: the guard doesn't judge a hook's
   rewrite again, and `allowed-tools` skips the card, never a guard deny); a plugin hook starts in its wrapper's

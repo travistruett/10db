@@ -1,15 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
-  existsSync,
   lstatSync,
   mkdirSync,
-  readdirSync,
   realpathSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import {
   isEvalKeyEnvName,
   isReservedEnvName,
@@ -28,7 +26,7 @@ import {
 import { shellAssignments } from './env-file';
 import { singleQuoted } from './posix-quote';
 import { isEqualOrUnder, pathsEqual } from './protected-reads';
-import { buildLaneProfile, SandboxProfileError } from './profile';
+import { buildLaneProfile, isSandboxPath, SandboxProfileError } from './profile';
 import {
   laneRootsOf,
   projectAccess,
@@ -119,17 +117,22 @@ export interface GateRunInput {
   /**
    * A pass's commit or merge the builder allowed, which runs here so the hooks it starts are
    * contained: the checkout's own git dir opens for writing, but for what git reads to run a
-   * program or to find another git dir, and the builder's git config files that exist open for
-   * reading, so the commit carries their identity.
+   * program or to find another git dir, and for every ref but the branch the call moves.
    */
   readonly approvedGit?: {
     readonly gitDir: string;
-    readonly globalConfig: readonly string[];
     /**
-     * Refs that stay closed, by full name (`refs/heads/main`): every branch but the one the call
-     * moves, `main` and the base branch, where 10db lands the work, and other lanes' among them.
+     * The branch the call moves (`feat/page`): its ref, the ref's lock and its reflog are the one
+     * place under `refs` and `logs` it writes, beside HEAD's reflog. Every other name there, a new
+     * one or one that differs only in case included, stays closed.
      */
-    readonly closedRefs: readonly string[];
+    readonly branch: string;
+    /**
+     * The builder's global git config as 10db carries it (`carriedGlobalConfig`): written read-only
+     * in the run's temp dir as the command's global config, so the commit has their identity and
+     * no hook reads the files it came from.
+     */
+    readonly globalConfig: string;
   };
   /**
    * A run of 10db's own program whose folder is `project.repoPath` (the review door's), never a
@@ -160,21 +163,14 @@ const CLOSED_GIT_ENTRIES = [
   'rebase-merge',
   'rebase-apply',
   'sequencer',
-  // A commit or a merge moves only the current branch: every other namespace under `refs/` (each
-  // one there now is closed too, `refsBesideHeads`), with its reflogs, and the packed refs, where
-  // `main` may live, stay as they are. A replace ref would make the builder's own git show other
-  // objects, and a note, a stash or a bisect ref is shown to them.
-  'refs/remotes',
-  'refs/tags',
-  'refs/replace',
-  'refs/notes',
-  'refs/stash',
-  'refs/bisect',
-  'refs/worktree',
-  'refs/rewritten',
-  'refs/prefetch',
-  'logs/refs/remotes',
-  'logs/refs/stash',
+  // A commit or a merge moves only the current branch: every ref and reflog stays as it is, a new
+  // name under `refs/` (`MAIN` beside a packed `main` on APFS) included, and the packed refs and a
+  // reftable store with them. `branchWrites` reopens the current branch's ref and reflog alone. A
+  // replace ref would make the builder's own git show other objects, and a note, a stash or a
+  // bisect ref is shown to them.
+  'refs',
+  'logs',
+  'reftable',
   'packed-refs',
   // What a merge writes stays open (MERGE_HEAD, MERGE_MSG, MERGE_MODE, ORIG_HEAD, AUTO_MERGE); what
   // another command left half done does not.
@@ -187,18 +183,34 @@ const CLOSED_GIT_ENTRIES = [
   'FETCH_HEAD',
 ] as const;
 
-/** Each namespace in a git dir's `refs/` and `logs/refs/` but `heads`, as it is now. */
-function refsBesideHeads(gitDir: string): string[] {
-  return ['refs', join('logs', 'refs')].flatMap((dir) => {
-    try {
-      return readdirSync(join(gitDir, dir))
-        .filter((name) => name !== 'heads')
-        .map((name) => join(dir, name));
-    } catch {
-      return [];
-    }
-  });
+/**
+ * The files an approved commit or merge writes under the closed `refs` and `logs`: the branch's
+ * ref, the lock git renames onto it, its reflog and HEAD's. A branch whose ref would not lie
+ * strictly under `refs/heads` as written is refused.
+ */
+function branchWrites(gitDir: string, branch: string): string[] {
+  const heads = join(gitDir, 'refs', 'heads');
+  const ref = `${heads}/${branch}`;
+  if (
+    posix.normalize(ref) !== ref ||
+    !isEqualOrUnder(ref, heads) ||
+    pathsEqual(ref, heads) ||
+    !isSandboxPath(ref)
+  )
+    throw new SandboxProfileError(
+      'approvedGit',
+      `${branch}: not a branch name 10db opens for an approved commit`,
+    );
+  return [
+    ref,
+    `${ref}.lock`,
+    join(gitDir, 'logs', 'HEAD'),
+    join(gitDir, 'logs', 'refs', 'heads', branch),
+  ];
 }
+
+/** Where the run's carried global git config is written, in its temp dir. */
+const CARRIED_GLOBAL_CONFIG = 'gitconfig';
 
 /** A path's real path, or the path itself when it has none. */
 function realOr(path: string): string {
@@ -423,6 +435,12 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
             );
           commandEnv[name] = value;
         }
+        // The builder's identity rides in a file of the run's own, never the files it came from.
+        const carriedConfig = join(tmpDir, CARRIED_GLOBAL_CONFIG);
+        if (approved !== undefined) {
+          writeFileSync(carriedConfig, approved.globalConfig, { mode: 0o400 });
+          commandEnv['GIT_CONFIG_GLOBAL'] = carriedConfig;
+        }
         if (input.secretEnv !== undefined && input.secretEnv.name in commandEnv)
           throw new SandboxProfileError(
             'secretEnv',
@@ -462,7 +480,6 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
             ...access.gitReads,
             ...(lockPath === null ? [] : [lockPath]),
             ...(docker?.reads ?? []),
-            ...(approved?.globalConfig.filter((file) => existsSync(file)) ?? []),
             ...(input.ownFolder?.programReads ?? []),
           ],
           // srt opens nothing for writing by itself, unlike Claude Code, which opens the checkout.
@@ -478,13 +495,8 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
                   ...access.gitState.filter(
                     (path) => !pathsEqual(realOr(path), realOr(approved.gitDir)),
                   ),
-                  ...[...new Set([...CLOSED_GIT_ENTRIES, ...refsBesideHeads(approved.gitDir)])].map(
-                    (name) => join(approved.gitDir, name),
-                  ),
-                  ...approved.closedRefs.flatMap((ref) => [
-                    join(approved.gitDir, ref),
-                    join(approved.gitDir, 'logs', ref),
-                  ]),
+                  ...CLOSED_GIT_ENTRIES.map((name) => join(approved.gitDir, name)),
+                  carriedConfig,
                 ]),
             ...access.otherCheckouts,
             ...SRT_SHARED_TEMP,
@@ -494,6 +506,9 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
             ...opened,
             ...access.checkoutSecrets,
           ],
+          ...(approved === undefined
+            ? {}
+            : { writeAllowsWithinDeny: branchWrites(approved.gitDir, approved.branch) }),
           // srt reads the settings file before the sandbox starts; the command reads no file here.
           sandboxRoots: access.sandboxRoots,
           ownFiles: [],

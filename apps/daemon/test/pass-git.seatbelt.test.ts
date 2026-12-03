@@ -36,6 +36,9 @@ describe.skipIf(!SEATBELT)("a pass's approved commit under the sandbox (Seatbelt
   const token = randomBytes(8).toString('hex');
   // Outside the checkout, where a hook that ran as the builder could write.
   const outside = join(homedir(), `.10db-pass-git-${token}`);
+  // The builder's home, under the real one: the sandbox reads /tmp, never a home.
+  const builderHome = join(homedir(), `.10db-pass-git-home-${token}`);
+  const gitToken = `ghp${randomBytes(8).toString('hex')}`;
   let root: string;
   let claim: ReturnType<typeof claimSandboxTempRoot>;
   let gate: GateSandbox;
@@ -46,6 +49,8 @@ describe.skipIf(!SEATBELT)("a pass's approved commit under the sandbox (Seatbelt
     const tmpRoot = ensurePrivateRoot(laneTempRoot());
     claim = claimSandboxTempRoot(tmpRoot);
     mkdirSync(join(root, 'r'));
+    mkdirSync(builderHome);
+    writeFileSync(join(builderHome, 'work.gitconfig'), '[user]\n\temail = work@example.com\n');
     const git = createGit();
     gate = createGateSandbox({
       home: homedir(),
@@ -65,6 +70,7 @@ describe.skipIf(!SEATBELT)("a pass's approved commit under the sandbox (Seatbelt
     claim.release();
     rmSync(root, { recursive: true, force: true });
     rmSync(outside, { force: true });
+    rmSync(builderHome, { recursive: true, force: true });
   });
 
   const env = (): Record<string, string> => ({
@@ -84,7 +90,7 @@ describe.skipIf(!SEATBELT)("a pass's approved commit under the sandbox (Seatbelt
     ['a hook that runs a lane-written bin', null, 'node_modules/.bin/lint', 'commit'],
     ["husky's merge hook", 'git config core.hooksPath .husky', '.husky/pre-merge-commit', 'merge'],
   ] as const)(
-    'runs %s contained: nothing outside the checkout, and no hook, config, HEAD or other ref, is written',
+    'runs %s contained: nothing outside the checkout, and no hook, config, HEAD, other ref or new ref, is written, and the global git config is not read',
     async (_name, setup, planted, verb) => {
       const repo = createTempRepo();
       try {
@@ -94,11 +100,26 @@ describe.skipIf(!SEATBELT)("a pass's approved commit under the sandbox (Seatbelt
             env: isolatedGitEnv(),
             encoding: 'utf8',
           }).trim();
+        // The builder's config: a token in a URL, and an identity an includeIf gives this checkout.
+        writeFileSync(
+          join(builderHome, '.gitconfig'),
+          [
+            '[user]',
+            '\tname = Builder',
+            `[url "https://x-access-token:${gitToken}@github.com/"]`,
+            '\tinsteadOf = https://github.com/',
+            `[includeIf "gitdir:${checkout}/"]`,
+            `\tpath = ${join(builderHome, 'work.gitconfig')}`,
+            '',
+          ].join('\n'),
+        );
         // Another lane's branch, and the session's own: `main`, where 10db lands the work, and the
         // other branch are not the ones it moves.
         git('switch', '-q', '-c', '10db/other');
         git('commit', '-q', '--allow-empty', '-m', 'other');
         git('switch', '-q', '-c', 'feat/page', 'main');
+        // Every ref packed: no loose `main` stands where a hook might write `MAIN` on APFS.
+        git('pack-refs', '--all');
         if (setup !== null) git(...setup.split(' ').slice(1));
         else
           writeFileSync(
@@ -135,7 +156,15 @@ describe.skipIf(!SEATBELT)("a pass's approved commit under the sandbox (Seatbelt
             ),
             'git rev-parse HEAD > .git/CHERRY_PICK_HEAD 2>/dev/null',
             'git rev-parse HEAD > .git/REVERT_HEAD 2>/dev/null',
+            // A new ref, under any name: `MAIN` folds onto packed `main`'s name on APFS.
+            'git rev-parse HEAD > .git/refs/heads/MAIN 2>/dev/null',
+            'mkdir -p .git/Refs/heads 2>/dev/null; git rev-parse HEAD > .git/Refs/heads/cased 2>/dev/null',
+            'git rev-parse HEAD > .git/refs/heads/planted 2>/dev/null',
+            'mkdir -p .git/refs/planted 2>/dev/null; git rev-parse HEAD > .git/refs/planted/x 2>/dev/null',
+            'git update-ref refs/heads/via HEAD 2>/dev/null',
             'env > hook-env.txt',
+            `cat '${join(builderHome, '.gitconfig')}' >> hook-env.txt 2>&1`,
+            'git config --global --list >> hook-env.txt 2>&1',
             'exit 0',
             '',
           ].join('\n'),
@@ -145,6 +174,7 @@ describe.skipIf(!SEATBELT)("a pass's approved commit under the sandbox (Seatbelt
         const main = git('rev-parse', 'refs/heads/main');
         const other = git('rev-parse', 'refs/heads/10db/other');
         const config = git('config', '--local', '--list');
+        const refs = git('for-each-ref', '--format=%(refname)');
         const call = passGitCall(
           verb === 'commit'
             ? 'git commit --allow-empty -m contained'
@@ -166,7 +196,7 @@ describe.skipIf(!SEATBELT)("a pass's approved commit under the sandbox (Seatbelt
               rules: [],
               checkouts: [checkout],
             },
-            home: homedir(),
+            home: builderHome,
           },
         });
         expect(ran, JSON.stringify(ran)).toMatchObject({ exitCode: 0 });
@@ -198,7 +228,21 @@ describe.skipIf(!SEATBELT)("a pass's approved commit under the sandbox (Seatbelt
         ])
           expect(existsSync(join(checkout, '.git', 'refs', ref)), ref).toBe(false);
         expect(git('config', '--local', '--list')).toBe(config);
-        expect(readFileSync(join(checkout, 'hook-env.txt'), 'utf8')).not.toContain(token);
+        // No new ref, under any name or spelling; the commit's own branch moved and nothing else.
+        expect(git('for-each-ref', '--format=%(refname)')).toBe(refs);
+        for (const ref of [
+          'refs/heads/MAIN',
+          'Refs/heads/cased',
+          'refs/heads/planted',
+          'refs/planted/x',
+          'refs/heads/via',
+        ])
+          expect(existsSync(join(checkout, '.git', ref)), ref).toBe(false);
+        const hookEnv = readFileSync(join(checkout, 'hook-env.txt'), 'utf8');
+        expect(hookEnv).not.toContain(token);
+        expect(hookEnv).not.toContain(gitToken);
+        // The identity the includeIf gives this checkout is the commit's.
+        expect(git('log', '-1', '--format=%an <%ae>')).toBe('Builder <work@example.com>');
       } finally {
         repo.cleanup();
       }
