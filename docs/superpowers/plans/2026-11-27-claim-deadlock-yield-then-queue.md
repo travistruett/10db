@@ -166,6 +166,7 @@ export function fileDefect(
 | `yield_queue_and_report`                                 | As `yield_and_queue`, and `fileDefect` once per pair; no 10db project: the report is in the notice body.                                                    |
 | Undo on a row                                            | `dropPair`. `ConflictError` when the record is gone. No claim moves.                                                                                        |
 | A cycle of three or more                                 | `breaks`, `queued` and `contested` are keyed on (me, the direct holder) only; `claimsAwaitedFrom` still releases what the whole chain waits for.            |
+| A third task asks for a claim the queued task holds      | The same take, under the same three checks: the record queues the holder (behind anyone), its row is `Queued`, it has no lease. `recordTaken`; `contested` grows only when the asker is the task it is queued behind. Else a plain wait. This ends O → C → Y chains that no wait cycle shows, because the queued task has no live wait. |
 | Either task of a pair reaches a terminal state           | `forgetEndedPairs` drops the record.                                                                                                                        |
 
 ## Tracks and tasks

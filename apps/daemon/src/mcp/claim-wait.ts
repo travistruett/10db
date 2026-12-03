@@ -47,6 +47,7 @@ import { DEADLOCK_DETAIL, deadlockAnswers, taskLetter } from './claim-deadlock';
 import {
   addContested,
   deadlockNoticeKey,
+  queuingPairs,
   readPair,
   recordBreak,
   recordTaken,
@@ -531,11 +532,12 @@ function heldNow(a: Asking): AcquireResult | null {
 
 /**
  * One try, in one write: the claim shares the workstream's lease, which the scheduler's heartbeat renews.
- * A claim held by a task queued behind this one is taken in the same write, but only while that task can't
- * run: its pair's record queues it behind this task, its row is `Queued`, it holds no lease and it is not a
- * lane run (the scheduler parks a lane run, which puts its files out first). The take
- * adds the claim to the pair's contested claims and records it for the queued task's next brief
- * (`recordTaken`); `takenFrom` names the task it was taken from.
+ * A claim held by a task queued behind another is taken in the same write, but only while that task can't
+ * run: a pair's record queues it, its row is `Queued`, it holds no lease and it is not a lane run (the
+ * scheduler parks a lane run, which puts its files out first). The asker may be the task it is queued behind
+ * or a third task. The take records the claim for the queued task's next brief (`recordTaken`), and adds it
+ * to the pair's contested claims when the asker is the task it is queued behind; `takenFrom` names the task
+ * it was taken from.
  */
 function tryAcquire(a: Asking): {
   readonly outcome: AcquireResult;
@@ -556,11 +558,12 @@ function tryAcquire(a: Asking): {
     const outcome = acquireClaims(ctx, ask);
     if (outcome.ok) return { outcome, takenFrom: null };
     const holder = outcome.conflict.heldBy;
-    const queued = readPair(ctx.tx, me, holder)?.queued;
+    // Any task may take it, not only the one the holder is queued behind: a third task that waits for
+    // it can be what keeps that one from finishing, and the holder can't run while it is queued.
+    const queuing = queuingPairs(ctx.tx, holder);
     const holderRow = getWorkstreamRow(ctx.tx, holder);
     if (
-      queued?.yielder !== holder ||
-      queued.behind !== me ||
+      queuing.length === 0 ||
       holderRow.state !== WorkstreamState.Queued ||
       holderRow.leaseOwner !== null ||
       // A lane holder's claims cover its files in Your folder: the scheduler's park puts them out,
@@ -574,7 +577,8 @@ function tryAcquire(a: Asking): {
     if (held === undefined) return { outcome, takenFrom: null };
     releaseClaim(ctx, held.id);
     const claim = { kind: a.kind, name: a.name };
-    addContested(ctx, me, holder, claim);
+    // Only the task it is queued behind adds to what that turn waits on.
+    if (queuing.some((pair) => pair.queued?.behind === me)) addContested(ctx, me, holder, claim);
     recordTaken(ctx, { from: holder, to: me, claim });
     return { outcome: acquireClaims(ctx, ask), takenFrom: holder };
   });
