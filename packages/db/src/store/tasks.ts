@@ -1639,11 +1639,21 @@ function removeUnstarted(
   const held = run?.state === WorkstreamState.Held ? run : undefined;
   const refusedRun =
     refusedStart && run?.state === WorkstreamState.Cancelled && !hadSession(ctx.tx, run.id);
-  if (task.status !== TaskStatus.Open || (run && !held && !refusedRun && !spent))
+  if (task.status !== TaskStatus.Open || (run && !held && !refusedRun && !spent)) {
+    // Saved work is the builder's to drop: a cancelled task that holds some is told the way out.
+    if (
+      task.status === TaskStatus.Open &&
+      task.keptWork === true &&
+      run?.state === WorkstreamState.Cancelled
+    )
+      throw new ConflictError(
+        `Task ${task.title} holds saved work, so it can't be removed; discard it first (Discard Saved Work in the task's drawer), then remove the task`,
+      );
     throw new TaskStartedError(
       task.title,
       run ? { id: run.id, live: !isTerminal(run.state) } : null,
     );
+  }
   // A pull-request start inserts its workstreams only once its batch is cut; removing a task in that
   // window would abort the cut. A copy waiting for its turn has begun no cut.
   const queued = new Set(queuedCopyBatchIds(ctx.tx));
