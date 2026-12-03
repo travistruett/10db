@@ -1,5 +1,6 @@
 import { TellMe, type ProjectId } from '@10db/contracts';
 import { Box, Input, NumberInput, Paper, SegmentedControl, Stack, Text } from '@mantine/core';
+import { useEffect, useRef } from 'react';
 import { useAccounts } from '../../daemon/account-queries';
 import { useRadarSettings } from '../../daemon/radar-topic-queries';
 import { AccountSelect } from '../settings/account-select';
@@ -29,6 +30,17 @@ export function TopicOptions({ form }: { readonly form: TopicForm }) {
   const { values } = form;
   const projects = useProjects().data ?? [];
   const run = useRunAccount(idsOf(values.projects), projects, values.accountId);
+  // A pick belongs to the account it was made on: when the run's account moves, the pick would
+  // silently fall back to the default, so it is cleared and the chip says so.
+  const pickedOn = useRef(run.accountId);
+  useEffect(() => {
+    const before = pickedOn.current;
+    pickedOn.current = run.accountId;
+    if (before === null || run.accountId === null || before === run.accountId) return;
+    if (values.model === null && values.effort === null) return;
+    form.update('model', null, true);
+    form.update('effort', null, true);
+  }, [run.accountId, values.model, values.effort, form]);
   return (
     <Paper withBorder radius="md" p="md" aria-label="Options" component="section">
       <Stack gap="md">

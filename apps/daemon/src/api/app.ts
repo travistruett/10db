@@ -1698,8 +1698,9 @@ export function createApp(deps: ApiDeps) {
         );
       },
     );
-  // The chain is cut in two statements: one chain of every route is deeper than the linter's parser can read.
-  const app = routes
+  // The chain is cut into statements of under about 150 routes each: a longer one is deeper than
+  // the linter's parser and TypeScript's assignment walk can follow on a single file's lint.
+  const front = routes
     // Screens (§5.5): the window asks for a screen to draw, and answers with the picture or a reason.
     // A window's token reaches them: this Mac's on the main listener, a paired device's on the share one.
     // A render token answers nothing: its reads are held to GETs.
@@ -2800,7 +2801,8 @@ export function createApp(deps: ApiDeps) {
             c.req.valid('json'),
           ),
         ),
-    )
+    );
+  const app = front
     .post('/projects/:projectId/integrations/linear/import', async (c) =>
       c.json(await deps.services.importFromLinear(ProjectId.parse(c.req.param('projectId')))),
     )
