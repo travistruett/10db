@@ -1503,9 +1503,14 @@ export type StartTaskInput = z.infer<typeof StartTaskInput>;
 
 /**
  * `POST /tasks/:id/close` and `POST /tasks/:id/remove`: with `releaseDependents` the open tasks that
- * wait on the task are released instead of refusing it; nothing is released without the flag.
+ * wait on the task are released instead of refusing it; nothing is released without the flag. On
+ * remove, `discardSavedWork` first discards the saved work the task holds, once a read shows the
+ * remove would otherwise go through.
  */
-export const ReleaseDependentsInput = z.object({ releaseDependents: z.boolean().optional() });
+export const ReleaseDependentsInput = z.object({
+  releaseDependents: z.boolean().optional(),
+  discardSavedWork: z.boolean().optional(),
+});
 export type ReleaseDependentsInput = z.infer<typeof ReleaseDependentsInput>;
 
 /** A task whose wait on a closed or removed task ended. */

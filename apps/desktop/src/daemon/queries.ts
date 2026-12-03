@@ -674,13 +674,41 @@ export function useHoldTask() {
   });
 }
 
+/**
+ * A close or remove's input: the task, or the task and the order to release the open tasks that wait on it
+ * (the daemon refuses a task something waits on without it) and, for a remove, to discard its saved work.
+ */
+export type RetireTaskInput =
+  | TaskId
+  | {
+      readonly taskId: TaskId;
+      readonly releaseDependents?: true;
+      readonly discardSavedWork?: true;
+    };
+
+function retireRequest(input: RetireTaskInput) {
+  return { param: { taskId: typeof input === 'string' ? input : input.taskId } };
+}
+
+/** The route's body is sent only when an order is given; the daemon reads an empty body as a plain call. */
+function retireOptions(input: RetireTaskInput) {
+  // `init.headers` would replace the client's, token included, so only the body is set.
+  if (typeof input === 'string') return undefined;
+  const { releaseDependents, discardSavedWork } = input;
+  return { init: { body: JSON.stringify({ releaseDependents, discardSavedWork }) } };
+}
+
 /** Removes a task that has not run (`POST /tasks/:taskId/remove`); a held one takes its worktree and branch with it. */
 export function useRemoveTask() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (taskId: TaskId) =>
-      readJson(await client.tasks[':taskId'].remove.$post({ param: { taskId } }), TaskDto),
+    mutationFn: async (input: RetireTaskInput) =>
+      readJson(
+        await client.tasks[':taskId'].remove.$post(retireRequest(input), retireOptions(input)),
+        // The answer's `released` list is dropped by the parse: the lists are read again below.
+        TaskDto,
+      ),
     onSuccess: (saved) => {
       writeTask(queryClient, saved);
       refetchInBackground(queryClient, TASK_VIEWS);
@@ -693,8 +721,12 @@ export function useCloseTask() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (taskId: TaskId) =>
-      readJson(await client.tasks[':taskId'].close.$post({ param: { taskId } }), TaskDto),
+    mutationFn: async (input: RetireTaskInput) =>
+      readJson(
+        await client.tasks[':taskId'].close.$post(retireRequest(input), retireOptions(input)),
+        // The answer's `released` list is dropped by the parse: the lists are read again below.
+        TaskDto,
+      ),
     onSuccess: (saved) => {
       writeTask(queryClient, saved);
       refetchInBackground(queryClient, [['tasks'], ['candidates']]);

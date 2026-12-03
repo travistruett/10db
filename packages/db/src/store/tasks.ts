@@ -1639,11 +1639,21 @@ function removeUnstarted(
   const held = run?.state === WorkstreamState.Held ? run : undefined;
   const refusedRun =
     refusedStart && run?.state === WorkstreamState.Cancelled && !hadSession(ctx.tx, run.id);
-  if (task.status !== TaskStatus.Open || (run && !held && !refusedRun && !spent))
+  if (task.status !== TaskStatus.Open || (run && !held && !refusedRun && !spent)) {
+    // Saved work is the builder's to drop: a cancelled task that holds some is told the way out.
+    if (
+      task.status === TaskStatus.Open &&
+      task.keptWork === true &&
+      run?.state === WorkstreamState.Cancelled
+    )
+      throw new ConflictError(
+        `Task ${task.title} holds saved work, so it can't be removed; Remove on the Board discards the saved work and removes it`,
+      );
     throw new TaskStartedError(
       task.title,
       run ? { id: run.id, live: !isTerminal(run.state) } : null,
     );
+  }
   // A pull-request start inserts its workstreams only once its batch is cut; removing a task in that
   // window would abort the cut. A copy waiting for its turn has begun no cut.
   const queued = new Set(queuedCopyBatchIds(ctx.tx));
@@ -1828,20 +1838,20 @@ function settleDependents(
   release: boolean,
 ): ReleasedTask[] {
   if (release) return releaseDependents(ctx, task.id);
-  const dependents = ctx.tx
+  const dependents = openDependentTitles(ctx.tx, task.id);
+  if (dependents.length > 0) throw new TaskHasDependentsError(task.title, dependents, how);
+  return [];
+}
+
+function openDependentTitles(db: DbReader, id: TaskId): string[] {
+  return db
     .select({ title: schema.tasks.title })
     .from(schema.taskDeps)
     .innerJoin(schema.tasks, eq(schema.tasks.id, schema.taskDeps.taskId))
-    .where(and(eq(schema.taskDeps.dependsOnId, task.id), eq(schema.tasks.status, TaskStatus.Open)))
+    .where(and(eq(schema.taskDeps.dependsOnId, id), eq(schema.tasks.status, TaskStatus.Open)))
     .orderBy(asc(schema.tasks.boardOrder))
-    .all();
-  if (dependents.length > 0)
-    throw new TaskHasDependentsError(
-      task.title,
-      dependents.map((d) => d.title),
-      how,
-    );
-  return [];
+    .all()
+    .map((d) => d.title);
 }
 
 /**
