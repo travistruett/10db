@@ -121,39 +121,14 @@ function lineOf(text: string | null, needle: string): number {
 }
 
 /**
- * `text` with every `old` replaced by `next`, built to at most `max` characters, since an agent's short
- * match and long replacement can multiply a file many times over. Cut short, `before` is only the part of
- * `text` that `after` was built from.
+ * The UTF-8 size of `text` with every `old` replaced by `next`, worked out without building it: an agent's
+ * short match and long replacement can multiply a file many times over. Matches are counted as
+ * `replaceAll` finds them, left to right and never overlapping.
  */
-function replacedAll(
-  text: string,
-  old: string,
-  next: string,
-  max: number,
-): { readonly before: string; readonly after: string; readonly cut: boolean } {
-  const parts: string[] = [];
-  let length = 0;
-  let from = 0;
-  for (let at = text.indexOf(old); at >= 0; at = text.indexOf(old, from)) {
-    const piece = `${text.slice(from, at)}${next}`;
-    const room = max - length;
-    if (piece.length > room) {
-      parts.push(piece.slice(0, room));
-      const covered = room <= at - from ? from + room : at + old.length;
-      return { before: text.slice(0, covered), after: parts.join(''), cut: true };
-    }
-    parts.push(piece);
-    length += piece.length;
-    from = at + old.length;
-  }
-  const rest = text.slice(from);
-  const room = max - length;
-  if (rest.length > room) {
-    parts.push(rest.slice(0, room));
-    return { before: text.slice(0, from + room), after: parts.join(''), cut: true };
-  }
-  parts.push(rest);
-  return { before: text, after: parts.join(''), cut: false };
+function replacedBytes(text: string, old: string, next: string): number {
+  let count = 0;
+  for (let at = text.indexOf(old); at >= 0; at = text.indexOf(old, at + old.length)) count += 1;
+  return Buffer.byteLength(text) + count * (Buffer.byteLength(next) - Buffer.byteLength(old));
 }
 
 /** One stretch of text an edit changed, from which its whole patch can be made again. */
@@ -170,6 +145,28 @@ interface Diffed extends EditHunks {
 
 function diffed(before: string, after: string, firstLine = 1): Diffed {
   return { ...hunksOfTexts(before, after, firstLine), pieces: [{ before, after, firstLine }] };
+}
+
+/**
+ * A replace_all edit of `current`, which holds `old`: the whole file diffed when its result fits in `room`
+ * bytes, and otherwise only the one replacement, flagged as part of the edit, with the result never built
+ * (`after` null).
+ */
+function replacedOrOne(
+  current: string,
+  old: string,
+  next: string,
+  room: number,
+): { readonly part: Diffed; readonly after: string | null; readonly bytes: number } {
+  const bytes = replacedBytes(current, old, next);
+  if (bytes > room)
+    return {
+      part: { ...diffed(old, next, lineOf(current, old)), truncated: true },
+      after: null,
+      bytes,
+    };
+  const after = current.replaceAll(old, () => next);
+  return { part: diffed(current, after), after, bytes };
 }
 
 /** Several edits' hunks as one: whole edits, in order, while their changed lines fit the cap. */
@@ -270,19 +267,17 @@ function untitled(
       const read = before(path);
       const current = read.kind === 'text' ? read.text : null;
       if (input.data.replace_all === true && old !== '') {
-        // Every occurrence changes: the whole file is diffed when its text is known, and without it
-        // the one replacement shown is flagged as only part of the edit.
-        if (current?.includes(old) === true) {
-          const replaced = replacedAll(current, old, next, BEFORE_TEXT_MAX_BYTES);
-          const edit = diffed(replaced.before, replaced.after);
+        // Every occurrence changes: the whole file is diffed when its text is known and the result fits
+        // the before-text limit; past the limit, or without the text, the one replacement shown is
+        // flagged as only part of the edit.
+        if (current?.includes(old) === true)
           return editOf(
             common,
             path,
             EditChange.Update,
-            replaced.cut ? { ...edit, truncated: true } : edit,
+            replacedOrOne(current, old, next, BEFORE_TEXT_MAX_BYTES).part,
             keep,
           );
-        }
         return editOf(
           common,
           path,
@@ -301,14 +296,17 @@ function untitled(
       if (!input.success) return other;
       const read = before(input.data.file_path);
       let current = read.kind === 'text' ? read.text : null;
+      // The whole-file results the call's replace_all edits build share one before-text limit, so many
+      // such edits can't each build a file near it.
+      let room = BEFORE_TEXT_MAX_BYTES;
       const parts = input.data.edits.map((edit) => {
         const { old_string: from, new_string: to } = edit;
         if (edit.replace_all === true && from !== '' && current?.includes(from) === true) {
-          // Every occurrence changes, built only up to the before-text limit, as Edit's are.
-          const replaced = replacedAll(current, from, to, BEFORE_TEXT_MAX_BYTES);
-          const part = diffed(replaced.before, replaced.after);
-          current = replaced.cut ? null : replaced.after;
-          return replaced.cut ? { ...part, truncated: true } : part;
+          // Every occurrence changes, as Edit's do; one that doesn't fit leaves the text after it unknown.
+          const replaced = replacedOrOne(current, from, to, room);
+          if (replaced.after !== null) room -= replaced.bytes;
+          current = replaced.after;
+          return replaced.part;
         }
         const part = diffed(from, to, lineOf(current, from));
         if (current?.includes(from) === true && from !== '')
