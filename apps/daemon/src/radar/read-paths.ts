@@ -117,6 +117,9 @@ export function globPieces(glob: string): string[] {
  * comma, brace and whitespace are judged as well as the brace-aware ones.
  */
 export function grepGlobRefused(glob: string): boolean {
+  // An escape or a bracket class holding a brace or comma is read whole by Claude Code's split and not by this
+  // one, so the two could cut the glob differently; such a glob is refused rather than modelled.
+  if (glob.includes('\\') || /\[[^\]]*[{},][^\]]*\]/.test(glob)) return true;
   const opens = glob.match(/\{/g)?.length ?? 0;
   const closes = glob.match(/\}/g)?.length ?? 0;
   if (opens !== closes) return true;
@@ -156,7 +159,12 @@ export function targetRefused(target: string): boolean {
   )
     return true;
   if (!GLOB_CHARS.test(target) || isBroadGlob(target)) return false;
-  const glob = target.normalize('NFC').toLowerCase();
+  // ripgrep reads a leading `/` (Claude Code's form of `./`) as the search root and `!` as a negation; neither
+  // changes which names the rest reaches, so both are dropped before matching.
+  const glob = target
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/^(?:!|\.?\/)+/, '');
   // `matchesGlob` lets no wildcard match a leading dot, so both sides swap dots for a private-use character.
   const swap = (text: string): string => text.replaceAll('.', '\uE000');
   return SENSITIVE_SAMPLES.some((sample) => matchesGlob(swap(sample), swap(glob)));
