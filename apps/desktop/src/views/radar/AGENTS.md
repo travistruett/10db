@@ -70,8 +70,8 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   that says "Working…" instead of "Waking up") draws under the item in a vertical `Splitter` (`DiscussionSplit`: one
   remembered share for every finding, double-click resets to 55/45, 160 px minimums, each pane scrolling on its own).
   The finding drawer's body is `fill` (its split scrolls, not the body). A report's discussion chat is
-  `ResearchRunDto.discussionChatId`, a finding's is `chatId`; both are looked up in the open chats, so a closed
-  discussion shows nothing. Run Again, Rename and Check This Regularly are in the report's ⋯.
+  `ResearchRunDto.discussionChatId`, a finding's is `chatId`; both are read by id (`GET /chats/:chatId`), so a
+  discussion whose tab was closed still shows and takes questions; an archived one is started afresh. Run Again, Rename and Check This Regularly are in the report's ⋯.
 - A report's name is `runLabel` (`run.name`, then the topic's, then the input) in the rail, Home, the title and the
   task's Why This Exists; Rename (`rename-run-modal.tsx`) is in the rail ⋯ and the report ⋯.
 - The model chip (`radar-model-chip.tsx`) is the Sessions `ModelMenu` over the first picked project's `chat-models`, in the
