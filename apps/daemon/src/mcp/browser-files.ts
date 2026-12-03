@@ -12,9 +12,10 @@ import {
   statSync,
   writeSync,
 } from 'node:fs';
-import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { TaskScreenId } from '@10db/contracts';
 import { readAccess } from '../sandbox';
+import { LinkInPathError, openInRoot } from '../sessions';
 import type { LaneBrowserSession, UploadFile } from '../lane-browser';
 
 type UploadSession = Pick<LaneBrowserSession, 'copy' | 'tempDir' | 'fileAccess'>;
@@ -78,8 +79,37 @@ function accessRefusal(
   return { realPath };
 }
 
+/** The file's folder lies in none of the roots a lane uploads from. */
+class OutsideUploadRoots extends Error {
+  override readonly name = 'OutsideUploadRoots';
+}
+
+function realOrNull(path: string): string | null {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Opens each path itself (`O_NOFOLLOW`), checks the open file is the one a fresh `realpath` and `readAccess`
+ * Opens `resolved` for an upload by `openInRoot`, under the real path of the root its folder's real path
+ * lies in: the lane's copy, its temp dir or a setup folder it reads. The open refuses a link at the file
+ * (`LinkInPathError`), and a folder swapped for a link after its real path was taken.
+ */
+function openUpload(resolved: string, session: UploadSession): number {
+  const folder = realpathSync.native(dirname(resolved));
+  const roots = [session.copy, session.tempDir, ...(session.fileAccess.setupReads ?? [])];
+  for (const root of roots) {
+    const real = realOrNull(root);
+    if (real === null || !isAtOrUnder(folder, real)) continue;
+    return openInRoot(real, join(relative(real, folder), basename(resolved)));
+  }
+  throw new OutsideUploadRoots();
+}
+
+/**
+ * Opens each path itself (`openUpload`), checks the open file is the one a fresh `realpath` and `readAccess`
  * name (same dev and inode, a regular file) and reads it; refuses the whole call otherwise, naming the path.
  * A relative path is read from the lane's copy.
  */
@@ -93,11 +123,17 @@ export function readUploads(
     const resolved = resolve(session.copy, spelled);
     let fd: number;
     try {
-      fd = openSync(resolved, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      fd = openUpload(resolved, session);
     } catch (error) {
+      if (error instanceof OutsideUploadRoots) {
+        const checked = accessRefusal(spelled, resolved, session);
+        return 'refused' in checked
+          ? checked
+          : { refused: `${spelled}: only files in the lane's copy or temp dir are uploaded` };
+      }
       const code = errorCode(error);
       return {
-        refused: `${spelled}: ${code === 'ELOOP' ? 'a link is never uploaded' : code === 'ENOENT' ? 'no such file' : 'cannot be opened'}`,
+        refused: `${spelled}: ${error instanceof LinkInPathError ? 'a link is never uploaded' : code === 'ENOENT' ? 'no such file' : 'cannot be opened'}`,
       };
     }
     try {

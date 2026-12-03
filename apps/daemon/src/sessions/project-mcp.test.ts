@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tempDir } from '../../test/fixtures';
@@ -122,6 +122,22 @@ describe('resolveProjectMcp', () => {
     });
   });
 });
+
+describe.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')(
+  'readRepoMcp',
+  () => {
+    it('refuses an MCP hosts file whose folder is a link, at the open', () => {
+      const outside = tempDir('project-mcp-outside');
+      try {
+        writeFileSync(join(outside.path, 'mcp-hosts.json'), JSON.stringify({ servers: {} }));
+        symlinkSync(outside.path, join(repo.path, '.10db'));
+        expect(() => readRepoMcp(repo.path)).toThrow('.10db is a link');
+      } finally {
+        outside.cleanup();
+      }
+    });
+  },
+);
 
 describe('withAwsCredentials', () => {
   const CREDENTIALS = {

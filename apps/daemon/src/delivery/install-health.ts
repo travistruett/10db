@@ -1,14 +1,33 @@
-import { existsSync, readdirSync, readFileSync, type Dirent } from 'node:fs';
+import { existsSync, readdirSync, type Dirent } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { isAbsolute, join, normalize } from 'node:path';
 import { parse, parseAllDocuments } from 'yaml';
 import { z } from 'zod';
+import { readRepoConfigFileIn } from '../sessions';
 
 /** The lockfile that says a project's packages are pnpm's. */
 export const PNPM_LOCKFILE = 'pnpm-lock.yaml';
 
+/** A pnpm lockfile larger than this is read as unreadable; a large monorepo's is a few MiB. */
+export const MAX_LOCKFILE_BYTES = 64 * 1024 * 1024;
+
+/** pnpm's install record, `node_modules/.modules.yaml`, as a path inside the copy. */
+const MODULES_RECORD = join('node_modules', '.modules.yaml');
+
+/** An install record larger than this is read as unreadable. */
+const MAX_MODULES_RECORD_BYTES = 8 * 1024 * 1024;
+
 /** The package directory of a lockfile at the copy's root. */
 export const ROOT_PACKAGE = '.';
+
+/**
+ * The install record of the pnpm package at `packageDir` in the copy at `root`, as text; null when
+ * there is none. Opened by `openInRoot` under the copy's root, never under the package's own folder,
+ * which a lane can swap for a link: a link anywhere below the root is refused, and any refusal throws.
+ */
+function readModulesRecord(root: string, packageDir: string): string | null {
+  return readRepoConfigFileIn(root, join(packageDir, MODULES_RECORD), MAX_MODULES_RECORD_BYTES);
+}
 
 /** How many folder levels below the root a pnpm package's own lockfile is looked for. */
 const PACKAGE_DEPTH = 3;
@@ -61,14 +80,15 @@ const ModulesState = z.looseObject({ storeDir: z.string().optional() });
 export type StoreRecordProblem = 'other_store' | 'unreadable';
 
 export function storeRecordProblem(
-  path: string,
+  root: string,
   store: string | undefined,
+  packageDir: string = ROOT_PACKAGE,
 ): StoreRecordProblem | null {
-  const record = join(path, 'node_modules', '.modules.yaml');
-  if (!existsSync(record)) return null;
   let parsed: unknown;
   try {
-    parsed = parse(readFileSync(record, 'utf8'));
+    const text = readModulesRecord(root, packageDir);
+    if (text === null) return null;
+    parsed = parse(text);
   } catch {
     return 'unreadable';
   }
@@ -141,18 +161,20 @@ function brokenLockfile(): InstallHealth {
 }
 
 /**
- * The workspace packages the copy's lockfile names, each with its entry: null with no lockfile,
- * `UNREADABLE` when it doesn't parse. An importer path that leaves the copy is dropped, since a
- * lockfile is something a lane can write.
+ * The workspace packages the lockfile of the pnpm package at `packageDir` in the copy at `root`
+ * names, each with its entry: null with no lockfile, `UNREADABLE` when it doesn't parse or is behind
+ * a link. An importer path that leaves the package is dropped, since a lockfile is something a lane
+ * can write.
  */
 function readImporters(
-  path: string,
+  root: string,
+  packageDir: string,
 ): (readonly [string, Record<string, unknown>])[] | null | typeof UNREADABLE {
-  const lockfile = join(path, PNPM_LOCKFILE);
-  if (!existsSync(lockfile)) return null;
   let importers: Record<string, unknown>;
   try {
-    const parsed = projectDocument(readFileSync(lockfile, 'utf8'));
+    const text = readRepoConfigFileIn(root, join(packageDir, PNPM_LOCKFILE), MAX_LOCKFILE_BYTES);
+    if (text === null) return null;
+    const parsed = projectDocument(text);
     if (parsed === UNREADABLE) return UNREADABLE;
     const found =
       typeof parsed === 'object' && parsed !== null
@@ -174,11 +196,12 @@ function readImporters(
 }
 
 /**
- * The paths of the workspace packages the copy's lockfile names, inside the copy only; none when
- * it has no lockfile or the lockfile can't be read.
+ * The paths of the workspace packages the lockfile of the pnpm package at `packageDir` in the copy at
+ * `root` names, relative to that package and inside it only; none when it has no lockfile or the
+ * lockfile can't be read.
  */
-export function lockfileImporters(path: string): string[] {
-  const importers = readImporters(path);
+export function lockfileImporters(root: string, packageDir: string = ROOT_PACKAGE): string[] {
+  const importers = readImporters(root, packageDir);
   return importers === null || importers === UNREADABLE ? [] : importers.map(([name]) => name);
 }
 
@@ -189,10 +212,12 @@ export function lockfileImporters(path: string): string[] {
  * so one that points into a pruned `.pnpm` fails). This is what the gate's tools need to start: the
  * run of 2026-11-03 left `.pnpm` with a fifth of its packages and `tsx` could not be found. It reads
  * the lockfile and the file system only; no program from the repository runs. An importer path
- * that leaves the copy is not looked at, since a lockfile is something a lane can write.
+ * that leaves the copy is not looked at, since a lockfile is something a lane can write. `root` is
+ * the copy's root and `packageDir` the pnpm package in it, so the lockfile is opened under the root.
  */
-export function checkInstall(path: string): InstallHealth {
-  const importers = readImporters(path);
+export function checkInstall(root: string, packageDir: string = ROOT_PACKAGE): InstallHealth {
+  const path = join(root, packageDir);
+  const importers = readImporters(root, packageDir);
   if (importers === null) return { kind: 'not_pnpm' };
   if (importers === UNREADABLE) return brokenLockfile();
   let total = 0;
@@ -232,13 +257,17 @@ export function describeBroken(
  * has its own store under its temp dir, so even a copy the daemon made names a store that is gone.
  * Reads one file; no program from the repository runs.
  */
-export function madeByAnotherPnpm(path: string, version: string | null): boolean {
+export function madeByAnotherPnpm(
+  root: string,
+  version: string | null,
+  packageDir: string = ROOT_PACKAGE,
+): boolean {
   if (version === null) return false;
   let parsed: unknown;
   try {
-    parsed = parseAllDocuments(readFileSync(join(path, 'node_modules', '.modules.yaml'), 'utf8'))
-      .at(0)
-      ?.toJS();
+    const text = readModulesRecord(root, packageDir);
+    if (text === null) return false;
+    parsed = parseAllDocuments(text).at(0)?.toJS();
   } catch {
     return false;
   }

@@ -71,7 +71,13 @@ export {
 } from './pass-pr';
 export { createSlackPicturePost, type SlackPicturePost } from './slack-picture-post';
 export { taskChangedFiles } from './task-changed-files';
-export { gateTailLines, readGateFailures, touchedBy } from './gate-failures';
+export {
+  gateTailLines,
+  readGateFailures,
+  readStepLog,
+  touchedBy,
+  type GateStepFailure,
+} from './gate-failures';
 export { failureSignature } from './gate-failure-action';
 export {
   fileUnownedFix,
@@ -192,6 +198,8 @@ export { seedDirs } from './worktree-seed';
 export { createDevMigrate, DEV_MIGRATE_TIMEOUT_MS } from './dev-migrate';
 export { readPnpmVersion, resolvePnpm } from './pnpm-binary';
 export { readPnpmPin } from './pnpm-pin';
+export { resolveNode } from './node-binary';
+export { readNodePin } from './node-pin';
 export {
   applySkippedChoice,
   closeFinishedSkippedCards,

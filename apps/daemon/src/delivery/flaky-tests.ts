@@ -1,8 +1,7 @@
-import { readFile } from 'node:fs/promises';
 import { TaskStatus, type TaskDto, type TaskId } from '@10db/contracts';
 import { getTask, insertFollowUpTask, listTasks, patchTask, type WriteContext } from '@10db/db';
 import type { GateResult } from '../verify';
-import { failureKey, failureReasons, readGateFailures } from './gate-failures';
+import { failureKey, failureReasons, readGateFailures, readStepLog } from './gate-failures';
 
 /** A test that failed in a check and passed when 10db ran its file again. */
 export interface FlakyTest {
@@ -49,8 +48,8 @@ async function failedTestsOf(checkout: string, output: string): Promise<FlakyTes
   if (steps.length === 0) return null;
   const found: FlakyTest[] = [];
   for (const step of steps) {
-    if (step.logPath === null || step.tests.length === 0) return null;
-    const log = await readFile(step.logPath, 'utf8').catch(() => null);
+    if (step.tests.length === 0) return null;
+    const log = await readStepLog(step);
     if (log === null) return null;
     const reasons = failureReasons(log);
     for (const test of step.tests) {
