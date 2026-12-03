@@ -55,7 +55,7 @@ export function useResearchRun(runId: ResearchRunId | null) {
   });
 }
 
-/** Research It: starts a run. A refusal carries the daemon's words. */
+/** Check: starts a run. A refusal carries the daemon's words. */
 export function useStartResearchRun() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();

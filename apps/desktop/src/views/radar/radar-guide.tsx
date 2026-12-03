@@ -5,7 +5,7 @@ export const RADAR_GUIDE = 'How Radar works';
 
 // Stills of the page, drawn with its own text and buttons. Nothing in them is live.
 
-/** The Research It box with a link in it. */
+/** The Check box with a link in it. */
 function AskPicture() {
   return (
     <Stack gap={8} p={10} style={STILL_SURFACE}>
@@ -17,7 +17,7 @@ function AskPicture() {
           Check against: All projects
         </Text>
         <Button size="compact-xs" tabIndex={-1}>
-          Research It
+          Check
         </Button>
       </Group>
     </Stack>
@@ -130,7 +130,7 @@ export function RadarWorksGuide({ guide }: { readonly guide: PageGuideHandle }) 
       steps={[
         {
           title: 'A topic or a question starts a run.',
-          caption: 'A topic runs on its rhythm; a Research It question runs once.',
+          caption: 'A topic runs on its rhythm; a Check question runs once.',
           picture: <AskPicture />,
         },
         {

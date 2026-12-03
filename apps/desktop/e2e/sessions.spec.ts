@@ -1096,7 +1096,7 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await archive();
 });
 
-test('Radar: a question in Research It files a report, its finding becomes a task that says why it exists, a try is set aside with a reason, and a topic runs on a rhythm', async ({
+test('Radar: a question in Check files a report, its finding becomes a task that says why it exists, a try is set aside with a reason, and a topic runs on a rhythm', async ({
   page,
   request,
 }) => {
@@ -1121,7 +1121,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   }, projectId);
   await page.setViewportSize({ width: 1280, height: 900 });
 
-  // The rail's Radar opens a page that asks once, with the cursor in the box; beside Research It, New Topic
+  // The rail's Radar opens a page that asks once, with the cursor in the box; beside Check, New Topic
   // offers the templates.
   await page.goto('/board');
   await expect(page.getByRole('button', { name: /^Project: sessions-radar/ })).toBeVisible();
@@ -1132,10 +1132,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await expect(page).toHaveURL(/\/radar/);
   const box = page.getByRole('textbox', { name: 'What to research' });
   await expect(box).toBeFocused();
-  await page
-    .getByRole('region', { name: 'Research It' })
-    .getByRole('button', { name: 'Ideas' })
-    .click();
+  await page.getByRole('region', { name: 'Check' }).getByRole('button', { name: 'Ideas' }).click();
   const newTopic = page.getByRole('dialog', { name: 'New Topic' });
   await expect(newTopic.getByRole('button', { name: /Claude Code releases/ })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -1154,7 +1151,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await expect(field).not.toContainText('projects');
   // The model chip is the Sessions one, over the project's account; it is off for All projects.
   const chip = page
-    .getByRole('region', { name: 'Research It' })
+    .getByRole('region', { name: 'Check' })
     .getByRole('button', { name: 'Model and effort' });
   await expect(chip).toBeVisible();
   await field.click();
@@ -1479,10 +1476,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await page.getByRole('dialog').getByRole('button', { name: 'Discard Draft' }).click();
   await expect(page).toHaveURL(/\/radar$/);
   // Help Me Draft in New Topic opens the wizard with the assistant already docked.
-  await page
-    .getByRole('region', { name: 'Research It' })
-    .getByRole('button', { name: 'Ideas' })
-    .click();
+  await page.getByRole('region', { name: 'Check' }).getByRole('button', { name: 'Ideas' }).click();
   await page
     .getByRole('dialog', { name: 'New Topic' })
     .getByRole('button', { name: /Help Me Draft/ })

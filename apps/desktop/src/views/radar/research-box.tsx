@@ -4,9 +4,11 @@ import {
   type ProjectViewDto,
   type ResearchRunDto,
 } from '@10db/contracts';
-import { Box, Button, Group, Text, Textarea, Tooltip } from '@mantine/core';
-import { useState, type ReactNode, type Ref } from 'react';
+import { Box, Button, Text, Tooltip } from '@mantine/core';
+import { useState, type ReactNode, type RefObject } from 'react';
 import { useStartResearchRun } from '../../daemon/radar-queries';
+import { Composer } from '../../conversation/composer';
+import { applyDraftChange, type Draft, type DraftChange } from '../../conversation/drafts';
 import { ProjectsField } from '../../shell/project-picker';
 import { projectsOf, type CheckedAgainst } from './check-against';
 import { RadarModelChip } from './radar-model-chip';
@@ -17,9 +19,17 @@ const COUNT_FROM = 80_000;
 
 const TOO_LONG = `That's more than ${RESEARCH_INPUT_MAX.toLocaleString('en-US')} characters. Paste the part that matters, or a link to it.`;
 
+/** No Send icon and no Stop: Check, in the bar, is the one way to send. */
+const PHASE = {
+  stop: null,
+  send: 'hidden',
+  placeholder: 'Paste a link or a release note, or ask a question about your project',
+  hint: null,
+} as const;
+
 /**
- * The Research It box: one flat block on the panel tone, as the composer is. Enter is a new line and ⌘↵
- * submits, since a pasted report is a form's input and not a chat message.
+ * The Check box: the chat's Composer with the project to check against above it, the model chip on its left
+ * and Check on its right. Enter and ⌘↵ both send. There is no Attach: a pasted report is text.
  */
 export function ResearchBox({
   projects,
@@ -36,9 +46,9 @@ export function ResearchBox({
   readonly onText: (text: string) => void;
   readonly checked: CheckedAgainst;
   readonly onChecked: (checked: CheckedAgainst) => void;
-  readonly fieldRef: Ref<HTMLTextAreaElement>;
+  readonly fieldRef: RefObject<HTMLTextAreaElement | HTMLInputElement | null>;
   readonly onStarted: (run: ResearchRunDto) => void;
-  /** A control beside Research It. */
+  /** A control beside Check (Ideas). */
   readonly secondary?: ReactNode;
 }) {
   const start = useStartResearchRun();
@@ -55,72 +65,49 @@ export function ResearchBox({
     readonly effort: Effort | null;
   } | null>(null);
   const picked = pick !== null && pick.accountId === accountId ? pick : null;
-  const submit = (): void => {
+  const [failure, setFailure] = useState<string | null>(null);
+  const draft: Draft = { text, mentions: [], pictures: [] };
+  // The composer clears the input as it sends and puts the text back when this rejects with the daemon's words.
+  const submit = async (sent: Draft): Promise<void> => {
     if (!canStart || start.isPending) return;
-    start.mutate(
-      {
-        text: text.trim(),
+    try {
+      const run = await start.mutateAsync({
+        text: sent.text.trim(),
         projects: body,
         ...(picked === null ? {} : { model: picked.model, effort: picked.effort }),
-      },
-      {
-        onSuccess: (run) => {
-          onText('');
-          onStarted(run);
-        },
-      },
-    );
+      });
+      onStarted(run);
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : String(error));
+      throw error;
+    }
   };
+  const reason = tooLong ? TOO_LONG : body === null ? 'Pick a project to check against.' : null;
   return (
-    <Box
-      bg="var(--tendb-color-panel)"
-      p="sm"
-      style={{ borderRadius: 'var(--mantine-radius-md)' }}
-      component="section"
-      aria-label="Research It"
-    >
-      <Textarea
-        ref={fieldRef}
-        variant="unstyled"
-        aria-label="What to research"
-        placeholder="Paste a link or a release note, or ask a question about your project"
-        autosize
-        minRows={3}
-        maxRows={12}
-        data-autofocus
-        value={text}
-        error={tooLong ? TOO_LONG : undefined}
-        onChange={(event) => {
-          onText(event.currentTarget.value);
-          if (start.isError) start.reset();
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-            event.preventDefault();
-            submit();
-          }
-        }}
-        styles={{ input: { padding: 8 } }}
-      />
-      {length > COUNT_FROM && !tooLong ? (
-        <Text size="xs" c="dimmed" px={8} aria-live="polite">
-          {`${length.toLocaleString('en-US')} of ${RESEARCH_INPUT_MAX.toLocaleString('en-US')} characters`}
-        </Text>
-      ) : null}
-      <Group justify="space-between" align="center" wrap="wrap" gap="sm" mt="xs">
+    <Box component="section" aria-label="Check">
+      <Box px="md" pb={4}>
         <ProjectsField
           projects={projects}
           value={checked}
           onChange={onChecked}
-          onCard
           ariaLabel="Project to check against"
         />
-        <Group gap="sm" wrap="nowrap" style={{ flex: 'none' }}>
-          {start.isError ? (
-            <Text size="xs" c="red" role="alert" maw={320}>
-              {start.error.message}
-            </Text>
-          ) : null}
+      </Box>
+      <Composer
+        draft={draft}
+        onDraft={(change: DraftChange) => {
+          setFailure(null);
+          onText(applyDraftChange(draft, change).text);
+        }}
+        error={failure}
+        capabilities={{ images: [] }}
+        phase={PHASE}
+        disabledReason={reason}
+        label="What to research"
+        inputRef={fieldRef}
+        onSend={submit}
+        onStop={() => undefined}
+        modelControl={
           <RadarModelChip
             projectId={modelProject}
             accountId={accountId}
@@ -130,21 +117,35 @@ export function ResearchBox({
               if (accountId !== null) setPick({ accountId, model, effort });
             }}
           />
-          {secondary}
-          <Tooltip label="⌘↵" openDelay={500}>
-            <Button
-              size="sm"
-              disabled={!canStart}
-              loading={start.isPending}
-              onClick={submit}
-              // The disabled tone is the panel's own, so the button is set apart from the box it sits on.
-              {...(canStart ? {} : { style: { background: 'var(--mantine-color-default-hover)' } })}
-            >
-              Research It
-            </Button>
-          </Tooltip>
-        </Group>
-      </Group>
+        }
+        actions={
+          <>
+            {secondary}
+            <Tooltip label="⌘↵" openDelay={500}>
+              <Button
+                disabled={!canStart}
+                loading={start.isPending}
+                onClick={() => {
+                  // As the composer sends: the words leave the input and come back if the run is refused.
+                  onText('');
+                  submit(draft).catch(() => {
+                    onText(draft.text);
+                  });
+                }}
+              >
+                Check
+              </Button>
+            </Tooltip>
+          </>
+        }
+        notes={
+          length > COUNT_FROM && !tooLong ? (
+            <Text size="xs" c="dimmed" aria-live="polite">
+              {`${length.toLocaleString('en-US')} of ${RESEARCH_INPUT_MAX.toLocaleString('en-US')} characters`}
+            </Text>
+          ) : null
+        }
+      />
     </Box>
   );
 }

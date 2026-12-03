@@ -7,7 +7,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
 - Radar follows the rail's project picker; there is no project filter and no `?project=` on Home, a report or a
   topic. `/radar/topics/new?project=` only names the project a blank draft starts in (else the rail's);
   `?from=<runId>` is Track This, `?starter=<id>` a template and `?help=1` opens Help Me Draft docked. `?task=` opens `RadarTaskDrawer` over a report.
-- New Topic (`new-topic-modal.tsx`, from the panel's New Topic and Ideas, the sparkles beside Research It) is the one place
+- New Topic (`new-topic-modal.tsx`, from the panel's New Topic and Ideas, the sparkles beside Check) is the one place
   a topic starts: Help Me Draft, the templates (`topic-templates.tsx`: names, lines, rhythms) or Start From Scratch.
   A "For <project>" section leads it (one per project with any, three at most) with the release watches the daemon
   recommends from the project's manifests; one starts a draft and opens `/radar/topics/<id>?recommended=1`.
@@ -18,8 +18,8 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   one-off checks (a magnifier, a short age) and Show All. On hover a row's ⋯ (`radar-row-menu.tsx`) takes the place of
   its age or marks: Run Again and Check This Regularly for a check; Run Now, Pause or Resume and Delete Topic (Discard Draft)
   for a topic. Search adds `GET /radar/search` hits.
-- Home (`radar-home.tsx`): the Research It box (`research-box.tsx` with `ProjectsField`, which starts on the rail's
-  project; a row picks one project, its tick adds more; ⌘↵ submits; Ideas, the sparkles beside Research It, opens New Topic)
+- Home (`radar-home.tsx`): the Check box (`research-box.tsx` with `ProjectsField`, which starts on the rail's
+  project; a row picks one project, its tick adds more; the box is the chat's `Composer` (model chip on the left, Ideas and a labelled Check on the right; Enter and ⌘↵ send, no Attach); Ideas, the sparkles beside Check, opens New Topic)
   and one line on what it does, then Reports. The title row says what waits ("2 reports to read"), not "Radar"
   (`report-lists.tsx`: one list, the newest 8 plus any still to read; a row leads with the brief's first sentence,
   one to read is bright and marked New until opened, its open findings at the right from `finding-pills.tsx`).
@@ -59,6 +59,6 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
 - A report's name is `runLabel` (`run.name`, then the topic's, then the input) in the rail, Home, the title and the
   task's Why This Exists; Rename (`rename-run-modal.tsx`) is in the rail ⋯ and the report ⋯.
 - The model chip (`radar-model-chip.tsx`) is the Sessions `ModelMenu` over the first picked project's `chat-models`, in the
-  Research It box and a topic's Options; it is hidden for All projects. Make a Task in `finding-actions.tsx` is a split button
+  Check box and a topic's Options; it is hidden for All projects. Make a Task in `finding-actions.tsx` is a split button
   whose menu offers Keep as Principle or Record a Decision only when the run proposed one, opening the dialog prefilled.
 - Settings › Radar is `views/settings/radar-section.tsx`.
