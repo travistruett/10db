@@ -17,6 +17,7 @@ import {
   listBatches,
   listWorkstreams,
   queuedCopyBatchIds,
+  setAppSetting,
   type DbReader,
 } from '@10db/db';
 import type { Clock, Timer } from '../clock';
@@ -281,6 +282,12 @@ export function createStallSweep(deps: {
         return false;
       })
       .filter((batch) => !kept(batch));
+    // The time a batch spent behind its wait card is not quiet time: each look while the card is open
+    // marks the batch as kept, so the quiet period starts over when the card closes.
+    if (named.size > 0)
+      deps.state.write((ctx) => {
+        for (const key of named) setAppSetting(ctx, stallKeptKey(key), ctx.now);
+      });
     // One read of every watched batch's runs, in the order `listWorkstreams` gives, grouped by batch.
     const runsOf = new Map<BatchId, WorkstreamDto[]>();
     for (const run of listWorkstreams(db, { batchIds: watched.map((batch) => batch.id) })) {

@@ -20,7 +20,7 @@ import {
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ManualClock } from '../clock';
-import { raiseWaitCard } from '../delivery';
+import { raiseWaitCard, withdrawWaitCards } from '../delivery';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import {
   createInboxService,
@@ -201,6 +201,15 @@ describe('a shipping batch past the stall threshold', () => {
     clock.advance(STALL.batchMovingMs);
     sweep.sweep();
     expect(stuck()).toEqual([]);
+
+    // The wait ends while the batch is still shipping: the quiet time starts over, instead of the
+    // Stuck card coming straight back for the time the wait card covered.
+    withdrawWaitCards({ state, inbox }, batch.projectId, batch.id);
+    sweep.sweep();
+    expect(stuck()).toEqual([]);
+    clock.advance(STALL.batchMovingMs + 60_000);
+    sweep.sweep();
+    expect(stuck()).toHaveLength(1);
   });
 
   it('stays quiet for as long again after the builder answers Keep Waiting', () => {
