@@ -124,18 +124,52 @@ export function grepGlobRefused(glob: string): boolean {
   const closes = glob.match(/\}/g)?.length ?? 0;
   if (opens !== closes) return true;
   const plain = glob.split(/[\s,{}]+/).filter((piece) => piece !== '');
-  return globPieces(glob).some(grepPieceRefused) || plain.some(tailRefused);
+  const expansions = globPieces(glob).flatMap(expandBraces);
+  if (expansions.length > MAX_EXPANSIONS) return true;
+  return expansions.some(grepPieceRefused) || plain.some(tailRefused);
+}
+
+/** More alternatives than this is no search a run needs, and is refused rather than expanded. */
+const MAX_EXPANSIONS = 64;
+
+/**
+ * Every glob a brace group stands for: `{src,docs}/**` is `src/**` and `docs/**`, so each alternative is judged
+ * whole. Escapes and bracket classes never reach here beside a brace, so every brace is syntax.
+ */
+function expandBraces(glob: string): string[] {
+  const open = glob.indexOf('{');
+  if (open === -1) return [glob];
+  let depth = 0;
+  let start = open + 1;
+  const alternatives: string[] = [];
+  for (let index = open; index < glob.length; index += 1) {
+    const char = glob[index];
+    if (char === '{') depth += 1;
+    else if (char === '}') depth -= 1;
+    if ((char === ',' && depth === 1) || depth === 0) {
+      alternatives.push(glob.slice(start, index));
+      start = index + 1;
+    }
+    if (depth === 0) {
+      const rest = glob.slice(index + 1);
+      return alternatives
+        .flatMap((alternative) => expandBraces(glob.slice(0, open) + alternative + rest))
+        .slice(0, MAX_EXPANSIONS + 1);
+    }
+  }
+  return [glob];
 }
 
 /**
- * One `--glob` a Grep hands ripgrep. A glob overrides .gitignore there, so a wildcard-only piece (`*`, `src/**`)
- * would reach every ignored secret: it is refused, since leaving the glob out runs the same search with .gitignore
+ * One `--glob` a Grep hands ripgrep. A glob overrides .gitignore there, so a piece whose last segment is
+ * wildcard-only (`*`, `src/**`) would reach every ignored secret: it is refused, since leaving the glob out runs the same search with .gitignore
  * kept and `path` narrows the folder.
  */
 function grepPieceRefused(piece: string): boolean {
   if (targetRefused(piece)) return true;
   const bare = piece.replace(/^(?:!|\.?\/)+/, '');
-  if (GLOB_CHARS.test(bare) && isBroadGlob(bare)) return true;
+  const last = bare.split(/[\\/]/).at(-1) ?? '';
+  if (last === '' || WILDCARD_SEGMENT.test(last)) return true;
   return tailRefused(bare);
 }
 
