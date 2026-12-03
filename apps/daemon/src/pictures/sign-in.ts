@@ -134,6 +134,8 @@ export type SignInResult =
       readonly output: string;
     };
 
+type SignInFailure = Extract<SignInResult, { readonly ok: false }>;
+
 const failed = (
   step: SignInStep,
   problem: string,
@@ -141,7 +143,7 @@ const failed = (
     exitCode: null,
     output: '',
   },
-): SignInResult => ({ ok: false, problem, step, ...run });
+): SignInFailure => ({ ok: false, problem, step, ...run });
 
 const NEEDS_DOCKER = 'The dev login needs Docker: turn on Allow Docker in Settings › Sandbox';
 
@@ -167,16 +169,20 @@ export interface PictureSite {
   readonly copy: TaskCopy | null;
 }
 
+/** What running a dev login leads to: the address it printed to sign in at, or why it did not. */
+export type LoginRun = { readonly ok: true; readonly url: string } | SignInFailure;
+
 /**
- * Runs the project's dev login and opens what it printed; keeps the storage state it leads to. The
- * command is told the address it signs in on (`TENDB_APP_URL`), and for a copy the copy's id too.
+ * Runs the project's dev login and reads the sign-in address it printed. The command is told the address
+ * it signs in on (`TENDB_APP_URL`), and for a copy the copy's id too. The address carries a token: it is
+ * handed to the caller and never logged.
  */
-export async function signIn(
+export async function runDevLogin(
   deps: SignInDeps,
   project: SignInProject,
   signal: AbortSignal,
   site?: PictureSite,
-): Promise<SignInResult> {
+): Promise<LoginRun> {
   const appUrl = site?.appUrl ?? project.appUrl;
   const copy = site?.copy ?? null;
   const devLoginCommand = devLoginAt(project, copy !== null);
@@ -229,6 +235,25 @@ export async function signIn(
         output: loginOutputTail(printed),
       },
     );
+  return { ok: true, url };
+}
+
+/**
+ * Runs the project's dev login and opens what it printed; keeps the storage state it leads to. The
+ * command is told the address it signs in on (`TENDB_APP_URL`), and for a copy the copy's id too.
+ */
+export async function signIn(
+  deps: SignInDeps,
+  project: SignInProject,
+  signal: AbortSignal,
+  site?: PictureSite,
+): Promise<SignInResult> {
+  const appUrl = site?.appUrl ?? project.appUrl;
+  const copy = site?.copy ?? null;
+  const login = await runDevLogin(deps, project, signal, site);
+  if (!login.ok) return login;
+  const { url } = login;
+  if (appUrl === null) return failed(SignInStep.Setup, 'The project has no app address');
   let state: StorageState;
   try {
     state = await deps.camera.signIn({ appUrl, url, signal });

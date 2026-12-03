@@ -163,6 +163,14 @@
   it), shoots a copy task in its copy's app, and holds no preview for it. Befores stay on the shared app. Given
   `appUrl` (a worktree's own preview, from `check_design`), it shoots there with the project's shared sign-in and
   holds, starts and copies nothing; it refuses the daemon's own port.
+- A copy task's Open Preview (`copy-preview.ts`, `GET`/`POST /tasks/:taskId/preview`): `stateOf` says `none` (no copy
+  stands, or the project has no `copyAppCommand`), `stopped` or `running` and starts nothing; a copy app's address is
+  remembered from each `runCopyApp` that succeeded (a picture's or the preview's) and asked over HTTP
+  (`PicturesDeps.appAnswers`, the preview module's probe) whether it still answers. `open` runs the copy app command
+  (idempotent: it starts the app when it is down), then the copy's dev login (`runDevLogin`, which `signIn` also
+  uses) for the address that signs the builder in at the copy's app; a dev login that fails or is absent opens the
+  plain address. The sign-in address carries a token and is never logged; the answer is the builder's own window's.
+  Both routes are refused to the dev UI and the agent skill (they run commands and hand out that address).
 - `PicturesDeps.ensureApp` (`app-start/`, `decisions/2026-11-26-10db-brings-the-dev-stack-up-before-a-picture-or-a-sign-in.md`)
   runs before a capture's shots, before each dev login (a failed one sets the status line's sign-in problem) and
   before `shootNow`'s `holdApp`; a stack that will not start skips the capture or sign-in, logs why, and leaves the
