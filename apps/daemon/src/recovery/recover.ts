@@ -63,6 +63,7 @@ import {
   untakenMessages,
   withUndelivered,
   yieldClaimsWhileWaiting,
+  yieldFolderWhileWaiting,
 } from '../runner';
 import { recoverPage } from './pass-pages';
 import { failStep } from '../team';
@@ -223,6 +224,7 @@ export async function recoverOnStartup(opts: {
         return kept;
       });
       opts.logger.info({ workstreamId: ws.id, inboxId: card.id }, 'still waiting for the builder');
+      await yieldFolderWhileWaiting(opts, ws.id).catch(() => false);
       report.parked.push(ws.id);
       continue;
     }
@@ -246,6 +248,7 @@ export async function recoverOnStartup(opts: {
         { workstreamId: ws.id, inboxId: card.id },
         'still waiting for the builder to approve the plan',
       );
+      await yieldFolderWhileWaiting(opts, ws.id).catch(() => false);
       report.parked.push(ws.id);
       continue;
     }

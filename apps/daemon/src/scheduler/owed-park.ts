@@ -1,7 +1,14 @@
-import { WorkstreamState, type ProjectId, type TaskId, type WorkstreamId } from '@10db/contracts';
+import {
+  ClaimKind,
+  WorkstreamState,
+  type ProjectId,
+  type TaskId,
+  type WorkstreamId,
+} from '@10db/contracts';
 import {
   activeClaims,
   dependencyWaits,
+  getTask,
   getWorkstreamRow,
   listProjects,
   workstreamsHoldingClaims,
@@ -16,6 +23,7 @@ import {
   parkLane,
   ParkReason,
   sweepStrandedLanes,
+  yieldFolderWhileWaiting,
   unclaimedIdleLanes,
   type NeededClaim,
   type OwedPark,
@@ -41,7 +49,18 @@ export function owedPark(
   const takenBy = needed.get(row.id) ?? [];
   if (row.state === WorkstreamState.Failed) return { reason: ParkReason.Failed, takenBy };
   if (row.state === WorkstreamState.Cancelled) return { reason: ParkReason.Cancelled, takenBy };
-  if (row.state !== WorkstreamState.Queued && row.state !== WorkstreamState.PausedLimit)
+  // A run waiting on a person, with no session, gives up Your folder when another folder task needs it;
+  // a waiter that needs only one of its areas changes nothing for it. A run waiting for the builder's
+  // check is never parked: approving it would mark it done with its work still on its lane branch.
+  if (row.state === WorkstreamState.WaitingHuman)
+    return row.currentSessionId === null &&
+      row.leaseOwner === null &&
+      row.nextAction.kind !== 'builder_review' &&
+      takenBy.some((need) => need.kind === ClaimKind.Folder)
+      ? { reason: ParkReason.Taken, takenBy }
+      : null;
+  const held = row.state === WorkstreamState.Held;
+  if (row.state !== WorkstreamState.Queued && row.state !== WorkstreamState.PausedLimit && !held)
     return null;
   // A run about to be verified keeps its files: the verification reads them.
   if (row.nextAction.kind === 'verify') return null;
@@ -51,7 +70,19 @@ export function owedPark(
     if (parkedClaims(db, row.id).length > 0) return { reason: ParkReason.ClaimWait, takenBy };
     if (queuedBehind(db, row.id) !== null) return { reason: ParkReason.Yield, takenBy };
   }
-  return takenBy.length > 0 ? { reason: ParkReason.Taken, takenBy } : null;
+  // A held run does not launch: it owes the folder, and only the folder, to a waiter.
+  if (held)
+    return takenBy.some((need) => need.kind === ClaimKind.Folder)
+      ? { reason: ParkReason.Taken, takenBy }
+      : null;
+  // A queued run is between two of its own steps, or waits for a lane or an account, and its steps run
+  // inside its turn: it owes nothing for the folder, only for the claims that own paths. A parked task
+  // never launches, so it gives the folder up too.
+  const wanted =
+    row.state === WorkstreamState.Queued && getTask(db, row.taskId).boardColumnId === null
+      ? takenBy.filter((need) => need.kind !== ClaimKind.Folder)
+      : takenBy;
+  return wanted.length > 0 ? { reason: ParkReason.Taken, takenBy: wanted } : null;
 }
 
 /** How long a park that kept its claims waits before the sweep tries it again. */
@@ -155,6 +186,20 @@ export function createParkSweep(opts: ParkSweepOptions): ParkSweep {
       const started: Promise<void>[] = [];
       /** Tasks whose run still owes a park and was last held, or not yet tried, for Your folder's branch. */
       const offBase = new Set<TaskId>();
+      // A waiting run with no lane branch cannot be parked; it lets the folder go when its checkout is clean.
+      for (const [id, needs] of latest)
+        if (needs.some((need) => need.kind === ClaimKind.Folder))
+          started.push(
+            yieldFolderWhileWaiting(opts.ctx, id).then(
+              () => undefined,
+              (error: unknown) => {
+                opts.logger.warn(
+                  { workstreamId: id, err: error instanceof Error ? error.message : String(error) },
+                  'could not let go of the folder of a task waiting on the builder',
+                );
+              },
+            ),
+          );
       for (const id of workstreamsHoldingClaims(opts.db)) {
         const row = getWorkstreamRow(opts.db, id);
         if (owedPark(opts.db, row, opts.isRunning, latest) === null) {

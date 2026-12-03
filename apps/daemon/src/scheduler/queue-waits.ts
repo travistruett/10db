@@ -285,6 +285,8 @@ export const queueWait = {
    */
   claim: (input: {
     readonly name: string;
+    /** The claim is the project's folder, which has no name to show. */
+    readonly folder?: boolean;
     readonly holderTitle: string;
     readonly holder: { readonly taskId: TaskId; readonly workstreamId: WorkstreamId };
     readonly holderState: WorkstreamState;
@@ -302,13 +304,16 @@ export const queueWait = {
       };
     const onCard = input.holderState === WorkstreamState.Failed && input.card !== null;
     const ended = isTerminal(input.holderState) && !onCard;
+    const name = input.folder === true ? 'Your Folder' : input.name;
     return {
       kind: QueueWaitKind.Claim,
       line: onCard
-        ? `for ${input.name}, still held by ${failedHolderWords(input.holderTitle, input.card)}`
+        ? `for ${name}, still held by ${failedHolderWords(input.holderTitle, input.card)}`
         : ended
-          ? `for ${input.name}, still held by ${input.holderTitle}, which has finished`
-          : `for ${input.holderTitle} to finish with ${input.name}`,
+          ? `for ${name}, still held by ${input.holderTitle}, which has finished`
+          : input.folder === true
+            ? `for ${input.holderTitle} in Your Folder`
+            : `for ${input.holderTitle} to finish with ${input.name}`,
       endless: ended,
       on: input.holder,
     };

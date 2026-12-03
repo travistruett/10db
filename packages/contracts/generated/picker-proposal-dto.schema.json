@@ -510,7 +510,8 @@
                   "type": "string",
                   "enum": [
                     "area",
-                    "hazard"
+                    "hazard",
+                    "folder"
                   ]
                 },
                 "name": {

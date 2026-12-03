@@ -191,7 +191,9 @@ function perCopyClaims(
   project: Pick<ProjectDto, 'hazards'>,
 ): (claim: { readonly kind: ClaimKind; readonly name: string }) => boolean {
   const copyHazards = copyHazardNames(project);
-  return (claim) => claim.kind === ClaimKind.Area || copyHazards.has(claim.name);
+  return (claim) =>
+    claim.kind === ClaimKind.Area ||
+    (claim.kind === ClaimKind.Hazard && copyHazards.has(claim.name));
 }
 
 export type WatchFn = (

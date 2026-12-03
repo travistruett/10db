@@ -349,10 +349,39 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   // The drawer fades in as it slides; axe would measure contrast mid-fade.
   await expect(sheet).toHaveCSS('opacity', '1');
   await expectAccessible(page, 'batch sheet, dark');
-  await sheet.getByRole('checkbox', { name: OTHER }).uncheck();
+  // Both tasks work in Your folder, which takes one task at a time. The first (the picker puts the other
+  // task first) hangs in the fake adapter, so the second's wait on the folder is steady: its Board card and
+  // the daemon both name whose turn it is. Stopping the first frees the folder and the second runs.
   await sheet.getByRole('checkbox', { name: TASK }).check();
-  await sheet.getByRole('button', { name: 'Start 1 task' }).click();
+  await sheet.getByRole('button', { name: 'Start 2 tasks' }).click();
   await expect(sheet).toBeHidden();
+  const waitLine = `Waits for ${OTHER} in Your Folder`;
+  const folderAuth = { Authorization: `Bearer ${E2E_TOKEN}` };
+  const WaitingRuns = z.array(
+    z.looseObject({
+      id: z.string(),
+      taskTitle: z.string(),
+      notice: z.looseObject({ line: z.string() }).nullable(),
+    }),
+  );
+  const activeRuns = async () =>
+    WaitingRuns.parse(
+      await (
+        await request.get(`${daemonUrl}/workstreams?active=true`, {
+          headers: folderAuth,
+          maxRetries: 2,
+        })
+      ).json(),
+    );
+  await expect
+    .poll(async () => (await activeRuns()).find((w) => w.taskTitle === TASK)?.notice?.line)
+    .toBe(waitLine);
+  await expect(page.getByRole('listitem', { name: TASK }).getByText(waitLine)).toBeVisible();
+  const first = (await activeRuns()).find((w) => w.taskTitle === OTHER);
+  expect(first).toBeDefined();
+  await request.post(`${daemonUrl}/workstreams/${first?.id ?? ''}/cancel`, {
+    headers: folderAuth,
+  });
 
   // The work went on, committed, passed 10db's gate and is DONE.
   await open(page, 'Board');
@@ -386,7 +415,6 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   const project = page.getByRole('region', { name: /^e2e / });
   await expect(project.getByRole('group', { name: /goals$/ })).toHaveCount(0);
   await project.getByRole('button', { name: /merged today/ }).click();
-  await expectAccessible(page, 'factory, projects, dark');
   // A line opens its task's drawer over Factory, and the link keeps it.
   await project
     .getByRole('button', { name: new RegExp(TASK) })

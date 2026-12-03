@@ -9,6 +9,7 @@ import {
   passAreasOf,
   passHoldingTask,
   forgetGrantedClaimOps,
+  releaseClaim,
   releaseClaims,
   type DbReader,
   type StartDirtEntry,
@@ -236,5 +237,34 @@ export async function yieldClaimsWhileWaiting(
     // A claim granted mid-session is gone: a repeat of its call asks again.
     forgetGrantedClaimOps(ctx, id);
     return true;
+  });
+}
+
+/**
+ * A run with no lane branch that waits on the builder (a check, a plan, a question) lets go of the folder
+ * claim alone when its checkout holds nothing uncommitted in its claims, so a waiting person does not stall
+ * every folder task; its area and hazard claims stay as they are, and its next launch asks for the folder
+ * again. With an edit left uncommitted it keeps the folder, and git unreadable counts as an edit. A lane run
+ * is parked instead (`owedPark`); a pass's page never holds the folder. Answers whether it was released.
+ */
+export async function yieldFolderWhileWaiting(
+  deps: { readonly state: StateStore; readonly git: ClaimGit },
+  id: WorkstreamId,
+): Promise<boolean> {
+  const db = deps.state.db;
+  const waiting = (row: WorkstreamRow): boolean =>
+    row.state === WorkstreamState.WaitingHuman &&
+    row.currentSessionId === null &&
+    laneBranchOf(row) === null;
+  const before = getWorkstreamRow(db, id);
+  if (!waiting(before) || passHoldingTask(db, getTask(db, before.taskId))) return false;
+  if (!activeClaims(db, id).some((c) => c.kind === ClaimKind.Folder)) return false;
+  const dirty = await claimedChanges(db, deps.git, before).catch(() => null);
+  if (dirty === null || dirty.length > 0) return false;
+  return deps.state.write((ctx) => {
+    // The answer, a stop or a restart may have moved it while git was read.
+    if (!waiting(getWorkstreamRow(ctx.tx, id))) return false;
+    const folder = activeClaims(ctx.tx, id).find((c) => c.kind === ClaimKind.Folder);
+    return folder !== undefined && releaseClaim(ctx, folder.id);
   });
 }
