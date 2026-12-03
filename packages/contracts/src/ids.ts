@@ -28,6 +28,7 @@ const ID_SCHEMAS = {
   InboxItem: idSchema(['inb'], 'InboxItemId'),
   ToolOp: idSchema(['top'], 'ToolOpId'),
   Evidence: idSchema(['evd'], 'EvidenceId'),
+  BaseGateVerdict: idSchema(['bgv'], 'BaseGateVerdictId'),
   Decision: idSchema(['dec'], 'DecisionId'),
   Deviation: idSchema(['dvn'], 'DeviationId'),
   Source: idSchema(['src'], 'SourceId'),
@@ -99,6 +100,7 @@ const ID_PREFIX = {
   InboxItem: 'inb',
   ToolOp: 'top',
   Evidence: 'evd',
+  BaseGateVerdict: 'bgv',
   Decision: 'dec',
   Deviation: 'dvn',
   Source: 'src',
@@ -201,6 +203,8 @@ export const ToolOpId = ID_SCHEMAS.ToolOp;
 export type ToolOpId = IdOf<'ToolOp'>;
 export const EvidenceId = ID_SCHEMAS.Evidence;
 export type EvidenceId = IdOf<'Evidence'>;
+export const BaseGateVerdictId = ID_SCHEMAS.BaseGateVerdict;
+export type BaseGateVerdictId = IdOf<'BaseGateVerdict'>;
 export const DecisionId = ID_SCHEMAS.Decision;
 export type DecisionId = IdOf<'Decision'>;
 export const DeviationId = ID_SCHEMAS.Deviation;
