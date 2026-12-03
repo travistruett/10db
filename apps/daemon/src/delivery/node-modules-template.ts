@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { chmod, lstat, readFile, readdir, rename, rm, mkdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, normalize } from 'node:path';
 import { promisify } from 'node:util';
@@ -8,11 +8,13 @@ import { z } from 'zod';
 import { existsAsEntry } from '../git';
 import { realPathOf } from '../guard';
 import type { Logger } from '../log';
+import { readRepoFileBytesIn } from '../sessions';
 import {
   checkInstall,
   INSTALL_SUMMARY,
   insideCopy,
   lockfileImporters,
+  MAX_LOCKFILE_BYTES,
   PNPM_LOCKFILE,
   pnpmPackageDirs,
 } from './install-health';
@@ -71,14 +73,20 @@ export function templateKey(path: string, pnpmVersion: string | null): string | 
   for (const importer of lockfileImporters(path))
     files.add(normalize(join(importer, 'package.json')));
   const hash = createHash('sha256').update(`pnpm@${pnpmVersion}\n${INSTALL_SUMMARY}\n`);
+  let realRoot: string;
+  try {
+    realRoot = realpathSync.native(path);
+  } catch {
+    return null;
+  }
   for (const file of [...files].sort()) {
-    const at = join(path, file);
     let digest = '-';
+    // Opened by `openInRoot`: a link, in the name or in a folder on the way, is refused at the open.
     try {
-      if (!lstatSync(at).isFile()) return null;
-      digest = createHash('sha256').update(readFileSync(at)).digest('hex');
-    } catch (error) {
-      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) return null;
+      const read = readRepoFileBytesIn(realRoot, file, MAX_LOCKFILE_BYTES);
+      if (read !== null) digest = createHash('sha256').update(read.bytes).digest('hex');
+    } catch {
+      return null;
     }
     hash.update(`${file}\0${digest}\n`);
   }
