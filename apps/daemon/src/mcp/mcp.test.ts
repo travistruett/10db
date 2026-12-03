@@ -434,10 +434,20 @@ describe('edits left behind in a shared checkout', () => {
   it('the later asker yields after 2 minutes, keeping its uncommitted edits', async () => {
     const project = seedProject(base, {
       repoPath: repo.path,
-      areas: ['api', 'ui', 'docs', 'web'].map((name) => ({ name, globs: [`src/${name}/**`] })),
+      areas: ['api', 'ui', 'docs', 'web', 'lib', 'site'].map((name) => ({
+        name,
+        globs: [`src/${name}/**`],
+      })),
     });
-    const alpha = await seedSession(['api', 'docs', 'web'], undefined, { project, title: 'Alpha' });
+    const alpha = await seedSession(['api', 'docs', 'web', 'lib'], undefined, {
+      project,
+      title: 'Alpha',
+    });
     const beta = await seedSession(['ui'], undefined, { project: alpha.project, title: 'Beta' });
+    const gamma = await seedSession(['site'], undefined, {
+      project: alpha.project,
+      title: 'Gamma',
+    });
     // Alpha's lane is running: a claim is never taken from a task that holds a lease.
     const alphaFence = state.write((ctx) => {
       const fence = acquireLease(ctx, alpha.workstream.id, 'test', ctx.now);
@@ -536,7 +546,17 @@ describe('edits left behind in a shared checkout', () => {
       reason: 'needs web',
     });
     await waitFor(() => claimWaits.holdersAwaitedBy(beta.workstream.id).length > 0);
-    expect(activeClaims(state.db, alpha.workstream.id).map((c) => c.name)).toContain('web');
+    // A third task that waits for a claim the queued task holds takes it under the same check.
+    const gammaLib = gamma.call('request_claim', {
+      opId: 'gamma-lib',
+      kind: 'area',
+      name: 'lib',
+      reason: 'needs lib',
+    });
+    await waitFor(() => claimWaits.holdersAwaitedBy(gamma.workstream.id).length > 0);
+    expect(activeClaims(state.db, alpha.workstream.id).map((c) => c.name)).toEqual(
+      expect.arrayContaining(['web', 'lib']),
+    );
     state.write((ctx) => {
       transitionWorkstream(ctx, alpha.workstream.id, {
         to: WorkstreamState.PausedLimit,
@@ -549,6 +569,7 @@ describe('edits left behind in a shared checkout', () => {
       clearLease(ctx, alpha.workstream.id);
     });
     expect((await betaWeb).json).toMatchObject({ granted: true });
+    expect((await gammaLib).json).toMatchObject({ granted: true });
     const tookLine = 'While you were queued, task "Beta" took area web.';
     const briefOfAlpha = (): string =>
       compactionReinjection(
@@ -561,14 +582,27 @@ describe('edits left behind in a shared checkout', () => {
           claims: record.claims,
         })),
       );
-    expect(takenFrom(state.db, alpha.workstream.id)).toEqual([
-      {
-        from: alpha.workstream.id,
-        to: beta.workstream.id,
-        claims: [{ kind: 'area', name: 'web' }],
-      },
-    ]);
+    expect(takenFrom(state.db, alpha.workstream.id)).toHaveLength(2);
+    expect(takenFrom(state.db, alpha.workstream.id)).toEqual(
+      expect.arrayContaining([
+        {
+          from: alpha.workstream.id,
+          to: beta.workstream.id,
+          claims: [{ kind: 'area', name: 'web' }],
+        },
+        {
+          from: alpha.workstream.id,
+          to: gamma.workstream.id,
+          claims: [{ kind: 'area', name: 'lib' }],
+        },
+      ]),
+    );
     expect(briefOfAlpha()).toContain(tookLine);
+    expect(briefOfAlpha()).toContain('took area lib.');
+    // The take by a task it is not queued behind adds nothing to what the queue waits on.
+    expect(
+      readPair(state.db, alpha.workstream.id, beta.workstream.id)?.contested,
+    ).not.toContainEqual({ kind: 'area', name: 'lib' });
 
     const actions = createActivityActions({
       state,
@@ -590,7 +624,7 @@ describe('edits left behind in a shared checkout', () => {
     expect(queueSeq).toBeGreaterThan(seq);
     await actions.undo(queueSeq);
     expect(readPair(state.db, alpha.workstream.id, beta.workstream.id)).toBeNull();
-    expect(takenFrom(state.db, alpha.workstream.id)).toHaveLength(1);
+    expect(takenFrom(state.db, alpha.workstream.id)).toHaveLength(2);
     expect(briefOfAlpha()).toContain(tookLine);
 
     // Granted the claim again, the queued task is told of the take no more.
@@ -604,8 +638,10 @@ describe('edits left behind in a shared checkout', () => {
         leaseExpiresAt: ctx.now,
       });
     });
-    expect(takenFrom(state.db, alpha.workstream.id)).toEqual([]);
-    expect(briefOfAlpha()).not.toContain('While you were queued');
+    expect(takenFrom(state.db, alpha.workstream.id).map((record) => record.to)).toEqual([
+      gamma.workstream.id,
+    ]);
+    expect(briefOfAlpha()).not.toContain(tookLine);
     await expect(actions.undo(queueSeq)).rejects.toThrow(ConflictError);
   });
 
