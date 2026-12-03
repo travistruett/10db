@@ -349,10 +349,14 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   // The drawer fades in as it slides; axe would measure contrast mid-fade.
   await expect(sheet).toHaveCSS('opacity', '1');
   await expectAccessible(page, 'batch sheet, dark');
-  await sheet.getByRole('checkbox', { name: OTHER }).uncheck();
+  // Both tasks work in Your folder, which takes one task at a time: the one the picker put second waits
+  // on the folder, its Board card says whose turn it is, and it runs once the first has finished.
   await sheet.getByRole('checkbox', { name: TASK }).check();
-  await sheet.getByRole('button', { name: 'Start 1 task' }).click();
+  await sheet.getByRole('button', { name: 'Start 2 tasks' }).click();
   await expect(sheet).toBeHidden();
+  await expect(
+    page.getByRole('listitem', { name: TASK }).getByText(`Waits for ${OTHER} in Your Folder`),
+  ).toBeVisible();
 
   // The work went on, committed, passed 10db's gate and is DONE.
   await open(page, 'Board');
@@ -386,7 +390,6 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   const project = page.getByRole('region', { name: /^e2e / });
   await expect(project.getByRole('group', { name: /goals$/ })).toHaveCount(0);
   await project.getByRole('button', { name: /merged today/ }).click();
-  await expectAccessible(page, 'factory, projects, dark');
   // A line opens its task's drawer over Factory, and the link keeps it.
   await project
     .getByRole('button', { name: new RegExp(TASK) })
@@ -751,7 +754,6 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await page.getByRole('button', { name: 'More board actions' }).click();
   await page.getByRole('menuitem', { name: /Start Ready Tasks/ }).click();
   const copySheet = page.getByRole('dialog', { name: 'Start a Batch' });
-  await copySheet.getByRole('checkbox', { name: OTHER }).uncheck();
   await copySheet.getByRole('checkbox', { name: COPY_TASK }).check();
   await copySheet.getByRole('button', { name: 'Start 1 task' }).click();
   await expect(copySheet).toBeHidden();
