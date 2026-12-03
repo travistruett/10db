@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { basename, dirname, isAbsolute } from 'node:path';
+import { readRepoFileBytesIn } from '../sessions';
 
 /**
  * What ties an Allow Edit card to the write its own call made, so the watcher excuses that write and no other:
@@ -125,6 +126,29 @@ function usesCrlf(text: string): boolean {
   return crlf > lf;
 }
 
+/** A file an edit call names is hashed only up to this size; a bigger one records nothing. */
+const MAX_EDITED_BYTES = 32 * 1024 * 1024;
+
+/**
+ * The text of the file at the absolute `path`, or null when there is none. Its folder is resolved to its
+ * real path and the file opened under it by `openInRoot`, so a link at the file, or a folder swapped for
+ * a link after it was resolved, is refused at the open, and a FIFO never blocks the daemon. Throws for
+ * anything that is not a regular file within the size limit.
+ */
+function readEdited(path: string): string | null {
+  let folder: string;
+  try {
+    folder = realpathSync.native(dirname(path));
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return null;
+    throw error;
+  }
+  return (
+    readRepoFileBytesIn(folder, basename(path), MAX_EDITED_BYTES)?.bytes.toString('utf8') ?? null
+  );
+}
+
 /**
  * The SHA-256 of what the call leaves at `path`, from the file as it is now; undefined when it can't be told
  * (see `editResult`, or a path that is not absolute or can't be read).
@@ -137,10 +161,9 @@ export function allowedWriteHash(
   if (!isAbsolute(path)) return undefined;
   let current: string | null;
   try {
-    current = readFileSync(path, 'utf8');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return undefined;
-    current = null;
+    current = readEdited(path);
+  } catch {
+    return undefined;
   }
   const result = editResult(toolName, input, current);
   return result === undefined ? undefined : sha256(result);

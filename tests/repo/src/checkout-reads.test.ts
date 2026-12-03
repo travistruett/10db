@@ -60,8 +60,6 @@ const FILES_ROOT =
   'reads a file 10db made, mode 0600, in its sandbox files root, whose folders no lane can write';
 const GIT_DIR = "reads git's own files under .git, which no lane can write";
 const WRITE_ONLY = 'opens by path only to create or append to a file of its own, never to read one';
-/** A lane-writable read still opened by path, and the follow-up task that moves it onto openInRoot. */
-const pending = (followUp: string): string => `pending: ${followUp}`;
 
 /**
  * Daemon modules that open a file by its path, each with why. A file a checkout holds is read with
@@ -71,9 +69,6 @@ const pending = (followUp: string): string => `pending: ${followUp}`;
 const BY_PATH: Record<string, string> = {
   'agent-skill/install.ts': "reads the VERSION of 10db's skill installed in the builder's home",
   'api/app-static.ts': BUNDLE,
-  'attachments/materialize.ts': pending(
-    "Placing a task's attachments never reads or writes through a linked .10db folder",
-  ),
   'attachments/receive.ts': DATA_DIR,
   'attachments/thumbnail.ts': DATA_DIR,
   'backups/index.ts': BUNDLE,
@@ -87,40 +82,27 @@ const BY_PATH: Record<string, string> = {
   'daemon/instance-lock.ts': DATA_DIR,
   'delivery/flaky-tests.ts': DATA_DIR,
   'delivery/gate-failures.ts': DATA_DIR,
-  'delivery/kept-files.ts': pending(
-    'Kept files and carried migrations are read through openInRoot',
-  ),
+  'delivery/kept-files.ts': DESCRIPTOR_ONLY,
   'delivery/lockfile-checksum.ts': `${DATA_DIR}: the lockfile's backup; the lockfile itself opens by openInRoot`,
-  'delivery/migration-carry.ts': pending(
-    'Kept files and carried migrations are read through openInRoot',
-  ),
+  'delivery/migration-carry.ts':
+    'opens by path only to overwrite a migration in place, after checking the path for a link; the journal opens by openInRoot',
   'delivery/node-modules-template.ts': `${DATA_DIR}: a template's marker; the checkout's files open by openInRoot`,
   'delivery/pnpm-binary.ts':
     "reads the first bytes of a pnpm on the builder's PATH, after checking it lies outside every checkout",
   'delivery/ship.ts': DATA_DIR,
   'delivery/slack-picture-post.ts': DATA_DIR,
   'environment/pinned-install.ts': DATA_DIR,
-  'evals/result-files.ts': pending(
-    'Eval result files are read from the checkout through openInRoot',
-  ),
   'folders/inspect.ts': BUILDER_PICKED,
-  'git/git.ts': pending("The daemon's merge of a builder-edited file reads it through openInRoot"),
+  'git/git.ts': `${GIT_DIR}, and a merge's own temp files; a checkout's file opens by openInRoot`,
   'git/run-as-builder.ts': GIT_DIR,
   'goals/adopt.ts': BUILDER_PICKED,
   'inbox/guardrail-revert.ts': `${DATA_DIR}: the kept copy of a reverted file`,
-  'inbox/trusted-writes.ts': pending(
-    'Watcher, trusted-writes and browser-upload reads open lane files through openInRoot',
-  ),
   'linear/reporter-agent-upload.ts': DATA_DIR,
   'linear/reporter-pictures.ts': DATA_DIR,
-  'mcp/browser-files.ts': pending(
-    'Watcher, trusted-writes and browser-upload reads open lane files through openInRoot',
-  ),
+  'mcp/browser-files.ts':
+    "opens by path only to create a new file in a lane's temp dir, in a folder it holds by descriptor; an upload opens by openInRoot",
   'mcp/design-check-tool.ts': DATA_DIR,
   'pass/close.ts': DATA_DIR,
-  'permissions/expected-write.ts': pending(
-    "A write card's expected hash never follows a link or blocks on a FIFO",
-  ),
   'pictures/copy-app.ts': DATA_DIR,
   'pictures/pictures.ts': DATA_DIR,
   'pictures/sign-in.ts': DATA_DIR,
@@ -164,9 +146,6 @@ const BY_PATH: Record<string, string> = {
   'shape/service.ts': DATA_DIR,
   'takeover/files.ts': DATA_DIR,
   'watchdog/worker.ts': WRITE_ONLY,
-  'watcher/allowed-writes.ts': pending(
-    'Watcher, trusted-writes and browser-upload reads open lane files through openInRoot',
-  ),
 };
 
 const DAEMON_SRC = 'apps/daemon/src/';

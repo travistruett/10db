@@ -153,9 +153,9 @@ describe('saveKept', () => {
       files: ['a.env'],
       at: AT,
       // The first read of the check finds the source rewritten at the same size.
-      hash: async (path) => {
-        if (path === join(worktree, 'a.env')) await writeFile(path, 'after!');
-        return sha256File(path);
+      hash: async (folder, file) => {
+        if (folder === worktree) await writeFile(join(folder, file), 'after!');
+        return sha256File(folder, file);
       },
     }).catch((error: unknown) => error);
 

@@ -1,13 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import type * as fs from 'node:fs';
-import type * as fsPromises from 'node:fs/promises';
 import {
   appendFileSync,
   chmodSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -28,6 +28,8 @@ const moving = vi.hoisted(() => ({
   stats: 0,
   opens: 0,
   pathStats: 0,
+  /** The open descriptors of `path`. */
+  fds: new Set<number>(),
 }));
 // A test can also watch `swapped.path` (really a FIFO): an open of it that could block (no O_NONBLOCK) throws
 // instead, so a regression fails rather than hanging the run.
@@ -64,13 +66,7 @@ vi.mock('node:fs', async (importOriginal) => {
         if (path === race.path) race.afterPathLstat?.();
       }
     }) as typeof fs.lstatSync,
-  };
-});
-vi.mock('node:fs/promises', async (importOriginal) => {
-  const real = await importOriginal<typeof fsPromises>();
-  return {
-    ...real,
-    open: (async (path: fs.PathLike, flags: fs.OpenMode) => {
+    openSync: ((path: fs.PathLike, flags: fs.OpenMode) => {
       if (path === swapped.path) {
         swapped.opens++;
         if (typeof flags !== 'number' || (flags & real.constants.O_NONBLOCK) === 0) {
@@ -79,37 +75,46 @@ vi.mock('node:fs/promises', async (importOriginal) => {
         }
       }
       if (path === race.path) race.beforeOpen?.();
-      let handle: Awaited<ReturnType<typeof real.open>>;
+      let fd: number;
       try {
-        handle = await real.open(path, flags);
+        fd = real.openSync(path, flags);
       } catch (error) {
         if (path === race.path) race.afterFailedOpen?.();
         throw error;
       }
       if (path === race.path) race.afterOpen?.();
-      if (path !== moving.path) return handle;
-      moving.opens++;
-      // Each stat of the file reports a later modification time than the one before.
-      return new Proxy(handle, {
-        get(target, prop) {
-          if (prop === 'stat') {
-            return async (options: fs.StatOptions & { bigint: true }) => {
-              const stat = await target.stat(options);
-              moving.stats++;
-              return Object.assign(
-                Object.create(Object.getPrototypeOf(stat) as object) as object,
-                stat,
-                { mtimeNs: stat.mtimeNs + BigInt(moving.stats) },
-              );
-            };
-          }
-          const value: unknown = Reflect.get(target, prop);
-          return typeof value === 'function'
-            ? (value as (...args: unknown[]) => unknown).bind(target)
-            : value;
-        },
+      if (path === moving.path) {
+        moving.opens++;
+        moving.fds.add(fd);
+      }
+      return fd;
+    }) as typeof fs.openSync,
+    // Each stat of the file opened from `moving.path` reports a later modification time than the one before.
+    fstat: ((
+      fd: number,
+      options: fs.StatOptions & { bigint: true },
+      done: (error: NodeJS.ErrnoException | null, stat: fs.BigIntStats) => void,
+    ) => {
+      real.fstat(fd, options, (error, stat) => {
+        if (error !== null || !moving.fds.has(fd)) {
+          done(error, stat);
+          return;
+        }
+        moving.stats++;
+        done(
+          null,
+          Object.assign<fs.BigIntStats, fs.BigIntStats, { mtimeNs: bigint }>(
+            Object.create(Object.getPrototypeOf(stat) as object) as fs.BigIntStats,
+            stat,
+            { mtimeNs: stat.mtimeNs + BigInt(moving.stats) },
+          ),
+        );
       });
-    }) as typeof fsPromises.open,
+    }) as typeof fs.fstat,
+    close: ((fd: number, done: (error: NodeJS.ErrnoException | null) => void) => {
+      moving.fds.delete(fd);
+      real.close(fd, done);
+    }) as typeof fs.close,
   };
 });
 
@@ -128,8 +133,10 @@ const HUGE_SPARSE_BYTES = 2 ** 43;
 describe('stampOrReason', () => {
   let root: string;
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), 'stamp-'));
+    // By its real path: the open is made under the checkout's real path, and a test names the path it opens.
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'stamp-')));
     moving.path = null;
+    moving.fds.clear();
     moving.watched = null;
     moving.stats = 0;
     moving.opens = 0;
@@ -416,15 +423,17 @@ describe('stampOrReason', () => {
       expect(await stampOrReason(root, 'sub/file.txt')).toEqual({ reason: 'not-a-file' });
     });
 
+    // The open refuses the link itself where the kernel can (macOS), and otherwise lands on it and is
+    // refused by the descriptor's own path (Linux): the directory goes back after either.
     it('gives no stamp when the directory is put back after the open', async () => {
-      race.afterOpen = () => {
+      race.afterOpen = race.afterFailedOpen = () => {
         putDir('inside the checkout');
       };
       expect(await stampOrReason(root, 'sub/file.txt')).toEqual({ reason: 'changing' });
     });
 
     it('gives no stamp when a copy of the file is put back after the open', async () => {
-      race.afterOpen = () => {
+      race.afterOpen = race.afterFailedOpen = () => {
         putDir('secret through the link');
       };
       expect(await stampOrReason(root, 'sub/file.txt')).toEqual({ reason: 'changing' });
@@ -651,7 +660,7 @@ describe('stampOrReason', () => {
 
     it('gives no stamp when the directory is put back again after the lstat of the path', async () => {
       race.beforeOpen = toLink;
-      race.afterOpen = toDir;
+      race.afterOpen = race.afterFailedOpen = toDir;
       race.beforePathLstat = toLink;
       race.afterPathLstat = toDir;
       expect(await stampOrReason(root, 'sub/file.txt')).toEqual({ reason: 'changing' });

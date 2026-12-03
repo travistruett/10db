@@ -154,9 +154,9 @@ const MAX_BOOKKEEPING_READ = 4 * 1024 * 1024;
 /** The checksum is a hash and a timestamp, so anything bigger is not one. */
 const MAX_CHECKSUM_BYTES = 256;
 
-/** A regular file's text, or null when it is missing, a link, a FIFO, a directory or bigger than `maxBytes`. */
-function readSmallText(path: string, maxBytes: number): string | null {
-  const read = readSmallFile(path, maxBytes);
+/** The text of a regular file in a checkout, or null when it is missing, a link or behind one, a FIFO, a directory or bigger than `maxBytes`. */
+function readSmallText(root: string, rel: string, maxBytes: number): string | null {
+  const read = readSmallFile(root, rel, maxBytes);
   return read.kind === 'file' ? read.bytes.toString('utf8') : null;
 }
 
@@ -371,7 +371,7 @@ export function createWatcher(deps: {
   }
 
   function configTextOf(root: string, rel: string): string | null {
-    return readSmallText(join(root, rel), MAX_BOOKKEEPING_READ);
+    return readSmallText(root, rel, MAX_BOOKKEEPING_READ);
   }
 
   /**
@@ -388,7 +388,7 @@ export function createWatcher(deps: {
     site: Site,
     rel: string,
   ): Promise<{ note: string; sha: string | null } | null> {
-    const read = readSmallFile(join(site.root, rel), MAX_BOOKKEEPING_READ);
+    const read = readSmallFile(site.root, rel, MAX_BOOKKEEPING_READ);
     if (read.kind === 'missing') return null;
     if (read.kind === 'unreadable')
       return { note: 'Could not be read: not a small regular file', sha: null };
@@ -1894,7 +1894,7 @@ export function createWatcher(deps: {
       const bookkeeping = bookkeepingAt(entry.root, rel);
       if (bookkeeping.length > 0) logBookkeeping(projectId, entry.root, rel, bookkeeping);
       else if (isSensitivePath(rel)) {
-        const checksum = readSmallText(join(entry.root, rel), MAX_CHECKSUM_BYTES);
+        const checksum = readSmallText(entry.root, rel, MAX_CHECKSUM_BYTES);
         if (checksum !== null && isLefthookChecksum(rel, checksum)) continue;
         if (isConfigFile(rel)) {
           const change = await configChanges(project, site, rel);

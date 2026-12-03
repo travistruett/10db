@@ -1,5 +1,6 @@
-import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
+import { lstat, readdir, realpath } from 'node:fs/promises';
 import { join, sep } from 'node:path';
+import { readRepoBytesIn } from '../sessions';
 
 /** The most result files looked at, bytes of one, and bytes of all. */
 const MAX_FILES = 2_000;
@@ -108,7 +109,12 @@ export async function findResultFiles(
     async read(path) {
       total += sizes.get(path) ?? 0;
       if (total > MAX_TOTAL_BYTES) return null;
-      return readFile(found.get(path) ?? '', 'utf8').catch(() => null);
+      if (repoReal === null) return null;
+      // Opened under the checkout's real path: a folder swapped for a link since the walk is refused.
+      return readRepoBytesIn(repoReal, path, MAX_FILE_BYTES).then(
+        (file) => file?.bytes.toString('utf8') ?? null,
+        () => null,
+      );
     },
   };
 }

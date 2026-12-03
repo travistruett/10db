@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   BuilderOwns,
@@ -19,6 +19,7 @@ import {
 } from '@10db/db';
 import { z } from 'zod';
 import { existsAsEntry } from '../git';
+import { readRepoFileBytesIn } from '../sessions';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 import { GuardrailStrayChoice } from './guardrail-card';
 import type { FlagInput } from './service';
@@ -57,35 +58,32 @@ export type SmallRead =
   | { readonly kind: 'unreadable' };
 
 /**
- * A regular file's bytes. The open is non-blocking and refuses a link at the path (O_NOFOLLOW), and the
- * kind and size come from the open descriptor, so a FIFO or a link swapped in after a look never blocks
+ * The bytes of the regular file `rel` in the checkout `root`. The open is non-blocking and is `openInRoot`'s,
+ * under the checkout's real path: it refuses a link at the file and at every folder on the way to it, and the
+ * kind and size come from the open descriptor, so a FIFO, or a link swapped in after a look, never blocks
  * the daemon and is never followed. The synchronous twin of the stamp read in `watcher/allowed-writes.ts`,
  * for callers inside a transaction.
  */
-export function readSmallFile(path: string, maxBytes: number): SmallRead {
-  let fd: number;
+export function readSmallFile(root: string, rel: string, maxBytes: number): SmallRead {
   try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    return code === 'ENOENT' || code === 'ENOTDIR' ? { kind: 'missing' } : { kind: 'unreadable' };
-  }
-  try {
-    const info = fstatSync(fd);
-    if (!info.isFile() || info.size > maxBytes) return { kind: 'unreadable' };
-    const bytes = Buffer.allocUnsafe(info.size);
-    let filled = 0;
-    while (filled < bytes.length) {
-      const read = readSync(fd, bytes, filled, bytes.length - filled, null);
-      if (read === 0) break;
-      filled += read;
-    }
-    return { kind: 'file', bytes: bytes.subarray(0, filled) };
+    const read = bytesIn(root, rel, maxBytes);
+    return read === null ? { kind: 'missing' } : { kind: 'file', bytes: read };
   } catch {
     return { kind: 'unreadable' };
-  } finally {
-    closeSync(fd);
   }
+}
+
+/** The file's bytes, null when it or the checkout is missing; throws for anything it won't read. */
+function bytesIn(root: string, rel: string, maxBytes: number): Buffer | null {
+  let real: string;
+  try {
+    real = realpathSync.native(root);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return null;
+    throw error;
+  }
+  return readRepoFileBytesIn(real, rel, maxBytes)?.bytes ?? null;
 }
 
 /** The sha256 of some bytes, as a card's stamp. */
@@ -93,7 +91,7 @@ export const shaOf = (bytes: Buffer): string => createHash('sha256').update(byte
 
 /** The sha256 of a regular file in a checkout; null for a missing file, a link, a directory or a huge file. */
 export function stampFile(root: string, rel: string): string | null {
-  const read = readSmallFile(join(root, rel), MAX_STAMPED_BYTES);
+  const read = readSmallFile(root, rel, MAX_STAMPED_BYTES);
   return read.kind === 'file' ? shaOf(read.bytes) : null;
 }
 

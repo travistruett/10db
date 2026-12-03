@@ -36,6 +36,8 @@ export interface RepoFileBytes {
   /** The opened file's device and inode, for a caller that checks the path still names it. */
   readonly dev: number;
   readonly ino: number;
+  /** How many names the file has: more than one means a hard link names it somewhere else too. */
+  readonly nlink: number;
 }
 
 function kib(bytes: number): string {
@@ -171,7 +173,13 @@ function readOpened(fd: number, maxBytes: number): RepoFileBytes {
       length += read;
       checkGrowth(length, stat, maxBytes);
     }
-    return { bytes: buffer.subarray(0, length), mode: stat.mode, dev: stat.dev, ino: stat.ino };
+    return {
+      bytes: buffer.subarray(0, length),
+      mode: stat.mode,
+      dev: stat.dev,
+      ino: stat.ino,
+      nlink: stat.nlink,
+    };
   } catch (error) {
     if (error instanceof RepoConfigFileError) throw error;
     throw new RepoConfigFileError(errorCode(error) ?? 'error');
@@ -197,7 +205,13 @@ async function readOpenedAsync(fd: number, maxBytes: number): Promise<RepoFileBy
       length += bytesRead;
       checkGrowth(length, stat, maxBytes);
     }
-    return { bytes: buffer.subarray(0, length), mode: stat.mode, dev: stat.dev, ino: stat.ino };
+    return {
+      bytes: buffer.subarray(0, length),
+      mode: stat.mode,
+      dev: stat.dev,
+      ino: stat.ino,
+      nlink: stat.nlink,
+    };
   } catch (error) {
     if (error instanceof RepoConfigFileError) throw error;
     throw new RepoConfigFileError(errorCode(error) ?? 'error');
