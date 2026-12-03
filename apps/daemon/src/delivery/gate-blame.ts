@@ -61,7 +61,9 @@ export interface GateFacts {
   readonly signature: string | null;
   /** The infrastructure line the output shows, whatever files it names; null for a timeout. */
   readonly infra: InfraLine | null;
-  /** The other runs of the project that failed with the same infrastructure signature within the hour. */
+  /** Another run of the project failed with the same infrastructure signature within the hour. */
+  readonly infraSeenElsewhere: boolean;
+  /** Of those runs, the ones whose newest gate verdict is that failure: they crashed and nothing since. */
   readonly infraPeers: readonly WorkstreamId[];
   /** This run's gate already ran again once for a crash or a timeout. */
   readonly rerunUsed: boolean;
@@ -120,7 +122,7 @@ export function gateBlame(facts: GateFacts): GateBlame {
   const line = facts.timedOut ? TIMEOUT_LINE : facts.infra;
   if (line !== null) {
     if (!facts.rerunUsed) return { kind: 'infra', line, rerun: 'once' };
-    if (facts.infraPeers.length > 0) {
+    if (facts.infraSeenElsewhere) {
       return { kind: 'infra', line, rerun: 'timed', peers: facts.infraPeers };
     }
     return own(
