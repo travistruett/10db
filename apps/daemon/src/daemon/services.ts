@@ -233,6 +233,7 @@ import {
   type EvalSuggester,
   type EvalsService,
 } from '../evals';
+import { releasingWrite } from './release-dependents';
 import type { Git } from '../git';
 import { coverageSubjects, sumCoverage, type WatchpointCoverageReader } from '../watchpoints';
 import { hazardAssessmentDto, type HazardAssessor } from '../hazards';
@@ -1592,10 +1593,11 @@ export function createServices(deps: {
       });
       return { limit: input.limit };
     },
-    removeTask: (id) => deps.state.write((ctx) => removeTaskFromBoard(ctx, id)),
+    removeTask: (id, input) =>
+      deps.state.write((ctx) => releasingWrite(ctx, id, input, removeTaskFromBoard)),
     getTask: (id) => getTask(db, id),
     getWorkstream: (id) => getWorkstream(db, id),
-    closeTask: (id) => deps.state.write((ctx) => closeTask(ctx, id)),
+    closeTask: (id, input) => deps.state.write((ctx) => releasingWrite(ctx, id, input, closeTask)),
     reopenTask: (id) => deps.state.write((ctx) => reopenTask(ctx, id)),
     async patchTask(id, patch, rigorSource) {
       await refuseMissingLandingBranch(getProject(db, getTask(db, id).projectId), patch.landing);
