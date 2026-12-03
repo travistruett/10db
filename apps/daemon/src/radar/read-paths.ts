@@ -124,6 +124,8 @@ export function grepGlobRefused(glob: string): boolean {
   const closes = glob.match(/\}/g)?.length ?? 0;
   if (opens !== closes) return true;
   const plain = glob.split(/[\s,{}]+/).filter((piece) => piece !== '');
+  // Bounded before expanding: at most 4 groups of 33 alternatives in all is a few thousand globs at worst.
+  if ((glob.match(/\{/g)?.length ?? 0) > 4 || (glob.match(/,/g)?.length ?? 0) > 32) return true;
   const expansions = globPieces(glob).flatMap(expandBraces);
   if (expansions.length > MAX_EXPANSIONS) return true;
   return expansions.some(grepPieceRefused) || plain.some(tailRefused);
@@ -179,7 +181,11 @@ function grepPieceRefused(piece: string): boolean {
  */
 function tailRefused(piece: string): boolean {
   const segments = piece.replace(/^(?:!|\.?\/)+/, '').split(/[\\/]/);
-  return segments.some((_, index) => targetRefused(segments.slice(index).join('/')));
+  return segments.some((_, index) => {
+    const tail = segments.slice(index).join('/');
+    // A broad tail is matched too: `**/credentials` names `.aws/credentials`, and a glob overrides .gitignore.
+    return targetRefused(tail) || (GLOB_CHARS.test(tail) && reachesSample(tail));
+  });
 }
 
 /** Glob and extglob syntax; a target holding any is matched, and extglob groups are refused outright. */
@@ -214,6 +220,11 @@ export function targetRefused(target: string): boolean {
   )
     return true;
   if (!GLOB_CHARS.test(target) || isBroadGlob(target)) return false;
+  return reachesSample(target);
+}
+
+/** Whether a glob matches any sensitive sample, ignoring case and with dot names. */
+function reachesSample(target: string): boolean {
   // ripgrep reads a leading `/` (Claude Code's form of `./`) as the search root and `!` as a negation; neither
   // changes which names the rest reaches, so both are dropped before matching.
   const glob = target
