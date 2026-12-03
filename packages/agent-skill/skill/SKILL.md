@@ -18,7 +18,7 @@ node $T project <projectId|name>         # one project's settings; reads only
 node $T areas <projectId> <path>...      # which areas repo-relative paths fall in
 node $T create <projectId> <draft.json> [--attach <path>]... [--dry-run]
 node $T edit <taskId> [patch.json] [--attach <path>]... [--dry-run]   # title, description, acceptanceCriteria, rigor, kinds; attach files
-node $T remove <taskId> [--release-dependents] [--discard-saved-work]  # a task that has never started; the flag drops its saved work first
+node $T remove <taskId> [--release-dependents]  # a task that has never started
 node $T start <taskId>                   # as the card menu's Start does
 node $T join <taskId> <batchId>          # start a task inside an open batch: one branch, one PR
 node $T next <taskId>                    # put a task first in line

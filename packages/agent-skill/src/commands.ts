@@ -490,23 +490,15 @@ const edit: Command = async (args, deps) => {
 };
 
 const RELEASE_FLAG = '--release-dependents';
-const DISCARD_FLAG = '--discard-saved-work';
 
-/**
- * The body of a close or remove: `--release-dependents` asks to release the tasks waiting on it, and
- * for a remove `--discard-saved-work` to drop the work the task saved first.
- */
+/** The body of a close or remove: `--release-dependents` asks to release the tasks waiting on it. */
 function releaseBody(
   flags: readonly string[],
   usage: string,
-  allowed: readonly string[],
-): { releaseDependents?: true; discardSavedWork?: true } | undefined {
-  if (flags.some((f) => !allowed.includes(f))) throw new TendbError(`usage: ${usage}`);
-  if (flags.length === 0) return undefined;
-  return {
-    ...(flags.includes(RELEASE_FLAG) ? { releaseDependents: true as const } : {}),
-    ...(flags.includes(DISCARD_FLAG) ? { discardSavedWork: true as const } : {}),
-  };
+): { releaseDependents: true } | undefined {
+  const unknown = flags.filter((f) => f !== RELEASE_FLAG);
+  if (unknown.length > 0) throw new TendbError(`usage: ${usage}`);
+  return flags.length > 0 ? { releaseDependents: true } : undefined;
 }
 
 function printReleased(
@@ -517,10 +509,10 @@ function printReleased(
     deps.out(`Released ${r.id} "${r.title}": it no longer waits on this task.`);
 }
 
-const REMOVE_USAGE = `remove <taskId> [${RELEASE_FLAG}] [${DISCARD_FLAG}]`;
+const REMOVE_USAGE = `remove <taskId> [${RELEASE_FLAG}]`;
 const remove: Command = async ([raw, ...flags], deps) => {
   const id = taskId(raw, REMOVE_USAGE);
-  const body = releaseBody(flags, REMOVE_USAGE, [RELEASE_FLAG, DISCARD_FLAG]);
+  const body = releaseBody(flags, REMOVE_USAGE);
   const task = await call(deps, 'POST', `/tasks/${id}/remove`, ReleasedOn, body);
   deps.out(`Removed ${task.id} "${task.title}".`);
   printReleased(deps, task.released);
@@ -601,7 +593,7 @@ const abandon: Command = async ([raw], deps) => {
 const CLOSE_USAGE = `close <taskId> [${RELEASE_FLAG}]`;
 const close: Command = async ([raw, ...flags], deps) => {
   const id = taskId(raw, CLOSE_USAGE);
-  const body = releaseBody(flags, CLOSE_USAGE, [RELEASE_FLAG]);
+  const body = releaseBody(flags, CLOSE_USAGE);
   const task = await call(deps, 'POST', `/tasks/${id}/close`, ReleasedOn, body);
   deps.out(`Closed ${task.id} "${task.title}" (${task.status ?? ''}).`);
   printReleased(deps, task.released);

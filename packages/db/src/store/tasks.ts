@@ -1524,38 +1524,6 @@ export function removeTaskFromBoard(
   return opts === undefined ? closed.task : closed;
 }
 
-/**
- * Throws what a remove would, as far as a read can tell, if the task would still be refused once its
- * saved work is gone: a task not open, one in a pass, one with a run that is live or began and ended
- * (every run must be cancelled or held), or open tasks waiting on it without `release`. The caller
- * discards saved work only after this passes, so a refused remove never costs the work.
- */
-export function assertRemovableOnceSavedWorkIsGone(db: DbReader, id: TaskId, release: boolean) {
-  const task = getTask(db, id);
-  if (task.status === TaskStatus.Cancelled) return;
-  const runs = db
-    .select({ id: schema.workstreams.id, state: schema.workstreams.state })
-    .from(schema.workstreams)
-    .where(eq(schema.workstreams.taskId, id))
-    .all();
-  const blocking = runs.find(
-    (run) => run.state !== WorkstreamState.Cancelled && run.state !== WorkstreamState.Held,
-  );
-  if (task.status !== TaskStatus.Open || blocking)
-    throw new TaskStartedError(
-      task.title,
-      blocking ? { id: blocking.id, live: !isTerminal(blocking.state) } : null,
-    );
-  if (task.passId != null)
-    throw new ConflictError(
-      `${task.title} is in a pass; its work is the pass's until it is taken out`,
-    );
-  if (!release) {
-    const dependents = openDependentTitles(db, id);
-    if (dependents.length > 0) throw new TaskHasDependentsError(task.title, dependents, 'remove');
-  }
-}
-
 function removeFromBoard(ctx: WriteContext, id: TaskId, release: boolean): ClosedTask {
   const task = getTask(ctx.tx, id);
   if (task.status === TaskStatus.Cancelled)
@@ -1679,7 +1647,7 @@ function removeUnstarted(
       run?.state === WorkstreamState.Cancelled
     )
       throw new ConflictError(
-        `Task ${task.title} holds saved work, so it can't be removed; remove it with its saved work discarded (Remove on the Board, or remove --discard-saved-work)`,
+        `Task ${task.title} holds saved work, so it can't be removed; Remove on the Board discards the saved work and removes it`,
       );
     throw new TaskStartedError(
       task.title,

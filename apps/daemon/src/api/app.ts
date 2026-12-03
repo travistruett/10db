@@ -3161,6 +3161,9 @@ export function createApp(deps: ApiDeps) {
       const taskId = TaskId.parse(c.req.param('taskId'));
       if (!deps.taskRemoval) return c.json({ error: 'not_implemented' }, 501);
       const input = await releaseInput(c.req);
+      // Saved work is the builder's to drop, as `DELETE /tasks/:taskId/kept-work` is.
+      if (input.discardSavedWork === true && c.var.principal.kind === 'agent_skill')
+        return c.json(AGENT_SKILL_REFUSAL, 403);
       return c.json(
         input.discardSavedWork === true
           ? await deps.taskRemoval.removeTaskDiscardingSavedWork(taskId, input)

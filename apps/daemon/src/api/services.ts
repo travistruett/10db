@@ -398,9 +398,9 @@ export interface TaskRemovalServices {
    */
   removeTask(taskId: TaskId, input?: ReleaseDependentsInput): ClosedTaskDto;
   /**
-   * Removes a task that holds saved work: checks by a read that the remove would otherwise go
-   * through and refuses without touching the work if not, then discards the work (refused while a
-   * pass holds the task) and removes the task. A task without saved work is removed as `removeTask`.
+   * Removes a task that holds saved work, in one write: the work is discarded and the task removed
+   * as `removeTask` removes it, so any refusal (a pass holding it, a batch being cut) keeps the work.
+   * The kept ref is deleted once the write commits.
    */
   removeTaskDiscardingSavedWork(
     taskId: TaskId,

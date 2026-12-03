@@ -75,7 +75,6 @@ import {
   type NewEvalBody,
 } from '@10db/contracts';
 import {
-  assertRemovableOnceSavedWorkIsGone,
   closeTask,
   removeTaskFromBoard,
   reopenTask,
@@ -490,6 +489,11 @@ export function createServices(deps: {
   readonly joinPass: (passId: PassId, input: PassJoinRequest) => Promise<PassJoined>;
   /** Discards a task's saved Workbench work in its project's delivery queue. */
   readonly discardKeptWork: (taskId: TaskId) => Promise<void>;
+  /** As `discardKeptWork`, with a write run in the same transaction: a refusal keeps the work. */
+  readonly discardKeptWorkWith: <T>(
+    taskId: TaskId,
+    inWrite: (ctx: WriteContext) => T,
+  ) => Promise<T>;
   /** A pass's pull request: its preview, and Open Pull Request. */
   readonly passPullRequests: Pick<PassPullRequests, 'preview' | 'open'>;
   /** A pass's close: its lists and its confirm, which queues the close in the delivery queue. */
@@ -1596,13 +1600,8 @@ export function createServices(deps: {
     },
     removeTask: (id, input) =>
       deps.state.write((ctx) => releasingWrite(ctx, id, input, removeTaskFromBoard)),
-    async removeTaskDiscardingSavedWork(id, input) {
-      if (getTask(db, id).keptWork === true) {
-        assertRemovableOnceSavedWorkIsGone(db, id, input?.releaseDependents === true);
-        await deps.discardKeptWork(id);
-      }
-      return deps.state.write((ctx) => releasingWrite(ctx, id, input, removeTaskFromBoard));
-    },
+    removeTaskDiscardingSavedWork: (id, input) =>
+      deps.discardKeptWorkWith(id, (ctx) => releasingWrite(ctx, id, input, removeTaskFromBoard)),
     getTask: (id) => getTask(db, id),
     getWorkstream: (id) => getWorkstream(db, id),
     closeTask: (id, input) => deps.state.write((ctx) => releasingWrite(ctx, id, input, closeTask)),
