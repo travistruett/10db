@@ -37,7 +37,12 @@ export { pnpmPackageDirs } from './install-health';
 export { cutChatWorktree } from './chat-worktree-cut';
 export { ensureWorktreeWhole } from './worktree-repair';
 export { reserveGitNaming } from './folder-wait';
-export { DEFAULT_DELIVERY_LIMITS, type DeliveryContext, type DeliveryLimits } from './context';
+export {
+  DEFAULT_DELIVERY_LIMITS,
+  networkCall,
+  type DeliveryContext,
+  type DeliveryLimits,
+} from './context';
 export { createDeliveryJobs, jobKey, JobQueue, type DeliveryJobs } from './jobs';
 export { createBatchStarter, type BatchStarter } from './start';
 export { subscribeCopyQueue } from './copy-queue';
@@ -130,7 +135,17 @@ export { createGuardrailHoldAnswers } from './guardrail-hold-card';
 export { createGhCardAnswers } from './gh-card';
 export { batchCardFields, createBatchCardAnswers } from './batch-card';
 export { createBranchCardAnswers } from './branch-card';
-export { StartChoice } from './cards';
+export { baseRedKey, StartChoice } from './cards';
+export {
+  afterTurnHeldAgain,
+  afterTurnPassed,
+  applyBaseRedAnswer,
+  holdOnBase,
+  syncBaseRedCards,
+} from './base-red-hold';
+export { baseVerdictOf, gatedBaseOf, judgeGateFailure, recordBaseVerdict } from './base-red-gate';
+export { createBaseRedResume } from './base-red-resume';
+export { GateFailureClass } from './gate-failure-class';
 export { createWorktreeCardAnswers } from './worktree-card';
 export { resolveBranchReadyCards } from './branch-ready';
 export {

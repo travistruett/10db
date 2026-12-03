@@ -14,6 +14,8 @@ const S = WorkstreamState;
 export function doing(ws: RunWithSteps): string {
   switch (ws.state) {
     case S.WaitingHuman:
+      if (ws.nextAction.kind === 'base_red')
+        return `Held: ${ws.nextAction.branch} is red, waits for it to change`;
       return ws.waitingOn === null
         ? 'Waiting on you'
         : `Question out with ${ws.waitingOn.names.join(', ')}`;

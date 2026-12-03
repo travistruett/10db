@@ -2,7 +2,12 @@ export { createLiveSessions, type LiveSessions } from './live-sessions';
 export { outstandingFixEvidence } from './fix-evidence';
 export { applyPlanAnswer } from './plan-answer';
 export { applyCheckAnswer, RunnerNotStartedError, type StartSignOff } from './check-answer';
-export { nextActionAfterCrash, nextActionOnAnotherAccount, withUndelivered } from './next-action';
+export {
+  keepingVerify,
+  nextActionAfterCrash,
+  nextActionOnAnotherAccount,
+  withUndelivered,
+} from './next-action';
 export {
   createRunner,
   DEFAULT_RUNNER_LIMITS,

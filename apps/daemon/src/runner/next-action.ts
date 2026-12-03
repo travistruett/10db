@@ -23,6 +23,7 @@ export function nextActionAfterCrash(
     case 'uncommitted':
     case 'merge':
     case 'builder_review':
+    case 'base_red':
     case 'plan_approval':
     case 'pass_review':
       return previous;
@@ -74,6 +75,7 @@ export function nextActionOnAnotherAccount(
     case 'merge':
     case 'verify':
     case 'builder_review':
+    case 'base_red':
     case 'plan_approval':
     case 'pass_review':
       return previous;
@@ -112,6 +114,7 @@ export function withUndelivered(
     case 'verify':
     case 'revise':
     case 'builder_review':
+    case 'base_red':
     case 'plan_approval':
       return next;
   }
@@ -145,8 +148,17 @@ export function resumedSessionOf(action: NextAction): string | null {
     case 'merge':
     case 'verify':
     case 'builder_review':
+    case 'base_red':
     case 'plan_approval':
     case 'pass_review':
       return null;
   }
+}
+
+/**
+ * The verify a run restarts into: the action it had when that was already a verify, so a turn at the
+ * gate granted to it while the base branch is red (`baseRed`) is kept, else a bare verify.
+ */
+export function keepingVerify(previous: NextAction): NextAction {
+  return previous.kind === 'verify' ? previous : { kind: 'verify' };
 }

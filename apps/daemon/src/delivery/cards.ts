@@ -1369,6 +1369,93 @@ export const CI_RERUN_DETAIL = 'ciRerun';
 /** The answer of a stop card that reruns the failed jobs on GitHub. */
 export const CI_RERUN_CHOICE = 'Retry';
 
+/** What the fold key of every base-red card starts with. */
+export const BASE_RED_KEY_PREFIX = 'local-base-red:';
+
+/** The fold key of the one card runs held on a red base branch share: one per project and branch. */
+export const baseRedKey = (projectId: ProjectId, branch: string): string =>
+  `${BASE_RED_KEY_PREFIX}${projectId}:${branch}`;
+
+/** The `detail` key of a base-red card; it holds the project and branch its answer files a fix task for. */
+const BASE_RED_DETAIL = 'baseRed';
+
+const BaseRedDetail = z.object({
+  projectId: z.string(),
+  branch: z.string().min(1),
+  keys: z.array(z.string()),
+});
+
+/** The branch and keys a base-red card was raised for, read from its stored detail; null for any other card. */
+export function baseRedDetailOf(
+  detail: Readonly<Record<string, unknown>> | null,
+): z.infer<typeof BaseRedDetail> | null {
+  const parsed = BaseRedDetail.safeParse(detail?.[BASE_RED_DETAIL]);
+  return parsed.success ? parsed.data : null;
+}
+
+/** The answer of a base-red card that files a task to fix the base branch. */
+export const BASE_RED_FIX_CHOICE = 'File Fix Task';
+
+/** The most failure keys a base-red card names. */
+export const BASE_RED_CARD_KEYS = 10;
+
+/**
+ * Runs whose gate failed only on failures their base branch already has wait on it: one card per
+ * project and branch, however many wait. It is the builder's to act on (a base that never moves holds the
+ * runs until they do), and 10db withdraws it when no run waits on it or gates in its turn.
+ */
+export function localBaseRedCard(input: {
+  readonly projectId: ProjectId;
+  readonly branch: string;
+  readonly commit: string;
+  readonly keys: readonly string[];
+  readonly logLink: string | null;
+  readonly waiting: number;
+}): Card {
+  const keys = input.keys.slice(0, BASE_RED_CARD_KEYS);
+  const more = input.keys.length - keys.length;
+  const runs = `${String(input.waiting)} ${input.waiting === 1 ? 'task waits' : 'tasks wait'}`;
+  return {
+    tier: CardTier.Ask,
+    urgency: Urgency.High,
+    closesWhen: {
+      by: 'withdrawn',
+      when: 'no task waits on this branch or gates in its turn (base-red-hold)',
+    },
+    decision: decidedByBuilder(BuilderOwns.ProductAndTaste),
+    brief: {
+      happened: clipText(
+        `${input.branch} fails on its own, and ${runs} for it: their gates fail only on those failures.`,
+        200,
+      ),
+      yours:
+        'Whether and how to fix the base branch is your call, so 10db starts no fix for the waiting tasks.',
+      did: [
+        'Held each waiting task without counting a fix attempt.',
+        `Watches ${input.branch} and runs one waiting task's gate again each time it changes.`,
+      ],
+      ifLeft: `The tasks wait until ${input.branch} changes; one that never does holds them until you act.`,
+    },
+    title: `${input.branch} is red: ${runs} on it`,
+    body: [
+      `${input.branch} at ${input.commit.slice(0, 12)} fails ${keys.join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}, and the gate of each waiting task fails only on those failures.`,
+      `10db starts no fix for those tasks: the failure is not in their changes. When ${input.branch} changes, one waiting task at a time runs the gate again, and the rest follow once it passes. A base that never changes holds them until you act: File Fix Task adds a task to fix ${input.branch}.`,
+      ...(input.logLink === null ? [] : [input.logLink]),
+    ].join('\n\n'),
+    foldKey: baseRedKey(input.projectId, input.branch),
+    options: [
+      {
+        label: BASE_RED_FIX_CHOICE,
+        description: `Add a task that fixes the failures on ${input.branch}`,
+      },
+    ],
+    detail: {
+      [BASE_RED_DETAIL]: { projectId: input.projectId, branch: input.branch, keys },
+      ...(input.logLink === null ? {} : { link: input.logLink }),
+    },
+  };
+}
+
 const fixesOf = (n: number): string => `${String(n)} ${n === 1 ? 'fix' : 'fixes'}`;
 
 /** What a stop card says of why 10db stopped fixing; `note` is the cut's reason for `no_cut`. */

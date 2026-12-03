@@ -38,6 +38,7 @@ import {
   checkoutOf,
   laneBranchOf,
   runCommits,
+  syncBaseRedCards,
   type DeliveryJobs,
 } from '../delivery';
 import type { StateStore } from '../events';
@@ -55,6 +56,7 @@ import {
   outstandingFixEvidence,
   liveCheckCard,
   livePlanCard,
+  keepingVerify,
   nextActionAfterCrash,
   passOfWorkstream,
   planOf,
@@ -228,6 +230,21 @@ export async function recoverOnStartup(opts: {
       report.parked.push(ws.id);
       continue;
     }
+    // A run held on a red base branch waits for the base to change, never for an answer: it keeps its
+    // card (raised again when it was closed some other way), and a restart counts no recovery attempt.
+    if (waiting && row.nextAction.kind === 'base_red') {
+      const held = row.nextAction;
+      const inboxId = opts.state.write((ctx) => {
+        const kept = syncBaseRedCards(ctx, project.id, held.branch);
+        if (kept !== null)
+          patchWorkstream(ctx, ws.id, null, { nextAction: { ...held, inboxId: kept } });
+        return kept ?? held.inboxId;
+      });
+      opts.logger.info({ workstreamId: ws.id, inboxId }, 'still held on a red base branch');
+      await yieldClaimsWhileWaiting(opts, ws.id, inboxId).catch(() => false);
+      report.parked.push(ws.id);
+      continue;
+    }
     // Work that waits for the builder's approval of its plan keeps its card the same way.
     if (waiting && row.nextAction.kind === 'plan_approval') {
       const card = opts.state.write((ctx) => {
@@ -286,7 +303,7 @@ export async function recoverOnStartup(opts: {
     const failedGate = row.nextAction.kind === 'resume' ? outstandingFixEvidence(db, row) : null;
     const crashAction: NextAction =
       row.state === S.Verifying || row.nextAction.kind === 'verify'
-        ? { kind: 'verify' }
+        ? keepingVerify(row.nextAction)
         : failedGate
           ? { kind: 'fix', evidenceId: failedGate, providerSessionId: null }
           : nextActionAfterCrash(row.nextAction, providerSessionId, latestHandoffForStep(db, row));
