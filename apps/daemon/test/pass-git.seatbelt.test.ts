@@ -120,6 +120,8 @@ describe.skipIf(!SEATBELT)("a pass's approved commit under the sandbox (Seatbelt
         git('switch', '-q', '-c', 'feat/page', 'main');
         // Every ref packed: no loose `main` stands where a hook might write `MAIN` on APFS.
         git('pack-refs', '--all');
+        // The template's local identity would beat the builder's; the approved call carries theirs.
+        for (const key of ['user.name', 'user.email']) git('config', '--local', '--unset', key);
         if (setup !== null) git(...setup.split(' ').slice(1));
         else
           writeFileSync(

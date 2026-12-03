@@ -144,6 +144,9 @@ describe.skipIf(SANDBOXED)('runPassGit', () => {
     const builder = mkdtempSync(join(root, 'builder-'));
     try {
       const checkout = realpathSync(repo.path);
+      // The template's local identity and signing would beat the builder's global ones.
+      for (const key of ['user.name', 'user.email', 'commit.gpgsign'])
+        git(checkout, 'config', '--local', '--unset', key);
       writeFileSync(join(builder, 'work.gitconfig'), '[user]\n\temail = work@example.com\n');
       const global = [
         '[user]',

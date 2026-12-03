@@ -17,9 +17,13 @@ A pass's commit or merge the builder allowed still runs inside the gate's sandbo
   sandboxed git can't make them for a branch that is only packed. A branch name that would leave `refs/heads`
   is refused. A contained call runs with `gc.auto=0` and `maintenance.auto=false`.
 - **The srt field that does it.** 10db's patch of srt (`patches/@anthropic-ai__sandbox-runtime@0.0.81.patch`)
-  adds `filesystem.allowWriteWithinDeny`: literal paths rendered as `(allow file-write* (literal …))` in both
-  spellings, after every write deny and move-blocking deny. Seatbelt takes the last matching rule, so the deny
-  still holds for every other name in the subtree. srt refuses the field off macOS, as it does `denyReadData`.
+  adds `filesystem.allowWriteWithinDeny`: literal paths rendered as
+  `(allow file-write* file-write-unlink file-write-create (literal …))` in both spellings, after every write
+  deny and move-blocking deny. The allow is literal, so the deny still holds for every other name in the
+  subtree. It names create and unlink beside `file-write*` because srt's own notes (its re-allow for write
+  roots) say a later wildcard allow does not override an earlier deny of a specific operation, and the
+  move-blocking deny names those two on the closed subtree; git creates a ref's lock and renames it onto the
+  ref. srt refuses the field off macOS, as it does `denyReadData`.
   The profile (`LaneProfileInput.writeAllowsWithinDeny`) refuses an entry that is not strictly under a
   `denyWrites` entry. No lane profile sets it, since Claude Code's sandbox has no such field.
 - **Reftable.** A checkout whose `extensions.refStorage` is anything but `files` is refused with a reason,
