@@ -34,7 +34,6 @@ Four tasks, two tracks, one pull request. No migration.
 
 ```ts
 // packages/db/src/store/tasks.ts
-/** Moves every open task that may move to `mode`; answers what moved and what stayed, with reasons. */
 export interface OpenTaskMove {
   moved: TaskId[];
   stayed: { taskId: TaskId; reason: string }[];
@@ -54,7 +53,8 @@ export function openTasksToMove(
 
 // apps/daemon/src/delivery/start.ts
 /** Why this task cannot be a separate copy, or null. */
-export function copyUnfit(project: ProjectDto, task: TaskDto): string | null;
+// a `BatchStarter` method, since the review-step check reads the plan
+copyUnfit(project: ProjectDto, task: TaskDto): string | null;
 
 // apps/daemon/src/api: POST /projects/:id/placement { dryRun?: boolean } -> OpenTaskMove
 // packages/contracts: the request and response schemas; `edit_task` (builder MCP) gains `workspaceMode`

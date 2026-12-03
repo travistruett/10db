@@ -10,7 +10,8 @@ Spec: "1.2 Copy as the default, and moving tasks" (fourth bullet); the index's I
 - `apps/daemon/src/api` and `apps/daemon/src/daemon/services.ts`: `POST /projects/:id/placement { dryRun? }`,
   zod-validated; the service passes `skip` from `starter.joiningProblem`, as a single rule move is preceded by
   `refuseIfJoining` (`services.ts`, about 1605).
-- The builder MCP's `edit_task` (`apps/daemon/src/mcp`): `workspaceMode`, through `patchTask`, so it is recorded as
+- The builder MCP's `edit_task` (`apps/daemon/src/builder/tools.ts`, about line 202; its input in contracts'
+  `BuilderToolInputs`): `workspaceMode`, through `patchTask`, so it is recorded as
   placed by hand like a drawer edit.
 
 ## What it must do

@@ -15,14 +15,17 @@ Spec: "1.2 Copy as the default, and moving tasks" (second bullet); the index's s
 
 - Add `copyUnfit(project, task): string | null` in `start.ts`: the reason a task cannot be a copy, or null. Reasons:
   its process has no review step; its areas name a `deps`-scoped hazard (a new check); it lands off the base; the
-  project has no gate command; `localCopies` is off. `refuseLocalCopy` and `refuseStart` stop refusing for these and
-  keep every other refusal (a `planForStart` failure, a dirty folder, a live promote).
+  project has no gate command; `localCopies` is off. `refuseLocalCopy` keeps throwing `copyUnfit`'s reason; only
+  `refuseStart` stops refusing for it. `services.startTask` and `cutWaitingCopy` ask `copyUnfit` before they reach
+  `refuseLocalCopy`. Every other refusal stays (a `planForStart` failure, a dirty folder, a live promote). The
+  review-step check needs `planForStart(db, ...)`, so make `copyUnfit` a `BatchStarter` method or give it `db`.
 - **At a start:** `services.startTask` asks `copyUnfit` before choosing `inCopy`. With a reason, it calls
   `placeTaskByRule` (shared, that reason) in a write and takes the existing `startTaskWithPlan` branch, so the
   answer's kind is the folder one and `BatchStarter.startTask` keeps returning a `BatchDto`.
 - **At a queued copy's cut** (`cutWaitingCopy`): a queued copy's tasks hold QUEUED runs, so `placeTaskByRule` would
   refuse them. In one write, in this order: `deleteCuttingBatch` (it cancels the runs), `placeTaskByRule` for the
-  unfit task, `insertPlannedWorkstream(w, taskId, plan, null)`; then `ctx.onWorkQueued()`. No card.
+  unfit task, `insertPlannedWorkstream(w, taskId, plan, null)`, keeping `forgetStartSiblings` in that write as the catch has
+  it today; then `ctx.onWorkQueued()`. No card.
 - A queued copy with several tasks exists only as a dependency join. When one member is unfit the whole queued
   batch is deleted: the unfit task goes to the folder as above, and the other members' runs are cancelled so they
   return to the Board and start by the ordinary rules once their dependency lands.
