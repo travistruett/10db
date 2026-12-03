@@ -75,6 +75,7 @@ import {
   type NewEvalBody,
 } from '@10db/contracts';
 import {
+  assertRemovableOnceSavedWorkIsGone,
   closeTask,
   removeTaskFromBoard,
   reopenTask,
@@ -1595,6 +1596,13 @@ export function createServices(deps: {
     },
     removeTask: (id, input) =>
       deps.state.write((ctx) => releasingWrite(ctx, id, input, removeTaskFromBoard)),
+    async removeTaskDiscardingSavedWork(id, input) {
+      if (getTask(db, id).keptWork === true) {
+        assertRemovableOnceSavedWorkIsGone(db, id, input?.releaseDependents === true);
+        await deps.discardKeptWork(id);
+      }
+      return deps.state.write((ctx) => releasingWrite(ctx, id, input, removeTaskFromBoard));
+    },
     getTask: (id) => getTask(db, id),
     getWorkstream: (id) => getWorkstream(db, id),
     closeTask: (id, input) => deps.state.write((ctx) => releasingWrite(ctx, id, input, closeTask)),

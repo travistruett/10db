@@ -34,46 +34,64 @@ function namesOf(waiting: readonly WaitingTask[]): string {
 
 export interface ReleaseDependentsModalProps {
   readonly verb: 'Close' | 'Remove';
-  /** The tasks that wait on the one being retired; null while the confirm is closed. */
+  /** A remove that also discards the work the task saved; the confirm says so. */
+  readonly savedWork?: boolean;
+  /** The tasks that wait on the one being retired, none if only saved work asks; null while the confirm is closed. */
   readonly waiting: readonly WaitingTask[] | null;
   readonly pending: boolean;
   readonly onConfirm: () => void;
   readonly onClose: () => void;
 }
 
-/** The confirm before a task that open tasks wait on is closed or removed and they are released. */
+/**
+ * The confirm before a task that open tasks wait on is closed or removed and they are released, or
+ * before a remove discards the work the task saved (or both).
+ */
 export function ReleaseDependentsModal({
   verb,
+  savedWork = false,
   waiting,
   pending,
   onConfirm,
   onClose,
 }: ReleaseDependentsModalProps) {
   // The last open confirm's words stay while the dialog fades out, so its button never reads "0 Tasks".
-  const key = waiting ? `${verb}:${waiting.map((t) => t.id).join(',')}` : null;
-  const [last, setLast] = useState({ key, verb, waiting: waiting ?? [] });
-  if (key !== null && waiting !== null && key !== last.key) setLast({ key, verb, waiting });
-  const shown = waiting === null ? last : { verb, waiting };
+  const key = waiting ? `${verb}:${String(savedWork)}:${waiting.map((t) => t.id).join(',')}` : null;
+  const [last, setLast] = useState({ key, verb, savedWork, waiting: waiting ?? [] });
+  if (key !== null && waiting !== null && key !== last.key)
+    setLast({ key, verb, savedWork, waiting });
+  const shown = waiting === null ? last : { verb, savedWork, waiting };
   const count = shown.waiting.length;
   return (
     <Modal
       opened={waiting !== null}
       onClose={onClose}
-      title="Tasks Wait on This One"
+      title={shown.savedWork ? 'Remove Task' : 'Tasks Wait on This One'}
       centered
       size="md"
     >
       <Stack>
-        <Text size="sm">{`Waiting: ${namesOf(shown.waiting)}.`}</Text>
-        <Text size="sm">
-          They stop waiting on this task. They start by themselves if they were waiting to run.
-        </Text>
+        {shown.savedWork ? (
+          <Text size="sm">
+            This task has saved work from an earlier run. Remove discards it. This can't be undone.
+          </Text>
+        ) : null}
+        {count > 0 ? (
+          <>
+            <Text size="sm">{`Waiting: ${namesOf(shown.waiting)}.`}</Text>
+            <Text size="sm">
+              They stop waiting on this task. They start by themselves if they were waiting to run.
+            </Text>
+          </>
+        ) : null}
         <Group justify="flex-end" wrap="nowrap">
           <Button variant="default" onClick={onClose}>
             Keep Task
           </Button>
           <Button color="red" loading={pending} onClick={onConfirm}>
-            {`${shown.verb} and Release ${String(count)} ${count === 1 ? 'Task' : 'Tasks'}`}
+            {count === 0
+              ? 'Discard Work and Remove'
+              : `${shown.verb} and Release ${String(count)} ${count === 1 ? 'Task' : 'Tasks'}`}
           </Button>
         </Group>
       </Stack>

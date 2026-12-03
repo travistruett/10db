@@ -3160,7 +3160,12 @@ export function createApp(deps: ApiDeps) {
     .post('/tasks/:taskId/remove', async (c) => {
       const taskId = TaskId.parse(c.req.param('taskId'));
       if (!deps.taskRemoval) return c.json({ error: 'not_implemented' }, 501);
-      return c.json(deps.taskRemoval.removeTask(taskId, await releaseInput(c.req)));
+      const input = await releaseInput(c.req);
+      return c.json(
+        input.discardSavedWork === true
+          ? await deps.taskRemoval.removeTaskDiscardingSavedWork(taskId, input)
+          : deps.taskRemoval.removeTask(taskId, input),
+      );
     })
     .post('/tasks/:taskId/hold', (c) =>
       c.json(deps.services.holdTask(TaskId.parse(c.req.param('taskId')))),
