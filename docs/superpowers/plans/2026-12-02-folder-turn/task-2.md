@@ -32,14 +32,21 @@ export function owedPark(
 - A run with no lane branch is never parked. `yieldClaimsWhileWaiting` already releases every claim of a waiting run
   with nothing uncommitted, the folder claim among them; with uncommitted work it keeps them and the waiter's line
   names it.
-- A Queued occupant between two of its own steps: check what `owedPark` does today when a waiter needs its claims
-  (`taken`). For the folder claim it must not park a run that is only waiting for a lane, an account or a backoff:
-  restrict the folder-claim `taken` to the four named waits (a person, a limit, the daily ceiling, a prerequisite).
-  Say in your report how you told them apart.
+- The waits that give the folder up, each decided from the row alone:
+  - a person: `WAITING_HUMAN`, no session, no lease (added here);
+  - a limit: `PAUSED_LIMIT` with a need (today's `taken`, unchanged);
+  - a prerequisite: `dependencyWaits`, which parks with no need (unchanged).
+- A **Queued** holder whose only needed claim is the folder claim owes nothing: it is between two of its own steps,
+  or waiting for a lane or an account, and its steps run inside its turn. Today's last line of `owedPark` parks any
+  Queued holder with a need; leave the folder claim out of that need.
+- The daily ceiling is not on the row (`opts.ceiling.reached()` in the scheduler), so a run queued at the ceiling
+  keeps the folder in this milestone.
 
 ## Tests (only these)
 
 - One case added to the `owedPark` rule table test if one exists (pure), else to `runner/lane-park.test.ts`:
-  waiting-on-a-person holder, folder claim needed, owes `taken`; area only needed, owes nothing.
+  waiting-on-a-person holder, folder claim needed, owes `taken`; area only needed, owes nothing; a Queued holder
+  with only the folder claim needed owes nothing. Value card `why_new=recovery and claims (core)`.
 - e2e, `apps/desktop/e2e/loop.spec.ts`: where it starts one of two tasks, start both in Your Folder and check the
-  second's wait line names the first and Your Folder, then that it runs after. Run that spec locally before review.
+  second's wait line names the first and Your Folder, then that it runs after. Check which delivery the flow's project uses and that it can start two folder tasks; say
+  so in your report. Run that spec locally before review.

@@ -13,6 +13,24 @@ Read the index's brief, Global constraints and Interfaces first. Spec section: "
   `folder-owners.ts`, `owningClaimsOf` in `runner/lane-park.ts`), is never asked for by `request_claim`
   (`mcp/tools.ts` refuses it), and is shown in the desktop's claim lists as "Your Folder" with no name.
 
+## Signatures
+
+```ts
+// packages/contracts/src/states.ts
+export const ClaimKind = { Area: 'area', Hazard: 'hazard', Folder: 'folder' } as const;
+// packages/db/src/store/claims.ts
+export const FOLDER_CLAIM: ClaimRequest = { kind: ClaimKind.Folder, name: 'folder' };
+// apps/daemon/src/scheduler/scheduler.ts, claimAskOf's answer
+requests: [FOLDER_CLAIM, ...requests, ...parked, ...task.keptClaims],
+```
+
+Known places a kind that owns no path breaks today:
+
+- `checkClaimedNames` (`packages/db/src/store/projects.ts`, about line 270) indexes a two-key record by claim kind:
+  with a folder claim held, saving areas or hazards would throw. It must skip the folder claim.
+- `apps/daemon/src/watcher/strays.ts` (about line 245) and `scheduler.ts` (about line 393) read "not area" as
+  hazard.
+
 ## What it must do
 
 - A run whose checkout is the project's folder holds `FOLDER_CLAIM` from its launch write until its claims are
@@ -23,12 +41,15 @@ Read the index's brief, Global constraints and Interfaces first. Spec section: "
 - Kept work: `recordKeptWork`'s claims are the claims that own paths, so `Folder` is not among them. A start asks
   for it anyway, through `claimAskOf`.
 - A pull-request batch in the folder: its lanes each ask for the claim, so they run one at a time.
-- Runs already running when the daemon updates hold no folder claim. Recovery grants it to each unfinished folder
-  run that holds claims or a session, oldest first; where two tasks already share the folder, the second keeps
-  running without it and the claim goes to the first. Nothing is stopped.
+- Runs that hold claims from before the update hold no folder claim. First find out whether a restart sends every
+  unfinished run back through the scheduler's launch write (`apps/daemon/src/recovery/recover.ts`): if it does, the
+  claim is granted in queue order there and nothing more is needed; say so in your report with the lines. If a run
+  can resume holding its old claims without that write, grant the folder claim in recovery to each such folder run,
+  oldest first, and leave a second task that already shares the folder running without it. Nothing is stopped.
 
 ## Tests (only these)
 
 - One test in `apps/daemon/src/scheduler/scheduler.test.ts`, extended from an existing two-task case: two folder
-  tasks with different areas, the second waits on the first and launches when it finishes; a task in a worktree
+  tasks that share an area, the second waits on the first's folder claim (not the area) and launches when it
+  finishes; a task in a worktree
   batch launches beside the first. Prove it red first. Value card `why_new=scheduler claims (core)`.

@@ -39,8 +39,11 @@ export const FOLDER_CLAIM: ClaimRequest = { kind: ClaimKind.Folder, name: 'folde
 ```
 
 - `scopeOf` scopes a `Folder` claim to the project, always.
-- `claimAskOf` (`apps/daemon/src/scheduler/scheduler.ts`) adds `FOLDER_CLAIM` to `requests` when the run's checkout
-  is the project's folder: `claimScopeOfBatch(batch)` is undefined and the run is not a pass page.
+- `claimAskOf` (`apps/daemon/src/scheduler/scheduler.ts`) puts `FOLDER_CLAIM` **first** in `requests`
+  (`requests: [FOLDER_CLAIM, ...requests, ...parked, ...task.keptClaims]`) when the run's checkout is the project's
+  folder: `claimScopeOfBatch(batch)` is undefined, and the run is neither a pass page nor a pass's setup task.
+  `claimConflictIn` answers the first conflicting request, and the scheduler records that one as the need and words
+  the wait line from it, so two folder tasks that also share an area must conflict on the folder, not the area.
 - `owningClaim` (`apps/daemon/src/guard/owning-claim.ts`) never answers `Folder`: it owns no path.
 
 ## State and event table
