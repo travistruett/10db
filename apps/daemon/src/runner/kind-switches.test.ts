@@ -43,7 +43,13 @@ describe('the seeded kinds carry the behaviour the risk tags had', () => {
         )
         .toBe(!before.failsAtLimit);
       const placement = proposePlacement(
-        { delivery: Delivery.PullRequest, workspaceMode: WorkspaceMode.Shared, isolate: [] },
+        {
+          delivery: Delivery.PullRequest,
+          workspaceMode: WorkspaceMode.Shared,
+          localCopies: false,
+          gateCommand: null,
+          isolate: [],
+        },
         { areas: [], kinds: [kind] },
       );
       expect

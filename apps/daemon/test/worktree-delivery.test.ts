@@ -393,11 +393,30 @@ describe('holding a queued task in worktree mode', () => {
 });
 
 describe('worktree mode settings through a real store', () => {
-  it('PATCH refuses worktree mode with local delivery (400)', async () => {
+  it('PATCH holds a copy default only while a local project can make copies', async () => {
     const { project, request } = await start();
-    const res = await request('PATCH', `/projects/${project.id}`, { delivery: 'local' });
-    expect(res.status).toBe(400);
-    expect(await res.text()).toContain('needs pull request delivery');
+    const named = await request('PATCH', `/projects/${project.id}`, {
+      delivery: 'local',
+      workspaceMode: 'worktree',
+    });
+    expect(named.status).toBe(400);
+    expect(await named.text()).toContain('gate command');
+    // Leaving pull requests returns a copy default to the folder in the same write.
+    const left = await request('PATCH', `/projects/${project.id}`, { delivery: 'local' });
+    expect(left.status).toBe(200);
+    expect(ProjectDto.parse(await left.json())).toMatchObject({ workspaceMode: 'shared' });
+    const copies = await request('PATCH', `/projects/${project.id}`, {
+      localCopies: true,
+      workspaceMode: 'worktree',
+    });
+    expect(copies.status).toBe(200);
+    expect(ProjectDto.parse(await copies.json())).toMatchObject({
+      workspaceMode: 'worktree',
+      copyTeardownCommand: null,
+    });
+    const gateless = await request('PATCH', `/projects/${project.id}`, { gateCommand: null });
+    expect(gateless.status).toBe(200);
+    expect(ProjectDto.parse(await gateless.json())).toMatchObject({ workspaceMode: 'shared' });
   });
 
   it('PATCH changes the default mode while a batch is unfinished', async () => {

@@ -27,6 +27,7 @@ import {
   TaskStartedError,
   TaskStatus,
   taskLandingFor,
+  UNFINISHED_BATCH_STATES,
   Title,
   Why,
   WorkstreamId,
@@ -439,11 +440,15 @@ const NO_COPY_AT_CREATION =
 
 /**
  * Where a new task works: the placement it names, else the project's default. A project that delivers
- * by pull request has separate copies; a local one has them only for a task the builder moves into
- * one (`copyRefusal`), so a new task there always starts in the folder (task placement spec, P1).
+ * by pull request has separate copies, and so does a local one with copies on and a gate command. A
+ * local project without both has them only for a task the builder moves into one (`copyRefusal`), so
+ * a new task there always starts in the folder (task placement spec, P1).
  */
 function placementFor(project: ProjectDto, named: WorkspaceMode | undefined): WorkspaceMode {
-  if (project.delivery !== Delivery.PullRequest) {
+  const copies =
+    project.delivery === Delivery.PullRequest ||
+    (project.localCopies && project.gateCommand !== null);
+  if (!copies) {
     if (named === WorkspaceMode.Worktree)
       throw new InvalidError(
         project.localCopies ? NO_COPY_AT_CREATION : NO_COPY_WITHOUT_PULL_REQUESTS,
@@ -2022,6 +2027,91 @@ export function placeTaskByRule(ctx: WriteContext, id: TaskId, proposed: Placeme
     .run();
   ctx.emit({ type: EventType.TaskChanged, entityType: 'task', entityId: id });
   return getTask(ctx.tx, id);
+}
+
+/** What Move Open Tasks moved, and the open tasks that stayed with the reason each one did. */
+export interface OpenTaskMove {
+  moved: TaskId[];
+  stayed: { taskId: TaskId; reason: string }[];
+}
+
+/** The latest run's facts that decide whether a task's work is somewhere a move would leave behind. */
+function latestRunWhere(db: DbReader, taskId: TaskId) {
+  return db
+    .select({
+      state: schema.workstreams.state,
+      laneBranch: schema.workstreams.laneBranch,
+      batchState: schema.batches.state,
+    })
+    .from(schema.workstreams)
+    .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
+    .where(eq(schema.workstreams.taskId, taskId))
+    .orderBy(desc(schema.workstreams.createdAt), desc(schema.workstreams.id))
+    .limit(1)
+    .get();
+}
+
+/** Why an open task stays where it is when the project's tasks move, or null when it may move. */
+function stayReason(
+  db: DbReader,
+  project: ProjectDto,
+  task: TaskDto,
+  skip: (taskId: TaskId) => string | null,
+): string | null {
+  if (task.placementReason === BUILDER_CHOSE_PLACEMENT) return 'placed by hand';
+  // A rule's reason that sends a task to a copy stays with it: the rule would send it back at its next edit.
+  if (project.workspaceMode === WorkspaceMode.Shared && task.placementReason !== null)
+    return `placed in a separate copy: ${task.placementReason}`;
+  const run = latestRunWhere(db, task.id);
+  if (run && ACTIVE_STATES.includes(run.state)) return 'running';
+  if (getTaskKeptWork(db, task.id) !== null || run?.laneBranch != null)
+    return 'its work is in the folder';
+  if (run?.batchState != null && UNFINISHED_BATCH_STATES.includes(run.batchState))
+    return 'its work is in a batch that has not finished';
+  if (passHolds(db, task.passId ?? null)) return 'it is a page of a pass that is still open';
+  const refusal =
+    placementRefusal(db, task) ??
+    (project.workspaceMode === WorkspaceMode.Worktree && project.delivery !== Delivery.PullRequest
+      ? copyRefusal(project, task.landing)
+      : null);
+  if (refusal) return refusal.message;
+  return skip(task.id);
+}
+
+/**
+ * The open tasks that move to the project's Where Tasks Work and those that stay, in board order.
+ * A task already there is in neither list.
+ */
+export function openTasksToMove(
+  db: DbReader,
+  projectId: ProjectId,
+  skip: (taskId: TaskId) => string | null,
+): OpenTaskMove {
+  const project = getProject(db, projectId);
+  const answer: OpenTaskMove = { moved: [], stayed: [] };
+  for (const task of listTasks(db, projectId)) {
+    if (task.status !== TaskStatus.Open || task.workspaceMode === project.workspaceMode) continue;
+    const reason = stayReason(db, project, task, skip);
+    if (reason === null) answer.moved.push(task.id);
+    else answer.stayed.push({ taskId: task.id, reason });
+  }
+  return answer;
+}
+
+/**
+ * Moves every open task that may move to the project's saved Where Tasks Work, never to another
+ * placement, so a later sizing or areas edit agrees with it. Each move is a rule placement with no
+ * reason. `skip` is the daemon's pending-join check: a reason keeps the task where it is.
+ */
+export function moveOpenTasks(
+  ctx: WriteContext,
+  projectId: ProjectId,
+  skip: (taskId: TaskId) => string | null,
+): OpenTaskMove {
+  const answer = openTasksToMove(ctx.tx, projectId, skip);
+  const { workspaceMode } = getProject(ctx.tx, projectId);
+  for (const id of answer.moved) placeTaskByRule(ctx, id, { workspaceMode, reason: null });
+  return answer;
 }
 
 /**

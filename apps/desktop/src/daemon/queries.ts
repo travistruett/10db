@@ -24,6 +24,7 @@ import {
   WorkstreamDto,
   WorkstreamSummaryDto,
   listReachQuery,
+  OpenTaskMove,
   type BatchId,
   type BoardColumnDelete,
   type BoardColumnId,
@@ -957,6 +958,41 @@ export function useDeleteBoardColumn() {
     onSuccess: (columns) => {
       writeBoardColumns(queryClient, columns);
       refetchInBackground(queryClient, [['board-columns'], ['tasks']]);
+    },
+  });
+}
+
+/**
+ * What Move Open Tasks would do for the project's saved Where Tasks Work, without writing. It sits under
+ * the project's task lists, so every task event reads it again.
+ */
+export function useOpenTaskMovePreview(projectId: ProjectId, workspaceMode: string) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: [...queryKeys.tasks(projectId), 'placement-move', workspaceMode],
+    queryFn: async () =>
+      readJson(
+        await client.projects[':projectId'].placement.$post({
+          param: { projectId },
+          json: { dryRun: true },
+        }),
+        OpenTaskMove,
+      ),
+  });
+}
+
+/** Move Open Tasks: moves the open tasks that may move to the project's saved Where Tasks Work. */
+export function useMoveOpenTasks(projectId: ProjectId) {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      readJson(
+        await client.projects[':projectId'].placement.$post({ param: { projectId }, json: {} }),
+        OpenTaskMove,
+      ),
+    onSuccess: () => {
+      refetchInBackground(queryClient, [queryKeys.tasks(projectId)]);
     },
   });
 }
