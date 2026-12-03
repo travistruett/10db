@@ -61,8 +61,7 @@ export function ProjectGeneralForm({ project }: { readonly project: ProjectDto }
   const showPrFields =
     pullRequests || errors.baseBranch !== undefined || errors.prTitlePrefix !== undefined;
 
-  const showCopyFields =
-    values.delivery === Delivery.Local || errors.copyTeardownCommand !== undefined;
+  const showCopyFields = values.delivery === Delivery.Local;
 
   return (
     <Stack gap="xl">
@@ -208,7 +207,7 @@ export function ProjectGeneralForm({ project }: { readonly project: ProjectDto }
             </Group>
           </SettingRow>
         ) : null}
-        {showCopyFields && (values.localCopies || errors.copyTeardownCommand !== undefined) ? (
+        {showCopyFields && values.localCopies ? (
           <SettingRow
             label="Teardown Command"
             description="Runs when a copy is retired; it drops the copy's databases."
@@ -218,7 +217,6 @@ export function ProjectGeneralForm({ project }: { readonly project: ProjectDto }
               aria-label="Teardown Command"
               styles={MONO_INPUT}
               value={values.copyTeardownCommand}
-              error={errors.copyTeardownCommand}
               onChange={(e) => {
                 set({ copyTeardownCommand: e.currentTarget.value });
               }}

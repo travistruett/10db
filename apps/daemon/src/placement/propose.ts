@@ -16,7 +16,10 @@ interface TaskTouches {
   readonly workspaceMode?: WorkspaceMode | undefined;
 }
 
-type ProjectPlacement = Pick<ProjectDto, 'delivery' | 'workspaceMode'> & {
+type ProjectPlacement = Pick<
+  ProjectDto,
+  'delivery' | 'workspaceMode' | 'localCopies' | 'gateCommand'
+> & {
   readonly isolate: readonly string[];
 };
 
@@ -39,11 +42,13 @@ function touchedName(kind: Pick<KindDto, 'key' | 'label'>): string {
  * needs its own copy (`ownCopy`), gets a separate copy and a stored reason, whatever the caller asked for:
  * only the builder overrides it, later, from the task's placement control. Any other task takes the
  * placement the caller named, else the project's default, with no reason. A project with local delivery
- * has no separate copies, so its tasks are always shared.
+ * has separate copies only with copies on and a gate command, so otherwise its tasks are always shared.
  */
 export function proposePlacement(project: ProjectPlacement, task: TaskTouches): PlacementProposal {
-  if (project.delivery !== Delivery.PullRequest)
-    return { workspaceMode: WorkspaceMode.Shared, reason: null };
+  const copies =
+    project.delivery === Delivery.PullRequest ||
+    (project.localCopies && project.gateCommand !== null);
+  if (!copies) return { workspaceMode: WorkspaceMode.Shared, reason: null };
   const isolated = new Set(project.isolate);
   const touches = new Set<string>();
   for (const area of task.areas) if (isolated.has(area)) touches.add(area);

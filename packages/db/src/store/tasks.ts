@@ -439,11 +439,15 @@ const NO_COPY_AT_CREATION =
 
 /**
  * Where a new task works: the placement it names, else the project's default. A project that delivers
- * by pull request has separate copies; a local one has them only for a task the builder moves into
- * one (`copyRefusal`), so a new task there always starts in the folder (task placement spec, P1).
+ * by pull request has separate copies, and so does a local one with copies on and a gate command. A
+ * local project without both has them only for a task the builder moves into one (`copyRefusal`), so
+ * a new task there always starts in the folder (task placement spec, P1).
  */
 function placementFor(project: ProjectDto, named: WorkspaceMode | undefined): WorkspaceMode {
-  if (project.delivery !== Delivery.PullRequest) {
+  const copies =
+    project.delivery === Delivery.PullRequest ||
+    (project.localCopies && project.gateCommand !== null);
+  if (!copies) {
     if (named === WorkspaceMode.Worktree)
       throw new InvalidError(
         project.localCopies ? NO_COPY_AT_CREATION : NO_COPY_WITHOUT_PULL_REQUESTS,

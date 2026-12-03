@@ -285,7 +285,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
    * again, and so does the cut of a copy that waited.
    */
   function refuseLocalCopy(project: ProjectDto, task: TaskDto): StepPlanDto {
-    if (!project.localCopies || project.copyTeardownCommand === null)
+    if (!project.localCopies)
       throw new InvalidError(
         `${project.name} does not allow separate copies; turn them on in its delivery settings`,
       );
@@ -329,8 +329,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
   function startLocalCopy(project: ProjectDto, task: TaskDto): BatchDto {
     checkStartable(project, task);
     const plan = refuseLocalCopy(project, task);
-    const teardownCommand = project.copyTeardownCommand;
-    if (teardownCommand === null) throw new InvalidError(`${project.name} has no teardown command`);
+    const teardownCommand = project.copyTeardownCommand ?? '';
     const waiting = queuedCopiesOf(db, project.id);
     const joined = waitingCopyOfDependencies(task, waiting);
     refuseUnfinished(
@@ -392,9 +391,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     const project = getProject(db, batch.projectId);
     try {
       for (const task of tasks) refuseLocalCopy(project, task);
-      const teardownCommand = project.copyTeardownCommand;
-      if (teardownCommand === null)
-        throw new InvalidError(`${project.name} has no teardown command`);
+      const teardownCommand = project.copyTeardownCommand ?? '';
       ctx.state.write((w) => patchLocalCopy(w, batch.id, { step: CopyStep.Open, teardownCommand }));
     } catch (error) {
       ctx.state.write((w) => {

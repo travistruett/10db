@@ -9,7 +9,6 @@ import {
   GENERATED_PATHS_NEED_COMMAND,
   GuestBrowserHost,
   Delivery,
-  NAME_COPY_TEARDOWN,
   NAME_LANDING_BRANCH,
   PRECHECK_NEEDS_GATE,
   PrTitlePrefix,
@@ -320,7 +319,6 @@ export function checkGeneral(
   if (values.workspaceMode === WorkspaceMode.Worktree && values.delivery !== Delivery.PullRequest)
     errors.workspaceMode = 'A worktree per task needs pull request delivery';
   const teardown = values.copyTeardownCommand.trim();
-  if (values.localCopies && teardown === '') errors.copyTeardownCommand = NAME_COPY_TEARDOWN;
   const checkedSeed = checkSeedNames(values.worktreeSeed);
   if (checkedSeed.error !== null) errors.worktreeSeed = checkedSeed.error;
   const seed = checkedSeed.names;
