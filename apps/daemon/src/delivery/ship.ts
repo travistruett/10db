@@ -1784,6 +1784,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
                 key: batchId,
                 line: `Batch "${batch.title}": ${blame.line.label}`,
                 label: blame.line.label,
+                peers: blame.peers,
               });
             if (
               timed &&

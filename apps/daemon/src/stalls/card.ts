@@ -116,6 +116,8 @@ export const StallOutOfMovesReason = {
   StopHung: 'stop_hung',
   Again: 'again',
   NoAttempts: 'no_attempts',
+  /** The builder answered the card, and the stop that restarts the run has not finished. */
+  Restarting: 'restarting',
 } as const;
 export type StallOutOfMovesReason =
   (typeof StallOutOfMovesReason)[keyof typeof StallOutOfMovesReason];
@@ -134,6 +136,11 @@ const OUT_OF_MOVES_WORDS: Readonly<
   [StallOutOfMovesReason.NoAttempts]: {
     ending: 'stalled with no attempts left',
     sentence: 'It has used all its recovery attempts, so 10db did not restart it.',
+  },
+  [StallOutOfMovesReason.Restarting]: {
+    ending: 'is being restarted',
+    sentence:
+      'You asked 10db to restart it, and it is stopping the run now. If the stop does not finish in 2 minutes, this becomes your ask again.',
   },
 };
 
@@ -200,6 +207,15 @@ export function stallOutOfMovesCard(stall: Stall, parts: StallOutOfMovesParts): 
     foldKey: stall.key,
     refresh: true,
   } as const;
+  // The builder already answered: a status keeps the run on the board while its stop is in flight, and a stop
+  // that hangs raises the ask again.
+  if (parts.reason === StallOutOfMovesReason.Restarting)
+    return {
+      ...shared,
+      tier: CardTier.Status,
+      decision: decidedByRule(),
+      detail: { [STALL_CARD]: detail },
+    };
   // A run that stalled again is often only slow: it shows in Activity, and is the builder's ask (with its
   // push) only if it is still stalled after `STALL.againEscalatesMs`; the sweep closes it first if it moves.
   if (parts.reason === StallOutOfMovesReason.Again)

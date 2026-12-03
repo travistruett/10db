@@ -55,6 +55,8 @@ interface StallOutOfMovesInput {
   readonly fileDefect: boolean;
   /** The run has a live lane. */
   readonly lane: boolean;
+  /** The builder's answer started a stop that has not finished: the card says so instead of why it was asked. */
+  readonly restarting?: boolean;
 }
 
 function reasonOf(record: StallRestart | null): StallOutOfMovesReason {
@@ -114,7 +116,7 @@ export function planStallOutOfMoves(
   const filed = record?.defectTaskId ?? null;
   return {
     parts: {
-      reason: reasonOf(record),
+      reason: input.restarting === true ? StallOutOfMovesReason.Restarting : reasonOf(record),
       fault: input.fileDefect ? input.fault : null,
       defect: titleOf(db, filed),
       holds: holdsOf(db, { stall: input.stall, lane: input.lane, gate: row.gatePid !== null }),
