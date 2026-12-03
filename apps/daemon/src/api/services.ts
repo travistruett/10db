@@ -298,6 +298,8 @@ import type {
   SignInCheckDto,
   PreviewSignInDto,
   NewTaskInput,
+  OpenTaskMove,
+  PlacementMoveRequest,
   RunNextResult,
   TaskMove,
   TaskPatch,
@@ -439,6 +441,11 @@ export interface ApiServices extends PlanRecordServices {
   setProjectIcon(projectId: ProjectId, bytes: Uint8Array): ProjectDto;
   /** Puts the project's initials back in place of its icon. */
   removeProjectIcon(projectId: ProjectId): ProjectDto;
+  /**
+   * Move Open Tasks: moves every open task that may move to the project's saved Where Tasks Work and
+   * answers what moved and what stayed, with a reason for each. `dryRun` answers the same and writes nothing.
+   */
+  moveProjectTasks(projectId: ProjectId, input: PlacementMoveRequest): OpenTaskMove;
   /** The project's icon; NotFoundError when it has none. */
   projectIcon(projectId: ProjectId): {
     readonly bytes: Uint8Array<ArrayBuffer>;

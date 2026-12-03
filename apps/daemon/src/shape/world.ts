@@ -117,7 +117,10 @@ export function buildPlanWorld(db: DbReader, shapeId: ShapeId): PlanWorld {
     draftPlace: {
       // What `insertTask` gives a task with no placement named: the project's own.
       place:
-        project.delivery === Delivery.PullRequest ? project.workspaceMode : WorkspaceMode.Shared,
+        project.delivery === Delivery.PullRequest ||
+        (project.localCopies && project.gateCommand !== null)
+          ? project.workspaceMode
+          : WorkspaceMode.Shared,
       lands: landsText(landingTarget(taskLandingFor(project), project.baseBranch)),
       landingGroup: null,
     },

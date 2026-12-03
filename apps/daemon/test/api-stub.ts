@@ -20,6 +20,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     restoreProject: none,
     setProjectIcon: none,
     removeProjectIcon: none,
+    moveProjectTasks: none,
     projectIcon: none,
     createProject: none,
     listTasks: () => [],

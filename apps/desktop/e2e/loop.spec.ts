@@ -735,16 +735,26 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     /Done cards stay where they finished; they can’t be dragged$/,
   );
 
-  // A separate copy: Settings turns Separate Copies on with a teardown command and a passing gate, the task is
-  // placed in a copy, runs on the fake adapter, and lands on the base only after review and a gate on its commit.
+  // A separate copy: the task is made while the project works in Your Folder, then Settings sets Where Tasks
+  // Work to Separate Copies (with a teardown command and a passing gate) and Move Open Tasks moves it. It runs on
+  // the fake adapter and lands on the base only after review and a gate on its commit.
+  const copyTask = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
+    headers: { Authorization: `Bearer ${E2E_TOKEN}` },
+    data: {
+      title: COPY_TASK,
+      acceptanceCriteria: ['src/greeting/farewell.txt exists'],
+      areas: ['greeting'],
+    },
+  });
+  expect(copyTask.ok()).toBe(true);
   await open(page, 'Settings');
   await chooseScope(page, 'This Project');
   await page
     .getByRole('textbox', { name: 'Gate Command' })
     .fill('test -f src/greeting/farewell.txt');
-  // Toggled from the keyboard: the Unsaved bar is sticky at the page's foot and can sit over the switch,
-  // so a click at the switch's point lands on the bar instead.
-  const separateCopies = page.getByRole('switch', { name: 'Separate Copies' });
+  // Picked from the keyboard: the Unsaved bar is sticky at the page's foot and can sit over the control, so a
+  // click at its point lands on the bar instead.
+  const separateCopies = page.getByRole('radio', { name: 'Separate Copies' });
   await separateCopies.focus();
   await separateCopies.press('Space');
   await expect(separateCopies).toBeChecked();
@@ -755,25 +765,18 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await page.getByRole('textbox', { name: 'Copy App Command' }).fill('echo http://localhost:9100');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Saved', { exact: true })).toBeVisible();
-  const copyTask = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
-    headers: { Authorization: `Bearer ${E2E_TOKEN}` },
-    data: {
-      title: COPY_TASK,
-      acceptanceCriteria: ['src/greeting/farewell.txt exists'],
-      areas: ['greeting'],
-    },
-  });
-  expect(copyTask.ok()).toBe(true);
+  // Move Open Tasks offers what the saved default would do, and moves it on confirm.
+  await page.getByRole('button', { name: 'Move', exact: true }).click();
+  const moveOpen = page.getByRole('dialog', { name: 'Move Open Tasks' });
+  await expect(moveOpen).toContainText('to Separate Copies');
+  await moveOpen.getByRole('button', { name: 'Move', exact: true }).click();
+  await expect(moveOpen).toBeHidden();
+  await expect(page.getByText('Move Open Tasks')).toBeHidden();
   await page.goto('/board');
   await expectView(page, 'Board');
   await page.getByRole('button', { name: COPY_TASK, exact: true }).click();
   await page.getByRole('dialog', { name: 'Task' }).getByRole('tab', { name: 'Edit' }).click();
-  await page
-    .getByRole('radiogroup', { name: `Where ${COPY_TASK} runs` })
-    .getByText('Separate copy')
-    .click();
   await expect(page.getByRole('radio', { name: 'Separate copy' })).toBeChecked();
-  // The pick saves at once and leaves focus on the page; Esc still closes the drawer, which covers the toolbar.
   await page.keyboard.press('Escape');
   await expect(taskDrawer).toBeHidden();
   await page.getByRole('button', { name: 'More board actions' }).click();
@@ -822,6 +825,31 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     page.getByRole('list', { name: 'Done tasks' }).getByRole('listitem', { name: COPY_TASK }),
   ).toBeVisible();
   await page.screenshot({ path: resolve(E2E_DIR, 'copy-landed.png') });
+
+  // A task that cannot be a copy (its areas name the deps hazard) starts in Your Folder with the reason, not a card.
+  const unfit = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
+    headers: authHeader,
+    data: { title: 'Bump a dependency', acceptanceCriteria: ['it is bumped'], areas: ['deps'] },
+  });
+  expect(unfit.ok()).toBe(true);
+  const unfitId = z.object({ id: z.string() }).parse(await unfit.json()).id;
+  // The rule leaves a deps task in Your Folder, so the builder places it in a copy by hand.
+  const placed = await request.patch(`${daemonUrl}/tasks/${unfitId}`, {
+    headers: authHeader,
+    data: { workspaceMode: 'worktree' },
+  });
+  expect(placed.ok()).toBe(true);
+  const unfitStart = await request.post(`${daemonUrl}/tasks/${unfitId}/start`, {
+    headers: authHeader,
+  });
+  // A folder start answers with its run (201), not a batch (202).
+  expect(unfitStart.status()).toBe(201);
+  const unfitTask = await request.get(`${daemonUrl}/tasks/${unfitId}`, { headers: authHeader });
+  expect(
+    z
+      .object({ workspaceMode: z.string(), placementReason: z.string().nullable() })
+      .parse(await unfitTask.json()),
+  ).toMatchObject({ workspaceMode: 'shared', placementReason: expect.stringContaining('deps') });
 
   // Two copies run at once: with room for two under Most Tasks at Once, both of two started copy tasks are cut
   // and open together instead of the second waiting for the first.

@@ -6,6 +6,7 @@ import {
   ConflictError,
   COPY_NEEDS_REVIEW,
   CopyStep,
+  DEPS_HAZARD,
   Delivery,
   InvalidError,
   isTerminal,
@@ -51,8 +52,10 @@ import {
   patchLocalCopy,
   passHoldingTask,
   patchTask,
+  placeTaskByRule,
   setBatchNotice,
   transitionBatch,
+  transitionWorkstream,
   type WriteContext,
 } from '@10db/db';
 import { githubRepoOf } from '../github';
@@ -127,6 +130,12 @@ export interface BatchStarter {
    * before it abandons the failed attempt's batch, so a refused start leaves that batch as it was.
    */
   refuseStart(taskId: TaskId, ending: BatchId): void;
+  /**
+   * Why this task cannot be a separate copy, or null: its process has no review step, its areas name the
+   * `deps` hazard, it lands off the base, or the project has no gate command or has copies off. A start
+   * and a queued copy's cut place such a task in Your folder with this reason instead of refusing it.
+   */
+  copyUnfit(project: ProjectDto, task: TaskDto): string | null;
   /**
    * Cuts a CUTTING batch again, as the start that made it would have: the daemon stopped mid-cut and
    * startup recovery has cleared what that cut left (`recoverBatches`). Its tasks keep their
@@ -280,27 +289,28 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
   }
 
   /**
-   * What a local copy's start checks: copies still on, a gate, a landing on the base, a review in the
-   * task's process. Settings and rigor can change after the placement was admitted, so the start asks
-   * again, and so does the cut of a copy that waited.
+   * Why a task of a local project cannot be a separate copy: copies still on, a gate, a landing on the
+   * base, no work on the `deps` hazard, a review in the task's process. Settings and rigor can change
+   * after the placement was admitted, so the start asks again, and so does the cut of a copy that waited.
    */
-  function refuseLocalCopy(project: ProjectDto, task: TaskDto): StepPlanDto {
-    if (!project.localCopies || project.copyTeardownCommand === null)
-      throw new InvalidError(
-        `${project.name} does not allow separate copies; turn them on in its delivery settings`,
-      );
+  function copyUnfit(project: ProjectDto, task: TaskDto): string | null {
+    if (!project.localCopies)
+      return `${project.name} does not allow separate copies; turn them on in its delivery settings`;
     if (project.gateCommand === null)
-      throw new InvalidError(
-        'A separate copy lands only after the gate runs: set a gate command first',
-      );
+      return 'A separate copy lands only after the gate runs: set a gate command first';
     if (task.landing.kind !== 'base')
-      throw new InvalidError(
-        'A separate copy lands on the base branch, and this task lands elsewhere',
-      );
+      return 'A separate copy lands on the base branch, and this task lands elsewhere';
+    if (task.areas.includes(DEPS_HAZARD))
+      return 'A separate copy does not take dependency changes: this task works on the deps hazard';
     const plan = planForStart(db, task.id);
-    if (!plan.steps.some((step) => step.role === StepRole.Review))
-      throw new InvalidError(COPY_NEEDS_REVIEW);
-    return plan;
+    return plan.steps.some((step) => step.role === StepRole.Review) ? null : COPY_NEEDS_REVIEW;
+  }
+
+  /** What a start that must be a copy throws when the task cannot be one. */
+  function refuseLocalCopy(project: ProjectDto, task: TaskDto): StepPlanDto {
+    const reason = copyUnfit(project, task);
+    if (reason !== null) throw new InvalidError(reason);
+    return planForStart(db, task.id);
   }
 
   /**
@@ -329,8 +339,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
   function startLocalCopy(project: ProjectDto, task: TaskDto): BatchDto {
     checkStartable(project, task);
     const plan = refuseLocalCopy(project, task);
-    const teardownCommand = project.copyTeardownCommand;
-    if (teardownCommand === null) throw new InvalidError(`${project.name} has no teardown command`);
+    const teardownCommand = project.copyTeardownCommand ?? '';
     const waiting = queuedCopiesOf(db, project.id);
     const joined = waitingCopyOfDependencies(task, waiting);
     refuseUnfinished(
@@ -384,17 +393,85 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
   }
 
   /**
+   * A queued copy holds several tasks only as a dependency join, so one that can no longer be a copy
+   * leaves it alone: it works in Your folder by rule with its own reason and a queued run, which the
+   * scheduler holds while any dependency is unfinished (`queueWait.dependency` in `launchQueued`), so it
+   * starts only after the copy's work has landed. A fit member that depends on a task that left cannot
+   * be cut without it, so it goes back to the Board with the card naming that dependency. Every other
+   * member stays in the copy. Answers whether any member is left to cut; when none is, the batch is gone.
+   */
+  function divertUnfit(
+    project: ProjectDto,
+    batch: BatchDto,
+    tasks: readonly TaskDto[],
+    unfit: ReadonlyMap<TaskId, string>,
+  ): boolean {
+    const away = new Set(unfit.keys());
+    const displaced: TaskDto[] = [];
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const task of tasks)
+        if (!away.has(task.id) && task.dependsOn.some((id) => away.has(id))) {
+          away.add(task.id);
+          displaced.push(task);
+          grew = true;
+        }
+    }
+    const staying = tasks.filter((t) => !away.has(t.id));
+    const stayingIds = new Set(staying.map((t) => t.id));
+    const plans = new Map([...unfit.keys()].map((id) => [id, planForStart(db, id)] as const));
+    const cards = displaced.map((task) =>
+      forTasks(
+        startCards.unfinishedDependencies(unfinishedDependencies(db, [task], stayingIds)),
+        [task.id],
+        { title: task.title },
+      ),
+    );
+    ctx.state.write((w) => {
+      for (const run of listWorkstreams(w.tx, { batchId: batch.id })) {
+        if (isTerminal(run.state) || !away.has(run.taskId)) continue;
+        const own = unfit.get(run.taskId);
+        transitionWorkstream(w, run.id, {
+          to: WorkstreamState.Cancelled,
+          fence: null,
+          reason:
+            own === undefined
+              ? 'it waits for a task that left this copy for Your folder'
+              : `it works in Your folder: ${own}`,
+        });
+      }
+      if (staying.length === 0) {
+        deleteCuttingBatch(w, batch.id, 'no task of this copy can be a copy');
+        forgetStartSiblings(w, batch.id);
+      }
+      for (const [id, reason] of unfit) {
+        placeTaskByRule(w, id, { workspaceMode: WorkspaceMode.Shared, reason });
+        const plan = plans.get(id);
+        if (plan) insertPlannedWorkstream(w, id, plan, null);
+      }
+      for (const card of cards) raiseIn(w, project.id, card);
+    });
+    ctx.onWorkQueued();
+    return staying.length > 0;
+  }
+
+  /**
    * Cuts a waiting copy as its turn comes: the settings that admitted its tasks are asked again, then
    * the journal opens and the cut is queued as a restart's recut is. Answers false when the copy was
-   * refused, which deletes it with a card naming its tasks.
+   * not cut: one that has a task that cannot be a copy is deleted, that task starts in Your folder
+   * with the reason and the others return to the Board; any other refusal deletes it with a card
+   * naming its tasks.
    */
   function cutWaitingCopy(batch: BatchDto, tasks: readonly TaskDto[]): boolean {
     const project = getProject(db, batch.projectId);
     try {
-      for (const task of tasks) refuseLocalCopy(project, task);
-      const teardownCommand = project.copyTeardownCommand;
-      if (teardownCommand === null)
-        throw new InvalidError(`${project.name} has no teardown command`);
+      const unfit = new Map<TaskId, string>();
+      for (const task of tasks) {
+        const reason = copyUnfit(project, task);
+        if (reason !== null) unfit.set(task.id, reason);
+      }
+      if (unfit.size > 0 && !divertUnfit(project, batch, tasks, unfit)) return false;
+      const teardownCommand = project.copyTeardownCommand ?? '';
       ctx.state.write((w) => patchLocalCopy(w, batch.id, { step: CopyStep.Open, teardownCommand }));
     } catch (error) {
       ctx.state.write((w) => {
@@ -1153,12 +1230,14 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     },
     refuseIfJoining,
     joiningProblem,
+    copyUnfit,
     refuseStart(taskId, ending) {
       const task = getTask(db, taskId);
       const project = getProject(db, task.projectId);
       checkStartable(project, task);
       if (isCopyTask(project, task)) {
-        refuseLocalCopy(project, task);
+        // A task that cannot be a copy starts in Your folder, so nothing here refuses it.
+        if (copyUnfit(project, task) === null) refuseLocalCopy(project, task);
         return;
       }
       if (project.delivery !== Delivery.PullRequest) return;

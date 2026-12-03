@@ -1,4 +1,10 @@
-import { Delivery, WorkspaceMode, type KindDto, type ProjectDto } from '@10db/contracts';
+import {
+  DEPS_HAZARD,
+  Delivery,
+  WorkspaceMode,
+  type KindDto,
+  type ProjectDto,
+} from '@10db/contracts';
 
 /** Where a new task is proposed to work, and why it is a separate copy when the rule says so. */
 export interface PlacementProposal {
@@ -16,7 +22,10 @@ interface TaskTouches {
   readonly workspaceMode?: WorkspaceMode | undefined;
 }
 
-type ProjectPlacement = Pick<ProjectDto, 'delivery' | 'workspaceMode'> & {
+type ProjectPlacement = Pick<
+  ProjectDto,
+  'delivery' | 'workspaceMode' | 'localCopies' | 'gateCommand'
+> & {
   readonly isolate: readonly string[];
 };
 
@@ -39,10 +48,16 @@ function touchedName(kind: Pick<KindDto, 'key' | 'label'>): string {
  * needs its own copy (`ownCopy`), gets a separate copy and a stored reason, whatever the caller asked for:
  * only the builder overrides it, later, from the task's placement control. Any other task takes the
  * placement the caller named, else the project's default, with no reason. A project with local delivery
- * has no separate copies, so its tasks are always shared.
+ * has separate copies only with copies on and a gate command, so otherwise its tasks are always shared.
  */
 export function proposePlacement(project: ProjectPlacement, task: TaskTouches): PlacementProposal {
-  if (project.delivery !== Delivery.PullRequest)
+  const copies =
+    project.delivery === Delivery.PullRequest ||
+    (project.localCopies && project.gateCommand !== null);
+  if (!copies) return { workspaceMode: WorkspaceMode.Shared, reason: null };
+  // A local project's copy takes no work on the deps hazard (the start would send it to the folder), so
+  // the rule never proposes one for it.
+  if (project.delivery !== Delivery.PullRequest && task.areas.includes(DEPS_HAZARD))
     return { workspaceMode: WorkspaceMode.Shared, reason: null };
   const isolated = new Set(project.isolate);
   const touches = new Set<string>();

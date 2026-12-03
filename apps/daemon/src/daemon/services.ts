@@ -64,6 +64,8 @@ import {
   type WatchpointCoverageDto,
   type ProjectId,
   type NewTaskInput,
+  type OpenTaskMove,
+  type PlacementMoveRequest,
   type TaskInput,
   type EvalCandidateDto,
   type EvalSuiteKey,
@@ -151,7 +153,10 @@ import {
   patchModelProfile,
   patchPersona,
   patchProject,
+  moveOpenTasks,
+  openTasksToMove,
   patchTask,
+  placeTaskByRule,
   placementRuleMoves,
   judgeCallAnswer,
   readTaskSizing,
@@ -769,6 +774,28 @@ export function createServices(deps: {
     },
     setProjectIcon: (projectId, bytes) => deps.projectIcons.set(projectId, bytes),
     removeProjectIcon: (projectId) => deps.projectIcons.remove(projectId),
+    moveProjectTasks(projectId, input: PlacementMoveRequest): OpenTaskMove {
+      refuseArchived(db, projectId);
+      const project = getProject(db, projectId);
+      // A task with a join pending keeps its placement, as a single rule move does; so does one the
+      // project's copies could not take, which would only start in Your folder again.
+      // A task whose plan cannot be made yet (no areas, a step over the ceiling) stays with that as its
+      // reason: one such task must not fail the move for every other.
+      const unfit = (taskId: TaskId): string | null => {
+        try {
+          return deps.starter.copyUnfit(project, getTask(db, taskId));
+        } catch (error) {
+          return error instanceof Error ? error.message : String(error);
+        }
+      };
+      const skip = (taskId: TaskId) =>
+        deps.starter.joiningProblem(taskId) ??
+        (project.delivery === Delivery.Local && project.workspaceMode === WorkspaceMode.Worktree
+          ? unfit(taskId)
+          : null);
+      if (input.dryRun === true) return openTasksToMove(db, projectId, skip);
+      return deps.state.write((ctx) => moveOpenTasks(ctx, projectId, skip));
+    },
     projectIcon: (projectId) => deps.projectIcons.read(projectId),
     async createProject(input) {
       const config = ProjectInput.parse(input);
@@ -863,9 +890,21 @@ export function createServices(deps: {
         held?.state === WorkstreamState.Failed ? held.id : null;
       const project = getProject(db, getTask(db, taskId).projectId);
       // A task placed in a separate copy of a local project is cut a batch, as a pull-request task is.
+      const task = getTask(db, taskId);
+      // One that cannot be a copy (no review step, a deps hazard, off the base, no gate, copies off)
+      // moves to Your folder with the reason and starts there.
+      const unfit =
+        project.delivery === Delivery.Local && task.workspaceMode === WorkspaceMode.Worktree
+          ? deps.starter.copyUnfit(project, task)
+          : null;
+      if (unfit !== null)
+        deps.state.write((ctx) =>
+          placeTaskByRule(ctx, taskId, { workspaceMode: WorkspaceMode.Shared, reason: unfit }),
+        );
       const inCopy =
         project.delivery === Delivery.Local &&
-        getTask(db, taskId).workspaceMode === WorkspaceMode.Worktree;
+        unfit === null &&
+        task.workspaceMode === WorkspaceMode.Worktree;
       const started: TaskStarted =
         project.delivery === Delivery.PullRequest || inCopy
           ? { kind: 'batch', batch: deps.starter.startTask(taskId) }

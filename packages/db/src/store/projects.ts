@@ -11,7 +11,7 @@ import {
   InvalidError,
   isMetered,
   mintId,
-  NAME_COPY_TEARDOWN,
+  LOCAL_COPY_DEFAULT_NEEDS,
   NAME_LANDING_BRANCH,
   NotFoundError,
   PRECHECK_NEEDS_GATE,
@@ -411,10 +411,6 @@ export function patchProject(ctx: WriteContext, id: ProjectId, patch: ProjectPat
     checkClaimedNames(ctx, id, current, { areas, hazards });
   }
   const delivery = changes.delivery ?? current.delivery;
-  const workspaceMode = changes.workspaceMode ?? current.workspaceMode;
-  // The mode is only the default for new tasks, so it changes while work runs (task placement spec, P1).
-  if (workspaceMode === WorkspaceMode.Worktree && delivery !== Delivery.PullRequest)
-    throw new InvalidError('A worktree per task needs pull request delivery');
   // Re-saving the fallback the project already has asks nothing again, even while it runs on it.
   if (
     changes.fallbackAccountId !== undefined &&
@@ -448,11 +444,15 @@ export function patchProject(ctx: WriteContext, id: ProjectId, patch: ProjectPat
   if (generatedPaths.length === 0 && regenerateCommand !== null)
     throw new InvalidError(REGENERATE_NEEDS_PATHS);
   const localCopies = changes.localCopies ?? current.localCopies;
-  const copyTeardownCommand =
-    changes.copyTeardownCommand === undefined
-      ? current.copyTeardownCommand
-      : changes.copyTeardownCommand;
-  if (localCopies && copyTeardownCommand === null) throw new InvalidError(NAME_COPY_TEARDOWN);
+  // The default only changes where new tasks work, so it changes while work runs. A project that can no
+  // longer make copies takes the default back to its folder in the same write; one the patch names
+  // explicitly is refused instead.
+  const canCopy = delivery === Delivery.PullRequest || (localCopies && gateCommand !== null);
+  if (!canCopy && (changes.workspaceMode ?? current.workspaceMode) === WorkspaceMode.Worktree) {
+    if (changes.workspaceMode === WorkspaceMode.Worktree)
+      throw new InvalidError(LOCAL_COPY_DEFAULT_NEEDS);
+    changes.workspaceMode = WorkspaceMode.Shared;
+  }
   const moving = changes.accountId !== undefined && changes.accountId !== current.accountId;
   if (changes.accountId !== undefined && moving) {
     // Work in flight moves too: each lane's next session runs on the new account.

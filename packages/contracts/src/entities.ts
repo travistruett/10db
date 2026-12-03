@@ -568,9 +568,9 @@ export const NAME_LANDING_BRANCH = 'Name the branch new tasks land in';
  */
 export const PRECHECK_NEEDS_GATE = 'A pre-check needs a gate command: set a gate command first';
 
-/** A project with separate copies on says how a copy's databases are dropped when it goes. */
-export const NAME_COPY_TEARDOWN =
-  "Separate copies need a teardown command: set one that drops a copy's databases";
+/** What a project that delivers locally must have before its tasks default to separate copies. */
+export const LOCAL_COPY_DEFAULT_NEEDS =
+  'Separate copies as the default need copies turned on and a gate command: set both first';
 
 /** The longest command a project setting holds: a copy's app command may carry a proxy and a dev server. */
 export const PROJECT_COMMAND_MAX_CHARS = 6000;
@@ -663,7 +663,7 @@ export const ProjectInput = z
     sandboxDocker: z.boolean().default(false),
     /**
      * Where a new task works unless it says otherwise: the one checkout, or a git worktree of its
-     * own (pull request delivery only).
+     * own (pull request delivery, or local delivery with separate copies on and a gate command).
      */
     workspaceMode: z.enum(WorkspaceMode).default(WorkspaceMode.Shared),
     /** Ignored directories of the main checkout a new worktree gets copies of. */
@@ -672,7 +672,7 @@ export const ProjectInput = z
     isolate: Isolate.default(() => [...DEFAULT_ISOLATE]),
     /** Allows a separate copy for a task of a local-delivery project. */
     localCopies: z.boolean().default(false),
-    /** Run when a copy is retired; required while `localCopies` is on. */
+    /** Run when a copy is retired; optional, and a copy without one is retired with nothing to run. */
     copyTeardownCommand: z.string().min(1).max(PROJECT_COMMAND_MAX_CHARS).nullable().default(null),
     /** Prints a separate copy's own app address; null when copies serve no app of their own. */
     copyAppCommand: z.string().min(1).max(PROJECT_COMMAND_MAX_CHARS).nullable().default(null),
@@ -702,16 +702,15 @@ export const ProjectInput = z
     checkAreaRoles(p.areas, ctx);
   })
   .refine(
-    (p) => p.workspaceMode !== WorkspaceMode.Worktree || p.delivery === Delivery.PullRequest,
+    (p) =>
+      p.workspaceMode !== WorkspaceMode.Worktree ||
+      p.delivery === Delivery.PullRequest ||
+      (p.localCopies && p.gateCommand !== null),
     {
-      message: 'A worktree per task needs pull request delivery',
+      message: LOCAL_COPY_DEFAULT_NEEDS,
       path: ['workspaceMode'],
     },
-  )
-  .refine((p) => !p.localCopies || p.copyTeardownCommand !== null, {
-    message: NAME_COPY_TEARDOWN,
-    path: ['copyTeardownCommand'],
-  });
+  );
 export type ProjectInput = z.input<typeof ProjectInput>;
 export type ProjectConfig = z.output<typeof ProjectInput>;
 
@@ -870,7 +869,7 @@ export const ProjectDto = z.object({
   isolate: z.array(z.string()),
   /** Allows a separate copy for a task of a local-delivery project. */
   localCopies: z.boolean(),
-  /** Run when a copy is retired; set whenever `localCopies` is on. */
+  /** Run when a copy is retired; null when the project has none. */
   copyTeardownCommand: z.string().nullable(),
   /**
    * Run in a copy's folder with `TENDB_COPY_ID` set: starts the copy's own app if it is not running
@@ -989,7 +988,7 @@ export const ProjectPatch = z
     worktreeSeed: WorktreeSeed,
     isolate: Isolate,
     localCopies: z.boolean(),
-    /** Blank or null forgets it; a project with `localCopies` on must keep one. */
+    /** Blank or null forgets it. */
     copyTeardownCommand: ProjectCommand.nullable(),
     /** Run under the gate's sandbox in a copy's folder for its app address; blank or null forgets it. */
     copyAppCommand: ProjectCommand.nullable(),

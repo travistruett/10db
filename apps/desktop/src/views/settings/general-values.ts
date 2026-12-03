@@ -9,7 +9,6 @@ import {
   GENERATED_PATHS_NEED_COMMAND,
   GuestBrowserHost,
   Delivery,
-  NAME_COPY_TEARDOWN,
   NAME_LANDING_BRANCH,
   PRECHECK_NEEDS_GATE,
   PrTitlePrefix,
@@ -159,6 +158,19 @@ export interface ViewportValues {
 export interface ScreensValues {
   readonly viewports: readonly ViewportValues[];
   readonly themes: readonly ScreenTheme[];
+}
+
+/**
+ * Where Tasks Work as the store will hold it after a save: a project that commits directly keeps copies
+ * only with them on and a gate command, and goes back to Your Folder in the same write otherwise.
+ */
+export function shownWorkspaceMode(
+  values: Pick<GeneralValues, 'delivery' | 'workspaceMode' | 'localCopies' | 'gateCommand'>,
+): WorkspaceMode {
+  const copies =
+    values.delivery === Delivery.PullRequest ||
+    (values.localCopies && values.gateCommand.trim() !== '');
+  return copies ? values.workspaceMode : WorkspaceMode.Shared;
 }
 
 export type GeneralErrors = Partial<Record<keyof GeneralValues, string>>;
@@ -317,10 +329,7 @@ export function checkGeneral(
     errors.baseBranch = 'Enter the base branch, such as main';
   if (prefix !== '' && !PrTitlePrefix.safeParse(prefix).success)
     errors.prTitlePrefix = 'Enter a PR title prefix such as feat(app)';
-  if (values.workspaceMode === WorkspaceMode.Worktree && values.delivery !== Delivery.PullRequest)
-    errors.workspaceMode = 'A worktree per task needs pull request delivery';
   const teardown = values.copyTeardownCommand.trim();
-  if (values.localCopies && teardown === '') errors.copyTeardownCommand = NAME_COPY_TEARDOWN;
   const checkedSeed = checkSeedNames(values.worktreeSeed);
   if (checkedSeed.error !== null) errors.worktreeSeed = checkedSeed.error;
   const seed = checkedSeed.names;
@@ -402,7 +411,8 @@ export function checkGeneral(
     patch.sandboxLoopback = values.sandboxLoopback;
   if (values.prPictures !== project.prPictures) patch.prPictures = values.prPictures;
   if (values.sandboxDocker !== project.sandboxDocker) patch.sandboxDocker = values.sandboxDocker;
-  if (values.workspaceMode !== project.workspaceMode) patch.workspaceMode = values.workspaceMode;
+  const workspaceMode = shownWorkspaceMode(values);
+  if (workspaceMode !== project.workspaceMode) patch.workspaceMode = workspaceMode;
   if (!sameCommands(seed, project.worktreeSeed)) patch.worktreeSeed = seed;
   if (!sameCommands(checkedIsolate.names, project.isolate)) patch.isolate = checkedIsolate.names;
   if (values.localCopies !== project.localCopies) patch.localCopies = values.localCopies;

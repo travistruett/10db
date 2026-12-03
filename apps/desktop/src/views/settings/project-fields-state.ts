@@ -209,5 +209,5 @@ export function useProjectFields(project: ProjectDto, shown: readonly (keyof Gen
     (name): name is keyof GeneralValues => isGeneralField(name) && !shown.includes(name),
   );
 
-  return { values, errors, hiddenField: hiddenField ?? null, set };
+  return { values, errors, hiddenField: hiddenField ?? null, set, dirty };
 }
