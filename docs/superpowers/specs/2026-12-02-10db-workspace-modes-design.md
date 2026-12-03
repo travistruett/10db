@@ -175,8 +175,11 @@ already counts a run from Starting to Taken over, and a Queued or Held run once 
 that still holds claims while not running (its work is in the folder until its park). All steps of a task, read-only
 ones included, run inside its turn.
 
-- Enforced in `scheduler.ts` `launchLine`, before the claims check, with a new `QueueWaitKind` `folder_turn`: "waits
-  for <task> in Your Folder".
+- Enforced as a claim, so the scheduler's claim wait, the launch write, recovery and the park sweep all carry it
+  with no second mechanism: every run whose checkout is the project's folder asks for one project-wide claim of a
+  new kind, `ClaimKind.Folder`, with its areas, all or nothing, at launch (`claimAskOf`). It owns no path, so the
+  guard's partition is unchanged. Its wait line reads "waits for <task> in Your Folder" (called `folder_turn`
+  below).
 - It applies to both deliveries: a pull-request batch in the folder runs its lanes one at a time.
 - **An occupant that is waiting gives the folder up.** When a run waits `folder_turn` on an occupant that has no
   live session and is in one of four named waits (on a person, on a limit, at the daily ceiling, on a prerequisite),
