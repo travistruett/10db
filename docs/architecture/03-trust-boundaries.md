@@ -1054,7 +1054,8 @@ and one part off the Mac:
   not the ingress, is the boundary. The tunnel's token goes in a 0600 file passed with `--token-file`, never the
   environment: a sandboxed command can read another process's environment (spec unknown 10, settled).
 - **`review-links/`**, Connect This Mac, Test and Disconnect, and the links. The control token, the tunnel's
-  token and the door key live in the login Keychain (service `10db`); the Mac holds no Cloudflare API token. Every
+  token and the door key live in the login Keychain (service `10db` for the installed app, `10db-dev` for
+  every other daemon); the Mac holds no Cloudflare API token. Every
   call off the Mac goes through `outboundFetch`; the router's address is `https`, or `http` that resolves only
   to loopback, and the client connects only to the addresses it checked. A link's secret is never stored (its
   SHA-256 is); its address, which holds the secret in its fragment, is kept in `review_links.url` and leaves the

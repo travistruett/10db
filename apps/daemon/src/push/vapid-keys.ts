@@ -1,9 +1,6 @@
 import { generateVAPIDKeys } from 'web-push';
 import { z } from 'zod';
-import type { Keychain } from '../environment';
-
-/** The Keychain account of the host's VAPID key pair, kept as one secret: `<public>.<private>`, both base64url. */
-export const VAPID_ACCOUNT = 'web-push-vapid';
+import { KeychainLabel, VAPID_ACCOUNT, type Keychain } from '../environment';
 
 const VapidKeys = z.object({ publicKey: z.string().min(1), privateKey: z.string().min(1) });
 export type VapidKeys = z.infer<typeof VapidKeys>;
@@ -33,7 +30,7 @@ export function createVapidKeyStore(keychain: Keychain): VapidKeyStore {
     if (existing !== null) return existing;
     const made = generateVAPIDKeys();
     const keys = { publicKey: made.publicKey, privateKey: made.privateKey };
-    keychain.write(VAPID_ACCOUNT, `${keys.publicKey}.${keys.privateKey}`);
+    keychain.write(VAPID_ACCOUNT, `${keys.publicKey}.${keys.privateKey}`, KeychainLabel.PushKey);
     return keys;
   }
   return {

@@ -11,7 +11,7 @@ import {
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { seedProfiles } from '../../test/seed-profiles';
 import { ManualClock } from '../clock';
-import { secretFingerprint, type Keychain } from '../environment';
+import { KeychainService, secretFingerprint, type Keychain } from '../environment';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { createJudge } from '../judge';
 import { silentLogger } from '../log';
@@ -126,10 +126,12 @@ beforeEach(() => {
   calledModels = [];
   keys = new Map();
   keychain = {
+    service: KeychainService.Dev,
     read: (name) => keys.get(name) ?? null,
     readAsync: (name) => Promise.resolve(keys.get(name) ?? null),
     write: (name, secret) => void keys.set(name, secret),
     remove: (name) => void keys.delete(name),
+    items: () => Promise.resolve([]),
   };
 });
 afterEach(() => {

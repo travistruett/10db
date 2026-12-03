@@ -41,7 +41,7 @@ import {
   ensureAgent,
   loginConfigDirOf,
   secretFingerprint,
-  systemKeychain,
+  devKeychain,
   accountAgentOf,
 } from '../src/environment';
 import { createEventBus, createStateStore } from '../src/events';
@@ -375,7 +375,7 @@ async function runLane(opts: {
     // A keyed account's secret lives in memory for the run; the plan login is the builder's own.
     keychain:
       keyed?.secret === undefined
-        ? systemKeychain
+        ? devKeychain
         : createMemoryKeychain({ 'live-key': keyed.secret }),
   });
   // The default account unless the row names a keyed one; a probe reads who that is.
@@ -1908,7 +1908,7 @@ async function sharedEntryHoldsPlanLogin(): Promise<boolean> {
     const launcher = createLauncher({
       base: login.vars,
       clientApp: '10db/live-test',
-      keychain: systemKeychain,
+      keychain: devKeychain,
     });
     const rest = Object.fromEntries(
       Object.entries(launcher.projectEnv()).filter(([name]) => name !== 'ANTHROPIC_API_KEY'),

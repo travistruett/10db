@@ -18,6 +18,7 @@ import {
 import { listUnendedReviewLinks } from '@10db/db';
 import type { Clock, Timer } from '../clock';
 import {
+  KeychainLabel,
   REVIEW_CONTROL_TOKEN_ACCOUNT,
   REVIEW_DOOR_KEY_ACCOUNT,
   REVIEW_TUNNEL_TOKEN_ACCOUNT,
@@ -75,7 +76,8 @@ function missingPolicyOf(token: RouterCheckAnswer['token']): string | null {
  * This Mac's connection to its review router: Connect makes the install and keeps its three secrets in
  * the Keychain, Test holds the road and asks the router for one signed `hello`, Disconnect undoes both.
  * They run one at a time. Nothing is read or removed at start: the Keychain items are shared by every
- * daemon on the Mac, the `review.*` settings are one data dir's.
+ * daemon on the same service (dev daemons share theirs with each other, never with the installed app), and
+ * the `review.*` settings are one data dir's.
  */
 export function createRouterConnection(deps: {
   state: StateStore;
@@ -145,14 +147,14 @@ export function createRouterConnection(deps: {
     const doorKey = randomBytes(32).toString('base64');
     const written: string[] = [];
     try {
-      const secrets: readonly (readonly [string, string])[] = [
-        [REVIEW_CONTROL_TOKEN_ACCOUNT, made.controlToken],
-        [REVIEW_TUNNEL_TOKEN_ACCOUNT, made.tunnel.token],
-        [REVIEW_DOOR_KEY_ACCOUNT, doorKey],
+      const secrets: readonly (readonly [string, string, KeychainLabel])[] = [
+        [REVIEW_CONTROL_TOKEN_ACCOUNT, made.controlToken, KeychainLabel.ReviewControlToken],
+        [REVIEW_TUNNEL_TOKEN_ACCOUNT, made.tunnel.token, KeychainLabel.ReviewTunnelToken],
+        [REVIEW_DOOR_KEY_ACCOUNT, doorKey, KeychainLabel.ReviewDoorKey],
       ];
-      for (const [account, secret] of secrets) {
+      for (const [account, secret, label] of secrets) {
         written.push(account);
-        deps.keychain.write(account, secret);
+        deps.keychain.write(account, secret, label);
       }
       await client.putDoorKey(address, made.install, doorKey);
       settings.save({

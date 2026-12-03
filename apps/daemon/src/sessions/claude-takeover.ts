@@ -7,8 +7,8 @@ import { validSessionId, type TakeoverCommand, type TakeoverSpec } from './takeo
 // `apiKeyHelper` where the account allows one, so no key sits in its environment.
 
 /** The Keychain read Claude Code runs to get an account's key. */
-export const keyHelper = (account: string): string =>
-  `/usr/bin/security find-generic-password -s 10db -a ${singleQuoted(account)} -w`;
+export const keyHelper = (service: string, account: string): string =>
+  `/usr/bin/security find-generic-password -s ${singleQuoted(service)} -a ${singleQuoted(account)} -w`;
 
 /** What the builder is told of Claude Code in their terminal. */
 export function claudeTakeoverNotes(): string[] {
@@ -21,7 +21,7 @@ export function claudeTakeoverCommand(spec: TakeoverSpec): TakeoverCommand {
     effortLevel: spec.effort,
     ...(launch.apiKeyHelperAccount === null
       ? {}
-      : { apiKeyHelper: keyHelper(launch.apiKeyHelperAccount) }),
+      : { apiKeyHelper: keyHelper(launch.keychainService, launch.apiKeyHelperAccount) }),
   });
   return {
     cwd: spec.cwd,
@@ -34,6 +34,7 @@ export function claudeTakeoverCommand(spec: TakeoverSpec): TakeoverCommand {
       ...(launch.scrub ? { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1' } : {}),
     },
     keychain: launch.keychain,
+    keychainService: launch.keychainService,
     sources: [],
     argv: [
       spec.binary,

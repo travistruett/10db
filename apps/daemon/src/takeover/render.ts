@@ -61,8 +61,9 @@ function statements(cmd: TakeoverCommand): string[] {
   }
   for (const { variable, account } of cmd.keychain) {
     const name = nameOf(variable, 'a Keychain variable');
+    const service = quoted(cmd.keychainService, 'a Keychain service');
     out.push(
-      `${name}=$(/usr/bin/security find-generic-password -s 10db -a ${quoted(account, 'a Keychain account')} -w) || { echo ${singleQuoted(KEYCHAIN_FAILED)}; exit 1; }`,
+      `${name}=$(/usr/bin/security find-generic-password -s ${service} -a ${quoted(account, 'a Keychain account')} -w) || { echo ${singleQuoted(KEYCHAIN_FAILED)}; exit 1; }`,
       `export ${name}`,
     );
   }
