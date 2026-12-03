@@ -34,7 +34,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 10px 16px 0 24px;
+  padding: 16px 16px 4px 24px;
 }
 
 .title {
@@ -81,4 +81,10 @@
   .drawer {
     animation: none;
   }
+}
+
+/* Over the whole content column there is nothing beside it to cast onto: no edge, no shadow. */
+.drawer[data-full] {
+  border-left: none;
+  box-shadow: none;
 }

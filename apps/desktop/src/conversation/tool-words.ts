@@ -61,6 +61,12 @@ function hostOf(url: string): string {
   return URL.parse(url)?.host ?? url;
 }
 
+/** The text as a web page's address, or null when it is not one. */
+export function webPage(text: string): string | null {
+  const url = URL.parse(text.trim());
+  return url !== null && (url.protocol === 'https:' || url.protocol === 'http:') ? url.href : null;
+}
+
 /**
  * An `other` call's title read as Plan's tool lines are written: the part before the first ` · `
  * is the tool's name, and the rest its target. A title with no ` · ` is all name.
@@ -169,16 +175,28 @@ function kindWords(call: ToolCallView, nested: number): KindWords {
         join: ' ',
       };
     }
-    case 'web':
-      return call.url !== null && call.query === null
-        ? { icon: ToolIcon.World, verb: 'Fetched', target: hostOf(call.url), meta: null, join: ' ' }
+    case 'web': {
+      // Codex reports a page it opened as a search whose query is the page's address.
+      const page = call.query === null ? call.url : webPage(call.query);
+      if (page !== null)
+        return {
+          icon: ToolIcon.World,
+          verb: 'Fetched',
+          target: hostOf(page),
+          meta: null,
+          join: ' ',
+        };
+      const query = call.query ?? '';
+      return query === ''
+        ? { icon: ToolIcon.World, verb: 'Searched the web', target: null, meta: null, join: ' ' }
         : {
             icon: ToolIcon.World,
             verb: 'Searched the web for',
-            target: `‘${call.query ?? ''}’`,
+            target: `‘${query}’`,
             meta: null,
             join: ' ',
           };
+    }
     case 'other': {
       const { name, target } = otherParts(call.title, call.inputPreview);
       return { icon: ToolIcon.Tool, verb: `Used ${name}`, target, meta: null, join: ': ' };

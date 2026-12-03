@@ -1,7 +1,26 @@
+/* The finding reads as a document: sections at a reading width, separated by space, not boxes. */
+.doc {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  max-width: 680px;
+  container-type: inline-size;
+}
+
+.label {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mantine-color-dimmed);
+}
+
 /* Agent text is Markdown: keep its first and last blocks from adding space the section already has. */
 .text {
-  font-size: 14px;
-  line-height: 1.6;
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--mantine-color-bright);
   overflow-wrap: anywhere;
 }
 
@@ -13,23 +32,47 @@
   margin-bottom: 0;
 }
 
-/* The two sides of a trade-off, each under its own small label. */
+/* The two sides of a trade-off, side by side where the drawer has the room. */
+.sides {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 20px;
+}
+
+@container (min-width: 520px) {
+  .sides {
+    grid-template-columns: 1fr 1fr;
+    gap: 28px;
+  }
+}
+
 .side {
-  padding-left: 12px;
-  border-left: 2px solid var(--mantine-color-default-border);
+  padding-top: 10px;
+  border-top: 2px solid var(--mantine-color-default-border);
 }
 
 .side[data-side='do'] {
-  border-left-color: var(--mantine-color-teal-filled);
+  border-top-color: var(--mantine-color-teal-filled);
 }
 
 .side[data-side='dont'] {
-  border-left-color: var(--mantine-color-orange-filled);
+  border-top-color: var(--mantine-color-orange-filled);
+}
+
+.side .text {
+  font-size: 14px;
 }
 
 .sideLabel {
-  margin-bottom: 4px;
-  font-size: 12px;
+  margin-bottom: 6px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--mantine-color-dimmed);
+  color: var(--mantine-color-text);
+}
+
+/* The next step is what the builder does with the finding: it stands apart as a callout. */
+.next {
+  padding: 16px 20px;
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-default);
 }
