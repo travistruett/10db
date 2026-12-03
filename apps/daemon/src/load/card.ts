@@ -126,26 +126,27 @@ export function memoryShortage(
   reading: {
     readonly pressure: number | null;
     readonly engineFreeBytes: number | null;
+    readonly engineTotalBytes: number | null;
     readonly floorBytes: number;
   },
   clearBytes: number,
 ): string {
   const parts: string[] = [];
+  // An engine whose whole memory is at or under the floor never holds, so it is never the shortage.
+  const engineCounts =
+    reading.floorBytes > 0 &&
+    (reading.engineTotalBytes === null || reading.engineTotalBytes > reading.floorBytes);
   if (reading.pressure === 4) parts.push('macOS reports critical memory pressure');
   else if (reading.pressure === 2) parts.push('macOS reports memory pressure while tasks run');
   if (
-    reading.floorBytes > 0 &&
+    engineCounts &&
     reading.engineFreeBytes !== null &&
     reading.engineFreeBytes < reading.floorBytes
   )
     parts.push(
       `the container engine has ${gigabytes(reading.engineFreeBytes)} GB free, below the ${gigabytes(reading.floorBytes)} GB floor`,
     );
-  else if (
-    reading.floorBytes > 0 &&
-    reading.engineFreeBytes !== null &&
-    reading.engineFreeBytes < clearBytes
-  )
+  else if (engineCounts && reading.engineFreeBytes !== null && reading.engineFreeBytes < clearBytes)
     parts.push(
       `the container engine has ${gigabytes(reading.engineFreeBytes)} GB free; new tasks start again at ${gigabytes(clearBytes)} GB`,
     );
@@ -157,6 +158,7 @@ export function memoryCard(
   reading: {
     readonly pressure: number | null;
     readonly engineFreeBytes: number | null;
+    readonly engineTotalBytes: number | null;
     readonly floorBytes: number;
   },
   clearBytes: number,
