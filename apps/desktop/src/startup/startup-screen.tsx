@@ -1,4 +1,4 @@
-import { Box, Button, Group, Stack, Text, Tooltip } from '@mantine/core';
+import { Box, Button, Group, Stack, Text } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
 import { useEffect, useState, type ReactNode } from 'react';
 import { MarkLook, StartupMark } from './startup-mark';
@@ -16,7 +16,7 @@ import {
 } from './startup-steps';
 
 /** How long the first connection may take before the screen says it is slow: a launch is refused while 10db boots. */
-export const SLOW_AFTER_MS = 4000;
+export const SLOW_AFTER_MS = 30_000;
 /** How often the shell is asked how the daemon's start is going. */
 const SHELL_POLL_MS = 1000;
 /** Where the builder's choice to show the steps is kept, in this browser. */
@@ -130,7 +130,7 @@ export function StartupScreen({
       <StartupMark look={look} />
       <div className={classes['below']}>
         <Stack className={classes['status']} align="center" gap={6} role="status">
-          <StatusLine phase={phase} shell={shell} lastError={lastError} />
+          <StatusLine phase={phase} shell={shell} />
         </Stack>
         {phase === StartupPhase.CantStart && exit !== null ? (
           <Stack align="center" gap="sm" maw={560} w="100%">
@@ -212,11 +212,9 @@ export function StartupScreen({
 function StatusLine({
   phase,
   shell,
-  lastError,
 }: {
   readonly phase: StartupPhase;
   readonly shell: ShellStartup | null;
-  readonly lastError: string | null;
 }) {
   switch (phase) {
     case StartupPhase.Filled:
@@ -241,28 +239,9 @@ function StatusLine({
           <Text size="sm" c="dimmed">
             10db keeps trying.
           </Text>
-          <Details reason={lastError} />
         </>
       );
     case StartupPhase.Starting:
-      return (
-        <>
-          <Text size="lg">{currentStepText(shell)}</Text>
-          <Details reason={lastError} />
-        </>
-      );
+      return <Text size="lg">{currentStepText(shell)}</Text>;
   }
-}
-
-/** The reason an attempt failed is for the curious; what the builder needs is that 10db keeps trying. */
-function Details({ reason }: { readonly reason: string | null }) {
-  if (reason === null) return null;
-  return (
-    <Tooltip label={reason} multiline maw={480}>
-      {/* Focusable, so the reason is there for the keyboard and a screen reader as well. */}
-      <Text size="xs" c="dimmed" td="underline" tabIndex={0}>
-        Details
-      </Text>
-    </Tooltip>
-  );
 }
