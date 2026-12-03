@@ -152,6 +152,7 @@ import {
   patchPersona,
   patchProject,
   patchTask,
+  placeTaskByRule,
   placementRuleMoves,
   judgeCallAnswer,
   readTaskSizing,
@@ -863,9 +864,21 @@ export function createServices(deps: {
         held?.state === WorkstreamState.Failed ? held.id : null;
       const project = getProject(db, getTask(db, taskId).projectId);
       // A task placed in a separate copy of a local project is cut a batch, as a pull-request task is.
+      const task = getTask(db, taskId);
+      // One that cannot be a copy (no review step, a deps hazard, off the base, no gate, copies off)
+      // moves to Your folder with the reason and starts there.
+      const unfit =
+        project.delivery === Delivery.Local && task.workspaceMode === WorkspaceMode.Worktree
+          ? deps.starter.copyUnfit(project, task)
+          : null;
+      if (unfit !== null)
+        deps.state.write((ctx) =>
+          placeTaskByRule(ctx, taskId, { workspaceMode: WorkspaceMode.Shared, reason: unfit }),
+        );
       const inCopy =
         project.delivery === Delivery.Local &&
-        getTask(db, taskId).workspaceMode === WorkspaceMode.Worktree;
+        unfit === null &&
+        task.workspaceMode === WorkspaceMode.Worktree;
       const started: TaskStarted =
         project.delivery === Delivery.PullRequest || inCopy
           ? { kind: 'batch', batch: deps.starter.startTask(taskId) }

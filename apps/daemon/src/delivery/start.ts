@@ -6,6 +6,7 @@ import {
   ConflictError,
   COPY_NEEDS_REVIEW,
   CopyStep,
+  DEPS_HAZARD,
   Delivery,
   InvalidError,
   isTerminal,
@@ -51,6 +52,7 @@ import {
   patchLocalCopy,
   passHoldingTask,
   patchTask,
+  placeTaskByRule,
   setBatchNotice,
   transitionBatch,
   type WriteContext,
@@ -127,6 +129,12 @@ export interface BatchStarter {
    * before it abandons the failed attempt's batch, so a refused start leaves that batch as it was.
    */
   refuseStart(taskId: TaskId, ending: BatchId): void;
+  /**
+   * Why this task cannot be a separate copy, or null: its process has no review step, its areas name the
+   * `deps` hazard, it lands off the base, or the project has no gate command or has copies off. A start
+   * and a queued copy's cut place such a task in Your folder with this reason instead of refusing it.
+   */
+  copyUnfit(project: ProjectDto, task: TaskDto): string | null;
   /**
    * Cuts a CUTTING batch again, as the start that made it would have: the daemon stopped mid-cut and
    * startup recovery has cleared what that cut left (`recoverBatches`). Its tasks keep their
@@ -280,27 +288,28 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
   }
 
   /**
-   * What a local copy's start checks: copies still on, a gate, a landing on the base, a review in the
-   * task's process. Settings and rigor can change after the placement was admitted, so the start asks
-   * again, and so does the cut of a copy that waited.
+   * Why a task of a local project cannot be a separate copy: copies still on, a gate, a landing on the
+   * base, no work on the `deps` hazard, a review in the task's process. Settings and rigor can change
+   * after the placement was admitted, so the start asks again, and so does the cut of a copy that waited.
    */
-  function refuseLocalCopy(project: ProjectDto, task: TaskDto): StepPlanDto {
+  function copyUnfit(project: ProjectDto, task: TaskDto): string | null {
     if (!project.localCopies)
-      throw new InvalidError(
-        `${project.name} does not allow separate copies; turn them on in its delivery settings`,
-      );
+      return `${project.name} does not allow separate copies; turn them on in its delivery settings`;
     if (project.gateCommand === null)
-      throw new InvalidError(
-        'A separate copy lands only after the gate runs: set a gate command first',
-      );
+      return 'A separate copy lands only after the gate runs: set a gate command first';
     if (task.landing.kind !== 'base')
-      throw new InvalidError(
-        'A separate copy lands on the base branch, and this task lands elsewhere',
-      );
+      return 'A separate copy lands on the base branch, and this task lands elsewhere';
+    if (task.areas.includes(DEPS_HAZARD))
+      return 'A separate copy does not take dependency changes: this task works on the deps hazard';
     const plan = planForStart(db, task.id);
-    if (!plan.steps.some((step) => step.role === StepRole.Review))
-      throw new InvalidError(COPY_NEEDS_REVIEW);
-    return plan;
+    return plan.steps.some((step) => step.role === StepRole.Review) ? null : COPY_NEEDS_REVIEW;
+  }
+
+  /** What a start that must be a copy throws when the task cannot be one. */
+  function refuseLocalCopy(project: ProjectDto, task: TaskDto): StepPlanDto {
+    const reason = copyUnfit(project, task);
+    if (reason !== null) throw new InvalidError(reason);
+    return planForStart(db, task.id);
   }
 
   /**
@@ -385,12 +394,27 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
   /**
    * Cuts a waiting copy as its turn comes: the settings that admitted its tasks are asked again, then
    * the journal opens and the cut is queued as a restart's recut is. Answers false when the copy was
-   * refused, which deletes it with a card naming its tasks.
+   * not cut: one that has a task that cannot be a copy is deleted, that task starts in Your folder
+   * with the reason and the others return to the Board; any other refusal deletes it with a card
+   * naming its tasks.
    */
   function cutWaitingCopy(batch: BatchDto, tasks: readonly TaskDto[]): boolean {
     const project = getProject(db, batch.projectId);
     try {
-      for (const task of tasks) refuseLocalCopy(project, task);
+      for (const task of tasks) {
+        const reason = copyUnfit(project, task);
+        if (reason === null) continue;
+        // The copy is never cut, so the unfit task works in the folder and the rest return to the Board.
+        const plan = planForStart(db, task.id);
+        ctx.state.write((w) => {
+          deleteCuttingBatch(w, batch.id, reason);
+          forgetStartSiblings(w, batch.id);
+          placeTaskByRule(w, task.id, { workspaceMode: WorkspaceMode.Shared, reason });
+          insertPlannedWorkstream(w, task.id, plan, null);
+        });
+        ctx.onWorkQueued();
+        return false;
+      }
       const teardownCommand = project.copyTeardownCommand ?? '';
       ctx.state.write((w) => patchLocalCopy(w, batch.id, { step: CopyStep.Open, teardownCommand }));
     } catch (error) {
@@ -1150,12 +1174,14 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     },
     refuseIfJoining,
     joiningProblem,
+    copyUnfit,
     refuseStart(taskId, ending) {
       const task = getTask(db, taskId);
       const project = getProject(db, task.projectId);
       checkStartable(project, task);
       if (isCopyTask(project, task)) {
-        refuseLocalCopy(project, task);
+        // A task that cannot be a copy starts in Your folder, so nothing here refuses it.
+        if (copyUnfit(project, task) === null) refuseLocalCopy(project, task);
         return;
       }
       if (project.delivery !== Delivery.PullRequest) return;

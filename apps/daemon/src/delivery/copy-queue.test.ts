@@ -3,6 +3,8 @@ import {
   copiesAtWorkOf,
   getBatch,
   getLocalCopy,
+  getTask,
+  listInbox,
   listWorkstreams,
   patchProject,
   patchTask,
@@ -180,5 +182,27 @@ describe("a local project's copy tasks wait their turn", () => {
     end(first.id, BatchState.Abandoned);
     await h.jobs.idle();
     expect(getBatch(h.store.db, third.id).state).toBe(BatchState.Open);
+  });
+
+  it('runs a waiting copy task in the folder, with its reason and no card, when it can no longer be a copy', async () => {
+    const first = h.starter.startTask(inCopy('Alpha').id);
+    await h.jobs.idle();
+    const beta = inCopy('Beta');
+    const second = h.starter.startTask(beta.id);
+    h.store.write((w) => patchProject(w, h.project.id, { localCopies: false }));
+
+    end(first.id, BatchState.Abandoned);
+    await h.jobs.idle();
+
+    expect(() => getBatch(h.store.db, second.id)).toThrow();
+    const task = getTask(h.store.db, beta.id);
+    expect(task.workspaceMode).toBe('shared');
+    expect(task.placementReason).toContain('does not allow separate copies');
+    const runs = listWorkstreams(h.store.db, {}).filter(
+      (w) => w.taskId === beta.id && w.state === WorkstreamState.Queued,
+    );
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.batchId).toBeNull();
+    expect(listInbox(h.store.db, { states: ['OPEN'] })).toEqual([]);
   });
 });
