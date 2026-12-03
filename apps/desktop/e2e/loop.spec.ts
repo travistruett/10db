@@ -866,7 +866,7 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
       timeout: 120_000,
     })
     .toBe(2);
-  // Left running they would outlive the step: their runs are cancelled, then each copy is abandoned.
+  // Left running they would hold both lanes: their runs are cancelled.
   const live = z.array(z.object({ id: z.string(), taskTitle: z.string() }));
   const copyRuns = async () =>
     live
@@ -885,17 +885,9 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
         await request.post(`${daemonUrl}/workstreams/${run.id}/cancel`, { headers: authHeader })
       ).ok(),
     ).toBe(true);
-  for (const copy of await copiesOf()) {
-    await expect
-      .poll(
-        async () =>
-          (
-            await request.post(`${daemonUrl}/batches/${copy.id}/abandon`, { headers: authHeader })
-          ).status(),
-        { timeout: 60_000 },
-      )
-      .toBe(200);
-  }
+  // The hanging runs end once their cancel settles, which frees both lanes. The copies are not abandoned:
+  // with every run cancelled each goes on to its landing, which an abandon would race.
+  await expect.poll(async () => (await copyRuns()).length, { timeout: 60_000 }).toBe(0);
 
   // Settings: add a human column, and accounts work.
   await open(page, 'Settings');
