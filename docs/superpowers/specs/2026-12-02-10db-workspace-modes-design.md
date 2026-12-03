@@ -46,7 +46,8 @@ copies give back the throughput.
 3. **A task that can't run in a copy runs in Your Folder and says why** (no review step in its process, or it names
    the `deps` hazard), instead of being refused. Cost: such tasks queue for the one folder lane.
 4. **Only copies that are being cut or worked on count against the cap.** A copy that is landing or has failed
-   holds no lane, so it does not hold a place. Cost: disk (about 1 GB each); the disk floor still holds new work.
+   holds no lane, so it does not hold a place, and the number of copies waiting to land is bounded only by the disk
+   floor. Cost: disk (about 1 GB each).
 5. **Add a Fix Task joins only a failed copy.** An open copy takes dependents and follow-ups only. Cost: you can no
    longer pour tasks into one open copy to share its lanes.
 6. **The memory floor is one number, 2 GB, in Capacity.** No per-project budgets, no resource broker. Cost: it holds
@@ -103,7 +104,9 @@ State and event table (design, not a test list):
   areas name a `deps`-scoped hazard, it lands off the base, or the project has since lost its gate or turned copies
   off. Placement applies the rule where it knows the process; the store's `placementFor` callers do not, and sizing
   can change a rigor later, so `startLocalCopy` applies it again: where `refuseLocalCopy` throws today, the task is
-  moved to the folder with the reason (`placeTaskByRule`) and starts there. No copy start is refused with a card.
+  moved to the folder with the reason (`placeTaskByRule`) and handed to the folder start path (the starter itself
+  refuses folder starts for a local project). `cutWaitingCopy`, which deletes a refused queued copy with a card
+  today, does the same. No copy start is refused with a card.
 - A worktree default returns to Your Folder in the same write that removes the gate command, turns `localCopies` off
   or changes delivery.
 - `POST /projects/:id/placement { workspaceMode }` moves every open task whose latest run is not active and that
@@ -147,10 +150,16 @@ State and event table (design, not a test list):
 
 ### 1.5 Migrate after landing
 
-The Migrate Command still runs in the folder (call 7), but takes the folder's turn (§2.1) first: it runs when no
-task occupies the folder, ahead of every queued folder task, and parks an occupant that is not working as a waiting
-task would. With one task's work in the folder at most, and none while it runs, a half-written file can no longer
-break it. A landing's "migrate failed" card stays as it is.
+The Migrate Command still runs in the folder (call 7), but no longer inside the landing. Today `landed` awaits
+`migrateAfterLanding` before the copy retires (`copy-landing.ts`), on the project's one ship queue.
+
+- The landing ends at landed and the copy retires at once. A landing that brought migrations leaves a pending
+  migrate for the project, recorded in the database so a restart keeps it.
+- The migrate is its own per-project job. It takes the folder's turn (§2.1): it runs when no task occupies the
+  folder, ahead of every queued folder task, and parks an occupant that is waiting as a waiting task would. Landings
+  never wait on it, and several pending migrates fold into one run of the command.
+- With one task's work in the folder at most, and none while it runs, a half-written file can no longer break it. A
+  "migrate failed" card stays as it is.
 
 ### 1.6 Add a Fix Task
 
@@ -169,10 +178,11 @@ ones included, run inside its turn.
 - Enforced in `scheduler.ts` `launchLine`, before the claims check, with a new `QueueWaitKind` `folder_turn`: "waits
   for <task> in Your Folder".
 - It applies to both deliveries: a pull-request batch in the folder runs its lanes one at a time.
-- **An occupant that is not working gives the folder up.** When a run waits `folder_turn` on an occupant that has no
-  live session and is not due for its gate (waiting on a person, paused on a limit, queued at the daily ceiling,
-  waiting on a prerequisite), the scheduler records the need as it does a needed claim, and the park sweep parks the
-  occupant with the existing `taken` reason: work to its lane branch, files back to the base, claims released, put
+- **An occupant that is waiting gives the folder up.** When a run waits `folder_turn` on an occupant that has no
+  live session and is in one of four named waits (on a person, on a limit, at the daily ceiling, on a prerequisite),
+  the scheduler records the need as it does a needed claim, and the park sweep parks the occupant with the existing
+  `taken` reason. An occupant that is merely queued between two of its own steps is never parked: all its steps run
+  inside its turn. `owedPark` answers null for a run waiting on a person today; that changes here. The park is: work to its lane branch, files back to the base, claims released, put
   back at its next start. No folder task waits on the builder for a question it did not ask.
 - **A run with no lane branch** (a pull-request batch in the folder, or Commit Directly with no gate) cannot be
   parked. It occupies the folder only while it is working or holds claims over uncommitted changes:
@@ -196,6 +206,7 @@ ones included, run inside its turn.
 | A's park held, folder off its base | B queued | B waits; the off-base card says why |
 | A has no lane branch, waits with uncommitted work | B queued | B waits; the line names A |
 | a copy landed with migrations | A working | the migrate step waits its turn, ahead of B |
+| migrate waiting its turn | copy B ready to land | B lands and retires; one migrate run covers both |
 | restart mid-run | recovery | A keeps the folder (state and claims are in the database) |
 
 ### 2.2 What is retired
