@@ -42,7 +42,7 @@ export interface MemoryReading {
   readonly floorBytes: number;
 }
 export interface MemoryHold {
-  /** Whether new lanes, cuts and picture apps wait for memory. */
+  /** Whether new lanes and cuts wait for memory. */
   holding(): boolean;
   reading(): MemoryReading;
   start(): void;
@@ -59,8 +59,12 @@ The spec's table under "1.1 The cap and the queue". Rows are design, not a test 
 
 ## Tracks and tasks
 
-- Track A, one implementer: task 1 then task 2 (both in `delivery/start.ts`).
-- Track B, one implementer: task 3.
+- Track A, one implementer: task 1 then task 2 (both in `delivery/start.ts`). It owns the copy queue's wiring in
+  `daemon/start.ts`.
+- Track B, one implementer: task 3. In `daemon/start.ts` it touches only the admission lines; it merges into track
+  A's branch second.
+- Run before review: `apps/desktop/e2e/loop.spec.ts`'s copy section is extended by track A to start two copy tasks
+  and see both open at once; the pill and the panel are clicked through in the dev window.
 
 1. **The cap and the queue** (`task-1.md`).
 2. **Add a Fix Task joins only a failed copy** (`task-2.md`).
