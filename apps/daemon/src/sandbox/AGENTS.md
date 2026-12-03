@@ -51,3 +51,4 @@
   a Unix socket may be bound; the run reads `programReads` (node, and the bundle or what tsx needs from
   source, never the workspace, which holds a dev daemon's data dir) and no toolchain.
   `test/review-road.seatbelt.test.ts` holds it.
+- `compose-stacks.ts`, `compose-stack-marks.ts`: `decisions/2026-12-02-a-finished-task-removes-the-compose-projects-its-lanes-started.md`.

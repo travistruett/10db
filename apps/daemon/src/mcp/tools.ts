@@ -972,6 +972,22 @@ export function createToolHandlers(
                   note: `This was taken to repeat the finished task "${task.title}" (${task.id}), so 10db raised no card. If it is really new work, propose it again and name what that task left out or got wrong.`,
                 };
               }
+              if (task.status === TaskStatus.Cancelled && input.prerequisite === true) {
+                // Filing a task to land or redo a cancelled owner's work is the pile-up a prerequisite
+                // exists to stop, so the lane is told what wait_on_prerequisite would tell it.
+                resolveProposal(ctx, proposalId, {
+                  status: 'rejected',
+                  rationale: `Names the lane of cancelled task ${task.id}`,
+                });
+                if (found.callId !== null)
+                  recordJudgeOutcome(ctx, found.callId, JudgeOutcome.Acted);
+                return {
+                  proposalId,
+                  taskId: task.id,
+                  principleId: null,
+                  note: `This is the task "${task.title}" (${task.id}), which was cancelled, so 10db filed nothing. Its work lands only if the builder starts it again. Call wait_on_prerequisite with taskId ${task.id} to wait for it, or say in your handoff what is missing; don't propose it again.`,
+                };
+              }
               if (task.status !== TaskStatus.Open) return null;
               const lane = getTask(ctx.tx, ws.taskId);
               insertSystemNotice(

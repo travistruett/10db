@@ -8,6 +8,7 @@ import { prepareCommandEnv, withAppEnv, withCopyId, withoutTempDirPaths } from '
 import { dockerAccess, dockerEnvNames } from './docker-access';
 import { deniedEnvNames } from './env-allowlist';
 import { createLaneEnvFile, removeLaneEnvFile } from './env-file';
+import { ownedStacks, type ComposeStack } from './compose-stacks';
 import {
   endSessionContainers,
   socketEngine,
@@ -223,6 +224,12 @@ export interface LaneSessionInput {
    * commands, and every other file tool and search is refused as in a lane.
    */
   readonly attended?: boolean;
+  /**
+   * Told, at the end of a turn or of the session, of the compose projects the session started that
+   * its own checks tied to it (`ownedStacks`), so they can be removed once its task is over. Never
+   * called with none. A throw is logged and ignored.
+   */
+  readonly onComposeStacks?: (stacks: readonly ComposeStack[]) => void;
   /** The copy the session's batch runs in (`copyIdForBatch`); absent or null for any other session. */
   readonly copyId?: CopyId | null;
   /** The port 10db picked for the pass's copy app, set as `PORT` and the app address for a copy's setup session. */
@@ -554,12 +561,27 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
         let engineTold = false;
         const endContainers = async (since: number): Promise<void> => {
           if (engine === null) return;
-          const ending = await endSessionContainers(engine, {
+          const scope = {
             since,
             checkout: [...new Set([checkout, realPathOr(checkout)])],
             tempDirs: [...new Set([tmpDir, realPathOr(tmpDir)])],
             ownCopy,
-          });
+          };
+          const ending = await endSessionContainers(engine, scope);
+          const stacks = ownedStacks([...ending.stopped, ...ending.named], scope);
+          if (stacks.length > 0 && input.onComposeStacks !== undefined) {
+            try {
+              input.onComposeStacks(stacks);
+            } catch (error) {
+              deps.log?.warn(
+                {
+                  projectId: input.project.id,
+                  err: error instanceof Error ? error.message : String(error),
+                },
+                'the compose projects a lane session started could not be recorded, so they are not removed when its task ends',
+              );
+            }
+          }
           if (ending.named.length > 0)
             deps.log?.warn(
               { projectId: input.project.id, containers: ending.named.map(containerLabel) },

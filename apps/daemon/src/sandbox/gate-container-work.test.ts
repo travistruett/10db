@@ -145,6 +145,7 @@ describe('the end of a gate that started work in containers', () => {
     image: 'app',
     binds: [],
     composeDir: null,
+    composeProject: null,
     socket: '/var/run/docker.sock',
   });
 

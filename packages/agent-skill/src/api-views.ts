@@ -123,3 +123,73 @@ export const GoalListView = z.looseObject({
   ),
 });
 export type GoalListView = z.infer<typeof GoalListView>;
+
+/**
+ * A run as `GET /workstreams` and `GET /workstreams/:id` answer. The list leaves out a run's steps (a read
+ * of one run has them), so `steps` defaults to none.
+ */
+export const WorkstreamView = z.looseObject({
+  id: z.string(),
+  taskId: z.string(),
+  taskTitle: z.string(),
+  projectId: z.string(),
+  batchId: z.string().nullable().default(null),
+  state: z.string(),
+  attempt: z.number().default(1),
+  stepIndex: z.number().default(0),
+  steps: z.array(z.looseObject({ role: z.string(), status: z.string() })).default([]),
+  failureKind: z.string().nullable().default(null),
+  failureReason: z.string().nullable().default(null),
+  wait: z.looseObject({ kind: z.string(), line: z.string() }).nullable().default(null),
+  notice: z.looseObject({ line: z.string() }).nullable().default(null),
+  pausedUntil: z.string().nullable().default(null),
+  lastActivityAt: z.string().nullable().default(null),
+});
+export type WorkstreamView = z.infer<typeof WorkstreamView>;
+
+/** A batch of `GET /projects/:id/batches`. */
+export const BatchView = z.looseObject({
+  id: z.string(),
+  title: z.string(),
+  state: z.string(),
+  branch: z.string().nullable().default(null),
+  prUrl: z.string().nullable().default(null),
+  failure: z.string().nullable().default(null),
+  ciStopped: z.string().nullable().default(null),
+  notices: z.array(z.looseObject({ line: z.string() })).default([]),
+});
+export type BatchView = z.infer<typeof BatchView>;
+
+/** What `GET /status` answers: the holds shown now and how busy the Mac is. */
+export const StatusView = z.looseObject({
+  lines: z
+    .array(
+      z.looseObject({
+        kind: z.string(),
+        label: z.string(),
+        line: z.string(),
+        details: z.string().default(''),
+        busiest: z.array(z.string()).default([]),
+      }),
+    )
+    .default([]),
+  busy: z
+    .looseObject({
+      level: z.number(),
+      holding: z.boolean(),
+      busiest: z.array(z.string()).default([]),
+    })
+    .nullable()
+    .default(null),
+});
+export type StatusView = z.infer<typeof StatusView>;
+
+/** What `GET /admission` answers: what holds new lanes and the readings behind it. */
+export const AdmissionView = z.looseObject({
+  holds: z.array(z.looseObject({ kind: z.string(), line: z.string() })).default([]),
+  freeBytes: z.number().nullable().default(null),
+  diskFloorBytes: z.number().default(0),
+  lanesRunning: z.number().default(0),
+  machineLaneCap: z.number().default(0),
+});
+export type AdmissionView = z.infer<typeof AdmissionView>;

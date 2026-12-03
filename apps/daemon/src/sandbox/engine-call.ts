@@ -29,7 +29,7 @@ export function isNoEngine(error: unknown): boolean {
 /** One HTTP call over a unix socket, with an optional JSON body: its status and the bytes it answered. */
 export function engineCall(
   socket: string,
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'DELETE',
   path: string,
   timeoutMs: number,
   json?: unknown,

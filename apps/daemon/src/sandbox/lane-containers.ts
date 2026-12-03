@@ -25,6 +25,8 @@ export interface ListedContainer {
   readonly binds: readonly string[];
   /** The folder of the compose project it belongs to, if any. */
   readonly composeDir: string | null;
+  /** The name of the compose project it belongs to, if any. */
+  readonly composeProject: string | null;
   /** The engine socket it was listed on, and is stopped through. */
   readonly socket: string;
 }
@@ -37,6 +39,8 @@ export interface EngineContainer extends ListedContainer {
 const BIND_MOUNT = 'bind';
 /** The label compose sets on each container to the folder its project file is in. */
 const COMPOSE_WORKING_DIR = 'com.docker.compose.project.working_dir';
+/** The label compose sets on everything it makes to its project's name. */
+export const COMPOSE_PROJECT = 'com.docker.compose.project';
 /** Docker Desktop's prefix for a host path inside its VM. */
 const HOST_MNT = '/host_mnt';
 /** How far the engine's clock may run behind the daemon's. */
@@ -72,6 +76,7 @@ export function parseContainerList(body: unknown, socket: string): ListedContain
       .filter((mount) => mount.Type === BIND_MOUNT && typeof mount.Source === 'string')
       .map((mount) => hostPath(mount.Source ?? '')),
     composeDir: row.Labels?.[COMPOSE_WORKING_DIR] ?? null,
+    composeProject: row.Labels?.[COMPOSE_PROJECT] ?? null,
     socket,
   }));
 }
