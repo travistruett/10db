@@ -37,7 +37,7 @@ afterEach(() => {
  * A gate shaped like the repo's own: each run writes `.gate/test.log` and, for its first `fails` runs,
  * fails `tests` in vitest's words with a FAILED line naming the step. It counts its runs in `.gate/runs`.
  */
-function fakeGate(fails: number, tests: readonly string[]): string {
+function fakeGate(fails: number, tests: readonly string[], crashes = 0): string {
   const script = join(tempDir('fake-gate').path, 'gate.sh');
   const failLines = tests.map((t) => ` FAIL  daemon  ${t}`).join('\n');
   writeFileSync(
@@ -45,7 +45,12 @@ function fakeGate(fails: number, tests: readonly string[]): string {
     [
       'mkdir -p .gate',
       'n=$(cat .gate/runs 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > .gate/runs',
-      `if [ "$n" -le ${String(fails)} ]; then`,
+      // The first `crashes` runs die the way a killed process does, before any test runs.
+      `if [ "$n" -le ${String(crashes)} ]; then`,
+      "  echo 'Segmentation fault'",
+      '  exit 1',
+      'fi',
+      `if [ "$n" -le ${String(crashes + fails)} ]; then`,
       `  printf '%s\\n' '${failLines}' 'AssertionError: expected 1 to be 2' > .gate/test.log`,
       "  echo 'FAILED test: pnpm test (log .gate/test.log)'",
       "  echo 'GATE FAIL: test — logs in .gate/; test 1s (1s)'",
@@ -242,6 +247,17 @@ describe('a shipping gate that fails only in tests the batch could not have caus
     expect(h.logs.lines().map((l) => l['msg'])).toContain(
       'ship gate failed only in tests the batch did not change; running it again',
     );
+  });
+
+  it('gives the base its own rerun after a crash, so a crash then a base failure then a pass ships', async () => {
+    h = createDeliveryHarness({
+      gateCommand: fakeGate(1, ['src/ui/other.test.ts > flakes'], 1),
+    });
+    const batch = await openBatch();
+    const ended = await finish(batch, 0);
+    expect(ended.state).toBe('SHIPPED');
+    expect(gateRuns()).toBe(3);
+    expect(h.cards()).toEqual([]);
   });
 
   it('raises the out-of-moves card when the second run fails too, with no Retry or Abandon, and starts no fix', async () => {
