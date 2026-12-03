@@ -43,7 +43,11 @@
 - A Radar run's reads are checked by name, not by content: `read-paths.ts` (`targetRefused`) refuses a literal path
   or a glob that can reach a key, credential or secret file (a glob that is not broad is matched, ignoring case and
   with dot names, against one sample of each kind; a broad glob is every segment wildcard-only or literal, such as
-  `**` or `src/**`; extglob syntax is refused). Codex reads files through a shell by name only
+  `**` or `src/**`; extglob syntax is refused). A Grep `glob` is judged piece by piece (`globPieces`), as Claude
+  Code hands each piece split on whitespace and top-level commas to ripgrep as its own `--glob`. A glob overrides
+  .gitignore in ripgrep, so even `*.json` is refused (it reaches a gitignored `credentials.json`); the run is told
+  to filter by Grep's `type`, which keeps .gitignore and is not judged. Cloud JSON credentials (service accounts,
+  `*-adminsdk-*`, ADC, OAuth client secrets, `.credentials.json`) are sensitive names. Codex reads files through a shell by name only
   (`shell-reads.ts`): one simple command of `cat`, `head -n N`, `tail -n N`, `ls -la1` or `wc -lwc`, over relative
   paths with no glob characters. Codex searches the project with the baseline, which carries each project's key
   files. A denylist of shell arguments cannot be made safe (a flag, a glob or a `rev:path` argument reaches one more

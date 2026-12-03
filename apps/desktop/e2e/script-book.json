@@ -939,6 +939,7 @@
         "do": "mcp",
         "tool": "file_report",
         "args": {
+          "name": "Lane prompt trimming",
           "brief": "Nothing new this week except one release note worth watching.",
           "findings": [
             {
