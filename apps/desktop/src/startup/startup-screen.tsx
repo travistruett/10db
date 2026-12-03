@@ -128,81 +128,83 @@ export function StartupScreen({
   return (
     <Box className={classes['screen']} data-phase={phase}>
       <StartupMark look={look} />
-      <Stack className={classes['status']} align="center" gap={6} role="status">
-        <StatusLine phase={phase} shell={shell} lastError={lastError} />
-      </Stack>
-      {phase === StartupPhase.CantStart && exit !== null ? (
-        <Stack align="center" gap="sm" maw={560} w="100%">
-          {exit.detail === '' ? null : (
-            <Box component="pre" className={classes['detail']}>
-              {exit.detail}
-            </Box>
-          )}
-          <Group gap="sm">
-            <Button
-              onClick={() => {
-                void retryDaemonStart().catch((error: unknown) => {
-                  console.warn('10db: could not ask the shell to start the daemon again', error);
-                });
-              }}
-            >
-              Try Again
-            </Button>
-            <Button
-              variant="default"
-              onClick={() => {
-                void openStartupLog().catch((error: unknown) => {
-                  console.warn('10db: could not open the sidecar log', error);
-                });
-              }}
-            >
-              Open Log
-            </Button>
-          </Group>
+      <div className={classes['below']}>
+        <Stack className={classes['status']} align="center" gap={6} role="status">
+          <StatusLine phase={phase} shell={shell} lastError={lastError} />
         </Stack>
-      ) : null}
-      {helpDue && lastError !== null && phase !== StartupPhase.CantStart ? (
-        <Box maw={420} w="100%" px="md">
-          {help}
-        </Box>
-      ) : null}
-      <Button
-        variant="subtle"
-        color="gray"
-        size="compact-xs"
-        aria-expanded={stepsOpen}
-        aria-controls="startup-steps"
-        onClick={() => {
-          setStepsOpen(!stepsOpen);
-        }}
-      >
-        {stepsOpen ? 'Hide Steps' : 'Show Steps'}
-      </Button>
-      {stepsOpen ? (
-        <ol className={classes['steps']} id="startup-steps" aria-label="Startup steps">
-          {steps.map((step) => (
-            <li key={step.key}>
-              <div className={classes['step']}>
-                <Text
-                  size="sm"
-                  className={classes['stepLabel']}
-                  {...(step.outcome === StepOutcome.Failed ? { c: 'red' } : {})}
-                >
-                  {step.outcome === StepOutcome.Current ? `${step.label}…` : step.label}
-                </Text>
-                <Text size="xs" className={classes['stepTime']}>
-                  {formatAfter(step.after)}
-                </Text>
-              </div>
-              {step.problem === null ? null : (
-                <Text size="xs" c="dimmed" className={classes['stuck']}>
-                  {step.problem}
-                </Text>
-              )}
-            </li>
-          ))}
-        </ol>
-      ) : null}
+        {phase === StartupPhase.CantStart && exit !== null ? (
+          <Stack align="center" gap="sm" maw={560} w="100%">
+            {exit.detail === '' ? null : (
+              <Box component="pre" className={classes['detail']}>
+                {exit.detail}
+              </Box>
+            )}
+            <Group gap="sm">
+              <Button
+                onClick={() => {
+                  void retryDaemonStart().catch((error: unknown) => {
+                    console.warn('10db: could not ask the shell to start the daemon again', error);
+                  });
+                }}
+              >
+                Try Again
+              </Button>
+              <Button
+                variant="default"
+                onClick={() => {
+                  void openStartupLog().catch((error: unknown) => {
+                    console.warn('10db: could not open the sidecar log', error);
+                  });
+                }}
+              >
+                Open Log
+              </Button>
+            </Group>
+          </Stack>
+        ) : null}
+        {helpDue && lastError !== null && phase !== StartupPhase.CantStart ? (
+          <Box maw={420} w="100%" px="md">
+            {help}
+          </Box>
+        ) : null}
+        <Button
+          variant="subtle"
+          color="gray"
+          size="compact-xs"
+          aria-expanded={stepsOpen}
+          aria-controls="startup-steps"
+          onClick={() => {
+            setStepsOpen(!stepsOpen);
+          }}
+        >
+          {stepsOpen ? 'Hide Steps' : 'Show Steps'}
+        </Button>
+        {stepsOpen ? (
+          <ol className={classes['steps']} id="startup-steps" aria-label="Startup steps">
+            {steps.map((step) => (
+              <li key={step.key}>
+                <div className={classes['step']}>
+                  <Text
+                    size="sm"
+                    className={classes['stepLabel']}
+                    {...(step.outcome === StepOutcome.Failed ? { c: 'red' } : {})}
+                  >
+                    {step.outcome === StepOutcome.Current ? `${step.label}…` : step.label}
+                  </Text>
+                  <Text size="xs" className={classes['stepTime']}>
+                    {formatAfter(step.after)}
+                  </Text>
+                </div>
+                {step.problem === null ? null : (
+                  <Text size="xs" c="dimmed" className={classes['stuck']}>
+                    {step.problem}
+                  </Text>
+                )}
+              </li>
+            ))}
+          </ol>
+        ) : null}
+      </div>
     </Box>
   );
 }
