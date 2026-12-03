@@ -8,11 +8,20 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { createTestStore, DB_MIGRATIONS_DIR, migrateDatabase, openDatabase } from '@10db/db';
+import { InboxState } from '@10db/contracts';
+import {
+  createTestStore,
+  DB_MIGRATIONS_DIR,
+  listInbox,
+  migrateDatabase,
+  openDatabase,
+  seedProject,
+} from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tempDir } from '../../test/fixtures';
 import { ManualClock } from '../clock';
 import { createEventBus, createStateStore } from '../events';
+import { createInboxService, createOffsiteBackupCard } from '../inbox';
 import { silentLogger } from '../log';
 import {
   backupBeforeMigrating,
@@ -85,14 +94,18 @@ describe('the off-Mac copy', () => {
     const dataDir = join(dir.path, 'data');
     const backupsDir = join(dataDir, 'backups');
     mkdirSync(backupsDir, { recursive: true });
+    seedProject(store);
+    const state = createStateStore(store, createEventBus());
+    const inbox = createInboxService({ state, onParkedAnswer: () => undefined });
     const offsite = createOffsiteBackup({
-      state: createStateStore(store, createEventBus()),
+      state,
       builderHome: home,
       dataDir,
       backupsDir,
       clock,
       logger: silentLogger,
       keep: 3,
+      alert: createOffsiteBackupCard({ state, inbox }),
     });
     return { store, close, clock, drive, notes, backupsDir, offsite };
   }
@@ -135,6 +148,37 @@ describe('the off-Mac copy', () => {
     expect(offsite.status().last?.message).toContain(drive);
     expect(existsSync(local)).toBe(true);
     expect(existsSync(drive)).toBe(false);
+    close();
+  });
+
+  it('raises one Inbox card after two failed copies in a row and resolves it on the next success', async () => {
+    const { store, close, clock, drive, backupsDir, offsite } = world();
+    offsite.setFolder(drive);
+    const cards = () =>
+      listInbox(store.db, { states: [InboxState.Open, InboxState.Resolved] }).filter((c) =>
+        c.title.includes('backup copy to Google Drive'),
+      );
+    const night = async (): Promise<void> => {
+      clock.advance(24 * 60 * 60 * 1000);
+      await offsite.run(await backupDatabase(store.db, backupsDir, 'nightly', clock.now()));
+    };
+
+    rmSync(join(drive, '..'), { recursive: true, force: true });
+    await night();
+    expect(cards()).toEqual([]);
+    await night();
+    await night();
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0]).toMatchObject({ state: InboxState.Open });
+    expect(cards()[0]?.detail).toMatchObject({
+      opens: { to: 'settings', section: 'backups' },
+    });
+
+    mkdirSync(drive, { recursive: true });
+    await night();
+    expect(offsite.status().last).toMatchObject({ ok: true });
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0]).toMatchObject({ state: InboxState.Resolved });
     close();
   });
 });

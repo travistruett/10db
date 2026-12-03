@@ -6,7 +6,7 @@ import type { Clock, Timer } from '../clock';
 import { backupFileName, partialFileName, pruneBackups } from './backup-files';
 
 export { pruneBackups } from './backup-files';
-export { createOffsiteBackup, type OffsiteBackup } from './offsite';
+export { createOffsiteBackup, type OffsiteAlert, type OffsiteBackup } from './offsite';
 
 const Journal = z.object({ entries: z.array(z.unknown()) });
 const CountRow = z.object({ n: z.number() });
