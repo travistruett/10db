@@ -28,3 +28,27 @@
 
 `packages/db/AGENTS.md`, within budget. A decision file in the decisions folder, named
 `2026-12-03-closing-a-failed-task-can-release-its-dependents`.
+
+## From plan review (binding)
+
+- **The store returns what it released:** `closeTask` answers `{ task: TaskDto; released: { id: TaskId; title: string }[] }`
+  when called with the flag (keep the plain `TaskDto` answer for the call without it, or change every caller: your
+  choice, say which). The daemon's `closeTask` (`apps/daemon/src/daemon/services.ts`, about line 1598) then, in the
+  same write, withdraws each released task's wait card with `withdrawPrerequisiteCards` (the status card keyed
+  `waits-on:<dependent>:<prerequisite>`, `apps/daemon/src/inbox/prerequisite-card.ts`; it closes today only while
+  the dependent still names the prerequisite, `runner.ts` about 1657), and the closed task's own `waits-on` cards.
+- **A released task that holds a QUEUED run starts by itself** on the scheduler's next tick; only one with no run is
+  Ready on the Board. The button's confirm text says so: "They start by themselves if they were waiting to run."
+- **Remove takes the same flag.** A prerequisite that was retried and then cancelled is closed through
+  `removeTaskFromBoard` (`tasks.ts`, about 1606), which refuses the same way. Give that path the same option and
+  the same answer; the route and CLI for Remove take `releaseDependents` too. A never-started task with dependents
+  is released the same way.
+- **An already-cancelled task** returns early today and releases nothing: with the flag, a cancelled task that still
+  has edges has them deleted and its dependents answered, so a half-done state can be repaired.
+- **The count on the button** cannot come from `TaskHasDependentsError` (a message only). Count the open tasks whose
+  `dependsOn` includes the task from what the Board has loaded. Close is offered from `board-view.tsx` (about 516),
+  `task-drawer.tsx` (about 961 and 1086), the bulk `needs-you-panel.tsx` (about 426) and `useCloseTask`
+  (`apps/desktop/src/daemon/queries.ts`, about 692). The bulk panel does not offer release; it keeps refusing.
+- **The route's body** is parsed as Start's is (`app.ts`, about 3176: empty text becomes `{}`).
+- **The decision file** says an agent holding the skill token can release its own failed prerequisite's dependents,
+  and why that is acceptable (it is the builder's delegate; the flag is explicit; nothing is destroyed).
