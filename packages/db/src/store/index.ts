@@ -6,6 +6,7 @@ export * from './activity-group';
 export * from './activity-attention';
 export * from './rule-asking';
 export * from './rule-record';
+export * from './base-gate-verdicts';
 export * from './batches';
 export * from './board-columns';
 export * from './card-runs';
