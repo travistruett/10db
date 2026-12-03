@@ -1,6 +1,6 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import type { WorkstreamId } from '@10db/contracts';
+import type { ProjectDto, WorkstreamId } from '@10db/contracts';
 import { getProject, getWorkstreamRow, type DbReader } from '@10db/db';
 import { processAlive } from '../sandbox';
 import { gateLogDir, gateTimeoutFor } from '../verify';
@@ -19,7 +19,7 @@ export function liveGateOf(
 ): LiveGate | null {
   const row = getWorkstreamRow(db, id);
   if (row.gatePid === null || !processAlive(row.gatePid)) return null;
-  const command = getProject(db, row.projectId).gateCommand;
+  const project = getProject(db, row.projectId);
   const dir = gateLogDir(deps.dataDir);
   let newest: { startedAt: number; lastWriteAt: number } | null = null;
   try {
@@ -37,12 +37,23 @@ export function liveGateOf(
   if (newest === null) return null;
   return {
     startedAt: new Date(newest.startedAt).toISOString(),
-    // The limit the runner gave the gate, from the project's gate command's history. A step's own
-    // check command may have had the floor instead; the runner kills the gate at its own limit, so
-    // this one only matters for a gate that outlived it.
-    timeoutMs:
-      command === null
-        ? deps.gateTimeoutFloorMs
-        : gateTimeoutFor(db, row.projectId, command, deps.gateTimeoutFloorMs),
+    timeoutMs: Math.max(
+      deps.gateTimeoutFloorMs,
+      ...checkCommandsOf(project).map((command) =>
+        gateTimeoutFor(db, row.projectId, command, deps.gateTimeoutFloorMs),
+      ),
+    ),
   };
+}
+
+/**
+ * The commands the runner may be running as this project's gate: each step's check, the pre-check and
+ * the full gate. The log doesn't say which one runs, and the runner kills it at its own command's limit,
+ * so the longest of their limits is the latest the gate can still be within its own.
+ */
+function checkCommandsOf(
+  project: Pick<ProjectDto, 'gateCommand' | 'changedCheckCommand' | 'precheckCommand'>,
+): string[] {
+  const commands = [project.gateCommand, project.changedCheckCommand, project.precheckCommand];
+  return [...new Set(commands.filter((command) => command !== null))];
 }
