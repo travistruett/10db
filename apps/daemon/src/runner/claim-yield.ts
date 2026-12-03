@@ -221,7 +221,8 @@ export async function yieldClaimsWhileWaiting(
   const waiting = (row: WorkstreamRow): boolean =>
     row.state === WorkstreamState.WaitingHuman &&
     row.currentSessionId === null &&
-    row.nextAction.kind === 'answer' &&
+    // A run held on a red base waits on the card the same way; the base fix may need its areas.
+    (row.nextAction.kind === 'answer' || row.nextAction.kind === 'base_red') &&
     row.nextAction.inboxId === inboxId;
   const before = getWorkstreamRow(db, id);
   if (!waiting(before) || passHoldingTask(db, getTask(db, before.taskId))) return false;

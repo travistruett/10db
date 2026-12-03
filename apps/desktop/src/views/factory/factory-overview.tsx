@@ -193,7 +193,9 @@ export function FactoryOverview({
   const cardFor = (ws: WorkstreamSummaryDto) => {
     const action = ws.nextAction;
     const named =
-      action.kind === 'answer' ? openCards.find((card) => card.id === action.inboxId) : undefined;
+      action.kind === 'answer' || action.kind === 'base_red'
+        ? openCards.find((card) => card.id === action.inboxId)
+        : undefined;
     return named ?? openCards.find((card) => card.targets.some((t) => t.workstreamId === ws.id));
   };
 
