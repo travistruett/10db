@@ -1,4 +1,4 @@
-import { WorkstreamState, type TaskId, type WorkstreamId } from '@10db/contracts';
+import { ClaimKind, WorkstreamState, type TaskId, type WorkstreamId } from '@10db/contracts';
 import {
   activeClaims,
   dependencyWaits,
@@ -32,6 +32,14 @@ export function owedPark(
   const takenBy = needed.get(row.id) ?? [];
   if (row.state === WorkstreamState.Failed) return { reason: ParkReason.Failed, takenBy };
   if (row.state === WorkstreamState.Cancelled) return { reason: ParkReason.Cancelled, takenBy };
+  // A run waiting on a person, with no session, gives up Your folder when another folder task needs it;
+  // a waiter that needs only one of its areas changes nothing for it.
+  if (row.state === WorkstreamState.WaitingHuman)
+    return row.currentSessionId === null &&
+      row.leaseOwner === null &&
+      takenBy.some((need) => need.kind === ClaimKind.Folder)
+      ? { reason: ParkReason.Taken, takenBy }
+      : null;
   if (row.state !== WorkstreamState.Queued && row.state !== WorkstreamState.PausedLimit)
     return null;
   // A run about to be verified keeps its files: the verification reads them.
@@ -42,7 +50,13 @@ export function owedPark(
     if (parkedClaims(db, row.id).length > 0) return { reason: ParkReason.ClaimWait, takenBy };
     if (queuedBehind(db, row.id) !== null) return { reason: ParkReason.Yield, takenBy };
   }
-  return takenBy.length > 0 ? { reason: ParkReason.Taken, takenBy } : null;
+  // A queued run is between two of its own steps, or waits for a lane or an account, and its steps run
+  // inside its turn: it owes nothing for the folder, only for the claims that own paths.
+  const wanted =
+    row.state === WorkstreamState.Queued
+      ? takenBy.filter((need) => need.kind !== ClaimKind.Folder)
+      : takenBy;
+  return wanted.length > 0 ? { reason: ParkReason.Taken, takenBy: wanted } : null;
 }
 
 /** How long a park that kept its claims waits before the sweep tries it again. */
