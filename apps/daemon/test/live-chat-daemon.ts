@@ -222,6 +222,7 @@ export async function addProject(
       repoPath: daemon.repo,
       defaultRigor: 'light',
       gateCommand: 'true',
+      workspaceMode: 'shared',
       areas: [{ name: 'repo', globs: ['**'] }],
       ...(accountId === null ? {} : { accountId }),
     },

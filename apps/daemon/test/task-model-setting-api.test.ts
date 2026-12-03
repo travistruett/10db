@@ -35,6 +35,7 @@ const seedProject = () =>
     name: 'demo',
     repoPath: repo.path,
     gateCommand: 'true',
+    workspaceMode: 'shared',
     areas: [{ name: 'src', globs: ['src/**'] }],
   });
 

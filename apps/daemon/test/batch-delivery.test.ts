@@ -96,6 +96,7 @@ async function start(systemCheck?: () => Promise<SystemCheck>, prWatchIntervalMs
     name: 'shop',
     repoPath: remote.repo.path,
     gateCommand: 'true',
+    workspaceMode: 'shared',
     defaultRigor: 'light',
     areas: [
       { name: 'api', globs: ['src/api/**'] },
@@ -267,6 +268,7 @@ describe('batch delivery through the daemon', () => {
       name: 'local',
       repoPath: remote.repo.path,
       gateCommand: 'true',
+      workspaceMode: 'shared',
       defaultRigor: 'light',
       areas: [{ name: 'api', globs: ['src/api/**'] }],
     });

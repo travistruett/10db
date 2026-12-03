@@ -60,6 +60,7 @@ async function startedTask() {
     name: 'demo',
     repoPath: repo.path,
     gateCommand: 'true',
+    workspaceMode: 'shared',
     areas: [{ name: 'src', globs: ['src/**'] }],
   });
   const task = await api().post(`/projects/${project.id}/tasks`, TaskDto, {
