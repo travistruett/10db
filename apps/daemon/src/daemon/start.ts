@@ -83,8 +83,8 @@ import {
   listLivePasses,
   listWorkstreamIdsInBatches,
   passOfBatch,
-  countLanes,
   listProjects,
+  liveWorkstreamIds,
   migrateDatabase,
   openDatabase,
   patchAccount,
@@ -418,7 +418,8 @@ import {
   createLaneTempDirs,
   createLoadMonitor,
   createMemoryHold,
-  engineFreeBytes,
+  type EngineMemory,
+  engineMemory,
   systemFreeBytes,
   systemMemoryPressure,
   type LoadMonitorOptions,
@@ -764,11 +765,11 @@ export interface DaemonOptions {
   /**
    * Watch memory pressure and the container engine's free memory and hold new lanes while it is short.
    * Off unless given, so a test never reads the runner's memory; the entry point turns it on unless
-   * `TENDB_DISK=off`. `pressure` and `engineFreeBytes` replace the reads (tests).
+   * `TENDB_DISK=off`. `pressure` and `engine` replace the reads (tests).
    */
   readonly memory?: {
     readonly pressure?: () => Promise<number | null>;
-    readonly engineFreeBytes?: () => Promise<number | null>;
+    readonly engine?: () => Promise<EngineMemory | null>;
   };
   /** Recovery attempts, fix attempts, the gate timeout and the gate slots; merged over the runner defaults. */
   readonly limits?: Partial<RunnerLimits>;
@@ -1582,15 +1583,25 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   });
   // Short memory holds new lanes only, like low disk: a gate, a ship and a teardown are what free it.
   const memoryHold = createMemoryHold({
-    // gateSlots is made below; the hold reads it only once started.
-    busy: () => countLanes(state.db).global > 0 || gateSlots.busy > 0,
+    // gateSlots and the runner are made below; the hold reads them only once started. A lane parked
+    // or waiting on a card is waiting on a person and runs nothing.
+    busy: () => {
+      const live = runner;
+      return (
+        gateSlots.busy > 0 ||
+        (live !== null &&
+          liveWorkstreamIds(state.db).some(
+            (id) => live.isRunning(id) && !live.isParked(id) && !isLaneWaitingOnCard(state.db, id),
+          ))
+      );
+    },
     floorBytes: () => capacitySettings(state.db).memoryFloorGb * 1_000_000_000,
     pressure: opts.memory
       ? (opts.memory.pressure ?? systemMemoryPressure)
       : () => Promise.resolve(null),
-    engineFreeBytes: opts.memory
-      ? (opts.memory.engineFreeBytes ??
-        engineFreeBytes({
+    engine: opts.memory
+      ? (opts.memory.engine ??
+        engineMemory({
           sockets: () => dockerAccess(homedir(), launcher.projectEnv()).sockets,
           wanted: () => listProjects(state.db).some((project) => project.sandboxDocker),
         }))
@@ -3553,8 +3564,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     if (!pageLabelsAbort.signal.aborted) logger.warn({ err: error }, 'page labels not guessed');
   });
   const unsubscribeShip = subscribeShipTrigger(bus, state.db, shipper);
-  // A copy waiting for its turn is cut when the copy in progress ends, and once now: recovery left
-  // a waiting copy as it was, so one whose predecessor ended while the daemon was down goes on.
+  // A copy waiting for room under its project's cap is cut when a copy at work ends, and once now:
+  // recovery left a waiting copy as it was, so one whose room opened while the daemon was down goes on.
   const unsubscribeCopyQueue = subscribeCopyQueue(bus, starter);
   starter.advanceCopyQueue();
   // A pass that closes unsettled gets its Move card, and each closed pass is looked at again; a

@@ -26,7 +26,15 @@ export interface MemoryReading {
   readonly pressure: number | null;
   /** The container engine's memory limit less its containers' use; null with no engine or no read. */
   readonly engineFreeBytes: number | null;
+  /** The engine's whole memory limit, from the same read as `engineFreeBytes`. */
+  readonly engineTotalBytes: number | null;
   readonly floorBytes: number;
+}
+
+/** What one read of the container engine gives. */
+export interface EngineMemory {
+  readonly freeBytes: number;
+  readonly totalBytes: number;
 }
 
 export interface MemoryHold {
@@ -45,7 +53,7 @@ export interface MemoryHoldOptions {
   /** macOS memory pressure, or null when it cannot be read. */
   pressure(): Promise<number | null>;
   /** The container engine's free memory; null with no engine, no project using Docker, or no read. */
-  engineFreeBytes(): Promise<number | null>;
+  engine(): Promise<EngineMemory | null>;
   readonly clock: Clock;
   readonly db: DbReader;
   readonly inbox: Pick<InboxService, 'flag' | 'withdraw'>;
@@ -53,24 +61,38 @@ export interface MemoryHoldOptions {
 }
 
 /**
+ * The engine's free memory at which a hold ends: the floor plus the margin, but never above the
+ * engine's whole memory, which a hold could not bring it past.
+ */
+export function memoryClearBytes(reading: MemoryReading): number {
+  const clear = reading.floorBytes + MEMORY_CLEAR_MARGIN_BYTES;
+  return reading.engineTotalBytes === null ? clear : Math.min(clear, reading.engineTotalBytes);
+}
+
+/**
  * Whether new lanes wait, from one reading. Holds on critical pressure, on a warning while 10db has
  * something running (with nothing running a warning is the builder's own apps, which holding
  * cannot ease), and when the engine's free memory is under a floor above 0. Once held it lets go
  * only when none of those holds and the engine's free memory is a margin above the floor, so it
- * does not flap at the edge. A reading that is null never holds.
+ * does not flap at the edge (`memoryClearBytes`). An engine whose whole memory is at or under the
+ * floor is ignored: holding cannot ease it. A reading that is null never holds.
  */
 export function memoryHolds(input: {
   readonly reading: MemoryReading;
   readonly busy: boolean;
   readonly held: boolean;
 }): boolean {
-  const { pressure, engineFreeBytes, floorBytes } = input.reading;
-  const engineOn = floorBytes > 0 && engineFreeBytes !== null;
+  const { pressure, engineFreeBytes, engineTotalBytes, floorBytes } = input.reading;
+  const engineOn =
+    floorBytes > 0 &&
+    engineFreeBytes !== null &&
+    engineTotalBytes !== null &&
+    engineTotalBytes > floorBytes;
   const pressured = pressure === PRESSURE_CRITICAL || (pressure === PRESSURE_WARNING && input.busy);
   if (pressured) return true;
   if (!engineOn) return false;
   if (engineFreeBytes < floorBytes) return true;
-  return input.held && engineFreeBytes < floorBytes + MEMORY_CLEAR_MARGIN_BYTES;
+  return input.held && engineFreeBytes < memoryClearBytes(input.reading);
 }
 
 function errorText(error: unknown): string {
@@ -86,10 +108,11 @@ function errorText(error: unknown): string {
  * the hold clears; a card a run before this one left open is withdrawn when the hold is made.
  */
 export function createMemoryHold(opts: MemoryHoldOptions): MemoryHold {
-  let latest: { pressure: number | null; engineFreeBytes: number | null } = {
-    pressure: null,
-    engineFreeBytes: null,
-  };
+  let latest: {
+    pressure: number | null;
+    engineFreeBytes: number | null;
+    engineTotalBytes: number | null;
+  } = { pressure: null, engineFreeBytes: null, engineTotalBytes: null };
   let held = false;
   let idleSince: number | null = null;
   let card: { readonly id: InboxItemId; body: string } | null = null;
@@ -114,7 +137,7 @@ export function createMemoryHold(opts: MemoryHoldOptions): MemoryHold {
   }
 
   function raise(now: MemoryReading): void {
-    const content = memoryCard(now);
+    const content = memoryCard(now, memoryClearBytes(now));
     if (card?.body === content.body) return;
     const projectId = projectForMachineCard(opts.db);
     if (projectId === null) return;
@@ -182,11 +205,17 @@ export function createMemoryHold(opts: MemoryHoldOptions): MemoryHold {
     if (inFlight) return;
     inFlight = true;
     try {
-      const [pressure, engineFreeBytes] = await Promise.all([
+      const [pressure, engine] = await Promise.all([
         opts.pressure().catch(() => null),
-        opts.engineFreeBytes().catch(() => null),
+        opts.engine().catch(() => null),
       ]);
-      latest = { pressure, engineFreeBytes };
+      // A sample that ends after stop() touches nothing: the inbox and the database may be closed.
+      if (!running) return;
+      latest = {
+        pressure,
+        engineFreeBytes: engine?.freeBytes ?? null,
+        engineTotalBytes: engine?.totalBytes ?? null,
+      };
       evaluate();
     } finally {
       inFlight = false;
@@ -210,7 +239,11 @@ export function createMemoryHold(opts: MemoryHoldOptions): MemoryHold {
     start() {
       if (running) return;
       running = true;
-      void sample().finally(schedule);
+      void sample()
+        .catch((error: unknown) => {
+          opts.logger.error({ err: errorText(error) }, 'could not sample memory');
+        })
+        .finally(schedule);
     },
     stop() {
       running = false;

@@ -658,8 +658,13 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
   function launchQueued(snapshot: CheckoutSnapshot): number {
     const launchedIds = new Set<WorkstreamId>();
     needs = new Map();
-    if (opts.advanceCopyQueue && !opts.held?.() && queuedCopyBatchIds(db).length > 0)
-      opts.advanceCopyQueue();
+    // A throw here must never stop the lane launches below.
+    try {
+      if (opts.advanceCopyQueue && !opts.held?.() && queuedCopyBatchIds(db).length > 0)
+        opts.advanceCopyQueue();
+    } catch (error) {
+      opts.logger.error({ err: error }, 'could not advance the copy queue');
+    }
     const launched = launchAndRecord(snapshot, launchedIds);
     freeAwaitedClaims(launchedIds);
     void sweep?.run(needs);

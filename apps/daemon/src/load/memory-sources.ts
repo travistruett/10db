@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-import { distinctSockets, engineCall } from '../sandbox';
+import type { EngineMemory } from './memory';
+import { ContainerEngineError, distinctSockets, engineCall } from '../sandbox';
 
 const run = promisify(execFile);
 
@@ -49,12 +50,12 @@ const ContainerStats = z.object({
 
 async function getJson(socket: string, path: string): Promise<unknown> {
   const { status, bytes } = await engineCall(socket, 'GET', path, READ_LIMIT_MS);
-  if (status !== 200) throw new Error(`${path} answered ${String(status)}`);
+  if (status !== 200) throw new ContainerEngineError(`${path} answered ${String(status)}`);
   return JSON.parse(bytes.toString('utf8'));
 }
 
-/** The engine's memory limit less what its running containers use (page cache left out), or null with no engine. */
-async function freeOnSocket(socket: string): Promise<number | null> {
+/** The engine's memory limit and that less what its running containers use (page cache left out); null with no engine. */
+async function memoryOnSocket(socket: string): Promise<EngineMemory | null> {
   try {
     const { MemTotal } = EngineInfo.parse(await getJson(socket, '/info'));
     const containers = ContainerList.parse(await getJson(socket, '/containers/json'));
@@ -67,7 +68,10 @@ async function freeOnSocket(socket: string): Promise<number | null> {
         return Math.max(0, (memory.usage ?? 0) - cache);
       }),
     );
-    return Math.max(0, MemTotal - used.reduce((sum, bytes) => sum + bytes, 0));
+    return {
+      freeBytes: Math.max(0, MemTotal - used.reduce((sum, bytes) => sum + bytes, 0)),
+      totalBytes: MemTotal,
+    };
   } catch {
     // No engine behind the socket, a slow one and one that answers wrongly are all no reading.
     return null;
@@ -75,18 +79,21 @@ async function freeOnSocket(socket: string): Promise<number | null> {
 }
 
 /**
- * The container engine's free memory: the lowest over the sockets that answer, or null when none
- * does or when `wanted()` says no project uses Docker. OrbStack reports its ceiling as `MemTotal`,
- * so the figure reads high there.
+ * The container engine's memory: the socket with the least free over those that answer, or null when
+ * none does or when `wanted()` says no project uses Docker. OrbStack reports its ceiling as
+ * `MemTotal`, so the figure reads high there.
  */
-export function engineFreeBytes(opts: {
+export function engineMemory(opts: {
   sockets(): readonly string[];
   wanted(): boolean;
-}): () => Promise<number | null> {
+}): () => Promise<EngineMemory | null> {
   return async () => {
     if (!opts.wanted()) return null;
-    const free = await Promise.all(distinctSockets(opts.sockets()).map(freeOnSocket));
-    const known = free.filter((bytes): bytes is number => bytes !== null);
-    return known.length === 0 ? null : Math.min(...known);
+    const read = await Promise.all(distinctSockets(opts.sockets()).map(memoryOnSocket));
+    let lowest: EngineMemory | null = null;
+    for (const memory of read)
+      if (memory !== null && (lowest === null || memory.freeBytes < lowest.freeBytes))
+        lowest = memory;
+    return lowest;
   };
 }

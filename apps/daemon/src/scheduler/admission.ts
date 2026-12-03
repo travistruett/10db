@@ -8,6 +8,7 @@ import { countLanes, countWorkstreams, type DbReader } from '@10db/db';
 import {
   CLEAR_MARGIN_BYTES,
   gigabytes,
+  memoryClearBytes,
   memoryShortage,
   type DiskHold,
   type LoadGuard,
@@ -53,7 +54,7 @@ export function admissionHolds(facts: AdmissionFacts): AdmissionHoldDto[] {
   if (memory !== null)
     holds.push({
       kind: AdmissionHoldKind.Memory,
-      line: `New lanes wait: memory is short (${memoryShortage(memory)}). They start again when it eases.`,
+      line: `New lanes wait: memory is short (${memoryShortage(memory, memoryClearBytes(memory))}). They start again when it eases.`,
     });
   if (lanes.running >= lanes.cap && lanes.queued > 0)
     holds.push({
@@ -113,7 +114,11 @@ export function createAdmission(opts: AdmissionOptions): Admission {
         }),
         freeBytes: reading.freeBytes,
         diskFloorBytes: reading.floorBytes,
-        memory,
+        memory: {
+          pressure: memory.pressure,
+          engineFreeBytes: memory.engineFreeBytes,
+          floorBytes: memory.floorBytes,
+        },
         lanesRunning: running,
         machineLaneCap: cap,
       };

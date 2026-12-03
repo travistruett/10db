@@ -101,8 +101,8 @@ export interface BatchStarter {
   startBatch(projectId: ProjectId, input: BatchStartInput): BatchDto[];
   /**
    * One task in a local project that works in a separate copy: a new batch of its own, cut at once, or,
-   * while another copy of the project is unfinished, held until that copy ships or is abandoned
-   * (`advanceCopyQueue` then cuts it); a dependent of a task that is held joins its batch. Otherwise one
+   * while the project has as many copies at work as its lane cap allows, held until one ships or is
+   * abandoned (`advanceCopyQueue` then cuts it); a dependent of a task that is held joins its batch. Otherwise one
    * task in a pull-request project: in Your folder, a member of the open shared batch or a new
    * one titled after it; in a separate copy, always a new batch of its own.
    */

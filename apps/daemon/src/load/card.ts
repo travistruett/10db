@@ -122,11 +122,14 @@ export function diskCard(reading: {
 }
 
 /** What is short, in a clause: the sentence of the admission line and the card both say it. */
-export function memoryShortage(reading: {
-  readonly pressure: number | null;
-  readonly engineFreeBytes: number | null;
-  readonly floorBytes: number;
-}): string {
+export function memoryShortage(
+  reading: {
+    readonly pressure: number | null;
+    readonly engineFreeBytes: number | null;
+    readonly floorBytes: number;
+  },
+  clearBytes: number,
+): string {
   const parts: string[] = [];
   if (reading.pressure === 4) parts.push('macOS reports critical memory pressure');
   else if (reading.pressure === 2) parts.push('macOS reports memory pressure while tasks run');
@@ -138,18 +141,29 @@ export function memoryShortage(reading: {
     parts.push(
       `the container engine has ${gigabytes(reading.engineFreeBytes)} GB free, below the ${gigabytes(reading.floorBytes)} GB floor`,
     );
+  else if (
+    reading.floorBytes > 0 &&
+    reading.engineFreeBytes !== null &&
+    reading.engineFreeBytes < clearBytes
+  )
+    parts.push(
+      `the container engine has ${gigabytes(reading.engineFreeBytes)} GB free; new tasks start again at ${gigabytes(clearBytes)} GB`,
+    );
   return parts.length === 0 ? 'memory is easing' : parts.join('; ');
 }
 
 /** The one card the builder gets when memory has held new tasks for ten minutes with nothing of 10db's running. */
-export function memoryCard(reading: {
-  readonly pressure: number | null;
-  readonly engineFreeBytes: number | null;
-  readonly floorBytes: number;
-}): OverloadCard {
+export function memoryCard(
+  reading: {
+    readonly pressure: number | null;
+    readonly engineFreeBytes: number | null;
+    readonly floorBytes: number;
+  },
+  clearBytes: number,
+): OverloadCard {
   return {
     title: 'Memory is short: 10db is holding new tasks',
-    body: `${memoryShortage(reading)}, and nothing of 10db's is running, so quitting apps or stopping containers is what frees it. 10db starts new tasks again by itself when it eases. The Memory Floor in Capacity sets the container engine's limit; 0 turns it off.`,
+    body: `${memoryShortage(reading, clearBytes)}, and nothing of 10db's is running, so quitting apps or stopping containers is what frees it. 10db starts new tasks again by itself when it eases. The Memory Floor in Capacity sets the container engine's limit; 0 turns it off.`,
     foldKey: MEMORY_FOLD_KEY,
   };
 }
