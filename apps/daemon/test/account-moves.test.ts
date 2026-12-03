@@ -65,6 +65,7 @@ async function runOnFallback(book: FakeScriptBook) {
     name: 'demo',
     repoPath: repo.path,
     gateCommand: 'true',
+    workspaceMode: 'shared',
     defaultRigor: 'light',
     areas: [{ name: 'src', globs: ['src/**'] }],
     fallbackAccountId: fallback.id,

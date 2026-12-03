@@ -129,6 +129,7 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
       handoffPct: 40,
       nudgePct: 50,
       delivery: 'local',
+      workspaceMode: 'shared',
     },
   });
   expect(created.ok()).toBe(true);

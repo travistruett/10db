@@ -110,6 +110,7 @@ describe('a restart with a chat in your terminal', () => {
       name: 'shop',
       repoPath: remote.repo.path,
       gateCommand: 'true',
+      workspaceMode: 'shared',
       defaultRigor: 'light',
       areas: [{ name: 'api', globs: ['src/api/**'] }],
       delivery: 'pull_request',

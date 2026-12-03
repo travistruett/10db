@@ -156,6 +156,7 @@ describe('a suite’s live run, through the daemon', () => {
       name: 'p',
       repoPath: repo.path,
       gateCommand: 'true',
+      workspaceMode: 'shared',
       defaultRigor: 'light',
       areas: [{ name: 'src', globs: ['src/**'] }],
     });
@@ -223,6 +224,7 @@ describe('a suite’s live run, through the daemon', () => {
       name: 'p',
       repoPath: repo.path,
       gateCommand: 'true',
+      workspaceMode: 'shared',
       defaultRigor: 'light',
       areas: [{ name: 'src', globs: ['src/**'] }],
     });
@@ -317,6 +319,7 @@ describe('a run a crash left', () => {
       name: 'p',
       repoPath: repo.path,
       gateCommand: 'true',
+      workspaceMode: 'shared',
       defaultRigor: 'light',
       areas: [{ name: 'src', globs: ['src/**'] }],
     });
@@ -462,6 +465,7 @@ describe('a model sweep, through the daemon', () => {
       name: 'p',
       repoPath: repo.path,
       gateCommand: 'true',
+      workspaceMode: 'shared',
       defaultRigor: 'light',
       areas: [{ name: 'src', globs: ['src/**'] }],
     });
@@ -657,6 +661,7 @@ describe('a model sweep, through the daemon', () => {
       name: 'p',
       repoPath: repo.path,
       gateCommand: 'true',
+      workspaceMode: 'shared',
       defaultRigor: 'light',
       areas: [{ name: 'src', globs: ['src/**'] }],
     });

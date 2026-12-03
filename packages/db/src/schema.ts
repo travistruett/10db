@@ -382,8 +382,13 @@ export const projects = sqliteTable('projects', {
     .$type<string[]>()
     .notNull()
     .default(sql`'[]'`),
-  /** Where a new task works unless it says otherwise; each task keeps its own (`tasks.workspace_mode`). */
-  workspaceMode: text('workspace_mode').$type<WorkspaceMode>().notNull().default('shared'),
+  /**
+   * Where a new task works unless it says otherwise; each task keeps its own (`tasks.workspace_mode`).
+   * insertProject always writes this, `delivery` and `local_copies` together, resolved by
+   * `ProjectInput`; the column defaults serve only a row written without the store, and with
+   * `delivery` local and `local_copies` off they describe a row patchProject would refuse.
+   */
+  workspaceMode: text('workspace_mode').$type<WorkspaceMode>().notNull().default('worktree'),
   /** Ignored directories of the main checkout a new worktree gets copies of. */
   worktreeSeed: text('worktree_seed', { mode: 'json' })
     .$type<string[]>()

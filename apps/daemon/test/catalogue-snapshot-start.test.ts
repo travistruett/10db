@@ -72,6 +72,7 @@ describe('a daemon started with the catalogue fetch off and a snapshot', () => {
       name: 'snapshot',
       repoPath: repo.path,
       gateCommand: 'test -d src',
+      workspaceMode: 'shared',
       defaultRigor: 'light',
       areas: [{ name: 'a', globs: ['src/a/**'] }],
     });

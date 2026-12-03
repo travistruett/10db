@@ -1,42 +1,23 @@
 import { Delivery, WorkspaceMode } from '@10db/contracts';
-import { Radio, Stack } from '@mantine/core';
+import { Radio, Stack, Text } from '@mantine/core';
+import { FOLDER_EXPERIMENTAL_LINE } from '../board/placement';
 import { ChoiceCard } from './delivery-field';
 
 const NEEDS_GATE = 'Needs a gate command.';
 
 const SEVERAL = 'Several tasks run at the same time.';
 
-/** The two lines each card says for a delivery; every sentence is a fact of that mode and delivery. */
-function cardLines(
-  delivery: Delivery,
-  mode: WorkspaceMode,
-  baseBranch: string,
-): readonly [string, string] {
-  if (delivery === Delivery.PullRequest) {
-    return mode === WorkspaceMode.Worktree
-      ? [
-          'Each task works in its own git worktree and opens a pull request. Your folder is left alone.',
-          SEVERAL,
-        ]
-      : [
-          'Tasks work in your folder on a new branch, one at a time, and you see each change in your editor.',
-          'The work goes up as one pull request; your folder must be clean to start.',
-        ];
-  }
-  return mode === WorkspaceMode.Worktree
-    ? [
-        `Each task works in its own git worktree. After review and the gate pass, ${baseBranch === '' ? 'the base branch' : baseBranch} moves to its work.`,
-        SEVERAL,
-      ]
-    : [
-        'Commits go to the branch you have out, and you see each change in your editor.',
-        'One task runs at a time; the others wait for the folder.',
-      ];
-}
-
-/** The mode setup starts on: copies for pull requests, your folder for Commit Directly. */
-export function recommendedMode(delivery: Delivery): WorkspaceMode {
-  return delivery === Delivery.PullRequest ? WorkspaceMode.Worktree : WorkspaceMode.Shared;
+/** The two lines the Separate Copies card says for a delivery; each sentence is a fact of it. */
+function copyLines(delivery: Delivery, baseBranch: string): readonly [string, string] {
+  if (delivery === Delivery.PullRequest)
+    return [
+      'Each task works in its own git worktree and opens a pull request. Your folder is left alone.',
+      SEVERAL,
+    ];
+  return [
+    `Each task works in its own git worktree. After review and the gate pass, ${baseBranch === '' ? 'the base branch' : baseBranch} moves to its work.`,
+    SEVERAL,
+  ];
 }
 
 export interface WhereTasksWorkFieldProps {
@@ -49,7 +30,10 @@ export interface WhereTasksWorkFieldProps {
   readonly baseBranch: string;
 }
 
-/** Where new tasks work: your folder or a copy each, with what each costs and the recommended one marked. */
+/**
+ * Where new tasks work: Separate Copies, recommended and first, then Your Folder under Advanced,
+ * marked experimental.
+ */
 export function WhereTasksWorkField({
   delivery,
   mode,
@@ -57,9 +41,8 @@ export function WhereTasksWorkField({
   hasGate,
   baseBranch,
 }: WhereTasksWorkFieldProps) {
-  const recommended = recommendedMode(delivery);
   const copiesBlocked = delivery === Delivery.Local && !hasGate;
-  const copyLines = cardLines(delivery, WorkspaceMode.Worktree, baseBranch);
+  const lines = copyLines(delivery, baseBranch);
   return (
     <Radio.Group
       label="Where Tasks Work"
@@ -70,17 +53,20 @@ export function WhereTasksWorkField({
     >
       <Stack mt="xs" gap="xs">
         <ChoiceCard
-          value={WorkspaceMode.Shared}
-          title="Your Folder"
-          lines={cardLines(delivery, WorkspaceMode.Shared, baseBranch)}
-          recommended={recommended === WorkspaceMode.Shared}
-        />
-        <ChoiceCard
           value={WorkspaceMode.Worktree}
           title="Separate Copies"
-          lines={copiesBlocked ? [copyLines[0], NEEDS_GATE] : copyLines}
-          recommended={recommended === WorkspaceMode.Worktree}
+          lines={copiesBlocked ? [lines[0], NEEDS_GATE] : lines}
+          recommended
           disabled={copiesBlocked}
+        />
+        <Text size="xs" c="dimmed" mt="xs">
+          Advanced
+        </Text>
+        <ChoiceCard
+          value={WorkspaceMode.Shared}
+          title="Your Folder"
+          lines={[FOLDER_EXPERIMENTAL_LINE]}
+          experimental
         />
       </Stack>
     </Radio.Group>

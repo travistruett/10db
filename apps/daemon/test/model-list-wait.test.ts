@@ -71,6 +71,7 @@ describe('a daemon with no catalogue to build profiles from', () => {
       name: 'wait',
       repoPath: repo.path,
       gateCommand: 'test -d src',
+      workspaceMode: 'shared',
       defaultRigor: 'light',
       areas: [{ name: 'a', globs: ['src/a/**'] }],
     });

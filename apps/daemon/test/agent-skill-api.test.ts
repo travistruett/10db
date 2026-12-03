@@ -48,6 +48,7 @@ beforeEach(async () => {
     name: 'demo',
     repoPath: realpathSync(repo.path),
     gateCommand: 'make gate',
+    workspaceMode: 'shared',
     areas: [{ name: 'src', globs: ['src/**'] }],
   });
 });

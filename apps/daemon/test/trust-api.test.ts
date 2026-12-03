@@ -111,6 +111,7 @@ const project = async (path: string, name: string) =>
     name,
     repoPath: path,
     gateCommand: 'true',
+    workspaceMode: 'shared',
     defaultRigor: 'light',
     areas: [{ name: 'src', globs: ['src/**'] }],
   });

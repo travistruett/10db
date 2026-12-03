@@ -132,21 +132,39 @@ describe('the placement proposed when a task is made', () => {
   ] as const)(
     'is the same through the API and create_task for %s',
     async (_name, made, expected) => {
-      const { id } = await project();
+      const { id } = await project({ workspaceMode: 'shared' });
       const { viaApi, viaMcp } = await makeBoth(id, made as unknown as Made);
       expect(viaApi).toMatchObject(expected);
       expect(viaMcp).toMatchObject(expected);
     },
   );
 
-  it("follows the project's default and its isolate list, which the project API reads and changes", async () => {
-    const created = await project({ workspaceMode: 'worktree' });
+  it("follows the project's default, separate copies unless asked otherwise, and its isolate list, which the project API reads and changes", async () => {
+    const created = await project();
+    expect(created.workspaceMode).toBe('worktree');
     expect(created.isolate).toEqual(['migrations', 'deps']);
     const task = { areas: ['contracts'] };
-    expect((await makeBoth(created.id, task)).viaApi).toMatchObject({
-      workspaceMode: 'worktree',
-      placementReason: null,
-    });
+    const first = await makeBoth(created.id, task);
+    for (const made of [first.viaApi, first.viaMcp])
+      expect(made).toMatchObject({ workspaceMode: 'worktree', placementReason: null });
+    const local = createTempRepo();
+    const gateless = createTempRepo();
+    try {
+      expect(
+        await project({ name: 'local', repoPath: local.path, delivery: 'local' }),
+      ).toMatchObject({ workspaceMode: 'worktree', localCopies: true });
+      expect(
+        await project({
+          name: 'gateless',
+          repoPath: gateless.path,
+          delivery: 'local',
+          gateCommand: null,
+        }),
+      ).toMatchObject({ workspaceMode: 'shared', localCopies: false });
+    } finally {
+      local.cleanup();
+      gateless.cleanup();
+    }
     const changed = await api().patch(`/projects/${created.id}`, ProjectDto, {
       workspaceMode: 'shared',
       isolate: ['migrations', 'deps', 'contracts'],

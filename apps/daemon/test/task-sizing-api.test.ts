@@ -110,6 +110,7 @@ async function start(sizingWaitMs: number, extra: Record<string, unknown> = {}) 
     name: 'demo',
     repoPath: repo.path,
     gateCommand: 'true',
+    workspaceMode: 'shared',
     areas: [{ name: 'src', globs: ['src/**'] }],
     ...extra,
   });

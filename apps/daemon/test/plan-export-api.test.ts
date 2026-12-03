@@ -50,6 +50,7 @@ async function importedPlan() {
     name: 'demo',
     repoPath: repo.path,
     gateCommand: 'true',
+    workspaceMode: 'shared',
     areas: [
       { name: 'api', globs: ['src/api/**'] },
       { name: 'ui', globs: ['src/ui/**'] },

@@ -68,6 +68,7 @@ export async function createProject(
       handoffPct: 40,
       nudgePct: 50,
       delivery,
+      workspaceMode: 'shared',
     },
   });
   expect(created.ok()).toBe(true);
