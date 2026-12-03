@@ -21,6 +21,8 @@ export interface WorkingLineProps {
   readonly startedAt?: string;
   /** The screen's own words and controls after the line (a page's files so far and Show Log). */
   readonly extra?: ReactNode;
+  /** What the line says while the session starts; a screen that has nothing to wake (a docked discussion) says its own. */
+  readonly starting?: string;
 }
 
 /** A turn is under way in these states, so the line's clock keeps counting through them. */
@@ -59,10 +61,11 @@ function lineOf(
   streaming: Streaming,
   tool: string | undefined,
   elapsedMs: number,
+  starting: string,
 ): { readonly words: string; readonly mark: 'dot' | 'pause' | null } | null {
   switch (conversation.state) {
     case ConversationState.Starting:
-      return { words: 'Waking up the session…', mark: 'dot' };
+      return { words: starting, mark: 'dot' };
     case ConversationState.Running: {
       if (streaming === 'reasoning') return { words: 'Thinking…', mark: 'dot' };
       if (streaming === 'text') return { words: 'Writing…', mark: 'dot' };
@@ -121,9 +124,16 @@ export function toolDoing(call: ToolCallView): string {
   }
 }
 
-export function WorkingLine({ conversation, streaming, tool, startedAt, extra }: WorkingLineProps) {
+export function WorkingLine({
+  conversation,
+  streaming,
+  tool,
+  startedAt,
+  extra,
+  starting = 'Waking up the session…',
+}: WorkingLineProps) {
   const elapsedMs = useTurnElapsed(IN_TURN.has(conversation.state), startedAt);
-  const line = lineOf(conversation, streaming, tool, elapsedMs);
+  const line = lineOf(conversation, streaming, tool, elapsedMs, starting);
   if (line === null) return null;
   return (
     <Group gap="xs" px="md" pt={4} pb="xs" wrap="nowrap" style={{ flex: 'none' }}>

@@ -25,6 +25,7 @@ import { useDaemon } from './provider';
 export const chatKeys = {
   all: ['chats'],
   open: ['chats', 'open'],
+  one: (id: ChatId) => ['chats', 'one', id] as const,
   recent: (projectId: ProjectId) => ['chats', 'recent', projectId] as const,
   models: (projectId: ProjectId, accountId: AccountId | null = null) =>
     ['chat-models', projectId, accountId] as const,
@@ -49,6 +50,32 @@ export function useOpenChats() {
     queryKey: chatKeys.open,
     queryFn: async () => readJson(await client.chats.$get({ query: { open: '1' } }), ChatList),
   });
+}
+
+/** One chat by id, open, closed or archived: a discussion's chat is read this way, since its tab may be closed. */
+export function useChat(id: ChatId | null) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: id === null ? ['chats', 'one', 'none'] : chatKeys.one(id),
+    queryFn: async () =>
+      id === null
+        ? Promise.reject(new Error('No chat'))
+        : readJson(await client.chats[':chatId'].$get({ param: { chatId: id } }), ChatDto),
+    enabled: id !== null,
+  });
+}
+
+/** Reads a chat by id now, for a chat that was only just made. */
+export function useReadChat(): (id: ChatId) => Promise<ChatDto> {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return (id) =>
+    queryClient.query({
+      queryKey: chatKeys.one(id),
+      queryFn: async () =>
+        readJson(await client.chats[':chatId'].$get({ param: { chatId: id } }), ChatDto),
+      staleTime: 0,
+    });
 }
 
 /**

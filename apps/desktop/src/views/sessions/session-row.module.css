@@ -43,14 +43,6 @@
   font-size: var(--mantine-font-size-sm);
 }
 
-.title[data-fresh] {
-  color: var(--mantine-color-dimmed);
-}
-
-.row[data-selected] .title[data-fresh] {
-  color: var(--mantine-color-bright);
-}
-
 .end {
   flex: none;
   min-width: 14px;

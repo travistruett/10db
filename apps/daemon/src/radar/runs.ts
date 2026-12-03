@@ -45,7 +45,7 @@ import type { Logger } from '../log';
 import { radarStarterLine } from './first-message';
 import { postRunNotice, type RunNoticeInbox } from './report-notice';
 
-// A Radar run's lifecycle: made by Research It, opened as a conversation of its own on the explore engine,
+// A Radar run's lifecycle: made by Check, opened as a conversation of its own on the explore engine,
 // settled once, by the report it files, by a turn that ends without one, or by its deadline.
 
 /** The fewest milliseconds between two writes of a run's token count. */
@@ -72,7 +72,7 @@ interface Flight {
   countedAt: number;
 }
 
-/** What starts a run: a Research It box, a topic's rhythm, or Run Now. */
+/** What starts a run: a Check box, a topic's rhythm, or Run Now. */
 export interface RunStart {
   readonly trigger: ResearchTrigger;
   readonly input: string;
@@ -165,7 +165,7 @@ export function createRadarRuns(deps: RadarRunsDeps): RadarRuns {
     if (projectId === undefined) return;
     try {
       const topic = run.topicId === null ? null : getResearchTopic(state.db, run.topicId);
-      // Only a scheduled report is quiet by default; Research It and Run Now are the builder's own asks.
+      // Only a scheduled report is quiet by default; Check and Run Now are the builder's own asks.
       const tellMe = topic?.tellMe ?? getRadarSettings(state.db).tellMe;
       postRunNotice(deps.inbox, projectId, run, {
         label: run.name ?? topic?.name ?? null,

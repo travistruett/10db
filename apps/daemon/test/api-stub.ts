@@ -74,6 +74,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     conversationFiles: none,
     openChats: () => [],
     recentChats: () => [],
+    getChat: none,
     searchChats: none,
     createChat: none,
     discussGoal: none,

@@ -127,7 +127,7 @@ export function RadarSection() {
         <SettingsCard>
           <SettingRow
             label="Pause Radar"
-            description="Stops every scheduled topic. Research It still runs."
+            description="Stops every scheduled topic. Check still runs."
           >
             <Group justify="flex-end">
               <Switch

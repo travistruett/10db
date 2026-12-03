@@ -5,8 +5,8 @@
   --tooltip-color: var(--mantine-color-bright);
   border: 1px solid var(--mantine-color-default-border);
   box-shadow: var(--mantine-shadow-sm);
-  font-size: 12px;
-  padding: 3px 8px;
+  font-size: 13px;
+  padding: 4px 9px;
   border-radius: 6px;
 }
 

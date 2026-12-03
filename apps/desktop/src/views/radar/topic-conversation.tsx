@@ -67,26 +67,8 @@ export const TOPIC_COPY: DockedCopy = {
   modelChip: false,
 };
 
-/** What a report's or a finding's discussion is about. */
-export type DiscussionAbout = 'report' | 'finding';
-
-/**
- * A report's or a finding's discussion. Its setup message is the fixed one the daemon sends (a line naming the id,
- * then "Let's talk about this Radar …"), so a message of the builder's own that starts with "Radar" still shows.
- */
-export function discussionCopy(about: DiscussionAbout): DockedCopy {
-  return {
-    label: 'Radar discussion',
-    setup: /^Radar (finding|report) \S+\n\nLet's talk about this Radar (finding|report)\./,
-    placeholder: (assistant) =>
-      assistant === null ? `Ask about this ${about}` : `Ask ${assistant} about this ${about}`,
-    intro: null,
-    modelChip: true,
-  };
-}
-
 /** The Sessions model chip for a docked chat: a change takes effect between turns. */
-function DockedModel({
+export function DockedModel({
   chat,
   model,
   effort,

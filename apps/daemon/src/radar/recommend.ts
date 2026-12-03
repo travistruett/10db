@@ -226,12 +226,14 @@ export function recommend(input: RecommendInput): TopicRecommendation[] {
       release: { source: entry.source, name: entry.watch, level: ReleaseLevel.Minor },
       displayName: entry.displayName,
       why: whyOf(input.project, use),
+      version: use.exact ? use.version : null,
     }));
   if (agentOpen)
     ranked.push({
       release: { source: ReleaseSource.Github, name: agent.repository, level: ReleaseLevel.Minor },
       displayName: agent.displayName,
       why: `${input.project} runs on ${agent.displayName}`,
+      version: null,
     });
   return ranked;
 }

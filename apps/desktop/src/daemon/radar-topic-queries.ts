@@ -1,13 +1,18 @@
 import {
+  TopicEvery,
+  type Effort,
   RadarSearchDto,
   RadarSearchStatusDto,
   RadarSettingsDto,
+  RunTargetDto,
   ResearchRunDto,
   ResearchTopicDetailDto,
   ResearchTopicDto,
   ResearchTopicListDto,
   TopicRecommendationsDto,
+  type AccountId,
   type ProjectId,
+  type ResearchProjects,
   type ResearchTopicId,
   type ResearchTopicPatch,
   type StartTopicDraftBody,
@@ -183,6 +188,55 @@ export function useDeleteTopic(id: ResearchTopicId) {
   });
 }
 
+/**
+ * Watch weekly: an idea saved as a topic and its first run started, through the draft, Save Topic and Run Now
+ * the editor uses. A template on a monthly or daily rhythm is moved to weekly; a release watch checks weekly.
+ */
+export function useStartWatch() {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async ({
+      draft,
+      objective,
+      model,
+      effort,
+    }: {
+      readonly draft: StartTopicDraftBody;
+      /** The builder's own words when they changed the idea's question; null keeps the topic's objective. */
+      readonly objective: string | null;
+      readonly model: string | null;
+      readonly effort: Effort | null;
+    }) => {
+      const made = await readJson(
+        await client.radar.topics.draft.$post({ json: draft }),
+        ResearchTopicDto,
+      );
+      const param = { id: made.id };
+      const everyDay =
+        made.rhythm !== null &&
+        (made.rhythm.every === TopicEvery.Daily || made.rhythm.every === TopicEvery.Monthly);
+      const patch: ResearchTopicPatch = {
+        ...(objective === null ? {} : { objective }),
+        ...(everyDay ? { rhythm: { every: TopicEvery.Weekly, weekday: 1, time: '09:00' } } : {}),
+        ...(model === null ? {} : { model }),
+        ...(effort === null ? {} : { effort }),
+      };
+      if (Object.keys(patch).length > 0)
+        await readJson(
+          await client.radar.topics[':id'].$patch({ param, json: patch }),
+          ResearchTopicDto,
+        );
+      await readJson(await client.radar.topics[':id'].save.$post({ param }), ResearchTopicDto);
+      return readJson(await client.radar.topics[':id'].run.$post({ param }), ResearchRunDto);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: radarKeys.all });
+    },
+  });
+}
+
 /** Run Now; on a draft, Run Once Now. */
 export function useRunTopic(id: ResearchTopicId) {
   const { client } = useDaemon();
@@ -214,6 +268,34 @@ export function usePutRadarSettings() {
       queryClient.setQueryData(topicKeys.settings, saved);
       void queryClient.invalidateQueries({ queryKey: radarKeys.all });
     },
+  });
+}
+
+/**
+ * The project and account a run over these projects would use, as the daemon resolves them for the launch.
+ * Nothing is asked while no project is chosen.
+ */
+export function useRunTarget(projects: ResearchProjects | null, account: AccountId | null) {
+  const { client } = useDaemon();
+  const param =
+    projects === null
+      ? null
+      : 'all' in projects
+        ? 'all'
+        : projects.ids.length === 0
+          ? null
+          : projects.ids.join(',');
+  return useQuery({
+    queryKey: ['radar', 'run-target', param, account] as const,
+    enabled: param !== null,
+    queryFn: async () =>
+      readJson(
+        await client.radar['run-target'].$get({
+          query: { projects: param ?? 'all', ...(account === null ? {} : { account }) },
+        }),
+        RunTargetDto,
+      ),
+    placeholderData: keepPreviousData,
   });
 }
 
