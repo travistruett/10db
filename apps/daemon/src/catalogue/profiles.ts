@@ -124,7 +124,11 @@ export function reconcileProfiles(ctx: WriteContext, catalogue: Catalogue): void
     const own = ownEntry(offer);
     if (offer.fit === 'runs' && offer.ranked && own) entries.set(own.id, own);
   }
-  const tiers = deriveTiers([...entries.values()], new Set(entries.keys()));
+  // Supersession reads every maker's own entries, offered or not, so a newer model nobody offers still retires an older one.
+  const wholeCatalogue = Object.values(catalogue.providers).flatMap(({ models }) =>
+    models.filter((m) => m.maker !== null && m.provider === m.maker),
+  );
+  const tiers = deriveTiers(wholeCatalogue, new Set(entries.keys()));
 
   const rows: CataloguedModelProfile[] = [];
   const wanted = new Set<string>();
