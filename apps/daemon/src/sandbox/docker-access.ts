@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs';
+import { lstatSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { isSandboxPath } from './profile';
 
@@ -45,6 +45,25 @@ function withRealPath(path: string): string[] {
   }
 }
 
+function isLink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * buildx's builder state under `docker`, as written and under the real path of `docker`. A lane
+ * holds the write grant on this directory, so it can put a link in its place; the link's target is
+ * never resolved, and a `buildx` that is a link opens nothing, or a lane would choose what the next
+ * profile opens. Opened whether or not it exists yet: buildx makes it on its first build.
+ */
+function buildxState(docker: string): string[] {
+  const paths = [...new Set(withRealPath(docker).map((dir) => join(dir, 'buildx')))];
+  return paths.some(isLink) ? [] : paths.filter(isSandboxPath);
+}
+
 /**
  * The sockets, reads and writes for a project with Docker on. Of `~/.docker`, `config.json` is the
  * one file read (the CLI finds the engine's context and plugins there; its `auths` stay read-only),
@@ -57,8 +76,7 @@ export function dockerAccess(home: string, env: Readonly<Record<string, string>>
     .flatMap(withRealPath)
     .filter(isSandboxPath);
   const docker = join(home, '.docker');
-  // Opened whether or not it exists yet: buildx makes it on its first build.
-  const writes = [...new Set(withRealPath(join(docker, 'buildx')).filter(isSandboxPath))];
+  const writes = buildxState(docker);
   const reads = [
     '/Applications/Docker.app',
     // OrbStack links /usr/local/bin/docker and the compose and buildx plugins into its bundle.

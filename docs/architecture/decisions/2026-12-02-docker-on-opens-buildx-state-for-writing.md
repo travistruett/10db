@@ -8,9 +8,11 @@
 With a project's Docker switch on (`sandbox/docker-access.ts`, `DockerAccess.writes`):
 
 - `~/.docker/buildx` opens for reading and writing in the gate's profile (srt) and every lane's (Claude Code's
-  `allowWrite`, which Codex's `permissions.lane.filesystem` is built from), by the path as written and by its real
-  path. It is opened whether or not it exists yet: buildx makes it on its first build. A read-only session gets no
-  Docker access, so nothing opens for it.
+  `allowWrite`, which Codex's `permissions.lane.filesystem` is built from), by the path as written and under the real
+  path of `~/.docker`. It is opened whether or not it exists yet: buildx makes it on its first build. A read-only
+  session gets no Docker access, so nothing opens for it.
+- A `buildx` that is itself a link is not opened, for reading or writing, and its target is never resolved. Builds
+  fail in that project's gate and lanes until it is a directory again.
 - These open for reading too: OrbStack's no-admin install (its `~/.orbstack/bin/docker` link, and a bundle in
   `~/Applications/OrbStack.app/Contents/MacOS/xbin`, where its plugin links in `~/.docker/cli-plugins` point) and
   Docker Desktop's user install, `~/.docker/bin`.
@@ -29,6 +31,11 @@ With a project's Docker switch on (`sandbox/docker-access.ts`, `DockerAccess.wri
 - A lane can now rewrite buildx state, which could point a later build at another builder. The daemon never runs buildx:
   its own Docker use is `findDocker`'s version probe and the engine socket over `node:http`, so lane-written state steers
   no command outside a sandbox. Docker on already reaches the whole host through the socket.
+- `buildx` is the one Docker grant whose own path a lane can write: a lane can remove the directory and put a link
+  there (to `~/.docker`, `~/.ssh` or the home folder). Following it would let a lane choose what the next Docker-on
+  profile opens, of any project, with no docker command for the judge to weigh; Codex's permissions resolve a link
+  too. So the grant is built from the real path of `~/.docker`, which no lane can replace, and a linked `buildx` is
+  left out whole.
 - Turned down:
   - Opening `~/.docker` whole: it holds `config.json`'s credentials and anything a credential helper keeps beside it.
   - `BUILDX_CONFIG=<tmpDir>/buildx`: it drops the builder the builder chose with `docker buildx use` and their build
