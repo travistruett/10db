@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   BatchId,
@@ -14,6 +14,7 @@ import type { Git, WorktreeOwner } from '../git';
 import { raiseGateHostCards, type InboxService } from '../inbox';
 import type { Logger } from '../log';
 import { takeFoundHostsReading } from '../registries';
+import { readRepoConfigFileIn } from '../sessions';
 import { BlockedRun, type GateRunner } from '../verify';
 import {
   checkInstall,
@@ -41,11 +42,14 @@ export { INSTALL_SUMMARY, PNPM_LOCKFILE };
  */
 export type InstallMode = 'frozen' | 'update';
 
+/** The most of `.modules.yaml` read for its pnpm line: it lists every hoisted dependency. */
+const MODULES_BYTES = 8 * 1024 * 1024;
+
 /** The pnpm the copy's `.modules.yaml` says made it, for a sentence. */
 function recordedPnpm(path: string): string {
   try {
-    const text = readFileSync(join(path, 'node_modules', '.modules.yaml'), 'utf8');
-    return /^packageManager:\s*(\S+)/m.exec(text)?.[1] ?? 'another pnpm';
+    const text = readRepoConfigFileIn(path, join('node_modules', '.modules.yaml'), MODULES_BYTES);
+    return /^packageManager:\s*(\S+)/m.exec(text ?? '')?.[1] ?? 'another pnpm';
   } catch {
     return 'another pnpm';
   }

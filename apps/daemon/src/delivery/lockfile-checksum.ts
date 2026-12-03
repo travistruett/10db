@@ -6,13 +6,15 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
   writeSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { PNPM_LOCKFILE } from './install-health';
+import { readRepoFileBytesIn } from '../sessions';
+import { MAX_LOCKFILE_BYTES, PNPM_LOCKFILE } from './install-health';
 
 const withoutChecksum = (text: string): string =>
   text
@@ -32,16 +34,18 @@ export function lockfileBackupPath(dataDir: string, packageDir: string): string 
   );
 }
 
-/** The lockfile's bytes read without following a link; null when it is not a plain file. */
-function readPlain(path: string): Buffer | null {
-  let fd: number | null = null;
+/**
+ * The bytes of the lockfile in `dir`, opened by `openInRoot` so neither it nor a folder on its way is
+ * followed if it is a link, and a FIFO never blocks; null when it is not a plain file within the cap.
+ */
+function readPlain(dir: string): Buffer | null {
   try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-    return readFileSync(fd);
+    return (
+      readRepoFileBytesIn(realpathSync.native(dir), PNPM_LOCKFILE, MAX_LOCKFILE_BYTES)?.bytes ??
+      null
+    );
   } catch {
     return null;
-  } finally {
-    if (fd !== null) closeSync(fd);
   }
 }
 
@@ -90,7 +94,7 @@ export function repairLockfile(dir: string, backup: string): void {
   })();
   if (saved === null) return;
   try {
-    const now = readPlain(join(dir, PNPM_LOCKFILE));
+    const now = readPlain(dir);
     if (now !== null && now.toString('utf8') === withoutChecksum(saved.toString('utf8')))
       replaceFile(join(dir, PNPM_LOCKFILE), saved);
   } catch {
@@ -112,7 +116,7 @@ export async function withoutPnpmfileChecksum<T>(
   run: () => Promise<T>,
 ): Promise<T> {
   const lockfile = join(dir, PNPM_LOCKFILE);
-  const original = readPlain(lockfile);
+  const original = readPlain(dir);
   if (original === null) return run();
   const stripped = withoutChecksum(original.toString('utf8'));
   if (stripped === original.toString('utf8')) return run();

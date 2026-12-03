@@ -1,11 +1,29 @@
-import { existsSync, readdirSync, readFileSync, type Dirent } from 'node:fs';
+import { existsSync, readdirSync, type Dirent } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { isAbsolute, join, normalize } from 'node:path';
 import { parse, parseAllDocuments } from 'yaml';
 import { z } from 'zod';
+import { readRepoConfigFileIn } from '../sessions';
 
 /** The lockfile that says a project's packages are pnpm's. */
 export const PNPM_LOCKFILE = 'pnpm-lock.yaml';
+
+/** A pnpm lockfile larger than this is read as unreadable; a large monorepo's is a few MiB. */
+export const MAX_LOCKFILE_BYTES = 64 * 1024 * 1024;
+
+/** pnpm's install record, `node_modules/.modules.yaml`, as a path inside the copy. */
+const MODULES_RECORD = join('node_modules', '.modules.yaml');
+
+/** An install record larger than this is read as unreadable. */
+const MAX_MODULES_RECORD_BYTES = 8 * 1024 * 1024;
+
+/**
+ * The copy's install record as text, null when there is none. Opened by `openInRoot`, so a folder a
+ * lane swaps for a link is refused; any refusal throws.
+ */
+function readModulesRecord(path: string): string | null {
+  return readRepoConfigFileIn(path, MODULES_RECORD, MAX_MODULES_RECORD_BYTES);
+}
 
 /** The package directory of a lockfile at the copy's root. */
 export const ROOT_PACKAGE = '.';
@@ -64,11 +82,11 @@ export function storeRecordProblem(
   path: string,
   store: string | undefined,
 ): StoreRecordProblem | null {
-  const record = join(path, 'node_modules', '.modules.yaml');
-  if (!existsSync(record)) return null;
   let parsed: unknown;
   try {
-    parsed = parse(readFileSync(record, 'utf8'));
+    const text = readModulesRecord(path);
+    if (text === null) return null;
+    parsed = parse(text);
   } catch {
     return 'unreadable';
   }
@@ -148,11 +166,11 @@ function brokenLockfile(): InstallHealth {
 function readImporters(
   path: string,
 ): (readonly [string, Record<string, unknown>])[] | null | typeof UNREADABLE {
-  const lockfile = join(path, PNPM_LOCKFILE);
-  if (!existsSync(lockfile)) return null;
   let importers: Record<string, unknown>;
   try {
-    const parsed = projectDocument(readFileSync(lockfile, 'utf8'));
+    const text = readRepoConfigFileIn(path, PNPM_LOCKFILE, MAX_LOCKFILE_BYTES);
+    if (text === null) return null;
+    const parsed = projectDocument(text);
     if (parsed === UNREADABLE) return UNREADABLE;
     const found =
       typeof parsed === 'object' && parsed !== null
@@ -236,9 +254,9 @@ export function madeByAnotherPnpm(path: string, version: string | null): boolean
   if (version === null) return false;
   let parsed: unknown;
   try {
-    parsed = parseAllDocuments(readFileSync(join(path, 'node_modules', '.modules.yaml'), 'utf8'))
-      .at(0)
-      ?.toJS();
+    const text = readModulesRecord(path);
+    if (text === null) return false;
+    parsed = parseAllDocuments(text).at(0)?.toJS();
   } catch {
     return false;
   }

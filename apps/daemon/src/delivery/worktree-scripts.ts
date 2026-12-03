@@ -1,6 +1,7 @@
-import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { lstatSync, readdirSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import { parse } from 'yaml';
+import { readRepoConfigFileIn } from '../sessions';
 
 /** The largest config file read; a bigger one counts as absent. */
 const MAX_CONFIG_BYTES = 256 * 1024;
@@ -11,12 +12,15 @@ const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 /** The scripts npm runs when a package is installed. */
 const INSTALL_SCRIPTS = ['preinstall', 'install', 'postinstall'] as const;
 
-/** A regular file read as YAML (JSON is YAML too), or undefined when it is absent, a link, too big or unreadable. */
-function readData(path: string): unknown {
+/**
+ * The regular file at `relative` under `root`, read as YAML (JSON is YAML too), or undefined when it is
+ * absent, a link or behind one, too big or unreadable. Opened by `openInRoot`, so a folder a lane swaps
+ * for a link at the open is refused.
+ */
+function readData(root: string, relativePath: string): unknown {
   try {
-    const info = lstatSync(path);
-    if (!info.isFile() || info.size > MAX_CONFIG_BYTES) return undefined;
-    return parse(readFileSync(path, 'utf8')) as unknown;
+    const text = readRepoConfigFileIn(root, relativePath, MAX_CONFIG_BYTES);
+    return text === null ? undefined : (parse(text) as unknown);
   } catch {
     return undefined;
   }
@@ -24,22 +28,11 @@ function readData(path: string): unknown {
 
 /**
  * The data in `file`, a path the project names, when it stays inside `root`: not above it, not
- * through a linked directory, and not itself a link. Undefined otherwise, or when `readData` can't.
+ * through a linked directory, and not itself a link (`openInRoot` refuses each). Undefined
+ * otherwise, or when `readData` can't.
  */
 function readInside(root: string, file: string): unknown {
-  try {
-    const path = resolve(root, file);
-    const within = (base: string, target: string): boolean => {
-      const rel = relative(base, target);
-      return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
-    };
-    if (!within(root, path)) return undefined;
-    // A linked directory on the way would lead out of the copy even though the path reads as inside.
-    if (!within(realpathSync(root), realpathSync(path))) return undefined;
-    return readData(path);
-  } catch {
-    return undefined;
-  }
+  return readData(root, relative(root, resolve(root, file)));
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -87,12 +80,12 @@ export function buildPolicy(root: string, legacy = false): BuildPolicy {
   let limited = false;
   // Whether a neverBuiltDependencies list has entries (valid or not): pnpm 9 reads it first.
   let neverListed = false;
-  const manifest = readData(join(root, 'package.json'));
+  const manifest = readData(root, 'package.json');
   const sources: Record<string, unknown>[] = [];
   // pnpm 9 and earlier read only `packages` and catalogs from pnpm-workspace.yaml; build settings
   // there came with pnpm 10, so under legacy they are read from package.json's `pnpm` field only.
   // (Unverified against pnpm 9's source: no pnpm 9 was available to check.)
-  const workspace = legacy ? undefined : readData(join(root, 'pnpm-workspace.yaml'));
+  const workspace = legacy ? undefined : readData(root, 'pnpm-workspace.yaml');
   if (isRecord(workspace)) {
     sources.push(workspace);
     const allow = workspace['allowBuilds'];
@@ -130,11 +123,14 @@ const MAX_MODULES_BYTES = 8 * 1024 * 1024;
  * `.modules.yaml` as `packageManager: pnpm@9.15.0`; undefined when the file or the line is missing.
  */
 export function installedPnpmMajor(root: string): number | undefined {
-  const path = join(root, 'node_modules', '.modules.yaml');
   try {
-    const info = lstatSync(path);
-    if (!info.isFile() || info.size > MAX_MODULES_BYTES) return undefined;
-    const found = /^packageManager:\s*['"]?pnpm@(\d+)\./m.exec(readFileSync(path, 'utf8'));
+    const text = readRepoConfigFileIn(
+      root,
+      join('node_modules', '.modules.yaml'),
+      MAX_MODULES_BYTES,
+    );
+    if (text === null) return undefined;
+    const found = /^packageManager:\s*['"]?pnpm@(\d+)\./m.exec(text);
     return found?.[1] === undefined ? undefined : Number(found[1]);
   } catch {
     return undefined;
@@ -151,7 +147,7 @@ function storeEntryName(entry: string): string | undefined {
 
 /** Whether the package installed at `dir` has something pnpm would build: an install script or a binding.gyp. */
 function needsBuild(dir: string): boolean {
-  const manifest = readData(join(dir, 'package.json'));
+  const manifest = readData(dir, 'package.json');
   if (isRecord(manifest) && isRecord(manifest['scripts'])) {
     const scripts = manifest['scripts'];
     if (INSTALL_SCRIPTS.some((script) => typeof scripts[script] === 'string')) return true;

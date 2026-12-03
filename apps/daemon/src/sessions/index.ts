@@ -91,6 +91,7 @@ export {
 } from './project-mcp';
 export { createPinnedAdapter, type AdapterSource } from './pinned-adapter';
 export {
+  readRepoBytesIn,
   readRepoConfigFile,
   readRepoConfigFileIn,
   readRepoFileBytes,

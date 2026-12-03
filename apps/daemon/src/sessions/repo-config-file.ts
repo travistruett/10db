@@ -1,13 +1,18 @@
 import {
+  close,
   closeSync,
   constants,
+  fstat,
   fstatSync,
   lstatSync,
   openSync,
+  read,
   readSync,
   realpathSync,
+  type Stats,
 } from 'node:fs';
 import { join, normalize, sep } from 'node:path';
+import { promisify } from 'node:util';
 import { LinkInPathError, openInRoot } from './open-in-root';
 
 /** A committed config file larger than this is not a config; it is refused unread. */
@@ -67,9 +72,30 @@ export function readRepoFileBytesIn(
   relative: string,
   maxBytes: number,
 ): RepoFileBytes | null {
-  let fd: number;
+  const fd = openIn(realRoot, relative);
+  return fd === null ? null : readOpened(fd, maxBytes);
+}
+
+/**
+ * `readRepoFileBytesIn` for a caller that must not hold the event loop while a file is read: `root` is
+ * resolved to its real path, the open is the same `openInRoot` call (it never blocks), and only the read
+ * of the opened descriptor waits.
+ */
+export async function readRepoBytesIn(
+  root: string,
+  relative: string,
+  maxBytes: number,
+): Promise<RepoFileBytes | null> {
+  const realRoot = realRootOf(root);
+  if (realRoot === null) return null;
+  const fd = openIn(realRoot, relative);
+  return fd === null ? null : readOpenedAsync(fd, maxBytes);
+}
+
+/** Opens `relative` under `realRoot` by `openInRoot`, or null when there is no such file. */
+function openIn(realRoot: string, relative: string): number | null {
   try {
-    fd = openInRoot(realRoot, relative);
+    return openInRoot(realRoot, relative);
   } catch (error) {
     if (error instanceof LinkInPathError)
       throw new RepoConfigFileError(linkMessage(realRoot, relative, error.message));
@@ -77,7 +103,17 @@ export function readRepoFileBytesIn(
     if (code === 'ENOENT' || code === 'ENOTDIR') return null;
     throw new RepoConfigFileError(code ?? 'error');
   }
-  return readOpened(fd, maxBytes);
+}
+
+/** A checkout's real path, or null when it is gone. */
+function realRootOf(root: string): string | null {
+  try {
+    return realpathSync.native(root);
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === 'ENOENT' || code === 'ENOTDIR') return null;
+    throw new RepoConfigFileError(code ?? 'error');
+  }
 }
 
 /**
@@ -104,21 +140,36 @@ function isLink(path: string): boolean {
   }
 }
 
+/** Refuses an opened file that is not a regular file of at most `maxBytes`. */
+function checkOpened(stat: Stats, maxBytes: number): void {
+  if (!stat.isFile())
+    throw new RepoConfigFileError('it must be a regular file, not a directory, FIFO or device');
+  if (stat.size > maxBytes) throw new RepoConfigFileError(kib(maxBytes));
+}
+
+/** A buffer the size the file was opened at, and one byte over, which shows a file that grew while it was read. */
+function bufferFor(stat: Stats, maxBytes: number): Buffer {
+  return Buffer.alloc(Math.min(stat.size, maxBytes) + 1);
+}
+
+/** Refuses a file that grew while it was read: past the cap, or past the size it was opened at. */
+function checkGrowth(length: number, stat: Stats, maxBytes: number): void {
+  if (length > maxBytes) throw new RepoConfigFileError(kib(maxBytes));
+  if (length > stat.size) throw new RepoConfigFileError('it changed while it was read');
+}
+
 /** Reads a descriptor whole, if it is a regular file of at most `maxBytes`, and closes it. */
 function readOpened(fd: number, maxBytes: number): RepoFileBytes {
   try {
     const stat = fstatSync(fd);
-    if (!stat.isFile())
-      throw new RepoConfigFileError('it must be a regular file, not a directory, FIFO or device');
-    if (stat.size > maxBytes) throw new RepoConfigFileError(kib(maxBytes));
-    // One byte over the cap shows a file that grew after the check.
-    const buffer = Buffer.alloc(maxBytes + 1);
+    checkOpened(stat, maxBytes);
+    const buffer = bufferFor(stat, maxBytes);
     let length = 0;
     for (;;) {
       const read = readSync(fd, buffer, length, buffer.length - length, null);
       if (read === 0) break;
       length += read;
-      if (length > maxBytes) throw new RepoConfigFileError(kib(maxBytes));
+      checkGrowth(length, stat, maxBytes);
     }
     return { bytes: buffer.subarray(0, length), mode: stat.mode, dev: stat.dev, ino: stat.ino };
   } catch (error) {
@@ -129,6 +180,32 @@ function readOpened(fd: number, maxBytes: number): RepoFileBytes {
   }
 }
 
+const fstatAsync = promisify(fstat);
+const readAsync = promisify(read);
+const closeAsync = promisify(close);
+
+/** `readOpened` without holding the event loop while the descriptor is read. */
+async function readOpenedAsync(fd: number, maxBytes: number): Promise<RepoFileBytes> {
+  try {
+    const stat = await fstatAsync(fd);
+    checkOpened(stat, maxBytes);
+    const buffer = bufferFor(stat, maxBytes);
+    let length = 0;
+    for (;;) {
+      const { bytesRead } = await readAsync(fd, buffer, length, buffer.length - length, null);
+      if (bytesRead === 0) break;
+      length += bytesRead;
+      checkGrowth(length, stat, maxBytes);
+    }
+    return { bytes: buffer.subarray(0, length), mode: stat.mode, dev: stat.dev, ino: stat.ino };
+  } catch (error) {
+    if (error instanceof RepoConfigFileError) throw error;
+    throw new RepoConfigFileError(errorCode(error) ?? 'error');
+  } finally {
+    await closeAsync(fd);
+  }
+}
+
 /** A config file the repo commits, as UTF-8, through `readRepoFileBytes` at `REPO_CONFIG_MAX_BYTES`. */
 export function readRepoConfigFile(path: string): string | null {
   return readRepoFileBytes(path, REPO_CONFIG_MAX_BYTES)?.bytes.toString('utf8') ?? null;
@@ -136,20 +213,16 @@ export function readRepoConfigFile(path: string): string | null {
 
 /**
  * A config file the repo commits, at `relative` under the checkout `root`, as UTF-8, opened by `openInRoot`
- * at `REPO_CONFIG_MAX_BYTES`: a link anywhere below the root is refused at the open. The root is resolved to
+ * at `maxBytes`: a link anywhere below the root is refused at the open. The root is resolved to
  * its real path first and trusted: a lane's worktree root is not lane-writable, but a project nested inside
  * another registered checkout has a root that checkout's lanes may be able to rename.
  */
-export function readRepoConfigFileIn(root: string, relative: string): string | null {
-  let realRoot: string;
-  try {
-    realRoot = realpathSync.native(root);
-  } catch (error) {
-    const code = errorCode(error);
-    if (code === 'ENOENT' || code === 'ENOTDIR') return null;
-    throw new RepoConfigFileError(code ?? 'error');
-  }
-  return (
-    readRepoFileBytesIn(realRoot, relative, REPO_CONFIG_MAX_BYTES)?.bytes.toString('utf8') ?? null
-  );
+export function readRepoConfigFileIn(
+  root: string,
+  relative: string,
+  maxBytes: number = REPO_CONFIG_MAX_BYTES,
+): string | null {
+  const realRoot = realRootOf(root);
+  if (realRoot === null) return null;
+  return readRepoFileBytesIn(realRoot, relative, maxBytes)?.bytes.toString('utf8') ?? null;
 }
