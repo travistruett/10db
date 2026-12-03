@@ -67,6 +67,9 @@ describe('refusedRead', () => {
       ['*.ts credentials.json', true],
       ['*.ts,id_rsa', true],
       ['*.{ts,tsx}', false],
+      ['{*.ts,.npmrc', true],
+      ['*.ts},.npmrc', true],
+      ['\\{x,.npmrc}', true],
       ['{src,docs}/**/*.ts', false],
     ];
     for (const [glob, refused] of greps) expect.soft(grepGlobRefused(glob), glob).toBe(refused);

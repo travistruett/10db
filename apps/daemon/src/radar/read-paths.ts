@@ -111,9 +111,17 @@ export function globPieces(glob: string): string[] {
   return pieces;
 }
 
-/** Whether a Grep `glob` can reach a sensitive file through any of the globs it stands for. */
+/**
+ * Whether a Grep `glob` can reach a sensitive file through any of the globs it stands for. It fails closed on any
+ * difference from Claude Code's own split: unbalanced braces are refused, and the pieces of a plain split on every
+ * comma, brace and whitespace are judged as well as the brace-aware ones.
+ */
 export function grepGlobRefused(glob: string): boolean {
-  return globPieces(glob).some(targetRefused);
+  const opens = glob.match(/\{/g)?.length ?? 0;
+  const closes = glob.match(/\}/g)?.length ?? 0;
+  if (opens !== closes) return true;
+  const plain = glob.split(/[\s,{}]+/).filter((piece) => piece !== '');
+  return [...globPieces(glob), ...plain].some(targetRefused);
 }
 
 /** Glob and extglob syntax; a target holding any is matched, and extglob groups are refused outright. */
