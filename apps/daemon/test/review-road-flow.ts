@@ -126,17 +126,18 @@ export interface MemoryKeychain extends Keychain {
 
 /** A Keychain held in memory, so the builder's own is never touched. */
 export function memoryKeychain(): MemoryKeychain {
-  const items = new Map<string, string>();
+  const items = new Map<string, { secret: string; label: string }>();
   return {
     service: KeychainService.Dev,
-    read: (account) => items.get(account) ?? null,
-    readAsync: (account) => Promise.resolve(items.get(account) ?? null),
-    write: (account, secret) => {
-      items.set(account, secret);
+    read: (account) => items.get(account)?.secret ?? null,
+    readAsync: (account) => Promise.resolve(items.get(account)?.secret ?? null),
+    write: (account, secret, label) => {
+      items.set(account, { secret, label });
     },
     remove: (account) => {
       items.delete(account);
     },
+    items: () => Promise.resolve([...items].map(([account, { label }]) => ({ account, label }))),
     accounts: () => [...items.keys()].sort(),
   };
 }

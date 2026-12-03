@@ -79,6 +79,7 @@ beforeEach(() => {
     readAsync: (account) => Promise.resolve(secrets.get(account) ?? null),
     write: (account, secret) => void secrets.set(account, secret),
     remove: (account) => void secrets.delete(account),
+    items: () => Promise.resolve([]),
   };
   batch = [];
   acks = [];

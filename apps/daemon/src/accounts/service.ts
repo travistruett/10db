@@ -239,7 +239,24 @@ export function createAccountService(deps: {
       saved(id);
       return account;
     },
-    archive: (id) => deps.state.write((ctx) => archiveAccount(ctx, id)),
+    archive(id) {
+      // Archived first: a refused archive keeps its key, and a key that fails to go leaves the next start's
+      // tidy pass to report it.
+      const account = deps.state.write((ctx) => archiveAccount(ctx, id));
+      const { secretRef } = getAccountRow(db, id);
+      if (secretRef !== null) {
+        try {
+          deps.keychain.remove(secretRef);
+        } catch (error) {
+          if (!(error instanceof KeychainError)) throw error;
+          deps.logger.warn(
+            { accountId: id, error: error.name },
+            'the archived account’s key could not be removed from the Keychain',
+          );
+        }
+      }
+      return account;
+    },
     setSecret(id, input) {
       const { secret } = AccountSecretInput.parse(input);
       const row = getAccountRow(db, id);

@@ -20,7 +20,7 @@ export type KeychainLabel = (typeof KeychainLabel)[keyof typeof KeychainLabel];
 const NAME_LIMIT = 60;
 
 /** A name the builder typed (or Slack gave), as text a label can hold. */
-export function labelText(name: string): string {
+function labelText(name: string): string {
   const kept = name.replace(/["\\\p{Cc}]/gu, '').trim();
   return kept.length > NAME_LIMIT ? `${kept.slice(0, NAME_LIMIT - 3)}...` : kept;
 }

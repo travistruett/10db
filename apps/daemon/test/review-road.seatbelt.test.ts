@@ -162,6 +162,7 @@ describe.skipIf(!SEATBELT)('the review door under its launch (Seatbelt)', () => 
         ),
       write: () => undefined,
       remove: () => undefined,
+      items: () => Promise.resolve([]),
     };
     const tunnel = createTunnel({
       dataDir,

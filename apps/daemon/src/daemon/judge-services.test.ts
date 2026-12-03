@@ -131,6 +131,7 @@ beforeEach(() => {
     readAsync: (name) => Promise.resolve(keys.get(name) ?? null),
     write: (name, secret) => void keys.set(name, secret),
     remove: (name) => void keys.delete(name),
+    items: () => Promise.resolve([]),
   };
 });
 afterEach(() => {

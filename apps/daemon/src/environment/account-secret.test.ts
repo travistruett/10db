@@ -12,6 +12,7 @@ function keychain(items: Record<string, string>): Keychain {
     readAsync: (account) => Promise.resolve(items[account] ?? null),
     write: () => undefined,
     remove: () => undefined,
+    items: () => Promise.resolve([]),
   };
 }
 
