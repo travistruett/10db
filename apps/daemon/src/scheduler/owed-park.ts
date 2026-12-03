@@ -1,8 +1,9 @@
-import { WorkstreamState, type TaskId, type WorkstreamId } from '@10db/contracts';
+import { WorkstreamState, type ProjectId, type TaskId, type WorkstreamId } from '@10db/contracts';
 import {
   activeClaims,
   dependencyWaits,
   getWorkstreamRow,
+  listProjects,
   workstreamsHoldingClaims,
   type DbReader,
   type WorkstreamRow,
@@ -11,7 +12,15 @@ import { laneBranchOf, type KeptWorkGate } from '../delivery';
 import { keepOffBaseRuns, projectsWithOffBaseCard } from '../inbox';
 import type { Logger } from '../log';
 import { parkedClaims, queuedBehind } from '../mcp';
-import { parkLane, ParkReason, type NeededClaim, type OwedPark, type ParkContext } from '../runner';
+import {
+  parkLane,
+  ParkReason,
+  sweepStrandedLanes,
+  unclaimedIdleLanes,
+  type NeededClaim,
+  type OwedPark,
+  type ParkContext,
+} from '../runner';
 
 /**
  * What a lane run that is not running owes now, or null. A lane run's claims cover its files in Your
@@ -94,6 +103,41 @@ export function createParkSweep(opts: ParkSweepOptions): ParkSweep {
     { readonly at: number; readonly why: string | null; readonly offBase: boolean }
   >();
   let abort = new AbortController();
+  /** When each project's folder was last read for idle, unclaimed runs' files. */
+  const strandedAt = new Map<ProjectId, number>();
+  /**
+   * Reads each project's folder for files of idle runs that hold no claim, at most once per retry
+   * wait: no park is owed for them, since a park is owed only by a run that holds claims.
+   */
+  function sweepStranded(signal: AbortSignal): Promise<void>[] {
+    const started: Promise<void>[] = [];
+    for (const project of listProjects(opts.db)) {
+      const last = strandedAt.get(project.id);
+      if (last !== undefined && opts.now() - last < PARK_RETRY_MS) continue;
+      if (unclaimedIdleLanes(opts.db, project.id, opts.isRunning).length === 0) continue;
+      strandedAt.set(project.id, opts.now());
+      started.push(
+        sweepStrandedLanes(
+          opts.ctx,
+          project.id,
+          opts.isRunning,
+          (row) => opts.gate.parking(row),
+          signal,
+        )
+          .then(() => undefined)
+          .catch((error: unknown) => {
+            opts.logger.warn(
+              {
+                projectId: project.id,
+                err: error instanceof Error ? error.message : String(error),
+              },
+              'idle runs’ files were not taken out of Your folder',
+            );
+          }),
+      );
+    }
+    return started;
+  }
   /**
    * The off-base card names the runs held off their base; a run that stops owing its park without one
    * settling (started again, moved out of Failed, claims taken) comes off it here.
@@ -152,6 +196,7 @@ export function createParkSweep(opts: ParkSweepOptions): ParkSweep {
         );
       }
       reconcileOffBaseCards(offBase);
+      started.push(...sweepStranded(abort.signal));
       return Promise.all(started).then(() => undefined);
     },
     held: (id) => heldAt.get(id)?.why ?? null,
