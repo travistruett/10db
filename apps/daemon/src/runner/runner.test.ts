@@ -11,6 +11,7 @@ import {
   realpathSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
@@ -32,6 +33,8 @@ import {
   PARKED_NOTICE_KEY,
   REVERT_COMMIT_LINE,
   ToolAccess,
+  ToolCallKind,
+  ToolCallStatus,
   TRUST_DEFAULTS,
   Urgency,
   WatchpointChoice,
@@ -3612,15 +3615,27 @@ describe('flows', () => {
 
   it('posts a notice for a read-only step that leaves changes in its claims, and the flow still completes', async () => {
     engine = await createTestEngine({
-      Alpha: [implement('op-flow-0101'), [approve('op-flow-0102'), turn]],
+      Alpha: [
+        implement('op-flow-0101'),
+        [
+          { do: 'background', tasks: ['notes'] },
+          { do: 'await_signal', name: 'noted' },
+          { do: 'background', tasks: [] },
+          approve('op-flow-0102'),
+          turn,
+        ],
+      ],
     });
     const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
     engine.launch(workstream.id);
     await engine.runner.idle();
-    // The review session's own change: it lands inside the claim after the implement step committed.
+    engine.launch(workstream.id);
+    await waitFor(() => engine.adapter.prompts.length === 2 || undefined);
+    // The review session's own change, by a command it left running: it lands inside the claim after
+    // the implement step committed.
     mkdirSync(join(engine.repoPath, 'src/api'), { recursive: true });
     writeFileSync(join(engine.repoPath, 'src/api/review-note.txt'), 'x');
-    engine.launch(workstream.id);
+    engine.adapter.signal('noted');
     await engine.runner.idle();
 
     expect(ws(workstream.id).state).toBe('DONE');
@@ -3703,7 +3718,9 @@ describe('a step that ends with changes in its claims', () => {
       Alpha: [
         [
           write('src/api/a.txt'),
+          { do: 'background', tasks: ['dev server'] },
           { do: 'await_signal', name: 'builder-wrote' },
+          { do: 'background', tasks: [] },
           commit('op-uncom-0003', ['src/api/a.txt']),
           turn,
         ],
@@ -3725,7 +3742,8 @@ describe('a step that ends with changes in its claims', () => {
     });
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
-    // The builder edits inside the task's claims after the task first launched.
+    // The builder edits inside the task's claims after the task first launched, while a command the
+    // session left running runs, so 10db can't tell the edit from the session's own.
     await waitFor(() => existsSync(join(engine.repoPath, 'src/api/a.txt')) || undefined);
     writeFileSync(join(engine.repoPath, 'src/api/builder.txt'), 'theirs');
     engine.adapter.signal('builder-wrote');
@@ -4188,6 +4206,12 @@ describe('a step that ends with changes in its claims', () => {
   });
 
   it('keeps its retry limit while the builder keeps adding files its sessions leave', async () => {
+    // The session waits with a command left running, so 10db can't tell the builder's file from its own.
+    const whileRunning = (n: number) => [
+      { do: 'background' as const, tasks: ['dev server'] },
+      { do: 'await_signal' as const, name: `left-${String(n)}` },
+      { do: 'background' as const, tasks: [] },
+    ];
     const leave = (n: number) => [
       {
         do: 'mcp' as const,
@@ -4200,7 +4224,7 @@ describe('a step that ends with changes in its claims', () => {
           leaveUncommitted: [`src/api/builder-${String(n)}.txt`],
         },
       },
-      { do: 'await_signal' as const, name: `left-${String(n)}` },
+      ...whileRunning(n),
       turn,
     ];
     engine = await createTestEngine({
@@ -4208,7 +4232,7 @@ describe('a step that ends with changes in its claims', () => {
         [
           write('src/api/a.txt'),
           commit('op-uncom-left-0', ['src/api/a.txt']),
-          { do: 'await_signal', name: 'left-0' },
+          ...whileRunning(0),
           turn,
         ],
         leave(1),
@@ -4245,6 +4269,119 @@ describe('a step that ends with changes in its claims', () => {
     engine.adapter.signal('left-4');
     await engine.runner.idle();
     expect(ws(workstream.id).state).toBe('DONE');
+  });
+
+  // A file another writer leaves after the session ended: its time is ahead of the session's end.
+  const writeAfterSession = (path: string): void => {
+    writeFileSync(join(engine.repoPath, path), 'theirs');
+    const later = (Date.now() + 60 * 60_000) / 1000;
+    utimesSync(join(engine.repoPath, path), later, later);
+  };
+
+  // Value: protects=a lane is not failed for another writer's edits made after its session ended;
+  // fails_when=verify charges an attempt for a path written after the session ended;
+  // why_new=escaped bug: two Ampsio tasks failed retry_limit on 2026-12-03 for files other writers left;
+  // no_claim=does not prove behavior with a live gate or the real Ampsio dev stack
+  it("sends back only the session's own uncommitted file, never one written after it ended or between its sessions, and charges it once", async () => {
+    engine = await createTestEngine({
+      Alpha: [
+        [write('src/api/a.txt'), { do: 'await_signal', name: 'session-ending' }, turn],
+        [commit('op-after-0001', ['src/api/a.txt']), turn],
+      ],
+    });
+    const { workstream } = engine.addTask('Alpha');
+    engine.launch(workstream.id);
+    await waitFor(() => existsSync(join(engine.repoPath, 'src/api/a.txt')) || undefined);
+    writeAfterSession('src/api/theirs.txt');
+    engine.adapter.signal('session-ending');
+    await engine.runner.idle();
+
+    expect(ws(workstream.id).nextAction).toEqual({
+      kind: 'uncommitted',
+      paths: ['src/api/a.txt'],
+    });
+    expect(ws(workstream.id).attempt).toBe(1);
+
+    // Another writer's file lands between the sessions; the next session only commits its own.
+    writeFileSync(join(engine.repoPath, 'src/api/between.txt'), 'theirs');
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+
+    expect(ws(workstream.id)).toMatchObject({ state: 'DONE', attempt: 1 });
+  });
+
+  // Value: protects=a lane is not charged for another writer's file written after its last commit,
+  // while none of its session's calls that may write ran, though the session ran a command later;
+  // fails_when=verify charges a file whose time falls between the session's calls that may write;
+  // why_new=escaped bug: an Ampsio task failed retry_limit on 2026-12-03 for files written 12 s after its last commit;
+  // no_claim=does not prove a write made while one of the session's commands ran is told apart
+  it('finishes the step and posts a notice when the only uncommitted claimed file was written after its commit, while none of its calls that may write ran', async () => {
+    // The test clock reads as the system clock that stamps the files and the calls.
+    const started = new Date();
+    const later = (ms: number): string => new Date(started.getTime() + ms).toISOString();
+    engine = await createTestEngine(
+      {
+        Alpha: [
+          [
+            write('src/api/a.txt'),
+            commit('op-after-0002', ['src/api/a.txt']),
+            { do: 'await_signal', name: 'checking' },
+            {
+              do: 'tool_call',
+              call: {
+                id: 'git-status-after-commit',
+                harnessTool: 'exec_command',
+                status: ToolCallStatus.Done,
+                title: 'git status --short',
+                startedAt: later(120_000),
+                durationMs: 1_000,
+                parentId: null,
+                refusal: null,
+                deniedBy: null,
+                limit: null,
+                soft: null,
+                kind: ToolCallKind.Command,
+                command: 'git status --short',
+                cwd: null,
+                outputTail: '',
+                outputBytes: 0,
+                exitCode: 0,
+              },
+            },
+            turn,
+          ],
+        ],
+      },
+      {},
+      {},
+      { clockStart: started },
+    );
+    const { workstream } = engine.addTask('Alpha');
+    engine.launch(workstream.id);
+    await waitFor(
+      () =>
+        engine.adapter.observations.some(
+          (o) => o.kind === 'mcp_result' && o.detail['tool'] === 'commit',
+        ) || undefined,
+    );
+    // Another writer's file lands a minute after the session's commit and a minute before its last command.
+    writeFileSync(join(engine.repoPath, 'src/api/theirs.txt'), 'theirs');
+    const between = (started.getTime() + 60_000) / 1000;
+    utimesSync(join(engine.repoPath, 'src/api/theirs.txt'), between, between);
+    engine.clock.advance(121_000);
+    engine.adapter.signal('checking');
+    await engine.runner.idle();
+
+    expect(ws(workstream.id)).toMatchObject({ state: 'DONE', attempt: 0 });
+    expect(noticesPosted(engine.store.db)).toMatchObject([
+      {
+        key: `written-by-another:${workstream.id}`,
+        tone: 'warning',
+        projectId: engine.project.id,
+        taskId: ws(workstream.id).taskId,
+      },
+    ]);
+    expect(noticesPosted(engine.store.db)[0]?.body).toContain('src/api/theirs.txt');
   });
 
   it('keeps charging a task with its own uncommitted change when it ran before its start was recorded', async () => {

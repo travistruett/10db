@@ -203,6 +203,7 @@ import {
   listSkipsForWorkstream,
   listToolOps,
   getTaskStartDirt,
+  setAsideTaskPaths,
   isRuleAsking,
   recordRuleMark,
   RuleMark,
@@ -297,6 +298,7 @@ import {
   MIGRATIONS_HAZARD,
   projectAtCheckout,
   rerunFlaky,
+  otherTasksRuns,
   copyIdForBatch,
   CopyJournalMissingError,
   finalCheck,
@@ -330,7 +332,13 @@ import {
 } from '../environment';
 import { createPassGitSession, type Git } from '../git';
 import { claimedChanges as claimedChangesOf, yieldClaimsWhileWaiting } from './claim-yield';
-import { anotherWritersRound, readStartDirt, withoutStartDirt } from './start-dirt';
+import {
+  anotherWritersRound,
+  fileFingerprint,
+  readStartDirt,
+  withoutStartDirt,
+} from './start-dirt';
+import { createSessionWrites, splitByWriter, type SessionWrites } from './session-writes';
 import {
   answerUnattended,
   areaMatches,
@@ -1446,6 +1454,9 @@ function stoppedWaiting(logPath: string): GateResult {
 /** The most of a gate's output its evidence keeps, a note on its base included. */
 const GATE_SUMMARY_CHARS = 2000;
 
+/** The most files a notice of another writer's files names one by one. */
+const NOTICE_PATHS_LISTED = 20;
+
 /**
  * A gate's evidence text: the note on why it ran without its base as origin has it, when there is
  * one, then as much of the end of its output as fits. A fix session reads both.
@@ -1480,6 +1491,8 @@ export function createRunner(opts: RunnerOptions): Runner {
     exportAwsCredentials: opts.exportAwsCredentials,
   });
   const active = new Map<WorkstreamId, Control>();
+  /** When each run's latest session may have written a file, as this process saw it. Lost on a restart. */
+  const sessionWrites = new Map<WorkstreamId, SessionWrites>();
   /** Shares each Claude plan's usage meter among the sessions running on it (the meter is one number per plan). */
   const planMeter = createPlanMeter<SessionId>();
   let idleWaiters: (() => void)[] = [];
@@ -4722,6 +4735,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       releaseStart();
       throw error;
     }
+    const writes = createSessionWrites(session.id, checkout);
+    sessionWrites.set(id, writes);
 
     const abort = new AbortController();
     const st: SessionState = {
@@ -5530,6 +5545,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             break;
           }
           case 'background_tasks': {
+            writes.background(event.tasks.length > 0);
             if (pass) {
               // A command a turn left running never holds the page or wakes the session: its
               // finishing is a notice on the thread, read once the builder looks.
@@ -5561,6 +5577,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           case 'tool_call': {
             log.debug(streamEventLogFields(event), 'session stream event');
             items?.recorder.record(event);
+            writes.call(event.call);
             // A call is the live line's once, when first seen: a Codex command reports each piece of output.
             if (seenCalls.has(event.call.id)) break;
             seenCalls.add(event.call.id);
@@ -6026,6 +6043,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       await stopLaneProcesses(laneSession, id, opts.logger);
       // Only once the lane process is gone: a command still running could swap a part of the tree.
       await dispose();
+      writes.end();
       ctl.handle = null;
       ctl.requestHandoff = null;
       ctl.endWaits = null;
@@ -6118,6 +6136,74 @@ export function createRunner(opts: RunnerOptions): Runner {
 
   const claimedChanges = (row: WorkstreamRow): Promise<string[]> =>
     claimedChangesOf(db, opts.git, row);
+
+  /**
+   * In the project's own folder, `paths` less those the run's last session could not have written:
+   * each was last modified after the session started, at a moment none of its calls that may write was
+   * running and no command it left running ran (`SessionWrites`), so another writer made it, and it
+   * charges the run nothing. A file written between the session's last commit and its end is caught
+   * so, though the session ran a command later. When this process did not see the session run (a
+   * restart), only a file modified after the session ended is. They are set aside as the files stand
+   * now (a further write is judged again) and one notice names them. A run with no ended session, or
+   * in a separate checkout, keeps every path, and so does every run when `seenOnly` and this process
+   * did not see its last session run.
+   */
+  function withoutOthersWrites(
+    row: WorkstreamRow,
+    paths: readonly string[],
+    seenOnly = false,
+  ): string[] {
+    const last = listSessions(db, row.id).at(-1);
+    const endedAt = last?.endedAt ?? null;
+    const checkout = checkoutOf(db, row);
+    if (last === undefined || endedAt === null) return [...paths];
+    if (checkout !== getProject(db, row.projectId).repoPath) return [...paths];
+    const seen = sessionWrites.get(row.id);
+    const watched = seen?.sessionId === last.id ? seen : null;
+    if (seenOnly && watched === null) return [...paths];
+    const endedMs = Date.parse(endedAt);
+    const { own, others } = splitByWriter(
+      checkout,
+      paths,
+      watched?.mayHaveWritten ?? ((_path, writtenMs) => writtenMs <= endedMs),
+    );
+    if (others.length === 0) return own;
+    const stood = others.map(({ path }) => ({
+      path,
+      fingerprint: fileFingerprint(checkout, path),
+    }));
+    const runs = otherTasksRuns(db, row).map((other) => {
+      const task = getTask(db, getWorkstreamRow(db, other).taskId);
+      return `${task.title} (${other})`;
+    });
+    opts.state.write((ctx) => {
+      setAsideTaskPaths(ctx, row.taskId, stood);
+    });
+    opts.inbox.notice({
+      tier: CardTier.Notice,
+      projectId: row.projectId,
+      taskId: row.taskId,
+      key: `written-by-another:${row.id}`,
+      tone: 'warning',
+      line: 'Another writer changed files in the run’s claims',
+      body: [
+        watched === null
+          ? `These files were written after the run’s session ended at ${endedAt}, so the session did not write them.`
+          : `The run’s session could not have written these files: each was written while none of its calls that may write a file was running, or after it ended at ${endedAt}.`,
+        'They are not the run’s work: they are left uncommitted and not charged to it.',
+        ...others
+          .slice(0, NOTICE_PATHS_LISTED)
+          .map(({ path, writtenMs }) => `${path} (written ${new Date(writtenMs).toISOString()})`),
+        ...(others.length > NOTICE_PATHS_LISTED
+          ? [`and ${String(others.length - NOTICE_PATHS_LISTED)} more`]
+          : []),
+        runs.length > 0
+          ? `Other runs in this folder: ${runs.join(', ')}`
+          : 'No other run is in this folder.',
+      ].join('\n'),
+    });
+    return own;
+  }
 
   /**
    * A write step that ends with changes in its claims uncommitted goes back to the same step, which
@@ -6851,12 +6937,13 @@ export function createRunner(opts: RunnerOptions): Runner {
     const final =
       fullGateDue(db, row) && (asked || row.steps[row.stepIndex]?.status === StepStatus.Done);
     const checkout = checkoutOf(db, row);
-    const uncommitted = await claimedChanges(row);
+    const changed = await claimedChanges(row);
     // A cancel that landed while git was read must not be overwritten by a send-back.
     if (stopRequested(ctl) === 'cancelled') {
       cancelNow(id, ctl.fence);
       return;
     }
+    const uncommitted = withoutOthersWrites(row, changed);
     if (uncommitted.length > 0) {
       sendBackUncommitted(id, ctl, row, uncommitted);
       return;
@@ -7657,6 +7744,28 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
+   * Before a run launches again, and before 10db brings in its base or puts back its saved work, the
+   * files in its claims its last session could not have written are another writer's, those written
+   * since it ended included: they are set aside as they stand, so the next session is charged for them
+   * only once it writes them. Only when this process saw that session run; a path it can't read stays
+   * the run's.
+   */
+  async function setAsideWritesBetweenSessions(id: WorkstreamId): Promise<void> {
+    const row = getWorkstreamRow(db, id);
+    const last = sessionWrites.get(id);
+    if (last === undefined || listSessions(db, id).at(-1)?.id !== last.sessionId) return;
+    if (checkoutOf(db, row) !== getProject(db, row.projectId).repoPath) return;
+    try {
+      withoutOthersWrites(row, await claimedChanges(row), true);
+    } catch (error) {
+      opts.logger.warn(
+        { workstreamId: id, err: error instanceof Error ? error.message : String(error) },
+        'files written between sessions not read at launch',
+      );
+    }
+  }
+
+  /**
    * A retried or restarted run's saved work goes back in its checkout before its session begins, now
    * that the run holds its lane and claims: a run waiting in the queue never has files in a shared
    * folder. A put-back that fails is logged and the work stays saved. Stopped like a gate is.
@@ -7741,6 +7850,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         }
       } else {
         // A pass's branch takes no base and runs no migrations step: its work lands at its close.
+        await setAsideWritesBetweenSessions(id);
         await baseFirst(id, ctl);
         if (await migrationsBaseFirst(id, ctl)) return;
         // A run that waits its turn puts nothing back: its work stays saved, and the sweep owes it a yield.
