@@ -384,6 +384,7 @@ import {
   createInboxService,
   createCreditsCard,
   createJudgeOutageCard,
+  createOffsiteBackupCard,
   applyRepeatFindingsAnswer,
   createOutOfMovesAnswers,
   createParkAnswers,
@@ -2247,6 +2248,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     clock,
     logger,
     keep: DEFAULTS.offsiteBackupsKept,
+    alert: createOffsiteBackupCard({ state, inbox }),
     ...(opts.sqliteBinding ? { sqliteBinding: opts.sqliteBinding } : {}),
   });
   const accountPauses = createAccountPauses({

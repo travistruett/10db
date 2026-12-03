@@ -7,6 +7,7 @@ export {
 export { createCreditsCard } from './credits-card';
 export { readDelegation, setDelegation } from './delegation';
 export { createJudgeOutageCard } from './judge-outage-card';
+export { createOffsiteBackupCard } from './offsite-backup-card';
 export {
   AutoCeilingChoice,
   createAutoCeilingAnswers,
