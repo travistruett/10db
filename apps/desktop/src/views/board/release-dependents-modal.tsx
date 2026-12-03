@@ -55,14 +55,14 @@ export function ReleaseDependentsModal({
       onClose={onClose}
       title="Tasks Wait on This One"
       centered
-      size="sm"
+      size="md"
     >
       <Stack>
         <Text size="sm">{waiting ? `Waiting: ${namesOf(waiting)}.` : ''}</Text>
         <Text size="sm">
           They stop waiting on this task. They start by themselves if they were waiting to run.
         </Text>
-        <Group justify="flex-end">
+        <Group justify="flex-end" wrap="nowrap">
           <Button variant="default" onClick={onClose}>
             Keep Task
           </Button>
