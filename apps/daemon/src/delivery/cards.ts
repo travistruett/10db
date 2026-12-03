@@ -1376,6 +1376,20 @@ export const baseRedKey = (projectId: ProjectId, branch: string): string =>
 /** The `detail` key of a base-red card; it holds the project and branch its answer files a fix task for. */
 const BASE_RED_DETAIL = 'baseRed';
 
+const BaseRedDetail = z.object({
+  projectId: z.string(),
+  branch: z.string().min(1),
+  keys: z.array(z.string()),
+});
+
+/** The branch and keys a base-red card was raised for, read from its stored detail; null for any other card. */
+export function baseRedDetailOf(
+  detail: Readonly<Record<string, unknown>> | null,
+): z.infer<typeof BaseRedDetail> | null {
+  const parsed = BaseRedDetail.safeParse(detail?.[BASE_RED_DETAIL]);
+  return parsed.success ? parsed.data : null;
+}
+
 /** The answer of a base-red card that files a task to fix the base branch. */
 export const BASE_RED_FIX_CHOICE = 'File Fix Task';
 

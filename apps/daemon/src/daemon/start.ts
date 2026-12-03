@@ -305,6 +305,9 @@ import {
   subscribePrWatch,
   subscribeShipTrigger,
   applySkippedChoice,
+  applyBaseRedAnswer,
+  createBaseRedResume,
+  networkCall,
   raiseSkippedCard,
   skipFollowUpStarter,
   sweepUnlistedRuns,
@@ -1412,6 +1415,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // Let 10db Decide Again on a rule-asks card sets the rule back to deciding and clears its undos.
       applyRuleAsksAnswer(ctx, item, answer);
       applyRepeatFindingsAnswer(ctx, item, answer);
+      // File Fix Task on a red base branch's card files one task to fix the branch.
+      applyBaseRedAnswer(ctx, item, answer);
       const madeRoutine: { programKey: string; scope: PrecedentScope }[] = [];
       let after: (() => void) | undefined;
       if (
@@ -3534,15 +3539,32 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // A separate copy's landing that waits is looked at every minute on the injected clock: the folder
   // watcher reports writes, not HEAD or ref moves, so the timer is the one contract.
   const COPY_RECHECK_MS = 60_000;
+  // Runs held on a red base are looked at on the same minute: each card's base tip is read (origin's
+  // fetched at most every few minutes) and one due run per card gates in its turn.
+  const baseRedFetches = new AbortController();
+  const baseRedResume = createBaseRedResume({
+    state,
+    git,
+    fetch: async (repo, branch) => {
+      await git.fetch(repo, branch, networkCall(delivery, baseRedFetches.signal));
+    },
+    clock,
+    onLaneFreed: () => {
+      scheduler.requestTick();
+    },
+    logger: logger.child({ component: 'base-red' }),
+  });
   let copyRecheck = clock.setTimeout(function recheckCopies() {
     try {
       shipper.recheckCopies();
       passCloses.recheck();
     } catch (error) {
       logger.warn({ err: error }, 'separate copy landings not rechecked');
-    } finally {
-      copyRecheck = clock.setTimeout(recheckCopies, COPY_RECHECK_MS);
     }
+    void baseRedResume.tick().catch((error: unknown) => {
+      logger.warn({ err: error }, 'runs held on a red base not looked at');
+    });
+    copyRecheck = clock.setTimeout(recheckCopies, COPY_RECHECK_MS);
   }, COPY_RECHECK_MS);
   // Turn pictures go 14 days after their task is done: swept now and once a day.
   const picturePruning = startPruning({
@@ -4939,6 +4961,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // A capture in flight is dropped; its browser closes with it.
       clearInterval(pictureRetries);
       copyRecheck.cancel();
+      baseRedFetches.abort();
       reviewCardSweep.cancel();
       await pictures?.stop();
       await appStart?.stop();

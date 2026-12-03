@@ -1,28 +1,71 @@
-import { WorkstreamState as S, type InboxItemId, type ProjectId } from '@10db/contracts';
-import { findOpenByFoldKey, listWorkstreamRows, type WriteContext } from '@10db/db';
-import { BASE_RED_CARD_KEYS, baseRedKey, localBaseRedCard } from './cards';
+import {
+  InboxKind,
+  WorkstreamState as S,
+  type InboxAnswer,
+  type InboxItemDto,
+  type InboxItemId,
+  type ProjectId,
+} from '@10db/contracts';
+import {
+  clearLease,
+  findOpenByFoldKey,
+  getInboxItem,
+  insertFollowUpTask,
+  listEvidence,
+  listWorkstreamRows,
+  patchWorkstream,
+  transitionWorkstream,
+  type DbReader,
+  type WorkstreamRow,
+  type WriteContext,
+} from '@10db/db';
+import { onTurnHeldAgain, onTurnPassed, type HeldRun } from './base-red-resume-rule';
+import {
+  BASE_RED_CARD_KEYS,
+  BASE_RED_FIX_CHOICE,
+  baseRedDetailOf,
+  baseRedKey,
+  localBaseRedCard,
+} from './cards';
 import { raiseIn, rewriteIn, withdrawIn } from './context';
 
 // A run whose gate failed only on its base's failures is WAITING_HUMAN with `base_red` and waits on one
 // card per project and branch (`specs/2026-11-26-base-red-gate-waits-for-the-base-design.md` §5). It
 // releases its claims while held (`runner/claim-yield.ts`), recovery leaves it waiting, and a verify
 // with `baseRed` is the card's one turn to gate (`runner/next-action.ts` `keepingVerify`).
-// `base-red-resume-rule.ts` is the pure rule for which held run gates next.
+// `base-red-resume-rule.ts` is the pure rule for which held run gates next; `base-red-resume.ts` is the
+// timer that reads each card's tip and applies it; the runner applies a turn's outcome through
+// `afterTurnPassed` and `afterTurnHeldAgain` here.
 
-/** What the gate that held a run saw on its base branch, for the card's text. */
-interface BaseRedSeen {
+/** What a gate that failed only on its base branch's failures holds the run for. */
+export interface BaseRedHold {
+  readonly branch: string;
   /** The base tip the failure was judged against. */
   readonly commit: string;
   /** The base's failures the gate's failures all matched. */
   readonly keys: readonly string[];
   readonly logLink: string | null;
+  readonly reason: string;
+}
+
+/** The card a hold raised was not found open right after: the hold writes nothing. */
+export class BaseRedCardError extends Error {
+  override readonly name = 'BaseRedCardError';
+  constructor(foldKey: string) {
+    super(`the base-red card ${foldKey} is not open`);
+  }
 }
 
 /** The run's own states in which it holds its card's turn: it was sent to gate while the base is red. */
 const TURN_STATES: readonly S[] = [S.Queued, S.Verifying, S.Running];
 
+/** A run held on a red base, with its action narrowed. */
+export type HeldRow = WorkstreamRow & {
+  readonly nextAction: Extract<WorkstreamRow['nextAction'], { kind: 'base_red' }>;
+};
+
 /** The runs of the project held on `branch`: waiting, with the base-red action. */
-function heldOnBranch(tx: WriteContext['tx'], projectId: ProjectId, branch: string) {
+export function heldOnBranch(tx: DbReader, projectId: ProjectId, branch: string): HeldRow[] {
   return listWorkstreamRows(tx, { states: [S.WaitingHuman] }).flatMap((run) =>
     run.projectId === projectId &&
     run.nextAction.kind === 'base_red' &&
@@ -32,14 +75,21 @@ function heldOnBranch(tx: WriteContext['tx'], projectId: ProjectId, branch: stri
   );
 }
 
-/** The runs gating in their turn on the card `inboxId`, the card's other reason to stay open. */
-function gatingOn(tx: WriteContext['tx'], projectId: ProjectId, inboxId: InboxItemId): number {
-  return listWorkstreamRows(tx, { states: TURN_STATES }).filter(
-    (run) =>
-      run.projectId === projectId &&
-      run.nextAction.kind === 'verify' &&
-      run.nextAction.baseRed === inboxId,
-  ).length;
+/**
+ * The run gating in its turn on the project's card for `branch`, or null when the turn is free. A turn
+ * names the card it was granted on, which may be closed since and raised again, so it is matched by the
+ * branch that card was raised for.
+ */
+export function turnOn(tx: DbReader, projectId: ProjectId, branch: string): WorkstreamRow | null {
+  return (
+    listWorkstreamRows(tx, { states: TURN_STATES }).find((run) => {
+      if (run.projectId !== projectId || run.nextAction.kind !== 'verify') return false;
+      const card = run.nextAction.baseRed;
+      return (
+        card !== undefined && baseRedDetailOf(getInboxItem(tx, card).detail)?.branch === branch
+      );
+    }) ?? null
+  );
 }
 
 /**
@@ -51,13 +101,13 @@ export function syncBaseRedCards(
   write: WriteContext,
   projectId: ProjectId,
   branch: string,
-  seen: BaseRedSeen | null = null,
+  seen: Pick<BaseRedHold, 'commit' | 'keys' | 'logLink'> | null = null,
 ): InboxItemId | null {
   const key = baseRedKey(projectId, branch);
   const open = findOpenByFoldKey(write.tx, projectId, key);
   const held = heldOnBranch(write.tx, projectId, branch);
   if (held.length === 0) {
-    if (open !== undefined && gatingOn(write.tx, projectId, open.id) > 0) return open.id;
+    if (open !== undefined && turnOn(write.tx, projectId, branch) !== null) return open.id;
     withdrawIn(write, projectId, [key]);
     return null;
   }
@@ -74,4 +124,120 @@ export function syncBaseRedCards(
   if (open === undefined) raiseIn(write, projectId, card);
   else rewriteIn(write, projectId, card);
   return findOpenByFoldKey(write.tx, projectId, key)?.id ?? null;
+}
+
+/**
+ * Parks a run whose gate failed only on its base's failures, in one write: it waits on the project's one
+ * card for the branch (raised here when none is open), counts no attempt, and lets go of its lease.
+ * The caller has stored the gate's evidence as for a fix.
+ */
+export function holdOnBase(
+  write: WriteContext,
+  row: WorkstreamRow,
+  fence: number | null,
+  hold: BaseRedHold,
+): InboxItemId {
+  const key = baseRedKey(row.projectId, hold.branch);
+  if (findOpenByFoldKey(write.tx, row.projectId, key) === undefined)
+    raiseIn(
+      write,
+      row.projectId,
+      localBaseRedCard({ ...hold, projectId: row.projectId, waiting: 1 }),
+    );
+  const card = findOpenByFoldKey(write.tx, row.projectId, key);
+  if (card === undefined) throw new BaseRedCardError(key);
+  const inboxId = card.id;
+  transitionWorkstream(write, row.id, {
+    to: S.WaitingHuman,
+    fence,
+    patch: {
+      nextAction: {
+        kind: 'base_red',
+        inboxId,
+        heldAt: hold.commit,
+        branch: hold.branch,
+        keys: hold.keys.slice(0, BASE_RED_CARD_KEYS),
+      },
+      currentSessionId: null,
+    },
+    reason: hold.reason,
+  });
+  clearLease(write, row.id);
+  syncBaseRedCards(write, row.projectId, hold.branch, hold);
+  return inboxId;
+}
+
+/** A held run as the resume rule reads it: its last gate is its newest gate evidence. */
+export function asHeldRun(tx: DbReader, row: HeldRow): HeldRun & { readonly row: HeldRow } {
+  const gates = listEvidence(tx, row.id).filter((evidence) => evidence.kind === 'gate');
+  const lastGateAt = gates.at(-1)?.createdAt ?? row.updatedAt;
+  return { id: row.id, lastGateAt, keys: row.nextAction.keys, row };
+}
+
+/** Sends a held run back to gate: in the card's turn (`baseRed`), or released with a bare verify. */
+export function sendToGate(write: WriteContext, row: HeldRow, turn: boolean, reason: string): void {
+  transitionWorkstream(write, row.id, {
+    to: S.Queued,
+    fence: null,
+    patch: {
+      nextAction: turn ? { kind: 'verify', baseRed: row.nextAction.inboxId } : { kind: 'verify' },
+    },
+    reason,
+  });
+}
+
+/** Moves a held run's `heldAt` to `tip`, with no gate: the base at `tip` fails every one of its keys. */
+export function moveHeldAt(write: WriteContext, row: HeldRow, tip: string): void {
+  patchWorkstream(write, row.id, null, { nextAction: { ...row.nextAction, heldAt: tip } });
+}
+
+/**
+ * A turn's gate passed: every other run held on the card goes to gate, released from it, and the card
+ * is withdrawn.
+ */
+export function afterTurnPassed(write: WriteContext, projectId: ProjectId, branch: string): void {
+  const held = heldOnBranch(write.tx, projectId, branch).map((row) => asHeldRun(write.tx, row));
+  for (const run of onTurnPassed(held))
+    sendToGate(write, run.row, false, `${branch} passed another held task's gate`);
+  // None waits now, and the turn that passed is leaving the card.
+  withdrawIn(write, projectId, [baseRedKey(projectId, branch)]);
+}
+
+/**
+ * A turn's gate was held again on `keys` at `tip`: each other run whose keys are all among them waits on
+ * at `tip` with no gate of its own.
+ */
+export function afterTurnHeldAgain(
+  write: WriteContext,
+  projectId: ProjectId,
+  branch: string,
+  tip: string,
+  keys: readonly string[],
+): void {
+  const held = heldOnBranch(write.tx, projectId, branch).map((row) => asHeldRun(write.tx, row));
+  for (const run of onTurnHeldAgain(held, keys)) moveHeldAt(write, run.row, tip);
+  syncBaseRedCards(write, projectId, branch);
+}
+
+/**
+ * File Fix Task on a base-red card files one task to fix the branch, from the oldest run held on it, in the
+ * answer's own write. Answers whether it filed one; any other card or answer is left alone.
+ */
+export function applyBaseRedAnswer(
+  write: WriteContext,
+  item: InboxItemDto,
+  answer: InboxAnswer,
+): boolean {
+  if (item.kind !== InboxKind.Flag || answer.choice !== BASE_RED_FIX_CHOICE) return false;
+  const seen = baseRedDetailOf(item.detail);
+  if (seen === null) return false;
+  const [source] = heldOnBranch(write.tx, item.projectId, seen.branch);
+  if (source === undefined) return false;
+  const keys = seen.keys.map((key) => `- ${key.replace('\0', ' > ')}`).join('\n');
+  insertFollowUpTask(write, source.taskId, {
+    title: `${seen.branch} passes its gate again`,
+    description: `${seen.branch} fails its gate on its own, and tasks wait on it without a fix attempt. Its failures:\n${keys}\n\nWhen ${seen.branch} changes, 10db runs a waiting task's gate again by itself.`,
+    acceptanceCriteria: [`The gate passes on ${seen.branch} with none of these failures`],
+  });
+  return true;
 }

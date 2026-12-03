@@ -1,11 +1,12 @@
 # A task's gate that fails on its base's own failures waits for the base
 
-**Status:** revision 4, 2026-11-26; designed. Built so far (F1): §3's two tables and their reader and writer,
-§2's keys, §4's classifier and `readBaseLine`; not built: the writers that record verdicts from the gates,
-the copy landing and two runs agreeing, and the call from `verify()` (F1b). Built so far (F2): the `base_red`
-action and the `verify.baseRed` turn, the card, `holdOnBase` and `syncBaseRedCards`, recovery, the pure resume
-rule and the desktop label; not built: the runner's classifier hook, the timer with its fetch, source (iv) and
-the File Fix Task answer (§12). **Size: Core** (recovery, a migration, a new
+**Status:** revision 4, 2026-11-26. Built (F1): §3's two tables and their reader and writer, §2's keys, §4's
+classifier and `readBaseLine`. Built (F2): the call from `verify()` (`delivery/base-red-gate.ts`), source (i)
+and source (iv), the hold and its card with File Fix Task (`delivery/base-red-hold.ts`), the minute timer with
+its fetch and the one-run turn (`delivery/base-red-resume.ts`), recovery and the desktop label. A gate the
+sandbox kept from a host records and holds nothing, as one on a lost migration. Not built: source (ii), the copy
+landing's green, and source (iii) with its `gate_failure_runs` row, so in a worktree or copy nothing holds
+until a shared folder's gate has recorded the base (F1b). **Size: Core** (recovery, a migration, a new
 `NextAction` kind). This pull request is the spec and
 `decisions/2026-11-26-a-gate-failure-the-base-has-holds-the-task.md`; the code is three follow-up tasks (§12).
 

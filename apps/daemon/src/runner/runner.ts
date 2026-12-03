@@ -57,6 +57,7 @@ import {
   type AccountId,
   type AccountModelDto,
   type AccountRefusal,
+  type EvidenceId,
   type HandoffId,
   type InboxAnswer,
   type InboxItemDto,
@@ -268,9 +269,18 @@ import { cacheReadPriceOf, clearModelMark, markModelUnusable } from '../catalogu
 import { pause, type Clock, type Timer } from '../clock';
 import type { GateCrashWait, GateFilesWait, GateFixWait } from '../scheduler';
 import {
+  afterTurnHeldAgain,
+  afterTurnPassed,
   allCheckouts,
+  baseVerdictOf,
   batchCardFields,
   checkoutOf,
+  GateFailureClass,
+  gatedBaseOf,
+  holdOnBase,
+  judgeGateFailure,
+  recordBaseVerdict,
+  syncBaseRedCards,
   secondReviewRequested,
   shipAnywayOffered,
   diffOfRanges,
@@ -7123,6 +7133,14 @@ export function createRunner(opts: RunnerOptions): Runner {
       logPath: result.logPath,
       commitShas,
     };
+    // The base line the gate stood on, and the base-red card this run gates in the turn of, if any
+    // (`delivery/base-red-hold.ts`). A gate that ran on a lost migration, or that the sandbox kept from a
+    // host, said nothing of its base.
+    const turnCard = row.nextAction.kind === 'verify' ? (row.nextAction.baseRed ?? null) : null;
+    const gatedBase =
+      before.update?.kind === 'uncarried' || result.blockedHosts.length > 0
+        ? null
+        : await gatedBaseOf(db, opts.git, row, project.repoPath, checkout, head).catch(() => null);
     // A failure that is not this run's costs no attempt: another task's files, files nobody owns and a
     // crashed gate each hold or rerun the gate instead (`gateBlame`). The run's own failure goes on.
     if (result.exitCode !== 0 && before.update?.kind !== 'uncarried') {
@@ -7159,6 +7177,26 @@ export function createRunner(opts: RunnerOptions): Runner {
         fileFlakyTests(ctx, row.taskId, flaky);
       });
     if (result.exitCode === 0) {
+      // A pass says the base is green where its gate speaks for the base (§3 (i), (iv)), and a pass in a
+      // card's turn sends every other run held on the card to gate.
+      const green =
+        gatedBase === null
+          ? null
+          : await baseVerdictOf({
+              git: opts.git,
+              checkout,
+              projectId: project.id,
+              gateCommand,
+              base: gatedBase,
+              turn: turnCard !== null,
+              passed: true,
+              redKeys: null,
+            }).catch(() => null);
+      const basePassed = (ctx: WriteContext, evidenceId: EvidenceId): void => {
+        recordBaseVerdict(ctx, green, evidenceId);
+        if (turnCard !== null && gatedBase !== null)
+          afterTurnPassed(ctx, project.id, gatedBase.branch);
+      };
       const step = currentStep(row);
       // A Commit Directly task has no ship: once its last implement step's own check passed, the full
       // gate runs before any review or Done, and the diff reads wait for that gate's pass.
@@ -7170,7 +7208,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         }
         if (leavesStateAlone(stopRequested(ctl))) return;
         const landingFinal = opts.state.write((ctx): boolean => {
-          insertEvidence(ctx, evidence);
+          basePassed(ctx, insertEvidence(ctx, evidence).id);
           const current = getWorkstreamRow(ctx.tx, id);
           // A lane branch lands before the run is done, outside the write: it is git's work.
           if (laneBranchOf(current) !== null) return true;
@@ -7205,7 +7243,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       // An acceptance check a stop cut short is the same: stay Verifying, and the gate and the check run again.
       if (leavesStateAlone(stopRequested(ctl)) || acceptance === ACCEPTANCE_STOPPED) return;
       const landing = opts.state.write((ctx): 'land' | 'full_gate' | null => {
-        insertEvidence(ctx, evidence);
+        basePassed(ctx, insertEvidence(ctx, evidence).id);
         // Before the acceptance card, which names the suites the change touched.
         recordEvalCoverage(ctx, id, evalCoverage);
         // Planned again first, and the move chosen from those steps: a rigor changed while the gate ran
@@ -7266,8 +7304,79 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (landing === 'land') await landThenDone(id, ctl.fence, 'gate passed');
       return;
     }
+    // Sorted against the base's records before this gate writes one (§4): a failure the base already has
+    // holds the run on the branch's card with no attempt counted, and the run lets go of its claims.
+    const judged =
+      gatedBase === null || result.timedOut
+        ? null
+        : await judgeGateFailure({
+            db,
+            git: opts.git,
+            projectId: project.id,
+            gateCommand,
+            checkout,
+            base: gatedBase,
+            tail: result.tail,
+            exitCode: result.exitCode,
+            ownCommits: commitShas,
+            changedFiles: await ownChangedFiles(row, checkout),
+          }).catch((error: unknown) => {
+            opts.logger.warn(
+              { workstreamId: id, err: error instanceof Error ? error.message : String(error) },
+              'gate failure not sorted against its base; counting it as the run’s own',
+            );
+            return null;
+          });
+    const hold = judged?.verdict.kind === GateFailureClass.Hold ? judged.verdict : null;
+    const red =
+      gatedBase === null || judged === null
+        ? null
+        : await baseVerdictOf({
+            git: opts.git,
+            checkout,
+            projectId: project.id,
+            gateCommand,
+            base: gatedBase,
+            turn: turnCard !== null,
+            passed: false,
+            // A shared folder records every key; a worktree's turn only what it was held on again.
+            redKeys: gatedBase.shared ? judged.keys : hold === null ? null : hold.keys,
+          }).catch(() => null);
+    if (hold !== null && gatedBase !== null) {
+      const inboxId = opts.state.write((ctx) => {
+        recordBaseVerdict(ctx, red, insertEvidence(ctx, evidence).id);
+        const card = holdOnBase(ctx, row, ctl.fence, {
+          branch: gatedBase.branch,
+          commit: gatedBase.tip,
+          keys: hold.keys,
+          logLink: null,
+          reason: `gate exit ${String(result.exitCode)}: only ${gatedBase.branch}'s own failures`,
+        });
+        if (turnCard !== null)
+          afterTurnHeldAgain(ctx, project.id, gatedBase.branch, gatedBase.tip, hold.keys);
+        return card;
+      });
+      void yieldClaimsWhileWaiting({ state: opts.state, git: opts.git }, id, inboxId).catch(
+        (error: unknown) => {
+          opts.logger.warn(
+            { component: 'runner', workstreamId: id, err: String(error) },
+            'could not let go of the claims of a task held on a red base',
+          );
+        },
+      );
+      return;
+    }
+    // A turn that failed on its own, or said nothing, leaves the card; the timer sends the next due run.
+    const leftTurn = (ctx: WriteContext): void => {
+      if (turnCard !== null && gatedBase !== null)
+        syncBaseRedCards(ctx, project.id, gatedBase.branch);
+    };
     const attempt = row.attempt + 1;
-    const evidenceId = opts.state.write((ctx) => insertEvidence(ctx, evidence).id);
+    const evidenceId = opts.state.write((ctx) => {
+      const stored = insertEvidence(ctx, evidence).id;
+      recordBaseVerdict(ctx, red, stored);
+      return stored;
+    });
     if (attempt > opts.limits.maxFixAttempts) {
       // A gate that reads git meets a lane run's work as uncommitted: its commits are not on HEAD. Said only
       // when the gate's output points at git's state, since most failures are the code's.
@@ -7286,6 +7395,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         undefined,
         true,
       );
+      opts.state.write(leftTurn);
       return;
     }
     // A full gate that failed after the steps finished goes back to the last implement step, and the steps
@@ -7334,6 +7444,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           entityId: id,
           data: { stepIndex: fixAt, role: failedStep.role },
         });
+      leftTurn(ctx);
     });
   }
 
