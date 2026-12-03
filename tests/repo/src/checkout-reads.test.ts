@@ -80,8 +80,6 @@ const BY_PATH: Record<string, string> = {
   'conversation/pictures.ts': DATA_DIR,
   'daemon/frozen-kill.ts': DATA_DIR,
   'daemon/instance-lock.ts': DATA_DIR,
-  'delivery/flaky-tests.ts': DATA_DIR,
-  'delivery/gate-failures.ts': DATA_DIR,
   'delivery/kept-files.ts': DESCRIPTOR_ONLY,
   'delivery/lockfile-checksum.ts': `${DATA_DIR}: the lockfile's backup; the lockfile itself opens by openInRoot`,
   'delivery/migration-carry.ts':
@@ -89,7 +87,6 @@ const BY_PATH: Record<string, string> = {
   'delivery/node-modules-template.ts': `${DATA_DIR}: a template's marker; the checkout's files open by openInRoot`,
   'delivery/pnpm-binary.ts':
     "reads the first bytes of a pnpm on the builder's PATH, after checking it lies outside every checkout",
-  'delivery/ship.ts': DATA_DIR,
   'delivery/slack-picture-post.ts': DATA_DIR,
   'environment/pinned-install.ts': DATA_DIR,
   'folders/inspect.ts': BUILDER_PICKED,
@@ -115,7 +112,6 @@ const BY_PATH: Record<string, string> = {
   'review-preview/guest-preview.ts': DATA_DIR,
   'review-preview/guest-run.ts': DATA_DIR,
   'review-tunnel/tunnel.ts': DATA_DIR,
-  'runner/gate-facts.ts': DATA_DIR,
   'runner/turn-checks.ts': DATA_DIR,
   'runtime-files/dev-ui-token.ts': DATA_DIR,
   'runtime-files/files.ts': DATA_DIR,

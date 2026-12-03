@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import { EvidenceKind, type WorkstreamId } from '@10db/contracts';
 import {
   getProject,
@@ -12,11 +11,13 @@ import {
   failureSignature,
   infraLineOf,
   landedRunOf,
+  readStepLog,
   TIMEOUT_LINE,
   unownedFixAreas,
   type GateFacts,
   type GateFactsInput,
   type GateFileFacts,
+  type GateStepFailure,
 } from '../delivery';
 import type { Git } from '../git';
 import { namedGateFiles } from './gate-foreign-failure';
@@ -37,10 +38,8 @@ type FactsGit = Pick<
   | 'filesChangedBetween'
 >;
 
-async function readCapped(path: string | null): Promise<string> {
-  if (path === null) return '';
-  const text = await readFile(path, 'utf8').catch(() => '');
-  return text.slice(-LOG_BYTES_MAX);
+async function readCapped(step: GateStepFailure): Promise<string> {
+  return ((await readStepLog(step)) ?? '').slice(-LOG_BYTES_MAX);
 }
 
 /**
@@ -73,7 +72,7 @@ export async function gateFacts(
     input.scope === 'folder'
       ? [...new Set([...uncommitted, ...committed])]
       : input.baseChanged.filter((p) => !own.has(p));
-  const logs = await Promise.all(input.steps.map((s) => readCapped(s.logPath)));
+  const logs = await Promise.all(input.steps.map(readCapped));
   const { foreign, ownNamed } = namedGateFiles({
     output: [input.tail, ...logs].join('\n'),
     failingTestFiles: input.steps.flatMap((s) => s.tests.map((t) => t.file)),

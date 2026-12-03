@@ -207,6 +207,8 @@ write a module's notes there, not here. This file keeps what crosses modules.
 - **A checkout file is opened by `openInRoot`.** Read a file a lane can write with `readRepoFileBytesIn`,
   `readRepoConfigFileIn` or `readRepoBytesIn` (`sessions`), which refuse a link at any part of the path in
   the open itself; checks by path before a by-path open can't see a folder swapped for a link and back.
+  The root passed is the copy's own root, never a folder below it (a package folder, a `.pnpm` entry): the
+  root is resolved by path and trusted, so every part a lane can write goes in the relative path.
   `tests/repo/src/checkout-reads.test.ts` lists every module that opens a file by path, and why.
 - A test that needs what no sandbox gives (a setuid `ps`, a short path under the shared `/tmp`, the builder's real home, Seatbelt itself) skips with `SANDBOXED` from `test/fixtures.ts` (`TENDB_SANDBOX=1`) and says why; CI and an unsandboxed `make gate` still run it. A test that starts a daemon process passes it the test's own `TMPDIR` and `GIT_CONFIG_GLOBAL=/dev/null`.
 - `createTempRepo` copies a template repository that `test/repo-template.global.ts` builds once per test run with `buildRepoTemplate` and removes after it: a copy is a few file writes, where building a repository takes nine git calls. A change to what every test repository holds (its config, its first commit) goes in `buildRepoTemplate`.

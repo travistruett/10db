@@ -30,6 +30,7 @@ import { createInboxService } from '../inbox';
 import { silentLogger } from '../log';
 import { listNetworkHosts } from '../permissions';
 import { createGateRunner, type GateRequest, type GateRunner } from '../verify';
+import { checkInstall } from './install-health';
 import { repairLockfile, withoutPnpmfileChecksum } from './lockfile-checksum';
 import { createNodeModulesTemplates, templateKey, templatesRoot } from './node-modules-template';
 import { readPnpmVersion, resolvePnpm } from './pnpm-binary';
@@ -856,6 +857,7 @@ describe('the lockfile a frozen install is given', () => {
     chmodSync(pnpm, 0o755);
     await withoutPnpmfileChecksum(
       dir,
+      '.',
       join(tmp.path, `backup-${ending.replaceAll(/\W/g, '')}`),
       async () => {
         // Its own process group, so the fake pnpm's `kill -9 0` takes the shell with it, as a timeout does.
@@ -887,11 +889,11 @@ describe('the lockfile a frozen install is given', () => {
     const backup = join(tmp.path, 'left-backup');
     writeFileSync(backup, COMMITTED);
     writeFileSync(join(dir, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n\n");
-    repairLockfile(dir, backup);
+    repairLockfile(dir, '.', backup);
     expect(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')).toBe(COMMITTED);
     writeFileSync(backup, COMMITTED);
     writeFileSync(join(dir, 'pnpm-lock.yaml'), 'a lane edited this\n');
-    repairLockfile(dir, backup);
+    repairLockfile(dir, '.', backup);
     expect(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')).toBe('a lane edited this\n');
   });
 
@@ -901,7 +903,7 @@ describe('the lockfile a frozen install is given', () => {
     writeFileSync(join(dir, 'pnpm-lock.yaml'), COMMITTED);
     const outside = join(tmp.path, 'outside.txt');
     writeFileSync(outside, 'not the daemon to write\n');
-    await withoutPnpmfileChecksum(dir, join(tmp.path, 'linked-backup'), () => {
+    await withoutPnpmfileChecksum(dir, '.', join(tmp.path, 'linked-backup'), () => {
       rmSync(join(dir, 'pnpm-lock.yaml'));
       symlinkSync(outside, join(dir, 'pnpm-lock.yaml'));
       return Promise.resolve();
@@ -910,4 +912,27 @@ describe('the lockfile a frozen install is given', () => {
     expect(lstatSync(join(dir, 'pnpm-lock.yaml')).isFile()).toBe(true);
     expect(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')).toBe(COMMITTED);
   });
+
+  it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')(
+    "leaves alone a lockfile behind a package folder that is a link out of the copy, and its install's health reads as unreadable",
+    async () => {
+      const copy = join(tmp.path, 'copy');
+      const elsewhere = join(tmp.path, 'elsewhere');
+      mkdirSync(join(copy, 'apps'), { recursive: true });
+      mkdirSync(elsewhere, { recursive: true });
+      writeFileSync(join(elsewhere, 'pnpm-lock.yaml'), COMMITTED);
+      symlinkSync(elsewhere, join(copy, 'apps', 'web'));
+      const packageDir = join('apps', 'web');
+      const backup = join(tmp.path, 'swapped-backup');
+      let during = '';
+      await withoutPnpmfileChecksum(copy, packageDir, backup, () => {
+        during = readFileSync(join(elsewhere, 'pnpm-lock.yaml'), 'utf8');
+        return Promise.resolve();
+      });
+      expect.soft(during, 'the lockfile outside the copy, while the install ran').toBe(COMMITTED);
+      expect.soft(existsSync(backup), 'a backup of a lockfile outside the copy').toBe(false);
+      expect.soft(checkInstall(copy, packageDir).kind, 'health').toBe('broken');
+      expect.soft(templateKey(copy, '11.0.0', packageDir), 'template key').toBeNull();
+    },
+  );
 });

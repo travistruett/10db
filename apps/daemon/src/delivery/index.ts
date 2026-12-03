@@ -71,7 +71,13 @@ export {
 } from './pass-pr';
 export { createSlackPicturePost, type SlackPicturePost } from './slack-picture-post';
 export { taskChangedFiles } from './task-changed-files';
-export { gateTailLines, readGateFailures, touchedBy } from './gate-failures';
+export {
+  gateTailLines,
+  readGateFailures,
+  readStepLog,
+  touchedBy,
+  type GateStepFailure,
+} from './gate-failures';
 export { failureSignature } from './gate-failure-action';
 export {
   fileUnownedFix,

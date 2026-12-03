@@ -67,7 +67,8 @@ export function readRepoFileBytes(path: string, maxBytes: number): RepoFileBytes
 /**
  * `readRepoFileBytes` for `relative` under a checkout's real path, opened by `openInRoot`: a link
  * anywhere on the way is refused at the open itself, so a folder a lane swaps for a link and back
- * between checks by path is never read through.
+ * between checks by path is never read through. `realRoot` is the real path of the copy's own root,
+ * never of a folder below it, which a lane could have swapped for a link before it was resolved.
  */
 export function readRepoFileBytesIn(
   realRoot: string,
@@ -229,7 +230,9 @@ export function readRepoConfigFile(path: string): string | null {
  * A config file the repo commits, at `relative` under the checkout `root`, as UTF-8, opened by `openInRoot`
  * at `maxBytes`: a link anywhere below the root is refused at the open. The root is resolved to
  * its real path first and trusted: a lane's worktree root is not lane-writable, but a project nested inside
- * another registered checkout has a root that checkout's lanes may be able to rename.
+ * another registered checkout has a root that checkout's lanes may be able to rename. So `root` is the
+ * copy's own root, never a folder below it: a lane can swap such a folder for a link, which resolving the
+ * root would follow. Every part of the path a lane can write goes in `relative`.
  */
 export function readRepoConfigFileIn(
   root: string,

@@ -145,15 +145,19 @@ function storeEntryName(entry: string): string | undefined {
   return PACKAGE_NAME.test(name) ? name : undefined;
 }
 
-/** Whether the package installed at `dir` has something pnpm would build: an install script or a binding.gyp. */
-function needsBuild(dir: string): boolean {
-  const manifest = readData(dir, 'package.json');
+/**
+ * Whether the package installed at `dir`, a path below the copy at `root`, has something pnpm would
+ * build: an install script or a binding.gyp. Its manifest is opened under the copy's root, since a
+ * lane can swap any folder of the virtual store for a link.
+ */
+function needsBuild(root: string, dir: string): boolean {
+  const manifest = readData(root, join(dir, 'package.json'));
   if (isRecord(manifest) && isRecord(manifest['scripts'])) {
     const scripts = manifest['scripts'];
     if (INSTALL_SCRIPTS.some((script) => typeof scripts[script] === 'string')) return true;
   }
   try {
-    return lstatSync(join(dir, 'binding.gyp')).isFile();
+    return lstatSync(join(root, dir, 'binding.gyp')).isFile();
   } catch {
     return false;
   }
@@ -183,10 +187,10 @@ export function unbuiltAllowedPackages(root: string): UnbuiltPackages {
     legacyPnpmMajor: legacy && policy.all ? major : undefined,
   });
   if (!policy.all && policy.allowed.length === 0) return unbuilt([]);
-  const store = join(root, 'node_modules', '.pnpm');
+  const store = join('node_modules', '.pnpm');
   let entries: string[];
   try {
-    entries = readdirSync(store);
+    entries = readdirSync(join(root, store));
   } catch {
     return unbuilt([]);
   }
@@ -198,7 +202,8 @@ export function unbuiltAllowedPackages(root: string): UnbuiltPackages {
     allowed.filter((name) => {
       const prefix = `${name.replace('/', '+')}@`;
       return entries.some(
-        (entry) => entry.startsWith(prefix) && needsBuild(join(store, entry, 'node_modules', name)),
+        (entry) =>
+          entry.startsWith(prefix) && needsBuild(root, join(store, entry, 'node_modules', name)),
       );
     }),
   );

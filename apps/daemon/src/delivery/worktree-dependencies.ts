@@ -45,10 +45,17 @@ export type InstallMode = 'frozen' | 'update';
 /** The most of `.modules.yaml` read for its pnpm line: it lists every hoisted dependency. */
 const MODULES_BYTES = 8 * 1024 * 1024;
 
-/** The pnpm the copy's `.modules.yaml` says made it, for a sentence. */
-function recordedPnpm(path: string): string {
+/**
+ * The pnpm the `.modules.yaml` of the pnpm package at `packageDir` in the copy at `root` says made
+ * it, for a sentence. Opened under the copy's root, so a package folder swapped for a link is refused.
+ */
+function recordedPnpm(root: string, packageDir: string): string {
   try {
-    const text = readRepoConfigFileIn(path, join('node_modules', '.modules.yaml'), MODULES_BYTES);
+    const text = readRepoConfigFileIn(
+      root,
+      join(packageDir, 'node_modules', '.modules.yaml'),
+      MODULES_BYTES,
+    );
     return /^packageManager:\s*(\S+)/m.exec(text ?? '')?.[1] ?? 'another pnpm';
   } catch {
     return 'another pnpm';
@@ -253,14 +260,16 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
       packageDir = ROOT_PACKAGE,
       onWay,
     }) {
-      // The package's own folder: everything below reads and writes there, while the install's sandbox
-      // is the whole worktree, which holds what the package's lockfile may name beside it.
+      // The package's own folder: everything below writes there, while the install's sandbox is the
+      // whole worktree, which holds what the package's lockfile may name beside it. A lane can swap
+      // that folder for a link, so every file read of it is opened under the worktree's root, by the
+      // root and `packageDir`, never under `path`.
       const path = join(worktree, packageDir);
       // Not pnpm's, or (seeded) the main checkout had no install to bring in line.
       if (!existsSync(join(path, PNPM_LOCKFILE))) return { kind: 'skipped' };
       if (seeded && !existsSync(join(path, 'node_modules'))) return { kind: 'skipped' };
       const backup = lockfileBackupPath(deps.dataDir, path);
-      repairLockfile(path, backup);
+      repairLockfile(worktree, packageDir, backup);
       const env = deps.sessionEnv(project);
       const logPath = join(
         deps.dataDir,
@@ -318,7 +327,7 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
           ? pin
           : null;
       const templates = deps.templates;
-      const key = templates === undefined ? null : templateKey(path, version);
+      const key = templates === undefined ? null : templateKey(worktree, version, packageDir);
       // A cut makes the template of its new copy's install and removes those no checkout uses.
       const finish = async (result: DependencyRefresh): Promise<DependencyRefresh> => {
         if (makeTemplate !== true || templates === undefined || key === null) return result;
@@ -327,9 +336,9 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
           result.kind === 'installed' &&
           result.fromTemplate !== true &&
           existsSync(join(path, 'node_modules')) &&
-          checkInstall(path).kind === 'whole'
+          checkInstall(worktree, packageDir).kind === 'whole'
         )
-          await templates.capture({ key, path });
+          await templates.capture({ key, path: worktree, packageDir });
         const inUse = [...deps.checkouts(), worktree].flatMap((checkout) =>
           templateKeysIn(checkout, version),
         );
@@ -346,7 +355,7 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
         const hadNodeModules = existsSync(join(path, 'node_modules'));
         const started = deps.clock.now().getTime();
         onWay?.(PassCopyDependencies.Copying);
-        const cloned = await templates.cloneInto({ key, path, signal });
+        const cloned = await templates.cloneInto({ key, path: worktree, packageDir, signal });
         if (cloned === 'aborted') return { kind: 'aborted' };
         if (cloned === 'cloned') {
           try {
@@ -376,12 +385,12 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
       }
       onWay?.(PassCopyDependencies.Installing);
       const store = env['pnpm_config_store_dir'];
-      const health = checkInstall(path);
+      const health = checkInstall(worktree, packageDir);
       const why = ((): string | null => {
         if (asked === true) return 'the install before this one left the copy broken';
-        if (madeByAnotherPnpm(path, version))
-          return `its node_modules/.modules.yaml names ${recordedPnpm(path)}, not the daemon's pnpm@${version ?? '?'}`;
-        const storeProblem = storeRecordProblem(path, store);
+        if (madeByAnotherPnpm(worktree, version, packageDir))
+          return `its node_modules/.modules.yaml names ${recordedPnpm(worktree, packageDir)}, not the daemon's pnpm@${version ?? '?'}`;
+        const storeProblem = storeRecordProblem(worktree, store, packageDir);
         if (storeProblem === 'unreadable')
           return 'its node_modules/.modules.yaml could not be read (it is not valid pnpm state)';
         if (storeProblem === 'other_store')
@@ -411,7 +420,7 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
             packageInstall: true,
           });
         const result = await (mode === 'frozen'
-          ? withoutPnpmfileChecksum(path, backup, run)
+          ? withoutPnpmfileChecksum(worktree, packageDir, backup, run)
           : run());
         // Appended once the run has ended, so what the log opened with is not lost to the stream.
         // Every attempt after the first names the first one's log, whether or not a node_modules
@@ -460,7 +469,7 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
         !first.timedOut &&
         first.blockedHosts.length === 0
       ) {
-        const left = checkInstall(path);
+        const left = checkInstall(worktree, packageDir);
         if (left.kind === 'broken') {
           await startOver(
             `the install exited ${String(first.exitCode)} and left the copy broken (${describeBroken(left)})`,
