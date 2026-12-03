@@ -14,7 +14,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   From Home (`onIdea`) a recommendation or template instead fills the Check box with a ready question
   (`topic-idea.ts`: `ideaQuestion`; the recommendation's pinned `version` gives "since 9.8.0", dropped when unknown; a
   template's `question` is in `STARTER_CARDS`), sets the project picker to the idea's project and runs nothing. While
-  the box holds an idea its bar shows Customize… (the draft and editor above, prefilled) and a Watch weekly switch;
+  the box holds an idea its bar shows Customize… (the draft and editor above, prefilled) and a Watch weekly chip (a switch's off track vanishes on the composer);
   with it on, Check saves the idea as a topic through the draft, Save and Run Now endpoints (`useStartWatch`: a
   template on a daily or monthly rhythm is moved to weekly; the chip's model and effort are set on the topic) and
   opens the first run's report; off, it runs a one-off check. Clearing the box drops the idea.

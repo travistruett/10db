@@ -1142,7 +1142,7 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await expect(box).toHaveValue(
     'What changed in Mantine since 9.8.0 that matters to sessions-radar?',
   );
-  await expect(page.getByRole('switch', { name: 'Watch weekly' })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Watch weekly' })).not.toBeChecked();
   await page.getByRole('button', { name: 'Customize…' }).click();
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(
     'Mantine releases',
@@ -1153,7 +1153,7 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await expect(page).toHaveURL(/\/radar$/);
   // Clearing the box drops the idea and its toggle.
   await box.fill('');
-  await expect(page.getByRole('switch', { name: 'Watch weekly' })).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Watch weekly' })).toHaveCount(0);
   await expect(page.getByText('Nothing to read yet')).toHaveCount(0);
   // The project field starts on the rail's project. A press on a row picks only that row, so picking another
   // project never quietly checks two; a row's tick adds it to the others.
@@ -1537,7 +1537,8 @@ test('Radar: a question in Check files a report, its finding becomes a task that
     .getByRole('dialog', { name: 'New Topic' })
     .getByRole('button', { name: /^Mantine releases/ })
     .click();
-  await page.getByRole('switch', { name: 'Watch weekly' }).check({ force: true });
+  await page.getByText('Watch weekly', { exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: 'Watch weekly' })).toBeChecked();
   await page
     .getByRole('region', { name: 'Check' })
     .getByRole('button', { name: 'Check', exact: true })

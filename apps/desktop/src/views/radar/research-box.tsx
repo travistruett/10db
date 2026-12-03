@@ -4,7 +4,7 @@ import {
   type ProjectViewDto,
   type ResearchRunDto,
 } from '@10db/contracts';
-import { Anchor, Box, Button, Group, Switch, Text, Tooltip } from '@mantine/core';
+import { Anchor, Box, Button, Chip, Group, Text, Tooltip } from '@mantine/core';
 import { useState, type ReactNode, type RefObject } from 'react';
 import { useStartResearchRun } from '../../daemon/radar-queries';
 import { useStartWatch } from '../../daemon/radar-topic-queries';
@@ -136,11 +136,12 @@ export function ResearchBox({
         actions={
           <>
             {idea === null ? null : (
-              <Group gap="xs" wrap="nowrap">
+              <Group gap="sm" wrap="nowrap">
                 <Anchor
                   component="button"
                   type="button"
-                  size="xs"
+                  size="sm"
+                  c="dimmed"
                   onClick={() => {
                     customize(idea).catch((error: unknown) => {
                       setFailure(error instanceof Error ? error.message : String(error));
@@ -149,14 +150,17 @@ export function ResearchBox({
                 >
                   Customize…
                 </Anchor>
-                <Switch
-                  size="xs"
-                  label="Watch weekly"
+                {/* A chip, not a switch: a switch's off track is the composer's own colour and reads as a dot. */}
+                <Chip
+                  size="sm"
+                  variant="outline"
                   checked={idea.watch}
-                  onChange={(event) => {
-                    onIdea({ ...idea, watch: event.currentTarget.checked });
+                  onChange={(checked) => {
+                    onIdea({ ...idea, watch: checked });
                   }}
-                />
+                >
+                  Watch weekly
+                </Chip>
               </Group>
             )}
             {secondary}
