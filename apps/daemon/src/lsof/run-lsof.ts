@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { LsofUnreadableError, lsofFailureMessage } from './errors';
 
 /** The absolute path, never `lsof` from `PATH`. */
-export const LSOF_BINARY = '/usr/sbin/lsof';
+const LSOF_BINARY = '/usr/sbin/lsof';
 
 /** What a run that exited with a status prints when its output is only part of the answer. */
 export const PartialOutput = {
@@ -13,7 +13,7 @@ export const PartialOutput = {
 } as const;
 export type PartialOutput = (typeof PartialOutput)[keyof typeof PartialOutput];
 
-export interface RunLsofOptions {
+interface RunLsofOptions {
   /** How long lsof may run before it is killed. */
   readonly timeoutMs: number;
   /** Node's default when absent. */
