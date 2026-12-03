@@ -8012,6 +8012,46 @@ describe("a Light task's review safety net", () => {
     expect(ws(workstream.id).steps.map((s) => s.role)).toEqual(['implement']);
     expect(engine.adapter.prompts).toHaveLength(1);
   });
+
+  // Value: protects=a run whose gate passed still lands when the builder commits on the base during the
+  // landing; fails_when=the landing's lost compare-and-swap fails the run instead of landing from the new
+  // tip; why_new=git landing (lane landings); no_claim=a base that keeps moving through every retry.
+  it("lands a passed run's work from the new tip when the builder commits on the base during the landing", async () => {
+    const real = createGit();
+    const repoGit = (...args: string[]): string =>
+      execFileSync('git', ['-C', engine.repoPath, ...args], {
+        env: isolatedGitEnv(),
+        encoding: 'utf8',
+      }).trim();
+    let raced = 0;
+    const git: Git = {
+      ...real,
+      landPaths: (input) => {
+        if (raced++ === 0) {
+          // The base moves between the landing's read of its tip and its compare-and-swap.
+          writeFileSync(join(engine.repoPath, 'builder.txt'), 'theirs');
+          repoGit('add', 'builder.txt');
+          repoGit('commit', '-q', '-m', 'Builder work');
+        }
+        return real.landPaths(input);
+      },
+    };
+    engine = await createTestEngine(
+      {
+        Alpha: [[write('src/api/a.txt'), commit('op-race-0001', ['src/api/a.txt']), turn]],
+      },
+      {},
+      { git },
+    );
+    const { workstream } = engine.addTask('Alpha');
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+
+    expect(raced).toBe(2);
+    expect(ws(workstream.id).state).toBe('DONE');
+    expect(repoGit('log', '-1', '--format=%s', 'HEAD^')).toBe('Builder work');
+    expect(repoGit('ls-tree', '-r', '--name-only', 'HEAD')).toContain('src/api/a.txt');
+  });
 });
 
 describe("a task's plan anchors at session start", () => {
