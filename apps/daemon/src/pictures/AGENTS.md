@@ -163,6 +163,8 @@
   it), shoots a copy task in its copy's app, and holds no preview for it. Befores stay on the shared app. Given
   `appUrl` (a worktree's own preview, from `check_design`), it shoots there with the project's shared sign-in and
   holds, starts and copies nothing; it refuses the daemon's own port.
+- Open Preview (`copy-preview.ts`, `/tasks/:taskId/preview`; its header says how): the sign-in address it returns
+  carries a token, is never logged, and both routes stay refused to the dev UI and the agent skill.
 - `PicturesDeps.ensureApp` (`app-start/`, `decisions/2026-11-26-10db-brings-the-dev-stack-up-before-a-picture-or-a-sign-in.md`)
   runs before a capture's shots, before each dev login (a failed one sets the status line's sign-in problem) and
   before `shootNow`'s `holdApp`; a stack that will not start skips the capture or sign-in, logs why, and leaves the

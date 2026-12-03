@@ -1489,6 +1489,14 @@ export function createServices(deps: {
       getProject(db, projectId);
       return deps.pictures.signInForPreview(projectId);
     },
+    taskPreview: (taskId) => {
+      getTask(db, taskId);
+      return deps.pictures.previewOfTask(taskId);
+    },
+    openTaskPreview: (taskId) => {
+      getTask(db, taskId);
+      return deps.pictures.openTaskPreview(taskId);
+    },
     restartPreview: async (projectId) => {
       getProject(db, projectId);
       const open = findOpenPass(db, projectId);

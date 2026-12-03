@@ -91,6 +91,7 @@ import { placementOpen } from './placement';
 import { PlacementBadge } from './placement-badge';
 import { PlacementChoice } from './placement-choice';
 import { ExternalLink, PullRequestLink } from './pull-request-link';
+import { TaskPreviewLink } from './task-preview-link';
 import { IconExternalLink, IconLayoutKanban, IconListCheck } from '@tabler/icons-react';
 import { ordinal, runNextNote } from './queue-place';
 import { canRunNext } from './run-next';
@@ -697,6 +698,7 @@ function TaskLinks({
   const ciLink = ci?.link && ci.link.url !== batch?.prUrl ? ci.link : null;
   return (
     <>
+      <TaskPreviewLink task={task} batch={batch} size="sm" />
       {batch?.prUrl ? <PullRequestLink url={batch.prUrl} button /> : null}
       {ciLink ? (
         <ExternalLink

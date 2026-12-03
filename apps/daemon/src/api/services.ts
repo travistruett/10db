@@ -299,6 +299,8 @@ import type {
   PicturesStatusDto,
   SignInCheckDto,
   PreviewSignInDto,
+  TaskPreviewDto,
+  TaskPreviewOpenDto,
   NewTaskInput,
   OpenTaskMove,
   PlacementMoveRequest,
@@ -787,6 +789,10 @@ export interface ApiServices extends PlanRecordServices {
   checkSignIn(projectId: ProjectId): Promise<SignInCheckDto>;
   /** Pick on Page spec §2: the project signed in for its Preview window; never a credential. */
   previewSignIn(projectId: ProjectId): Promise<PreviewSignInDto>;
+  /** Whether the task's own copy app runs, for Open Preview on its card and drawer; starts nothing. */
+  taskPreview(taskId: TaskId): Promise<TaskPreviewDto>;
+  /** Open Preview: the address that opens the task's own copy app, started first when it was not running. */
+  openTaskPreview(taskId: TaskId): Promise<TaskPreviewOpenDto>;
   /** Restart Preview: runs the project's preview command again, its restarts forgotten. */
   restartPreview(projectId: ProjectId): Promise<void>;
   /** `start_shape`: a conversation from a terminal session, listed at once; starts no turn. */
