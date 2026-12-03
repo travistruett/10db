@@ -1200,6 +1200,30 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await expect(finding.getByText('If you do it')).toBeVisible();
   await expect(finding.getByText('Primary')).toBeVisible();
   await expect(finding.getByText(/^1 of \d$/)).toBeVisible();
+  // A finding is discussed where it is read: the ask box makes the discussion with the first question, the thread
+  // shows under the finding, and the setup that rode the question stays hidden. Reopening the finding shows the
+  // same thread, never a second chat.
+  const ask = finding.getByRole('textbox', { name: 'Ask about this finding' });
+  await expect(ask).toBeVisible();
+  const thread = finding.getByRole('region', { name: 'Discussion' });
+  await expect(thread).toHaveCount(0);
+  await ask.fill('Does this reach our code?');
+  await ask.press('Enter');
+  await expect(thread.getByText('Does this reach our code?')).toBeVisible({ timeout: 60_000 });
+  await expect(thread.getByRole('article')).toHaveCount(2, { timeout: 60_000 });
+  await expect(finding.getByText("Let's talk about this Radar finding")).toHaveCount(0);
+  await expect(
+    finding.getByRole('heading', { name: "Drop the lane profile's disallowed list" }),
+  ).toBeVisible();
+  await finding.getByRole('button', { name: 'Close Finding' }).click();
+  await actRow.click();
+  await expect(thread.getByText('Does this reach our code?')).toBeVisible();
+  const open = (await (
+    await request.get(`${daemonUrl}/chats?open=1`, { headers: auth })
+  ).json()) as {
+    title: string;
+  }[];
+  expect(open.filter((chat) => chat.title.startsWith("Drop the lane profile's"))).toHaveLength(1);
 
   // Home now lists the report to read, and the panel's Home row counts it.
   await page.goto('/radar');
@@ -1407,17 +1431,18 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   ).toBeVisible({
     timeout: 60_000,
   });
-  // Discuss Report docks a conversation beside the report, so the builder never leaves Radar; its setup message
-  // is hidden.
-  await page.getByRole('button', { name: 'Discuss Report' }).click();
-  const discussion = page
-    .getByRole('complementary', { name: 'Discussion' })
-    .or(page.getByRole('dialog', { name: 'Discussion' }));
-  await expect(discussion.getByRole('textbox', { name: /^Ask/ })).toBeVisible({ timeout: 60_000 });
-  await expect(page).toHaveURL(/\/radar\/runs\/rrn_/);
+  // The report has its own ask box under the findings: the first question makes the report's discussion, its thread
+  // shows above the box, and the setup stays hidden.
+  const reportAsk = page.getByRole('textbox', { name: 'Ask about this report' });
+  await expect(reportAsk).toBeVisible();
+  await reportAsk.fill('Which of these matters most?');
+  await reportAsk.press('Enter');
+  const reportThread = page.getByRole('region', { name: 'Discussion' });
+  await expect(reportThread.getByText('Which of these matters most?')).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(reportThread.getByRole('article')).toHaveCount(2, { timeout: 60_000 });
   await expect(page.getByText("Let's talk about this Radar report")).toHaveCount(0);
-  await page.getByRole('button', { name: 'Close Discussion' }).click();
-  await expect(discussion).toHaveCount(0);
   await page.goto('/radar');
   await panel.locator('a[href^="/radar/topics/rtp_"]', { hasText: 'Short lane prompts' }).click();
   await expect(page).toHaveURL(/\/radar\/topics\/rtp_/);

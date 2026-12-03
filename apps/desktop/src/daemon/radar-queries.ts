@@ -208,6 +208,7 @@ export function useDiscussReport(id: ResearchRunId) {
         ReportDiscussDto,
       ),
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: radarKeys.all });
       void queryClient.invalidateQueries({ queryKey: chatKeys.all });
     },
   });

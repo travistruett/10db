@@ -68,6 +68,14 @@
   padding: 12px var(--surface-drawer-inset) var(--surface-drawer-inset);
 }
 
+/* A body of panes that scroll on their own. */
+.body[data-fill] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
 @keyframes slide-in {
   from {
     transform: translateX(100%);

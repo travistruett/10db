@@ -59,10 +59,18 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   tabs (the open tab is local state). Watch It Work on a running report, and See What It Did in a report's ⋯, open
   `run-session-drawer.tsx`, read only, every step unfolded.
 - Archive (`useArchiveRun`) is in a one-off check's rail ⋯ and its report's ⋯; an archived report, still readable by URL, shows a dim "Archived" in its byline and Unarchive in its ⋯. The daemon leaves archived runs out of the runs list, so the rail and Home drop it on the run event; opening it from the rail stays on the report.
-- Discuss Report: `discuss-report.tsx`, the report header's one button; Run Again, Rename and Check This Regularly are in
-  its ⋯. Discuss, on the report or on a finding, docks the chat beside the report (`report-discussion.tsx`: the report page
-  provides `OpenDiscussionContext` and `PinnedBarPage`'s aside holds `TopicConversation` with `DISCUSSION_COPY`, which hides
-  the "Radar …" setup message and adds the Sessions model chip) and folds the rail; opening one closes a finding's drawer.
+- A finding or a report is discussed where it is read (`discussion.tsx`): an "Ask about this finding…" box (the
+  chat's `Composer`, dictation and the model chip once the chat exists, no Attach) in the finding drawer's foot over Not
+  Now and Make a Task, and under a filed report in `PinnedBarPage`'s bar. The first question makes the chat
+  (`POST /radar/findings/:id/discuss` or `/radar/runs/:id/discuss`, which starts no turn) and sends the question with
+  the setup in front of it (`discussion-setup.ts`: `withSetup`; the thread's `visibleText` shows only the builder's
+  words and hides a setup-only message from an earlier build). The placeholder reads "Reply…" once a thread exists. A
+  thread (`DiscussionThread`: a "Discussion" header with Open in Sessions, the kit's `ConversationList`, a working line
+  that says "Working…" instead of "Waking up") draws under the item in a vertical `Splitter` (`DiscussionSplit`: one
+  remembered share for every finding, double-click resets to 55/45, 160 px minimums, each pane scrolling on its own).
+  The finding drawer's body is `fill` (its split scrolls, not the body). A report's discussion chat is
+  `ResearchRunDto.discussionChatId`, a finding's is `chatId`; both are looked up in the open chats, so a closed
+  discussion shows nothing. Run Again, Rename and Check This Regularly are in the report's ⋯.
 - A report's name is `runLabel` (`run.name`, then the topic's, then the input) in the rail, Home, the title and the
   task's Why This Exists; Rename (`rename-run-modal.tsx`) is in the rail ⋯ and the report ⋯.
 - The model chip (`radar-model-chip.tsx`) is the Sessions `ModelMenu` over the first picked project's `chat-models`, in the

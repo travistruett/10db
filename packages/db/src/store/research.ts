@@ -114,6 +114,7 @@ export function toResearchRunDto(
     accountId: row.accountId,
     topicId: row.topicId,
     archivedAt: row.archivedAt,
+    discussionChatId: row.discussionChatId,
     state: row.state,
     startedAt: row.startedAt,
     endedAt: row.endedAt,

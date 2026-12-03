@@ -68,9 +68,12 @@
   (`principle`, `decision`), which `fileResearchReport` stores as `proposed_principle` and `proposed_decision`. The builder's
   rename (`PATCH /radar/runs/:id`, `triage.rename`) is the same `name` column, which a later filing never replaces.
   `POST /radar/findings/:id/decision` records a decision the run proposed (state `decided`), as `principle` does a principle.
-- Discuss Report (`triage.ts` `discussReport`, `POST /radar/runs/:id/discuss`) opens an ordinary chat (no Plan; the model is the chat default, and the builder's chip changes it) about a filed or
-  cut-short report and changes no finding. Its first message is a fixed line and the run id; the chat reads the report
-  through `get_radar_report` (`chat/tools.ts`, `untrustedReportBlock`), offered to every chat as `get_radar_finding` is.
+- Discuss (`triage.ts` `discuss` on a finding, `discussReport` on a report; `POST /radar/findings/:id/discuss`,
+  `POST /radar/runs/:id/discuss`) opens an ordinary chat (no Plan; the model is the chat default, and the builder's chip
+  changes it) and starts no turn: the app sends the setup (which finding or report, the `get_radar_finding` or
+  `get_radar_report` tool that labels the text untrusted, `chat/tools.ts`) in front of the builder's first question, so the
+  chat waits for them. A finding keeps its discussion in `chat_id` and a report in `discussion_chat_id`; while that chat
+  exists and is not archived, Discuss returns it and makes no second. Discuss Report changes no finding.
 - New Topic's recommendations (`GET /radar/recommendations?project=`, `recommendations.ts`) are release watches for the
   frameworks a project's tracked manifests (`package.json`, `pyproject.toml`, `requirements*.txt`) depend on, matched
   against the fixed `recommend-table.ts` by `recommend.ts`: runtime before dev, table order, five at most (the account's
