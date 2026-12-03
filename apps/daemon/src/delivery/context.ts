@@ -71,6 +71,11 @@ export interface DeliveryContext {
   readonly devMigrate: DevMigrate;
   /** The login environment network calls run in (environment/buildNetworkEnv). */
   networkEnv(): Readonly<Record<string, string>>;
+  /**
+   * Whether admission holds new work (a load, disk, drain or memory hold). While it does, no waiting
+   * copy is cut; the scheduler's tick cuts it once the hold clears.
+   */
+  held(): boolean;
   /** Asks the scheduler to look for work: a batch opened, grew or reopened. */
   onWorkQueued(): void;
   /** Puts a taken-out task's saved Workbench work back in a checkout (the pass module's put-back). */

@@ -195,7 +195,7 @@ export function ProjectGeneralForm({ project }: { readonly project: ProjectDto }
           <SettingRow
             label="Separate Copies"
             description="A task can run in its own copy and lands only after review and the gate."
-            help="A task you place in a Separate Copy gets its own branch, folder and databases. 10db moves the base branch to its work only after review accepts it and the gate passes on the exact commit that lands, by fast-forward. One copy runs at a time. Changing Delivery waits until no copy is unfinished."
+            help="A task you place in a Separate Copy gets its own branch, folder and databases. 10db moves the base branch to its work only after review accepts it and the gate passes on the exact commit that lands, by fast-forward. Changing Delivery waits until no copy is unfinished."
           >
             <Group justify="flex-end">
               <Switch

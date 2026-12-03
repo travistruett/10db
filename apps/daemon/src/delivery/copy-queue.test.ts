@@ -1,9 +1,10 @@
 import { BatchState, CopyStep, WorkstreamState, type BatchId, type TaskDto } from '@10db/contracts';
 import {
-  copyInProgressOf,
+  copiesAtWorkOf,
   getBatch,
   getLocalCopy,
   listWorkstreams,
+  patchProject,
   patchTask,
   transitionBatch,
   unfinishedCopyOf,
@@ -19,7 +20,13 @@ let h: DeliveryHarness;
 let unsubscribe: () => void;
 beforeEach(() => {
   h = createDeliveryHarness(
-    { delivery: 'local', localCopies: true, copyTeardownCommand: 'true', defaultRigor: 'standard' },
+    {
+      delivery: 'local',
+      localCopies: true,
+      copyTeardownCommand: 'true',
+      defaultRigor: 'standard',
+      maxLanes: 1,
+    },
     { trigger: false },
   );
   unsubscribe = subscribeCopyQueue(h.bus, h.starter);
@@ -49,7 +56,7 @@ function end(batchId: BatchId, to: BatchState): void {
 }
 
 describe("a local project's copy tasks wait their turn", () => {
-  it('queues a second copy task, then cuts it when the copy in progress ends, with no one starting it', async () => {
+  it('queues a second copy task past the cap, then cuts it when the copy at work ends, with no one starting it', async () => {
     const first = h.starter.startTask(inCopy('Alpha').id);
     await h.jobs.idle();
     expect(getBatch(h.store.db, first.id).state).toBe(BatchState.Open);
@@ -61,7 +68,7 @@ describe("a local project's copy tasks wait their turn", () => {
     expect(getBatch(h.store.db, second.id).state).toBe(BatchState.Cutting);
     expect(getLocalCopy(h.store.db, second.id)?.step).toBe(CopyStep.Queued);
     expect(runOf(beta).state).toBe(WorkstreamState.Queued);
-    expect(copyInProgressOf(h.store.db, h.project.id)?.id).toBe(first.id);
+    expect(copiesAtWorkOf(h.store.db, h.project.id)[0]?.id).toBe(first.id);
     await h.jobs.idle();
     expect(getBatch(h.store.db, second.id).state).toBe(BatchState.Cutting);
 
@@ -73,17 +80,44 @@ describe("a local project's copy tasks wait their turn", () => {
     expect(unfinishedCopyOf(h.store.db, h.project.id)?.id).toBe(second.id);
   });
 
-  it('cuts the oldest waiting copy first, and only one at a time', async () => {
+  it('cuts copies up to the project cap, oldest first, and a hold or a raised cap changes when', async () => {
+    const setCap = (maxLanes: number): void => {
+      h.state.write((w) => patchProject(w, h.project.id, { maxLanes }));
+    };
+    setCap(2);
     const first = h.starter.startTask(inCopy('Alpha').id);
-    await h.jobs.idle();
     const second = h.starter.startTask(inCopy('Beta').id);
     const third = h.starter.startTask(inCopy('Gamma').id);
-
-    end(first.id, BatchState.Abandoned);
+    const fourth = h.starter.startTask(inCopy('Delta').id);
     await h.jobs.idle();
 
+    expect(getBatch(h.store.db, first.id).state).toBe(BatchState.Open);
     expect(getBatch(h.store.db, second.id).state).toBe(BatchState.Open);
     expect(getLocalCopy(h.store.db, third.id)?.step).toBe(CopyStep.Queued);
+    expect(copiesAtWorkOf(h.store.db, h.project.id)).toHaveLength(2);
+
+    // A landing holds no lane: the oldest waiting copy takes its room.
+    end(first.id, BatchState.Shipping);
+    await h.jobs.idle();
+    expect(getBatch(h.store.db, third.id).state).toBe(BatchState.Open);
+    expect(getLocalCopy(h.store.db, fourth.id)?.step).toBe(CopyStep.Queued);
+
+    // Raising Most Tasks at Once cuts the next one.
+    setCap(3);
+    await h.jobs.idle();
+    expect(getBatch(h.store.db, fourth.id).state).toBe(BatchState.Open);
+
+    // While admission is held nothing is cut, new copies included; the next advance after it clears cuts.
+    h.admission.held = true;
+    end(second.id, BatchState.Abandoned);
+    const fifth = h.starter.startTask(inCopy('Epsilon').id);
+    h.starter.advanceCopyQueue();
+    await h.jobs.idle();
+    expect(getLocalCopy(h.store.db, fifth.id)?.step).toBe(CopyStep.Queued);
+    h.admission.held = false;
+    h.starter.advanceCopyQueue();
+    await h.jobs.idle();
+    expect(getBatch(h.store.db, fifth.id).state).toBe(BatchState.Open);
   });
 
   it('puts a dependent of a waiting task in the same waiting copy', async () => {

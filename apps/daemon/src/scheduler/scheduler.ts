@@ -33,7 +33,8 @@ import {
   claimRequestsForTask,
   copyHazardNames,
   FOLDER_CLAIM,
-  copyInProgressOf,
+  copiesAtWorkOf,
+  queuedCopyBatchIds,
   getLocalCopy,
   countLanes,
   getBatch,
@@ -184,6 +185,11 @@ export interface SchedulerOptions {
     readonly ctx: ParkContext;
     readonly gate: Pick<KeptWorkGate, 'parking' | 'isParking'>;
   };
+  /**
+   * Cuts the waiting copies that fit under their projects' caps. The tick asks it whenever admission
+   * is not held and a copy waits, so a hold that clears with no batch or run event still ends the wait.
+   */
+  readonly advanceCopyQueue?: () => void;
   /** Where each tick records what every queued run it passed over waits for. */
   readonly waits?: QueueWaits;
   /**
@@ -616,11 +622,11 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     });
   }
 
-  /** Why a run's batch is not open: its copy waits for the copy in progress, or is being cut. */
+  /** Why a run's batch is not open: its copy waits for one of the project's copies to finish, or is being cut. */
   function copyWait(batch: BatchDto | null): FoundWait {
     const waiting =
       batch !== null && getLocalCopy(db, batch.id)?.step === CopyStep.Queued
-        ? (copyInProgressOf(db, batch.projectId) ?? null)
+        ? copiesAtWorkOf(db, batch.projectId).length
         : undefined;
     return queueWait.copy(batch, waiting);
   }
@@ -652,6 +658,8 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
   function launchQueued(snapshot: CheckoutSnapshot): number {
     const launchedIds = new Set<WorkstreamId>();
     needs = new Map();
+    if (opts.advanceCopyQueue && !opts.held?.() && queuedCopyBatchIds(db).length > 0)
+      opts.advanceCopyQueue();
     const launched = launchAndRecord(snapshot, launchedIds);
     freeAwaitedClaims(launchedIds);
     void sweep?.run(needs);

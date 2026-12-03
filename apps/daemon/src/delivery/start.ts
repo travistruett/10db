@@ -30,7 +30,7 @@ import {
 import {
   deleteCuttingBatch,
   findUnfinishedBatch,
-  copyInProgressOf,
+  copiesAtWorkOf,
   getBatch,
   getBoardColumn,
   getProject,
@@ -43,6 +43,7 @@ import {
   isLivePromoting,
   queuedCopiesOf,
   queuedCopyBatchIds,
+  unfinishedCopiesOf,
   listBatches,
   listWorkstreams,
   patchBatch,
@@ -319,8 +320,9 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
 
   /**
    * One task of a local project in a copy: the CUTTING row, its journal and its run in one write, then
-   * the cut. While another copy of the project is unfinished, or another is waiting ahead of it, the
-   * journal says `queued` and no cut is queued: `advanceCopyQueue` cuts the copy in its turn. A task
+   * the cut. While the project's copies at work fill its Most Tasks at Once, or another is waiting
+   * ahead of it, or admission is held, the journal says `queued` and no cut is queued:
+   * `advanceCopyQueue` cuts the copy in its turn. A task
    * whose dependencies are all in a waiting copy joins that copy instead.
    */
   function startLocalCopy(project: ProjectDto, task: TaskDto): BatchDto {
@@ -346,7 +348,8 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       ctx.state.write((w) => insertPlannedWorkstream(w, task.id, plan, joined.id));
       return joined;
     }
-    const queued = waiting.length > 0 || copyInProgressOf(db, project.id) !== null;
+    const queued =
+      waiting.length > 0 || ctx.held() || copiesAtWorkOf(db, project.id).length >= project.maxLanes;
     const target = sharedLanding(project, [task], 'worktree');
     const root = madeWorktreeRoot(ctx.worktreeRoot);
     const plans: Plans = new Map([[task.id, plan]]);
@@ -422,10 +425,14 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
           ctx.state.write((w) => {
             deleteCuttingBatch(w, batch.id, 'every task waiting for this copy was cancelled');
           });
-      while (copyInProgressOf(db, projectId) === null) {
+      // A refused copy is deleted and takes no lane, so the loop goes on to the next in line.
+      while (
+        !ctx.held() &&
+        copiesAtWorkOf(db, projectId).length < getProject(db, projectId).maxLanes
+      ) {
         const next = queuedCopiesOf(db, projectId)[0];
         if (next === undefined) break;
-        if (cutWaitingCopy(next, liveTasksOf(next))) break;
+        cutWaitingCopy(next, liveTasksOf(next));
       }
     }
   }
@@ -655,9 +662,11 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     sameStart?: SameStart,
   ): StartStep {
     // Nothing starts in Your folder while a separate copy's landing may have half written it.
-    const landing = copyInProgressOf(db, project.id);
-    const landingCopy = landing === null ? null : getLocalCopy(db, landing.id);
-    if (landing !== null && landingCopy !== null && isLivePromoting(landingCopy))
+    const landing = unfinishedCopiesOf(db, project.id).find((b) => {
+      const copy = getLocalCopy(db, b.id);
+      return copy !== null && isLivePromoting(copy);
+    });
+    if (landing !== undefined)
       throw new ConflictError(
         `Batch "${landing.title}": a landing is settling in your folder, so ${tasks.map((t) => t.title).join(', ')} can't start there yet. Start again once it has settled.`,
       );

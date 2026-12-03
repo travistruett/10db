@@ -1934,6 +1934,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       ...opts.deliveryLimits,
     },
     networkEnv: opts.networkEnv ?? (() => ({ PATH: DEFAULT_SESSION_PATH })),
+    held: () => admission.held(),
     onWorkQueued: () => {
       scheduler?.requestTick();
     },
@@ -2835,6 +2836,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     awaitedHolders: () => claimWaits.awaitedHolders(),
     awaitedClaims: () => claimWaits.awaitedClaims(),
     held: () => admission.held(),
+    advanceCopyQueue: () => {
+      starter.advanceCopyQueue();
+    },
     waits: queueWaits,
     ceiling: {
       reached: (projectId) => autoCeiling.reached(projectId),
