@@ -22,6 +22,7 @@ describe('dockerAccess', () => {
       .toEqual(
         expect.arrayContaining([
           '/Applications/Docker.app',
+          '/Applications/OrbStack.app/Contents/MacOS/xbin',
           `${HOME}/.docker/config.json`,
           `${HOME}/.docker/cli-plugins`,
           `${HOME}/.docker/contexts`,
