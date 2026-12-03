@@ -1026,6 +1026,26 @@
                   "kind": "lead"
                 }
               ]
+            },
+            {
+              "verdict": "watch",
+              "title": "Watch the next Claude Code release for prompt changes",
+              "lenses": ["cost"],
+              "size": "small",
+              "confidence": "low",
+              "whatChanged": "A later release may change how long the default prompt is.",
+              "whereItTouches": "The lane profile in `src/login.ts` sets its own prompt.",
+              "ifYouDo": "You hear about it when it ships.",
+              "ifYouDont": "Nothing changes now.",
+              "nextStep": "Read the next release's notes.",
+              "evidencePaths": [],
+              "sources": [
+                {
+                  "url": "https://example.com/claude-code/changelog",
+                  "title": "Claude Code changelog",
+                  "kind": "lead"
+                }
+              ]
             }
           ],
           "claims": [],

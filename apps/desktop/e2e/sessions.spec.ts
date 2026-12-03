@@ -1229,7 +1229,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await expect(keep).toHaveCount(0);
   await finding.getByRole('button', { name: 'Make a Task', exact: true }).click();
   await expect(finding.getByText('Task made · in sessions-radar')).toBeVisible();
-  await expect(page.getByText('1 of 2 decided')).toBeVisible();
+  await expect(page.getByText('1 of 3 decided')).toBeVisible();
   await expect(actRow).toContainText('Task made');
   await finding.getByRole('button', { name: 'Open Task' }).click();
   await expect(page).toHaveURL(/task=tsk_/);
@@ -1257,8 +1257,18 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await expect(record.getByRole('textbox', { name: 'Choice' })).toHaveValue(
     'Try it on one lane first',
   );
-  await record.getByRole('button', { name: 'Cancel' }).click();
+  // The scope is the run's, said as a line, not a choice.
+  await expect(record.getByText(/^Saved as a decision for /)).toBeVisible();
+  await record.getByRole('button', { name: 'Record Decision' }).click();
   await expect(record).toHaveCount(0);
+  await expect(finding.getByText('Decided · Try it on one lane first')).toBeVisible();
+  await expect(page.getByText('2 of 3 decided')).toBeVisible();
+
+  // A watch finding takes Not Now, which wants a reason; then the row says what it became.
+  const watchRow = page.getByRole('button', {
+    name: /Watch the next Claude Code release for prompt changes/,
+  });
+  await finding.getByRole('button', { name: 'Next finding' }).click();
   await finding.getByRole('button', { name: 'Not Now' }).click();
   const dialog = page.getByRole('dialog', { name: 'Not Now' });
   await dialog.getByRole('button', { name: 'Save Decision' }).click();
@@ -1268,8 +1278,9 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await dialog.getByRole('textbox', { name: 'Reason' }).press('Meta+Enter');
   await expect(dialog).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await expect(tryRow).toContainText('Not now');
-  await expect(page.getByText('2 of 2 decided')).toBeVisible();
+  await expect(watchRow).toContainText('Not now');
+  await expect(tryRow).toContainText('Decided');
+  await expect(page.getByText('3 of 3 decided')).toBeVisible();
 
   // With nothing left to read the Home row's count goes, the one-off stays under its project's folder, and
   // the Inbox card is gone.
