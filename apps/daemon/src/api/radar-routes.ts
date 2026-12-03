@@ -41,6 +41,8 @@ export interface RadarRoutes {
   discussReport(id: ResearchRunId, body: ReportDiscussBody): ReportDiscussDto;
   /** Archives a settled one-off check, or brings it back; a 409 names why not. */
   archiveRun(id: ResearchRunId, archived: boolean): ResearchRunDto;
+  /** Names a report; the builder's name replaces the one the run filed. */
+  renameRun(id: ResearchRunId, name: string): ResearchRunDto;
   reopen(id: ResearchFindingId): ResearchFindingDto;
   forTask(taskId: TaskId): TaskRadarFindingDto;
   topics(): ResearchTopicListDto;

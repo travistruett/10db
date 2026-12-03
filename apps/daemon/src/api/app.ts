@@ -237,6 +237,7 @@ import {
   ResearchFindingId,
   ResearchRunId,
   StartResearchRunBody,
+  RunRenameBody,
 } from '@10db/contracts';
 import {
   AGENT_SKILL_REFUSAL,
@@ -860,6 +861,19 @@ export function createApp(deps: ApiDeps) {
         ? c.json(deps.radar.discussReport(ResearchRunId.parse(c.req.param('id')), body))
         : c.json({ error: 'not_implemented' }, 501);
     })
+    .patch(
+      '/radar/runs/:id',
+      validator('json', (value): RunRenameBody => RunRenameBody.parse(value)),
+      (c) =>
+        deps.radar
+          ? c.json(
+              deps.radar.renameRun(
+                ResearchRunId.parse(c.req.param('id')),
+                c.req.valid('json').name,
+              ),
+            )
+          : c.json({ error: 'not_implemented' }, 501),
+    )
     .post('/radar/runs/:id/archive', (c) =>
       deps.radar
         ? c.json(deps.radar.archiveRun(ResearchRunId.parse(c.req.param('id')), true))

@@ -12,6 +12,7 @@ import {
   type ChatId,
   type ConversationId,
   type DecisionId,
+  type Effort,
   type FileReportInput,
   type KnowledgeTarget,
   type PrincipleId,
@@ -76,6 +77,8 @@ export function toResearchFindingDto(row: ResearchFindingRow): ResearchFindingDt
     evidencePaths: row.evidencePaths,
     projectId: row.projectId,
     sources: row.sources,
+    proposedPrinciple: row.proposedPrinciple,
+    proposedDecision: row.proposedDecision,
     state: row.state,
     taskId: row.taskId,
     decisionId: row.decisionId,
@@ -100,6 +103,9 @@ export function toResearchRunDto(
     ).length;
   return {
     id: row.id,
+    name: row.name,
+    model: row.model,
+    effort: row.effort,
     trigger: row.trigger,
     input: row.input,
     projectIds: row.projectIds,
@@ -141,6 +147,9 @@ export interface NewResearchRun {
   readonly searchMode: ResearchSearchMode;
   /** The topic that made the run, when one did. */
   readonly topicId?: ResearchTopicId;
+  /** The model and effort the run launches on; null or left out is the account's default. */
+  readonly model?: string | null;
+  readonly effort?: Effort | null;
 }
 
 /** A run, Queued. */
@@ -157,6 +166,8 @@ export function insertResearchRun(w: WriteContext, input: NewResearchRun): Resea
       targetProjectId:
         input.target.scope === KnowledgeScope.Project ? input.target.projectId : null,
       accountId: null,
+      model: input.model ?? null,
+      effort: input.effort ?? null,
       topicId: input.topicId ?? null,
       state: ResearchRunState.Queued,
       startedAt: w.now,
@@ -317,6 +328,23 @@ export function setResearchRunArchived(
   return row;
 }
 
+/** The builder's name for a report, whatever the run filed. */
+export function renameResearchRun(
+  w: WriteContext,
+  id: ResearchRunId,
+  name: string,
+): ResearchRunRow {
+  requireResearchRun(w.tx, id);
+  const row = w.tx
+    .update(schema.researchRuns)
+    .set({ name, updatedAt: w.now })
+    .where(eq(schema.researchRuns.id, id))
+    .returning()
+    .get();
+  emitRun(w, id);
+  return row;
+}
+
 function isSettled(run: ResearchRunRow): boolean {
   return (
     run.state === ResearchRunState.Filed ||
@@ -341,6 +369,8 @@ export function fileResearchReport(
     .set({
       state: ResearchRunState.Filed,
       endedAt: w.now,
+      // A name the builder gave while the run worked stays.
+      name: run.name ?? report.name ?? null,
       brief: report.brief,
       claims: report.claims.map((c) => ({ ...c, seenAt: c.seenAt ?? w.now })),
       setAside: report.setAside,
@@ -348,15 +378,17 @@ export function fileResearchReport(
     })
     .where(eq(schema.researchRuns.id, id))
     .run();
-  const rows = report.findings.map((finding, position) =>
+  const rows = report.findings.map(({ principle, decision, ...findingFields }, position) =>
     w.tx
       .insert(schema.researchFindings)
       .values({
         id: mintId('ResearchFinding'),
         runId: id,
         position,
-        ...finding,
-        projectId: finding.projectId ?? null,
+        ...findingFields,
+        projectId: findingFields.projectId ?? null,
+        proposedPrinciple: principle ?? null,
+        proposedDecision: decision ?? null,
         state: FindingState.Open,
         taskId: null,
         decisionId: null,

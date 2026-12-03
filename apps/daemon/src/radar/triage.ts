@@ -28,6 +28,7 @@ import {
   getProject,
   getResearchTopic,
   listResearchFindings,
+  renameResearchRun,
   reopenResearchFinding,
   setChatTitle,
   requireResearchFinding,
@@ -65,10 +66,12 @@ export interface RadarTriage {
   notDoing(id: ResearchFindingId, body: FindingNotDoingBody): ResearchFindingDto;
   principle(id: ResearchFindingId, body: FindingPrincipleBody): ResearchFindingDto;
   discuss(id: ResearchFindingId, body: FindingDiscussBody): ResearchFindingDto;
-  /** A Plan chat about the whole report; changes no finding. */
+  /** A chat about the whole report; changes no finding. */
   discussReport(id: ResearchRunId, body: ReportDiscussBody): ReportDiscussDto;
   /** Archives a settled one-off check or brings it back; an archived report's open card closes. */
   archiveRun(id: ResearchRunId, archived: boolean): ResearchRunDto;
+  /** Names a report for the builder, over the name the run filed. */
+  rename(id: ResearchRunId, name: string): ResearchRunDto;
   reopen(id: ResearchFindingId): ResearchFindingDto;
   forTask(taskId: TaskId): TaskRadarFindingDto;
 }
@@ -212,9 +215,10 @@ export function createRadarTriage(
         throw new InvalidError('Discuss it in one of the projects this report read.');
       const chat = deps.chat.create({
         projectId: body.projectId ?? finding.projectId ?? firstProject(run),
+        // No model asks for the account's default for a chat; the builder picks another in the docked chat.
         model: null,
         tabPosition: deps.chat.open().length,
-        plan: true,
+        plan: false,
       });
       deps.chat.send(chat.conversationId, {
         // The finding's own text, title included, is research output from the web, so it is read through a tool
@@ -242,9 +246,10 @@ export function createRadarTriage(
         throw new InvalidError('Discuss it in one of the projects this report read.');
       const chat = deps.chat.create({
         projectId: body.projectId ?? firstProject(run),
+        // No model asks for the account's default for a chat; the builder picks another in the docked chat.
         model: null,
         tabPosition: deps.chat.open().length,
-        plan: true,
+        plan: false,
       });
       deps.chat.send(chat.conversationId, {
         // The report's text is research output from the web, so it is read through a tool that labels it
@@ -274,6 +279,11 @@ export function createRadarTriage(
       const run = runOf(id);
       if (archived) deps.archived(run);
       return run;
+    },
+
+    rename(id, name) {
+      state.write((ctx) => renameResearchRun(ctx, id, name));
+      return runOf(id);
     },
 
     reopen(id) {

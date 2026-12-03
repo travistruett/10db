@@ -11,6 +11,7 @@ import {
   ResearchTrigger,
   TellMe,
   type ConversationId,
+  type Effort,
   type FileReportInput,
   type KnowledgeTarget,
   type ProjectDto,
@@ -78,6 +79,9 @@ export interface RunStart {
   readonly projects: ResearchProjects;
   /** The topic the run belongs to; its cap and tell-me apply. */
   readonly topicId?: ResearchTopicId;
+  /** The model and effort the run asks for; a topic's run takes its topic's, null is the account's default. */
+  readonly model?: string | null;
+  readonly effort?: Effort | null;
 }
 
 export interface RadarRuns {
@@ -224,6 +228,8 @@ export function createRadarRuns(deps: RadarRunsDeps): RadarRuns {
         allProjects: all,
         target: targetOf(projects, all),
         searchMode: ResearchSearchMode.None,
+        model: spec.model !== undefined ? spec.model : (topic?.model ?? null),
+        effort: spec.effort !== undefined ? spec.effort : (topic?.effort ?? null),
       });
       const conv = insertConversation(ctx, {
         projectId: first.id,
@@ -265,7 +271,13 @@ export function createRadarRuns(deps: RadarRunsDeps): RadarRuns {
 
   return {
     start: (body) =>
-      begin({ trigger: ResearchTrigger.ResearchIt, input: body.text, projects: body.projects }),
+      begin({
+        trigger: ResearchTrigger.ResearchIt,
+        input: body.text,
+        projects: body.projects,
+        ...(body.model === undefined ? {} : { model: body.model }),
+        ...(body.effort === undefined ? {} : { effort: body.effort }),
+      }),
 
     begin,
 

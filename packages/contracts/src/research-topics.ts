@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AccountId, ChatId, ResearchFindingId, ResearchRunId, ResearchTopicId } from './ids';
 import { HttpsUrl, ResearchProjects, ResearchRunDto, ResearchSearchMode } from './research';
+import { Effort } from './states';
 
 // Radar topics (docs/superpowers/specs/2026-11-30-10db-radar-design.md, "M2"): standing questions that run on a
 // rhythm, the settings that govern every topic, and the tools New Topic's conversation fills a draft with.
@@ -149,6 +150,9 @@ export const ResearchTopicPatch = TopicBriefFields.partial().extend({
   accountId: AccountId.nullable().optional(),
   capTokens: z.int().min(1000).max(5_000_000).nullable().optional(),
   tellMe: z.enum(TellMe).nullable().optional(),
+  /** null returns the topic's runs to the account's default model and effort. */
+  model: z.string().min(1).nullable().optional(),
+  effort: z.enum(Effort).nullable().optional(),
 });
 export type ResearchTopicPatch = z.infer<typeof ResearchTopicPatch>;
 
@@ -227,6 +231,8 @@ export const ResearchTopicDto = z.strictObject({
   accountId: AccountId.nullable(),
   capTokens: z.int().nullable(),
   tellMe: z.enum(TellMe).nullable(),
+  model: z.string().nullable(),
+  effort: z.enum(Effort).nullable(),
   lastRunAt: z.iso.datetime().nullable(),
   /** When the rhythm next runs it; null for a draft or a paused topic. */
   nextDueAt: z.iso.datetime().nullable(),

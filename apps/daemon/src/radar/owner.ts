@@ -33,6 +33,7 @@ import { capabilitiesOf, type JudgedCallRequest } from '../sessions';
 import type { ShapeAccess, ShapeLaunch, ShapePrepared, ShapePrepareInput } from '../shape';
 import { buildTrustPolicy, precedentLines, sessionDevAccess } from '../trust';
 import { radarAccountOf } from './account';
+import type { RadarPick } from './launch';
 import { collectBaseline, readWorkingOn, renderBaselines } from './baseline';
 import { radarMessage } from './first-message';
 import { judgeRadarCall } from './judge-call';
@@ -66,7 +67,7 @@ export interface RadarHooksDeps {
   readonly mcp: { readonly url: string };
   readonly runs: Pick<RadarRuns, 'startFailed' | 'turnEnded' | 'stateChanged' | 'usage'>;
   /** The launch at a capable tier on the account named, else the project's. */
-  launch(projectId: ProjectId, accountId: AccountId | null): ShapeLaunch;
+  launch(projectId: ProjectId, accountId: AccountId | null, pick: RadarPick): ShapeLaunch;
   /** A folder a run's files belong in; never read by a session, only named. */
   filesDir(runId: ResearchRunId): string;
   /** The read-only sandbox a session runs commands in; absent, a Codex run reads nothing. */
@@ -136,7 +137,10 @@ export function radarHooks(deps: RadarHooksDeps): ExploreOwnerHooks {
 
   const describe = (conv: ConversationRow) => {
     const run = requireResearchRun(state.db, ResearchRunId.parse(conv.ownerId));
-    const launch = deps.launch(conv.projectId, radarAccountOf(state.db, run));
+    const launch = deps.launch(conv.projectId, radarAccountOf(state.db, run), {
+      model: run.model,
+      effort: run.effort,
+    });
     return {
       launch,
       view: {

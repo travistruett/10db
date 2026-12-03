@@ -11,6 +11,35 @@
             "type": "string",
             "pattern": "^rrn_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
           },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "trigger": {
             "type": "string",
             "enum": [
@@ -308,6 +337,9 @@
         },
         "required": [
           "id",
+          "name",
+          "model",
+          "effort",
           "trigger",
           "input",
           "projectIds",
