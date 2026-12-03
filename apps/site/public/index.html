@@ -1092,6 +1092,15 @@
         line-height: 1.6;
         max-width: 36em;
       }
+      .fp > p:has(+ .learn) {
+        margin-bottom: 10px;
+      }
+      .fp > p.learn {
+        font-size: 15px;
+      }
+      .fp > p.learn a {
+        color: var(--cyan);
+      }
       .fp > p b {
         color: var(--fg1);
         font-weight: 600;
@@ -2194,7 +2203,7 @@
         <nav class="top">
           <a class="opt" href="#what">What It Does</a>
           <a class="opt" href="#install">Install</a>
-          <a class="opt" href="/guide">Guide</a>
+          <a class="opt" href="/guide">Field Guide</a>
           <a class="gh" href="https://github.com/travistruett/10db">GitHub</a>
         </nav>
       </div>
@@ -2779,6 +2788,9 @@
                 what's truly risky. The rest goes to the right person in Slack, in plain words, and
                 the work picks up when they answer.
               </p>
+              <p class="learn">
+                <a href="/guide#decide">What is a decision model? See the field guide →</a>
+              </p>
               <div class="stage">
                 <div class="shots two">
                   <div>
@@ -3096,6 +3108,7 @@
                 the evals already in your repo against their bars, finds the
                 <b>cheapest model that passes</b>, and flags the AI work with no eval at all.
               </p>
+              <p class="learn"><a href="/guide#evals">New to evals? See the field guide →</a></p>
               <div class="stage">
                 <div class="card app ev">
                   <h5>Evals</h5>
