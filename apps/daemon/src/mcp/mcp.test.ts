@@ -32,6 +32,7 @@ import {
   releaseClaims,
   seedProject,
   setRuleAsking,
+  setTaskStatus,
   transitionBatch,
   transitionWorkstream,
   type Store,
@@ -43,6 +44,7 @@ import {
   JudgeKind,
   mintId,
   TaskId,
+  TaskStatus,
   WorkstreamState,
   type BatchId,
   type ProjectDto,
@@ -1116,5 +1118,31 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
         (i) => i.kind === 'proposal',
       ),
     ).toHaveLength(1);
+  });
+
+  it('tells a prerequisite that names the lane branch of a cancelled task so, and files nothing', async () => {
+    const owner = await seedSession(['api']);
+    const ownerBranch = `10db/lane/${owner.workstream.id.slice(-8)}`;
+    state.write((ctx) => {
+      patchWorkstream(ctx, owner.workstream.id, null, { laneBranch: ownerBranch });
+      setTaskStatus(ctx, owner.task.id, TaskStatus.Cancelled);
+    });
+    const asker = await seedSession(['api'], undefined, {
+      project: owner.project,
+      title: 'AMP-151 ingest summary',
+    });
+    const tasksAtStart = listTasks(state.db, owner.project.id).length;
+
+    const answer = await asker.call('propose', {
+      opId: 'cancelled-owner-1',
+      kind: 'new_task',
+      title: 'Land the evidence readers',
+      body: `The readers are committed on ${ownerBranch}.`,
+      prerequisite: true,
+    });
+
+    expect(answer.json).toMatchObject({ taskId: owner.task.id });
+    expect(answer.json?.['note']).toContain('was cancelled');
+    expect(listTasks(state.db, owner.project.id)).toHaveLength(tasksAtStart);
   });
 });
