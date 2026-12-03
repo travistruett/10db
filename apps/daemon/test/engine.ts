@@ -351,8 +351,8 @@ export async function createTestEngine(
     /** A fake Slack: with it routed questions are drafted and sent through it, as the daemon does. */
     readonly slack?: SlackClient;
     /**
-     * Where the test clock starts. A session's end is stamped from it, so a test that tells a file the
-     * session wrote from one written after it ended starts the clock ahead of the files' real times.
+     * Where the test clock starts. A test whose runner times must agree with the system clock, which
+     * stamps files and an adapter's calls, starts it at the system's time.
      */
     readonly clockStart?: Date;
   } = {},
