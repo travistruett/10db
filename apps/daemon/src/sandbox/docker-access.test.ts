@@ -5,7 +5,7 @@ const HOME = '/Users/builder';
 
 describe('dockerAccess', () => {
   it('opens the engine sockets, the one DOCKER_HOST names, and the CLI files, and nothing else', () => {
-    const { sockets, reads } = dockerAccess(HOME, {});
+    const { sockets, reads, writes } = dockerAccess(HOME, {});
     expect
       .soft(sockets, 'Docker Desktop, Colima, OrbStack and Rancher Desktop sockets')
       .toEqual(
@@ -26,9 +26,22 @@ describe('dockerAccess', () => {
           `${HOME}/.docker/config.json`,
           `${HOME}/.docker/cli-plugins`,
           `${HOME}/.docker/contexts`,
+          `${HOME}/.docker/buildx`,
+          `${HOME}/.orbstack/bin/docker`,
+          `${HOME}/Applications/OrbStack.app/Contents/MacOS/xbin`,
         ]),
       );
-    expect.soft(reads, 'no other file of ~/.docker').not.toContain(`${HOME}/.docker`);
+    expect
+      .soft(writes, "buildx's builder state, the one write")
+      .toEqual([`${HOME}/.docker/buildx`]);
+    expect
+      .soft(
+        [...new Set([...reads, ...writes].filter((path) => path.startsWith(`${HOME}/.docker/`)))]
+          .map((path) => path.slice(`${HOME}/.docker/`.length))
+          .sort(),
+        'nothing else of ~/.docker',
+      )
+      .toEqual(['bin', 'buildx', 'cli-plugins', 'config.json', 'contexts']);
 
     expect
       .soft(dockerAccess(HOME, { DOCKER_HOST: 'unix:///opt/vm/docker.sock' }).sockets, 'unix host')
