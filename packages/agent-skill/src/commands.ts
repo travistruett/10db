@@ -46,6 +46,13 @@ import {
   summaryOf,
 } from './knowledge-commands';
 import {
+  batchesCommand,
+  retryCommand,
+  statusCommand,
+  workstreamCommand,
+  workstreamsCommand,
+} from './runs-commands';
+import {
   deferredCriterionWarnings,
   draftProblems,
   patchProblems,
@@ -199,7 +206,7 @@ function batchId(id: string | undefined, usage: string): string {
   return id;
 }
 
-function workstreamId(id: string | undefined, usage: string): string {
+export function workstreamId(id: string | undefined, usage: string): string {
   if (!id || !WorkstreamId.safeParse(id).success) throw new TendbError(`usage: ${usage} (ws_…)`);
   return id;
 }
@@ -818,10 +825,17 @@ const COMMANDS: Record<string, Command> = {
   hazards,
   evals: evalsCommand,
   goals: goalsCommand,
+  workstreams: workstreamsCommand,
+  workstream: workstreamCommand,
+  batches: batchesCommand,
+  retry: retryCommand,
+  status: statusCommand,
 };
 
-const USAGE =
-  'usage: node tendb.mjs context|project|areas|create|goal|plan-import|knowledge|decision|principle|supersede|edit|remove|start|move|inbox|answer|ship|abandon|close|cancel|join|next|hazards|evals|goals ... (commands and arguments: SKILL.md beside this file)';
+/** Every command the CLI accepts, so SKILL.md can be checked to name each one. */
+export const COMMAND_NAMES: readonly string[] = Object.keys(COMMANDS);
+
+const USAGE = `usage: node tendb.mjs ${COMMAND_NAMES.join('|')} ... (commands and arguments: SKILL.md beside this file)`;
 
 /** Runs one command line, as `node tendb.mjs <argv>` does. */
 export async function runCommand(argv: readonly string[], deps: CommandDeps): Promise<void> {

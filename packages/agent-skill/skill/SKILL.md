@@ -1,6 +1,6 @@
 ---
 name: 10db-task
-description: Use when the user asks to create, add, file or queue a task, card or ticket in 10db (the local Claude Code factory app), or to edit, remove or start one, e.g. "create a task for this in 10db", "put this on the 10db board", "file that as a bug", from any Claude Code session. Also use to list, record or supersede 10db Knowledge (principles and decisions) when you learn a rule or make a choice worth keeping, and to assess or fix a 10db project's hazards (lockfiles, migrations, the commands that write them), e.g. after a project is added or when its hazards look wrong, or its evals (the suites, their bar and the LLM work with no eval), and to read or verify a project's settings (gate, delivery, base branch, account, rigor, areas) or what a task depends on.
+description: Use when the user asks to create, add, file or queue a task, card or ticket in 10db (the local Claude Code factory app), or to edit, remove or start one, e.g. "create a task for this in 10db", "put this on the 10db board", "file that as a bug", from any Claude Code session. Also use to list, record or supersede 10db Knowledge (principles and decisions) when you learn a rule or make a choice worth keeping, and to assess or fix a 10db project's hazards (lockfiles, migrations, the commands that write them), e.g. after a project is added or when its hazards look wrong, or its evals (the suites, their bar and the LLM work with no eval), and to read or verify a project's settings (gate, delivery, base branch, account, rigor, areas) or what a task depends on, and to list runs and batches, retry a failed run, or find out why nothing is starting.
 ---
 
 # Create and manage 10db tasks
@@ -24,6 +24,11 @@ node $T join <taskId> <batchId>          # start a task inside an open batch: on
 node $T next <taskId>                    # put a task first in line
 node $T hold <taskId>                    # hold a task's queued run
 node $T cancel <workstreamId>            # stop a queued or running run (ws_…), as the Factory's Cancel does
+node $T workstreams [--project <projectId|name>] [--all]  # runs: id, state, task, batch, step, failure kind, title
+node $T workstream <workstreamId>        # one run: state, step, last failure, what it waits for
+node $T batches <projectId|name>         # a project's batches: state, branch, PR, failure, notices
+node $T retry <workstreamId> [note]      # retry a failed run; the note says what changed
+node $T status                           # what holds new work (load, disk, memory, lanes, drain) and why
 node $T move <taskId> <column name|state>  # move a card to a column; `state` returns it to its state's
                                          #   column (unparks it from Icebox)
 node $T close <taskId> [--release-dependents]   # close a failed task
@@ -97,7 +102,32 @@ Several tasks from one conversation: create each, then report them together.
 **Preview first** only when the user says dry run, preview, "draft it" or "don't create": run
 `create ... --dry-run`, show the draft and create nothing until they say so.
 
-## Edit, remove, start, cancel
+## Runs, batches and why nothing starts
+
+`workstreams`, `workstream`, `batches` and `status` only read; `retry` writes. Use them to find out where work is
+instead of guessing.
+
+- **Find a run's id** from `start` (it prints it for a direct start) or `workstreams --project <project>`. The list
+  shows active runs; `--all` adds finished ones in the list's window. A run's line is its id, state, task, batch
+  (`-` in direct delivery), step, failure kind and title.
+- **Read a failure** with `workstream <id>`: `failure` has the kind and the reason, `waiting` what a queued run
+  waits for, `notice` any other line the Board shows on it.
+- **Retry** only a failed run, and only when the user asks or the failure was transient (a rate limit, a dropped
+  connection). It spends usage as Start does and has no confirm step. Say in the note what changed since the run
+  failed (`retry ws_… "fixed the missing env var"`); the run's session reads it. The daemon refuses a run that
+  isn't failed and says why.
+- **Read `batches <project>` before `ship`, `abandon` or `join`.** An OPEN batch can be shipped; a CUTTING one has
+  no branch yet (its branch column is `-`), so wait; a FAILED one is abandoned, or its run retried. The last column
+  says why it failed or why 10db stopped fixing its checks; `notice:` lines say what else stands.
+- **Find out why nothing starts** with `status`. It says `Holding new work: yes` with one `hold` line each:
+  `load` (the Mac is overloaded; the busiest programs are named), `disk` (free disk is under the floor), `memory`
+  (memory pressure, or the container engine is short), `lane_cap` (every lane is taken; not an error, queued work
+  starts as lanes free), `drain` (an update waits for running work to finish) and `models` (an account's queued
+  work waits for its model list). Holds end by themselves: never kill processes or change Capacity from here, and
+  tell the user what holds and for how long it is likely to. With no hold and tasks still queued, read
+  `workstream <id>`'s `waiting`. A drain that began a moment ago may not show yet.
+
+## Edit, remove, start, order and land
 
 - **Edit** an open task's title, why, description, criteria, rigor or kinds with a patch file holding only
   the fields that change. Areas can be edited too (`"areas": [...]`, the project's names) while none of
@@ -118,7 +148,17 @@ Several tasks from one conversation: create each, then report them together.
   in the Inbox, so check it if the task doesn't move to In progress.
 - **Cancel** a run (its `ws_…` id) that 10db queued in the wrong place, or one the builder asked to stop.
   It stops the run as the Factory's Cancel does. `start` prints the run's id for a direct start.
-- **Inbox cards** you answer for the builder are recorded as an agent's. Accepting or dropping an acceptance
+- **Move** a card to a Board column by its name (`move <task> "In review"`), or to `state` to put it back in the
+  column its state implies (which unparks it from Icebox). It changes where the card shows, not what runs.
+- **Next** puts a task first in line when the user asks for it to run before others; it still waits on its
+  dependencies. **Hold** keeps a task's queued run from starting, as the card menu's Hold does.
+- **Join** starts a task inside an open batch (`join <task> <batch>`), so related work lands in one PR. The daemon
+  answers before it checks, so a refusal shows later on the Board and in the Inbox.
+- **Close** a failed task the user has given up on; `--release-dependents` frees the tasks waiting on it. It ends
+  the task for good, so only when asked.
+- **Ship** an open batch and **abandon** one only when the user asks, as the batch's Ship and Abandon buttons do.
+  Read `batches` first.
+- **Inbox cards** (`inbox` lists them, `answer <id> <choice> [note]` answers one) you answer for the builder are recorded as an agent's. Accepting or dropping an acceptance
   criterion, accepting a Try it card and allowing a Read card are the builder's alone unless they turned on
   "Let an Agent Answer for You" in Settings › Lane Permissions for that kind; otherwise the daemon refuses, and
   you leave the card to them. Never claim to be the builder.
