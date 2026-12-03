@@ -4,6 +4,12 @@ import * as schema from '../schema';
 import type { DbReader } from './store';
 
 /**
+ * `type = 'gate.finished'` as a literal, the WHERE of the partial `events_gate_finished_idx`. With the
+ * literal SQLite matches the index when it prepares the statement; no other reader's type can match it.
+ */
+const isFinishedGate = sql`${schema.events.type} = ${sql.raw(`'${EventType.GateFinished}'`)}`;
+
+/**
  * How long a project's recent passing runs of `command` took, newest first, from the `gate.finished`
  * events of its lanes' gates and its batches' shipping gates. A run that failed, timed out or was
  * stopped says nothing of how long a pass takes.
@@ -19,7 +25,7 @@ export function passingGateDurations(
     .from(schema.events)
     .where(
       and(
-        eq(schema.events.type, EventType.GateFinished),
+        isFinishedGate,
         sql`json_extract(${schema.events.data}, '$.projectId') = ${projectId}`,
         sql`json_extract(${schema.events.data}, '$.command') = ${command}`,
         sql`json_extract(${schema.events.data}, '$.exitCode') = 0`,
