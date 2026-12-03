@@ -361,6 +361,466 @@
         margin: 20px 0 0;
       }
 
+      /* What the model sees: one request drawn as a bar that fills the context window. */
+      .ctx {
+        border-radius: 14px;
+        background: var(--bg1);
+        padding: 20px 22px 22px;
+      }
+      .ctx-top {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        font-size: 13px;
+        color: var(--dim);
+        margin-bottom: 10px;
+      }
+      .ctx-top b {
+        color: var(--fg1);
+        font-weight: 600;
+      }
+      .bar,
+      .brackets {
+        display: flex;
+        gap: 3px;
+      }
+      .seg {
+        min-width: 0;
+        height: 56px;
+        border-radius: 6px;
+        display: flex;
+        align-items: center;
+        padding: 0 9px;
+        background: color-mix(in srgb, var(--c) 22%, var(--bg0));
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 35%, transparent);
+      }
+      .seg i {
+        font-style: normal;
+        font-size: 12.5px;
+        font-weight: 500;
+        color: var(--fg1);
+        line-height: 1.2;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .s1 {
+        --c: var(--fg1);
+      }
+      .s2 {
+        --c: var(--blue);
+      }
+      .s3 {
+        --c: var(--cyan);
+      }
+      .s4 {
+        --c: var(--green);
+      }
+      .s5 {
+        --c: var(--yellow);
+      }
+      .s6 {
+        --c: var(--orange);
+      }
+      .seg.room {
+        background: repeating-linear-gradient(
+          -45deg,
+          transparent 0 6px,
+          rgba(83, 103, 109, 0.08) 6px 7px
+        );
+        box-shadow: inset 0 0 0 1px var(--bg2);
+      }
+      .seg.room i {
+        color: var(--dim);
+        font-weight: 400;
+      }
+      .brackets {
+        margin-top: 8px;
+        font-size: 12.5px;
+      }
+      .brackets span {
+        min-width: 0;
+        padding-top: 6px;
+        white-space: nowrap;
+      }
+      .brackets .cached,
+      .brackets .fresh {
+        border-top: 2px solid var(--cyan);
+        color: var(--cyan);
+        font-weight: 500;
+      }
+      .brackets .fresh {
+        border-color: var(--orange);
+        color: var(--orange);
+      }
+      .loop {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 8px;
+        margin-top: 22px;
+        font-size: 13.5px;
+      }
+      .loop span {
+        background: var(--bg0);
+        color: var(--fg1);
+        border-radius: 8px;
+        padding: 5px 11px;
+        box-shadow: inset 0 0 0 1px var(--bg2);
+      }
+      .loop em {
+        font-style: normal;
+        color: var(--dim);
+      }
+      .keys {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 22px 32px;
+        margin-top: 32px;
+      }
+      .keys b {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--fg1);
+        font-weight: 600;
+      }
+      .keys b i {
+        width: 10px;
+        height: 10px;
+        border-radius: 3px;
+        background: color-mix(in srgb, var(--c) 55%, var(--bg0));
+      }
+      .keys p,
+      .callouts p {
+        margin: 4px 0 0;
+        font-size: 15px;
+      }
+      .callouts {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        margin-top: 32px;
+      }
+      .callouts > div {
+        border-radius: 12px;
+        background: var(--bg1);
+        padding: 16px 20px;
+      }
+      .callouts b {
+        color: var(--fg1);
+        font-weight: 600;
+      }
+
+      /* Tools and MCP: who asks, who acts, and what it can reach. */
+      .flow {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1fr) 72px minmax(0, 1.3fr);
+        align-items: stretch;
+        border-radius: 14px;
+        background: var(--bg1);
+        padding: 22px;
+      }
+      .node {
+        background: var(--bg0);
+        border-radius: 12px;
+        padding: 16px 18px;
+        box-shadow: inset 0 0 0 1px var(--bg2);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 0;
+      }
+      .node small {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--dim);
+      }
+      .node b {
+        color: var(--fg1);
+        font-size: 17px;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      .node code {
+        font-size: 12.5px;
+        color: var(--fg1);
+        background: var(--bg1);
+        border-radius: 6px;
+        padding: 4px 8px;
+        overflow-wrap: anywhere;
+      }
+      .node p {
+        margin: 0;
+        font-size: 14.5px;
+      }
+      .node.tools small + .chips {
+        margin-bottom: 8px;
+      }
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .chips span {
+        font-size: 13px;
+        color: var(--fg1);
+        background: var(--bg1);
+        border-radius: 6px;
+        padding: 3px 9px;
+      }
+      .chips.plugs span {
+        background: color-mix(in srgb, var(--cyan) 14%, var(--bg0));
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cyan) 35%, transparent);
+      }
+      .arrow {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .arrow::after {
+        content: '→';
+        font-size: 20px;
+        line-height: 1;
+        color: var(--cyan);
+      }
+      .back {
+        grid-column: 1 / -1;
+        margin-top: 14px;
+        font-size: 14px;
+        color: var(--cyan);
+        font-weight: 500;
+      }
+      .callouts.three {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      .terms.faq {
+        margin-top: 24px;
+      }
+
+      /* Evals: how one works, then a scoreboard of changes against the bar. */
+      .flow.four {
+        grid-template-columns:
+          minmax(0, 1fr) 40px minmax(0, 1fr) 40px minmax(0, 1fr)
+          40px minmax(0, 1fr);
+      }
+      .score {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+      }
+      .score em {
+        font-style: normal;
+        font-size: 34px;
+        font-weight: 600;
+        line-height: 1;
+        letter-spacing: -0.03em;
+        color: var(--green);
+      }
+      .score span {
+        color: var(--dim);
+        font-size: 14px;
+      }
+      .board {
+        margin-top: 28px;
+        border-radius: 14px;
+        background: var(--card);
+        box-shadow: var(--lift);
+        padding: 18px 22px 8px;
+      }
+      .board-h {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 6px;
+        font-size: 13px;
+        color: var(--dim);
+      }
+      .board-h b {
+        color: var(--fg1);
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .run {
+        display: grid;
+        grid-template-columns: 190px minmax(0, 1fr) 40px 230px;
+        gap: 16px;
+        align-items: center;
+        padding: 12px 0;
+        box-shadow: inset 0 1px 0 var(--bg1);
+        font-size: 14.5px;
+      }
+      .run > span {
+        color: var(--fg1);
+        font-weight: 500;
+      }
+      .run small {
+        color: var(--dim);
+        font-weight: 400;
+        margin-left: 4px;
+      }
+      .run .track {
+        position: relative;
+        height: 8px;
+        border-radius: 4px;
+        background: var(--bg1);
+      }
+      .run .fill {
+        position: absolute;
+        inset: 0 auto 0 0;
+        border-radius: 4px;
+        background: var(--green);
+      }
+      .run .fill.bad {
+        background: var(--red);
+        opacity: 0.75;
+      }
+      .run .mark {
+        position: absolute;
+        left: 95%;
+        top: -5px;
+        bottom: -5px;
+        width: 2px;
+        border-radius: 1px;
+        background: var(--fg1);
+      }
+      .run > b {
+        color: var(--green);
+        font-weight: 600;
+        text-align: right;
+      }
+      .run > b.bad {
+        color: var(--red);
+      }
+      .run > em {
+        font-style: normal;
+        color: var(--dim);
+      }
+      .run.win > em {
+        color: var(--fg1);
+        font-weight: 500;
+      }
+
+      /* Two kinds of model: the same question answered as text and as a typed decision. */
+      .ask {
+        border-radius: 14px;
+        background: var(--bg1);
+        padding: 22px;
+      }
+      .q {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 8px 14px;
+        margin-bottom: 18px;
+      }
+      .q small {
+        width: 100%;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--dim);
+      }
+      .q code {
+        font-size: 15px;
+        color: var(--fg1);
+        background: var(--card);
+        border-radius: 8px;
+        padding: 6px 12px;
+        box-shadow: var(--lift);
+      }
+      .q span {
+        font-size: 14px;
+      }
+      .pair {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+      }
+      .essay {
+        color: var(--fg0);
+        -webkit-mask-image: linear-gradient(#000 55%, transparent);
+        mask-image: linear-gradient(#000 55%, transparent);
+      }
+      .node .foot {
+        margin-top: auto;
+        padding-top: 10px;
+        font-size: 13px;
+        color: var(--dim);
+      }
+      .verdict {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        gap: 14px;
+        align-items: center;
+        padding: 18px 0 6px;
+      }
+      .verdict code {
+        font-size: 22px;
+        font-weight: 600;
+        color: var(--green);
+        background: color-mix(in srgb, var(--green) 12%, var(--card));
+        padding: 4px 12px;
+      }
+      .verdict .track {
+        position: relative;
+        height: 8px;
+        border-radius: 4px;
+        background: var(--bg1);
+      }
+      .verdict .fill {
+        position: absolute;
+        inset: 0 auto 0 0;
+        border-radius: 4px;
+        background: var(--green);
+      }
+      .verdict b {
+        font-family: 'Geist Mono', ui-monospace, monospace;
+        font-size: 18px;
+        color: var(--fg1);
+      }
+      .cmp {
+        display: grid;
+        margin-top: 28px;
+        border-radius: 14px;
+        background: var(--card);
+        box-shadow: var(--lift);
+        padding: 6px 22px;
+      }
+      .cmp > div {
+        display: grid;
+        grid-template-columns: 120px minmax(0, 1fr) minmax(0, 1fr);
+        gap: 24px;
+        align-items: baseline;
+        padding: 12px 0;
+        box-shadow: inset 0 -1px 0 var(--bg1);
+      }
+      .cmp > div:last-child {
+        box-shadow: none;
+      }
+      .cmp span {
+        font-size: 13px;
+        color: var(--dim);
+      }
+      .cmp b {
+        color: var(--fg1);
+        font-weight: 600;
+      }
+      .cmp p {
+        margin: 0;
+        font-size: 15px;
+        color: var(--fg1);
+      }
+      .callouts .ex {
+        margin-top: 10px;
+      }
+
       /* The timeline: five eras, each saying what the AI does and what is left for you. */
       .eras {
         display: grid;
@@ -431,7 +891,7 @@
         gap: 8px;
         max-width: 860px;
       }
-      .need div {
+      .need > div {
         display: grid;
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
         gap: 24px;
@@ -490,6 +950,73 @@
       }
 
       /* Mid widths: evals move under the stack as a band, and the analogies give way to the text. */
+      /* Section rhythm: a numbered eyebrow, a contents row, alternating bands and one soft lift.
+         A lifted card has no ring (a ring over a shadow blurs the edge) and sits a shade
+         lighter than the page, so its edge stays crisp. */
+      :root {
+        --card: color-mix(in srgb, #ffffff 45%, var(--bg0));
+        --lift: 0 1px 2px rgba(16, 60, 72, 0.05), 0 6px 16px -10px rgba(16, 60, 72, 0.2);
+      }
+      .part .eyebrow {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+      .eyebrow span,
+      .toc span {
+        font-family: 'Geist Mono', ui-monospace, monospace;
+        font-size: 12.5px;
+        color: var(--dim);
+      }
+      section.part.alt {
+        background: color-mix(in srgb, var(--bg1) 38%, var(--bg0));
+      }
+      .toc {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 32px;
+      }
+      .toc a {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 8px;
+        padding: 7px 13px;
+        border-radius: 999px;
+        background: var(--card);
+        color: var(--fg1);
+        font-size: 14px;
+        box-shadow: var(--lift);
+      }
+      .toc a:hover {
+        text-decoration: none;
+        background: var(--bg1);
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        html {
+          scroll-behavior: smooth;
+        }
+      }
+      .layer,
+      .evals {
+        box-shadow: var(--lift);
+      }
+      .layer.agent {
+        box-shadow: none;
+      }
+      .node {
+        background: var(--card);
+        box-shadow: var(--lift);
+      }
+      .callouts > div,
+      .need > div,
+      .bundle,
+      .renamed {
+        background: var(--card);
+        box-shadow: var(--lift);
+      }
+
       @media (max-width: 1080px) {
         .stack {
           grid-template-columns: minmax(0, 1fr);
@@ -513,6 +1040,49 @@
         }
       }
       @media (max-width: 860px) {
+        .pair {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .cmp > div {
+          grid-template-columns: 80px minmax(0, 1fr) minmax(0, 1fr);
+          gap: 12px;
+        }
+        .flow.four {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .run {
+          grid-template-columns: minmax(0, 1fr) 40px;
+          row-gap: 6px;
+        }
+        .run .track {
+          grid-column: 1 / -1;
+          grid-row: 2;
+        }
+        .run > em {
+          grid-column: 1 / -1;
+          font-size: 13.5px;
+        }
+        .flow {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 6px;
+        }
+        .arrow {
+          flex-direction: row;
+          gap: 8px;
+          padding: 4px 0;
+        }
+        .arrow::after {
+          content: '↓';
+        }
+        .callouts.three {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .keys {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .callouts {
+          grid-template-columns: minmax(0, 1fr);
+        }
         .stack {
           grid-template-columns: minmax(0, 1fr);
         }
@@ -548,13 +1118,20 @@
           top: 4px;
           left: -30px;
         }
-        .need div,
+        .need > div,
         .terms {
           grid-template-columns: minmax(0, 1fr);
           gap: 4px;
         }
       }
       @media (max-width: 640px) {
+        .seg i,
+        .brackets .fresh {
+          font-size: 0;
+        }
+        .keys {
+          grid-template-columns: minmax(0, 1fr);
+        }
         .wrap {
           padding-left: max(18px, env(safe-area-inset-left, 0px));
           padding-right: max(18px, env(safe-area-inset-right, 0px));
@@ -596,10 +1173,21 @@
           Models, harnesses, agents, control planes. The tools change every month; the layers don't.
           Here is what each one is, in plain words, and which ones you actually need.
         </p>
+        <nav class="toc" aria-label="On this page">
+          <a href="#stack"><span>01</span>The stack</a>
+          <a href="#decide"><span>02</span>Two kinds of model</a>
+          <a href="#context"><span>03</span>What the model sees</a>
+          <a href="#tools"><span>04</span>Tools and MCP</a>
+          <a href="#history"><span>05</span>How we got here</a>
+          <a href="#need"><span>06</span>Which you need</a>
+          <a href="#evals"><span>07</span>Evals</a>
+          <a href="#terms"><span>08</span>Jargon</a>
+        </nav>
       </div>
 
       <section class="part" id="stack">
         <div class="wrap">
+          <div class="eyebrow"><span>01</span>The stack</div>
           <h2>Six layers, one stack.</h2>
           <p>
             Each layer is built on the one below it. Most tools live in one layer; some bundle two.
@@ -723,7 +1311,9 @@
                     <p>
                       A large language model, trained to predict text. Bigger models reason better
                       and cost more; smaller ones are fast and cheap. Most coding tools let you pick
-                      which one runs.
+                      which one runs. Most write text; a newer kind only decides (<a href="#decide"
+                        >see 02</a
+                      >).
                     </p>
                   </div>
                   <div>
@@ -776,8 +1366,283 @@
         </div>
       </section>
 
+      <section class="part alt" id="decide">
+        <div class="wrap">
+          <div class="eyebrow"><span>02</span>Two kinds of model</div>
+          <h2>Not every model writes.</h2>
+          <p>
+            Language models write: code, plans, answers. Decision models only judge. They read a
+            question and the facts, then return a typed answer and how sure they are, which software
+            can act on directly.
+          </p>
+          <div class="ask">
+            <div class="q">
+              <small>The same question to both</small>
+              <code>Can the agent run "rm -rf build/"?</code>
+              <span
+                >Facts: build/ holds generated files. The project's rules allow cleaning it.</span
+              >
+            </div>
+            <div class="pair">
+              <div class="node">
+                <small>Language model</small>
+                <p class="essay">
+                  Running rm -rf build/ will permanently delete the build directory and everything
+                  in it. Since build/ appears to hold generated output, this is generally safe,
+                  though you may want to confirm nothing in it was edited by hand. If you're unsure,
+                  you could…
+                </p>
+                <p class="foot">Text, for a person to read.</p>
+              </div>
+              <div class="node">
+                <small>Decision model</small>
+                <div class="verdict">
+                  <code>allow</code>
+                  <i class="track"><i class="fill" style="width: 98%"></i></i>
+                  <b>0.98</b>
+                </div>
+                <p class="foot">A typed answer and a probability, for software to act on.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="cmp">
+            <div class="cmp-h"><span></span><b>Language model</b><b>Decision model</b></div>
+            <div>
+              <span>Returns</span>
+              <p>Text</p>
+              <p>A choice, a score or yes/no, with a probability</p>
+            </div>
+            <div>
+              <span>Speed</span>
+              <p>Writes word by word</p>
+              <p>Reads, then answers, with nothing to write</p>
+            </div>
+            <div>
+              <span>Good at</span>
+              <p>Writing, reasoning, building</p>
+              <p>Judging, sorting, routing, gating</p>
+            </div>
+          </div>
+
+          <div class="callouts">
+            <div>
+              <b>Where you meet them</b>
+              <p>
+                Inside harnesses and control planes: is this action risky, who should answer this
+                question, does this eval answer pass, which model should take this request. The
+                language model keeps working while a decision model makes the call.
+              </p>
+            </div>
+            <div>
+              <b>Many names, one idea</b>
+              <p>
+                Also called judges, classifiers or System One models, after Daniel Kahneman's fast
+                thinking. Reasoning models are the slow, deliberate side.
+              </p>
+              <div class="ex">
+                <span>Jev (TypeSafe)</span><span>Gemini Decision</span
+                ><span>gpt-oss-safeguard</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="part" id="context">
+        <div class="wrap">
+          <div class="eyebrow"><span>03</span>What the model sees</div>
+          <h2>What the model actually sees.</h2>
+          <p>
+            On every turn, the harness packs everything below into one request and sends it to the
+            model. "The prompt" is all of it, not just the part you typed.
+          </p>
+          <div class="ctx">
+            <div class="ctx-top"><b>Context window</b><span>one turn, left to right</span></div>
+            <div class="bar">
+              <span class="seg s1" style="flex: 9"><i>System prompt</i></span>
+              <span class="seg s2" style="flex: 9"><i>Instructions</i></span>
+              <span class="seg s3" style="flex: 12"><i>Tools + MCP</i></span>
+              <span class="seg s4" style="flex: 6"><i>Skills</i></span>
+              <span class="seg s5" style="flex: 34"><i>The conversation so far</i></span>
+              <span class="seg s6" style="flex: 7"><i>You</i></span>
+              <span class="seg room" style="flex: 23"><i>Room left</i></span>
+            </div>
+            <div class="brackets">
+              <span class="cached" style="flex: 70">Cached: sent last turn too</span>
+              <span class="fresh" style="flex: 7">New</span>
+              <span style="flex: 23"></span>
+            </div>
+            <div class="loop">
+              <span>The request</span><em>→</em><span>Model</span><em>→</em
+              ><span>An answer, or a request to use a tool</span><em>→</em
+              ><span>The harness runs it</span><em>→</em
+              ><span>The result joins the conversation</span><em>↺</em>
+            </div>
+          </div>
+
+          <div class="keys">
+            <div>
+              <b><i class="s1"></i>System prompt</b>
+              <p>
+                Written by whoever made the harness: how to behave and how to use tools. You rarely
+                see it.
+              </p>
+            </div>
+            <div>
+              <b><i class="s2"></i>Project instructions</b>
+              <p>
+                Your AGENTS.md (or CLAUDE.md): how this project builds, tests and names things. Read
+                on every turn.
+              </p>
+            </div>
+            <div>
+              <b><i class="s3"></i>Tools and MCP servers</b>
+              <p>
+                A menu of what the model may ask for: read a file, run a command. MCP servers add
+                more, like your issue tracker or database. The model only asks; the harness does it.
+              </p>
+            </div>
+            <div>
+              <b><i class="s4"></i>Skills</b>
+              <p>
+                One line each, until a task needs one. Then the harness loads its full instructions
+                into the conversation.
+              </p>
+            </div>
+            <div>
+              <b><i class="s5"></i>The conversation so far</b>
+              <p>
+                Every message, every file the agent read and every command's output. It grows each
+                turn and is usually most of the bar.
+              </p>
+            </div>
+            <div>
+              <b><i class="s6"></i>Your message</b>
+              <p>The only part you type, and often the smallest.</p>
+            </div>
+          </div>
+
+          <div class="callouts">
+            <div>
+              <b>Why caching matters</b>
+              <p>
+                Everything before your newest message was sent last turn too, so the provider keeps
+                it ready: cheaper and faster to reuse. Change something near the start, like your
+                instructions, and everything after it is sent fresh.
+              </p>
+            </div>
+            <div>
+              <b>Why agents forget</b>
+              <p>
+                The bar has an end, counted in tokens. When a long session fills it, the harness
+                summarizes the oldest part to make room, and details get lost. A fresh session often
+                works better.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="part alt" id="tools">
+        <div class="wrap">
+          <div class="eyebrow"><span>04</span>Tools and MCP</div>
+          <h2>Tools and MCP, untangled.</h2>
+          <p>
+            The model never touches your files, your terminal or your issue tracker. It writes a
+            request; the harness carries it out and hands back the result.
+          </p>
+          <div class="flow">
+            <div class="node">
+              <small>The model</small>
+              <b>Asks</b>
+              <code>read_file("src/app.ts")</code>
+              <code>linear.get_issue("LIN-42")</code>
+            </div>
+            <div class="arrow"><span>a tool call</span></div>
+            <div class="node">
+              <small>The harness</small>
+              <b>Checks, then does it</b>
+              <p>Is this allowed without asking you? Then it runs the tool.</p>
+            </div>
+            <div class="arrow"><span>runs</span></div>
+            <div class="node tools">
+              <small>Built in</small>
+              <div class="chips">
+                <span>Read a file</span><span>Edit a file</span><span>Run a command</span
+                ><span>Search the web</span>
+              </div>
+              <small>Plugged in over MCP</small>
+              <div class="chips plugs">
+                <span>GitHub</span><span>Linear</span><span>Figma</span><span>Sentry</span
+                ><span>Your database</span>
+              </div>
+            </div>
+            <div class="back">
+              ← The result goes back into the conversation, and the model decides what to do next.
+            </div>
+          </div>
+
+          <div class="callouts three">
+            <div>
+              <b>A tool is anything the harness can do for the model</b>
+              <p>
+                Each one has a name, a one-line description and its inputs. That list sits in the
+                request, so the model knows what it can ask for.
+              </p>
+            </div>
+            <div>
+              <b>MCP is a standard plug for adding tools</b>
+              <p>
+                A product writes one MCP server, and every harness that speaks MCP can use it, like
+                USB for agents. Started by Anthropic, now an open standard.
+              </p>
+            </div>
+            <div>
+              <b>Every tool is a door</b>
+              <p>
+                Adding a server gives the agent new reach. Good harnesses ask before the risky ones,
+                and you choose which run without asking.
+              </p>
+            </div>
+          </div>
+
+          <dl class="terms faq">
+            <div>
+              <dt>Is an MCP server an API?</dt>
+              <dd>
+                It wraps one. It sits in front of a product's API and describes it in a form any
+                agent can use.
+              </dd>
+            </div>
+            <div>
+              <dt>Where does it run?</dt>
+              <dd>
+                Either place: as a small program on your machine, or hosted by the product, where
+                you sign in once.
+              </dd>
+            </div>
+            <div>
+              <dt>MCP server or skill?</dt>
+              <dd>
+                A tool lets the agent do something; a skill teaches it how. A skill often says which
+                tools to use, and when.
+              </dd>
+            </div>
+            <div>
+              <dt>Do more tools make it smarter?</dt>
+              <dd>
+                Not by themselves. Every tool's description takes room in the request, so add the
+                ones the work needs.
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
       <section class="part" id="history">
         <div class="wrap">
+          <div class="eyebrow"><span>05</span>How we got here</div>
           <h2>How we got here.</h2>
           <p>
             Each step handed the AI a bigger piece of the job. Your part moved up: from typing code,
@@ -838,11 +1703,12 @@
         </div>
       </section>
 
-      <section class="part" id="need">
+      <section class="part alt" id="need">
         <div class="wrap">
+          <div class="eyebrow"><span>06</span>Which you need</div>
           <h2>Which ones do you need?</h2>
           <p>
-            Most people need one or two layers, not all six. Find the line that sounds like you.
+            Most people need one or two layers, not all of them. Find the line that sounds like you.
           </p>
           <div class="need">
             <div><span>You want help while you type.</span><b>An editor with an assistant.</b></div>
@@ -866,56 +1732,86 @@
 
       <section class="part" id="evals">
         <div class="wrap">
+          <div class="eyebrow"><span>07</span>Evals</div>
           <h2>Evals, the layer people skip.</h2>
           <p>
-            Ordinary tests check that code runs. Evals check that the AI's answers are good enough:
-            a set of real inputs, a bar to clear, and a score. Change a prompt or a model and the
-            eval tells you whether it got better or worse, often before users do.
+            A test checks that code runs. An eval checks that the AI's answers are good enough,
+            across many real examples, because the same question can get a different answer each
+            time.
           </p>
-          <div class="need">
-            <div><span>Without evals</span><b>"It seemed fine when I tried it."</b></div>
-            <div><span>With evals</span><b>"It passes 96 of 100 cases, up from 81."</b></div>
+          <div class="flow four">
+            <div class="node">
+              <small>1 · Cases</small>
+              <b>Real examples</b>
+              <code>"Where's my order #4471?"</code>
+              <p>And what a good answer must do: find the order, give the date, stay polite.</p>
+            </div>
+            <div class="arrow"></div>
+            <div class="node">
+              <small>2 · Run</small>
+              <b>Your prompt, on a model</b>
+              <p>Every case goes through exactly what users would hit.</p>
+            </div>
+            <div class="arrow"></div>
+            <div class="node">
+              <small>3 · Grade</small>
+              <b>By a rule or a judge</b>
+              <p>Some checks are exact. Others need a second model to judge the answer.</p>
+            </div>
+            <div class="arrow"></div>
+            <div class="node">
+              <small>4 · Score</small>
+              <b>Against a bar</b>
+              <div class="score big"><em>96</em><span>/ 100</span></div>
+              <p>The bar is the score you decided is good enough: here, 95.</p>
+            </div>
           </div>
-          <p class="note">Examples: promptfoo, Inspect, or a script and a spreadsheet.</p>
+
+          <div class="board">
+            <div class="board-h">
+              <b>Every change gets a score</b><span>Support bot · bar 95</span>
+            </div>
+            <div class="run">
+              <span>Old prompt <small>Sonnet</small></span>
+              <i class="track"><i class="fill bad" style="width: 81%"></i><i class="mark"></i></i>
+              <b class="bad">81</b>
+              <em>Below the bar</em>
+            </div>
+            <div class="run">
+              <span>New prompt <small>Sonnet</small></span>
+              <i class="track"><i class="fill" style="width: 96%"></i><i class="mark"></i></i>
+              <b>96</b>
+              <em>Passes</em>
+            </div>
+            <div class="run win">
+              <span>New prompt <small>Haiku</small></span>
+              <i class="track"><i class="fill" style="width: 97%"></i><i class="mark"></i></i>
+              <b>97</b>
+              <em>Passes, for a fraction of the cost</em>
+            </div>
+          </div>
+          <p class="note">
+            Without the eval, all three would have "seemed fine when I tried it." Tools: promptfoo,
+            Inspect, or a script and a spreadsheet.
+          </p>
         </div>
       </section>
 
-      <section class="part" id="terms">
+      <section class="part alt" id="terms">
         <div class="wrap">
+          <div class="eyebrow"><span>08</span>Jargon</div>
           <h2>Jargon, decoded.</h2>
-          <p>The words that come up most, in one line each.</p>
+          <p>The rest of the words that come up most, in one line each.</p>
           <dl class="terms">
             <div>
               <dt>Token</dt>
               <dd>A chunk of text, about three quarters of a word. Models are priced per token.</dd>
             </div>
             <div>
-              <dt>Context window</dt>
-              <dd>How much text a model can hold in mind at once, counted in tokens.</dd>
-            </div>
-            <div>
-              <dt>System prompt</dt>
-              <dd>Standing instructions a model reads before every conversation.</dd>
-            </div>
-            <div>
-              <dt>AGENTS.md / CLAUDE.md</dt>
+              <dt>Tool call</dt>
               <dd>
-                A file in your repo that tells agents how your project works. AGENTS.md is the
-                shared name; Claude Code also reads CLAUDE.md.
-              </dd>
-            </div>
-            <div>
-              <dt>MCP</dt>
-              <dd>
-                Model Context Protocol: a standard plug that connects agents to tools and data, like
-                your issue tracker or database.
-              </dd>
-            </div>
-            <div>
-              <dt>Skills</dt>
-              <dd>
-                Folders of instructions an agent loads only when a task needs them. An open format
-                most agents read.
+                The model asking the harness to do something: read a file, run a command, call an
+                MCP server.
               </dd>
             </div>
             <div>
