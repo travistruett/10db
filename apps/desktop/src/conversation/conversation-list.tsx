@@ -43,6 +43,8 @@ export interface ConversationListProps {
   readonly agentLabel: string;
   /** A reply is streaming, so the list is `aria-busy` (sessions UI spec §7.4). */
   readonly busy?: boolean;
+  /** Every step shows in place, never folded under "Worked · N Steps": a read-only log of the work. */
+  readonly unfolded?: boolean;
 }
 
 /** The entry ids a row draws. */
@@ -86,8 +88,10 @@ export function ConversationList({
   onAllow,
   agentLabel,
   busy = false,
+  unfolded = false,
 }: ConversationListProps) {
-  const articles = conversationArticles(collapseWork(conversationRows(entries)));
+  const rows = conversationRows(entries);
+  const articles = conversationArticles(unfolded ? rows : collapseWork(rows));
   const marked = new Set(highlight?.ids ?? []);
   const targetIndex =
     highlight === null

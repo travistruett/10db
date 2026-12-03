@@ -51,26 +51,18 @@ export function HomeReports({
 }) {
   const now = useNow();
   const names = useTopicNames();
-  const toRead = runs.filter(isReadyToRead).length;
   return (
     <section aria-labelledby="radar-reports">
-      <Group mb={8} gap="xs" align="baseline">
-        <Text
-          id="radar-reports"
-          fz={14}
-          fw={600}
-          c="var(--mantine-color-bright)"
-          component="h2"
-          m={0}
-        >
-          Reports
-        </Text>
-        {toRead === 0 ? null : (
-          <Text fz={12} c="dimmed">
-            {`${String(toRead)} to read`}
-          </Text>
-        )}
-      </Group>
+      <Text
+        id="radar-reports"
+        mb={8}
+        fz={14}
+        fw={600}
+        c="var(--mantine-color-bright)"
+        component="h2"
+      >
+        Reports
+      </Text>
       <RaisedPanel>
         {runs.map((run) => {
           const label = runLabel(run, names);

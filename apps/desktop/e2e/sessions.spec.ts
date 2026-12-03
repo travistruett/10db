@@ -1134,7 +1134,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await expect(box).toBeFocused();
   await page
     .getByRole('region', { name: 'Research It' })
-    .getByRole('button', { name: 'New Topic' })
+    .getByRole('button', { name: 'Ideas' })
     .click();
   const newTopic = page.getByRole('dialog', { name: 'New Topic' });
   await expect(newTopic.getByRole('button', { name: /Claude Code releases/ })).toBeVisible();
@@ -1179,7 +1179,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await page.goto('/radar');
   const toRead = page.getByRole('region', { name: 'Reports' });
   await expect(toRead.getByText('Should the lane profile list fewer entries?')).toBeVisible();
-  await expect(toRead.getByText('1 to read')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '1 report to read', level: 1 })).toBeVisible();
   await expect(
     page.getByRole('navigation', { name: 'Radar panel' }).getByText('1 to read'),
   ).toBeVisible();
@@ -1222,21 +1222,21 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await page.keyboard.press('Escape');
   await expect(why).toHaveCount(0);
 
-  // The next finding is a step away in the drawer; Not Doing This wants a reason, then the row says what it
+  // The next finding is a step away in the drawer; Not Now wants a reason, then the row says what it
   // became.
   const tryRow = page.getByRole('button', { name: /Try the new tool search flag on one lane/ });
   await finding.getByRole('button', { name: 'Next finding' }).click();
   await expect(finding.getByText('Try the new tool search flag on one lane')).toBeVisible();
-  await finding.getByRole('button', { name: 'Not Doing This' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Not Doing This' });
+  await finding.getByRole('button', { name: 'Not Now' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Not Now' });
   await dialog.getByRole('button', { name: 'Save Decision' }).click();
   await expect(dialog.getByText('Say why, so the next run knows.')).toBeVisible();
-  await scanModal(page, 'Not Doing This');
+  await scanModal(page, 'Not Now');
   await dialog.getByRole('textbox', { name: 'Reason' }).fill('One lane tells us nothing yet.');
   await dialog.getByRole('textbox', { name: 'Reason' }).press('Meta+Enter');
   await expect(dialog).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await expect(tryRow).toContainText('Not doing');
+  await expect(tryRow).toContainText('Not now');
   await expect(page.getByText('2 of 2 decided')).toBeVisible();
 
   // With nothing left to read the Home row's count goes, the one-off stays under its project's folder, and
@@ -1416,7 +1416,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   // Help Me Draft in New Topic opens the wizard with the assistant already docked.
   await page
     .getByRole('region', { name: 'Research It' })
-    .getByRole('button', { name: 'New Topic' })
+    .getByRole('button', { name: 'Ideas' })
     .click();
   await page
     .getByRole('dialog', { name: 'New Topic' })

@@ -48,7 +48,7 @@ function Gone() {
   const navigate = useNavigate();
   return (
     <Container size={ContentWidth.Reading} w="100%">
-      <TitleRow title="Radar" />
+      <TitleRow title="Topic" />
       <EmptyState
         icon={IconRadar2}
         title="This topic is gone."
@@ -77,7 +77,7 @@ export function TopicPage({
       <Gone />
     ) : (
       <Container size={ContentWidth.Reading} w="100%">
-        <TitleRow title="Radar" />
+        <TitleRow title="Topic" />
         <Alert color="red" title="Couldn't load the topic">
           {detail.error.message}
         </Alert>
@@ -86,7 +86,7 @@ export function TopicPage({
   if (detail.data === undefined || detail.data === null)
     return (
       <Container size={ContentWidth.Reading} w="100%">
-        <TitleRow title="Radar" />
+        <TitleRow title="Topic" />
         <PageLoading shape={PageLoadingShape.Cards} rows={3} label="Loading the topic" />
       </Container>
     );

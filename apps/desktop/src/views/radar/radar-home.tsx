@@ -1,6 +1,6 @@
 import type { ProjectId, ProjectViewDto, ResearchRunDto, ResearchTopicDto } from '@10db/contracts';
-import { ActionIcon, Alert, Container, Stack, Text, Tooltip } from '@mantine/core';
-import { IconClockPlus } from '@tabler/icons-react';
+import { Alert, Button, Container, Stack, Text, Tooltip } from '@mantine/core';
+import { IconSparkles } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { ContentWidth } from '../../shell/content-width';
@@ -13,11 +13,20 @@ import { RADAR_GUIDE, RadarGuide } from './radar-guide';
 import { HomeReports, homeReports } from './report-lists';
 import { ResearchBox } from './research-box';
 import { NewTopicModal } from './new-topic-modal';
+import { isReadyToRead } from './run-words';
 import { useSeenReports } from './seen-reports';
 
+/** Home's title says what waits for the builder: the reports to read, or that nothing does. */
+function homeTitle(listed: readonly ResearchRunDto[]): string {
+  const toRead = listed.filter(isReadyToRead).length;
+  if (listed.length === 0) return 'Nothing checked yet';
+  if (toRead === 0) return 'Nothing new to act on';
+  return toRead === 1 ? '1 report to read' : `${String(toRead)} reports to read`;
+}
+
 /**
- * Radar's home: the Research It box with one line on what it does (and beside Research It, New Topic's
- * templates and help), then the reports, those to read standing out.
+ * Radar's home: the Research It box with one line on what it does (and beside Research It, Ideas: New Topic's
+ * recommendations, templates and help), then the reports, those to read standing out.
  */
 export function RadarHome({
   runs,
@@ -53,7 +62,7 @@ export function RadarHome({
   const loaded = runs.data !== undefined && topics !== undefined;
   return (
     <Container size={ContentWidth.Page} w="100%">
-      <TitleRow title="Radar" />
+      <TitleRow title={loaded ? homeTitle(homeReports(all)) : null} />
       <Stack gap={32} pt="xs">
         <Stack gap={8}>
           <ResearchBox
@@ -64,17 +73,21 @@ export function RadarHome({
             onChecked={setChecked}
             fieldRef={field}
             secondary={
-              <Tooltip label="New topic: a template, or draft one with help" openDelay={300}>
-                <ActionIcon
-                  variant="default"
-                  size={36}
-                  aria-label="New Topic"
+              <Tooltip
+                label="Templates and ideas for what to watch"
+                position="left"
+                openDelay={300}
+              >
+                <Button
+                  variant="subtle"
+                  color="gray"
+                  leftSection={<IconSparkles size={16} stroke={1.5} />}
                   onClick={() => {
                     setCreating(true);
                   }}
                 >
-                  <IconClockPlus size={18} stroke={1.5} />
-                </ActionIcon>
+                  Ideas
+                </Button>
               </Tooltip>
             }
             onStarted={(run) => {

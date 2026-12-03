@@ -75,21 +75,25 @@ export function ReportRunning({
             'Waiting: 10db’s own work is at today’s ceiling. It starts by itself when there’s room.'}
         </Text>
       ) : (
-        <Stack gap={4}>
-          <RunWorking run={run} />
-          <Group gap="xs" wrap="nowrap">
-            <Text size="xs" c="dimmed">
-              Usually about 4 minutes. You can leave: the Inbox tells you when the report is filed.
-            </Text>
+        <Paper variant="raised" radius="md" px="md" py="sm">
+          <Group justify="space-between" wrap="nowrap" gap="md">
+            <Stack gap={0} style={{ minWidth: 0 }}>
+              <RunWorking run={run} />
+              <Text size="xs" c="dimmed">
+                Usually a few minutes. You can leave: the Inbox tells you when it’s filed.
+              </Text>
+            </Stack>
             {run.conversationId === null || onWatch === undefined ? null : (
               <Tooltip
                 label="What the agent is reading and doing. It doesn’t interrupt the run."
+                position="left"
                 openDelay={300}
               >
                 <Button
-                  variant="subtle"
-                  size="compact-xs"
-                  leftSection={<IconEye size={12} stroke={1.5} />}
+                  variant="default"
+                  size="xs"
+                  style={{ flex: 'none' }}
+                  leftSection={<IconEye size={14} stroke={1.5} />}
                   onClick={onWatch}
                 >
                   Watch It Work
@@ -97,7 +101,7 @@ export function ReportRunning({
               </Tooltip>
             )}
           </Group>
-        </Stack>
+        </Paper>
       )}
       <FindingShapes />
     </Stack>

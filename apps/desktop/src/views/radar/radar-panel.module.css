@@ -76,16 +76,16 @@
 }
 
 .more.nested {
-  padding-left: 34px;
+  padding-left: 24px;
 }
 
 .more:hover {
   background: var(--panel-row-hover, var(--mantine-color-default-hover));
 }
 
-/* A row under a project's folder: its text starts where the folder's name does (12 + 16 + 6). */
+/* A row under a project's folder: its mark sits a short step in from the folder's. */
 .nested {
-  padding-left: 34px;
+  padding-left: 24px;
 }
 
 /* A row's mark: a topic's clock or tag, a check's magnifier, at one width so the names line up. */
