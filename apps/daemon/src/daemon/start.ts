@@ -462,7 +462,9 @@ import {
   forgetEndedPairs,
   forgetEndedParks,
   forgetEndedYields,
+  hasHolds,
   mintSessionToken,
+  releaseAnsweredHolds,
   withdrawStaleClaimWaits,
 } from '../mcp';
 import {
@@ -4219,6 +4221,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   startSignInSetup = (taskId) => {
     startOnItsOwn(taskId, 'sign-in setup task');
   };
+  // A prerequisite held on a card only the builder answers starts once it is answered; a card answered
+  // while the daemon was down is found when it starts.
+  const startAnsweredHolds = (): void => {
+    if (!hasHolds(state.db)) return;
+    for (const taskId of state.write((ctx) => releaseAnsweredHolds(ctx)))
+      startOnItsOwn(taskId, 'prerequisite held on a card');
+  };
+  const unsubscribePrerequisiteHolds = bus.subscribe((event) => {
+    if (event.type === EventType.InboxChanged) startAnsweredHolds();
+  });
+  startAnsweredHolds();
   const build = opts.build ?? null;
   let selfUpdate: SelfUpdate | null = null;
   // What an update waits for, as counts. A queued ship, checkout return or cleanup is a delivery job
@@ -4699,6 +4712,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       startPrerequisite: (taskId) => {
         startOnItsOwn(taskId, 'prerequisite of a waiting task');
       },
+      home: builderHome,
       shapeTools: shape.toolsFor,
       pictures: picturesNow,
       serveWorktree: (input) =>
@@ -5013,6 +5027,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       folderHold.close();
       unsubscribeYields();
       unsubscribeDeadlockPairs();
+      unsubscribePrerequisiteHolds();
       unsubscribeHazards();
       hazardAssessor.stop();
       unsubscribeCoverage();
