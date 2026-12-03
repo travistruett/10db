@@ -69,6 +69,7 @@ const conversationOfRun = (runId: string): ConversationId => {
 };
 
 const reportOf = (): FileReportInput => ({
+  name: 'Tool search on one lane',
   brief: 'One thing to try.',
   findings: [
     {

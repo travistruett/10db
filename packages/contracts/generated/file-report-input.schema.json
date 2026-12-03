@@ -243,6 +243,7 @@
     }
   },
   "required": [
+    "name",
     "brief",
     "findings",
     "claims",
