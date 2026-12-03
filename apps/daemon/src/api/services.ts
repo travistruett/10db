@@ -398,6 +398,15 @@ export interface TaskRemovalServices {
    */
   removeTask(taskId: TaskId, input?: ReleaseDependentsInput): ClosedTaskDto;
   /**
+   * Removes a task that holds saved work, in one write: the work is discarded and the task removed
+   * as `removeTask` removes it, so any refusal (a pass holding it, a batch being cut) keeps the work.
+   * The kept ref is deleted once the write commits.
+   */
+  removeTaskDiscardingSavedWork(
+    taskId: TaskId,
+    input?: ReleaseDependentsInput,
+  ): Promise<ClosedTaskDto>;
+  /**
    * Closes a task whose latest run failed, as a remove does: it leaves the project's list, its
    * workstreams stay, and its branch and worktree are untouched. Answering a task already closed is
    * a no-op. Throws ConflictError for a task whose run didn't fail and TaskHasDependentsError while
