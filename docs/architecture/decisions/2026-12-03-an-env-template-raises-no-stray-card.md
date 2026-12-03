@@ -1,8 +1,7 @@
 # A .env template raises no stray card
 
 - **Date:** 2026-12-03
-- **Amends:** `2026-11-24-an-env-template-is-not-a-secret.md` and
-  `2026-11-30-nested-git-dirs-and-case-variants-are-sensitive.md`
+- **Amends:** `2026-11-24-an-env-template-is-not-a-secret.md`
 
 ## Decision
 
@@ -15,7 +14,9 @@ write to a template raises no stray-write card, wherever it is and whether or no
 There is one list of template endings for the sandbox, commits and the watcher: `isEnvTemplateName`
 (`apps/daemon/src/guard/paths.ts`). `isSecretFileName` and the watcher's `isEnvSecretName`
 (`apps/daemon/src/watcher/strays.ts`) both read it, and the stray card's description uses the same test. `.dist`
-joins the list, so lanes can now read a checkout's `.env.dist` as they read its `.env.example`.
+joins the list, and that widens what agents may do: a checkout's `.env.dist` is treated as its `.env.example`
+already is, so lanes and the gate can read it, the file-access judge's fast path reads it unasked, and chat can
+commit it. An opened setup read and copied project definitions still close every `.env*` name.
 
 ## Why
 
