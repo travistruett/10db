@@ -175,6 +175,7 @@ import {
 import { readPrTemplate } from './pr-template';
 import { autoTestBudgetLine, TEST_BUDGET_SCRIPT } from './test-budget-reason';
 import { ensureHeldCards, watchpointHoldOf } from './watchpoint-hold';
+import { removeComposeStacks } from './compose-stack-removal';
 import { retireWorktree } from './worktree-cleanup';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 import { ensureWorktreeWhole, reopenWorktreeBatch } from './worktree-repair';
@@ -827,6 +828,8 @@ export function createShipper(deps: ShipperDeps): Shipper {
       await retire(batchId);
       return;
     }
+    // A shared batch has no worktree to retire, but its lanes' compose projects are as finished.
+    await removeComposeStacks(deps, getBatch(deps.state.db, batchId));
     // 'busy': the folder is a terminal's, or 10db is stopping; the branch is settled when it is tried again.
     if ((await returnCheckout(deps, batchId, { signal })) === 'busy') return;
     await settleBranch(deps, batchId).catch((error: unknown) => {

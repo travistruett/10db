@@ -32,6 +32,7 @@ import { commitIn, onOrigin, opened, pathOf } from '../../test/delivery-worlds';
 import { isolatedGitEnv } from '../../test/fixtures';
 import { createGit, parseWorktreeList, type GitTrustError } from '../git';
 import { createInboxService, decidedByBuilder } from '../inbox';
+import { recordedStacks, recordStacks } from '../sandbox';
 import { retryWorkstream } from '../team';
 import {
   batchCardFields,
@@ -189,6 +190,56 @@ describe('shipping a worktree batch', () => {
     expect(h.git$('branch', '--list', batch.branch ?? '')).toBe('');
     expect(h.gh.prCreates()).toEqual([]);
     expect(h.git$('for-each-ref', '--format=%(refname)', 'refs/10db/')).toBe('');
+  });
+
+  it("removes the compose projects its lanes started when a batch is retired, and no other project's", async () => {
+    const { batch, ws } = await opened(h);
+    const socket = '/var/run/docker.sock';
+    const here = pathOf(batch);
+    const world = {
+      containers: [
+        { id: 'mine', project: 'amp144-6suq9b', dir: join(here, 'e2e') },
+        { id: 'main', project: 'app', dir: h.repo },
+        { id: 'open-task', project: 'amps-board-pack-qa', dir: '/elsewhere/other-task' },
+      ],
+      volumes: ['amp144-6suq9b_data', 'app_data', 'amps-board-pack-qa_data'],
+    };
+    const listed = (project: string) =>
+      world.containers
+        .filter((c) => c.project === project)
+        .map((c) => ({
+          id: c.id,
+          names: [c.id],
+          image: 'img',
+          binds: [],
+          composeDir: c.dir,
+          composeProject: c.project,
+          socket,
+        }));
+    const composeEngine = {
+      containersOf: (_socket: string, project: string) => Promise.resolve(listed(project)),
+      removeContainer: (c: { id: string }) => {
+        world.containers = world.containers.filter((x) => x.id !== c.id);
+        return Promise.resolve();
+      },
+      networksOf: () => Promise.resolve([]),
+      removeNetwork: () => Promise.resolve(),
+      volumesOf: (_socket: string, project: string) =>
+        Promise.resolve(world.volumes.filter((v) => v.startsWith(`${project}_`))),
+      removeVolume: (_socket: string, name: string) => {
+        world.volumes = world.volumes.filter((v) => v !== name);
+        return Promise.resolve();
+      },
+    };
+    h.state.write((w) => {
+      recordStacks(w, ws.id, [{ project: 'amp144-6suq9b', workingDir: join(here, 'e2e'), socket }]);
+      transitionBatch(w, batch.id, { to: 'SHIPPING' });
+      transitionBatch(w, batch.id, { to: 'CLOSED' });
+    });
+    await retireWorktree({ ...h.ctx, composeEngine }, batch.id);
+    expect(world.containers.map((c) => c.id)).toEqual(['main', 'open-task']);
+    expect(world.volumes).toEqual(['app_data', 'amps-board-pack-qa_data']);
+    expect(recordedStacks(h.store.db, ws.id)).toEqual([]);
   });
 
   it("keeps a CLOSED batch's branch that moved", async () => {
