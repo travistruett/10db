@@ -1940,11 +1940,20 @@ describe('every git the daemon spawns', () => {
         opId: 'op-lock-2',
         branch: 'main',
       });
-      await first.catch(() => undefined);
-      const error = await refusal(second);
+      // Each commit walks the checkout for secret files before it takes the lock, so which of the
+      // two gets the lock first is not fixed. Whichever does runs its commit-tree in the empty
+      // repository that replaced .git and fails there; the other, queued behind it, must read the
+      // pin inside the lock and refuse the replaced .git.
+      const settled = await Promise.allSettled([first, second]);
       vi.unstubAllEnvs();
       expect(existsSync(flag)).toBe(true);
-      expect(error.detail.kind).toBe('moved');
+      const refused = settled.flatMap((result) =>
+        result.status === 'rejected' && result.reason instanceof GitTrustError
+          ? [result.reason]
+          : [],
+      );
+      expect(settled.filter((result) => result.status === 'rejected')).toHaveLength(2);
+      expect(refused.map((error) => error.detail.kind)).toEqual(['moved']);
     } finally {
       vi.unstubAllEnvs();
       wrapper.cleanup();
