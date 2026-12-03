@@ -24,7 +24,15 @@ import { countLanes, getWorkstream, insertWorkstream, transitionWorkstream } fro
 import { holdTask, resumeTask } from './holds';
 import { insertSession } from './sessions';
 import type { Store } from './store';
-import { cancelTask, getTask, insertTask, listTasks, moveTask, removeTaskFromBoard } from './tasks';
+import {
+  cancelTask,
+  closeTask,
+  getTask,
+  insertTask,
+  listTasks,
+  moveTask,
+  removeTaskFromBoard,
+} from './tasks';
 import { createTestStore, seedProject } from './test-support';
 
 let store: Store;
@@ -268,5 +276,42 @@ describe('removeTaskFromBoard', () => {
     const { value } = store.write((ctx) => removeTaskFromBoard(ctx, task.id));
 
     expect(value.status).toBe(TaskStatus.Done);
+  });
+});
+
+describe('closeTask releasing dependents', () => {
+  it("removes exactly the closed task's edges and tells each dependent", () => {
+    const { projectId, task: e } = seedQueued('E');
+    const draft = (title: string, dependsOn: TaskId[]) =>
+      store.write((ctx) =>
+        insertTask(ctx, projectId, { title, acceptanceCriteria: ['x'], areas: ['api'], dependsOn }),
+      ).value;
+    const a = seedQueuedIn(projectId, 'A', [e.id]);
+    walk(a.ws.id, [S.Starting, S.Running, S.Failed]);
+    const d = draft('D', []);
+    const b = draft('B', [a.task.id]);
+    const c = draft('C', [a.task.id, d.id]);
+
+    expect(() => store.write((ctx) => closeTask(ctx, a.task.id))).toThrow(TaskHasDependentsError);
+
+    const { value, events } = store.write((ctx) =>
+      closeTask(ctx, a.task.id, { releaseDependents: true }),
+    );
+
+    expect(value.task.status).toBe(TaskStatus.Cancelled);
+    expect(value.released.map((r) => r.id)).toEqual([b.id, c.id]);
+    expect(store.db.select().from(schema.taskDeps).all()).toEqual([
+      expect.objectContaining({ taskId: c.id, dependsOnId: d.id }),
+    ]);
+    expect(getTask(store.db, b.id).dependsOn).toEqual([]);
+    expect(getTask(store.db, c.id).dependsOn).toEqual([d.id]);
+    const changed = events
+      .filter((ev) => ev.type === EventType.TaskChanged)
+      .map((ev) => ev.entityId);
+    expect(changed).toEqual(expect.arrayContaining([b.id, c.id, a.task.id]));
+
+    // Closing it again answers it and finds no edge left to release.
+    const again = store.write((ctx) => closeTask(ctx, a.task.id, { releaseDependents: true }));
+    expect(again.value.released).toEqual([]);
   });
 });

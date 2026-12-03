@@ -18,7 +18,7 @@ node $T project <projectId|name>         # one project's settings; reads only
 node $T areas <projectId> <path>...      # which areas repo-relative paths fall in
 node $T create <projectId> <draft.json> [--attach <path>]... [--dry-run]
 node $T edit <taskId> [patch.json] [--attach <path>]... [--dry-run]   # title, description, acceptanceCriteria, rigor, kinds; attach files
-node $T remove <taskId>                  # a task that has never started
+node $T remove <taskId> [--release-dependents]  # a task that has never started
 node $T start <taskId>                   # as the card menu's Start does
 node $T join <taskId> <batchId>          # start a task inside an open batch: one branch, one PR
 node $T next <taskId>                    # put a task first in line
@@ -26,7 +26,7 @@ node $T hold <taskId>                    # hold a task's queued run
 node $T cancel <workstreamId>            # stop a queued or running run (ws_…), as the Factory's Cancel does
 node $T move <taskId> <column name|state>  # move a card to a column; `state` returns it to its state's
                                          #   column (unparks it from Icebox)
-node $T close <taskId>                   # close a task
+node $T close <taskId> [--release-dependents]   # close a failed task
 node $T ship <batchId>                   # ship an open batch, as its Ship does
 node $T abandon <batchId>                # abandon a batch, as its Abandon does
 node $T inbox                            # open Inbox cards: id, kind, title, choices
@@ -103,6 +103,8 @@ Several tasks from one conversation: create each, then report them together.
   the fields that change. Areas can be edited too (`"areas": [...]`, the project's names) while none of
   the task's runs holds a claim: not while it runs. Dependencies can't be edited: remove the task and
   create it again while it hasn't started.
+- **Close or remove a task other open tasks wait on** with `--release-dependents`: they stop waiting on it (its
+  dependency links are deleted) and the command prints each one. Without the flag the call is refused.
 - **Attach** a reference file the task's lanes should read (a spec PDF, a screenshot, a doc) with
   `--attach <path>` on `create` or `edit`, once per file; `edit` needs no patch to attach. 10db copies
   it, keyed by its content, and every lane and review on the task reads it read-only at
