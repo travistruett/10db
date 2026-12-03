@@ -1,4 +1,4 @@
-import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DecisionRule, EventType, isBuilderCard, type WorkstreamId } from '@10db/contracts';
 import {
@@ -7,6 +7,7 @@ import {
   listInbox,
   listSessions,
   listTasks,
+  patchProject,
   patchWorkstream,
   seedProject,
   setAppSetting,
@@ -25,10 +26,10 @@ import { createStallSweep } from './sweep';
 import { STALL } from './thresholds';
 
 let engine: TestEngine;
-let stopsHeld = false;
+let stopsReturn = false;
 afterEach(async () => {
-  // A stop the test held back is let through, so the engine can close its lane.
-  stopsHeld = false;
+  // A stop the test kept from returning is let through, so the engine can close its lane.
+  stopsReturn = true;
   await engine.close();
 });
 
@@ -52,7 +53,7 @@ async function silentRun(
 ) {
   engine = await createTestEngine(silentAfterHandoff);
   if (opts.stopHangs === true) {
-    stopsHeld = true;
+    stopsReturn = true;
     const open = engine.adapter.open.bind(engine.adapter);
     let opened = 0;
     engine.adapter.open = (spec) => {
@@ -62,7 +63,7 @@ async function silentRun(
       if (opened < 2) return handle;
       return {
         ...handle,
-        stop: () => (stopsHeld ? handle.stop() : new Promise<void>(() => undefined)),
+        stop: () => (stopsReturn ? handle.stop() : new Promise<void>(() => undefined)),
       };
     };
   }
@@ -116,6 +117,9 @@ async function silentRun(
     restartStalled: (target, opts) => engine.runner.restartStalled(target, opts),
     stopHung: (target) => {
       sweep.stopHung(target);
+    },
+    restarting: (target) => {
+      sweep.restarting(target);
     },
     log: silentLogger,
   });
@@ -313,6 +317,35 @@ describe('a stalled active run', () => {
     expect(restartNotices()).toHaveLength(1);
   });
 
+  it('keeps a card open for a run whose stop an answer started, and asks again when that stop hangs', async () => {
+    const { id, sweep, outOfMoves, silence, answers } = await silentRun({ stopHangs: true });
+    // Every stop from here on never returns, so the session stays and each restart hangs on its deadline.
+    stopsReturn = false;
+    silence();
+    sweep.sweep();
+    engine.clock.advance(STALL_STOP_DEADLINE_MS);
+    await waitFor(() => outOfMoves().length === 1);
+    const [asked] = outOfMoves();
+    if (asked === undefined) return;
+    // The inbox runs the answer's hook, then closes the card in its own write.
+    const answer = { choice: OutOfMovesChoice.More };
+    answers(asked, answer);
+    engine.inbox.answer(asked.id, answer);
+    expect(listInbox(engine.store.db, { states: ['OPEN'] }).some((c) => c.id === asked.id)).toBe(
+      false,
+    );
+    // While the stop is in flight the run has a status card, not the builder's ask.
+    await waitFor(() => outOfMoves().length === 1);
+    expect(outOfMoves()[0]?.title).toMatch(/is being restarted$/);
+    expect(isBuilderCard(outOfMoves()[0] ?? asked)).toBe(false);
+    // The stop hangs again: the status becomes the builder's ask.
+    engine.clock.advance(STALL_STOP_DEADLINE_MS);
+    await waitFor(() => outOfMoves().some((c) => c.title.endsWith('would not stop')));
+    expect(outOfMoves()).toHaveLength(1);
+    expect(isBuilderCard(outOfMoves()[0] ?? asked)).toBe(true);
+    expect(row(id).state).toBe('RUNNING');
+  });
+
   it('raises the card again when a stop an answer started does not finish', async () => {
     const { id, sweep, outOfMoves, silence } = await silentRun();
     silence();
@@ -344,6 +377,47 @@ describe('a stalled active run', () => {
     expect(stuck()).toEqual([]);
     expect(outOfMoves()).toEqual([]);
     expect(row(id).state).toBe('RUNNING');
+  });
+
+  it('counts a live gate by the longest limit among the project check commands', async () => {
+    // The step check's long passing history gives it 80 minutes; the gate command has none, so the floor.
+    const { id, sweep, stuck, restartNotices, silence } = await silentRun();
+    const projectId = getWorkstreamRow(engine.store.db, id).projectId;
+    const log = join(engine.dataDir, 'logs', 'gate', `${id}-1.log`);
+    mkdirSync(join(engine.dataDir, 'logs', 'gate'), { recursive: true });
+    writeFileSync(log, '');
+    engine.store.write((ctx) => {
+      patchProject(ctx, projectId, { gateCommand: 'full-gate', changedCheckCommand: 'step-check' });
+      for (let run = 1; run <= 3; run += 1)
+        ctx.emit({
+          type: EventType.GateFinished,
+          entityType: 'workstream',
+          entityId: id,
+          data: {
+            run,
+            projectId,
+            command: 'step-check',
+            exitCode: 0,
+            durationMs: 40 * 60_000,
+            aborted: false,
+          },
+        });
+      patchWorkstream(ctx, id, null, { gatePid: process.pid, gatePidStart: 'now' });
+    });
+    silence();
+    // The log's birth is the file system's real time, so the clock is set against it.
+    const gateRunningFor = (ms: number) => {
+      const target = statSync(log).birthtimeMs + ms;
+      engine.clock.advance(target - engine.clock.now().getTime());
+    };
+    gateRunningFor(31 * 60_000);
+    sweep.sweep();
+    expect(restartNotices()).toHaveLength(0);
+    expect(readRestart(engine.store.db, id)).toBeNull();
+    expect(stuck()).toEqual([]);
+    gateRunningFor(81 * 60_000);
+    sweep.sweep();
+    await waitFor(() => restartNotices().length + stuck().length > 0);
   });
 
   it('is left alone, with no notice and no attempt charged, when it ended while it stopped', async () => {

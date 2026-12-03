@@ -35,7 +35,8 @@ The watchdog (`decisions/2026-11-25-queue-waits-live-in-the-scheduler.md`).
   not flagged the moment its session launches. The lane cap needs no entry: a queued run waiting for a lane is
   an uncounted wait.
 - A run whose gate process (`gate_pid`) is alive is not idle while the gate is within its own timeout
-  (`gateTimeoutFor`), counted from its newest log's start (`logs/gate/<run id>-*.log`, `live-gate.ts`), whether
+  (the longest `gateTimeoutFor` among the project's gate, changed-check and pre-check commands, since the runner
+  gives each step check the limit of its own command), counted from its newest log's start (`logs/gate/<run id>-*.log`, `live-gate.ts`), whether
   or not the log grows: a project's gate may log elsewhere and print one line at the end. A gate past its
   timeout no longer counts, so a gate that hangs is still stuck; its card names the limit as fixed text.
 - A verifying run waiting for a gate slot or its batch's gate turn has a `QueueWaitKind.Gate` wait (the runner
@@ -62,8 +63,10 @@ The watchdog (`decisions/2026-11-25-queue-waits-live-in-the-scheduler.md`).
   both are in the fingerprint, so the sweep rewrites the card only when it changes. A fault of `StopHung` wins over
   the others once the record has `stopHungAt`. The card's answers: Spend More Attempts and Change the Task (a note is
   required) call `Runner.restartStalled`, whose write replaces the record; Drop It cancels the run. The inbox hook is
-  synchronous, so the card closes with the answer, and a stop that hangs again calls `StallSweep.stopHung`, which marks
-  the record and sweeps, raising the card again. `restart-record.ts` holds the per-run record in
+  synchronous, so the card closes with the answer. The answer then calls `StallSweep.restarting`, so the next look
+  raises a status card (`StallOutOfMovesReason.Restarting`, no escalation) for as long as the stop is in flight; a stop
+  that hangs again calls `StallSweep.stopHung`, which marks the record and sweeps, turning it into the ask again.
+  The run therefore never has no card between the answer and the re-raise. `restart-record.ts` holds the per-run record in
   `app_settings` (`stall_restarts`) and `forgetEndedRestarts` drops a terminal run's; `notices.ts` posts the
   restart's notice (rule `stuck-run`, undo `final`). The sweep writes a restart record and a card, never a requeue
   itself: the runner does that, in one write with the record and notice.

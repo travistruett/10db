@@ -243,6 +243,8 @@ export interface OutOfMovesMoves {
   ): Promise<'restarted' | 'stop_hung' | 'not_active'>;
   /** A stop that did not finish: the run keeps its record and the card comes back. */
   stopHung(id: WorkstreamId): void;
+  /** An answer started a stop that has not finished: the run keeps a status card until it does. */
+  restarting(id: WorkstreamId): void;
   /**
    * Files one fix task for the landed run's open checks, with `note` or the attempt line, and counts it as the
    * next round. It refuses when no check is open, so the card stays.
@@ -268,11 +270,13 @@ export function createOutOfMovesAnswers(
   };
   /**
    * More and Change on a stalled run's card. The hook is synchronous, so the card closes with the
-   * answer; a stop that hangs again marks the record and the card is raised again.
+   * answer; the run keeps a status card while its stop is in flight, and a stop that hangs again marks the
+   * record and raises the card again.
    */
   const restart = (id: WorkstreamId, note?: string): void => {
-    deps
-      .restartStalled(id, note === undefined ? {} : { note })
+    const pending = deps.restartStalled(id, note === undefined ? {} : { note });
+    deps.restarting(id);
+    pending
       .then((result) => {
         if (result === 'stop_hung') deps.stopHung(id);
       })

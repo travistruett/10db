@@ -69,6 +69,7 @@ beforeEach(() => {
       cancel: () => Promise.resolve(),
       restartStalled: () => Promise.resolve('not_active'),
       stopHung: noop,
+      restarting: noop,
       log: { error: noop, warn: noop, info: noop, debug: noop } as never,
     }),
   });
