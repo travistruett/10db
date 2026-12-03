@@ -1,6 +1,7 @@
 export { accountAgentOf, type AccountAgent } from './account-agent';
 export { readAccountSecretAsync, type AccountSecret } from './account-secret';
 export { KeychainService, keychainServiceFor, serviceHasOneOwner } from './keychain-service';
+export { accountItemLabel, KeychainLabel, slackBotLabel } from './keychain-labels';
 export {
   AA_KEY_ACCOUNT,
   devKeychain,
@@ -17,6 +18,7 @@ export {
   secretFingerprint,
   systemKeychainFor,
   unavailableKeychain,
+  VAPID_ACCOUNT,
   type Keychain,
 } from './keychain';
 export {

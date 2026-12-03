@@ -5,7 +5,7 @@ import {
 } from '@10db/contracts';
 import type { ApiServices } from '../api';
 import type { BenchmarkSync } from '../benchmarks';
-import { AA_KEY_ACCOUNT, KeychainError, type Keychain } from '../environment';
+import { AA_KEY_ACCOUNT, KeychainError, KeychainLabel, type Keychain } from '../environment';
 
 /** The benchmark side of the HTTP API: the sync's status and the Artificial Analysis key. */
 export type BenchmarkApiServices = Pick<
@@ -62,7 +62,7 @@ export function createBenchmarkServices(deps: {
     async setBenchmarkKey(input) {
       refuseWhenOff();
       await keychainConflict(() => {
-        deps.keychain.write(AA_KEY_ACCOUNT, input.key);
+        deps.keychain.write(AA_KEY_ACCOUNT, input.key, KeychainLabel.ArtificialAnalysisKey);
       });
       // The sync checks the key with AA and never rejects; the status says it is running and the card follows it.
       // A sync already running read the key before this one, so the new key is checked by a sync after it.

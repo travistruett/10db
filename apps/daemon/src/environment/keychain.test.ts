@@ -8,6 +8,8 @@ import {
   unavailableKeychain,
 } from './index';
 
+const LABEL = '10db: test item';
+
 interface Call {
   args: readonly string[];
   input: unknown;
@@ -46,12 +48,14 @@ describe('keychainWith', () => {
   it('writes through security -i on standard input, never on the command line, and reads it back', () => {
     const security = securityDouble();
     const keychain = keychainWith(security.exec);
-    keychain.write('account:acc_1', 'sk-ant-SECRET-1234');
+    keychain.write('account:acc_1', 'sk-ant-SECRET-1234', "10db: Claude account (Ann's Mac)");
     expect(keychain.read('account:acc_1')).toBe('sk-ant-SECRET-1234');
     const write = security.calls[0];
     expect(write?.args).toEqual(['-i']);
-    expect(String(write?.input)).toContain(
-      'add-generic-password -U -s 10db-dev -a "account:acc_1" -w "sk-ant-SECRET-1234"',
+    expect(String(write?.input)).toBe(
+      'add-generic-password -U -s 10db-dev -l "10db: Claude account (Ann\'s Mac)" ' +
+        '-j "Managed by 10db; remove it in 10db Settings." ' +
+        '-a "account:acc_1" -w "sk-ant-SECRET-1234"\n',
     );
     for (const call of security.calls) expect(call.args.join(' ')).not.toContain('SECRET');
   });
@@ -61,25 +65,32 @@ describe('keychainWith', () => {
     const keychain = keychainWith(security.exec);
     for (const bad of ['has space', 'quote"d', 'back\\slash', 'new\nline'])
       expect(() => {
-        keychain.write('account:acc_1', bad);
+        keychain.write('account:acc_1', bad, LABEL);
       }).toThrow(KeychainError);
     expect(security.calls).toEqual([]);
   });
 
-  it('refuses an account name that would inject arguments into the security line', () => {
+  it('refuses an account name or a label that would inject arguments into the security line', () => {
     const security = securityDouble();
     const keychain = keychainWith(security.exec);
     for (const bad of ['acc" -w "x', 'a b', 'a\nb', ''])
       expect(() => {
-        keychain.write(bad, 'sk-ant-SECRET-1234');
+        keychain.write(bad, 'sk-ant-SECRET-1234', LABEL);
       }).toThrow(KeychainError);
+    for (const bad of ['10db" -w "x', 'back\\slash', 'new\nline', '', 'x'.repeat(129)]) {
+      const write = () => {
+        keychain.write('account:acc_1', 'sk-ant-SECRET-1234', bad);
+      };
+      expect(write).toThrow(KeychainError);
+      expect(write).not.toThrow(/SECRET/);
+    }
     expect(security.calls).toEqual([]);
   });
 
   it('fails a write the Keychain did not store as given, naming no value', () => {
     const keychain = keychainWith(securityDouble({ mangle: (s) => s.slice(1) }).exec);
     const write = () => {
-      keychain.write('account:acc_1', 'sk-ant-SECRET-1234');
+      keychain.write('account:acc_1', 'sk-ant-SECRET-1234', LABEL);
     };
     expect(write).toThrow(KeychainError);
     expect(write).not.toThrow(/SECRET/);
@@ -88,7 +99,7 @@ describe('keychainWith', () => {
   it('removes an item, and removing a missing one is not an error', () => {
     const security = securityDouble();
     const keychain = keychainWith(security.exec);
-    keychain.write('openrouter-api-key', 'fake-router-key-SECRET-1234');
+    keychain.write('openrouter-api-key', 'fake-router-key-SECRET-1234', LABEL);
     keychain.remove('openrouter-api-key');
     expect(keychain.read('openrouter-api-key')).toBeNull();
     expect(() => {
@@ -243,7 +254,7 @@ describe('keychainWith', () => {
   it('has an unavailable Keychain that reads nothing and refuses writes', () => {
     expect(unavailableKeychain.read('anything')).toBeNull();
     expect(() => {
-      unavailableKeychain.write('account:acc_1', 'sk-ant-SECRET-1234');
+      unavailableKeychain.write('account:acc_1', 'sk-ant-SECRET-1234', LABEL);
     }).toThrow(KeychainError);
     expect(() => {
       unavailableKeychain.remove('account:acc_1');

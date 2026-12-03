@@ -38,6 +38,7 @@ import type { AccountLists } from '../catalogue';
 import type { Clock } from '../clock';
 import {
   AccountLaunchError,
+  accountItemLabel,
   KeychainError,
   secretFingerprint,
   signInCommandFor,
@@ -245,7 +246,7 @@ export function createAccountService(deps: {
       if (row.archived) throw new ConflictError(`Account "${row.label}" is archived`);
       if (row.secretRef === null) throw new InvalidError(`Account "${row.label}" takes no secret`);
       try {
-        deps.keychain.write(row.secretRef, secret);
+        deps.keychain.write(row.secretRef, secret, accountItemLabel(row.kind, row.label));
       } catch (error) {
         // Keychain messages name the item and the status, never the value.
         if (error instanceof KeychainError) throw new ConflictError(error.message);

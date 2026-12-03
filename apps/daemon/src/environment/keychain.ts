@@ -6,6 +6,7 @@ import {
 import { createHash } from 'node:crypto';
 import { SECRET_CHARACTERS } from '@10db/contracts';
 import { z } from 'zod';
+import { KEYCHAIN_COMMENT } from './keychain-labels';
 import { KeychainService } from './keychain-service';
 
 /** The Keychain account of the builder's Artificial Analysis key. */
@@ -25,10 +26,14 @@ export const REVIEW_DOOR_KEY_ACCOUNT = 'review-door-key';
 export const LEGACY_SLACK_BOT_ACCOUNT = 'slack-bot';
 /** The Keychain account of one Slack workspace's bot token. */
 export const slackBotAccount = (teamId: string): string => `slack-bot:${teamId}`;
+/** The Keychain account of the host's VAPID key pair, kept as one secret: `<public>.<private>`, both base64url. */
+export const VAPID_ACCOUNT = 'web-push-vapid';
 const KEYCHAIN_TIMEOUT_MS = 5_000;
 /** `security` exits with this status when the Keychain has no such item. */
 const ITEM_NOT_FOUND = 44;
 const SAFE_ACCOUNT = /^[A-Za-z0-9:_.-]+$/;
+/** What `security -i` takes inside double quotes as one word. */
+const SAFE_LABEL = /^[^"\\\p{Cc}]{1,128}$/u;
 const FINGERPRINT_HEX = 16;
 
 type KeychainExec = (
@@ -96,8 +101,11 @@ export interface Keychain {
   read(account: string): string | null;
   /** `read` without blocking the event loop, for a request or a decision that waits on it. */
   readAsync(account: string): Promise<string | null>;
-  /** Adds or replaces the item, then reads it back. */
-  write(account: string, secret: string): void;
+  /**
+   * Adds or replaces the item with `label` (what Keychain Access shows, from `keychain-labels.ts`) and 10db's
+   * comment, then reads it back.
+   */
+  write(account: string, secret: string, label: string): void;
   /** Deletes the item; one that is already missing is not an error. */
   remove(account: string): void;
 }
@@ -169,9 +177,13 @@ export function keychainWith(
         return readFailed(account, error);
       }
     },
-    write(account, secret) {
+    write(account, secret, label) {
       if (!SAFE_ACCOUNT.test(account))
         throw new KeychainError(`${account} is not a Keychain account name 10db writes`);
+      if (!SAFE_LABEL.test(label))
+        throw new KeychainError(
+          `The label for ${account} must be 1 to 128 characters with no double quotes, backslashes or control characters`,
+        );
       if (!SECRET_CHARACTERS.test(secret))
         throw new KeychainError(
           'The secret must be printable ASCII with no spaces, double quotes or backslashes',
@@ -180,7 +192,7 @@ export function keychainWith(
         // Interactive mode reads the command from standard input, so the secret is never on a command line.
         exec('/usr/bin/security', ['-i'], {
           encoding: 'utf8',
-          input: `add-generic-password -U -s ${service} -a "${account}" -w "${secret}"\n`,
+          input: `add-generic-password -U -s ${service} -l "${label}" -j "${KEYCHAIN_COMMENT}" -a "${account}" -w "${secret}"\n`,
           stdio: ['pipe', 'ignore', 'ignore'],
           timeout: KEYCHAIN_TIMEOUT_MS,
         });

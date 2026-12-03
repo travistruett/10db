@@ -18,6 +18,7 @@ import {
 import { expect } from 'vitest';
 import { z } from 'zod';
 import {
+  KeychainLabel,
   KeychainService,
   REVIEW_CONTROL_TOKEN_ACCOUNT,
   REVIEW_DOOR_KEY_ACCOUNT,
@@ -334,7 +335,11 @@ export async function roadFlow(
   await doorGone(world.door.socketPath);
 
   // A door started with another key than the router's: its 401 is the door's refusal.
-  keychain.write(REVIEW_DOOR_KEY_ACCOUNT, randomBytes(32).toString('base64'));
+  keychain.write(
+    REVIEW_DOOR_KEY_ACCOUNT,
+    randomBytes(32).toString('base64'),
+    KeychainLabel.ReviewDoorKey,
+  );
   expect(await world.test(connection.test())).toMatchObject({
     ok: false,
     failure: ReviewRoadFailure.DoorRefused,
