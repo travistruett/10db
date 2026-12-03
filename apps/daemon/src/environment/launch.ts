@@ -89,6 +89,8 @@ export interface TakeoverLaunch {
   readonly unsetPrefixes: readonly string[];
   /** Variables the script fills from the Keychain account named, and exports. */
   readonly keychain: readonly { readonly variable: string; readonly account: string }[];
+  /** The Keychain service the script and the key helper read those accounts under. */
+  readonly keychainService: string;
   /** The Keychain account the agent's key helper reads, for the kinds that allow one. */
   readonly apiKeyHelperAccount: string | null;
   /** The agent keeps its credentials from the commands it runs. */
@@ -390,7 +392,9 @@ export function createLauncher(opts: {
   }
 
   /** What the account sets for a terminal, and how its key reaches the agent. */
-  function takeoverOf(account: AccountRow): Omit<TakeoverLaunch, 'unset' | 'model'> {
+  function takeoverOf(
+    account: AccountRow,
+  ): Omit<TakeoverLaunch, 'unset' | 'model' | 'keychainService'> {
     const kind = account.kind;
     const harness = harnessFor(account);
     refuseSharedHome(account);
@@ -485,7 +489,12 @@ export function createLauncher(opts: {
           ...droppedBy(account.kind, harnessFor(account)),
         ]),
       ].filter((name) => !owned.has(name));
-      return { ...launch, unset, model: own?.launchId ?? model };
+      return {
+        ...launch,
+        keychainService: opts.keychain.service,
+        unset,
+        model: own?.launchId ?? model,
+      };
     },
     probe(account) {
       return { env: build(account), expect: expectation(account) };

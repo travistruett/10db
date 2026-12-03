@@ -26,7 +26,8 @@ import {
   probeVersion,
   startPinnedTools,
   systemCheck,
-  systemKeychain,
+  keychainServiceFor,
+  systemKeychainFor,
   type LoginEnv,
   type GhLoginProbe,
   type ResolvedTools,
@@ -209,6 +210,10 @@ try {
   const sqliteBinding = resolveSqliteBinding(env);
   // Only a bundle has build-info.json (scripts/build.ts); a run from source shows no commit.
   const build = readBuildInfo(import.meta.dirname);
+  // The builder's real secrets belong to the installed app; every other run keeps its own items apart.
+  const keychain = systemKeychainFor(
+    keychainServiceFor({ bundled: build !== null, dataDir, defaultDataDir: defaultDataDir() }),
+  );
   const daemon = await startDaemon({
     ...(build ? { build } : {}),
     ...daemonOptionsFromEnv(env),
@@ -228,9 +233,9 @@ try {
       env,
       join(import.meta.dirname, CATALOGUE_SNAPSHOT_FILE),
     ),
-    aaKey: aaKeyReaderFromEnv(env, () => systemKeychain.read(AA_KEY_ACCOUNT)),
+    aaKey: aaKeyReaderFromEnv(env, () => keychain.read(AA_KEY_ACCOUNT)),
     loginEnv: login.vars,
-    keychain: systemKeychain,
+    keychain,
     systemCheck: check,
     // With the fake adapter no Codex is installed, so Settings lists a fixed few features.
     codexFeatures: env.TENDB_FAKE_SCRIPTS

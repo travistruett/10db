@@ -35,11 +35,12 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
   `tests/repo/src/benchmarks-off.test.ts` checks they do. A new launcher of a throwaway daemon sets it too.
 - Every outbound `fetch` is `outboundFetch` (`src/outbound/`, HTTP/1.1 only; ESLint refuses the global `fetch`
   elsewhere in `src`). Its `AGENTS.md` has the rest.
-- `TENDB_SLACK=off` keeps a daemon from reading the Slack bot tokens (Keychain service `10db`, one
+- `TENDB_SLACK=off` keeps a daemon from reading the Slack bot tokens (the daemon's Keychain service, one
   account per workspace, `slack-bot:<teamId>`, `slackBotAccount`) and from calling Slack (`slackOnFromEnv`; `DaemonOptions.slack` is off unless
   given, so an in-process harness never reaches Slack). Only the installed app's daemon messages people; the e2e
   web server, the live acceptance daemon, `scripts/dev.sh` and every daemon test that spawns the entry set it, and
-  `tests/repo/src/benchmarks-off.test.ts` checks they do. A new launcher of a throwaway daemon sets it too.
+  `tests/repo/src/benchmarks-off.test.ts` checks they do. A new launcher of a throwaway daemon sets it too. With
+  Slack off, the start's Keychain tidy pass leaves every `slack-bot:*` item alone: no workspace was read to judge it.
 - Every outbound `fetch` is `outboundFetch` (`src/outbound/`, HTTP/1.1 only; ESLint refuses the global `fetch`
   elsewhere in `src`), and a worker thread kills a daemon whose main thread stalls for 15 s (`src/watchdog/`;
   `TENDB_WATCHDOG=off` for a debugger). So a tree a lane, a build or the builder's project can fill is removed

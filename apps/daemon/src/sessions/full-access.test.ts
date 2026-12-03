@@ -26,7 +26,7 @@ describe('a Full access chat on each kind of account', () => {
     const keyed = fullAccessSettings({
       ...base,
       kind: AccountKind.AnthropicApiKey,
-      apiKeyHelper: '/usr/bin/security find-generic-password -s 10db -a x -w',
+      apiKeyHelper: '/usr/bin/security find-generic-password -s 10db-dev -a x -w',
     });
     expect(keyed).toMatchObject({ permissionMode: 'auto', scrub: false });
     expect(fullAccessEnv({ ANTHROPIC_API_KEY: 'sk-secret', PATH: '/bin' }, keyed)).toEqual({

@@ -284,7 +284,7 @@ export const accounts = sqliteTable(
     expectedIdentity: text('expected_identity'),
     /** The Claude Code config directory its sessions run on; null is Claude Code's default (the default account only). */
     configDir: text('config_dir'),
-    /** The Keychain account (service `10db`) of the secret, for kinds that have one. */
+    /** The Keychain account (under the daemon's own service) of the secret, for kinds that have one. */
     secretRef: text('secret_ref'),
     /** `sha256:` and 16 hex digits of the secret 10db last stored: the account's identity for keyed kinds. */
     secretFingerprint: text('secret_fingerprint'),
