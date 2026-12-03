@@ -2,6 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
     "brief": {
       "type": "string",
       "minLength": 1,
@@ -131,6 +136,31 @@
               ],
               "additionalProperties": false
             }
+          },
+          "principle": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "decision": {
+            "type": "object",
+            "properties": {
+              "question": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "choice": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "question",
+              "choice"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

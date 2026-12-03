@@ -246,6 +246,29 @@
               }
             ]
           },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "lastRunAt": {
             "anyOf": [
               {
@@ -345,6 +368,8 @@
           "accountId",
           "capTokens",
           "tellMe",
+          "model",
+          "effort",
           "lastRunAt",
           "nextDueAt",
           "releaseSeen",

@@ -32,6 +32,7 @@ export function ReportBody({
   run,
   findings,
   projects,
+  discussion = null,
   hashed,
   onOpenTask,
   onOpenRecord,
@@ -39,6 +40,8 @@ export function ReportBody({
   readonly run: ResearchRunDto;
   readonly findings: readonly ResearchFindingDto[];
   readonly projects: readonly ProjectViewDto[];
+  /** The discussion docked beside the report; opening one closes the finding's drawer, which would cover it. */
+  readonly discussion?: object | null;
   /** The item a link's hash names; the drawer opens on it. */
   readonly hashed: string | null;
   readonly onOpenTask: (taskId: TaskId) => void;
@@ -52,6 +55,11 @@ export function ReportBody({
   if (hashed !== linked) {
     setLinked(hashed);
     if (hashed !== null) setOpenId(hashed);
+  }
+  const [seenDiscussion, setSeenDiscussion] = useState(discussion);
+  if (discussion !== seenDiscussion) {
+    setSeenDiscussion(discussion);
+    if (discussion !== null) setOpenId(null);
   }
   const shown = filter === 'all' ? items : items.filter((item) => tagOf(item) === filter);
   const decided = findings.filter((f) => isFolded(f.state)).length;

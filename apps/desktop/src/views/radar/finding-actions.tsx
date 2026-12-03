@@ -11,19 +11,22 @@ import { IconChevronDown, IconMessages } from '@tabler/icons-react';
 import { useState } from 'react';
 import {
   useDiscussFinding,
+  useFindingDecision,
   useFindingNotDoing,
   useFindingPrinciple,
   useMakeFindingTask,
 } from '../../daemon/radar-queries';
 import { usePrincipleReplacePreview } from '../../daemon/knowledge-queries';
 import { SplitButton } from '../../shell/split-button';
+import { DecisionDialog } from '../knowledge/decision-dialog';
 import { PrincipleDialog } from '../knowledge/principle-dialog';
 import { placeOf } from '../knowledge/target-select';
 import { useOpenSessionNotice } from '../sessions/open-session';
+import { useOpenDiscussion } from './report-discussion';
 import { readProjects, suggestedProject, targetName } from './finding-projects';
 import { NotDoingDialog } from './not-doing-dialog';
 
-type Dialog = 'principle' | 'not-doing' | null;
+type Dialog = 'principle' | 'decision' | 'not-doing' | null;
 
 const isStatedKind = (kind: PrincipleKind): kind is 'belief' | 'heuristic' =>
   kind === PrincipleKind.Belief || kind === PrincipleKind.Heuristic;
@@ -70,9 +73,11 @@ export function FindingActions({
   const make = useMakeFindingTask();
   const notDoing = useFindingNotDoing(finding.id);
   const principle = useFindingPrinciple(finding.id);
+  const decision = useFindingDecision(finding.id);
   const discuss = useDiscussFinding(finding.id);
   const previews = usePrincipleReplacePreview();
   const { open, notice } = useOpenSessionNotice();
+  const dock = useOpenDiscussion();
   const where = targetName(run, projects);
   const principleProject = suggested ?? read[0] ?? projects[0];
   const makeIn = (project: ProjectViewDto): void => {
@@ -81,11 +86,47 @@ export function FindingActions({
   const discussIn = (project: ProjectViewDto | null): void => {
     discuss.mutate(project?.id ?? null, {
       onSuccess: ({ finding: discussed }) => {
-        if (discussed.chatId !== null) open(discussed.chatId);
+        if (discussed.chatId === null) return;
+        if (dock === null) open(discussed.chatId);
+        else dock(discussed.chatId, 'finding');
       },
     });
   };
   const filled = finding.verdict !== FindingVerdict.Watch;
+  // A suggested project takes the button itself when the finding is worth a task or no other project could.
+  const primary = suggested !== null && (filled || others.length === 0) ? suggested : null;
+  const taskProjects = primary === null ? read : filled ? others : [];
+  const proposed = finding.proposedPrinciple !== null || finding.proposedDecision !== null;
+  const menu =
+    taskProjects.length === 0 && !proposed ? null : (
+      <>
+        {taskProjects.length === 0 ? null : (
+          <>
+            {primary === null && !proposed ? null : <Menu.Label>Make the task in</Menu.Label>}
+            <ProjectItems projects={taskProjects} onPick={makeIn} />
+          </>
+        )}
+        {proposed && taskProjects.length > 0 ? <Menu.Divider /> : null}
+        {finding.proposedPrinciple === null ? null : (
+          <Menu.Item
+            onClick={() => {
+              setDialog('principle');
+            }}
+          >
+            Keep as Principle
+          </Menu.Item>
+        )}
+        {finding.proposedDecision === null ? null : (
+          <Menu.Item
+            onClick={() => {
+              setDialog('decision');
+            }}
+          >
+            Record a Decision
+          </Menu.Item>
+        )}
+      </>
+    );
   const problem = make.isError
     ? `Couldn't make the task: ${make.error.message}`
     : discuss.isError
@@ -94,6 +135,7 @@ export function FindingActions({
   const close = (): void => {
     notDoing.reset();
     principle.reset();
+    decision.reset();
     setDialog(null);
   };
   return (
@@ -142,16 +184,6 @@ export function FindingActions({
               Discuss
             </Button>
           )}
-          <Button
-            variant="subtle"
-            color="gray"
-            size="xs"
-            onClick={() => {
-              setDialog('principle');
-            }}
-          >
-            Keep as Principle
-          </Button>
         </Group>
         <Group gap="xs" justify="flex-end" wrap="nowrap">
           <Button
@@ -163,29 +195,31 @@ export function FindingActions({
           >
             Not Now
           </Button>
-          {suggested !== null && others.length > 0 && filled ? (
-            <SplitButton
-              size="xs"
-              onClick={() => {
-                makeIn(suggested);
-              }}
-              loading={make.isPending}
-              menuLabel="Make the task in another project"
-              menu={<ProjectItems projects={others} onPick={makeIn} />}
-            >
-              {`Make a Task in ${suggested.name}`}
-            </SplitButton>
-          ) : suggested !== null && (filled || others.length === 0) ? (
-            <Button
-              size="xs"
-              variant={filled ? 'filled' : 'default'}
-              loading={make.isPending}
-              onClick={() => {
-                makeIn(suggested);
-              }}
-            >
-              Make a Task
-            </Button>
+          {primary !== null ? (
+            menu === null ? (
+              <Button
+                size="xs"
+                variant={filled ? 'filled' : 'default'}
+                loading={make.isPending}
+                onClick={() => {
+                  makeIn(primary);
+                }}
+              >
+                Make a Task
+              </Button>
+            ) : (
+              <SplitButton
+                size="xs"
+                onClick={() => {
+                  makeIn(primary);
+                }}
+                loading={make.isPending}
+                menuLabel="More ways to act on this finding"
+                menu={menu}
+              >
+                {filled && others.length > 0 ? `Make a Task in ${primary.name}` : 'Make a Task'}
+              </SplitButton>
+            )
           ) : (
             <Menu position="bottom-end" withinPortal>
               <Menu.Target>
@@ -198,9 +232,7 @@ export function FindingActions({
                   Make a Task
                 </Button>
               </Menu.Target>
-              <Menu.Dropdown>
-                <ProjectItems projects={read} onPick={makeIn} />
-              </Menu.Dropdown>
+              <Menu.Dropdown>{menu}</Menu.Dropdown>
             </Menu>
           )}
         </Group>
@@ -224,9 +256,9 @@ export function FindingActions({
           submitLabel="Save Principle"
           initial={{
             target: run.target,
-            statement: finding.title,
+            statement: finding.proposedPrinciple ?? finding.title,
             kind: PrincipleKind.Belief,
-            topicKey: topicKeyFrom(finding.title),
+            topicKey: topicKeyFrom(finding.proposedPrinciple ?? finding.title),
           }}
           fixedTarget={`Saved as a principle for ${where}.`}
           kinds={[PrincipleKind.Belief, PrincipleKind.Heuristic]}
@@ -242,6 +274,28 @@ export function FindingActions({
           }
           onSubmit={({ kind, statement }) => {
             if (isStatedKind(kind)) principle.mutate({ kind, statement }, { onSuccess: close });
+          }}
+          onClose={close}
+        />
+      ) : null}
+      {dialog === 'decision' &&
+      finding.proposedDecision !== null &&
+      principleProject !== undefined ? (
+        <DecisionDialog
+          project={principleProject}
+          title="Record a Decision"
+          submitLabel="Record Decision"
+          initial={{
+            target: run.target,
+            question: finding.proposedDecision.question,
+            choice: finding.proposedDecision.choice,
+            rationale: `From a Radar finding: ${finding.title}`,
+          }}
+          fixedTarget={`Saved as a decision for ${where}.`}
+          pending={decision.isPending}
+          error={decision.error?.message ?? null}
+          onSubmit={({ question, choice, rationale }) => {
+            decision.mutate({ question, choice, rationale }, { onSuccess: close });
           }}
           onClose={close}
         />

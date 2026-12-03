@@ -229,6 +229,7 @@ import {
   DeviceId,
   FindingDiscussBody,
   ReportDiscussBody,
+  FindingDecisionBody,
   FindingNotDoingBody,
   FindingPrincipleBody,
   FindingTaskBody,
@@ -239,6 +240,7 @@ import {
   ResearchFindingId,
   ResearchRunId,
   StartResearchRunBody,
+  RunRenameBody,
 } from '@10db/contracts';
 import {
   AGENT_SKILL_REFUSAL,
@@ -847,6 +849,19 @@ export function createApp(deps: ApiDeps) {
             })
           : c.json({ error: 'not_implemented' }, 501),
     )
+    .post(
+      '/radar/findings/:id/decision',
+      validator('json', (value): FindingDecisionBody => FindingDecisionBody.parse(value)),
+      (c) =>
+        deps.radar
+          ? c.json({
+              finding: deps.radar.decision(
+                ResearchFindingId.parse(c.req.param('id')),
+                c.req.valid('json'),
+              ),
+            })
+          : c.json({ error: 'not_implemented' }, 501),
+    )
     .post('/radar/findings/:id/discuss', async (c) => {
       // The body is optional: a press with no project names none.
       const body = FindingDiscussBody.parse(await c.req.json().catch(() => ({})));
@@ -862,6 +877,19 @@ export function createApp(deps: ApiDeps) {
         ? c.json(deps.radar.discussReport(ResearchRunId.parse(c.req.param('id')), body))
         : c.json({ error: 'not_implemented' }, 501);
     })
+    .patch(
+      '/radar/runs/:id',
+      validator('json', (value): RunRenameBody => RunRenameBody.parse(value)),
+      (c) =>
+        deps.radar
+          ? c.json(
+              deps.radar.renameRun(
+                ResearchRunId.parse(c.req.param('id')),
+                c.req.valid('json').name,
+              ),
+            )
+          : c.json({ error: 'not_implemented' }, 501),
+    )
     .post('/radar/runs/:id/archive', (c) =>
       deps.radar
         ? c.json(deps.radar.archiveRun(ResearchRunId.parse(c.req.param('id')), true))
@@ -1409,8 +1437,18 @@ export function createApp(deps: ApiDeps) {
     .get('/chats/:chatId/full-access/preview', (c) =>
       c.json(deps.services.fullAccessPreview(ChatId.parse(c.req.param('chatId')))),
     )
-    .get('/projects/:projectId/chat-models', (c) =>
-      c.json(deps.services.chatModels(ProjectId.parse(c.req.param('projectId')))),
+    .get(
+      '/projects/:projectId/chat-models',
+      validator('query', (value): { account?: AccountId | undefined } =>
+        z.object({ account: AccountId.optional() }).parse(value),
+      ),
+      (c) =>
+        c.json(
+          deps.services.chatModels(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('query').account,
+          ),
+        ),
     )
     .post('/conversations/:conversationId/send-now', (c) =>
       c.json(
@@ -1660,8 +1698,9 @@ export function createApp(deps: ApiDeps) {
         );
       },
     );
-  // The chain is cut in two statements: one chain of every route is deeper than the linter's parser can read.
-  const app = routes
+  // The chain is cut into statements of under about 150 routes each: a longer one is deeper than
+  // the linter's parser and TypeScript's assignment walk can follow on a single file's lint.
+  const front = routes
     // Screens (§5.5): the window asks for a screen to draw, and answers with the picture or a reason.
     // A window's token reaches them: this Mac's on the main listener, a paired device's on the share one.
     // A render token answers nothing: its reads are held to GETs.
@@ -2762,7 +2801,8 @@ export function createApp(deps: ApiDeps) {
             c.req.valid('json'),
           ),
         ),
-    )
+    );
+  const app = front
     .post('/projects/:projectId/integrations/linear/import', async (c) =>
       c.json(await deps.services.importFromLinear(ProjectId.parse(c.req.param('projectId')))),
     )

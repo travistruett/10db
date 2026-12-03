@@ -5,6 +5,7 @@ import {
   ResearchRunDto,
   ResearchRunListDto,
   TaskRadarFindingDto,
+  type FindingDecisionBody,
   type FindingNotDoingBody,
   type FindingPrincipleBody,
   type ProjectId,
@@ -134,6 +135,21 @@ export function useFindingNotDoing(id: ResearchFindingId) {
   });
 }
 
+/** Record a Decision the run proposed for the finding. */
+export function useFindingDecision(id: ResearchFindingId) {
+  const { client } = useDaemon();
+  const after = useAfterTriage();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async (body: FindingDecisionBody) =>
+      readJson(
+        await client.radar.findings[':id'].decision.$post({ param: { id }, json: body }),
+        FindingTriageDto,
+      ),
+    ...after,
+  });
+}
+
 /** Keep as Principle. */
 export function useFindingPrinciple(id: ResearchFindingId) {
   const { client } = useDaemon();
@@ -193,6 +209,23 @@ export function useDiscussReport(id: ResearchRunId) {
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: chatKeys.all });
+    },
+  });
+}
+
+/** Names a report; the daemon's run event refreshes the lists. */
+export function useRenameRun(id: ResearchRunId) {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async (name: string) =>
+      readJson(
+        await client.radar.runs[':id'].$patch({ param: { id }, json: { name } }),
+        ResearchRunDto,
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: radarKeys.all });
     },
   });
 }

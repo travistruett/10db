@@ -69,6 +69,8 @@ export function toResearchTopicDto(
     accountId: row.accountId,
     capTokens: row.capTokens,
     tellMe: row.tellMe,
+    model: row.model,
+    effort: row.effort,
     lastRunAt: lastRunAtOf(runs),
     nextDueAt: row.state === TopicState.Active ? row.nextDueAt : null,
     releaseSeen: row.releaseSeen,
@@ -246,6 +248,8 @@ export function patchResearchTopic(
       ...(patch.accountId === undefined ? {} : { accountId: patch.accountId }),
       ...(patch.capTokens === undefined ? {} : { capTokens: patch.capTokens }),
       ...(patch.tellMe === undefined ? {} : { tellMe: patch.tellMe }),
+      ...(patch.model === undefined ? {} : { model: patch.model }),
+      ...(patch.effort === undefined ? {} : { effort: patch.effort }),
       ...(nextDueAt === undefined ? {} : { nextDueAt }),
       updatedAt: w.now,
     })

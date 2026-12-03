@@ -5,7 +5,7 @@
   of `ConversationOwnerKind.Radar`. `runs.ts` is the lifecycle (start from Research It, the 30-minute deadline,
   settle once, recover a restart's orphans), `owner.ts` the session (`radarHooks`: baselines, the packed Knowledge
   and the report rules as the first message), `judge-call.ts` its PreToolUse (reads and web as a Plan session's
-  are judged; everything else refused), `launch.ts` the capable-tier launch, `search-mode.ts` the pure account to
+  are judged; everything else refused), `launch.ts` the launch: the run's own model and effort, else a chat's default for the account (`conversationRun`), `search-mode.ts` the pure account to
   web table.
 - The first line of a run's first message is `radarStarterLine(input)` (`Radar run: <first 60 characters>`); the
   fake adapter's script book keys on it.
@@ -64,7 +64,11 @@
   project's active goals and its open Board tasks (newest first, at most 30) from narrow `@10db/db` reads
   (`listActiveGoalLines`, `listOpenTaskTitles`), about 4,000 characters, fenced as data because Linear-imported titles are
   untrusted. The report rules (`first-message.ts`) ask a finding that bears on one to name it in "where it touches".
-- Discuss Report (`triage.ts` `discussReport`, `POST /radar/runs/:id/discuss`) opens a Plan chat about a filed or
+- A report names itself (`name`, at most 8 words, in the rules) and a finding may carry a proposed principle or decision
+  (`principle`, `decision`), which `fileResearchReport` stores as `proposed_principle` and `proposed_decision`. The builder's
+  rename (`PATCH /radar/runs/:id`, `triage.rename`) is the same `name` column, which a later filing never replaces.
+  `POST /radar/findings/:id/decision` records a decision the run proposed (state `decided`), as `principle` does a principle.
+- Discuss Report (`triage.ts` `discussReport`, `POST /radar/runs/:id/discuss`) opens an ordinary chat (no Plan; the model is the chat default, and the builder's chip changes it) about a filed or
   cut-short report and changes no finding. Its first message is a fixed line and the run id; the chat reads the report
   through `get_radar_report` (`chat/tools.ts`, `untrustedReportBlock`), offered to every chat as `get_radar_finding` is.
 - New Topic's recommendations (`GET /radar/recommendations?project=`, `recommendations.ts`) are release watches for the

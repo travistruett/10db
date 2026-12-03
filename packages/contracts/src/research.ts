@@ -11,6 +11,7 @@ import {
   TaskId,
 } from './ids';
 import { KnowledgeTarget } from './knowledge';
+import { Effort } from './states';
 
 // Radar (docs/superpowers/specs/2026-11-30-10db-radar-design.md): a run of 10db's own research session,
 // the report it files through `file_report`, and the findings the builder turns into work.
@@ -67,7 +68,7 @@ export type FindingSize = (typeof FindingSize)[keyof typeof FindingSize];
 export const FindingConfidence = { High: 'high', Medium: 'medium', Low: 'low' } as const;
 export type FindingConfidence = (typeof FindingConfidence)[keyof typeof FindingConfidence];
 
-/** A finding's triage state. `decided` and `watching` are reserved for later milestones. */
+/** A finding's triage state. `watching` is reserved for a later milestone. */
 export const FindingState = {
   Open: 'open',
   Tasked: 'tasked',
@@ -119,6 +120,19 @@ export type FindingSource = z.infer<typeof FindingSource>;
 
 const Text = (max: number) => z.string().trim().min(1).max(max);
 
+/** The longest a report's name, a principle a finding proposes, and a decision's question and choice may be. */
+export const REPORT_NAME_MAX = 80;
+export const PROPOSED_PRINCIPLE_MAX = 300;
+const PROPOSED_QUESTION_MAX = 200;
+const PROPOSED_CHOICE_MAX = 300;
+
+/** A decision a finding proposes, already written for the builder to record. */
+export const ProposedDecision = z.strictObject({
+  question: z.string(),
+  choice: z.string(),
+});
+export type ProposedDecision = z.infer<typeof ProposedDecision>;
+
 /** One finding as the agent files it. */
 export const FileReportFinding = z.strictObject({
   verdict: z.enum(FindingVerdict),
@@ -134,6 +148,12 @@ export const FileReportFinding = z.strictObject({
   evidencePaths: z.array(z.string().trim().min(1).max(500)).max(30),
   projectId: ProjectId.optional(),
   sources: z.array(FindingSource).max(20),
+  /** A lasting rule the finding teaches, when it teaches one: Keep as Principle's statement. */
+  principle: Text(PROPOSED_PRINCIPLE_MAX).optional(),
+  /** A choice the finding asks the builder to make, when it asks one: Record a Decision's question and answer. */
+  decision: z
+    .strictObject({ question: Text(PROPOSED_QUESTION_MAX), choice: Text(PROPOSED_CHOICE_MAX) })
+    .optional(),
 });
 export type FileReportFinding = z.infer<typeof FileReportFinding>;
 
@@ -162,6 +182,8 @@ export const ACT_NEEDS_PRIMARY_SOURCE =
 /** The report a Radar run files, once: `file_report`'s input. An act finding must cite a primary source. */
 export const FileReportInput = z
   .strictObject({
+    /** What the report covers, in a few words; the rail, Home and the report's title show it. */
+    name: Text(REPORT_NAME_MAX).optional(),
     brief: Text(REPORT_BRIEF_MAX),
     findings: z.array(FileReportFinding).max(40),
     claims: z.array(ReportClaim).max(100),
@@ -194,6 +216,9 @@ export type ResearchProjects = z.infer<typeof ResearchProjects>;
 export const StartResearchRunBody = z.strictObject({
   text: z.string().trim().min(1).max(RESEARCH_INPUT_MAX),
   projects: ResearchProjects,
+  /** The model and effort the run launches on; left out or null, the account's default. */
+  model: z.string().min(1).max(200).nullable().optional(),
+  effort: z.enum(Effort).nullable().optional(),
 });
 export type StartResearchRunBody = z.infer<typeof StartResearchRunBody>;
 
@@ -208,6 +233,11 @@ export type ReportTally = z.infer<typeof ReportTally>;
 
 export const ResearchRunDto = z.strictObject({
   id: ResearchRunId,
+  /** What the report is called: the run's own name, or the builder's rename; null until either. */
+  name: z.string().nullable(),
+  /** The model and effort the run was asked to use; null is the account's default. */
+  model: z.string().nullable(),
+  effort: z.enum(Effort).nullable(),
   trigger: z.enum(ResearchTrigger),
   input: z.string(),
   /** The projects the run read; every active one when `allProjects`. */
@@ -262,6 +292,9 @@ export const ResearchFindingDto = z.strictObject({
   evidencePaths: z.array(z.string()),
   projectId: ProjectId.nullable(),
   sources: z.array(FindingSource),
+  /** The principle the run proposed for this finding; null when it proposed none. */
+  proposedPrinciple: z.string().nullable(),
+  proposedDecision: ProposedDecision.nullable(),
   state: z.enum(FindingState),
   taskId: TaskId.nullable(),
   decisionId: DecisionId.nullable(),
@@ -283,6 +316,10 @@ export type ResearchRunDetailDto = z.infer<typeof ResearchRunDetailDto>;
 /** `GET /radar/runs`: newest first, archived one-off checks left out. */
 export const ResearchRunListDto = z.strictObject({ runs: z.array(ResearchRunDto) });
 export type ResearchRunListDto = z.infer<typeof ResearchRunListDto>;
+
+/** `PATCH /radar/runs/:id`: the builder's name for a report. */
+export const RunRenameBody = z.strictObject({ name: Text(REPORT_NAME_MAX) });
+export type RunRenameBody = z.infer<typeof RunRenameBody>;
 
 /** `POST /radar/findings/:id/task`. */
 export const FindingTaskBody = z.strictObject({
@@ -312,6 +349,14 @@ export type ReportDiscussBody = z.infer<typeof ReportDiscussBody>;
 /** The Plan chat a report's discussion opened. */
 export const ReportDiscussDto = z.strictObject({ chatId: ChatId });
 export type ReportDiscussDto = z.infer<typeof ReportDiscussDto>;
+
+/** `POST /radar/findings/:id/decision`: a decision the finding proposed, as the builder confirmed or edited it. */
+export const FindingDecisionBody = z.strictObject({
+  question: Text(PROPOSED_QUESTION_MAX),
+  choice: Text(PROPOSED_CHOICE_MAX),
+  rationale: Text(2000),
+});
+export type FindingDecisionBody = z.infer<typeof FindingDecisionBody>;
 
 /** `POST /radar/findings/:id/principle`. */
 export const FindingPrincipleBody = z.strictObject({

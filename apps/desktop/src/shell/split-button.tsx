@@ -1,6 +1,6 @@
 import { ActionIcon, Button, Group, Menu, Tooltip } from '@mantine/core';
 import { IconChevronDown } from '@tabler/icons-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 export interface SplitButtonProps {
   readonly children: ReactNode;
@@ -32,6 +32,7 @@ export function SplitButton({
   menu,
 }: SplitButtonProps) {
   const label = disabledReason ?? hint ?? null;
+  const [opened, setOpened] = useState(false);
   return (
     <Group wrap="nowrap" gap={0}>
       <Tooltip label={label ?? ''} disabled={label === null}>
@@ -46,9 +47,10 @@ export function SplitButton({
           {children}
         </Button>
       </Tooltip>
-      <Menu position="bottom-end" withinPortal>
+      <Menu position="bottom-end" withinPortal opened={opened} onChange={setOpened}>
         <Menu.Target>
-          <Tooltip label={menuLabel} disabled={disabledReason !== null}>
+          {/* The chevron's name would sit behind its own open menu. */}
+          <Tooltip label={menuLabel} disabled={disabledReason !== null || opened}>
             <ActionIcon
               size={size === 'xs' ? 'input-xs' : 'input-sm'}
               aria-label={menuLabel}
