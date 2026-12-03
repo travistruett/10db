@@ -49,7 +49,7 @@ export const InboxState = {
 } as const;
 export type InboxState = ValueOf<typeof InboxState>;
 
-export const ClaimKind = { Area: 'area', Hazard: 'hazard' } as const;
+export const ClaimKind = { Area: 'area', Hazard: 'hazard', Folder: 'folder' } as const;
 export type ClaimKind = ValueOf<typeof ClaimKind>;
 
 export const Provider = { Claude: 'claude', Codex: 'codex' } as const;

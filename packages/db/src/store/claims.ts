@@ -21,6 +21,9 @@ export interface ClaimRequest {
   readonly name: string;
 }
 
+/** The one claim every run that works in the project's own folder holds: one task's work is there at a time. */
+export const FOLDER_CLAIM: ClaimRequest = { kind: ClaimKind.Folder, name: 'folder' };
+
 export type AcquireResult =
   | { readonly ok: true; readonly claims: ClaimRow[] }
   | {
@@ -53,7 +56,7 @@ export function copyHazardNames(project: Pick<ProjectDto, 'hazards'>): Set<strin
 
 /**
  * An area, and a per-copy hazard, is exclusive within its batch when it has a worktree, else within the
- * project (one shared checkout is one copy); any other hazard within the project.
+ * project (one shared checkout is one copy); any other hazard, and the folder, within the project.
  */
 function scopeOf(
   request: ClaimRequest,
@@ -63,6 +66,7 @@ function scopeOf(
     readonly copyHazards?: ReadonlySet<string>;
   },
 ): ProjectId | BatchId {
+  if (request.kind === ClaimKind.Folder) return input.projectId;
   const perCopy =
     request.kind === ClaimKind.Area || (input.copyHazards?.has(request.name) ?? false);
   return perCopy ? (input.areaScope ?? input.projectId) : input.projectId;

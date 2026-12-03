@@ -392,16 +392,9 @@ describe('scheduler', () => {
   });
 
   it('holds lanes across projects to the machine cap, read again at each tick', async () => {
-    const AREAS = [
-      { name: 'a', globs: ['a/**'] },
-      { name: 'b', globs: ['b/**'] },
-    ];
-    const one = seedProject(store, { name: 'one', maxLanes: 2, areas: AREAS });
-    const two = seedProject(store, { name: 'two', maxLanes: 2, areas: AREAS });
-    for (const project of [one, two]) {
-      add(project, ['a']);
-      add(project, ['b']);
-    }
+    // Each project's folder takes one task at a time, so the lanes come from four projects.
+    for (const name of ['one', 'two', 'three', 'four'])
+      add(seedProject(store, { name, maxLanes: 2 }), ['api']);
     const caps = { global: 3 };
     const daemon = scheduler(caps);
     expect(await daemon.tick()).toBe(3);
@@ -698,7 +691,7 @@ describe('scheduler', () => {
       running.delete(b.workstream.id);
       expect(await scheduler(undefined, undefined, undefined, undefined, waits).tick()).toBe(1);
       expect(launched.map((l) => l.id)).toEqual([a.workstream.id]);
-      expect(held(a.workstream.id)).toEqual(['api', 'ui']);
+      expect(held(a.workstream.id)).toEqual(['api', 'folder', 'ui']);
     });
 
     // Value: protects=a failed lane run keeps the claims over its files until a park has them out, and Retry takes its areas again; fails_when=a queued lane takes claims over files still in Your folder, or Retry cannot take them back; why_new=core claims and recovery, the Ampsio incident where seven lanes sat behind one unanswered out-of-moves card; no_claim=a park that succeeds (the lane-park and engine tests) or the wording on screen.
@@ -744,7 +737,7 @@ describe('scheduler', () => {
       moveWorkstream(failed.workstream.id, 'QUEUED');
       expect(await s.tick()).toBe(1);
       expect(launched.map((l) => l.id)).toEqual([failed.workstream.id]);
-      expect(held(failed.workstream.id)).toEqual(['api']);
+      expect(held(failed.workstream.id)).toEqual(['api', 'folder']);
       expect(held(waiter.workstream.id)).toEqual([]);
     });
 
@@ -764,7 +757,7 @@ describe('scheduler', () => {
       expect(await scheduler().tick()).toBe(1);
 
       expect(launched.map((l) => l.id)).toEqual([next.id]);
-      expect(held(next.id)).toEqual(['api', 'ui']);
+      expect(held(next.id)).toEqual(['api', 'folder', 'ui']);
       expect(held(old.workstream.id)).toEqual([]);
     });
 
@@ -794,7 +787,7 @@ describe('scheduler', () => {
         releaseClaims(ctx, holder.workstream.id);
       });
       expect(await s.tick()).toBe(1);
-      expect(held(a.workstream.id)).toEqual(['api', 'ui']);
+      expect(held(a.workstream.id)).toEqual(['api', 'folder', 'ui']);
       expect(parkedClaims(store.db, a.workstream.id)).toEqual([]);
     });
   });
@@ -860,7 +853,7 @@ describe('scheduler', () => {
     await s.tick();
     expect(launched.map((l) => l.id)).toEqual([a.workstream.id]);
     expect(getWorkstream(store.db, b.workstream.id).notice?.line).toBe(
-      'Waits for t to finish with api',
+      'Waits for t in Your Folder',
     );
     state.write((ctx) => {
       for (const to of ['RUNNING', 'VERIFYING', 'DONE'] as const)
@@ -2203,19 +2196,22 @@ describe('shared and separate-copy work in one project', () => {
     expect(launched.map((l) => l.id).sort()).toEqual([shared.id, copy.id].sort());
   });
 
-  it('launches one of two shared tasks on overlapping areas', async () => {
+  // Value: protects=one task's work is in the project's folder at a time, so a folder gate reads one task; fails_when=a second folder task launches beside the first, or waits on the shared area instead of the folder, or a copy task waits for the folder; why_new=scheduler claims (core); no_claim=the park of a waiting occupant or the wording on screen.
+  it('serializes shared tasks on the folder claim, whatever their areas, and lets a copy run beside', async () => {
     const project = seed();
     const batch = openBatch(project, 'shared');
-    queued(project, batch.id, 'ui');
-    queued(project, batch.id, 'ui');
-    expect(await scheduler({ global: 4 }).tick()).toBe(1);
-  });
-
-  it('launches two shared tasks on disjoint areas in one tick', async () => {
-    const project = seed();
-    const batch = openBatch(project, 'shared');
-    queued(project, batch.id, 'ui');
-    queued(project, batch.id, 'api');
+    const first = queued(project, batch.id, 'ui');
+    const second = queued(project, batch.id, 'ui');
+    const copy = queued(project, openBatch(project, 'copy').id, 'ui', true);
     expect(await scheduler({ global: 4 }).tick()).toBe(2);
+    expect(launched.map((l) => l.id).sort()).toEqual([first.id, copy.id].sort());
+    expect(getWorkstream(store.db, second.id).notice?.line).toBe('Waits for ui in Your Folder');
+    state.write((ctx) => {
+      for (const to of ['RUNNING', 'VERIFYING', 'DONE'] as const)
+        transitionWorkstream(ctx, first.id, { to, fence: null });
+      releaseClaims(ctx, first.id);
+    });
+    expect(await scheduler({ global: 4 }).tick()).toBe(1);
+    expect(launched.map((l) => l.id)).toContain(second.id);
   });
 });

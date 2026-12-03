@@ -34,5 +34,6 @@ export {
   handOverEdits,
   ownsFolderWork,
   yieldClaimsWhileWaiting,
+  yieldFolderWhileWaiting,
 } from './claim-yield';
 export { fileFingerprint } from './start-dirt';

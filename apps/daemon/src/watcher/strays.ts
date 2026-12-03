@@ -241,8 +241,10 @@ export function findForeignClaimWrites(
   for (const path of paths) {
     const hit = classifyPath(path, project.areas, project.hazards);
     const covering = holders.filter((holder) =>
-      holder.claims.some((c) =>
-        (c.kind === ClaimKind.Area ? hit.areas : hit.hazards).includes(c.name),
+      holder.claims.some(
+        (c) =>
+          c.kind !== ClaimKind.Folder &&
+          (c.kind === ClaimKind.Area ? hit.areas : hit.hazards).includes(c.name),
       ),
     );
     const writers = writtenBy(path);

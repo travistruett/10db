@@ -1,6 +1,7 @@
 import {
   ACTIVE_STATES,
   BoardStatus,
+  ClaimKind,
   type GoalId,
   InvalidError,
   type PickerProposalDto,
@@ -26,7 +27,12 @@ function heldClaims(db: DbReader, projectId: ProjectId): Map<string, string> {
   const held = new Map<string, string>();
   for (const ws of listWorkstreams(db, { states: ACTIVE_STATES, projectId })) {
     // A queued workstream holds no claims until it launches, so its task's areas count too.
-    const names = [...getTask(db, ws.taskId).areas, ...activeClaims(db, ws.id).map((c) => c.name)];
+    const names = [
+      ...getTask(db, ws.taskId).areas,
+      ...activeClaims(db, ws.id)
+        .filter((c) => c.kind !== ClaimKind.Folder)
+        .map((c) => c.name),
+    ];
     for (const name of names) if (!held.has(name)) held.set(name, ws.taskTitle);
   }
   return held;

@@ -51,7 +51,11 @@ export function BatchCandidate({
           </Text>
           {candidate.claims.map((c) => (
             <Code key={`${c.kind}:${c.name}`}>
-              {c.kind === 'hazard' ? `${c.name} (hazard)` : c.name}
+              {c.kind === 'folder'
+                ? 'Your Folder'
+                : c.kind === 'hazard'
+                  ? `${c.name} (hazard)`
+                  : c.name}
             </Code>
           ))}
         </Group>
