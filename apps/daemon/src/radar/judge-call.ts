@@ -1,7 +1,7 @@
 import { JudgeKind, RadarToolName, ResearchSearchMode } from '@10db/contracts';
 import { stringField } from '../guard';
 import { judgeShapeCall, type ShapeAccess } from '../shape';
-import { linkRefusal, targetRefused } from './read-paths';
+import { grepGlobRefused, linkRefusal, targetRefused } from './read-paths';
 import { refusedShell } from './shell-reads';
 
 type Call = Parameters<typeof judgeShapeCall>[0];
@@ -34,12 +34,16 @@ export function judgeRadarCall(call: Call, access: ShapeAccess, mode: ResearchSe
   if (READ_TOOLS.has(call.toolName)) {
     // Read, Grep and Glob are refused a target that names a key or credential file, whether a path or a glob.
     // A broad Grep over the project is allowed: its output is what the baseline already trusts the run with.
-    const target = [
-      stringField(call.toolInput, 'file_path'),
-      stringField(call.toolInput, 'path'),
-      stringField(call.toolInput, 'glob'),
-      call.toolName === 'Glob' ? stringField(call.toolInput, 'pattern') : null,
-    ].find((value) => value !== null && targetRefused(value));
+    // A Grep `glob` stands for several globs (`globPieces`), each judged alone. Grep's `type` names a file
+    // kind, not a path, and ripgrep's type filter still skips what .gitignore hides, so it is not judged.
+    const glob = stringField(call.toolInput, 'glob');
+    const target =
+      [
+        stringField(call.toolInput, 'file_path'),
+        stringField(call.toolInput, 'path'),
+        call.toolName === 'Glob' ? stringField(call.toolInput, 'pattern') : null,
+      ].find((value) => value !== null && targetRefused(value)) ??
+      (glob !== null && grepGlobRefused(glob) ? glob : undefined);
     // A tracked link with an innocent name may lead to a secret or out of the checkout.
     const link = [stringField(call.toolInput, 'file_path'), stringField(call.toolInput, 'path')]
       .map((value) => (value === null ? null : linkRefusal(value, access.checkout)))

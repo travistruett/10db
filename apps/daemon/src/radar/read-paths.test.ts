@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { linkRefusal, refusedRead, targetRefused } from './read-paths';
+import { grepGlobRefused, linkRefusal, refusedRead, targetRefused } from './read-paths';
 import { refusedShell } from './shell-reads';
 
 // Value: protects=secrets stay out of a research run's prompt; fails_when=a topic read names .env, a path outside
@@ -32,6 +32,11 @@ describe('refusedRead', () => {
       ['docs/keyboard.md', false],
       ['id_rsa.pub', false],
       ['SERVER.PEM', true],
+      ['config/service-account.json', true],
+      ['firebase-adminsdk-ab12.json', true],
+      ['.config/gcloud/application_default_credentials.json', true],
+      ['client_secret_123.json', true],
+      ['package.json', false],
       ['ＳＥＲＶＥＲ.pem', true],
     ];
     for (const [path, refused] of rows) expect.soft(refusedRead(path) !== null, path).toBe(refused);
@@ -50,13 +55,21 @@ describe('refusedRead', () => {
       ['**/*', false],
       ['src/**', false],
       ['{src,docs}/**/*.md', false],
-      ['*.{json,toml,ts,md}', false],
-      ['**/*.json', false],
+      ['*.{json,toml,ts,md}', true],
+      ['**/service*.json', true],
       ['**/cred*.json', true],
-      ['**/credentials.*', true],
     ];
     for (const [target, refused] of targets)
       expect.soft(targetRefused(target), target).toBe(refused);
+    // A Grep glob is several globs to ripgrep; one aimed at a secret refuses the whole call.
+    const greps: [string, boolean][] = [
+      ['*.ts,.npmrc', true],
+      ['*.ts credentials.json', true],
+      ['*.ts,id_rsa', true],
+      ['*.{ts,tsx}', false],
+      ['{src,docs}/**/*.ts', false],
+    ];
+    for (const [glob, refused] of greps) expect.soft(grepGlobRefused(glob), glob).toBe(refused);
     const commands: [string, boolean][] = [
       ['cat a.ts', false],
       ['cat src/a.ts', false],

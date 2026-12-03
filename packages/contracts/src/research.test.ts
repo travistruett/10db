@@ -16,6 +16,7 @@ const finding = (verdict: 'act' | 'try', kind: 'primary' | 'lead') => ({
   sources: [{ url: 'https://example.com/changelog', title: 'Changelog', kind }],
 });
 const report = (findings: unknown[]) => ({
+  name: 'One header change',
   brief: 'One thing.',
   findings,
   claims: [],

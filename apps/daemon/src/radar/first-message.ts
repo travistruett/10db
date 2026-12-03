@@ -68,7 +68,7 @@ export function radarMessage(parts: RadarMessageParts): string {
     `You work in the folder of ${parts.workingIn}. ${
       parts.readsByName === true
         ? "You read its files by name through the shell: one plain command at a time (cat, head -n N, tail -n N, ls, wc), with relative paths. You cannot search code by pattern, so the baselines below carry each project's key files; name the files you need and read them."
-        : 'You can read its files with Read, Grep and Glob.'
+        : 'You can read its files with Read, Grep and Glob. To search files of one kind, give Grep a type (type: "ts", type: "json"), not a glob: a glob that could reach a key or credential file is refused.'
     } The other projects are known only by the baselines below.`,
     WEB_LINES[parts.searchMode],
     `## The input\n\nThe input may be a link, a pasted research report or a question. Work out which, and read what it points at.\n\n<input>\n${parts.input}\n</input>`,

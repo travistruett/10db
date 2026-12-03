@@ -16,6 +16,9 @@ const SENSITIVE_NAMES: ReadonlySet<string> = new Set([
   'credentials.json',
 ]);
 const SENSITIVE_KEY_NAME = /^id_(rsa|ed25519|ecdsa|dsa)$/;
+/** Cloud credential files that are JSON: Google service accounts and ADC, OAuth client secrets, Claude's own. */
+const SENSITIVE_JSON_NAME =
+  /^(service[-_]?account.*|.*-adminsdk-.*|application_default_credentials|client_secrets?.*|\.credentials)\.json$/;
 const SENSITIVE_ENDINGS = ['.pem', '.key', '.p12', '.pfx', '.keystore', '.jks'] as const;
 
 /**
@@ -32,6 +35,7 @@ export function namesSensitiveFile(path: string): boolean {
       isSecretFileName(name) ||
       SENSITIVE_NAMES.has(name) ||
       SENSITIVE_KEY_NAME.test(name) ||
+      SENSITIVE_JSON_NAME.test(name) ||
       SENSITIVE_ENDINGS.some((ending) => name.endsWith(ending))
     );
   });
@@ -73,6 +77,11 @@ const SENSITIVE_SAMPLES = [
   '.netrc',
   '.aws/credentials',
   'credentials.json',
+  'service-account.json',
+  'x-adminsdk-y.json',
+  'application_default_credentials.json',
+  'client_secret_x.json',
+  '.credentials.json',
   '.git/config',
   '.git-credentials',
   'a/b/.env',
@@ -80,12 +89,32 @@ const SENSITIVE_SAMPLES = [
 ] as const;
 
 /**
- * A sensitive sample that a plain filter by file type also reaches, paired with an ordinary file of that type. A
- * glob that reaches both, such as `*.json`, picks files by type rather than aiming at the secret; a broad Grep with
- * no glob already reads the same files, so refusing it guards nothing. A glob that reaches only the sample, such as
- * `cred*.json`, is aimed at it and is refused.
+ * The globs a Grep `glob` stands for: Claude Code passes each piece split on whitespace, and on commas outside
+ * braces, to ripgrep as its own `--glob`. Each is judged alone, or `*.ts,.npmrc` would pass as one string that
+ * names nothing.
  */
-const ORDINARY_TWINS: ReadonlyMap<string, string> = new Map([['credentials.json', 'package.json']]);
+export function globPieces(glob: string): string[] {
+  const pieces: string[] = [];
+  let depth = 0;
+  let current = '';
+  for (const char of glob) {
+    if (char === '{') depth += 1;
+    if (char === '}') depth = Math.max(0, depth - 1);
+    if (/\s/.test(char) || (char === ',' && depth === 0)) {
+      if (current !== '') pieces.push(current);
+      current = '';
+      continue;
+    }
+    current += char;
+  }
+  if (current !== '') pieces.push(current);
+  return pieces;
+}
+
+/** Whether a Grep `glob` can reach a sensitive file through any of the globs it stands for. */
+export function grepGlobRefused(glob: string): boolean {
+  return globPieces(glob).some(targetRefused);
+}
 
 /** Glob and extglob syntax; a target holding any is matched, and extglob groups are refused outright. */
 const GLOB_CHARS = /[*?[\]{}()@+!]/;
@@ -108,8 +137,7 @@ export function isBroadGlob(glob: string): boolean {
 /**
  * Whether a path or glob in a Read, Grep or Glob call reaches a key, credential or secret file or git's own
  * files. A literal path is judged by name. A glob that is not broad is matched, ignoring case and with dot names
- * included, against one sample of each sensitive kind, and refused if it can reach any that its ordinary twin of
- * the same file type does not show it to be filtering by type.
+ * included, against one sample of each sensitive kind, and refused if it can reach any.
  */
 export function targetRefused(target: string): boolean {
   if (
@@ -123,11 +151,7 @@ export function targetRefused(target: string): boolean {
   const glob = target.normalize('NFC').toLowerCase();
   // `matchesGlob` lets no wildcard match a leading dot, so both sides swap dots for a private-use character.
   const swap = (text: string): string => text.replaceAll('.', '\uE000');
-  const matches = (path: string): boolean => matchesGlob(swap(path), swap(glob));
-  return SENSITIVE_SAMPLES.some((sample) => {
-    const twin = ORDINARY_TWINS.get(sample);
-    return matches(sample) && !(twin !== undefined && matches(twin));
-  });
+  return SENSITIVE_SAMPLES.some((sample) => matchesGlob(swap(sample), swap(glob)));
 }
 
 /**
