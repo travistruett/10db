@@ -2573,7 +2573,7 @@ describe('file access judge', () => {
 describe('credentials in shell text (the sandbox decides what a command can read)', () => {
   it('allows credential-shaped text in an implement step, through Bash and Monitor', () => {
     const rows: [string, string][] = [
-      ['a Keychain read', 'security find-generic-password -s 10db -a account:acc_1 -w'],
+      ['a Keychain read', 'security find-generic-password -s 10db-dev -a account:acc_1 -w'],
       ['a Keychain dump by full path', '/usr/bin/security dump-keychain'],
       [
         'AppleScript naming the Keychain',

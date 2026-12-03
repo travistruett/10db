@@ -22,7 +22,7 @@ import {
 } from '@10db/db';
 import type { ApiServices } from '../api';
 import type { Clock } from '../clock';
-import { KeychainError, slackBotAccount, type Keychain } from '../environment';
+import { KeychainError, slackBotAccount, slackBotLabel, type Keychain } from '../environment';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import { createSlackClient, SlackError, slackLacksScope, type SlackClient } from '../slack';
@@ -182,7 +182,11 @@ export function createStakeholderApiServices(deps: {
         throw new InvalidError(`That token is for ${identity.teamName}. Use Add Workspace for it.`);
       // Written and read back under the workspace's own entry before anything else changes.
       await keychainConflict(() => {
-        deps.keychain.write(slackBotAccount(identity.teamId), input.token);
+        deps.keychain.write(
+          slackBotAccount(identity.teamId),
+          input.token,
+          slackBotLabel(identity.teamName),
+        );
       });
       // One write: the workspace is listed and its bot recorded, so a new bot is a recovery in the same step.
       deps.state.write((ctx) => {

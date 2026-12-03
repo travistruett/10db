@@ -149,6 +149,7 @@ import { createSizingService } from '../sizing';
 import { settleSecondOpinionModel } from './decision-offer';
 import { createJudgeLogRetention } from './judge-log-retention';
 import { createJudgeCredentialReader, createJudgeServices } from './judge-services';
+import { tidyKeychain } from './keychain-tidy';
 import {
   createLinearImport,
   answerReporterCard,
@@ -2487,7 +2488,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           apiKeyHelper:
             taken.apiKeyHelperAccount === null
               ? null
-              : apiKeyHelperCommand(taken.apiKeyHelperAccount),
+              : apiKeyHelperCommand(taken.keychainService, taken.apiKeyHelperAccount),
           // An API key with no helper stays in the env, where Claude Code would run in auto mode over it.
           keyInEnv:
             taken.scrub ||
@@ -3165,6 +3166,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   for (const after of state.write((ctx) => sweepDrafts(ctx, draftOpts))) after();
   // Slack tokens are kept by workspace: the old single item and contacts of no signed-in workspace go.
   if (slackClients !== null) cleanUpSlackSignIns({ state, keychain: judgeKeychain, log: logger });
+  // Labels say what each item is, and items of removed accounts or workspaces are reported once.
+  void tidyKeychain({ state, keychain: judgeKeychain, slack: slackClients !== null, log: logger });
   const slackConnections = createSlackConnections({ state, off: slackClients === null });
   const projectQuestions: ProjectQuestionDeps = {
     adapter,

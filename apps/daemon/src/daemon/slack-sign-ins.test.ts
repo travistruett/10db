@@ -19,7 +19,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { decliningWriter, offJudge } from '../../test/engine';
 import { createMemoryKeychain } from '../../test/fixtures';
 import { ManualClock } from '../clock';
-import { slackBotAccount, LEGACY_SLACK_BOT_ACCOUNT } from '../environment';
+import { slackBotAccount, slackBotLabel, LEGACY_SLACK_BOT_ACCOUNT } from '../environment';
 import { createEventBus, createStateStore } from '../events';
 import { silentLogger } from '../log';
 import {
@@ -150,7 +150,7 @@ describe('Slack sign-ins by workspace', () => {
       insertPerson(ctx, withContact('ana', 'T-OLD'));
       insertPerson(ctx, withContact('bo', 'T-NEW'));
     });
-    w.keychain.write(LEGACY_SLACK_BOT_ACCOUNT, 'xoxb-old');
+    w.keychain.write(LEGACY_SLACK_BOT_ACCOUNT, 'xoxb-old', slackBotLabel('Old'));
     const slack = fakeSlack({
       'xoxb-new': { teamId: 'T-NEW', teamName: 'Acme', botUserId: 'UBOT' },
     });
@@ -294,8 +294,8 @@ describe('Reply watches by workspace', () => {
       saveSlackWorkspace(ctx, { teamId: 'T-A', teamName: 'Alpha' });
       saveSlackWorkspace(ctx, { teamId: 'T-B', teamName: 'Beta' });
     });
-    w.keychain.write(slackBotAccount('T-A'), 'xoxb-revoked');
-    w.keychain.write(slackBotAccount('T-B'), 'xoxb-b');
+    w.keychain.write(slackBotAccount('T-A'), 'xoxb-revoked', slackBotLabel('Alpha'));
+    w.keychain.write(slackBotAccount('T-B'), 'xoxb-b', slackBotLabel('Beta'));
     const connections = createSlackConnections({ state: w.state, off: false });
     const watches = createReplyWatches({
       state: w.state,

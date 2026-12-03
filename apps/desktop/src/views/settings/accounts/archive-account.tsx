@@ -64,7 +64,10 @@ export function ArchiveAccount({
         closeButtonProps={{ 'aria-label': 'Close' }}
       >
         <Stack gap="md">
-          <Text>{name} stops taking projects. Archived accounts can&apos;t be restored.</Text>
+          <Text>
+            {name} stops taking projects. Archived accounts can&apos;t be restored.
+            {account.secretSet ? ' Its key is removed from the Keychain.' : null}
+          </Text>
           {archive.isError ? (
             <Alert color="red" role="alert">
               {archive.error.message}

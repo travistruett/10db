@@ -28,6 +28,8 @@ export interface TakeoverCommand {
   readonly set: Readonly<Record<string, string>>;
   /** Variables filled from the Keychain account named, exported for the agent only. */
   readonly keychain: readonly { readonly variable: string; readonly account: string }[];
+  /** The Keychain service those accounts are read under. */
+  readonly keychainService: string;
   /** Files of `export NAME=value` lines the script reads before the agent starts. */
   readonly sources: readonly string[];
   /** The binary, then its arguments. */

@@ -19,7 +19,7 @@ import {
   captureLoginEnv,
   createLauncher,
   ensureAgent,
-  systemKeychain,
+  devKeychain,
   accountAgentOf,
 } from '../src/environment';
 import { createEventBus, createStateStore } from '../src/events';
@@ -81,7 +81,7 @@ describe.skipIf(!live)('a Plan session in its read-only sandbox, live', () => {
     const launcher = createLauncher({
       base: login.vars,
       clientApp: '10db/live-test',
-      keychain: systemKeychain,
+      keychain: devKeychain,
     });
     const account: AccountRow = {
       id: mintId('Account'),
