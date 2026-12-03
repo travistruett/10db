@@ -1499,7 +1499,7 @@ export function listTaskWindowPlaces(db: DbReader, projectId: ProjectId): TaskWi
  * workstreams), so there is nothing to release.
  */
 export function cancelTask(ctx: WriteContext, id: TaskId): TaskDto {
-  return removeUnstarted(ctx, id, false);
+  return removeUnstarted(ctx, id, false, false, false).task;
 }
 
 /**
@@ -1509,19 +1509,37 @@ export function cancelTask(ctx: WriteContext, id: TaskId): TaskDto {
  * cut, a task not open. A task whose runs all ended, one of them failed or finished and the latest
  * cancelled (`endedAndCancelled`), is marked done when a finished run's work merged or landed, and
  * otherwise retired as `closeTask` retires a failed one, keeping its runs and its batch's branch.
+ * With `releaseDependents` the open tasks waiting on it are released as `closeTask` releases them,
+ * instead of refusing; the answer then names them.
  */
-export function removeTaskFromBoard(ctx: WriteContext, id: TaskId): TaskDto {
+export function removeTaskFromBoard(ctx: WriteContext, id: TaskId): TaskDto;
+export function removeTaskFromBoard(ctx: WriteContext, id: TaskId, opts: ReleaseOption): ClosedTask;
+export function removeTaskFromBoard(
+  ctx: WriteContext,
+  id: TaskId,
+  opts?: ReleaseOption,
+): TaskDto | ClosedTask {
+  const release = opts?.releaseDependents === true;
+  const closed = removeFromBoard(ctx, id, release);
+  return opts === undefined ? closed.task : closed;
+}
+
+function removeFromBoard(ctx: WriteContext, id: TaskId, release: boolean): ClosedTask {
+  const task = getTask(ctx.tx, id);
+  if (task.status === TaskStatus.Cancelled)
+    return { task, released: release ? releaseDependents(ctx, id) : [] };
   switch (endedAndCancelled(ctx.tx, id)) {
     case EndedTask.Landed:
       setTaskStatus(ctx, id, TaskStatus.Done);
-      return getTask(ctx.tx, id);
-    case EndedTask.Unshipped:
-      refuseWhileOpenDependents(ctx, getTask(ctx.tx, id), 'remove');
-      return retireTask(ctx, id);
+      return { task: getTask(ctx.tx, id), released: [] };
+    case EndedTask.Unshipped: {
+      const released = settleDependents(ctx, task, 'remove', release);
+      return { task: retireTask(ctx, id), released };
+    }
     case null:
       break;
   }
-  return removeUnstarted(ctx, id, false, isSpentTask(ctx.tx, id));
+  return removeUnstarted(ctx, id, false, isSpentTask(ctx.tx, id), release);
 }
 
 /**
@@ -1576,7 +1594,7 @@ export function cancelNeverStartedTask(ctx: WriteContext, id: TaskId): TaskDto {
       id: started.id,
       live: !isTerminal(started.state),
     });
-  return removeUnstarted(ctx, id, true);
+  return removeUnstarted(ctx, id, true, false, false).task;
 }
 
 /**
@@ -1595,7 +1613,7 @@ export function cancelRefusedStartTask(ctx: WriteContext, id: TaskId): TaskDto {
   const finished = run?.state === WorkstreamState.Done;
   const cancelledAfterSession =
     run?.state === WorkstreamState.Cancelled && hadSession(ctx.tx, run.id);
-  if (!finished && !cancelledAfterSession) return removeUnstarted(ctx, id, true);
+  if (!finished && !cancelledAfterSession) return removeUnstarted(ctx, id, true, false, false).task;
   // A finished run whose pull request is still open or merged is judged as `closeTask` judges it.
   const pr = finished ? latestPullRequest(ctx.tx, id) : null;
   if (pr && pr.state !== PullRequestState.Closed)
@@ -1603,7 +1621,7 @@ export function cancelRefusedStartTask(ctx: WriteContext, id: TaskId): TaskDto {
       `Task ${task.title} finished and its pull request is ${pr.state === PullRequestState.Merged ? 'merged' : 'open'}, so it can't be removed`,
     );
   // The run is terminal, so it holds no claims and nothing runs; its row and history stay.
-  refuseWhileOpenDependents(ctx, task, 'remove');
+  settleDependents(ctx, task, 'remove', false);
   return retireTask(ctx, id);
 }
 
@@ -1611,10 +1629,11 @@ function removeUnstarted(
   ctx: WriteContext,
   id: TaskId,
   refusedStart: boolean,
-  spent = false,
-): TaskDto {
+  spent: boolean,
+  release: boolean,
+): ClosedTask {
   const task = getTask(ctx.tx, id);
-  if (task.status === TaskStatus.Cancelled) return task;
+  if (task.status === TaskStatus.Cancelled) return { task, released: [] };
   const run = latestRun(ctx.tx, id);
   // A held run never ran, so it goes with its task; any other run belongs to the workstream's own cancel.
   const held = run?.state === WorkstreamState.Held ? run : undefined;
@@ -1645,14 +1664,14 @@ function removeUnstarted(
     throw new ConflictError(
       `Batch "${cutting.title}" is being cut; remove ${task.title} once it has started`,
     );
-  refuseWhileOpenDependents(ctx, task, 'remove');
+  const released = settleDependents(ctx, task, 'remove', release);
   if (held)
     transitionWorkstream(ctx, held.id, {
       to: WorkstreamState.Cancelled,
       fence: null,
       reason: 'removed by the builder',
     });
-  return retireTask(ctx, id);
+  return { task: retireTask(ctx, id), released };
 }
 
 /**
@@ -1663,11 +1682,27 @@ function removeUnstarted(
  * refused: an unstarted one is removed, a live or cancelled run is cancelled or restarted. A
  * finished task, or a failed run shipped anyway, is closed only once its pull request closed
  * without merging; while it is open or merged it is refused. A task
- * that open tasks wait on is refused, naming them. Closing a closed task answers it and emits nothing.
+ * that open tasks wait on is refused, naming them, unless `releaseDependents` is set: then every
+ * dependency edge naming the task, both ways, is deleted in the same write and each task that
+ * waited on it gets a `TaskChanged`; the answer names them. Closing a closed task answers it and
+ * emits nothing, except that with `releaseDependents` any edges it still has are deleted, so a
+ * half-done close can be repaired.
  */
-export function closeTask(ctx: WriteContext, id: TaskId): TaskDto {
+export function closeTask(ctx: WriteContext, id: TaskId): TaskDto;
+export function closeTask(ctx: WriteContext, id: TaskId, opts: ReleaseOption): ClosedTask;
+export function closeTask(
+  ctx: WriteContext,
+  id: TaskId,
+  opts?: ReleaseOption,
+): TaskDto | ClosedTask {
+  const closed = closeChecked(ctx, id, opts?.releaseDependents === true);
+  return opts === undefined ? closed.task : closed;
+}
+
+function closeChecked(ctx: WriteContext, id: TaskId, release: boolean): ClosedTask {
   const task = getTask(ctx.tx, id);
-  if (task.status === TaskStatus.Cancelled) return task;
+  if (task.status === TaskStatus.Cancelled)
+    return { task, released: release ? releaseDependents(ctx, id) : [] };
   if (task.status === TaskStatus.Done) {
     if (!pullRequestClosed(ctx.tx, id))
       throw new ConflictError(`Task ${task.title} is finished and can't be closed`);
@@ -1683,8 +1718,8 @@ export function closeTask(ctx: WriteContext, id: TaskId): TaskDto {
         `Task ${task.title} shipped anyway and its pull request is ${pr.state === PullRequestState.Merged ? 'merged' : 'open'}, so it can't be closed`,
       );
   }
-  refuseWhileOpenDependents(ctx, task, 'close');
-  return retireTask(ctx, id);
+  const released = settleDependents(ctx, task, 'close', release);
+  return { task: retireTask(ctx, id), released };
 }
 
 /**
@@ -1765,12 +1800,34 @@ function hadSession(db: DbReader, workstreamId: WorkstreamId): boolean {
   );
 }
 
-/** A cancelled dependency is never done, so an open dependent would wait for ever. */
-function refuseWhileOpenDependents(
+/** What a close or remove with `releaseDependents` asks of the store. */
+export interface ReleaseOption {
+  readonly releaseDependents?: boolean;
+}
+
+/** A task whose wait on the closed task ended. */
+export interface ReleasedTask {
+  readonly id: TaskId;
+  readonly title: string;
+}
+
+/** A closed or removed task, with the tasks released from waiting on it. */
+export interface ClosedTask {
+  readonly task: TaskDto;
+  readonly released: readonly ReleasedTask[];
+}
+
+/**
+ * A cancelled dependency is never done, so an open dependent would wait for ever: refuse, or with
+ * `release` delete the edges and name the tasks that waited.
+ */
+function settleDependents(
   ctx: WriteContext,
   task: Pick<TaskDto, 'id' | 'title'>,
   how: 'remove' | 'close',
-): void {
+  release: boolean,
+): ReleasedTask[] {
+  if (release) return releaseDependents(ctx, task.id);
   const dependents = ctx.tx
     .select({ title: schema.tasks.title })
     .from(schema.taskDeps)
@@ -1784,6 +1841,29 @@ function refuseWhileOpenDependents(
       dependents.map((d) => d.title),
       how,
     );
+  return [];
+}
+
+/**
+ * Deletes every dependency edge naming the task, both ways, so nothing waits on it and it waits on
+ * nothing. Each open task that waited on it gets a `TaskChanged` and is returned, in board order: a
+ * finished or cancelled one loses its edge too, but was not waiting, so it is not named as released.
+ */
+function releaseDependents(ctx: WriteContext, id: TaskId): ReleasedTask[] {
+  const released = ctx.tx
+    .select({ id: schema.tasks.id, title: schema.tasks.title })
+    .from(schema.taskDeps)
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.taskDeps.taskId))
+    .where(and(eq(schema.taskDeps.dependsOnId, id), eq(schema.tasks.status, TaskStatus.Open)))
+    .orderBy(asc(schema.tasks.boardOrder))
+    .all();
+  ctx.tx
+    .delete(schema.taskDeps)
+    .where(or(eq(schema.taskDeps.taskId, id), eq(schema.taskDeps.dependsOnId, id)))
+    .run();
+  for (const task of released)
+    ctx.emit({ type: EventType.TaskChanged, entityType: 'task', entityId: task.id });
+  return released;
 }
 
 /**

@@ -165,6 +165,7 @@ import {
   ShapeWithdrawInput,
   ShapeJevSettingDto,
   StartTaskInput,
+  ReleaseDependentsInput,
   SystemCheckDto,
   CodexFeaturesDto,
   TakeOutRequest,
@@ -529,6 +530,12 @@ const ConversationMessageForm = TaskMessageForm.extend({
     .optional()
     .transform((parts) => (parts === undefined ? [] : [parts].flat())),
 });
+
+/** A close or remove's body: empty text is a plain call; a body that is not JSON is a 400. */
+async function releaseInput(req: Context['req']): Promise<ReleaseDependentsInput> {
+  const text = await req.text();
+  return ReleaseDependentsInput.parse(text.trim() === '' ? {} : JSON.parse(text));
+}
 
 /** The pictures of a message's form, read whole. */
 function pastedPictures(
@@ -3150,18 +3157,18 @@ export function createApp(deps: ApiDeps) {
     .get('/tasks/:taskId/step-plan', (c) =>
       c.json(deps.services.stepPlan(TaskId.parse(c.req.param('taskId')))),
     )
-    .post('/tasks/:taskId/remove', (c) => {
+    .post('/tasks/:taskId/remove', async (c) => {
       const taskId = TaskId.parse(c.req.param('taskId'));
       if (!deps.taskRemoval) return c.json({ error: 'not_implemented' }, 501);
-      return c.json(deps.taskRemoval.removeTask(taskId));
+      return c.json(deps.taskRemoval.removeTask(taskId, await releaseInput(c.req)));
     })
     .post('/tasks/:taskId/hold', (c) =>
       c.json(deps.services.holdTask(TaskId.parse(c.req.param('taskId')))),
     )
-    .post('/tasks/:taskId/close', (c) => {
+    .post('/tasks/:taskId/close', async (c) => {
       const taskId = TaskId.parse(c.req.param('taskId'));
       if (!deps.taskRemoval) return c.json({ error: 'not_implemented' }, 501);
-      return c.json(deps.taskRemoval.closeTask(taskId));
+      return c.json(deps.taskRemoval.closeTask(taskId, await releaseInput(c.req)));
     })
     .post('/tasks/:taskId/reopen', (c) => {
       const taskId = TaskId.parse(c.req.param('taskId'));

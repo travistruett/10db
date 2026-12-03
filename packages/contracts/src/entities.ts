@@ -1501,6 +1501,21 @@ export type RetryInput = z.infer<typeof RetryInput>;
 export const StartTaskInput = z.object({ fresh: z.boolean().optional() });
 export type StartTaskInput = z.infer<typeof StartTaskInput>;
 
+/**
+ * `POST /tasks/:id/close` and `POST /tasks/:id/remove`: with `releaseDependents` the open tasks that
+ * wait on the task are released instead of refusing it; nothing is released without the flag.
+ */
+export const ReleaseDependentsInput = z.object({ releaseDependents: z.boolean().optional() });
+export type ReleaseDependentsInput = z.infer<typeof ReleaseDependentsInput>;
+
+/** A task whose wait on a closed or removed task ended. */
+export const ReleasedTaskDto = z.object({ id: TaskId, title: z.string() });
+export type ReleasedTaskDto = z.infer<typeof ReleasedTaskDto>;
+
+/** The answer to a close or remove: the task, and the tasks released from waiting on it. */
+export const ClosedTaskDto = TaskDto.extend({ released: z.array(ReleasedTaskDto) });
+export type ClosedTaskDto = z.infer<typeof ClosedTaskDto>;
+
 /** The two answers to a check card: the work is right, or it goes back with a note. */
 export const CheckChoice = {
   Approve: 'approve',

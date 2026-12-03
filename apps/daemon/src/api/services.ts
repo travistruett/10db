@@ -259,6 +259,8 @@ import type {
   SystemCheckDto,
   CodexFeaturesDto,
   TaskDto,
+  ClosedTaskDto,
+  ReleaseDependentsInput,
   ConversationFileId,
   TaskId,
   PersonId,
@@ -391,16 +393,18 @@ export interface TaskRemovalServices {
    * list; a held run is cancelled with it, and its batch ends and takes its worktree and branch
    * with it once nothing in the batch is left. Answering a task already removed is a no-op. Throws
    * TaskStartedError for a task that has run and TaskHasDependentsError while an open task waits
-   * on it.
+   * on it, unless `releaseDependents` is set: then those tasks stop waiting on it and the answer
+   * names them.
    */
-  removeTask(taskId: TaskId): TaskDto;
+  removeTask(taskId: TaskId, input?: ReleaseDependentsInput): ClosedTaskDto;
   /**
    * Closes a task whose latest run failed, as a remove does: it leaves the project's list, its
    * workstreams stay, and its branch and worktree are untouched. Answering a task already closed is
    * a no-op. Throws ConflictError for a task whose run didn't fail and TaskHasDependentsError while
-   * an open task waits on it.
+   * an open task waits on it, unless `releaseDependents` is set: then those tasks stop waiting on
+   * it, with its own waits, and the answer names them.
    */
-  closeTask(taskId: TaskId): TaskDto;
+  closeTask(taskId: TaskId, input?: ReleaseDependentsInput): ClosedTaskDto;
   /**
    * Opens a finished task again after its pull request closed without merging, so it is planned
    * work once more. Throws ConflictError for any other task.
