@@ -203,6 +203,7 @@ import {
   listSkipsForWorkstream,
   listToolOps,
   getTaskStartDirt,
+  setAsideTaskPaths,
   isRuleAsking,
   recordRuleMark,
   RuleMark,
@@ -297,6 +298,7 @@ import {
   MIGRATIONS_HAZARD,
   projectAtCheckout,
   rerunFlaky,
+  otherTasksRuns,
   copyIdForBatch,
   CopyJournalMissingError,
   finalCheck,
@@ -330,7 +332,13 @@ import {
 } from '../environment';
 import { createPassGitSession, type Git } from '../git';
 import { claimedChanges as claimedChangesOf, yieldClaimsWhileWaiting } from './claim-yield';
-import { anotherWritersRound, readStartDirt, withoutStartDirt } from './start-dirt';
+import {
+  anotherWritersRound,
+  fileFingerprint,
+  readStartDirt,
+  withoutStartDirt,
+} from './start-dirt';
+import { splitWrittenAfter } from './written-after-session';
 import {
   answerUnattended,
   areaMatches,
@@ -6120,6 +6128,47 @@ export function createRunner(opts: RunnerOptions): Runner {
     claimedChangesOf(db, opts.git, row);
 
   /**
+   * In the project's own folder, `paths` less those written after the run's last session ended: no
+   * session of the run wrote them, so they are another writer's and charge it nothing. They are set
+   * aside as the files stand now (a further write is judged again) and one notice names them. A run
+   * with no ended session, or in a separate checkout, keeps every path.
+   */
+  function withoutLaterWrites(row: WorkstreamRow, paths: readonly string[]): string[] {
+    const endedAt = listSessions(db, row.id).at(-1)?.endedAt ?? null;
+    const checkout = checkoutOf(db, row);
+    if (endedAt === null || checkout !== getProject(db, row.projectId).repoPath) return [...paths];
+    const endedAtMs = Date.parse(endedAt);
+    const { own, after } = splitWrittenAfter(checkout, paths, endedAtMs);
+    if (after.length === 0) return own;
+    const stood = after.map(({ path }) => ({ path, fingerprint: fileFingerprint(checkout, path) }));
+    const others = otherTasksRuns(db, row).map((other) => {
+      const task = getTask(db, getWorkstreamRow(db, other).taskId);
+      return `${task.title} (${other})`;
+    });
+    opts.state.write((ctx) => {
+      setAsideTaskPaths(ctx, row.taskId, stood);
+    });
+    opts.inbox.notice({
+      tier: CardTier.Notice,
+      projectId: row.projectId,
+      taskId: row.taskId,
+      key: `written-after-session:${row.id}`,
+      tone: 'warning',
+      line: 'Files in the run’s claims were written after its session ended',
+      body: [
+        `The session ended at ${new Date(endedAtMs).toISOString()}. These files were written later, so they are not the run’s work: they are left uncommitted and not charged to it.`,
+        ...after.map(
+          ({ path, writtenMs }) => `${path} (written ${new Date(writtenMs).toISOString()})`,
+        ),
+        others.length > 0
+          ? `Other runs in this folder: ${others.join(', ')}`
+          : 'No other run is in this folder.',
+      ].join('\n'),
+    });
+    return own;
+  }
+
+  /**
    * A write step that ends with changes in its claims uncommitted goes back to the same step, which
    * commits them. The gate tests what is committed, so it does not run on this attempt. A send-back of
    * only another writer's new edits (`anotherWritersRound`) does not count toward the retry limit.
@@ -6851,12 +6900,13 @@ export function createRunner(opts: RunnerOptions): Runner {
     const final =
       fullGateDue(db, row) && (asked || row.steps[row.stepIndex]?.status === StepStatus.Done);
     const checkout = checkoutOf(db, row);
-    const uncommitted = await claimedChanges(row);
+    const changed = await claimedChanges(row);
     // A cancel that landed while git was read must not be overwritten by a send-back.
     if (stopRequested(ctl) === 'cancelled') {
       cancelNow(id, ctl.fence);
       return;
     }
+    const uncommitted = withoutLaterWrites(row, changed);
     if (uncommitted.length > 0) {
       sendBackUncommitted(id, ctl, row, uncommitted);
       return;

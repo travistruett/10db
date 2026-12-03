@@ -11,6 +11,7 @@ import {
   realpathSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
@@ -3640,17 +3641,30 @@ describe('flows', () => {
   });
 });
 
+/**
+ * A test clock that starts ahead of the files the run writes, so the sessions end after them: a
+ * file a session wrote is then the session's, and only one given a later time is another writer's.
+ */
+function sessionsEndAfterFiles(): { readonly clockStart: Date } {
+  return { clockStart: new Date(Date.now() + 10 * 60_000) };
+}
+
 describe('a step that ends with changes in its claims', () => {
   const gateEvidence = (id: Parameters<typeof ws>[0]) =>
     listEvidence(engine.store.db, id).filter((e) => e.kind === 'gate');
 
   it('goes back to the same step, naming the files in its claims only, no gate runs on them, and a change outside its claims is left to the watcher', async () => {
-    engine = await createTestEngine({
-      Alpha: [
-        [write('src/api/a.txt'), turn],
-        [commit('op-uncom-0001', ['src/api/a.txt']), turn],
-      ],
-    });
+    engine = await createTestEngine(
+      {
+        Alpha: [
+          [write('src/api/a.txt'), turn],
+          [commit('op-uncom-0001', ['src/api/a.txt']), turn],
+        ],
+      },
+      {},
+      {},
+      sessionsEndAfterFiles(),
+    );
     // Outside the claims: the watcher's, so the step neither names it nor waits on it for the gate.
     mkdirSync(join(engine.repoPath, 'src/ui'), { recursive: true });
     writeFileSync(join(engine.repoPath, 'src/ui/elsewhere.txt'), 'x');
@@ -3674,12 +3688,17 @@ describe('a step that ends with changes in its claims', () => {
   });
 
   it("leaves what the checkout held before the task first ran, naming only the task's own change", async () => {
-    engine = await createTestEngine({
-      Alpha: [
-        [write('src/api/a.txt'), turn],
-        [commit('op-uncom-0002', ['src/api/a.txt']), turn],
-      ],
-    });
+    engine = await createTestEngine(
+      {
+        Alpha: [
+          [write('src/api/a.txt'), turn],
+          [commit('op-uncom-0002', ['src/api/a.txt']), turn],
+        ],
+      },
+      {},
+      {},
+      sessionsEndAfterFiles(),
+    );
     // The builder's edit in a shared checkout, inside the task's claims and older than the task.
     mkdirSync(join(engine.repoPath, 'src/api'), { recursive: true });
     writeFileSync(join(engine.repoPath, 'src/api/builder.txt'), 'theirs');
@@ -3699,30 +3718,35 @@ describe('a step that ends with changes in its claims', () => {
   });
 
   it('finishes on its own commit once its session leaves an edit another writer made while it ran', async () => {
-    engine = await createTestEngine({
-      Alpha: [
-        [
-          write('src/api/a.txt'),
-          { do: 'await_signal', name: 'builder-wrote' },
-          commit('op-uncom-0003', ['src/api/a.txt']),
-          turn,
-        ],
-        [
-          {
-            do: 'mcp',
-            tool: 'report_deviation',
-            args: {
-              opId: 'op-uncom-0004',
-              cause: 'Another writer is editing this checkout.',
-              severity: 'warn',
-              reason: 'This task never changed src/api/builder.txt.',
-              leaveUncommitted: ['src/api/builder.txt'],
+    engine = await createTestEngine(
+      {
+        Alpha: [
+          [
+            write('src/api/a.txt'),
+            { do: 'await_signal', name: 'builder-wrote' },
+            commit('op-uncom-0003', ['src/api/a.txt']),
+            turn,
+          ],
+          [
+            {
+              do: 'mcp',
+              tool: 'report_deviation',
+              args: {
+                opId: 'op-uncom-0004',
+                cause: 'Another writer is editing this checkout.',
+                severity: 'warn',
+                reason: 'This task never changed src/api/builder.txt.',
+                leaveUncommitted: ['src/api/builder.txt'],
+              },
             },
-          },
-          turn,
+            turn,
+          ],
         ],
-      ],
-    });
+      },
+      {},
+      {},
+      sessionsEndAfterFiles(),
+    );
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
     // The builder edits inside the task's claims after the task first launched.
@@ -4203,20 +4227,25 @@ describe('a step that ends with changes in its claims', () => {
       { do: 'await_signal' as const, name: `left-${String(n)}` },
       turn,
     ];
-    engine = await createTestEngine({
-      Alpha: [
-        [
-          write('src/api/a.txt'),
-          commit('op-uncom-left-0', ['src/api/a.txt']),
-          { do: 'await_signal', name: 'left-0' },
-          turn,
+    engine = await createTestEngine(
+      {
+        Alpha: [
+          [
+            write('src/api/a.txt'),
+            commit('op-uncom-left-0', ['src/api/a.txt']),
+            { do: 'await_signal', name: 'left-0' },
+            turn,
+          ],
+          leave(1),
+          leave(2),
+          leave(3),
+          leave(4),
         ],
-        leave(1),
-        leave(2),
-        leave(3),
-        leave(4),
-      ],
-    });
+      },
+      {},
+      {},
+      sessionsEndAfterFiles(),
+    );
     const { workstream } = engine.addTask('Alpha');
     const deviations = () => engine.store.db.select().from(schema.deviations).all().length;
     engine.launch(workstream.id);
@@ -4247,10 +4276,90 @@ describe('a step that ends with changes in its claims', () => {
     expect(ws(workstream.id).state).toBe('DONE');
   });
 
-  it('keeps charging a task with its own uncommitted change when it ran before its start was recorded', async () => {
-    engine = await createTestEngine({
-      Alpha: [[write('src/api/a.txt'), turn], [turn]],
+  // A file another writer leaves after the session ended: its time is ahead of the session's end.
+  const writeAfterSession = (path: string): void => {
+    writeFileSync(join(engine.repoPath, path), 'theirs');
+    const later = (Date.now() + 60 * 60_000) / 1000;
+    utimesSync(join(engine.repoPath, path), later, later);
+  };
+
+  // Value: protects=a lane is not failed for another writer's edits made after its session ended;
+  // fails_when=verify charges an attempt for a path written after the session ended;
+  // why_new=escaped bug: two Ampsio tasks failed retry_limit on 2026-12-03 for files other writers left;
+  // no_claim=does not prove behavior with a live gate or the real Ampsio dev stack
+  it("sends back only the session's own uncommitted file, never one written after it ended, and charges it once", async () => {
+    engine = await createTestEngine(
+      {
+        Alpha: [
+          [write('src/api/a.txt'), { do: 'await_signal', name: 'session-ending' }, turn],
+          [commit('op-after-0001', ['src/api/a.txt']), turn],
+        ],
+      },
+      {},
+      {},
+      sessionsEndAfterFiles(),
+    );
+    const { workstream } = engine.addTask('Alpha');
+    engine.launch(workstream.id);
+    await waitFor(() => existsSync(join(engine.repoPath, 'src/api/a.txt')) || undefined);
+    writeAfterSession('src/api/theirs.txt');
+    engine.adapter.signal('session-ending');
+    await engine.runner.idle();
+
+    expect(ws(workstream.id).nextAction).toEqual({
+      kind: 'uncommitted',
+      paths: ['src/api/a.txt'],
     });
+    expect(ws(workstream.id).attempt).toBe(1);
+  });
+
+  it('finishes the step and posts a notice when the only uncommitted claimed file was written after the session ended', async () => {
+    engine = await createTestEngine(
+      {
+        Alpha: [
+          [
+            write('src/api/a.txt'),
+            commit('op-after-0002', ['src/api/a.txt']),
+            { do: 'await_signal', name: 'session-ending' },
+            turn,
+          ],
+        ],
+      },
+      {},
+      {},
+      sessionsEndAfterFiles(),
+    );
+    const { workstream } = engine.addTask('Alpha');
+    engine.launch(workstream.id);
+    await waitFor(
+      () =>
+        engine.adapter.observations.some(
+          (o) => o.kind === 'mcp_result' && o.detail['tool'] === 'commit',
+        ) || undefined,
+    );
+    writeAfterSession('src/api/theirs.txt');
+    engine.adapter.signal('session-ending');
+    await engine.runner.idle();
+
+    expect(ws(workstream.id)).toMatchObject({ state: 'DONE', attempt: 0 });
+    expect(noticesPosted(engine.store.db)).toMatchObject([
+      {
+        key: `written-after-session:${workstream.id}`,
+        tone: 'warning',
+        projectId: engine.project.id,
+        taskId: ws(workstream.id).taskId,
+      },
+    ]);
+    expect(noticesPosted(engine.store.db)[0]?.body).toContain('src/api/theirs.txt');
+  });
+
+  it('keeps charging a task with its own uncommitted change when it ran before its start was recorded', async () => {
+    engine = await createTestEngine(
+      { Alpha: [[write('src/api/a.txt'), turn], [turn]] },
+      {},
+      {},
+      sessionsEndAfterFiles(),
+    );
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
     await engine.runner.idle();
@@ -4268,9 +4377,12 @@ describe('a step that ends with changes in its claims', () => {
 
   it('fails the step once it has been sent back as many times as the fix limit allows', async () => {
     const uncommitted = [write('src/api/a.txt'), turn];
-    engine = await createTestEngine({
-      Alpha: [uncommitted, uncommitted, uncommitted, uncommitted],
-    });
+    engine = await createTestEngine(
+      { Alpha: [uncommitted, uncommitted, uncommitted, uncommitted] },
+      {},
+      {},
+      sessionsEndAfterFiles(),
+    );
     const { workstream } = engine.addTask('Alpha');
     const finished = (): boolean => ['DONE', 'FAILED'].includes(ws(workstream.id).state);
     for (let run = 0; run < 4 && !finished(); run += 1) {
@@ -6760,7 +6872,12 @@ describe('the base merge leaving conflict markers in a task that used its fix at
         return Promise.resolve({ kind: 'up_to_date', note: null });
       },
     };
-    engine = await createTestEngine({ Alpha: script }, {}, { baseUpdates });
+    engine = await createTestEngine(
+      { Alpha: script },
+      {},
+      { baseUpdates },
+      sessionsEndAfterFiles(),
+    );
     const batch = engine.state.write((ctx) =>
       insertBatch(ctx, { projectId: engine.project.id, title: 'Greetings', baseBranch: 'main' }),
     );
