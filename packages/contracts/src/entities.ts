@@ -575,6 +575,29 @@ export const LOCAL_COPY_DEFAULT_NEEDS =
 /** The longest command a project setting holds: a copy's app command may carry a proxy and a dev server. */
 export const PROJECT_COMMAND_MAX_CHARS = 6000;
 
+/**
+ * A new project's placement with what it left out filled in: separate copies wherever it can run
+ * them, which is pull request delivery, or local delivery with a gate command, since a local copy
+ * lands only after the gate runs. A project that can't run them works in its one checkout.
+ */
+function resolvedPlacement(p: {
+  readonly delivery: Delivery;
+  readonly gateCommand: string | null;
+  readonly workspaceMode?: WorkspaceMode | undefined;
+  readonly localCopies?: boolean | undefined;
+}): { workspaceMode: WorkspaceMode; localCopies: boolean } {
+  const localCopies =
+    p.localCopies ??
+    (p.delivery === Delivery.Local &&
+      p.gateCommand !== null &&
+      p.workspaceMode !== WorkspaceMode.Shared);
+  const canCopy = p.delivery === Delivery.PullRequest || (localCopies && p.gateCommand !== null);
+  return {
+    workspaceMode: p.workspaceMode ?? (canCopy ? WorkspaceMode.Worktree : WorkspaceMode.Shared),
+    localCopies,
+  };
+}
+
 export const ProjectInput = z
   .object({
     name: z.string().min(1),
@@ -662,16 +685,21 @@ export const ProjectInput = z
      */
     sandboxDocker: z.boolean().default(false),
     /**
-     * Where a new task works unless it says otherwise: the one checkout, or a git worktree of its
-     * own (pull request delivery, or local delivery with separate copies on and a gate command).
+     * Where a new task works unless it says otherwise: a git worktree of its own, or the one
+     * checkout. Left out, it is a separate copy wherever the project can run one (pull request
+     * delivery, or local delivery with a gate command), and the one checkout otherwise. Asking for
+     * copies on a local project with a gate command and `localCopies` left out turns copies on.
      */
-    workspaceMode: z.enum(WorkspaceMode).default(WorkspaceMode.Shared),
+    workspaceMode: z.enum(WorkspaceMode).optional(),
     /** Ignored directories of the main checkout a new worktree gets copies of. */
     worktreeSeed: WorktreeSeed.default(() => [...DEFAULT_WORKTREE_SEED]),
     /** Area and hazard names whose tasks are proposed a separate copy. */
     isolate: Isolate.default(() => [...DEFAULT_ISOLATE]),
-    /** Allows a separate copy for a task of a local-delivery project. */
-    localCopies: z.boolean().default(false),
+    /**
+     * Allows a separate copy for a task of a local-delivery project. Left out, it is on for a local
+     * project with a gate command unless the project asks for the one checkout.
+     */
+    localCopies: z.boolean().optional(),
     /** Run when a copy is retired; optional, and a copy without one is retired with nothing to run. */
     copyTeardownCommand: z.string().min(1).max(PROJECT_COMMAND_MAX_CHARS).nullable().default(null),
     /** Prints a separate copy's own app address; null when copies serve no app of their own. */
@@ -702,15 +730,20 @@ export const ProjectInput = z
     checkAreaRoles(p.areas, ctx);
   })
   .refine(
-    (p) =>
-      p.workspaceMode !== WorkspaceMode.Worktree ||
-      p.delivery === Delivery.PullRequest ||
-      (p.localCopies && p.gateCommand !== null),
+    (p) => {
+      const { workspaceMode, localCopies } = resolvedPlacement(p);
+      return (
+        workspaceMode !== WorkspaceMode.Worktree ||
+        p.delivery === Delivery.PullRequest ||
+        (localCopies && p.gateCommand !== null)
+      );
+    },
     {
       message: LOCAL_COPY_DEFAULT_NEEDS,
       path: ['workspaceMode'],
     },
-  );
+  )
+  .transform((p) => ({ ...p, ...resolvedPlacement(p) }));
 export type ProjectInput = z.input<typeof ProjectInput>;
 export type ProjectConfig = z.output<typeof ProjectInput>;
 

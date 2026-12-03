@@ -21,6 +21,7 @@ import {
   WorkstreamFailure,
   WorkstreamState,
   WorkstreamStep,
+  WorkspaceMode,
   type BatchId,
   type ProjectId,
   type TaskId,
@@ -1103,6 +1104,8 @@ function seedProject(spec: ProjectSpec, accountId: ReturnType<typeof demoAccount
       gateCommand: 'pnpm test',
       areas: spec.areas.map((name) => ({ name, globs: [`${name}/**`] })),
       delivery: spec.delivery,
+      // The demo seeds its runs and batches by hand in the one checkout.
+      workspaceMode: WorkspaceMode.Shared,
       accountId,
     }),
   );

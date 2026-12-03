@@ -7,18 +7,23 @@ const PULL_REQUEST_LINE =
 const LOCAL_LINE =
   '10db commits straight to the branch checked out in this folder. Nothing goes to GitHub.';
 
-/** One radio choice as a card: its title, a "Recommended" mark when asked, and a line or two under it. */
+/**
+ * One radio choice as a card: its title, a "Recommended" or "Experimental" mark when asked, and a
+ * line or two under it.
+ */
 export function ChoiceCard({
   value,
   title,
   lines,
   recommended = false,
+  experimental = false,
   disabled = false,
 }: {
   readonly value: string;
   readonly title: string;
   readonly lines: readonly string[];
   readonly recommended?: boolean;
+  readonly experimental?: boolean;
   readonly disabled?: boolean;
 }) {
   return (
@@ -31,6 +36,11 @@ export function ChoiceCard({
             {recommended ? (
               <Badge size="sm" variant="light">
                 Recommended
+              </Badge>
+            ) : null}
+            {experimental ? (
+              <Badge size="sm" variant="light" color="orange">
+                Experimental
               </Badge>
             ) : null}
           </Group>

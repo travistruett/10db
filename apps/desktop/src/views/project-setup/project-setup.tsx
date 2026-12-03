@@ -25,7 +25,7 @@ import { DeliveryField } from './delivery-field';
 import { pullRequestBlock } from './delivery-availability';
 import { FolderField, type FolderState } from './folder-field';
 import { GateField } from './gate-field';
-import { recommendedMode, WhereTasksWorkField } from './where-tasks-work-field';
+import { WhereTasksWorkField } from './where-tasks-work-field';
 import { RegistryHostsField } from './registry-hosts-field';
 import { toProjectInput } from './project-input';
 
@@ -180,7 +180,7 @@ export function useProjectSetup(
   const delivery = block !== null ? Delivery.Local : (deliveryChoice ?? Delivery.PullRequest);
   // Commit Directly lands a copy only after the gate runs, so copies there need a gate command.
   const hasGate = typed.gate.trim() !== '';
-  const picked = modeChoice ?? recommendedMode(delivery);
+  const picked = modeChoice ?? WorkspaceMode.Worktree;
   const workspaceMode =
     picked === WorkspaceMode.Worktree && delivery === Delivery.Local && !hasGate
       ? WorkspaceMode.Shared
@@ -247,8 +247,7 @@ export function useProjectSetup(
             value={typed.gate}
             candidates={inspection.gateCandidates}
             onChange={(gate) => {
-              // Clearing the gate takes copies back to Your Folder, and typing one again does not bring them back.
-              if (gate.trim() === '') setModeChoice(null);
+              // Under Commit Directly, clearing the gate shows Your Folder and typing one brings copies back.
               setTyped({ ...typed, gate });
             }}
           />
@@ -267,10 +266,7 @@ export function useProjectSetup(
           <RegistryHostsField hosts={inspection.registryHosts} />
           <DeliveryField
             delivery={delivery}
-            onDelivery={(next) => {
-              setDeliveryChoice(next);
-              setModeChoice(null);
-            }}
+            onDelivery={setDeliveryChoice}
             pullRequestBlock={block}
             branches={inspection.branches}
             baseBranch={typed.baseBranch}

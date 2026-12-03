@@ -170,6 +170,7 @@ export function seedProject(store: Store, overrides: Partial<ProjectInput> = {})
         { name: 'api', globs: ['src/api/**'] },
         { name: 'ui', globs: ['src/ui/**'] },
       ],
+      workspaceMode: 'shared',
       ...overrides,
     });
   }).value;

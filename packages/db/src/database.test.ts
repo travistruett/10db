@@ -266,7 +266,7 @@ describe('migrating a v0.1.0 database', () => {
     ).toThrow(/UNIQUE constraint failed/);
   });
 
-  it('projects default to shared mode with node_modules seeded', () => {
+  it('projects made before copies were the default keep shared mode, with node_modules seeded', () => {
     const rows = db.$client.prepare('SELECT workspace_mode, worktree_seed FROM projects').all() as {
       workspace_mode: string;
       worktree_seed: string;
