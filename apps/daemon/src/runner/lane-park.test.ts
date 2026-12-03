@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ClaimKind, WorkstreamState, type WorkstreamId } from '@10db/contracts';
 import {
@@ -19,6 +19,7 @@ import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery
 import { SecretHandling, type Git } from '../git';
 import { createParkSweep } from '../scheduler';
 import { parkLane, ParkReason, type OwedPark } from './lane-park';
+import { sweepStrandedLanes } from './lane-stranded';
 
 let h: DeliveryHarness;
 afterEach(() => {
@@ -223,5 +224,127 @@ describe('parking a lane run in Your folder', () => {
     expect(parked).toMatchObject({ kind: 'kept' });
     expect(h.git$('show', `${lane}:src/api/uncommitted.ts`)).toBe('edited');
     expect(existsSync(join(h.repo, 'src/api/uncommitted.ts'))).toBe(false);
+  });
+
+  // Value: protects=files an idle run with no claim left in Your folder go back to the base and are
+  // recorded as its task's kept work, so other tasks' gates stop reading them and its start puts them
+  // back; fails_when=such files stay in the folder, are reset with no record, or a working or verifying
+  // run's files are taken; why_new=an escaped bug (queued runs' unclaimed files failed every gate in a
+  // builder's folder) in recovery and git (core); no_claim=when the sweep runs or the put-back itself.
+  it('takes idle unclaimed runs’ lane files out of the folder and records them as kept work', async () => {
+    const writeLate = { tip: '' };
+    h = createDeliveryHarness(
+      {},
+      {
+        wrapGit: (git: Git): Git => ({
+          ...git,
+          // Runs for each run after its files were matched to its lane tip, and before the restore.
+          filesChangedBetween: (repo, from, tip) => {
+            if (tip === writeLate.tip)
+              writeFileSync(join(h.repo, 'src/api/late.ts'), 'written since\n');
+            return git.filesChangedBetween(repo, from, tip);
+          },
+        }),
+      },
+    );
+    h.commit('src/api/base.ts', 'base\n');
+    const base = h.git$('rev-parse', 'HEAD');
+    const idle = (title: string, area: string, next: 'start' | 'verify'): WorkstreamId => {
+      const task = h.addTask(title, { areas: [area] });
+      return h.state.write((ctx) => {
+        const ws = insertWorkstream(ctx, task.id, {
+          first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+        });
+        patchWorkstream(ctx, ws.id, null, {
+          branch: 'main',
+          laneBranch: `10db/lane/${ws.id.slice(-8)}`,
+          nextAction: { kind: next },
+        });
+        return ws.id;
+      });
+    };
+    const commitOn = async (id: WorkstreamId, files: Record<string, string>): Promise<string> => {
+      for (const [path, text] of Object.entries(files)) {
+        mkdirSync(join(h.repo, path, '..'), { recursive: true });
+        writeFileSync(join(h.repo, path), text);
+      }
+      const lane = `10db/lane/${id.slice(-8)}`;
+      await h.git.commitOnBranch({
+        repo: h.repo,
+        branch: lane,
+        checkedOut: 'main',
+        startAt: base,
+        paths: Object.keys(files),
+        message: 'The run’s commit',
+        opId: `op-${id.slice(-8)}`,
+        secrets: SecretHandling.LeaveOut,
+      });
+      return h.git$('rev-parse', lane);
+    };
+    const alpha = idle('Alpha', 'api', 'start');
+    const beta = idle('Beta', 'ui', 'start');
+    const checking = idle('Gamma', 'api', 'verify');
+    const alphaTip = await commitOn(alpha, {
+      'src/api/alpha.ts': 'alpha\n',
+      'src/api/edited.ts': 'alpha\n',
+      'src/shared.ts': 'both\n',
+    });
+    const betaTip = await commitOn(beta, { 'src/ui/beta.ts': 'beta\n', 'src/shared.ts': 'both\n' });
+    await commitOn(checking, { 'src/api/checking.ts': 'checking\n' });
+    // A run that failed at its gate still names the gate as its next step; its gate is over.
+    const failed = idle('Epsilon', 'api', 'verify');
+    const failedTip = await commitOn(failed, { 'src/api/failed.ts': 'failed\n' });
+    h.state.write((ctx) => {
+      transitionWorkstream(ctx, failed, { to: WorkstreamState.Starting, fence: null });
+      transitionWorkstream(ctx, failed, { to: WorkstreamState.Running, fence: null });
+      transitionWorkstream(ctx, failed, { to: WorkstreamState.Failed, fence: null });
+    });
+    // A working run of another task holds the area Beta's file is in, and has a file of its own there.
+    const working = idle('Delta', 'ui', 'start');
+    h.state.write((ctx) => {
+      const claimed = acquireClaims(ctx, {
+        projectId: h.project.id,
+        workstreamId: working,
+        requests: [{ kind: ClaimKind.Area, name: 'ui' }],
+        leaseExpiresAt: '2999-01-01T00:00:00.000Z',
+      });
+      if (!claimed.ok) throw new Error('the claim was refused');
+      transitionWorkstream(ctx, working, { to: WorkstreamState.Starting, fence: null });
+      transitionWorkstream(ctx, working, { to: WorkstreamState.Running, fence: null });
+    });
+    writeFileSync(join(h.repo, 'src/ui/delta.ts'), 'delta\n');
+    // Edited since the lane's commit: no lane's bytes, so nobody's to move.
+    writeFileSync(join(h.repo, 'src/api/edited.ts'), 'edited by hand\n');
+
+    // A file written after the sweep matched it to its lane tip holds bytes on no branch.
+    const late = idle('Zeta', 'api', 'start');
+    writeLate.tip = await commitOn(late, { 'src/api/late.ts': 'late\n' });
+    const moved = await sweepStrandedLanes(
+      h.ctx,
+      h.project.id,
+      () => false,
+      () => () => undefined,
+      new AbortController().signal,
+    );
+
+    expect(moved).toEqual([
+      'src/api/alpha.ts',
+      'src/api/failed.ts',
+      'src/shared.ts',
+      'src/ui/beta.ts',
+    ]);
+    for (const gone of moved) expect(existsSync(join(h.repo, gone))).toBe(false);
+    expect(existsSync(join(h.repo, 'src/api/edited.ts'))).toBe(true);
+    expect(existsSync(join(h.repo, 'src/ui/delta.ts'))).toBe(true);
+    expect(readFileSync(join(h.repo, 'src/api/late.ts'), 'utf8')).toBe('written since\n');
+    // A run about to be verified keeps its files: the verification reads them.
+    expect(existsSync(join(h.repo, 'src/api/checking.ts'))).toBe(true);
+    const kept = (id: WorkstreamId) =>
+      getTaskKeptWork(h.store.db, getWorkstreamRow(h.store.db, id).taskId);
+    expect(kept(alpha)).toMatchObject({ keptSha: alphaTip, keptBaseSha: base });
+    expect(kept(alpha)?.claims).toContainEqual({ kind: ClaimKind.Area, name: 'api' });
+    expect(kept(beta)).toMatchObject({ keptSha: betaTip, keptBaseSha: base });
+    expect(kept(failed)).toMatchObject({ keptSha: failedTip });
+    expect(kept(checking)).toBeNull();
   });
 });
