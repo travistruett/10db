@@ -1,4 +1,6 @@
 import {
+  TopicEvery,
+  type Effort,
   RadarSearchDto,
   RadarSearchStatusDto,
   RadarSettingsDto,
@@ -182,6 +184,51 @@ export function useDeleteTopic(id: ResearchTopicId) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: radarKeys.all });
       void queryClient.invalidateQueries({ queryKey: chatKeys.all });
+    },
+  });
+}
+
+/**
+ * Watch weekly: an idea saved as a topic and its first run started, through the draft, Save Topic and Run Now
+ * the editor uses. A template on a monthly or daily rhythm is moved to weekly; a release watch checks weekly.
+ */
+export function useStartWatch() {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async ({
+      draft,
+      model,
+      effort,
+    }: {
+      readonly draft: StartTopicDraftBody;
+      readonly model: string | null;
+      readonly effort: Effort | null;
+    }) => {
+      const made = await readJson(
+        await client.radar.topics.draft.$post({ json: draft }),
+        ResearchTopicDto,
+      );
+      const param = { id: made.id };
+      const everyDay =
+        made.rhythm !== null &&
+        (made.rhythm.every === TopicEvery.Daily || made.rhythm.every === TopicEvery.Monthly);
+      const patch: ResearchTopicPatch = {
+        ...(everyDay ? { rhythm: { every: TopicEvery.Weekly, weekday: 1, time: '09:00' } } : {}),
+        ...(model === null ? {} : { model }),
+        ...(effort === null ? {} : { effort }),
+      };
+      if (Object.keys(patch).length > 0)
+        await readJson(
+          await client.radar.topics[':id'].$patch({ param, json: patch }),
+          ResearchTopicDto,
+        );
+      await readJson(await client.radar.topics[':id'].save.$post({ param }), ResearchTopicDto);
+      return readJson(await client.radar.topics[':id'].run.$post({ param }), ResearchRunDto);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: radarKeys.all });
     },
   });
 }

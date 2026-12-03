@@ -12,6 +12,7 @@ import {
   useStartTopic,
   type TopicStart,
 } from './topic-templates';
+import type { TopicIdea } from './topic-idea';
 import classes from './new-topic-modal.module.css';
 
 function Option({
@@ -108,12 +109,18 @@ export function NewTopicModal({
   onClose,
   project,
   onStarted,
+  onIdea,
 }: {
   readonly opened: boolean;
   readonly onClose: () => void;
   readonly project: ProjectId | null;
   /** After a choice, before New Topic opens: the rail's sheet closes. */
   readonly onStarted?: () => void;
+  /**
+   * Where a recommendation or template goes when picked: written into the Radar box as a ready check. Without it
+   * (the panel's New Topic) a pick opens the editor.
+   */
+  readonly onIdea?: (idea: TopicIdea) => void;
 }) {
   const startTopic = useStartTopic(project);
   const navigate = useNavigate();
@@ -138,10 +145,19 @@ export function NewTopicModal({
   const start = (how?: TopicStart): void => {
     onClose();
     onStarted?.();
+    if (how?.starter !== undefined && onIdea !== undefined) {
+      onIdea({ kind: 'template', starter: how.starter, project, watch: false });
+      return;
+    }
     startTopic(how);
   };
   const startRecommended = (chosen: ProjectId, recommendation: TopicRecommendation): void => {
     setFailure(null);
+    if (onIdea !== undefined) {
+      onClose();
+      onIdea({ kind: 'recommendation', recommendation, project: chosen, watch: false });
+      return;
+    }
     startDraft
       .mutateAsync({
         projects: { ids: [chosen] },

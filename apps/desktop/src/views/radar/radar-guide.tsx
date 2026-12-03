@@ -130,7 +130,8 @@ export function RadarWorksGuide({ guide }: { readonly guide: PageGuideHandle }) 
       steps={[
         {
           title: 'A topic or a question starts a run.',
-          caption: 'A topic runs on its rhythm; a Check question runs once.',
+          caption:
+            'A topic runs on its rhythm; a Check question runs once. An idea from Ideas fills the box as a question: Check it once, or turn on Watch weekly to keep it as a topic.',
           picture: <AskPicture />,
         },
         {

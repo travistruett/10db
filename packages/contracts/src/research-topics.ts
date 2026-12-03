@@ -191,6 +191,8 @@ export const TopicRecommendation = z.strictObject({
   displayName: z.string().min(1).max(80),
   /** The evidence, in the builder's words: what the project uses, and in which manifest. */
   why: z.string().min(1).max(300),
+  /** The version the project pins, only when its manifest names one exactly. */
+  version: z.string().nullable(),
 });
 export type TopicRecommendation = z.infer<typeof TopicRecommendation>;
 

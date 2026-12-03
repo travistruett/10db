@@ -1135,8 +1135,25 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await page.getByRole('region', { name: 'Check' }).getByRole('button', { name: 'Ideas' }).click();
   const newTopic = page.getByRole('dialog', { name: 'New Topic' });
   await expect(newTopic.getByRole('button', { name: /Claude Code releases/ })).toBeVisible();
-  await page.keyboard.press('Escape');
+  // Picking a recommendation closes Ideas and writes a ready check into the box, with the pinned version, and runs
+  // nothing; Customize… opens the editor on the same idea.
+  await newTopic.getByRole('button', { name: /^Mantine releases/ }).click();
   await expect(newTopic).toHaveCount(0);
+  await expect(box).toHaveValue(
+    'What changed in Mantine since 9.8.0 that matters to sessions-radar?',
+  );
+  await expect(page.getByRole('switch', { name: 'Watch weekly' })).not.toBeChecked();
+  await page.getByRole('button', { name: 'Customize…' }).click();
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(
+    'Mantine releases',
+    { timeout: 60_000 },
+  );
+  await page.getByRole('button', { name: 'Discard Draft' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Discard Draft' }).click();
+  await expect(page).toHaveURL(/\/radar$/);
+  // Clearing the box drops the idea and its toggle.
+  await box.fill('');
+  await expect(page.getByRole('switch', { name: 'Watch weekly' })).toHaveCount(0);
   await expect(page.getByText('Nothing to read yet')).toHaveCount(0);
   // The project field starts on the rail's project. A press on a row picks only that row, so picking another
   // project never quietly checks two; a row's tick adds it to the others.
@@ -1489,6 +1506,21 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await page.getByRole('button', { name: 'Discard Draft' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Discard Draft' }).click();
   await expect(page).toHaveURL(/\/radar$/);
+  // Watch weekly on an idea: Check saves it as a topic, which the rail lists, and starts its first run.
+  await page.getByRole('region', { name: 'Check' }).getByRole('button', { name: 'Ideas' }).click();
+  await page
+    .getByRole('dialog', { name: 'New Topic' })
+    .getByRole('button', { name: /^Mantine releases/ })
+    .click();
+  await page.getByRole('switch', { name: 'Watch weekly' }).check({ force: true });
+  await page
+    .getByRole('region', { name: 'Check' })
+    .getByRole('button', { name: 'Check', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/radar\/runs\/rrn_/);
+  await expect(
+    page.getByRole('navigation', { name: 'Radar panel' }).getByText('Mantine releases').first(),
+  ).toBeVisible();
 
   // Settings › Radar lists the web each account has.
   await page.goto('/settings/radar');

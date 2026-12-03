@@ -13,6 +13,7 @@ import { RADAR_GUIDE, RadarGuide } from './radar-guide';
 import { HomeReports, homeReports } from './report-lists';
 import { ResearchBox } from './research-box';
 import { NewTopicModal } from './new-topic-modal';
+import { ideaQuestion, type TopicIdea } from './topic-idea';
 import { isReadyToRead } from './run-words';
 import { useSeenReports } from './seen-reports';
 
@@ -50,6 +51,8 @@ export function RadarHome({
   const seen = useSeenReports();
   const [text, setText] = useState('');
   const [creating, setCreating] = useState(false);
+  // An Ideas pick fills the box and waits there; clearing the box drops it.
+  const [idea, setIdea] = useState<TopicIdea | null>(null);
   // Until the builder picks, the box's project follows the rail's.
   const [picked, setChecked] = useState<CheckedAgainst | null>(null);
   const checked = picked ?? startingChecked(railProject);
@@ -68,7 +71,12 @@ export function RadarHome({
           <ResearchBox
             projects={projects}
             text={text}
-            onText={setText}
+            onText={(next) => {
+              setText(next);
+              if (next.trim() === '') setIdea(null);
+            }}
+            idea={idea}
+            onIdea={setIdea}
             checked={checked}
             onChecked={setChecked}
             fieldRef={field}
@@ -115,6 +123,14 @@ export function RadarHome({
         )}
       </Stack>
       <NewTopicModal
+        onIdea={(picked) => {
+          setIdea(picked);
+          const project = picked.project ?? (checked.length === 1 ? checked[0] : undefined);
+          const name = projects.find((p) => p.id === project)?.name ?? 'your project';
+          setText(ideaQuestion(picked, name));
+          if (picked.project !== null) setChecked([picked.project]);
+          field.current?.focus();
+        }}
         opened={creating}
         onClose={() => {
           setCreating(false);

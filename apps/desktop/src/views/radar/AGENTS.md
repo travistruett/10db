@@ -10,7 +10,14 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
 - New Topic (`new-topic-modal.tsx`, from the panel's New Topic and Ideas, the sparkles beside Check) is the one place
   a topic starts: Help Me Draft, the templates (`topic-templates.tsx`: names, lines, rhythms) or Start From Scratch.
   A "For <project>" section leads it (one per project with any, three at most) with the release watches the daemon
-  recommends from the project's manifests; one starts a draft and opens `/radar/topics/<id>?recommended=1`.
+  recommends from the project's manifests; from the panel one starts a draft and opens `/radar/topics/<id>?recommended=1`.
+  From Home (`onIdea`) a recommendation or template instead fills the Check box with a ready question
+  (`topic-idea.ts`: `ideaQuestion`; the recommendation's pinned `version` gives "since 9.8.0", dropped when unknown; a
+  template's `question` is in `STARTER_CARDS`), sets the project picker to the idea's project and runs nothing. While
+  the box holds an idea its bar shows Customize… (the draft and editor above, prefilled) and a Watch weekly switch;
+  with it on, Check saves the idea as a topic through the draft, Save and Run Now endpoints (`useStartWatch`: a
+  template on a daily or monthly rhythm is moved to weekly; the chip's model and effort are set on the topic) and
+  opens the first run's report; off, it runs a one-off check. Clearing the box drops the idea.
 - Panel (`radar-panel.tsx`): the bar (`shell/panel-actions.tsx`: New Topic), search, a Home
   row (with "N to read"), then `FolderGroup`s (`shell/folder-group.tsx`, fold kept by `shell/collapsed-projects.ts`)
   only for projects with work: Across projects first when it has any, then a folder per project holding its topics

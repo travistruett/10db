@@ -4,14 +4,16 @@ import {
   type ProjectViewDto,
   type ResearchRunDto,
 } from '@10db/contracts';
-import { Box, Button, Text, Tooltip } from '@mantine/core';
+import { Anchor, Box, Button, Group, Switch, Text, Tooltip } from '@mantine/core';
 import { useState, type ReactNode, type RefObject } from 'react';
 import { useStartResearchRun } from '../../daemon/radar-queries';
+import { useStartWatch } from '../../daemon/radar-topic-queries';
 import { Composer } from '../../conversation/composer';
 import { applyDraftChange, type Draft, type DraftChange } from '../../conversation/drafts';
 import { ProjectsField } from '../../shell/project-picker';
 import { projectsOf, type CheckedAgainst } from './check-against';
 import { RadarModelChip } from './radar-model-chip';
+import { ideaDraftBody, useCustomizeIdea, type TopicIdea } from './topic-idea';
 import { useRunAccount } from './run-account';
 
 /** Past this many characters a count shows under the field. */
@@ -40,6 +42,8 @@ export function ResearchBox({
   fieldRef,
   onStarted,
   secondary,
+  idea,
+  onIdea,
 }: {
   readonly projects: readonly ProjectViewDto[];
   readonly text: string;
@@ -50,8 +54,13 @@ export function ResearchBox({
   readonly onStarted: (run: ResearchRunDto) => void;
   /** A control beside Check (Ideas). */
   readonly secondary?: ReactNode;
+  /** An Ideas pick the box holds: Watch weekly and Customize… show while there is one. */
+  readonly idea: TopicIdea | null;
+  readonly onIdea: (idea: TopicIdea) => void;
 }) {
   const start = useStartResearchRun();
+  const startWatch = useStartWatch();
+  const customize = useCustomizeIdea();
   const length = text.trim().length;
   const tooLong = length > RESEARCH_INPUT_MAX;
   const body = projectsOf(checked, projects);
@@ -68,13 +77,20 @@ export function ResearchBox({
   const draft: Draft = { text, mentions: [], pictures: [] };
   // The composer clears the input as it sends and puts the text back when this rejects with the daemon's words.
   const submit = async (sent: Draft): Promise<void> => {
-    if (!canStart || start.isPending) return;
+    if (!canStart || start.isPending || startWatch.isPending) return;
     try {
-      const run = await start.mutateAsync({
-        text: sent.text.trim(),
-        projects: body,
-        ...(picked === null ? {} : { model: picked.model, effort: picked.effort }),
-      });
+      const run =
+        idea?.watch === true
+          ? await startWatch.mutateAsync({
+              draft: ideaDraftBody(idea, body),
+              model: picked?.model ?? null,
+              effort: picked?.effort ?? null,
+            })
+          : await start.mutateAsync({
+              text: sent.text.trim(),
+              projects: body,
+              ...(picked === null ? {} : { model: picked.model, effort: picked.effort }),
+            });
       onStarted(run);
     } catch (error) {
       setFailure(error instanceof Error ? error.message : String(error));
@@ -119,11 +135,35 @@ export function ResearchBox({
         }
         actions={
           <>
+            {idea === null ? null : (
+              <Group gap="xs" wrap="nowrap">
+                <Anchor
+                  component="button"
+                  type="button"
+                  size="xs"
+                  onClick={() => {
+                    customize(idea).catch((error: unknown) => {
+                      setFailure(error instanceof Error ? error.message : String(error));
+                    });
+                  }}
+                >
+                  Customize…
+                </Anchor>
+                <Switch
+                  size="xs"
+                  label="Watch weekly"
+                  checked={idea.watch}
+                  onChange={(event) => {
+                    onIdea({ ...idea, watch: event.currentTarget.checked });
+                  }}
+                />
+              </Group>
+            )}
             {secondary}
             <Tooltip label="⌘↵" openDelay={500}>
               <Button
                 disabled={!canStart}
-                loading={start.isPending}
+                loading={start.isPending || startWatch.isPending}
                 onClick={() => {
                   // As the composer sends: the words leave the input and come back if the run is refused.
                   onText('');
