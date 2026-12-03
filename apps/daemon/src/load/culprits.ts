@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { z } from 'zod';
+import { LsofPid, lsofList, lsofOne, lsofRecords, PartialOutput, runLsof } from '../lsof';
 import { isLaneTempDirName } from '../sandbox';
 import type { Culprit, Owner } from './guard';
 
@@ -69,19 +71,12 @@ export function parsePs(output: string): ProcessRow[] {
   return rows;
 }
 
-/** Reads `lsof -Fn`: a `p<pid>` line, then an `n<path>` line for each open file. */
+/** A process of `lsof -Fn`: its pid and an `n` name for each open file. */
+const OpenFiles = z.object({ p: lsofOne(LsofPid), n: lsofList(z.string()) });
+
+/** Reads `lsof -Fn`: a `p<pid>` line, then an `n<path>` line for each open file. Throws LsofUnreadableError otherwise. */
 export function parseLsof(output: string): Map<number, string[]> {
-  const files = new Map<number, string[]>();
-  let current: string[] | null = null;
-  for (const line of output.split('\n')) {
-    if (line.startsWith('p')) {
-      current = [];
-      files.set(Number(line.slice(1)), current);
-    } else if (line.startsWith('n') && current !== null) {
-      current.push(line.slice(1));
-    }
-  }
-  return files;
+  return new Map(lsofRecords(output, OpenFiles).map((record) => [record.p, record.n]));
 }
 
 /** How long `ps` or `lsof` may run. Together they stay under the guard's `CULPRITS_WAIT_MS`. */
@@ -104,19 +99,13 @@ export function systemProcessSnapshot(): ProcessSnapshot {
     },
     async files(pids) {
       if (pids.length === 0) return new Map();
-      try {
-        const { stdout } = await run('/usr/sbin/lsof', ['-p', pids.join(','), '-Fn'], {
-          env,
-          maxBuffer,
-          ...bounds,
-        });
-        return parseLsof(stdout);
-      } catch (error) {
-        // lsof exits 1 when a listed process ended before it looked, and still prints the others.
-        const stdout = (error as { stdout?: unknown }).stdout;
-        if (typeof stdout === 'string' && stdout.length > 0) return parseLsof(stdout);
-        throw error;
-      }
+      // lsof exits 1 when a listed process ended before it looked, and still prints the others.
+      const stdout = await runLsof(['-p', pids.join(','), '-Fn'], {
+        timeoutMs: SNAPSHOT_TIMEOUT_MS,
+        maxBuffer,
+        partial: PartialOutput.Accept,
+      });
+      return parseLsof(stdout);
     },
   };
 }

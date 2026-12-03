@@ -30,8 +30,10 @@ import { createInboxService } from '../inbox';
 import { silentLogger } from '../log';
 import { listNetworkHosts } from '../permissions';
 import { createGateRunner, type GateRequest, type GateRunner } from '../verify';
+import { checkInstall } from './install-health';
 import { repairLockfile, withoutPnpmfileChecksum } from './lockfile-checksum';
 import { createNodeModulesTemplates, templateKey, templatesRoot } from './node-modules-template';
+import type { NodeResolution } from './node-binary';
 import { readPnpmVersion, resolvePnpm } from './pnpm-binary';
 import {
   createWorktreeDependencies,
@@ -439,6 +441,63 @@ describe('refreshing a worktree’s dependencies', () => {
     expect(requests[1]?.command).toBe(installCommand(join(bin, 'pnpm'), 'update'));
   });
 
+  describe('the node a project pins', () => {
+    const pin = { spec: '26.13.0', source: 'mise.toml' } as const;
+    const nodeDir = (): string => join(tmp.path, 'mise/installs/node/26.13.0/bin');
+
+    function withNode(resolveNode: NodeResolution) {
+      const real = createGateRunner({ sandbox: null, logger: silentLogger });
+      return createWorktreeDependencies({
+        gate: {
+          run: (request) => {
+            requests.push(request);
+            return real.run(request);
+          },
+        },
+        clock: new ManualClock(),
+        dataDir: join(tmp.path, 'data'),
+        sessionEnv: () => ({ PATH: `${bin}:/usr/bin:/bin` }),
+        resolvePnpm: () => Promise.resolve(join(bin, 'pnpm')),
+        nodePin: () => Promise.resolve(pin),
+        resolveNode: () => Promise.resolve(resolveNode),
+        rules: () => [],
+        checkouts: () => [],
+        timeoutMs: 20_000,
+        copyIdOf: () => null,
+      });
+    }
+
+    it('runs the install with the pinned node first on its PATH', async () => {
+      writeFileSync(join(bin, 'pnpm'), `#!/bin/sh\nprintf '%s\\n' "$PATH" >> '${calls}'\n`);
+      chmodSync(join(bin, 'pnpm'), 0o755);
+      withLockfileAndModules();
+      const result = await refresh(withNode({ kind: 'installed', binDir: nodeDir() }));
+      expect(result.kind).toBe('installed');
+      expect(requests[0]?.command).toBe(
+        installCommand(join(bin, 'pnpm'), 'frozen', '.', nodeDir()),
+      );
+      expect(readFileSync(calls, 'utf8').split(':')[0]).toBe(nodeDir());
+    });
+
+    it('fails without running the install, naming the pinned node and how to install it, when it is not installed', async () => {
+      fakePnpm();
+      withLockfileAndModules();
+      const result = await refresh(withNode({ kind: 'missing' }));
+      expect(result).toMatchObject({
+        kind: 'failed',
+        exitCode: 127,
+        installs: 0,
+        unmetNodePin: pin,
+      });
+      if (result.kind !== 'failed') throw new Error('not failed');
+      expect(result.tail).toContain('pins node 26.13.0 (mise.toml)');
+      expect(result.tail).toContain('mise install node@26.13.0');
+      expect(readFileSync(result.logPath, 'utf8')).toContain(result.tail);
+      expect(requests).toEqual([]);
+      expect(existsSync(calls)).toBe(false);
+    });
+  });
+
   it('reports a failed install with its exit code, output and log, the hosts the sandbox blocked it from, and one that outlives its limit as timed out', async () => {
     fakePnpm();
     withLockfileAndModules();
@@ -653,6 +712,7 @@ describe('refreshing a worktree’s dependencies', () => {
 describe('a copy’s node_modules from a template', () => {
   const VERSION = '10.0.0';
   const root = (): string => templatesRoot(join(tmp.path, 'data'));
+  let nodeResolved = 0;
 
   function withTemplates() {
     const real = createGateRunner({ sandbox: null, logger: silentLogger });
@@ -668,6 +728,10 @@ describe('a copy’s node_modules from a template', () => {
       sessionEnv: () => ({ PATH: `${bin}:/usr/bin:/bin`, pnpm_config_store_dir: 'store' }),
       resolvePnpm: () => Promise.resolve(join(bin, 'pnpm')),
       pnpmVersion: () => Promise.resolve(VERSION),
+      resolveNode: () => {
+        nodeResolved += 1;
+        return Promise.resolve({ kind: 'default' });
+      },
       rules: () => [],
       checkouts: () => [worktree],
       timeoutMs: 20_000,
@@ -697,6 +761,7 @@ describe('a copy’s node_modules from a template', () => {
 
   it('never clones for a dependency change or a start over, and clones a template whose lockfile matches otherwise, running no install', async () => {
     fakePnpm();
+    nodeResolved = 0;
     const key = await templateOfLeftPad();
     for (const [name, extra] of [
       ['a dependency change', { mode: 'update' }],
@@ -721,6 +786,8 @@ describe('a copy’s node_modules from a template', () => {
     });
     expect(requests).toEqual([]);
     expect(existsSync(calls)).toBe(false);
+    // Only the two installs above looked for a node; a clone runs no program.
+    expect(nodeResolved).toBe(2);
     expect(readFileSync(join(worktree, 'node_modules/left-pad/index.js'), 'utf8')).toBe(
       'module.exports = 1;\n',
     );
@@ -856,6 +923,7 @@ describe('the lockfile a frozen install is given', () => {
     chmodSync(pnpm, 0o755);
     await withoutPnpmfileChecksum(
       dir,
+      '.',
       join(tmp.path, `backup-${ending.replaceAll(/\W/g, '')}`),
       async () => {
         // Its own process group, so the fake pnpm's `kill -9 0` takes the shell with it, as a timeout does.
@@ -887,11 +955,11 @@ describe('the lockfile a frozen install is given', () => {
     const backup = join(tmp.path, 'left-backup');
     writeFileSync(backup, COMMITTED);
     writeFileSync(join(dir, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n\n");
-    repairLockfile(dir, backup);
+    repairLockfile(dir, '.', backup);
     expect(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')).toBe(COMMITTED);
     writeFileSync(backup, COMMITTED);
     writeFileSync(join(dir, 'pnpm-lock.yaml'), 'a lane edited this\n');
-    repairLockfile(dir, backup);
+    repairLockfile(dir, '.', backup);
     expect(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')).toBe('a lane edited this\n');
   });
 
@@ -901,7 +969,7 @@ describe('the lockfile a frozen install is given', () => {
     writeFileSync(join(dir, 'pnpm-lock.yaml'), COMMITTED);
     const outside = join(tmp.path, 'outside.txt');
     writeFileSync(outside, 'not the daemon to write\n');
-    await withoutPnpmfileChecksum(dir, join(tmp.path, 'linked-backup'), () => {
+    await withoutPnpmfileChecksum(dir, '.', join(tmp.path, 'linked-backup'), () => {
       rmSync(join(dir, 'pnpm-lock.yaml'));
       symlinkSync(outside, join(dir, 'pnpm-lock.yaml'));
       return Promise.resolve();
@@ -910,4 +978,27 @@ describe('the lockfile a frozen install is given', () => {
     expect(lstatSync(join(dir, 'pnpm-lock.yaml')).isFile()).toBe(true);
     expect(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')).toBe(COMMITTED);
   });
+
+  it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')(
+    "leaves alone a lockfile behind a package folder that is a link out of the copy, and its install's health reads as unreadable",
+    async () => {
+      const copy = join(tmp.path, 'copy');
+      const elsewhere = join(tmp.path, 'elsewhere');
+      mkdirSync(join(copy, 'apps'), { recursive: true });
+      mkdirSync(elsewhere, { recursive: true });
+      writeFileSync(join(elsewhere, 'pnpm-lock.yaml'), COMMITTED);
+      symlinkSync(elsewhere, join(copy, 'apps', 'web'));
+      const packageDir = join('apps', 'web');
+      const backup = join(tmp.path, 'swapped-backup');
+      let during = '';
+      await withoutPnpmfileChecksum(copy, packageDir, backup, () => {
+        during = readFileSync(join(elsewhere, 'pnpm-lock.yaml'), 'utf8');
+        return Promise.resolve();
+      });
+      expect.soft(during, 'the lockfile outside the copy, while the install ran').toBe(COMMITTED);
+      expect.soft(existsSync(backup), 'a backup of a lockfile outside the copy').toBe(false);
+      expect.soft(checkInstall(copy, packageDir).kind, 'health').toBe('broken');
+      expect.soft(templateKey(copy, '11.0.0', packageDir), 'template key').toBeNull();
+    },
+  );
 });

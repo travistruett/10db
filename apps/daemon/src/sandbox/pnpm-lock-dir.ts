@@ -90,6 +90,63 @@ export async function sweepPnpmLockDir(
   }
 }
 
+/** How many package-install runs hold each lock directory, by its path. */
+const holders = new Map<string, number>();
+/** The tail of each lock directory's queue of acquires and releases. */
+const queues = new Map<string, Promise<void>>();
+
+/** Runs `task` after every earlier task on `dir`, whether or not those failed. */
+function inQueue(dir: string, task: () => Promise<void>): Promise<void> {
+  const run = (queues.get(dir) ?? Promise.resolve()).then(task);
+  const tail = run.catch(() => undefined);
+  queues.set(dir, tail);
+  void tail.then(() => {
+    if (queues.get(dir) === tail) queues.delete(dir);
+  });
+  return run;
+}
+
+/**
+ * Opens pnpm's lock directory to a package-install run. The first run in sweeps what an earlier run
+ * or a crash left and makes the directory fresh; a run that starts while another still holds it
+ * leaves it alone, since the sweep would take the directory out from under the running pnpm. A
+ * refused acquire holds nothing and needs no release.
+ */
+export function acquirePnpmLockDir(
+  dir: string,
+  privateRoot: string,
+  log?: SweepLog,
+): Promise<void> {
+  return inQueue(dir, async () => {
+    const held = holders.get(dir) ?? 0;
+    if (held === 0) {
+      await sweepPnpmLockDir(dir, privateRoot, log);
+      openPnpmLockDir(dir);
+    }
+    holders.set(dir, held + 1);
+  });
+}
+
+/**
+ * Lets go of a lock directory taken with `acquirePnpmLockDir`. The last holder out sweeps it; one
+ * that is not last leaves it for the runs still using it. A failed sweep still counts the holder out.
+ */
+export function releasePnpmLockDir(
+  dir: string,
+  privateRoot: string,
+  log?: SweepLog,
+): Promise<void> {
+  return inQueue(dir, async () => {
+    const held = holders.get(dir) ?? 0;
+    if (held > 1) {
+      holders.set(dir, held - 1);
+      return;
+    }
+    holders.delete(dir);
+    await sweepPnpmLockDir(dir, privateRoot, log);
+  });
+}
+
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }

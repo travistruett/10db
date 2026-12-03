@@ -745,6 +745,18 @@ describe.skipIf(SANDBOXED)('createGateSandbox', () => {
       expect(readFileSync(target, 'utf8')).toBe('x');
     });
 
+    it('keeps the lock directory while another install run holds it, and sweeps it when the last ends', async () => {
+      const first = await sandbox().forRun(input({ packageInstall: true }));
+      const busy = join(pnpmLockDir, 'busy.lock');
+      writeFileSync(busy, '');
+      const second = await sandbox().forRun(input({ packageInstall: true }));
+      expect(existsSync(busy)).toBe(true);
+      await second.dispose();
+      expect(existsSync(busy)).toBe(true);
+      await first.dispose();
+      expect(existsSync(pnpmLockDir)).toBe(false);
+    });
+
     it('starts from a fresh directory whatever an earlier run or crash left at the path', async () => {
       const outside = join(root, 'outside');
       mkdirSync(outside);

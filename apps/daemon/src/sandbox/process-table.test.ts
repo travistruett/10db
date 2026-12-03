@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LsofUnreadableError } from '../lsof';
 import {
   cachedProcessTable,
   parseOpenPaths,
@@ -36,13 +37,15 @@ describe('parseOpenPaths', () => {
       },
       {
         name: 'a process with no path, and lines it cannot read',
-        output: ['p12', 'fcwd', 'p13', 'fcwd', 'nrelative', 'pnot', 'n/x', ''],
+        output: ['p12', 'fcwd', 'p13', 'fcwd', 'nrelative', ''],
         expected: new Map(),
       },
     ];
     for (const row of rows) {
       expect.soft(parseOpenPaths(row.output.join('\n')), row.name).toEqual(row.expected);
     }
+    // A pid it cannot read is unreadable output, never a partial map.
+    expect(() => parseOpenPaths('p12\nn/a\npnot\nn/x\n')).toThrow(LsofUnreadableError);
   });
 });
 

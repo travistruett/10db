@@ -1,5 +1,5 @@
-import { lstat, readFile } from 'node:fs/promises';
-import { extname, join, posix } from 'node:path';
+import { extname, posix } from 'node:path';
+import { readRepoBytesIn } from '../sessions';
 
 // The uncommitted files in the builder's folder that go with the files a landing lists: the ones that
 // import a listed file, or that a listed file imports, followed through other uncommitted files. Clearing
@@ -127,12 +127,13 @@ export function importedPaths(file: string, text: string, pool: ReadonlySet<stri
   return [...hits].sort();
 }
 
-/** The text of a regular source file within the size cap, or null: never a link, and never logged. */
+/**
+ * The text of a regular source file within the size cap, or null: never a link or behind one (`openInRoot`
+ * refuses either at the open), and never logged.
+ */
 async function readSource(folder: string, path: string): Promise<string | null> {
   try {
-    const stat = await lstat(join(folder, path));
-    if (!stat.isFile() || stat.size > MAX_FILE_BYTES) return null;
-    return await readFile(join(folder, path), 'utf8');
+    return (await readRepoBytesIn(folder, path, MAX_FILE_BYTES))?.bytes.toString('utf8') ?? null;
   } catch {
     return null;
   }

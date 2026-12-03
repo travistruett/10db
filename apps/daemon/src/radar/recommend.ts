@@ -1,5 +1,4 @@
-import { lstat, readFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename } from 'node:path';
 import {
   Provider,
   ReleaseLevel,
@@ -9,6 +8,7 @@ import {
 } from '@10db/contracts';
 import { parse as parseToml } from 'smol-toml';
 import { z } from 'zod';
+import { readRepoBytesIn } from '../sessions';
 import { readTrackedFiles } from '../shape';
 import { RECOMMEND_TABLE, type RecommendEntry } from './recommend-table';
 
@@ -236,13 +236,13 @@ export function recommend(input: RecommendInput): TopicRecommendation[] {
   return ranked;
 }
 
-/** Reads a tracked manifest; a link, a file that is not a plain file, or an oversized one is skipped. */
+/**
+ * Reads a tracked manifest; a link or a file behind one (refused at the open), a file that is not a plain
+ * file, or an oversized one is skipped.
+ */
 async function readManifest(repoPath: string, path: string): Promise<string | null> {
   try {
-    const full = join(repoPath, path);
-    const info = await lstat(full);
-    if (!info.isFile() || info.size > MANIFEST_BYTES) return null;
-    return await readFile(full, 'utf8');
+    return (await readRepoBytesIn(repoPath, path, MANIFEST_BYTES))?.bytes.toString('utf8') ?? null;
   } catch {
     return null;
   }

@@ -146,6 +146,7 @@ describe('gateFailureKeys', () => {
     name,
     command: null,
     logPath: null,
+    log: null,
     tests,
   });
 

@@ -69,6 +69,7 @@ describe('failureSignature', () => {
       name,
       command: null,
       logPath: null,
+      log: null,
       tests,
     });
     const a = { file: 'a.test.ts', name: 'adds' };

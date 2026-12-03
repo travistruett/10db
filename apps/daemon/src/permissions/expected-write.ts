@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { basename, dirname, isAbsolute } from 'node:path';
+import { readRepoFileBytesIn } from '../sessions';
 
 /**
  * What ties an Allow Edit card to the write its own call made, so the watcher excuses that write and no other:
@@ -26,6 +27,14 @@ export const ESCALATED_KEY = 'escalated';
  * that holds it. Only the builder allows it: no agent's answer does, delegated or not.
  */
 export const SECRET_READ_KEY = 'secretRead';
+
+/**
+ * The longest file a replace_all edit's result is built to, in characters. An agent's short match and long
+ * replacement can multiply a file many times over; past this the result can't be told, so no hash is
+ * recorded and the card excuses no write. It stays far above any file a person edits, since the hash must
+ * be of the exact result.
+ */
+const EXPECTED_WRITE_MAX_CHARS = 64 * 1024 * 1024;
 
 const SHA256 = /^[0-9a-f]{64}$/;
 
@@ -78,7 +87,18 @@ function applyEdit(current: string | null, edit: unknown, strip: boolean): strin
     newText === '' && !oldText.endsWith('\n') && current.includes(`${oldText}\n`)
       ? `${oldText}\n`
       : oldText;
-  if (replaceAll) return current.split(search).join(newText);
+  if (replaceAll) {
+    let count = 0;
+    for (
+      let at = current.indexOf(search);
+      at >= 0;
+      at = current.indexOf(search, at + search.length)
+    )
+      count += 1;
+    if (current.length + count * (newText.length - search.length) > EXPECTED_WRITE_MAX_CHARS)
+      return undefined;
+    return current.split(search).join(newText);
+  }
   const from = current.indexOf(search);
   return current.slice(0, from) + newText + current.slice(from + search.length);
 }
@@ -125,6 +145,29 @@ function usesCrlf(text: string): boolean {
   return crlf > lf;
 }
 
+/** A file an edit call names is hashed only up to this size; a bigger one records nothing. */
+const MAX_EDITED_BYTES = 32 * 1024 * 1024;
+
+/**
+ * The text of the file at the absolute `path`, or null when there is none. Its folder is resolved to its
+ * real path and the file opened under it by `openInRoot`, so a link at the file, or a folder swapped for
+ * a link after it was resolved, is refused at the open, and a FIFO never blocks the daemon. Throws for
+ * anything that is not a regular file within the size limit.
+ */
+function readEdited(path: string): string | null {
+  let folder: string;
+  try {
+    folder = realpathSync.native(dirname(path));
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return null;
+    throw error;
+  }
+  return (
+    readRepoFileBytesIn(folder, basename(path), MAX_EDITED_BYTES)?.bytes.toString('utf8') ?? null
+  );
+}
+
 /**
  * The SHA-256 of what the call leaves at `path`, from the file as it is now; undefined when it can't be told
  * (see `editResult`, or a path that is not absolute or can't be read).
@@ -137,10 +180,9 @@ export function allowedWriteHash(
   if (!isAbsolute(path)) return undefined;
   let current: string | null;
   try {
-    current = readFileSync(path, 'utf8');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return undefined;
-    current = null;
+    current = readEdited(path);
+  } catch {
+    return undefined;
   }
   const result = editResult(toolName, input, current);
   return result === undefined ? undefined : sha256(result);

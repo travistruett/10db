@@ -90,7 +90,9 @@ export {
   type RepoMcp,
 } from './project-mcp';
 export { createPinnedAdapter, type AdapterSource } from './pinned-adapter';
+export { LinkInPathError, openInRoot } from './open-in-root';
 export {
+  readRepoBytesIn,
   readRepoConfigFile,
   readRepoConfigFileIn,
   readRepoFileBytes,

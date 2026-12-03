@@ -3,8 +3,18 @@ import { createConnection, type Socket } from 'node:net';
 import { realpath } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { promisify } from 'node:util';
+import { z } from 'zod';
 import type { Clock } from '../clock';
 import { findDocker } from '../environment';
+import {
+  LsofListenAddress,
+  LsofPid,
+  lsofList,
+  lsofOne,
+  lsofRecords,
+  PartialOutput,
+  runLsof,
+} from '../lsof';
 import { dockerEnvNames, type ProcessTable } from '../sandbox';
 import {
   fixedPortRefusal,
@@ -22,7 +32,6 @@ import type { LaneBrowserSession } from './session';
 
 const run = promisify(execFile);
 const READ_DEADLINE_MS = 5_000;
-const LSOF = '/usr/sbin/lsof';
 const ACCEPT_WAIT_MS = 1_000;
 const ACCEPT_POLL_MS = 50;
 const CONNECT_DEADLINE_MS = 1_000;
@@ -47,20 +56,8 @@ export interface PortReaders {
     | null;
 }
 
-/** Parses `lsof -F pn`: a `p` line starts a process, each `n` line is one of its sockets. */
-function parseListeners(output: string): { pid: number; address: string }[] {
-  const found: { pid: number; address: string }[] = [];
-  let pid: number | null = null;
-  for (const line of output.split('\n')) {
-    if (line.startsWith('p')) pid = Number(line.slice(1));
-    else if (line.startsWith('n') && pid !== null && Number.isInteger(pid)) {
-      const name = line.slice(1);
-      const colon = name.lastIndexOf(':');
-      if (colon > 0) found.push({ pid, address: name.slice(0, colon) });
-    }
-  }
-  return found;
-}
+/** A process of `lsof -F pn -sTCP:LISTEN`: its pid and the `host:port` of each listening socket. */
+const ListeningProcess = z.object({ p: lsofOne(LsofPid), n: lsofList(LsofListenAddress) });
 
 /** The mappings of a `docker ps` `.Ports` column that publish exactly `port`: each one's host address. */
 function publishedOn(ports: string, port: number): string[] {
@@ -105,29 +102,15 @@ function connect(address: string, port: number): Promise<Socket | null> {
   });
 }
 
-/** `lsof` for every process holding a TCP socket whose either end is `port`. */
-async function lsofHolders(port: number): Promise<string> {
-  try {
-    const { stdout } = await run(LSOF, ['-nP', `-iTCP:${String(port)}`, '-F', 'pn'], {
-      env: { LC_ALL: 'C' },
-      timeout: READ_DEADLINE_MS,
-      killSignal: 'SIGKILL',
-    });
-    return stdout;
-  } catch (error) {
-    // lsof exits 1 when nothing matches: no holder yet. Output beside a failure is a partial view.
-    if (
-      typeof error === 'object' &&
-      error !== null &&
-      'code' in error &&
-      error.code === 1 &&
-      'stdout' in error &&
-      error.stdout === ''
-    ) {
-      return '';
-    }
-    throw error;
-  }
+/**
+ * `lsof` for every process holding a TCP socket whose either end is `port`. Exit 1 with nothing printed is no holder
+ * yet; output beside a failure is a partial view, which is unreadable.
+ */
+function lsofHolders(port: number): Promise<string> {
+  return runLsof(['-nP', `-iTCP:${String(port)}`, '-F', 'pn'], {
+    timeoutMs: READ_DEADLINE_MS,
+    partial: PartialOutput.OnlyEmpty,
+  });
 }
 
 function sleep(clock: Clock, ms: number): Promise<void> {
@@ -154,27 +137,14 @@ export function systemPortReaders(
   }
   const readers: PortReaders = {
     async listeners(port) {
-      try {
-        const { stdout } = await run(
-          LSOF,
-          ['-nP', '-a', `-iTCP:${String(port)}`, '-sTCP:LISTEN', '-F', 'pn'],
-          { env: { LC_ALL: 'C' }, timeout: READ_DEADLINE_MS, killSignal: 'SIGKILL' },
-        );
-        return parseListeners(stdout);
-      } catch (error) {
-        // lsof exits 1 when nothing matches, which is an empty list, not a failure.
-        if (
-          typeof error === 'object' &&
-          error !== null &&
-          'code' in error &&
-          error.code === 1 &&
-          'stdout' in error &&
-          error.stdout === ''
-        ) {
-          return [];
-        }
-        throw error;
-      }
+      // Exit 1 with nothing printed is no listener, an empty list; any other failure rejects.
+      const stdout = await runLsof(
+        ['-nP', '-a', `-iTCP:${String(port)}`, '-sTCP:LISTEN', '-F', 'pn'],
+        { timeoutMs: READ_DEADLINE_MS, partial: PartialOutput.OnlyEmpty },
+      );
+      return lsofRecords(stdout, ListeningProcess).flatMap((process) =>
+        process.n.map((listen) => ({ pid: process.p, address: listen.host })),
+      );
     },
     async acceptors(address, port) {
       const probe = await connect(address, port);

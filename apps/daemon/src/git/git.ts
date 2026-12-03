@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, posix, resolve, sep } from 'node:path';
 import { InvalidError } from '@10db/contracts';
 import { foldPathCase, realPathOf, resolveInRepo } from '../guard';
+import { readRepoFileBytesIn, RepoConfigFileError } from '../sessions';
 import { createChatGit, type ChatGit } from './chat-git';
 import { bookkeepingEntryAt, leftOutOfCommits } from './claude-code-bookkeeping';
 import {
@@ -3332,7 +3333,18 @@ export function createGit(opts: GitOptions = {}): Git {
         e !== null && REGULAR_FILE_MODES.includes(e.mode);
       if (entry?.isFile() !== true || !regular(base) || !regular(theirs) || !base || !theirs)
         return 'conflict';
-      const ours = readFileSync(file);
+      // The file as it is now, opened by `openInRoot` so a folder swapped for a link is refused at the
+      // open; null when it can't be merged: gone, behind a link, not a regular file, or too big.
+      const fileNow = (): Buffer | null => {
+        try {
+          return readRepoFileBytesIn(c.real, path, RESOLVABLE_BYTES)?.bytes ?? null;
+        } catch (error) {
+          if (error instanceof RepoConfigFileError) return null;
+          throw error;
+        }
+      };
+      const ours = fileNow();
+      if (ours === null) return 'conflict';
       const bytes = async (oid: string): Promise<Buffer> =>
         gitCapped(c, ['cat-file', 'blob', oid], RESOLVABLE_BYTES + 1);
       const sides = [ours, await bytes(base.oid), await bytes(theirs.oid)];
@@ -3354,7 +3366,7 @@ export function createGit(opts: GitOptions = {}): Git {
           throw error;
         }
         // The builder's editor is not under the lock: a file written while it merged is left.
-        if (!readFileSync(file).equals(ours)) return 'conflict';
+        if (fileNow()?.equals(ours) !== true) return 'conflict';
         writeFileSync(file, readFileSync(oursAt));
         return 'merged';
       } finally {

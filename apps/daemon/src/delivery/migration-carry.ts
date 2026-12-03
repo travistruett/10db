@@ -4,12 +4,12 @@ import {
   fstatSync,
   ftruncateSync,
   openSync,
-  readFileSync,
   realpathSync,
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { Git } from '../git';
+import { readRepoFileBytesIn } from '../sessions';
 import { journalTags, ownTags, parseTag } from './migration-numbers';
 import type { RenumberedMigration } from './notices';
 import { schemaOf, stepSchema } from './snapshot-schema';
@@ -221,12 +221,10 @@ export function carriedSoFar(
 ): Carried {
   let tags: string[] | null;
   try {
-    tags = journalTags(
-      withPlainFile(join(repo, JOURNAL), constants.O_RDONLY, (fd, size) => {
-        if (size > META_MAX_BYTES) throw new Error('the journal is too large');
-        return readFileSync(fd, 'utf8');
-      }),
-    );
+    // Opened by `openInRoot`: a link anywhere on the way, a FIFO or a journal too large is refused.
+    const journal = readRepoFileBytesIn(realpathSync.native(repo), JOURNAL, META_MAX_BYTES);
+    // A hard link would reach a file outside the worktree.
+    tags = journal?.nlink === 1 ? journalTags(journal.bytes.toString()) : null;
   } catch {
     tags = null;
   }

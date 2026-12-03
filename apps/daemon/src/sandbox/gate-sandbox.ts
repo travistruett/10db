@@ -34,9 +34,9 @@ import {
   type ProjectAccessDeps,
 } from './project-access';
 import {
+  acquirePnpmLockDir,
   defaultPnpmLockDir,
-  openPnpmLockDir,
-  sweepPnpmLockDir,
+  releasePnpmLockDir,
   type SweepLog,
 } from './pnpm-lock-dir';
 import { createSealedFile, removeSealedFile, type SealedFileKind } from './sealed-file';
@@ -361,12 +361,17 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
       const approved = input.approvedGit;
       const lockPath =
         input.packageInstall === true ? (deps.pnpmLockDir ?? defaultPnpmLockDir()) : null;
-      // What an earlier run or a crash left is not trusted either.
-      if (lockPath !== null) {
-        await sweepPnpmLockDir(lockPath, tmpRoot, deps.log);
-        openPnpmLockDir(lockPath);
+      // What an earlier run or a crash left is not trusted either; the directory is swept when the
+      // first install run takes it and the last gives it up, never under a pnpm still running.
+      if (lockPath !== null) await acquirePnpmLockDir(lockPath, tmpRoot, deps.log);
+      let tmpDir: string;
+      try {
+        tmpDir = createLaneTempDir(tmpRoot);
+      } catch (error) {
+        if (lockPath !== null)
+          await releasePnpmLockDir(lockPath, tmpRoot, deps.log).catch(() => undefined);
+        throw error;
       }
-      const tmpDir = createLaneTempDir(tmpRoot);
       let settingsFile: string | null = null;
       // Both are removed even when one fails; the first failure is then thrown.
       const remove = async (): Promise<void> => {
@@ -387,7 +392,7 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
         }
         if (lockPath !== null) {
           try {
-            await sweepPnpmLockDir(lockPath, tmpRoot, deps.log);
+            await releasePnpmLockDir(lockPath, tmpRoot, deps.log);
           } catch (error) {
             record(error);
           }

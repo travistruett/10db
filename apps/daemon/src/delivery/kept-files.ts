@@ -1,9 +1,19 @@
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { chmod, copyFile, constants, lstat, mkdir, readlink, symlink } from 'node:fs/promises';
+import { closeSync, createReadStream, fstatSync } from 'node:fs';
+import {
+  chmod,
+  copyFile,
+  constants,
+  lstat,
+  mkdir,
+  readlink,
+  realpath,
+  symlink,
+} from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import { surelyInside } from '../git';
+import { openInRoot } from '../sessions';
 import { isBuildOutput } from './build-output';
 
 /** The mode of every folder a save makes: nobody but the builder reads what a worktree held. */
@@ -40,14 +50,24 @@ export function isRewritten(file: string): boolean {
   return isBuildOutput(file) || REWRITTEN_NAMES.has(basename(file));
 }
 
-/** The SHA-256 of a file's bytes, hex. */
-export async function sha256File(path: string): Promise<string> {
+/**
+ * The SHA-256, hex, of the bytes of the regular file `file` under the folder `root`. The file is opened by
+ * `openInRoot` under the folder's real path, so a link anywhere on the way to it is refused by throwing:
+ * a worktree's folders are a lane's to swap.
+ */
+export async function sha256File(root: string, file: string): Promise<string> {
+  const fd = openInRoot(await realpath(root), file);
+  if (!fstatSync(fd).isFile()) {
+    closeSync(fd);
+    throw new Error(`${file} is not a regular file`);
+  }
   const hash = createHash('sha256');
-  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
+  // The stream reads the open descriptor and closes it.
+  for await (const chunk of createReadStream('', { fd })) hash.update(chunk as Buffer);
   return hash.digest('hex');
 }
 
-type HashFile = (path: string) => Promise<string>;
+type HashFile = (root: string, file: string) => Promise<string>;
 
 /** Whether the checkout holds the same thing at the same path; any trouble reading counts as no. */
 async function sameInCheckout(
@@ -66,7 +86,7 @@ async function sameInCheckout(
       );
     }
     if (!here.isFile() || !there.isFile() || here.size !== there.size) return false;
-    return (await hash(join(worktree, file))) === (await hash(join(checkout, file)));
+    return (await hash(worktree, file)) === (await hash(checkout, file));
   } catch {
     return false;
   }
@@ -178,7 +198,7 @@ async function verifyOne(
       `its size is ${String(copy.size)}, the original's is ${String(source.size)}`,
     );
   }
-  if ((await hash(from)) !== (await hash(to))) {
+  if ((await hash(worktree, file)) !== (await hash(dir, file))) {
     throw new KeptCopyError(file, 'its SHA-256 differs from the original');
   }
 }
