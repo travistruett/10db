@@ -8,8 +8,8 @@ The mark never moves between states: what sits under it has a fixed room (`.belo
 Details, the steps or an error hang below it rather than re-centring the column.
 
 - States (`StartupPhase`): starting (the status line names the daemon's latest step, "Starting 10db…" before it
-  reports one); slow (after 4 s: "Taking longer than usual. 10db keeps trying."; Details, the last attempt's error as
-  a tooltip, shows from the first failed attempt); can't start (the shell says the daemon exited and won't come back by
+  reports one); slow (after 30 s, since recovering interrupted work can take that long: "Taking longer than usual. 10db
+  keeps trying."; the last attempt's error is in the steps, not on the status line); can't start (the shell says the daemon exited and won't come back by
   itself: the outline turns red and stands still, the reason and the log's last lines show, Try Again and Open Log);
   updating (the shell says this launch followed a self-update: "Installing the update…"); filled.
 - The provider holds the filled mark for 600 ms only when the screen has been up for 400 ms or more, so a daemon that

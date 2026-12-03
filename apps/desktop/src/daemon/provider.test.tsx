@@ -29,11 +29,12 @@ describe('DaemonProvider', () => {
       Promise.reject(new Error('Set VITE_DAEMON_TOKEN to the daemon UI token'));
     renderWithDaemon(<StatusProbe />, { resolve: failing });
     expect(await screen.findByText('Starting 10db…')).toBeTruthy();
-    // The screen says what happens next; the reason is behind Details.
-    const note = await screen.findByText('Details');
-    fireEvent.mouseEnter(note);
-    expect((await screen.findByRole('tooltip')).textContent).toMatch(/Set VITE_DAEMON_TOKEN/);
+    // The screen says what happens next; the reason is in the steps.
+    fireEvent.click(screen.getByRole('button', { name: 'Show Steps' }));
+    expect(await screen.findByText(/Set VITE_DAEMON_TOKEN/)).toBeTruthy();
     expect(screen.queryByTestId('probe')).toBeNull();
+    // The steps choice is kept; close them so the next test starts closed.
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Steps' }));
   });
 
   it('shows the steps behind a control, in the order they happened, and remembers the choice', async () => {
