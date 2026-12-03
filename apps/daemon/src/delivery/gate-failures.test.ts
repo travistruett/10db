@@ -1,8 +1,8 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { tempDir } from '../../test/fixtures';
-import { failingTests, readGateFailures, touchedBy } from './gate-failures';
+import { failingTests, readGateFailures, readStepLog, touchedBy } from './gate-failures';
 
 /** A vitest run's failure lines as the gate's test log holds them, colours and all. */
 const VITEST_LOG = [
@@ -60,7 +60,13 @@ describe('readGateFailures', () => {
         'summary line only',
       )
       .toEqual([
-        { name: 'test', command: null, logPath: join(bare, '.gate', 'test.log'), tests: [] },
+        {
+          name: 'test',
+          command: null,
+          logPath: join(bare, '.gate', 'test.log'),
+          log: { checkout: bare, relative: join('.gate', 'test.log') },
+          tests: [],
+        },
       ]);
     expect.soft(await readGateFailures(bare, 'broken\n'), 'not 10db-shaped').toEqual([]);
   });
@@ -73,6 +79,22 @@ describe('readGateFailures', () => {
     );
     expect(steps.map((s) => s.logPath)).toEqual([null, null]);
   });
+
+  it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')(
+    'reads no log through a log folder that is a link, at the first read or a later one',
+    async () => {
+      const checkout = tempDir('gate-checkout').path;
+      const outside = tempDir('gate-outside').path;
+      writeFileSync(join(outside, 'test.log'), VITEST_LOG);
+      symlinkSync(outside, join(checkout, '.gate'));
+      const [step] = await readGateFailures(
+        checkout,
+        'FAILED test: pnpm test (log .gate/test.log)',
+      );
+      expect(step?.tests).toEqual([]);
+      expect(step === undefined ? '' : await readStepLog(step)).toBeNull();
+    },
+  );
 });
 
 describe('touchedBy', () => {

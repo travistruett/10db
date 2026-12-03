@@ -1,5 +1,4 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
   BatchFailure,
@@ -135,7 +134,13 @@ import {
   INFRA_RERUN_MS,
   waitForUnownedFix,
 } from './unowned-fix';
-import { failureReasons, readGateFailures, touchedBy, type GateStepFailure } from './gate-failures';
+import {
+  failureReasons,
+  readGateFailures,
+  readStepLog,
+  touchedBy,
+  type GateStepFailure,
+} from './gate-failures';
 import { clearGateFix, grantMore, readGateFix, recordFix } from './gate-fix';
 import {
   GATE_FIX_TITLE_PREFIX,
@@ -741,8 +746,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
   ): Promise<void> {
     const reasons = new Map<string, string>();
     for (const step of steps) {
-      if (step.logPath === null) continue;
-      const log = await readFile(step.logPath, 'utf8').catch(() => '');
+      const log = (await readStepLog(step)) ?? '';
       for (const [key, reason] of failureReasons(log))
         if (!reasons.has(key)) reasons.set(key, reason);
     }

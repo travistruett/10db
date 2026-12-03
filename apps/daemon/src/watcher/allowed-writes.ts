@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { type BigIntStats, constants, lstatSync, realpathSync, statSync } from 'node:fs';
-import { open, type FileHandle } from 'node:fs/promises';
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { type BigIntStats, close, fstat, lstatSync, read, realpathSync, statSync } from 'node:fs';
+import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { promisify } from 'node:util';
 import {
   InboxKind,
   InboxState,
@@ -12,6 +12,7 @@ import {
   type WorkstreamId,
 } from '@10db/contracts';
 import { allowedWriteFor, storableRule } from '../permissions';
+import { LinkInPathError, openInRoot } from '../sessions';
 
 /** The tools whose permission cards name the file they write (the broker's edit family). */
 const EDIT_TOOLS: ReadonlySet<string> = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
@@ -300,8 +301,9 @@ export const STAMP_BUDGET_MS = 30_000;
  * A link in a directory above the file is refused by `stampOrReason` (`throughSymlink`) before this opens it,
  * and a swap in the window between that check and the open is caught after the read (`descriptorIsAtPath`),
  * which compares the ancestors as they were just before the open with how they are after the read.
- * The open is non-blocking, so a FIFO can't block the daemon on the open, and it doesn't follow a link at the
- * path (O_NOFOLLOW), so a symlink, to a file, a FIFO or nothing, fails with ELOOP: not a file. The read is
+ * The open (`openForStamp`) is non-blocking, so a FIFO can't block the daemon on the open, and it refuses a
+ * link at the path or at a directory on the way, so a symlink, to a file, a FIFO or nothing, is not a file,
+ * and where the open itself can refuse a swapped-in directory the checks by path are a second proof. The read is
  * asynchronous, a chunk at a time, so the event loop turns between chunks, and it stops at the size the first
  * `fstat` gave: a file that keeps growing is 'changing', not endless. The result is 'not-a-file' for anything
  * but a regular file, 'changing' when the file changed while it was read, 'too-large' when `deadline` (a
@@ -316,16 +318,16 @@ async function readStamp(
   // The ancestors as they are before the open: `descriptorIsAtPath` refuses the read if any changed since.
   const ancestors = lookAtAncestors(root, path);
   if (ancestors === 'link') return { skip: 'not-a-file' };
-  let handle: FileHandle;
+  let fd: number;
   try {
-    handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+    fd = openForStamp(root, path);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ELOOP') return { skip: 'not-a-file' };
+    if (error instanceof LinkInPathError) return { skip: refusedAtOpen(root, path) };
     if (isMissing(error)) return stampOfMissing(root, path, ancestors);
     throw error;
   }
   try {
-    const before = await handle.stat({ bigint: true });
+    const before = await fstatOf(fd, { bigint: true });
     if (!before.isFile()) return { skip: 'not-a-file' };
     const hash = createHash('sha256');
     const chunk = Buffer.allocUnsafe(STAMP_CHUNK_BYTES);
@@ -334,21 +336,53 @@ async function readStamp(
     while (remaining > 0n) {
       if (performance.now() > deadline) return { skip: 'too-large' };
       const want = remaining < BigInt(chunk.length) ? Number(remaining) : chunk.length;
-      const { bytesRead } = await handle.read(chunk, 0, want, null);
+      const { bytesRead } = await readOf(fd, chunk, 0, want, null);
       if (bytesRead === 0) break;
       hash.update(chunk.subarray(0, bytesRead));
       remaining -= BigInt(bytesRead);
     }
     // The file changed while it was read: the content may not be the one the time and size name.
-    const after = await handle.stat({ bigint: true });
+    const after = await fstatOf(fd, { bigint: true });
     if (after.mtimeNs !== before.mtimeNs || after.size !== before.size) return { skip: 'changing' };
     // The path must still lead to this descriptor, through no link: see `descriptorIsAtPath`.
     const at = descriptorIsAtPath(root, path, after, ancestors);
     if (at !== 'yes') return { skip: at === 'link' ? 'not-a-file' : 'changing' };
     return { stamp: `${String(before.mtimeNs)}:${String(before.size)}:${hash.digest('hex')}` };
   } finally {
-    await handle.close();
+    await closeOf(fd);
   }
+}
+
+/**
+ * What an open refused for a link says about the path: 'not-a-file' when the link is still there, at the
+ * path or at a directory above it. Otherwise a lane put a link there for the open and took it away again,
+ * so the path is 'changing' and the next read looks again. A refused look throws: it says nothing.
+ */
+function refusedAtOpen(root: string, path: string): 'not-a-file' | 'changing' {
+  if (lookAtAncestors(root, path) === 'link') return 'not-a-file';
+  try {
+    if (lstatSync(path).isSymbolicLink()) return 'not-a-file';
+  } catch (error) {
+    if (!isMissing(error)) throw error;
+  }
+  return 'changing';
+}
+
+const fstatOf = promisify(fstat);
+const readOf = promisify(read);
+const closeOf = promisify(close);
+
+/**
+ * Opens `path` for a stamp by `openInRoot`, which never blocks and refuses a link at the file and at every
+ * folder below the root, at the open itself. The root is the checkout's real path (the checkout may be
+ * reached by a link); a path outside the checkout is opened under its own folder's real path.
+ */
+function openForStamp(root: string, path: string): number {
+  const rel = relative(root, path);
+  const inside = rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+  return inside
+    ? openInRoot(realpathSync.native(root), rel)
+    : openInRoot(realpathSync.native(dirname(path)), basename(path));
 }
 
 /**

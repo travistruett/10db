@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import type { GuardrailDiffDetail } from '@10db/contracts';
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff';
 import type { Git } from '../git';
@@ -59,7 +58,7 @@ export async function guardrailDiffOf(git: Git, root: string, rel: string): Prom
   if (committed.kind === 'not_regular')
     return none('the committed file is not a regular file', tracked);
   if (committed.kind === 'too_large') return none('the committed file is too big to show', tracked);
-  const read = readSmallFile(join(root, rel), MAX_DIFF_FILE_BYTES);
+  const read = readSmallFile(root, rel, MAX_DIFF_FILE_BYTES);
   if (read.kind !== 'file')
     return none('the file is not a regular file, or is too big to show', tracked);
   if (read.bytes.includes(0)) return none('the file is binary', tracked);

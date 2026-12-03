@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { chmod, lstat, readFile, readdir, rename, rm, mkdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, normalize } from 'node:path';
 import { promisify } from 'node:util';
@@ -8,13 +8,16 @@ import { z } from 'zod';
 import { existsAsEntry } from '../git';
 import { realPathOf } from '../guard';
 import type { Logger } from '../log';
+import { readRepoFileBytesIn } from '../sessions';
 import {
   checkInstall,
   INSTALL_SUMMARY,
   insideCopy,
   lockfileImporters,
+  MAX_LOCKFILE_BYTES,
   PNPM_LOCKFILE,
   pnpmPackageDirs,
+  ROOT_PACKAGE,
 } from './install-health';
 import { cloneWholeTrees } from './clone-tree';
 import { isDirectoryInside, seedWorktree } from './worktree-seed';
@@ -65,20 +68,32 @@ export function templateScope(pnpmVersion: string): string {
  * lockfile, the pnpm's version is unknown, or one of those files is not a regular file (a link
  * could name a file that changes outside the copy). Reads files only; nothing runs.
  */
-export function templateKey(path: string, pnpmVersion: string | null): string | null {
-  if (pnpmVersion === null || !existsSync(join(path, PNPM_LOCKFILE))) return null;
+export function templateKey(
+  root: string,
+  pnpmVersion: string | null,
+  packageDir: string = ROOT_PACKAGE,
+): string | null {
+  if (pnpmVersion === null || !existsSync(join(root, packageDir, PNPM_LOCKFILE))) return null;
   const files = new Set<string>(KEY_FILES);
-  for (const importer of lockfileImporters(path))
+  for (const importer of lockfileImporters(root, packageDir))
     files.add(normalize(join(importer, 'package.json')));
   const hash = createHash('sha256').update(`pnpm@${pnpmVersion}\n${INSTALL_SUMMARY}\n`);
+  let realRoot: string;
+  try {
+    realRoot = realpathSync.native(root);
+  } catch {
+    return null;
+  }
+  // Named in the hash by its path in the package, so a package's key is the same wherever it sits.
   for (const file of [...files].sort()) {
-    const at = join(path, file);
     let digest = '-';
+    // Opened by `openInRoot` under the copy's root: a link, in the name or in a folder on the way
+    // (the package's own included), is refused at the open.
     try {
-      if (!lstatSync(at).isFile()) return null;
-      digest = createHash('sha256').update(readFileSync(at)).digest('hex');
-    } catch (error) {
-      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) return null;
+      const read = readRepoFileBytesIn(realRoot, join(packageDir, file), MAX_LOCKFILE_BYTES);
+      if (read !== null) digest = createHash('sha256').update(read.bytes).digest('hex');
+    } catch {
+      return null;
     }
     hash.update(`${file}\0${digest}\n`);
   }
@@ -87,17 +102,21 @@ export function templateKey(path: string, pnpmVersion: string | null): string | 
 
 /** The names of the templates every pnpm package of the checkout at `path` (the root's or one below it) can use. */
 export function templateKeysIn(path: string, pnpmVersion: string | null): string[] {
-  return pnpmPackageDirs(path).flatMap((dir) => templateKey(join(path, dir), pnpmVersion) ?? []);
+  return pnpmPackageDirs(path).flatMap((dir) => templateKey(path, pnpmVersion, dir) ?? []);
 }
 
 /**
- * The copy's `node_modules` directories pnpm makes: the root's and each workspace package's, those
- * that are directories (not links), none inside another.
+ * The `node_modules` directories pnpm makes for the pnpm package at `packageDir` in the copy at
+ * `root`, relative to that package: its own and each workspace package's, those that are directories
+ * (not links), none inside another.
  */
-export function nodeModulesDirs(path: string): string[] {
+export function nodeModulesDirs(root: string, packageDir: string = ROOT_PACKAGE): string[] {
+  const path = join(root, packageDir);
   const named = new Set([
     NODE_MODULES,
-    ...lockfileImporters(path).map((importer) => normalize(join(importer, NODE_MODULES))),
+    ...lockfileImporters(root, packageDir).map((importer) =>
+      normalize(join(importer, NODE_MODULES)),
+    ),
   ]);
   const dirs = [...named].filter((dir) => {
     try {
@@ -175,14 +194,25 @@ export type CloneOutcome =
   | 'aborted';
 
 export interface NodeModulesTemplates {
-  /** Replaces the copy's `node_modules` with the template's; a template that turns out damaged is removed. */
+  /**
+   * Replaces the `node_modules` of the pnpm package at `packageDir` (default the root's) in the copy
+   * at `path` with the template's; a template that turns out damaged is removed.
+   */
   cloneInto(input: {
     readonly key: string;
     readonly path: string;
+    readonly packageDir?: string;
     readonly signal: AbortSignal;
   }): Promise<CloneOutcome>;
-  /** Makes the template `key` from the copy's `node_modules`, unless one exists. Logs and never throws. */
-  capture(input: { readonly key: string; readonly path: string }): Promise<void>;
+  /**
+   * Makes the template `key` from the `node_modules` of the pnpm package at `packageDir` (default the
+   * root's) in the copy at `path`, unless one exists. Logs and never throws.
+   */
+  capture(input: {
+    readonly key: string;
+    readonly path: string;
+    readonly packageDir?: string;
+  }): Promise<void>;
   /**
    * Removes every template and leftover staging directory not in `keep` and not in use. With a `scope`
    * (`templateScope`), only that pnpm major's templates and names of no scope go: another major's
@@ -238,7 +268,8 @@ export function createNodeModulesTemplates(deps: {
   }
 
   return {
-    async cloneInto({ key, path, signal }) {
+    async cloneInto({ key, path: root, packageDir = ROOT_PACKAGE, signal }) {
+      const path = join(root, packageDir);
       const dir = join(deps.root, key);
       hold(key);
       let cloned: readonly string[] = [];
@@ -247,13 +278,13 @@ export function createNodeModulesTemplates(deps: {
       try {
         if (!existsSync(dir)) return 'none';
         const dirs = await readMarker(dir, key);
-        for (const name of nodeModulesDirs(path))
+        for (const name of nodeModulesDirs(root, packageDir))
           await rm(join(path, name), { recursive: true, force: true });
         cloned = dirs;
         const result = await cloneDirs({ from: join(dir, TREE), to: path, dirs, signal });
         if (result.skipped.length > 0)
           throw new DamagedTemplate(`it could not clone ${result.skipped.join(', ')}`);
-        const health = checkInstall(path);
+        const health = checkInstall(root, packageDir);
         if (health.kind !== 'whole')
           throw new DamagedTemplate(`the clone does not resolve every dependency`);
         return 'cloned';
@@ -276,7 +307,8 @@ export function createNodeModulesTemplates(deps: {
       }
     },
 
-    async capture({ key, path }) {
+    async capture({ key, path: root, packageDir = ROOT_PACKAGE }) {
+      const path = join(root, packageDir);
       const target = join(deps.root, key);
       if (existsSync(target)) return;
       const name = `${STAGING_PREFIX}${randomUUID()}`;
@@ -284,7 +316,7 @@ export function createNodeModulesTemplates(deps: {
       hold(name);
       hold(key);
       try {
-        const dirs = nodeModulesDirs(path);
+        const dirs = nodeModulesDirs(root, packageDir);
         if (dirs.length === 0) return;
         const tree = join(staging, TREE);
         for (const dir of dirs) await mkdir(dirname(join(tree, dir)), { recursive: true });

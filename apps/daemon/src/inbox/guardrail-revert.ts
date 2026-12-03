@@ -111,7 +111,7 @@ export function createGuardrailAnswers(deps: {
         );
       return { note: `Reverted ${path}: put back as the committed file has it` };
     }
-    const read = readSmallFile(join(root, path), MAX_REVERT_BYTES);
+    const read = readSmallFile(root, path, MAX_REVERT_BYTES);
     if (read.kind !== 'file' || !insideCheckout(root, path))
       return notReverted(
         item,

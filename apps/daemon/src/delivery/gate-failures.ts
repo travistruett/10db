@@ -1,6 +1,6 @@
-import { readFile } from 'node:fs/promises';
 import { isAbsolute, join, normalize, sep } from 'node:path';
 import { failedSteps } from '../briefing';
+import { readRepoBytesIn } from '../sessions';
 
 /** A test a gate step's log says failed; `name` is null when the whole file failed to run. */
 export interface FailingTest {
@@ -12,9 +12,39 @@ export interface FailingTest {
 export interface GateStepFailure {
   readonly name: string;
   readonly command: string | null;
-  /** Absolute; null when the gate named a log outside the checkout. */
+  /** Absolute, for showing to the builder only; null when the gate named a log outside the checkout. */
   readonly logPath: string | null;
+  /** Where `readStepLog` opens the log: its path under the checkout. Null when `logPath` is. */
+  readonly log: StepLog | null;
   readonly tests: readonly FailingTest[];
+}
+
+/** A step's log by the checkout that holds it and its path below that checkout. */
+export interface StepLog {
+  readonly checkout: string;
+  readonly relative: string;
+}
+
+/**
+ * The most of a step's log 10db reads. A lane's gate writes the log, so a larger one is left unread
+ * rather than held in the daemon's memory.
+ */
+const STEP_LOG_MAX_BYTES = 64 * 1024 * 1024;
+
+/**
+ * A failed step's log as text, or null when it has none 10db can read. The gate that wrote the log
+ * ran a lane's code, and the log sits in a folder the lane can write, so it is opened under the
+ * checkout by `openInRoot`: a log or log folder that is a link is refused at the open, and a FIFO or
+ * an oversized file is refused unread.
+ */
+export async function readStepLog(step: GateStepFailure): Promise<string | null> {
+  if (step.log === null) return null;
+  const read = await readRepoBytesIn(
+    step.log.checkout,
+    step.log.relative,
+    STEP_LOG_MAX_BYTES,
+  ).catch(() => null);
+  return read?.bytes.toString('utf8') ?? null;
 }
 
 // eslint-disable-next-line no-control-regex -- terminal colour codes are what this strips.
@@ -124,12 +154,12 @@ function summarySteps(output: string): { name: string; log: string }[] {
     .map((name) => ({ name, log: `${dir}/${name}.log` }));
 }
 
-/** `log` resolved in `checkout`, or null when it is absolute or leaves the checkout. */
-function inCheckout(checkout: string, log: string): string | null {
+/** `log` as a path below `checkout`, or null when it is absolute or leaves the checkout. */
+function inCheckout(checkout: string, log: string): StepLog | null {
   if (isAbsolute(log)) return null;
   const relative = normalize(log);
   if (relative === '..' || relative.startsWith(`..${sep}`)) return null;
-  return join(checkout, relative);
+  return { checkout, relative };
 }
 
 /**
@@ -149,9 +179,17 @@ export async function readGateFailures(
       : summarySteps(text).map((s) => ({ ...s, command: null }));
   return Promise.all(
     steps.map(async (step) => {
-      const logPath = inCheckout(checkout, step.log);
-      const log = logPath === null ? '' : await readFile(logPath, 'utf8').catch(() => '');
-      return { name: step.name, command: step.command, logPath, tests: failingTests(log) };
+      const log = inCheckout(checkout, step.log);
+      const failure = {
+        name: step.name,
+        command: step.command,
+        logPath: log === null ? null : join(log.checkout, log.relative),
+        log,
+      };
+      return {
+        ...failure,
+        tests: failingTests((await readStepLog({ ...failure, tests: [] })) ?? ''),
+      };
     }),
   );
 }

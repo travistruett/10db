@@ -5,8 +5,9 @@
   (`readInstructions`), with what it left out and why (`leftOutNote`: one line per item, the reasons the
   builder would expect, `isExpectedReason`, folded into one line that names those items; the brief's
   `loadedLine` gives only their count, so no path is named twice). It reads checkout files only through
-  the safe reader (`readRepoConfigFile` from `sessions`), never by following a link; the builder's own file may
-  be a link, but never into ground a lane can write.
+  `readCheckoutFile` or `readRepoConfigFileIn` (`sessions`), opened by `openInRoot`, never by following a link;
+  `readRepoConfigFile` is for the builder's own files only, which may be a link, but never into ground a lane
+  can write.
 - It reads them as Claude Code does: block HTML comments are dropped (`stripBlockComments`; not inside a code
   fence, not one that opens mid-line), a rule's frontmatter is never inlined, and a rule whose `paths:` globs
   overlap none of the task's area globs (`scope`, by `globsOverlap`) is left out with `OUT_OF_SCOPE_REASON`.
