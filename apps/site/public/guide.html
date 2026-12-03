@@ -501,7 +501,7 @@
         gap: 12px;
         margin-top: 32px;
       }
-      .callouts div {
+      .callouts > div {
         border-radius: 12px;
         background: var(--bg1);
         padding: 16px 20px;
@@ -706,6 +706,121 @@
         font-weight: 500;
       }
 
+      /* Two kinds of model: the same question answered as text and as a typed decision. */
+      .ask {
+        border-radius: 14px;
+        background: var(--bg1);
+        padding: 22px;
+      }
+      .q {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 8px 14px;
+        margin-bottom: 18px;
+      }
+      .q small {
+        width: 100%;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--dim);
+      }
+      .q code {
+        font-size: 15px;
+        color: var(--fg1);
+        background: var(--card);
+        border-radius: 8px;
+        padding: 6px 12px;
+        box-shadow: var(--lift);
+      }
+      .q span {
+        font-size: 14px;
+      }
+      .pair {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+      }
+      .essay {
+        color: var(--fg0);
+        -webkit-mask-image: linear-gradient(#000 55%, transparent);
+        mask-image: linear-gradient(#000 55%, transparent);
+      }
+      .node .foot {
+        margin-top: auto;
+        padding-top: 10px;
+        font-size: 13px;
+        color: var(--dim);
+      }
+      .verdict {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        gap: 14px;
+        align-items: center;
+        padding: 18px 0 6px;
+      }
+      .verdict code {
+        font-size: 22px;
+        font-weight: 600;
+        color: var(--green);
+        background: color-mix(in srgb, var(--green) 12%, var(--card));
+        padding: 4px 12px;
+      }
+      .verdict .track {
+        position: relative;
+        height: 8px;
+        border-radius: 4px;
+        background: var(--bg1);
+      }
+      .verdict .fill {
+        position: absolute;
+        inset: 0 auto 0 0;
+        border-radius: 4px;
+        background: var(--green);
+      }
+      .verdict b {
+        font-family: 'Geist Mono', ui-monospace, monospace;
+        font-size: 18px;
+        color: var(--fg1);
+      }
+      .cmp {
+        display: grid;
+        margin-top: 28px;
+        border-radius: 14px;
+        background: var(--card);
+        box-shadow: var(--lift);
+        padding: 6px 22px;
+      }
+      .cmp > div {
+        display: grid;
+        grid-template-columns: 120px minmax(0, 1fr) minmax(0, 1fr);
+        gap: 24px;
+        align-items: baseline;
+        padding: 12px 0;
+        box-shadow: inset 0 -1px 0 var(--bg1);
+      }
+      .cmp > div:last-child {
+        box-shadow: none;
+      }
+      .cmp span {
+        font-size: 13px;
+        color: var(--dim);
+      }
+      .cmp b {
+        color: var(--fg1);
+        font-weight: 600;
+      }
+      .cmp p {
+        margin: 0;
+        font-size: 15px;
+        color: var(--fg1);
+      }
+      .callouts .ex {
+        margin-top: 10px;
+      }
+
       /* The timeline: five eras, each saying what the AI does and what is left for you. */
       .eras {
         display: grid;
@@ -776,7 +891,7 @@
         gap: 8px;
         max-width: 860px;
       }
-      .need div {
+      .need > div {
         display: grid;
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
         gap: 24px;
@@ -894,8 +1009,8 @@
         background: var(--card);
         box-shadow: var(--lift);
       }
-      .callouts div,
-      .need div,
+      .callouts > div,
+      .need > div,
       .bundle,
       .renamed {
         background: var(--card);
@@ -925,6 +1040,13 @@
         }
       }
       @media (max-width: 860px) {
+        .pair {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .cmp > div {
+          grid-template-columns: 80px minmax(0, 1fr) minmax(0, 1fr);
+          gap: 12px;
+        }
         .flow.four {
           grid-template-columns: minmax(0, 1fr);
         }
@@ -996,7 +1118,7 @@
           top: 4px;
           left: -30px;
         }
-        .need div,
+        .need > div,
         .terms {
           grid-template-columns: minmax(0, 1fr);
           gap: 4px;
@@ -1053,12 +1175,13 @@
         </p>
         <nav class="toc" aria-label="On this page">
           <a href="#stack"><span>01</span>The stack</a>
-          <a href="#context"><span>02</span>What the model sees</a>
-          <a href="#tools"><span>03</span>Tools and MCP</a>
-          <a href="#history"><span>04</span>How we got here</a>
-          <a href="#need"><span>05</span>Which you need</a>
-          <a href="#evals"><span>06</span>Evals</a>
-          <a href="#terms"><span>07</span>Jargon</a>
+          <a href="#decide"><span>02</span>Two kinds of model</a>
+          <a href="#context"><span>03</span>What the model sees</a>
+          <a href="#tools"><span>04</span>Tools and MCP</a>
+          <a href="#history"><span>05</span>How we got here</a>
+          <a href="#need"><span>06</span>Which you need</a>
+          <a href="#evals"><span>07</span>Evals</a>
+          <a href="#terms"><span>08</span>Jargon</a>
         </nav>
       </div>
 
@@ -1188,7 +1311,9 @@
                     <p>
                       A large language model, trained to predict text. Bigger models reason better
                       and cost more; smaller ones are fast and cheap. Most coding tools let you pick
-                      which one runs.
+                      which one runs. Most write text; a newer kind only decides (<a href="#decide"
+                        >see 02</a
+                      >).
                     </p>
                   </div>
                   <div>
@@ -1241,9 +1366,92 @@
         </div>
       </section>
 
-      <section class="part alt" id="context">
+      <section class="part alt" id="decide">
         <div class="wrap">
-          <div class="eyebrow"><span>02</span>What the model sees</div>
+          <div class="eyebrow"><span>02</span>Two kinds of model</div>
+          <h2>Not every model writes.</h2>
+          <p>
+            Language models write: code, plans, answers. Decision models only judge. They read a
+            question and the facts, then return a typed answer and how sure they are, which software
+            can act on directly.
+          </p>
+          <div class="ask">
+            <div class="q">
+              <small>The same question to both</small>
+              <code>Can the agent run "rm -rf build/"?</code>
+              <span
+                >Facts: build/ holds generated files. The project's rules allow cleaning it.</span
+              >
+            </div>
+            <div class="pair">
+              <div class="node">
+                <small>Language model</small>
+                <p class="essay">
+                  Running rm -rf build/ will permanently delete the build directory and everything
+                  in it. Since build/ appears to hold generated output, this is generally safe,
+                  though you may want to confirm nothing in it was edited by hand. If you're unsure,
+                  you could…
+                </p>
+                <p class="foot">Text, for a person to read.</p>
+              </div>
+              <div class="node">
+                <small>Decision model</small>
+                <div class="verdict">
+                  <code>allow</code>
+                  <i class="track"><i class="fill" style="width: 98%"></i></i>
+                  <b>0.98</b>
+                </div>
+                <p class="foot">A typed answer and a probability, for software to act on.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="cmp">
+            <div class="cmp-h"><span></span><b>Language model</b><b>Decision model</b></div>
+            <div>
+              <span>Returns</span>
+              <p>Text</p>
+              <p>A choice, a score or yes/no, with a probability</p>
+            </div>
+            <div>
+              <span>Speed</span>
+              <p>Writes word by word</p>
+              <p>Reads, then answers, with nothing to write</p>
+            </div>
+            <div>
+              <span>Good at</span>
+              <p>Writing, reasoning, building</p>
+              <p>Judging, sorting, routing, gating</p>
+            </div>
+          </div>
+
+          <div class="callouts">
+            <div>
+              <b>Where you meet them</b>
+              <p>
+                Inside harnesses and control planes: is this action risky, who should answer this
+                question, does this eval answer pass, which model should take this request. The
+                language model keeps working while a decision model makes the call.
+              </p>
+            </div>
+            <div>
+              <b>Many names, one idea</b>
+              <p>
+                Also called judges, classifiers or System One models, after Daniel Kahneman's fast
+                thinking. Reasoning models are the slow, deliberate side.
+              </p>
+              <div class="ex">
+                <span>Jev (TypeSafe)</span><span>Gemini Decision</span
+                ><span>gpt-oss-safeguard</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="part" id="context">
+        <div class="wrap">
+          <div class="eyebrow"><span>03</span>What the model sees</div>
           <h2>What the model actually sees.</h2>
           <p>
             On every turn, the harness packs everything below into one request and sends it to the
@@ -1336,9 +1544,9 @@
         </div>
       </section>
 
-      <section class="part" id="tools">
+      <section class="part alt" id="tools">
         <div class="wrap">
-          <div class="eyebrow"><span>03</span>Tools and MCP</div>
+          <div class="eyebrow"><span>04</span>Tools and MCP</div>
           <h2>Tools and MCP, untangled.</h2>
           <p>
             The model never touches your files, your terminal or your issue tracker. It writes a
@@ -1432,9 +1640,9 @@
         </div>
       </section>
 
-      <section class="part alt" id="history">
+      <section class="part" id="history">
         <div class="wrap">
-          <div class="eyebrow"><span>04</span>How we got here</div>
+          <div class="eyebrow"><span>05</span>How we got here</div>
           <h2>How we got here.</h2>
           <p>
             Each step handed the AI a bigger piece of the job. Your part moved up: from typing code,
@@ -1495,12 +1703,12 @@
         </div>
       </section>
 
-      <section class="part" id="need">
+      <section class="part alt" id="need">
         <div class="wrap">
-          <div class="eyebrow"><span>05</span>Which you need</div>
+          <div class="eyebrow"><span>06</span>Which you need</div>
           <h2>Which ones do you need?</h2>
           <p>
-            Most people need one or two layers, not all six. Find the line that sounds like you.
+            Most people need one or two layers, not all of them. Find the line that sounds like you.
           </p>
           <div class="need">
             <div><span>You want help while you type.</span><b>An editor with an assistant.</b></div>
@@ -1522,9 +1730,9 @@
         </div>
       </section>
 
-      <section class="part alt" id="evals">
+      <section class="part" id="evals">
         <div class="wrap">
-          <div class="eyebrow"><span>06</span>Evals</div>
+          <div class="eyebrow"><span>07</span>Evals</div>
           <h2>Evals, the layer people skip.</h2>
           <p>
             A test checks that code runs. An eval checks that the AI's answers are good enough,
@@ -1589,9 +1797,9 @@
         </div>
       </section>
 
-      <section class="part" id="terms">
+      <section class="part alt" id="terms">
         <div class="wrap">
-          <div class="eyebrow"><span>07</span>Jargon</div>
+          <div class="eyebrow"><span>08</span>Jargon</div>
           <h2>Jargon, decoded.</h2>
           <p>The rest of the words that come up most, in one line each.</p>
           <dl class="terms">
