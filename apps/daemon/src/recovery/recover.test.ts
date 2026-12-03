@@ -1,5 +1,5 @@
 import { ManualClock } from '../clock';
-import { createDeliveryJobs } from '../delivery';
+import { baseRedKey, createDeliveryJobs } from '../delivery';
 import { execFileSync, spawn } from 'node:child_process';
 import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,6 +18,7 @@ import {
   insertToolOp,
   insertWorkstream,
   createTestStore,
+  findOpenByFoldKey,
   getWorkstream,
   getWorkstreamRow,
   insertEvidence,
@@ -982,6 +983,42 @@ describe('recoverOnStartup for a project without a gate command', () => {
       inboxId: live[0]?.id,
     });
     expect(getWorkstream(state.db, ws.workstream.id).state).not.toBe('DONE');
+  });
+
+  // Value: protects=a run held on a red base stays held across a restart with its one card;
+  // fails_when=recovery requeues it, counts a recovery attempt, or leaves it on a closed card;
+  // why_new=recovery is core and this is the new base_red action; no_claim=the resume timer is not run.
+  it('leaves a run held on a red base waiting, charges it no recovery attempt, and raises its card again', async () => {
+    const project = seedProject(base, { repoPath: repo.path, gateCommand: null });
+    const held = [seedWorkstream(base, { project }), seedWorkstream(base, { project })];
+    state.write((ctx) => {
+      for (const ws of held) {
+        for (const to of ['STARTING', 'RUNNING', 'VERIFYING', 'WAITING_HUMAN'] as const)
+          transitionWorkstream(ctx, ws.workstream.id, { to, fence: null });
+        patchWorkstream(ctx, ws.workstream.id, null, {
+          nextAction: {
+            kind: 'base_red',
+            inboxId: mintId('InboxItem'),
+            heldAt: 'a'.repeat(40),
+            branch: 'main',
+            keys: ['test:a'],
+          },
+        });
+      }
+    });
+    for (let i = 0; i < 2; i += 1) {
+      const report = await recover();
+      expect(report.parked.sort()).toEqual(held.map((ws) => ws.workstream.id).sort());
+      expect(report.requeued).toEqual([]);
+    }
+    const live = findOpenByFoldKey(state.db, project.id, baseRedKey(project.id, 'main'));
+    expect(live?.title).toContain('2 tasks wait');
+    for (const ws of held)
+      expect(getWorkstreamRow(state.db, ws.workstream.id)).toMatchObject({
+        state: 'WAITING_HUMAN',
+        recoveryAttempts: 0,
+        nextAction: { kind: 'base_red', inboxId: live?.id },
+      });
   });
 });
 

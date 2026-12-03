@@ -1259,6 +1259,23 @@ export const NextAction = z.discriminatedUnion('kind', [
     kind: z.literal('verify'),
     /** The paths the step was last sent back to commit, when the session that just ended was sent for them. */
     sentBack: z.array(z.string().min(1)).optional(),
+    /**
+     * Set when this run is its card's turn to gate while the base branch is red: the `base_red` card
+     * it was held on. A restart that finds it keeps the turn, so no other held run gates beside it.
+     */
+    baseRed: InboxItemId.optional(),
+  }),
+  /**
+   * The gate failed only on failures the base branch already has: the run waits for the base to
+   * change, on one card per project and branch, and no attempt is counted. `heldAt` is the base tip
+   * the failure was judged against, `keys` are the failures the run was held for.
+   */
+  z.object({
+    kind: z.literal('base_red'),
+    inboxId: InboxItemId,
+    heldAt: z.string().min(1),
+    branch: z.string().min(1),
+    keys: z.array(z.string().min(1)).max(10),
   }),
   /**
    * Rerun a step a reviewer rejected; the rejecting step's notes are in its result. With a

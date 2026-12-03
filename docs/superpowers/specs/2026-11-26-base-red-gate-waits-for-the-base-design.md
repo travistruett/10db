@@ -1,6 +1,8 @@
 # A task's gate that fails on its base's own failures waits for the base
 
-**Status:** revision 4, 2026-11-26; designed, not built. **Size: Core** (recovery, a migration, a new
+**Status:** revision 4, 2026-11-26; designed. Built so far: the `base_red` action and the `verify.baseRed` turn,
+the card, `holdOnBase` and `syncBaseRedCards`, recovery, the pure resume rule and the desktop label; the runner's
+classifier hook, the timer with its fetch, source (iv) and the File Fix Task answer wait on F1 (§12). **Size: Core** (recovery, a migration, a new
 `NextAction` kind). This pull request is the spec and
 `decisions/2026-11-26-a-gate-failure-the-base-has-holds-the-task.md`; the code is three follow-up tasks (§12).
 
@@ -179,13 +181,16 @@ F1 reads the records on a line with one `git rev-list` of it, not one call per r
 
 ## 5. The hold
 
-- The run goes `WAITING_HUMAN` with a new `NextAction`, `{ kind: 'base_red', inboxId, heldAt, branch }`.
+- The run goes `WAITING_HUMAN` with a new `NextAction`, `{ kind: 'base_red', inboxId, heldAt, branch, keys }`.
+  `keys` (at most 10) are the base failures the run was held for: resume reads each run's keys, and a shared
+  folder has no per-run record to read them from. A verify that is a card's turn carries `baseRed: inboxId`.
   `heldAt` is the tip of the base line it gated on: the shared folder's HEAD, or `batch.baseSha`. `branch` is
   the shared folder's branch (`row.branch`, or the batch's branch when it has no worktree) or the batch's base
   branch.
 - No attempt is counted, and the evidence is stored as for a fix.
-- Claims are kept. The risk is a base fix that needs the same area; F2 chooses between keeping them and
-  releasing them for the hold, and says which.
+- Claims are released while the run is held (`yieldClaimsWhileWaiting` accepts `base_red` with the card's id): a
+  base fix may need the same areas, and keeping them could deadlock the fix against the runs it exists for. The
+  gate runs on a clean tree, so nothing is lost; a run that gates in its turn takes its claims as any queued run.
 - One card per project and branch, foldKey `local-base-red:<projectId>:<branch>`, Ask tier: the newest red
   record's commit, up to 10 keys, a link to its log, and how many tasks wait. It is folded, never one per task.
 - The card's action **File Fix Task** files a task for the base. That task's own run, and a held run the

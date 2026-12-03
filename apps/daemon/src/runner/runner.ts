@@ -539,6 +539,7 @@ import {
 import { filesTouched, turnFilesSoFar } from './turn-files';
 import {
   keepingFeedback,
+  keepingVerify,
   nextActionAfterCrash,
   nextActionOnAnotherAccount,
   resumedSessionOf,
@@ -6830,7 +6831,8 @@ export function createRunner(opts: RunnerOptions): Runner {
         transitionWorkstream(ctx, id, {
           to: S.Verifying,
           fence: ctl.fence,
-          patch: { nextAction: { kind: 'verify' } },
+          // A turn granted while the base is red stays on the action across the move to Verifying.
+          patch: { nextAction: keepingVerify(getWorkstreamRow(ctx.tx, id).nextAction) },
         }),
       );
     }
@@ -7900,7 +7902,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         const nextAction: NextAction = evidence
           ? { kind: 'fix', evidenceId: evidence.id, providerSessionId: null }
           : verifying
-            ? { kind: 'verify' }
+            ? keepingVerify(row.nextAction)
             : carryingUndelivered(ctx.tx, id, resumed);
         for (const session of listSessions(ctx.tx, id))
           if (session.endedAt === null) endSession(ctx, session.id, 'stalled');
@@ -8068,6 +8070,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       // card's own answer moves it. A Ready pass page waits for the builder's next message.
       if (
         row.nextAction.kind === 'builder_review' ||
+        row.nextAction.kind === 'base_red' ||
         row.nextAction.kind === 'plan_approval' ||
         row.nextAction.kind === 'pass_review'
       )

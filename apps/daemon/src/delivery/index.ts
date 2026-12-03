@@ -130,7 +130,8 @@ export { createGuardrailHoldAnswers } from './guardrail-hold-card';
 export { createGhCardAnswers } from './gh-card';
 export { batchCardFields, createBatchCardAnswers } from './batch-card';
 export { createBranchCardAnswers } from './branch-card';
-export { StartChoice } from './cards';
+export { baseRedKey, StartChoice } from './cards';
+export { heldOnBranch, holdOnBase, syncBaseRedCards, type BaseRedHold } from './base-red-hold';
 export { createWorktreeCardAnswers } from './worktree-card';
 export { resolveBranchReadyCards } from './branch-ready';
 export {

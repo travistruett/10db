@@ -527,6 +527,13 @@ function stateOf(
           color: 'yellow',
           plainBorder: true,
         };
+      // A run held on a red base branch moves by itself when the base does; it asks nothing of the builder.
+      if (workstream.nextAction.kind === 'base_red')
+        return {
+          line: `Held: ${workstream.nextAction.branch} is red, waits for it to change`,
+          color: 'yellow',
+          plainBorder: true,
+        };
       // A pass's page is answered and signed off in the Workbench.
       return batch?.passId == null
         ? { line: 'Waiting on you: answer in Inbox', color: 'yellow' }
