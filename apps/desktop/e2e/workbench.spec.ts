@@ -3,6 +3,7 @@ import { createServer } from 'node:net';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
+import { ANSWERER_HEADER, Answerer } from '@10db/contracts';
 import { z } from 'zod';
 import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
@@ -280,7 +281,7 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   });
   expect(serverTask.ok()).toBe(true);
   const patched = await request.patch(`${daemonUrl}/projects/${projectId}`, {
-    headers: auth,
+    headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
     // Allow localhost is on, as the builder turns it on at the start page: a pass's copy waits for it.
     data: { appUrl: `http://127.0.0.1:${String(await unusedPort())}`, sandboxLoopback: true },
   });

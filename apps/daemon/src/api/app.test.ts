@@ -3,12 +3,14 @@ import {
   Answerer,
   SKILL_VERSION_HEADER,
   DevUiConnectionDto,
+  JudgeDecision,
   mintId,
 } from '@10db/contracts';
 import { defineWebSocketHelper } from 'hono/ws';
 import { describe, expect, it } from 'vitest';
 import { devUiMayRead } from '../screens';
 import { AGENT_SKILL_ALLOWED, AGENT_SKILL_REFUSAL } from './agent-skill-access';
+import { BUILDER_ONLY_SETTING_REFUSAL, BUILDER_ONLY_SETTINGS } from './builder-only-settings';
 import { createApp, MAX_BODY_BYTES } from './app';
 
 const TOKEN = 'ui-token-for-tests';
@@ -120,6 +122,60 @@ describe('who answered a card', () => {
     expect(reached).toBe(1);
   });
 
+  it('lets only the builder widen what agents may do', async () => {
+    const calls = { patchProject: 0, patchJudge: 0 };
+    const services = stubServices({
+      patchProject: () => {
+        calls.patchProject += 1;
+        throw new Error('reached patchProject');
+      },
+      patchJudge: () => {
+        calls.patchJudge += 1;
+        throw new Error('reached patchJudge');
+      },
+    });
+    const api = app(services);
+    const builder = { ...auth.headers, [ANSWERER_HEADER]: Answerer.Builder };
+    const send = (method: string, path: string, headers: Record<string, string>, body: object) =>
+      api.request(path, {
+        method,
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    const refusal = JSON.stringify(BUILDER_ONLY_SETTING_REFUSAL);
+
+    for (const route of Object.keys(BUILDER_ONLY_SETTINGS)) {
+      const [method = '', pattern = ''] = route.split(' ');
+      const path = pattern.replace(/:(\w+)/g, (_, name: string) => `${name}-1`);
+      const bare = await send(method, path, auth.headers, {});
+      expect(bare.status, route).toBe(403);
+      expect(await bare.text(), route).toBe(refusal);
+      const agent = { ...auth.headers, [ANSWERER_HEADER]: Answerer.Agent };
+      expect((await send(method, path, agent, {})).status, route).toBe(403);
+      const skill = { Authorization: `Bearer ${SKILL_TOKEN}`, [ANSWERER_HEADER]: Answerer.Builder };
+      expect((await send(method, path, skill, {})).status, route).toBe(403);
+      expect(await (await send(method, path, builder, {})).text(), route).not.toBe(refusal);
+    }
+
+    const project = `/projects/${mintId('Project')}`;
+    const widened = await send('PATCH', project, auth.headers, { sandboxDocker: true });
+    expect(widened.status).toBe(403);
+    expect(await widened.text()).toBe(refusal);
+    expect(calls.patchProject).toBe(0);
+    await send('PATCH', project, auth.headers, { name: 'x' });
+    expect(calls.patchProject).toBe(1);
+    await send('PATCH', project, builder, { sandboxDocker: true });
+    expect(calls.patchProject).toBe(2);
+
+    const floor = { decisions: { [JudgeDecision.CrossesLimit]: { floor: 0.5 } } };
+    const judge = await send('PATCH', '/judge', auth.headers, floor);
+    expect(judge.status).toBe(403);
+    expect(await judge.text()).toBe(refusal);
+    expect(calls.patchJudge).toBe(0);
+    await send('PATCH', '/judge', builder, floor);
+    expect(calls.patchJudge).toBe(1);
+  });
+
   it("refuses the skill's token every builder-side route, and only those", async () => {
     const calls = {
       approve: 0,
@@ -194,7 +250,12 @@ describe('who answered a card', () => {
     });
 
     expect((await send('POST', '/devices/pairing-code', auth.headers)).status).toBe(501);
-    const lanes = await send('PUT', '/settings/lane-permissions', auth.headers, { autoMode: true });
+    const lanes = await send(
+      'PUT',
+      '/settings/lane-permissions',
+      { ...auth.headers, [ANSWERER_HEADER]: Answerer.Builder },
+      { autoMode: true },
+    );
     expect(lanes.status).toBe(200);
     await send('DELETE', hostPath, auth.headers);
     expect(calls).toMatchObject({ lanes: 1, removeHost: 1 });

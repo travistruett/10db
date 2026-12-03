@@ -82,3 +82,8 @@ Turned down:
   the engine does. A follow-up stops it when the copy is retired.
 - A container named in the log is told only to the daemon log, not to the builder.
 - A script that reuses fd 9 drops the mark for its own subtree.
+- A stopped container keeps its restart policy. One started with `restart: always` or `--restart always` is
+  started again by the engine when Docker restarts, long after the session ended, still bind-mounted into the
+  copy. (`unless-stopped` stays stopped across an engine restart; `always` does not.) Setting the policy to
+  `no` first (`POST /containers/{id}/update`) would change a container's configuration, which the stop does
+  not, so it is left alone; a follow-up decides whether to do so.
