@@ -9,6 +9,7 @@ import {
   TextInput,
 } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
+import type { GuideOpener } from '../../shell/page-guide';
 import { FIELD_HOMES } from './general-field-homes';
 import { useFocusTarget } from './focus-target';
 import { shownWorkspaceMode } from './general-values';
@@ -18,10 +19,7 @@ import { ProjectArchiveCard } from './project-archive-card';
 import { ProjectIconRow } from './project-icon-row';
 import { HiddenFieldAlert } from './hidden-field-alert';
 import { SettingRow, SettingsCard } from './setting-row';
-
-/** Said under the default, whichever it is: the default moves no task and needs no idle project. */
-const DEFAULT_CHANGE_NOTE =
-  'It applies to tasks made from now on and can change while work runs; tasks that already exist keep their own.';
+import { whereTasksWorkText } from './where-tasks-work-text';
 
 /** The contract a copy app command keeps, said where the builder sets it. */
 const COPY_APP_HELP =
@@ -35,7 +33,14 @@ const landingChoice = (value: string): ProjectLanding =>
       : ProjectLanding.Merge;
 
 /** The project's name, checks, delivery and how many tasks run at once: saved as one patch of what changed. */
-export function ProjectGeneralForm({ project }: { readonly project: ProjectDto }) {
+export function ProjectGeneralForm({
+  project,
+  guide,
+}: {
+  readonly project: ProjectDto;
+  /** Opens the page's guide from the Where Tasks Work row. */
+  readonly guide: GuideOpener;
+}) {
   const fields = useProjectFields(project, [
     'name',
     'gateCommand',
@@ -68,8 +73,10 @@ export function ProjectGeneralForm({ project }: { readonly project: ProjectDto }
 
   const showCopyFields = values.delivery === Delivery.Local;
   const workspaceMode = shownWorkspaceMode(values);
+  const showCopyBase = !pullRequests && workspaceMode === WorkspaceMode.Worktree;
   // Under Commit Directly a copy lands only after the gate runs, so copies need one.
   const needsGate = !pullRequests && values.gateCommand.trim() === '';
+  const whereText = whereTasksWorkText(values.delivery, workspaceMode);
 
   return (
     <Stack gap="xl">
@@ -228,10 +235,14 @@ export function ProjectGeneralForm({ project }: { readonly project: ProjectDto }
             />
           </SettingRow>
         ) : null}
-        {showPrFields ? (
+        {showPrFields || showCopyBase ? (
           <SettingRow
             label="Base Branch"
-            description="Pull requests start from and merge into this branch."
+            description={
+              showPrFields
+                ? 'Pull requests start from and merge into this branch.'
+                : 'Copies are cut from this branch and land on it.'
+            }
           >
             <TextInput
               aria-label="Base Branch"
@@ -351,21 +362,13 @@ export function ProjectGeneralForm({ project }: { readonly project: ProjectDto }
                   set one
                 </Anchor>
               </>
-            ) : workspaceMode === WorkspaceMode.Worktree ? (
-              'Each task works in its own copy of the repository.'
             ) : (
-              'Tasks change files in your checkout.'
+              whereText.description
             )
           }
-          help={
-            pullRequests
-              ? `${
-                  workspaceMode === WorkspaceMode.Worktree
-                    ? 'Separate copy: each new task works in its own copy of the repository under ~/.10db/worktrees, so any tasks can run together. Your checkout is left alone. You see the work in its pull request.'
-                    : 'Your folder: new tasks change files in your checkout, so you can watch them land in your editor and dev server. While they run, 10db switches this checkout to a new branch cut from the base branch, and it needs the checkout clean (no uncommitted changes) to start. When the batch ships, closes or is abandoned, 10db switches the checkout back to where it was, as long as it is still on that branch with nothing uncommitted. Otherwise 10db leaves it where it is, and a card says why unless you moved it yourself.'
-                } ${DEFAULT_CHANGE_NOTE}`
-              : `A task in a separate copy gets its own branch, folder and databases. 10db moves the base branch to its work only after review accepts it and the gate passes on the exact commit that lands, by fast-forward. ${DEFAULT_CHANGE_NOTE}`
-          }
+          help={whereText.help}
+          guide={guide}
+          helpWidth={460}
           searchTerms={['Separate Copies', 'Your Folder', 'Default for New Tasks']}
         >
           <SegmentedControl

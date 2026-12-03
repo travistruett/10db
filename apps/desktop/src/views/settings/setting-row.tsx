@@ -1,5 +1,6 @@
 import { Box, Divider, Group, Paper, Stack, Text } from '@mantine/core';
 import { Children, Fragment, useEffect, useId, useRef, type ReactNode } from 'react';
+import type { GuideOpener } from '../../shell/page-guide';
 import { HelpHint } from './help-hint';
 import { SectionHeading } from './section-heading';
 import classes from './setting-row.module.css';
@@ -75,6 +76,10 @@ export interface SettingRowProps {
   readonly description?: ReactNode;
   /** The long version of the description, behind an info button beside the label. */
   readonly help?: ReactNode;
+  /** The page's guide, linked from the last line of the help. */
+  readonly guide?: GuideOpener;
+  /** The help card's width in px, when the default would make it tall. */
+  readonly helpWidth?: number;
   /** The control; it carries the label for assistive tech (`aria-label`). */
   readonly children: ReactNode;
   /** A control too wide for the right column, such as a list, goes under the text instead. */
@@ -102,6 +107,8 @@ export function SettingRow({
   label,
   description,
   help,
+  guide,
+  helpWidth,
   children,
   stacked = false,
   below,
@@ -123,7 +130,15 @@ export function SettingRow({
         <Text size="sm" fw={500}>
           {label}
         </Text>
-        {help ? <HelpHint label={label}>{help}</HelpHint> : null}
+        {help ? (
+          <HelpHint
+            label={label}
+            {...(guide === undefined ? {} : { guide })}
+            {...(helpWidth === undefined ? {} : { width: helpWidth })}
+          >
+            {help}
+          </HelpHint>
+        ) : null}
       </Group>
       {description ? (
         <Text size="xs" c="dimmed" id={descriptionId}>

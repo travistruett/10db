@@ -26,6 +26,7 @@ export function HelpHint({
   title,
   options,
   guide,
+  width = 340,
   children,
 }: {
   /** What the note is about; names the button for assistive tech. */
@@ -34,12 +35,14 @@ export function HelpHint({
   readonly options?: readonly HelpOption[];
   /** The page's guide, opened from the card's last line. */
   readonly guide?: GuideOpener;
+  /** The card's width in px; wider for a note that would otherwise run tall. */
+  readonly width?: number;
   /** Paragraphs of the note: strings, or any node. */
   readonly children?: ReactNode;
 }) {
   return (
     <HoverCard
-      width={340}
+      width={width}
       position="bottom-start"
       withArrow
       openDelay={300}

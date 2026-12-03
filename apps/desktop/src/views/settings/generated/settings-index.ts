@@ -35,7 +35,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"general","kind":"card","label":"Running Tasks"},
   {"section":"general","kind":"card","label":"When Work Is Finished"},
   {"section":"general","kind":"row","label":"Archive This Project","description":"Hides this project everywhere and stops its activity. Nothing is deleted; restore it from Settings › Overview."},
-  {"section":"general","kind":"row","label":"Base Branch","description":"Pull requests start from and merge into this branch."},
+  {"section":"general","kind":"row","label":"Base Branch"},
   {"section":"general","kind":"row","label":"Check After Each Step","description":"Runs after each step in place of the gate."},
   {"section":"general","kind":"row","label":"Copy App Command","description":"Prints a copy's own app address, so its pictures are taken before it lands."},
   {"section":"general","kind":"row","label":"Copy Into Each Task's Copy","description":"Ignored folders, such as node_modules, copied from this checkout."},

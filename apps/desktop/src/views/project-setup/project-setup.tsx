@@ -1,4 +1,11 @@
-import { AccountId, Delivery, harnessOf, ToolName, type ProjectDto } from '@10db/contracts';
+import {
+  AccountId,
+  Delivery,
+  harnessOf,
+  ToolName,
+  WorkspaceMode,
+  type ProjectDto,
+} from '@10db/contracts';
 import { Stack, TextInput } from '@mantine/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAccounts } from '../../daemon/account-queries';
@@ -18,6 +25,7 @@ import { DeliveryField } from './delivery-field';
 import { pullRequestBlock } from './delivery-availability';
 import { FolderField, type FolderState } from './folder-field';
 import { GateField } from './gate-field';
+import { recommendedMode, WhereTasksWorkField } from './where-tasks-work-field';
 import { RegistryHostsField } from './registry-hosts-field';
 import { toProjectInput } from './project-input';
 
@@ -58,6 +66,7 @@ export function useProjectSetup(
   const [accountChoice, setAccountChoice] = useState<string | null>(null);
   const [typed, setTyped] = useState<Prefilled>({ name: '', gate: '', baseBranch: '' });
   const [deliveryChoice, setDeliveryChoice] = useState<Delivery | null>(null);
+  const [modeChoice, setModeChoice] = useState<WorkspaceMode | null>(null);
   // Null until the daemon has proposed areas for the folder, or has failed to.
   const [areas, setAreas] = useState<AreaDraft[] | null>(null);
   const [areaNote, setAreaNote] = useState<string | null>(null);
@@ -152,6 +161,7 @@ export function useProjectSetup(
       onSuccess: (answer) => {
         // A new folder starts from its own prefill, not the last folder's edits.
         setDeliveryChoice(null);
+        setModeChoice(null);
         if (answer.ok) {
           setTyped({
             name: answer.inspection.suggestedName,
@@ -168,6 +178,13 @@ export function useProjectSetup(
   const block =
     inspection === null || !system.isSuccess ? null : pullRequestBlock({ ghLogin, inspection });
   const delivery = block !== null ? Delivery.Local : (deliveryChoice ?? Delivery.PullRequest);
+  // Commit Directly lands a copy only after the gate runs, so copies there need a gate command.
+  const hasGate = typed.gate.trim() !== '';
+  const picked = modeChoice ?? recommendedMode(delivery);
+  const workspaceMode =
+    picked === WorkspaceMode.Worktree && delivery === Delivery.Local && !hasGate
+      ? WorkspaceMode.Shared
+      : picked;
   // A project never runs on an account no harness runs, so it neither defaults to one nor counts as a choice.
   const agentAccounts = accounts.filter((a) => harnessOf(a) !== null);
   const accountId =
@@ -205,6 +222,7 @@ export function useProjectSetup(
           root: inspection.root,
           gateCommand: typed.gate,
           delivery,
+          workspaceMode,
           baseBranch: typed.baseBranch,
           areas: areasOf(chosen),
           accountId: chooseAccount && accountId !== null ? AccountId.parse(accountId) : null,
@@ -229,6 +247,8 @@ export function useProjectSetup(
             value={typed.gate}
             candidates={inspection.gateCandidates}
             onChange={(gate) => {
+              // Clearing the gate takes copies back to Your Folder, and typing one again does not bring them back.
+              if (gate.trim() === '') setModeChoice(null);
               setTyped({ ...typed, gate });
             }}
           />
@@ -247,13 +267,23 @@ export function useProjectSetup(
           <RegistryHostsField hosts={inspection.registryHosts} />
           <DeliveryField
             delivery={delivery}
-            onDelivery={setDeliveryChoice}
+            onDelivery={(next) => {
+              setDeliveryChoice(next);
+              setModeChoice(null);
+            }}
             pullRequestBlock={block}
             branches={inspection.branches}
             baseBranch={typed.baseBranch}
             onBaseBranch={(baseBranch) => {
               setTyped({ ...typed, baseBranch });
             }}
+          />
+          <WhereTasksWorkField
+            delivery={delivery}
+            mode={workspaceMode}
+            onMode={setModeChoice}
+            hasGate={hasGate}
+            baseBranch={typed.baseBranch}
           />
         </>
       )}
