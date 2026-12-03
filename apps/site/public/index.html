@@ -939,7 +939,7 @@
       }
       .feat .wrap {
         display: grid;
-        grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+        grid-template-columns: minmax(0, 3fr) minmax(0, 9fr);
         gap: 0;
       }
       .frail {
@@ -1075,7 +1075,7 @@
         font-size: 14px;
         color: var(--cyan);
         font-weight: 600;
-        margin-bottom: 12px;
+        margin-bottom: 20px;
       }
       .fp .count {
         margin-left: auto;
@@ -1108,6 +1108,7 @@
         letter-spacing: -0.03em;
         font-weight: 600;
         max-width: 16em;
+        text-wrap: balance;
       }
       .stage {
         position: relative;
@@ -1127,11 +1128,11 @@
       .stage .cap {
         color: var(--fg0);
       }
+      /* Dark cards need no outline on the light tray: one soft shadow keeps their edge crisp. */
       .stage .card {
         box-shadow:
-          0 1px 2px rgba(16, 60, 72, 0.12),
-          0 14px 30px -14px rgba(16, 60, 72, 0.35),
-          0 0 0 1px rgba(8, 36, 44, 0.45);
+          0 1px 2px rgba(16, 60, 72, 0.14),
+          0 14px 30px -14px rgba(16, 60, 72, 0.4);
       }
       .stage .card.ext {
         box-shadow:
@@ -1139,15 +1140,13 @@
           0 14px 30px -14px rgba(16, 60, 72, 0.3),
           0 0 0 1px rgba(29, 28, 29, 0.1);
       }
-      .points {
-        margin-top: 32px;
-      }
       .shots {
         display: grid;
         gap: 18px;
       }
       .shots.two {
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        align-items: start;
       }
       .cap {
         font-size: 13.5px;
@@ -1158,25 +1157,6 @@
       .cap b {
         color: var(--fg0);
         font-weight: 600;
-      }
-      .points {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 18px 32px;
-        margin: 28px 0 0;
-        padding: 0;
-        list-style: none;
-      }
-      .points li {
-        min-width: 0;
-        font-size: 15px;
-        line-height: 1.55;
-      }
-      .points b {
-        display: block;
-        color: var(--fg1);
-        font-weight: 600;
-        margin-bottom: 2px;
       }
 
       /* product cards used in the feature visuals */
@@ -1204,11 +1184,6 @@
         align-items: center;
         gap: 8px;
       }
-      .card h5 em {
-        font-style: normal;
-        font-weight: 400;
-        color: var(--dim);
-      }
       .badge {
         display: inline-flex;
         align-items: center;
@@ -1219,29 +1194,30 @@
         padding: 2px 7px;
         white-space: nowrap;
       }
+      /* Tinted with coloured text, as Mantine's light Badge variant draws them in the app. */
       .b-blue {
-        background: var(--blue);
-        color: var(--bg0);
+        background: color-mix(in srgb, var(--blue) 18%, transparent);
+        color: var(--blue);
       }
       .b-green {
-        background: var(--green);
-        color: var(--bg0);
+        background: color-mix(in srgb, var(--green) 18%, transparent);
+        color: var(--green);
       }
       .b-yellow {
-        background: var(--yellow);
-        color: var(--bg0);
+        background: color-mix(in srgb, var(--yellow) 18%, transparent);
+        color: var(--yellow);
       }
       .b-red {
-        background: var(--red);
-        color: var(--bg0);
+        background: color-mix(in srgb, var(--red) 18%, transparent);
+        color: var(--red);
       }
       .b-violet {
-        background: var(--violet);
-        color: var(--bg0);
+        background: color-mix(in srgb, var(--violet) 18%, transparent);
+        color: var(--violet);
       }
       .b-cyan {
-        background: var(--cyan);
-        color: var(--bg0);
+        background: color-mix(in srgb, var(--cyan) 18%, transparent);
+        color: var(--cyan);
       }
       .b-lite {
         background: var(--bg2);
@@ -1250,7 +1226,7 @@
       .kv {
         display: grid;
         grid-template-columns: auto minmax(0, 1fr);
-        gap: 7px 14px;
+        gap: 10px 28px;
       }
       .kv dt {
         color: var(--dim);
@@ -1447,8 +1423,7 @@
           width: 760px;
           height: 500px;
         }
-        .shots.two,
-        .points {
+        .shots.two {
           grid-template-columns: minmax(0, 1fr);
         }
       }
@@ -1545,7 +1520,7 @@
       .logo.o {
         background: #10a37f;
       }
-      .logo.b {
+      .logo.aws {
         background: #ff9900;
         color: #232f3e;
       }
@@ -1581,7 +1556,7 @@
         font-size: 11.5px;
         color: var(--dim);
       }
-      .alist span {
+      .alist span:not(.badge) {
         color: var(--fg1);
         font-weight: 500;
         min-width: 0;
@@ -1671,139 +1646,6 @@
       .pb .f {
         background: var(--violet);
       }
-      .runcard {
-        padding: 20px 22px;
-      }
-      .runhead {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        gap: 12px;
-        margin-bottom: 6px;
-      }
-      .runhead h5 {
-        margin: 0;
-      }
-      .timeline {
-        display: grid;
-        gap: 0;
-        margin: 8px 0 18px;
-        padding-left: 4px;
-      }
-      .tl {
-        display: grid;
-        grid-template-columns: 16px 150px minmax(0, 1fr);
-        gap: 10px;
-        align-items: baseline;
-        padding: 6px 0;
-        position: relative;
-        font-size: 13px;
-      }
-      .tl i {
-        width: 9px;
-        height: 9px;
-        border-radius: 50%;
-        background: var(--bg2);
-        transform: translateY(1px);
-      }
-      .tl.done i {
-        background: var(--green);
-      }
-      .tl.run i {
-        background: var(--blue);
-        box-shadow:
-          0 0 0 3px var(--bg0),
-          0 0 0 4.5px var(--blue);
-      }
-      .tl b {
-        color: var(--fg1);
-        font-weight: 600;
-      }
-      .tl.run b {
-        color: var(--blue);
-      }
-      .tl span {
-        color: var(--fg0);
-      }
-      .tl:not(.done):not(.run) b,
-      .tl:not(.done):not(.run) span {
-        color: var(--dim);
-      }
-      .ba {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        gap: 12px;
-        background: var(--bg1);
-        border-radius: 12px;
-        padding: 12px;
-      }
-      .shot {
-        position: relative;
-        background: #fbfbf8;
-        border-radius: 8px;
-        padding: 28px 14px 14px;
-        min-height: 130px;
-      }
-      .shot .tag {
-        position: absolute;
-        top: 8px;
-        left: 10px;
-        font-size: 10.5px;
-        font-weight: 700;
-        color: #5b6770;
-        text-transform: none;
-      }
-      .shot.after {
-        box-shadow: inset 0 0 0 2px var(--yellow);
-      }
-      .fake {
-        display: grid;
-        gap: 8px;
-        color: #1f2a30;
-        font-size: 13px;
-      }
-      .fake b {
-        font-size: 15px;
-      }
-      .fake .ln {
-        display: block;
-        height: 8px;
-        border-radius: 4px;
-        background: #e3e6e8;
-        width: 90%;
-      }
-      .fake .ln.s {
-        width: 60%;
-      }
-      .fake .fbtn {
-        justify-self: start;
-        background: #1f2a30;
-        color: #fff;
-        border-radius: 6px;
-        padding: 5px 12px;
-        font-size: 12px;
-        font-weight: 600;
-      }
-      .fake .banner {
-        background: #e7f6ea;
-        color: #1d6b2c;
-        border-radius: 6px;
-        padding: 6px 10px;
-        font-size: 12px;
-        font-weight: 600;
-      }
-      .bcap {
-        grid-column: 1 / -1;
-        margin: 2px 2px 0;
-        font-size: 12.5px;
-        color: var(--fg1);
-      }
-      .bcap span {
-        display: block;
-        color: var(--dim);
-        font-size: 11.5px;
-        margin-top: 3px;
-      }
 
       /* Slack, drawn neutral so other people's tools read as other people's */
       .card.ext {
@@ -1882,6 +1724,42 @@
         padding: 1px 8px;
         margin-bottom: 10px;
       }
+      /* Decision rows: name, model, how sure it must be. */
+      .dec {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        gap: 14px;
+        align-items: center;
+        padding: 8px 10px;
+        background: var(--bg1);
+        border-radius: 8px;
+        margin-bottom: 4px;
+        font-size: 12.5px;
+      }
+      .dec span {
+        color: var(--fg1);
+        font-weight: 500;
+        line-height: 1.35;
+      }
+      .dec em {
+        font-style: normal;
+        color: var(--cyan);
+      }
+      .dec b {
+        color: var(--fg0);
+        font-weight: 500;
+        text-align: right;
+      }
+      .dec.h {
+        background: none;
+        padding-block: 0 2px;
+        font-size: 11px;
+      }
+      .dec.h em,
+      .dec.h b {
+        color: var(--dim);
+        white-space: nowrap;
+      }
       .route {
         display: grid;
         grid-template-columns: 92px minmax(0, 1fr) auto;
@@ -1905,81 +1783,111 @@
       .route b {
         color: var(--cyan);
       }
-      .ib {
+
+      /* Radar */
+      /* Topics Radar picked from the project, each with why and how often. */
+      .topic {
         display: grid;
-        grid-template-columns: 104px minmax(0, 1fr);
-        gap: 10px;
-        padding: 8px 10px;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 12px;
+        align-items: center;
+        padding: 9px 10px;
         background: var(--bg1);
         border-radius: 8px;
         margin-bottom: 4px;
         font-size: 12.5px;
+      }
+      .topic > span {
         color: var(--fg1);
+        font-weight: 500;
       }
-      .ib .k {
-        font-weight: 600;
+      .topic small {
+        display: block;
         font-size: 11.5px;
+        font-weight: 400;
+        color: var(--dim);
       }
-
-      /* Radar */
-      .radar {
-        padding: 20px 22px;
+      .topic > b {
+        font-weight: 500;
+        color: var(--cyan);
+        white-space: nowrap;
       }
-      .rh {
+      .topic > b .badge {
+        margin-right: 8px;
+        padding: 1px 7px;
+      }
+      .ftitle {
+        margin: 0 0 18px;
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--fg1);
+        line-height: 1.4;
+      }
+      /* A finding told as a chain: what Radar read, what changed in the code, what the eval proved. */
+      .chain {
+        display: grid;
+        gap: 18px;
+      }
+      .st {
+        position: relative;
+        display: grid;
+        grid-template-columns: 10px minmax(0, 1fr);
+        gap: 12px;
+        align-items: start;
+        font-size: 12.5px;
+        color: var(--fg1);
+        line-height: 1.45;
+      }
+      .st > i {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--green);
+      }
+      .st:not(:last-child)::before {
+        content: '';
+        position: absolute;
+        left: 4px;
+        top: 18px;
+        bottom: -14px;
+        width: 1px;
+        background: var(--bg2);
+      }
+      .st > i {
+        margin-top: 4px;
+      }
+      .st b {
+        display: block;
+        color: var(--dim);
+        font-size: 11px;
+        font-weight: 500;
+        margin-bottom: 3px;
+      }
+      .st small {
+        display: block;
+        color: var(--dim);
+        font-size: 12px;
+        margin-top: 2px;
+      }
+      .st .stl {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        margin-bottom: 12px;
-      }
-      .rh h5 {
-        margin: 0;
-      }
-      .finding {
-        background: var(--bg1);
-        border-radius: 12px;
-        padding: 16px;
-        margin-bottom: 10px;
-      }
-      .fhead {
-        display: flex;
-        align-items: center;
         gap: 10px;
       }
-      .fhead b {
-        color: var(--fg1);
-        font-size: 15px;
+      .st code {
+        font-size: 11.5px;
       }
-      .fmeta {
-        font-size: 12px;
-        color: var(--dim);
-        margin: 4px 0 12px;
-      }
-      .boxes {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 8px;
-        margin-bottom: 14px;
-      }
-      .boxes div {
-        background: var(--bg0);
-        border-radius: 8px;
-        padding: 10px;
-        font-size: 12.5px;
-        color: var(--fg0);
-        line-height: 1.45;
-      }
-      .boxes em {
-        display: block;
+      .st em {
         font-style: normal;
+        font-weight: 700;
+        color: var(--green);
+        white-space: nowrap;
+      }
+      .st s {
         color: var(--dim);
-        font-size: 11px;
-        margin-bottom: 3px;
+        font-weight: 400;
       }
-      .boxes code {
-        font-size: 11px;
-        color: var(--fg1);
-      }
-      .fbtns,
       .wbtns {
         display: flex;
         flex-wrap: wrap;
@@ -1998,56 +1906,10 @@
         background: var(--blue);
         color: var(--bg0);
       }
-      .dimf {
-        opacity: 0.7;
-        margin-bottom: 0;
-      }
-      .dimf .fmeta {
-        margin-bottom: 0;
-      }
 
       /* Workbench */
-      .wb {
-        display: grid;
-        grid-template-columns: 200px minmax(0, 1fr);
-        gap: 14px;
-        padding: 14px;
-      }
-      .wbq {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-      }
-      .wbq h5 {
-        margin: 4px 4px 8px;
-      }
-      .wq {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        padding: 9px 10px;
-        border-radius: 8px;
-      }
-      .wq b {
-        color: var(--fg1);
-        font-weight: 600;
-        font-size: 13px;
-      }
-      .wq .badge {
-        align-self: flex-start;
-      }
-      .wq.on {
-        background: var(--bg1);
-      }
       .wbtns {
-        margin-top: auto;
-        padding: 10px 4px 0;
-      }
-      .wbmain {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-        min-width: 0;
+        margin-top: 12px;
       }
       .page {
         background: #fbfbf8;
@@ -2144,32 +2006,76 @@
       .say {
         color: var(--fg1);
       }
+      /* The reviewer's browser: someone else's screen, drawn light like Slack. */
+      .share .sh-bar {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 11px 16px;
+        font-size: 12px;
+        color: #616061;
+        box-shadow: inset 0 -1px 0 #ebeaeb;
+      }
+      .share .sh-bar b {
+        color: #1d1c1d;
+        font-weight: 600;
+      }
+      .share .page {
+        background: none;
+        border-radius: 0;
+      }
+      .sh-note {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        margin: 0 16px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: #eef5fe;
+        font-size: 13px;
+        line-height: 1.45;
+      }
+      .sh-note em {
+        flex: none;
+        font-style: normal;
+        display: inline-grid;
+        place-items: center;
+        width: 17px;
+        height: 17px;
+        border-radius: 50%;
+        background: #4695f7;
+        color: #fff;
+        font-size: 10.5px;
+        font-weight: 700;
+        margin-top: 1px;
+      }
+      .sh-note small {
+        display: block;
+        color: #616061;
+        font-size: 12px;
+        margin-top: 2px;
+      }
+      .sh-act {
+        display: flex;
+        justify-content: flex-end;
+        padding: 12px 16px 16px;
+      }
+      .sh-act span {
+        background: #1f2a30;
+        color: #fff;
+        border-radius: 6px;
+        padding: 6px 14px;
+        font-size: 12.5px;
+        font-weight: 600;
+      }
 
       /* Knowledge */
       .kn {
         padding: 14px 16px;
       }
-      .kt {
-        display: flex;
-        gap: 18px;
-        align-items: center;
-        font-size: 13px;
-        font-weight: 500;
-        color: var(--dim);
-        margin-bottom: 10px;
-        padding: 0 4px 8px;
-        box-shadow: inset 0 -1px 0 var(--bg2);
-      }
-      .kt .on {
-        color: var(--fg1);
-        box-shadow: 0 10px 0 -8px var(--blue);
-      }
-      .kt .sp {
-        flex: 1;
-      }
       .kr {
         display: grid;
-        grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr);
+        grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr) minmax(0, 1.1fr);
         gap: 12px;
         align-items: center;
         padding: 9px 6px;
@@ -2186,44 +2092,17 @@
       .kh > span:first-child {
         color: var(--dim);
       }
-      .kr.dec {
-        background: var(--bg1);
-        border-radius: 8px;
+      .kr > b {
+        font-weight: 500;
+        color: var(--cyan);
+      }
+      .kr:last-child {
         box-shadow: none;
-        margin-top: 4px;
       }
 
       /* Evals */
       .ev {
         padding: 16px;
-      }
-      .evt {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 8px;
-        margin-bottom: 12px;
-      }
-      .ev .tile {
-        background: var(--bg1);
-        border-radius: 10px;
-        padding: 10px 12px;
-      }
-      .ev .tile b {
-        display: block;
-        font-size: 22px;
-        font-weight: 600;
-        color: var(--fg1);
-      }
-      .ev .tile span {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        font-size: 11.5px;
-      }
-      .ev .tile span i {
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
       }
       .er {
         display: grid;
@@ -2247,6 +2126,9 @@
         font-size: 12px;
         color: var(--fg0);
         white-space: nowrap;
+      }
+      .mdl.fail {
+        color: var(--red);
       }
       .dots {
         display: flex;
@@ -2275,40 +2157,11 @@
         margin: 14px 0 0 14px;
       }
 
-      @media (max-width: 900px) {
-        .boxes {
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-        .wb {
-          grid-template-columns: minmax(0, 1fr);
-        }
-        .wbq {
-          flex-direction: row;
-          flex-wrap: wrap;
-        }
-        .wbq h5 {
-          width: 100%;
-        }
-        .wbtns {
-          margin-top: 0;
-          width: 100%;
-        }
-      }
       @media (max-width: 640px) {
-        .tl {
-          grid-template-columns: 16px minmax(0, 1fr);
-        }
-        .tl span {
-          grid-column: 2;
-        }
-        .ba {
-          grid-template-columns: minmax(0, 1fr);
-        }
         .kr {
           grid-template-columns: minmax(0, 1fr) auto;
         }
-        .kr > span:nth-child(2),
-        .kr > span:nth-child(4) {
+        .kr > span:nth-child(2) {
           display: none;
         }
         .er {
@@ -2317,21 +2170,9 @@
         .er .mdl {
           display: none;
         }
-        .evt {
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
         .pb {
           font-size: 10.5px;
           grid-template-columns: 54px repeat(5, minmax(0, 1fr));
-        }
-        .route {
-          grid-template-columns: 80px minmax(0, 1fr) auto;
-        }
-        .route em {
-          display: none;
-        }
-        .boxes {
-          grid-template-columns: minmax(0, 1fr);
         }
       }
     </style>
@@ -2685,7 +2526,7 @@
           <div class="prompt">
             <b aria-hidden="true">❯</b>
             <h2>
-              Stop running ten terminals.<span
+              Stop babysitting ten agents.<span
                 >Get your focus back. Keep your
                 <span class="nw">standards.<i class="cursor" aria-hidden="true"></i></span
               ></span>
@@ -2707,7 +2548,7 @@
                   d="M16.555 3.843l3.602 3.602a2.877 2.877 0 0 1 0 4.069l-2.643 2.643a2.877 2.877 0 0 1 -4.069 0l-.301 -.301l-6.558 6.558a2 2 0 0 1 -1.239 .578l-.175 .008h-1.172a1 1 0 0 1 -.993 -.883l-.007 -.117v-1.172a2 2 0 0 1 .467 -1.284l.119 -.13l.414 -.414h2v-2h2v-2l2.144 -2.144l-.301 -.301a2.877 2.877 0 0 1 0 -4.069l2.643 -2.643a2.877 2.877 0 0 1 4.069 0"
                 />
                 <path d="M15 9h.01" /></svg
-              ><b>Your plan</b
+              ><b>Your Plan</b
               ><span>Bring the Claude or ChatGPT plan you already pay for.</span></button
             ><button type="button" class="fr" data-k="factory">
               <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
@@ -2725,14 +2566,15 @@
                   d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12"
                 />
                 <path d="M4 13h3l3 3h4l3 -3h3" /></svg
-              ><b>Inbox and Slack</b><span>Decisions go to whoever should make them.</span></button
+              ><b>Decisions</b
+              ><span>The judge takes the routine calls. People get the real ones.</span></button
             ><button type="button" class="fr" data-k="radar">
               <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
                 <path d="M15.51 15.56a5 5 0 1 0 -3.51 1.44" />
                 <path d="M18.832 17.86a9 9 0 1 0 -6.832 3.14" />
                 <path d="M12 12v9" /></svg
-              ><b>Radar</b><span>Always learning, and it ends in a task.</span></button
+              ><b>Radar</b><span>Keeps up with the field, and proves what helped.</span></button
             ><button type="button" class="fr" data-k="workbench">
               <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M3 21h4l13 -13a1.5 1.5 0 0 0 -4 -4l-13 13v4" />
@@ -2741,8 +2583,7 @@
                 <path d="M7 8l-1.5 1.5" />
                 <path d="M16 12l5 5l-4 4l-5 -5" />
                 <path d="M16 17l-1.5 1.5" /></svg
-              ><b>UI Workbench</b
-              ><span>Get the last 20% right, with the agents, live.</span></button
+              ><b>UI Workbench</b><span>Mark it up yourself, or send someone a link.</span></button
             ><button type="button" class="fr" data-k="knowledge">
               <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M3 12h1m8 -9v1m8 8h1m-15.4 -6.4l.7 .7m12.1 -.7l-.7 .7" />
@@ -2756,7 +2597,7 @@
                 <path d="M9 3l6 0" />
                 <path d="M10 9l4 0" />
                 <path d="M10 3v6l-4 11a.7 .7 0 0 0 .5 1h11a.7 .7 0 0 0 .5 -1l-4 -11v-6" /></svg
-              ><b>Evals</b><span>Know when the AI in your product got worse.</span>
+              ><b>Evals</b><span>Proof your AI still works, on the cheapest model.</span>
             </button>
           </nav>
           <div class="panels">
@@ -2768,21 +2609,19 @@
                     d="M16.555 3.843l3.602 3.602a2.877 2.877 0 0 1 0 4.069l-2.643 2.643a2.877 2.877 0 0 1 -4.069 0l-.301 -.301l-6.558 6.558a2 2 0 0 1 -1.239 .578l-.175 .008h-1.172a1 1 0 0 1 -.993 -.883l-.007 -.117v-1.172a2 2 0 0 1 .467 -1.284l.119 -.13l.414 -.414h2v-2h2v-2l2.144 -2.144l-.301 -.301a2.877 2.877 0 0 1 0 -4.069l2.643 -2.643a2.877 2.877 0 0 1 4.069 0"
                   />
                   <path d="M15 9h.01" /></svg
-                >Your plan<span class="count">01 / 07</span>
+                >Your Plan<span class="count">01 / 07</span>
               </div>
               <h2>Bring the plan you already pay for.</h2>
               <p>
-                10db runs on your own accounts: a <b>Claude subscription</b>, an
-                <b>Anthropic API key</b>, <b>Amazon Bedrock</b>, or a
-                <b>ChatGPT plan with Codex</b>. Each project picks whose plan pays. Near its usage
-                limit, work moves to a backup account and moves back when the limit resets. Your
-                code, state and history stay on your Mac.
+                <b>Claude or ChatGPT, OpenRouter or an API key.</b> Each project picks its account.
+                Near a usage limit, work moves to a backup until the limit resets. Everything stays
+                on your Mac.
               </p>
               <div class="stage">
                 <div class="shots two">
                   <div>
                     <div class="card app">
-                      <h5>Billing <em>· orgtools</em></h5>
+                      <h5>Billing</h5>
                       <dl class="kv">
                         <dt>Account</dt>
                         <dd>
@@ -2792,7 +2631,7 @@
                         </dd>
                         <dt>Backup account</dt>
                         <dd>
-                          <span class="acct"><i class="logo b">B</i>Bedrock · client</span>
+                          <span class="acct"><i class="logo aws">B</i>Bedrock · client</span>
                         </dd>
                         <dt>Switch at</dt>
                         <dd>95%</dd>
@@ -2822,7 +2661,7 @@
                           ><span class="badge b-lite">Backup</span>
                         </div>
                         <div>
-                          <i class="logo b">B</i
+                          <i class="logo aws">B</i
                           ><span>Amazon Bedrock<small>Claude Code · client account</small></span
                           ><span class="badge b-lite">Backup</span>
                         </div>
@@ -2846,19 +2685,17 @@
                   <path d="M14 17h1" /></svg
                 >Factory<span class="count">02 / 07</span>
               </div>
-              <h2>From a goal to a merged pull request, with the right amount of process.</h2>
+              <h2>From a goal to a merged PR, with just enough process.</h2>
               <p>
-                Describe a goal and it becomes tasks on a board. A small, fast
-                <b>judge model</b> reads each task, names what it touches and sizes it: Light,
-                Standard, Careful or Critical. The size picks the steps, the models and the reviews
-                from your <b>playbook</b>. Touch a migration or auth, and it can't be sized below
-                Careful.
+                Describe a goal and 10db turns it into tasks, each sized by risk. A copy fix just
+                gets built. A migration gets a plan, a stronger model and two reviews. Each task
+                works in its own sandboxed copy, with no push and no keys.
               </p>
               <div class="stage">
                 <div class="shots two">
                   <div>
                     <div class="card app">
-                      <h5>Store trial_ends_at on teams <em>· orgtools</em></h5>
+                      <h5>Store trial_ends_at on teams</h5>
                       <div class="chips">
                         <span class="badge b-lite">Migration</span
                         ><span class="badge b-lite">Schema</span>
@@ -2890,16 +2727,16 @@
                       </div>
                     </div>
                     <p class="cap">
-                      <b>Sized, not guessed.</b> The judge answers in under four seconds. When you
-                      change its call, that's logged too, so you can see how often it's right.
+                      <b>Sized in seconds.</b> Overrule the judge and 10db keeps score, so you see
+                      how often it's right.
                     </p>
                   </div>
                   <div>
                     <div class="card app">
-                      <h5>Playbook <em>· defaults, yours to change</em></h5>
+                      <h5>Playbook</h5>
                       <div class="pb">
                         <span class="h"></span><span class="h">Plan</span
-                        ><span class="h">Plan review</span><span class="h">Build</span
+                        ><span class="h">Check</span><span class="h">Build</span
                         ><span class="h">Review</span><span class="h">QA</span>
                         <span class="r">Light</span><span>–</span><span>–</span
                         ><span class="m s">Sonnet</span><span>–</span><span>–</span>
@@ -2917,85 +2754,12 @@
                       >
                     </div>
                     <p class="cap">
-                      <b>Your playbook.</b> Who plans, builds, reviews and tests at each size, and
-                      on which model. Set it once for all projects, or per project.
+                      <b>Your playbook.</b> Who does each step at each size, and on which model. Set
+                      it once, or per project.
                     </p>
                   </div>
                 </div>
-                <div class="shots" style="margin-top: 22px">
-                  <div class="card app runcard">
-                    <div class="runhead">
-                      <div>
-                        <h5>Trial banner on checkout <em>· 10db.app · Standard + UI</em></h5>
-                      </div>
-                      <span class="badge b-blue">QA 3/4 · Sonnet 5.5</span>
-                    </div>
-                    <div class="timeline">
-                      <div class="tl done">
-                        <i></i><b>Implement</b><span>Session 1, handed off at 300k tokens</span>
-                      </div>
-                      <div class="tl done">
-                        <i></i><b>Implement</b><span>Session 2, picked up from the handoff</span>
-                      </div>
-                      <div class="tl done">
-                        <i></i><b>Review</b><span>1 finding, fixed in the same session</span>
-                      </div>
-                      <div class="tl run">
-                        <i></i><b>QA in a browser</b
-                        ><span
-                          >The lane starts the app, signs in as a test user, and keeps a screenshot
-                          per criterion</span
-                        >
-                      </div>
-                      <div class="tl">
-                        <i></i><b>Pull request</b
-                        ><span
-                          >Lands with its goal once CI passes. A red check gets a fix task on the
-                          same PR</span
-                        >
-                      </div>
-                    </div>
-                    <div class="ba">
-                      <div class="shot before">
-                        <span class="tag">Before</span>
-                        <div class="fake">
-                          <b>Checkout</b><i class="ln"></i><i class="ln s"></i
-                          ><span class="fbtn">Pay $48</span>
-                        </div>
-                      </div>
-                      <div class="shot after">
-                        <span class="tag">After</span>
-                        <div class="fake">
-                          <b>Checkout</b><span class="banner">14 days free. No card needed.</span
-                          ><i class="ln"></i><span class="fbtn">Start trial</span>
-                        </div>
-                      </div>
-                      <p class="bcap">
-                        Posted to the PR and #releases: “Checkout now opens with the trial banner.
-                        Pay $48 is now Start trial.” <span>Looked the same: /accounts</span>
-                      </p>
-                    </div>
-                  </div>
-                </div>
               </div>
-              <ul class="points">
-                <li>
-                  <b>A lane per task</b>Its own git worktree inside the macOS kernel sandbox. It
-                  reads only its project, writes only its copy, and has no push and no keys.
-                </li>
-                <li>
-                  <b>Fresh sessions, not forgetful ones</b>A lane commits and hands off to a new
-                  session before its context fills, instead of compacting halfway through.
-                </li>
-                <li>
-                  <b>Browser QA when you'd see it</b>Any change to the front end gets a QA step in a
-                  real headless browser. Tests and docs don't.
-                </li>
-                <li>
-                  <b>CI decides</b>Batches ship as pull requests that merge when your required
-                  checks pass. Red checks get up to two fix tasks, then a card for you.
-                </li>
-              </ul>
             </article>
 
             <!-- INBOX -->
@@ -3006,15 +2770,13 @@
                     d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12"
                   />
                   <path d="M4 13h3l3 3h4l3 -3h3" /></svg
-                >Inbox and Slack<span class="count">03 / 07</span>
+                >Decisions<span class="count">03 / 07</span>
               </div>
-              <h2>Decisions go to whoever should make them.</h2>
+              <h2>Only the real calls reach a person.</h2>
               <p>
-                When an agent needs a call, only that task waits. The rest keeps running. A
-                <b>routing table</b> says who answers what, and that person gets a Slack message
-                written for someone who has never seen the code. You see the exact message first.
-                Their answer is saved as a decision and the task picks up. No code, file paths or
-                keys leave your Mac.
+                A fast <b>judge</b> answers most of what an agent would ask you and stops only at
+                what's truly risky. The rest goes to the right person in Slack, in plain words, and
+                the work picks up when they answer.
               </p>
               <div class="stage">
                 <div class="shots two">
@@ -3078,7 +2840,23 @@
                   </div>
                   <div class="stack">
                     <div class="card app">
-                      <h5>Question routing <em>· orgtools</em></h5>
+                      <h5>Decisions</h5>
+                      <div class="dec h"><span></span><em>Model</em><b>Sure enough</b></div>
+                      <div class="dec">
+                        <span>Whether an Action Could Do Harm</span><em>Jev 1.14</em><b>90%</b>
+                      </div>
+                      <div class="dec">
+                        <span>How Much Process a Task Needs</span><em>Jev 1.14</em><b>80%</b>
+                      </div>
+                      <div class="dec">
+                        <span>Who a Question Goes To</span><em>Jev 1.14</em><b>80%</b>
+                      </div>
+                      <div class="dec">
+                        <span>Second Opinion on Harm</span><em>Sonnet 5.5</em><b>70%</b>
+                      </div>
+                    </div>
+                    <div class="card app">
+                      <h5>Question routing</h5>
                       <div class="route">
                         <span>Product</span><em>What should it do?</em><b>Jordan</b>
                       </div>
@@ -3091,24 +2869,6 @@
                       <div class="route">
                         <span>Engineering</span><em>How to build it?</em><b>You</b>
                       </div>
-                    </div>
-                    <div class="card app">
-                      <h5>Inbox <em>· Open</em></h5>
-                      <div class="ib">
-                        <span class="k" style="color: var(--blue)">Plan to approve</span
-                        ><span>Trial teams: 3 tasks, Careful</span>
-                      </div>
-                      <div class="ib">
-                        <span class="k" style="color: var(--yellow)">Look</span
-                        ><span>The migration hunk you asked to see</span>
-                      </div>
-                      <div class="ib">
-                        <span class="k" style="color: var(--dim)">Waiting</span
-                        ><span>Question out with Elena</span>
-                      </div>
-                      <small class="sm" style="display: block; margin-top: 8px"
-                        >On your phone too. Cards close themselves when their cause is gone.</small
-                      >
                     </div>
                   </div>
                 </div>
@@ -3125,69 +2885,76 @@
                   <path d="M12 12v9" /></svg
                 >Radar<span class="count">04 / 07</span>
               </div>
-              <h2>Always learning. And it ends in a task, not a report.</h2>
+              <h2>Keep up with AI, with proof it helped.</h2>
               <p>
-                Radar runs research on a schedule: Claude Code and Codex releases, coding agent
-                practice, your dependencies, your stack. Each run reads your project first, gets
-                told what you've already decided, and <b>reports only what changed for you</b>,
-                citing where it touches your code. Every finding ends at a button.
+                Radar scans each project and picks what's worth watching: release notes, security
+                bulletins, the AI labs' prompting advice. What it finds becomes changes
+                <b>specific to your project</b>, and your evals prove they worked.
               </p>
               <div class="stage">
-                <div class="shots">
-                  <div class="card app radar">
-                    <div class="rh">
-                      <h5>Dependency watch <em>· weekly, Monday 9:00 · 10db</em></h5>
-                      <span class="badge b-lite">2 to read</span>
+                <div class="shots two">
+                  <div class="card app">
+                    <h5>Topics for orgtools</h5>
+                    <div class="topic">
+                      <span>React releases<small>package.json pins React 19.2</small></span
+                      ><b>When a release ships</b>
                     </div>
-                    <div class="finding">
-                      <div class="fhead">
-                        <span class="badge b-green">Act</span
-                        ><b>Bump the Claude Agent SDK to 0.3.334</b>
-                      </div>
-                      <div class="fmeta">Small · High confidence · Reliability</div>
-                      <div class="boxes">
-                        <div><em>What changed</em>Eighteen releases since the pinned 0.3.316.</div>
-                        <div>
-                          <em>Where it touches</em><code>apps/daemon</code> pins it, and every
-                          session runs on it.
-                        </div>
-                        <div>
-                          <em>If you do it</em>Sessions get the fixes, once the session e2e passes.
-                        </div>
-                        <div><em>If you don't</em>The pin drifts, and the next bump is bigger.</div>
-                      </div>
-                      <div class="fbtns">
-                        <span class="b pri">Make a Task in 10db</span
-                        ><span class="b">Keep as Principle</span
-                        ><span class="b">Not Doing This</span><span class="b">Discuss</span>
-                      </div>
+                    <div class="topic">
+                      <span>Security bulletins<small>Your auth and payments code</small></span
+                      ><b><span class="badge b-violet">Fable</span>Weekly</b>
                     </div>
-                    <div class="finding dimf">
-                      <div class="fhead">
-                        <span class="badge b-lite">Try</span><b>Bump Vitest from 5.0.5 to 5.1.2</b>
+                    <div class="topic">
+                      <span>Prompting practices<small>src/support calls a model</small></span
+                      ><b>Weekly</b>
+                    </div>
+                    <div class="topic">
+                      <span>Claude Code releases<small>Your agents run on it</small></span
+                      ><b>When a release ships</b>
+                    </div>
+                    <div class="topic">
+                      <span>Stripe API changes<small>src/billing calls Stripe</small></span
+                      ><b>Monthly</b>
+                    </div>
+                  </div>
+                  <div class="card app">
+                    <h5>Prompting practices</h5>
+                    <p class="ftitle">Move the support bot's rules into its system prompt</p>
+                    <div class="chain">
+                      <div class="st">
+                        <i></i>
+                        <div>
+                          <b>Read</b>
+                          A lab's prompting guide
+                          <small
+                            >“Keep standing rules in the system prompt, not the user turn.”</small
+                          >
+                        </div>
                       </div>
-                      <div class="fmeta">Small · High confidence · Maintenance</div>
+                      <div class="st">
+                        <i></i>
+                        <div>
+                          <b>Changed</b>
+                          <span class="stl"
+                            ><code>src/support/reply.ts</code
+                            ><span class="badge b-green">✓ Approved</span></span
+                          >
+                          <small>Rules moved out of the user turn.</small>
+                        </div>
+                      </div>
+                      <div class="st">
+                        <i></i>
+                        <div>
+                          <b>Proven</b>
+                          <span class="stl"
+                            >Eval on Haiku<em><s>80%</s> → 100%</em></span
+                          >
+                          <small>The support bot moves off Sonnet.</small>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
-              <ul class="points">
-                <li>
-                  <b>Starters to begin with</b>Claude Code releases, Codex releases, coding agent
-                  practice, dependency watch, stack best practices, model news.
-                </li>
-                <li>
-                  <b>Grounded</b>An “Act” finding has to cite a primary source the run actually
-                  read, or the report is refused.
-                </li>
-                <li>
-                  <b>Make a Task</b>The task keeps a “Why this exists” trail back to the finding.
-                </li>
-                <li>
-                  <b>Not Doing This</b>Your reason becomes a decision, so Radar doesn't raise it
-                  again until you say when.
-                </li>
-              </ul>
             </article>
 
             <!-- WORKBENCH -->
@@ -3202,60 +2969,66 @@
                   <path d="M16 17l-1.5 1.5" /></svg
                 >UI Workbench<span class="count">05 / 07</span>
               </div>
-              <h2>Get the last 20% right, together.</h2>
+              <h2>Click what's wrong. Or send a link to someone who knows.</h2>
               <p>
-                Agents get a UI most of the way. The UI Workbench is where you finish it with them,
-                live. Pick the pages for a pass and each gets its own agent, working in the pass's
-                own copy. <b>Point at the screen</b>: click an element, say what's wrong, and the
-                agent gets the component, its file and line, and a crop.
+                Click what's wrong and the page's agent gets the component, its file and line, and a
+                crop. Or send a link: a designer marks up the page in their browser, and nothing
+                reaches an agent until you approve it.
               </p>
               <div class="stage">
-                <div class="card app wb">
-                  <div class="wbq">
-                    <h5>Settings pass</h5>
-                    <div class="wq on">
-                      <b>General</b><span class="badge b-green">Ready · 3 min</span>
+                <div class="shots two">
+                  <div>
+                    <div class="card ext share">
+                      <div class="sh-bar">
+                        <b>orgtools · Settings › General</b><span>Shared by Travis · 7 days</span>
+                      </div>
+                      <div class="page">
+                        <div class="pg-h">General</div>
+                        <div class="pg-row">
+                          <span>Workspace name</span><i class="inp">Orgtools</i>
+                        </div>
+                        <div class="pg-row"><span>Time zone</span><i class="inp">Pacific</i></div>
+                        <div class="pg-act">
+                          <span class="pbtn picked">Save changes<em>1</em></span
+                          ><span class="pbtn ghost">Cancel</span>
+                        </div>
+                      </div>
+                      <div class="sh-note">
+                        <em>1</em>
+                        <span
+                          >Make this the primary color, and put Cancel on the left.<small
+                            >Sam</small
+                          ></span
+                        >
+                      </div>
+                      <div class="sh-act"><span>Send to Travis</span></div>
                     </div>
-                    <div class="wq">
-                      <b>Billing</b><span class="badge b-yellow">Asks a question</span>
-                    </div>
-                    <div class="wq"><b>Team</b><span class="badge b-lite">Starting</span></div>
-                    <div class="wq"><b>Profile</b><span class="badge b-lite">Committed</span></div>
-                    <div class="wbtns">
-                      <span class="b pri">Commit</span><span class="b">Open PR</span>
-                    </div>
+                    <p class="cap">
+                      <b>No install.</b> Sam opens a link, clicks the page and leaves notes. Your
+                      dev server is never exposed.
+                    </p>
                   </div>
-                  <div class="wbmain">
-                    <div class="page">
-                      <div class="pg-h">General</div>
-                      <div class="pg-row">
-                        <span>Workspace name</span><i class="inp">Orgtools</i>
+                  <div>
+                    <div class="card app">
+                      <h5>Feedback from Sam</h5>
+                      <div class="composer">
+                        <span class="chip"><em>1</em>SaveButton · general-card.tsx:37</span>
+                        <span class="say"
+                          >Make this the primary color, and put Cancel on the left.</span
+                        >
                       </div>
-                      <div class="pg-row"><span>Time zone</span><i class="inp">Pacific</i></div>
-                      <div class="pg-act">
-                        <span class="pbtn picked">Save changes<em>1</em></span
-                        ><span class="pbtn ghost">Cancel</span>
+                      <div class="wbtns">
+                        <span class="b pri">Open in Workbench</span><span class="b">Make Task</span
+                        ><span class="b">Dismiss</span>
                       </div>
                     </div>
-                    <div class="composer">
-                      <span class="chip"><em>1</em>SaveButton · general-card.tsx:37</span>
-                      <span class="say"
-                        >Make this the primary color, and put Cancel on the left.</span
-                      >
-                    </div>
+                    <p class="cap">
+                      <b>You approve first.</b> Notes wait in your Inbox. No agent reads them until
+                      you open them in the Workbench.
+                    </p>
                   </div>
                 </div>
               </div>
-              <ul class="points">
-                <li>
-                  <b>Mark Up Page</b>Opens your running app. Hover outlines an element, click picks
-                  it, and a note and crop become a numbered chip.
-                </li>
-                <li>
-                  <b>One queue</b>Every page's agent reports into one list of what needs you. A
-                  ready page sends a macOS notification.
-                </li>
-              </ul>
             </article>
 
             <!-- KNOWLEDGE -->
@@ -3271,62 +3044,40 @@
               </div>
               <h2>Decide once. Every session knows.</h2>
               <p>
-                Everyone keeps notes for their agents. 10db keeps
-                <b>principles and decisions as records</b>, each scoped to all projects, one project
-                or one area of the code, with where it came from. The right ones are briefed into
-                every session automatically: rules always, preferences next, then the decisions that
-                bear on the task. An agent checks Knowledge before it asks, so a settled question
-                isn't asked twice.
+                Every answer you give, in the Inbox, in Slack or on a Radar finding, is kept, scoped
+                to all projects, one project or one area of the code. The right ones are briefed
+                into each session, so no agent asks a settled question twice.
               </p>
               <div class="stage">
                 <div class="shots">
                   <div class="card app kn">
-                    <div class="kt">
-                      <span class="on">Principles</span><span>Decisions</span
-                      ><span class="sp"></span><span class="b pri">New Principle</span>
-                    </div>
+                    <h5>Knowledge</h5>
                     <div class="kr kh">
-                      <span>Principle</span><span>Applies to</span><span>How agents use it</span
-                      ><span>Where it came from</span>
+                      <span>Principle</span><span>Applies to</span><span>Where it came from</span>
                     </div>
                     <div class="kr">
-                      <span>No sleeps in tests. Wait on a condition with a deadline.</span
-                      ><span>All projects</span><span><span class="badge b-blue">Rule</span></span
-                      ><span>You</span>
+                      <span>Trial seats don't count toward the limit.</span><span>orgtools</span
+                      ><b>Elena, in Slack</b>
+                    </div>
+                    <div class="kr">
+                      <span>Keep standing rules in the system prompt.</span
+                      ><span>Area: support</span><b>Radar</b>
+                    </div>
+                    <div class="kr">
+                      <span>Empty states say what to do next.</span><span>orgtools</span
+                      ><b>Proposed by a lane</b>
                     </div>
                     <div class="kr">
                       <span>Money is stored as integer cents.</span><span>Area: billing</span
-                      ><span><span class="badge b-blue">Rule</span></span
-                      ><span>You</span>
+                      ><b>You</b>
                     </div>
                     <div class="kr">
-                      <span>Empty states say what to do next.</span><span>10db.app</span
-                      ><span><span class="badge b-violet">Preference</span></span
-                      ><span>Proposed by a lane</span>
-                    </div>
-                    <div class="kr">
-                      <span>Bump the Agent SDK only on a green session e2e.</span><span>10db</span
-                      ><span><span class="badge b-blue">Rule</span></span
-                      ><span>Radar</span>
-                    </div>
-                    <div class="kr dec">
-                      <span>Trial seats don't count toward the limit.</span><span>orgtools</span
-                      ><span><span class="badge b-cyan">Decision</span></span
-                      ><span>Elena, in Slack</span>
+                      <span>No sleeps in tests. Wait on a condition.</span><span>All projects</span
+                      ><b>You</b>
                     </div>
                   </div>
                 </div>
               </div>
-              <ul class="points">
-                <li>
-                  <b>Granular</b>Scoped to you, a project or an area. A new principle on the same
-                  topic replaces the old one, and nothing is deleted: it's retired, with the reason.
-                </li>
-                <li>
-                  <b>Fed back from the work</b>Slack answers, Inbox answers and Radar calls become
-                  decisions. Lanes can propose principles; you accept or reject them.
-                </li>
-              </ul>
             </article>
 
             <!-- EVALS -->
@@ -3338,29 +3089,24 @@
                   <path d="M10 3v6l-4 11a.7 .7 0 0 0 .5 1h11a.7 .7 0 0 0 .5 -1l-4 -11v-6" /></svg
                 >Evals<span class="count">07 / 07</span>
               </div>
-              <h2>Know when the AI in your product got worse.</h2>
+              <h2>Proof your AI still works.</h2>
               <p>
-                If your product calls a model, a prompt tweak can make it worse while every test
-                stays green. Most teams have no eval, or one nobody runs. 10db reads the evals
-                already in your repo, shows each suite against its bar for every model, and
-                <b>finds the AI work that has no eval at all</b>. One click files the task to write
-                one.
+                A prompt tweak can make your product worse while every test stays green. 10db runs
+                the evals already in your repo against their bars, finds the
+                <b>cheapest model that passes</b>, and flags the AI work with no eval at all.
               </p>
               <div class="stage">
                 <div class="card app ev">
-                  <div class="evt">
-                    <div class="tile">
-                      <b>3</b><span><i style="background: var(--green)"></i>Passing</span>
+                  <h5>Evals</h5>
+                  <div class="er">
+                    <div>
+                      <b>Reply tone</b><small>Bar: no reply judged rude or off-brand</small>
                     </div>
-                    <div class="tile">
-                      <b>1</b><span><i style="background: var(--red)"></i>Failing</span>
-                    </div>
-                    <div class="tile">
-                      <b>1</b><span><i style="background: var(--bg2)"></i>Not run yet</span>
-                    </div>
-                    <div class="tile">
-                      <b>2</b><span><i style="background: var(--yellow)"></i>No eval</span>
-                    </div>
+                    <span class="mdl">Haiku 5.5 · 6/6 gates</span>
+                    <span class="dots"
+                      ><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i
+                      ><i class="g"></i><i class="g"></i
+                    ></span>
                   </div>
                   <div class="er">
                     <div>
@@ -3375,11 +3121,9 @@
                   </div>
                   <div class="er">
                     <div>
-                      <b>Reply tone</b><small>Bar: no reply judged rude or off-brand</small>
+                      <b>Refund answers</b><small>Bar: the right policy in 95% of replies</small>
                     </div>
-                    <span class="mdl"
-                      ><span style="color: var(--red)">Haiku 5.5 · 4/6 gates</span></span
-                    >
+                    <span class="mdl fail">Haiku 5.5 · 4/6 gates</span>
                     <span class="dots"
                       ><i class="g"></i><i class="g"></i><i class="r"></i><i class="g"></i
                       ><i class="r"></i><i class="g"></i
@@ -3395,16 +3139,6 @@
                   </div>
                 </div>
               </div>
-              <ul class="points">
-                <li>
-                  <b>Your evals, your bar</b>10db invents no eval format. It reads yours, with cost
-                  and latency per model, and can sweep models for the cheapest that passes.
-                </li>
-                <li>
-                  <b>Tied to the work</b>A task that touches code an eval covers is marked on the
-                  board until the eval has run.
-                </li>
-              </ul>
             </article>
           </div>
         </div>
@@ -3413,17 +3147,17 @@
       <section class="closing" id="install">
         <div class="wrap">
           <h2>Run it on your Mac today.</h2>
-          <p>On the agents and plans you already use.</p>
+          <p>Free, open source, and on the plan you already pay for.</p>
           <div class="cmd">
             <!-- prettier-ignore -->
             <code id="cmd">git clone https://github.com/travistruett/10db &amp;&amp; cd 10db &amp;&amp; make install-app</code>
             <button type="button" id="copy">Copy</button>
           </div>
           <p class="fine">
-            Apple Silicon · needs <code>gh</code> signed in · Apache-2.0 ·
+            Requires Apple silicon. Read
             <a href="https://github.com/travistruett/10db/blob/main/docs/security.md"
-              >Security model</a
-            >
+              >our security model</a
+            >.
           </p>
         </div>
       </section>
