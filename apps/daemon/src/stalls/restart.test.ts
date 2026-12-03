@@ -25,10 +25,10 @@ import { createStallSweep } from './sweep';
 import { STALL } from './thresholds';
 
 let engine: TestEngine;
-let stopsHeld = false;
+let stopsReturn = false;
 afterEach(async () => {
-  // A stop the test held back is let through, so the engine can close its lane.
-  stopsHeld = false;
+  // A stop the test kept from returning is let through, so the engine can close its lane.
+  stopsReturn = true;
   await engine.close();
 });
 
@@ -52,7 +52,7 @@ async function silentRun(
 ) {
   engine = await createTestEngine(silentAfterHandoff);
   if (opts.stopHangs === true) {
-    stopsHeld = true;
+    stopsReturn = true;
     const open = engine.adapter.open.bind(engine.adapter);
     let opened = 0;
     engine.adapter.open = (spec) => {
@@ -62,7 +62,7 @@ async function silentRun(
       if (opened < 2) return handle;
       return {
         ...handle,
-        stop: () => (stopsHeld ? handle.stop() : new Promise<void>(() => undefined)),
+        stop: () => (stopsReturn ? handle.stop() : new Promise<void>(() => undefined)),
       };
     };
   }
@@ -116,6 +116,9 @@ async function silentRun(
     restartStalled: (target, opts) => engine.runner.restartStalled(target, opts),
     stopHung: (target) => {
       sweep.stopHung(target);
+    },
+    restarting: (target) => {
+      sweep.restarting(target);
     },
     log: silentLogger,
   });
@@ -311,6 +314,35 @@ describe('a stalled active run', () => {
     expect(row(id)).toMatchObject({ state: 'QUEUED', recoveryAttempts: 1 });
     expect(readRestart(engine.store.db, id)).toMatchObject({ stopHungAt: null });
     expect(restartNotices()).toHaveLength(1);
+  });
+
+  it('keeps a card open for a run whose stop an answer started, and asks again when that stop hangs', async () => {
+    const { id, sweep, outOfMoves, silence, answers } = await silentRun({ stopHangs: true });
+    // Every stop from here on never returns, so the session stays and each restart hangs on its deadline.
+    stopsReturn = false;
+    silence();
+    sweep.sweep();
+    engine.clock.advance(STALL_STOP_DEADLINE_MS);
+    await waitFor(() => outOfMoves().length === 1);
+    const [asked] = outOfMoves();
+    if (asked === undefined) return;
+    // The inbox runs the answer's hook, then closes the card in its own write.
+    const answer = { choice: OutOfMovesChoice.More };
+    answers(asked, answer);
+    engine.inbox.answer(asked.id, answer);
+    expect(listInbox(engine.store.db, { states: ['OPEN'] }).some((c) => c.id === asked.id)).toBe(
+      false,
+    );
+    // While the stop is in flight the run has a status card, not the builder's ask.
+    await waitFor(() => outOfMoves().length === 1);
+    expect(outOfMoves()[0]?.title).toMatch(/is being restarted$/);
+    expect(isBuilderCard(outOfMoves()[0] ?? asked)).toBe(false);
+    // The stop hangs again: the status becomes the builder's ask.
+    engine.clock.advance(STALL_STOP_DEADLINE_MS);
+    await waitFor(() => outOfMoves().some((c) => c.title.endsWith('would not stop')));
+    expect(outOfMoves()).toHaveLength(1);
+    expect(isBuilderCard(outOfMoves()[0] ?? asked)).toBe(true);
+    expect(row(id).state).toBe('RUNNING');
   });
 
   it('raises the card again when a stop an answer started does not finish', async () => {

@@ -77,6 +77,11 @@ export interface StallSweep {
    * again, which raises the Out of Moves card the answer closed.
    */
   stopHung(id: WorkstreamId): void;
+  /**
+   * A builder's answer started a stop to restart the run: until it returns, the run keeps a status card, so
+   * the builder never has none while it is still stuck.
+   */
+  restarting(id: WorkstreamId): void;
 }
 
 /** The latest run of each task among a batch's runs, which `listWorkstreams` lists oldest first. */
@@ -114,6 +119,8 @@ export function createStallSweep(deps: {
 }): StallSweep {
   let timer: Timer | null = null;
   let started = false;
+  // Runs whose restart a builder's answer started, until that restart returns.
+  const answered = new Set<WorkstreamId>();
   // Silence before this was the daemon being down or a run waiting on 10db's own admission. The sweep
   // made at the daemon's start is the earliest the daemon can have been running.
   let countFrom = deps.clock.now();
@@ -312,11 +319,16 @@ export function createStallSweep(deps: {
     // of moves gets the Out of Moves card in place of the Stuck card.
     const stalls: Stall[] = [];
     const outOfMoves: ReturnType<typeof outOfMovesInput>[] = [];
+    const restarting: (ReturnType<typeof outOfMovesInput> & { readonly restarting: true })[] = [];
+    for (const id of answered) if (!deps.isRestarting(id)) answered.delete(id);
     for (const stall of found) {
       const { move, fault, fileDefect } = moveFor(db, stall, active, now);
       if (move === StallMove.Wait || move === StallMove.Restart) {
         unknown.add(stall.key);
         if (move === StallMove.Restart) restartRun(stall);
+        // The stop an answer started keeps a card open, so the builder is never left with none.
+        else if (stall.workstreamId !== null && answered.has(stall.workstreamId))
+          restarting.push({ ...outOfMovesInput(stall, null, false), restarting: true });
         continue;
       }
       stalls.push(stall);
@@ -326,7 +338,9 @@ export function createStallSweep(deps: {
     const changed = stalls.filter(
       (s) => !outOfMovesKeys.has(s.key) && open.get(s.key)?.fingerprint !== s.fingerprint,
     );
-    const changedOutOfMoves = outOfMoves.filter((input) => !saysTheSame(db, open, input));
+    const changedOutOfMoves = [...outOfMoves, ...restarting].filter(
+      (input) => !saysTheSame(db, open, input),
+    );
     if (changed.length > 0 || changedOutOfMoves.length > 0)
       deps.state.write((ctx) => {
         for (const stall of changed) {
@@ -374,6 +388,20 @@ export function createStallSweep(deps: {
 
   return {
     sweep,
+    restarting(id) {
+      answered.add(id);
+      // The answer's write is still open when this is called, so the look waits for it to end.
+      queueMicrotask(() => {
+        try {
+          sweep();
+        } catch (error) {
+          deps.logger.error(
+            { workstreamId: id, err: error instanceof Error ? error.message : String(error) },
+            'could not keep a card open for a run whose stop an answer started',
+          );
+        }
+      });
+    },
     stopHung(id) {
       try {
         deps.state.write((ctx) => {
