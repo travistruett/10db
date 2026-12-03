@@ -235,7 +235,9 @@ describe('a suite’s live run, through the daemon', () => {
           key: 'paid',
           definitionPaths: [],
           coveredPaths: [],
-          liveCommand: `printenv OPENROUTER_API_KEY > ${seen}; echo "said $OPENROUTER_API_KEY"; sleep 60`,
+          // Says its line before writing the file the test waits on: the test stops the run once the file
+          // exists, and a stop kills the group, so anything printed after it may never reach the tail.
+          liveCommand: `echo "said $OPENROUTER_API_KEY"; printenv OPENROUTER_API_KEY > ${seen}; sleep 60`,
           live: {
             docker: false,
             hosts: [],
