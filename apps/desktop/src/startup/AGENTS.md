@@ -4,6 +4,8 @@ The window's startup screen: what `DaemonProvider` shows until the daemon first 
 window (about 760 px at 1440 px wide, scaling with the window): "10" solid, "db" in cyan, a hairline outline that always shows, a stroke that traces
 while 10db starts and fills on the first healthy answer, with one status line under it and a quiet Show Steps / Hide Steps
 button that opens the boot list in place (the choice is kept in `localStorage`, `tendb.startup-steps-open`).
+The mark never moves between states: what sits under it has a fixed room (`.below`), and a second status line,
+Details, the steps or an error hang below it rather than re-centring the column.
 
 - States (`StartupPhase`): starting (the status line names the daemon's latest step, "Starting 10db…" before it
   reports one); slow (after 4 s: "Taking longer than usual. 10db keeps trying."; Details, the last attempt's error as
