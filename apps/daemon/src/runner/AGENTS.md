@@ -29,10 +29,6 @@
   run starts (`putBackFirst`;
   `decisions/2026-11-26-a-commit-directly-lane-commits-on-its-own-branch-until-its-gate-passes.md`).
   `claimedChanges` skips other lanes' commits (`pathsLanesCommitted`).
-  A park is owed only by a run that holds claims; `lane-stranded.ts` `sweepStrandedLanes` (run by the same sweep,
-  once per retry wait per project) covers an idle run that holds none: each changed file equal to its lane tip goes
-  back to the base after the tip is recorded as the task's kept work with the claims that own all the lane changed
-  (`decisions/2026-12-02-an-idle-run-with-no-claims-leaves-no-files-in-the-folder.md`).
 - The acceptance pass after the last gate is in `acceptance/AGENTS.md`.
 - A task has one failed card (`inbox/failed-card.ts`, fold key `failed:<taskId>`): `flagFailedRun`, which the runner and
   startup recovery call, folds a later run's failure into the open card. The card then speaks for that run: its body,
