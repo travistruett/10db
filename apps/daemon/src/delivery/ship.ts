@@ -25,6 +25,7 @@ import {
   type BatchId,
   type Notice,
   type ProjectDto,
+  type ProjectId,
   type TaskDto,
   type WorkstreamDto,
   type WorkstreamId,
@@ -126,6 +127,7 @@ import { gateFailureAction, failureSignature } from './gate-failure-action';
 import { gateBlame, type GateBlame, type GateFacts, type GateFactsInput } from './gate-blame';
 import { gateTailLines } from './gate-failures';
 import { infraLineOf } from './gate-infra-lines';
+import { createShipGateReleases } from './ship-gate-release';
 import { filesOfRanges, runCommits } from './run-commits';
 import {
   fileUnownedFix,
@@ -263,6 +265,12 @@ export interface Shipper {
    */
   checkSupersededBatches(): void;
   resume(batchId: BatchId): void;
+  /**
+   * Run Gate Again on a project's gate-crash card: ends the wait of each ship gate of the project that is held on
+   * another task's files, an unowned fix or a crash's rerun, so the gate runs again now. A ship that was stopped or
+   * cancelled is left alone. Returns how many were released.
+   */
+  releaseHeldGates(projectId: ProjectId): number;
   /** Rechecks every separate copy whose landing waits; the daemon's minute timer calls it. */
   recheckCopies(): void;
   /** A task drawer on the Board: Ship anyway from OPEN, or Retry from FAILED, which reopens unfinished work. */
@@ -540,6 +548,7 @@ export async function pushBranch(
 
 export function createShipper(deps: ShipperDeps): Shipper {
   const db = deps.state.db;
+  const releases = createShipGateReleases();
 
   function resume(batchId: BatchId, settled?: () => void): void {
     deps.jobs.run(jobKey(getBatch(db, batchId), JobQueue.Ship), async (signal) => {
@@ -1708,12 +1717,14 @@ export function createShipper(deps: ShipperDeps): Shipper {
               'ship gate failed only on another task’s files; waiting for it to settle them',
             );
             // Reread until no run is left that can settle the files, as a lane's gate does.
-            for (;;) {
-              if (!(await waitFor(deps.clock, GATE_FILES_POLL_MS, signal))) return false;
-              const now = await shipBlame(batch, checkout, steps, run.gate, check.command, reran);
-              if (now.kind !== 'foreign') break;
-            }
-            return runAgain(reran);
+            const settled = await releases.hold(batch, signal, async (held) => {
+              for (;;) {
+                if (!(await waitFor(deps.clock, GATE_FILES_POLL_MS, held))) return false;
+                const now = await shipBlame(batch, checkout, steps, run.gate, check.command, reran);
+                if (now.kind !== 'foreign') return true;
+              }
+            });
+            return settled ? runAgain(reran) : false;
           }
           case 'unowned_fix': {
             if (blame.kind !== 'unowned') return false;
@@ -1733,11 +1744,16 @@ export function createShipper(deps: ShipperDeps): Shipper {
               gateNotices.heldOnFix(getTask(db, fix.taskId).title, blame.paths),
             );
             if (fix.filed) deps.onWorkQueued();
-            const waited = await waitForUnownedFix(
-              { db, git: deps.git, clock: deps.clock },
-              { taskId: fix.taskId, checkout, paths: blame.paths, signal },
+            const settled = await releases.hold(
+              batch,
+              signal,
+              async (held) =>
+                (await waitForUnownedFix(
+                  { db, git: deps.git, clock: deps.clock },
+                  { taskId: fix.taskId, checkout, paths: blame.paths, signal: held },
+                )) === 'settled',
             );
-            return waited === 'settled' ? runAgain(reran) : false;
+            return settled ? runAgain(reran) : false;
           }
           case 'infra_rerun': {
             if (blame.kind !== 'infra') return false;
@@ -1754,7 +1770,13 @@ export function createShipper(deps: ShipperDeps): Shipper {
                 line: `Batch "${batch.title}": ${blame.line.label}`,
                 label: blame.line.label,
               });
-            if (timed && !(await waitFor(deps.clock, INFRA_RERUN_MS, signal))) return false;
+            if (
+              timed &&
+              !(await releases.hold(batch, signal, (held) =>
+                waitFor(deps.clock, INFRA_RERUN_MS, held),
+              ))
+            )
+              return false;
             return runAgain(true);
           }
           case 'rerun': {
@@ -3145,6 +3167,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
       }
     },
     resume,
+    releaseHeldGates: (projectId) => releases.release(projectId),
     ship,
     shipAnyway(batchId) {
       const batch = getBatch(db, batchId);
