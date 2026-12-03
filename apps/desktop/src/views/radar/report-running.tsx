@@ -1,9 +1,15 @@
 import type { ResearchRunDto } from '@10db/contracts';
 import { ResearchRunState } from '@10db/contracts';
+import { useEffect, useState } from 'react';
 import { Box, Button, Group, Paper, Skeleton, Stack, Text, Tooltip } from '@mantine/core';
 import { IconEye } from '@tabler/icons-react';
 import { toolDoing, WorkingLine } from '../../conversation';
-import { useConversation, useConversationLive } from '../../daemon/conversation-queries';
+import { ConversationItemKind } from '@10db/contracts';
+import {
+  useConversation,
+  useConversationItems,
+  useConversationLive,
+} from '../../daemon/conversation-queries';
 import { SKELETON_ON_PANEL } from '../../shell/page-loading';
 import { WhatYouAsked } from './what-you-asked';
 
@@ -27,6 +33,41 @@ function FindingShapes() {
   );
 }
 
+/** `1m 20s`, or `45s` under a minute. */
+function clock(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  return seconds < 60
+    ? `${String(seconds)}s`
+    : `${String(Math.floor(seconds / 60))}m ${String(seconds % 60)}s`;
+}
+
+/** How long the run has gone and how many tool steps it has taken: quiet words, ticking each second. */
+function RunProgress({ run }: { readonly run: ResearchRunDto }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, 1_000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, []);
+  const steps = useConversationItems(run.conversationId).filter(
+    (item) => item.kind === ConversationItemKind.ToolCall,
+  ).length;
+  const began = Date.parse(run.startedAt);
+  const elapsed = Number.isNaN(began) ? null : Math.max(0, now - began);
+  const words = [
+    ...(elapsed === null ? [] : [clock(elapsed)]),
+    `${String(steps)} ${steps === 1 ? 'step' : 'steps'}`,
+  ].join(' · ');
+  return (
+    <Text size="sm" c="dimmed" style={{ flex: 'none' }} aria-label="Run progress">
+      {words}
+    </Text>
+  );
+}
+
 /** The working line over the run's session: a clock and the tool it is using now. */
 function RunWorking({ run }: { readonly run: ResearchRunDto }) {
   const conversation = useConversation(run.conversationId);
@@ -47,6 +88,7 @@ function RunWorking({ run }: { readonly run: ResearchRunDto }) {
         conversation={conversation.data}
         streaming={streaming}
         startedAt={run.startedAt}
+        extra={<RunProgress run={run} />}
         {...(tool === undefined ? {} : { tool })}
       />
     </Box>
