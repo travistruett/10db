@@ -25,7 +25,7 @@ const facts = (over: Partial<GateFacts> = {}): GateFacts => ({
   baseChanged: [],
   signature: 'lint',
   infra: null,
-  infraSeenElsewhere: false,
+  infraPeers: [],
   rerunUsed: false,
   fixBlocked: false,
   ...over,
@@ -97,9 +97,9 @@ describe('gateBlame', () => {
     ],
     [
       '6: a second crash another run shares reruns on a timer',
-      facts({ infra: crash, rerunUsed: true, infraSeenElsewhere: true }),
+      facts({ infra: crash, rerunUsed: true, infraPeers: [owner.workstreamId] }),
       'infra',
-      { rerun: 'timed' },
+      { rerun: 'timed', peers: [owner.workstreamId] },
     ],
     [
       '6: a second crash no other run hit is the run’s own',
@@ -130,7 +130,7 @@ describe('gateBlame', () => {
     ],
     [
       '7: a second timeout two runs share is infra on a timer',
-      facts({ timedOut: true, rerunUsed: true, infraSeenElsewhere: true }),
+      facts({ timedOut: true, rerunUsed: true, infraPeers: [owner.workstreamId] }),
       'infra',
       { rerun: 'timed', line: TIMEOUT_LINE },
     ],

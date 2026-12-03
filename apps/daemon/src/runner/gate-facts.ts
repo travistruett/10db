@@ -112,7 +112,7 @@ export async function gateFacts(
     baseChanged: input.baseChanged,
     signature: failureSignature(input.steps, input.tail),
     infra,
-    infraSeenElsewhere: line !== null && seenElsewhere(deps, input, line),
+    infraPeers: line === null ? [] : infraPeers(deps, input, line),
     rerunUsed: input.rerunUsed,
     fixBlocked: fixAreas.some((a) => held.has(a)),
   };
@@ -176,16 +176,16 @@ function writerCheck(
   };
 }
 
-/** Another run of the project failed its gate the same infrastructure way within the hour. */
-function seenElsewhere(
+/** The other runs of the project whose gate failed the same infrastructure way within the hour. */
+function infraPeers(
   deps: { readonly db: DbReader; readonly clock: Clock },
   input: GateFactsInput,
   line: { readonly id: string; readonly label: string },
-): boolean {
+): WorkstreamId[] {
   const since = new Date(deps.clock.now().getTime() - INFRA_MEMORY_MS).toISOString();
   const wanted = infraSignature(line, input.command);
   const mine = new Set(input.ownTaskIds);
-  return projectGateVerdicts(deps.db, input.row.projectId, { since }).some((v) => {
+  const peers = projectGateVerdicts(deps.db, input.row.projectId, { since }).filter((v) => {
     if (mine.has(v.taskId) || v.exitCode === null || v.exitCode === 0) return false;
     if (line.id === TIMEOUT_LINE.id) {
       return v.exitCode === TIMEOUT_EXIT && v.command === input.command;
@@ -193,4 +193,5 @@ function seenElsewhere(
     const found = infraLineOf(v.summary);
     return found !== null && infraSignature(found, input.command) === wanted;
   });
+  return [...new Set(peers.map((v) => v.workstreamId))];
 }
