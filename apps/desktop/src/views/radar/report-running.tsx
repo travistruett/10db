@@ -3,24 +3,45 @@ import { ResearchRunState } from '@10db/contracts';
 import { Box, Button, Group, Paper, Skeleton, Stack, Text, Tooltip } from '@mantine/core';
 import { IconEye } from '@tabler/icons-react';
 import { toolDoing, WorkingLine } from '../../conversation';
-import { useConversation, useConversationLive } from '../../daemon/conversation-queries';
+import { ConversationItemKind } from '@10db/contracts';
+import {
+  useConversation,
+  useConversationItems,
+  useConversationLive,
+} from '../../daemon/conversation-queries';
 import { SKELETON_ON_PANEL } from '../../shell/page-loading';
 import { WhatYouAsked } from './what-you-asked';
 
-/** Three card shapes mark where the findings will go. */
+/**
+ * Three card shapes mark where the findings will go. They stand still: a run takes minutes and the working line
+ * above is its motion, so a pulsing ghost beneath would be a second animation competing with it.
+ */
 function FindingShapes() {
   return (
     <Stack gap="md" className={SKELETON_ON_PANEL} aria-hidden>
       {[0, 1, 2].map((index) => (
         <Paper key={index} variant="raised" radius="md" p="md">
           <Stack gap="xs">
-            <Skeleton height={14} width="45%" />
-            <Skeleton height={10} width="30%" />
-            <Skeleton height={64} />
+            <Skeleton height={14} width="45%" animate={false} />
+            <Skeleton height={10} width="30%" animate={false} />
+            <Skeleton height={64} animate={false} />
           </Stack>
         </Paper>
       ))}
     </Stack>
+  );
+}
+
+/** How many tool steps the run has taken, in quiet words; the working line beside it holds the one clock. */
+function RunProgress({ run }: { readonly run: ResearchRunDto }) {
+  const steps = useConversationItems(run.conversationId).filter(
+    (item) => item.kind === ConversationItemKind.ToolCall,
+  ).length;
+  const words = `· ${String(steps)} ${steps === 1 ? 'step' : 'steps'}`;
+  return (
+    <Text size="sm" c="dimmed" style={{ flex: 'none' }} aria-label="Run progress">
+      {words}
+    </Text>
   );
 }
 
@@ -44,6 +65,7 @@ function RunWorking({ run }: { readonly run: ResearchRunDto }) {
         conversation={conversation.data}
         streaming={streaming}
         startedAt={run.startedAt}
+        extra={<RunProgress run={run} />}
         {...(tool === undefined ? {} : { tool })}
       />
     </Box>

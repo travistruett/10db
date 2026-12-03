@@ -1,17 +1,12 @@
-import {
-  FindingState,
-  type ProjectViewDto,
-  type ResearchFindingDto,
-  type ResearchRunDto,
-  type TaskId,
-} from '@10db/contracts';
+import type { ProjectViewDto, ResearchFindingDto, ResearchRunDto, TaskId } from '@10db/contracts';
 import { ActionIcon, Box, Group, Stack, Text, Title, Tooltip } from '@mantine/core';
 import { useHotkeys } from '@mantine/hooks';
 import { IconChevronDown, IconChevronUp } from '@tabler/icons-react';
 import { Markdown } from '../../conversation';
 import type { RecordRef } from '../../daemon/knowledge-queries';
+import { useDiscussFinding } from '../../daemon/radar-queries';
 import { SurfaceDrawer } from '../../shell/surface-drawer';
-import { DiscussingLine } from './discussing-line';
+import { DiscussionAsk, DiscussionSplit, DiscussionThread, useDiscussionChat } from './discussion';
 import { FindingActions } from './finding-actions';
 import { FindingBody } from './finding-body';
 import { TagBadge } from './finding-list';
@@ -19,6 +14,32 @@ import { OutcomeLine } from './finding-outcome';
 import { readProjects, suggestedProject } from './finding-projects';
 import { tagOf, type ReportItem } from './report-items';
 import { SET_ASIDE_LABELS, findingMeta, isFolded } from './run-words';
+
+/** The ask box under a finding: its first question makes the discussion, which the finding's own project hosts. */
+function FindingAsk({
+  finding,
+  run,
+  projects,
+}: {
+  readonly finding: ResearchFindingDto;
+  readonly run: ResearchRunDto;
+  readonly projects: readonly ProjectViewDto[];
+}) {
+  const discuss = useDiscussFinding(finding.id);
+  const chat = useDiscussionChat(finding.chatId);
+  const suggested = suggestedProject(finding, readProjects(run, projects));
+  return (
+    <DiscussionAsk
+      about={{ kind: 'finding', id: finding.id }}
+      chat={chat}
+      start={async (project) => {
+        const { finding: discussed } = await discuss.mutateAsync(project ?? suggested?.id ?? null);
+        if (discussed.chatId === null) throw new Error('The discussion could not be started.');
+        return discussed.chatId;
+      }}
+    />
+  );
+}
 
 /** The drawer asks for the most room a drawer takes, so the four boxes sit two by two. */
 const WIDTH_PX = 760;
@@ -118,6 +139,25 @@ export function FindingDrawer({
         ],
   );
   const decided = finding !== undefined && isFolded(finding.state);
+  const chat = useDiscussionChat(finding?.chatId ?? null);
+  const content =
+    finding === undefined ? null : (
+      <Stack gap="lg" pt="xs">
+        <Stack gap={4}>
+          <Title order={2} fz={18} fw={600} lh={1.35} c="var(--mantine-color-bright)">
+            {finding.title}
+          </Title>
+          <Text fz={12} c="dimmed">
+            {findingMeta(finding, forProject(finding, run, projects))}
+          </Text>
+        </Stack>
+        <FindingBody
+          finding={finding}
+          touchesLabel={touchesLabel(run, projects)}
+          onOpenRecord={onOpenRecord}
+        />
+      </Stack>
+    );
   return (
     <SurfaceDrawer
       opened={item !== undefined}
@@ -127,6 +167,7 @@ export function FindingDrawer({
       label="Finding"
       closeLabel="Close Finding"
       widthPx={WIDTH_PX}
+      fill={chat !== null}
       closeOnClickOutside
       {...(item === undefined ? {} : { showing: item.id })}
       title={
@@ -187,30 +228,21 @@ export function FindingDrawer({
               />
             ) : (
               // Keyed by finding, so a dialog, its text and a refusal never carry to the next one.
-              <FindingActions key={finding.id} finding={finding} run={run} projects={projects} />
+              <FindingActions
+                key={finding.id}
+                finding={finding}
+                run={run}
+                projects={projects}
+                ask={<FindingAsk finding={finding} run={run} projects={projects} />}
+              />
             ),
           })}
     >
       {item?.kind === 'aside' ? <AsideBody item={item} /> : null}
-      {finding === undefined ? null : (
-        <Stack gap="lg" pt="xs">
-          <Stack gap={4}>
-            <Title order={2} fz={18} fw={600} lh={1.35} c="var(--mantine-color-bright)">
-              {finding.title}
-            </Title>
-            <Text fz={12} c="dimmed">
-              {findingMeta(finding, forProject(finding, run, projects))}
-            </Text>
-          </Stack>
-          {finding.state === FindingState.Discussing && finding.chatId !== null ? (
-            <DiscussingLine chatId={finding.chatId} />
-          ) : null}
-          <FindingBody
-            finding={finding}
-            touchesLabel={touchesLabel(run, projects)}
-            onOpenRecord={onOpenRecord}
-          />
-        </Stack>
+      {finding === undefined ? null : chat === null ? (
+        content
+      ) : (
+        <DiscussionSplit item={content} thread={<DiscussionThread chat={chat} />} />
       )}
     </SurfaceDrawer>
   );

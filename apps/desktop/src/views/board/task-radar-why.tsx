@@ -46,7 +46,7 @@ export function TaskRadarWhy({ taskId }: { readonly taskId: TaskId }) {
       <Text size="xs" fw={600} c="dimmed" tt="uppercase">
         Why This Exists
       </Text>
-      <Line icon={IconRadar2} kind="Research It">
+      <Line icon={IconRadar2} kind="Check">
         <Anchor
           size="sm"
           renderRoot={(props) => (

@@ -8,6 +8,8 @@ import type {
   ReportDiscussBody,
   ReportDiscussDto,
   RadarSearchStatusDto,
+  RunTargetDto,
+  RunTargetQuery,
   RadarSettingsDto,
   ResearchTopicDetailDto,
   ResearchTopicDto,
@@ -63,5 +65,7 @@ export interface RadarRoutes {
   settings(): RadarSettingsDto;
   putSettings(body: RadarSettingsDto): RadarSettingsDto;
   searchStatus(): RadarSearchStatusDto;
+  /** The project and account a run over these projects would use. */
+  runTarget(query: RunTargetQuery): RunTargetDto;
   search(query: string): RadarSearchDto;
 }

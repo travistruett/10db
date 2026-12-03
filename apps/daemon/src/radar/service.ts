@@ -19,6 +19,7 @@ import type { ChatService } from '../chat';
 import type { StateStore } from '../events';
 import type { InboxService } from '../inbox';
 import { clearRunCard, closeRunCard } from './report-notice';
+import { radarRunTarget } from './account';
 import { radarSearchStatus } from './search-status';
 import type { RadarSchedule } from './schedule';
 import type { RadarRuns } from './runs';
@@ -46,7 +47,7 @@ export interface RadarDeps {
   readonly runs: RadarRuns;
   readonly inbox: Pick<InboxService, 'flag' | 'notice' | 'resolve'>;
   readonly services: Pick<ApiServices, 'createTask' | 'recordDecision' | 'createPrinciple'>;
-  readonly chat: Pick<ChatService, 'create' | 'send' | 'open'>;
+  readonly chat: Pick<ChatService, 'create' | 'send' | 'open' | 'get'>;
   readonly topics: RadarTopics;
   readonly schedule: Pick<RadarSchedule, 'rearm'>;
 }
@@ -128,6 +129,12 @@ export function createRadar(deps: RadarDeps): Radar {
       settings: () => getRadarSettings(deps.state.db),
       putSettings: (body) => putSettings(body),
       searchStatus: () => radarSearchStatus(deps.state.db),
+      runTarget: (query) =>
+        radarRunTarget(
+          deps.state.db,
+          query.projects === 'all' ? { all: true } : { ids: query.projects },
+          query.account ?? null,
+        ),
       search: (query) => ({ hits: searchRadar(deps.state.db, query) }),
     },
   };

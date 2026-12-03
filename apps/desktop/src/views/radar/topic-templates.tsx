@@ -49,37 +49,50 @@ export function useStartTopic(project: ProjectId | null): (start?: TopicStart) =
 export interface Starter {
   readonly icon: Icon;
   readonly line: string;
+  /** The check the Radar box is filled with when the template is picked, for a project by name. */
+  readonly question: (project: string) => string;
   readonly rhythm: string;
 }
 
 export const STARTER_CARDS: Readonly<Record<TopicStarterId, Starter>> = {
   [TopicStarterId.ClaudeCodeReleases]: {
     icon: IconTag,
+    question: (project) =>
+      `What has changed in Claude Code lately that matters to how ${project} uses it?`,
     line: 'What each release changes for how this project uses Claude Code.',
     rhythm: 'Mondays · when a release ships',
   },
   [TopicStarterId.CodexReleases]: {
     icon: IconTag,
+    question: (project) => `What has changed in Codex lately that matters to ${project}'s setup?`,
     line: 'What each release changes for this project’s Codex setup.',
     rhythm: 'Mondays · when a release ships',
   },
   [TopicStarterId.AgenticPractices]: {
     icon: IconSparkles,
+    question: (project) =>
+      `What new ways of building with coding agents could ${project} adopt, and what does it do that has gone out of favour?`,
     line: 'New ways of building with coding agents, and what you do that’s gone out of favour.',
     rhythm: 'Weekly · Wednesday 9:00',
   },
   [TopicStarterId.DependencyWatch]: {
     icon: IconPackage,
+    question: (project) =>
+      `Are there advisories, deprecations or new majors for ${project}'s dependencies?`,
     line: 'Advisories, deprecations and majors for your manifests.',
     rhythm: 'Weekly · Monday 9:00',
   },
   [TopicStarterId.StackPractices]: {
     icon: IconBook,
+    question: (project) =>
+      `What new recommended practices have the frameworks ${project} uses published?`,
     line: 'New recommended practices for your frameworks, from their docs.',
     rhythm: 'Monthly · 1st, 9:00',
   },
   [TopicStarterId.ModelNews]: {
     icon: IconCpu,
+    question: (project) =>
+      `What new models, retirements or price changes matter to ${project}'s accounts?`,
     line: 'New models, retirements and price changes on your accounts.',
     rhythm: 'Weekly · Friday 9:00',
   },

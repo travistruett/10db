@@ -7,10 +7,9 @@ import {
   type ResearchRunDto,
 } from '@10db/contracts';
 import { Button, Group, Menu, Stack, Text } from '@mantine/core';
-import { IconChevronDown, IconMessages } from '@tabler/icons-react';
-import { useState } from 'react';
+import { IconChevronDown } from '@tabler/icons-react';
+import { useState, type ReactNode } from 'react';
 import {
-  useDiscussFinding,
   useFindingDecision,
   useFindingNotDoing,
   useFindingPrinciple,
@@ -21,8 +20,6 @@ import { SplitButton } from '../../shell/split-button';
 import { DecisionDialog } from '../knowledge/decision-dialog';
 import { PrincipleDialog } from '../knowledge/principle-dialog';
 import { placeOf } from '../knowledge/target-select';
-import { useOpenSessionNotice } from '../sessions/open-session';
-import { useOpenDiscussion } from './report-discussion';
 import { readProjects, suggestedProject, targetName } from './finding-projects';
 import { NotDoingDialog } from './not-doing-dialog';
 
@@ -52,19 +49,22 @@ export function ProjectItems({
 }
 
 /**
- * The four ways a finding ends, in one row of small buttons in three weights: Discuss and Keep as Principle
- * quiet at the left, Not Now outlined and Make a Task (filled on Act and Try) at the right. A refusal
+ * The ways a finding ends, in one row of small buttons: Not Now outlined and Make a Task (filled on Act and Try),
+ * with Keep as Principle in the task menu, under the ask box. A refusal
  * shows over the row in the daemon's words.
  */
 export function FindingActions({
   finding,
   run,
   projects,
+  ask,
 }: {
   readonly finding: ResearchFindingDto;
   readonly run: ResearchRunDto;
   /** Every active project. */
   readonly projects: readonly ProjectViewDto[];
+  /** The ask box (the finding's discussion) over the buttons. */
+  readonly ask?: ReactNode;
 }) {
   const read = readProjects(run, projects);
   const suggested = suggestedProject(finding, read);
@@ -74,23 +74,11 @@ export function FindingActions({
   const notDoing = useFindingNotDoing(finding.id);
   const principle = useFindingPrinciple(finding.id);
   const decision = useFindingDecision(finding.id);
-  const discuss = useDiscussFinding(finding.id);
   const previews = usePrincipleReplacePreview();
-  const { open, notice } = useOpenSessionNotice();
-  const dock = useOpenDiscussion();
   const where = targetName(run, projects);
   const principleProject = suggested ?? read[0] ?? projects[0];
   const makeIn = (project: ProjectViewDto): void => {
     make.mutate({ id: finding.id, projectId: project.id });
-  };
-  const discussIn = (project: ProjectViewDto | null): void => {
-    discuss.mutate(project?.id ?? null, {
-      onSuccess: ({ finding: discussed }) => {
-        if (discussed.chatId === null) return;
-        if (dock === null) open(discussed.chatId);
-        else dock(discussed.chatId, 'finding');
-      },
-    });
   };
   const filled = finding.verdict !== FindingVerdict.Watch;
   // A suggested project takes the button itself when the finding is worth a task or no other project could.
@@ -127,11 +115,7 @@ export function FindingActions({
         )}
       </>
     );
-  const problem = make.isError
-    ? `Couldn't make the task: ${make.error.message}`
-    : discuss.isError
-      ? `Couldn't start the discussion: ${discuss.error.message}`
-      : null;
+  const problem = make.isError ? `Couldn't make the task: ${make.error.message}` : null;
   const close = (): void => {
     notDoing.reset();
     principle.reset();
@@ -139,103 +123,64 @@ export function FindingActions({
     setDialog(null);
   };
   return (
-    // The drawer's bottom bar sets its actions at its right: this row takes the bar's width, so Discuss sits left.
+    // The drawer's bottom bar sets its actions at its right: this column takes the bar's width, with the ask box over the buttons.
     <Stack gap={6} style={{ flex: 1 }}>
       {problem === null ? null : (
         <Text size="xs" c="red" role="alert" ta="right">
           {problem}
         </Text>
       )}
-      {notice}
-      <Group justify="space-between" gap="xs" wrap="nowrap">
-        <Group gap={4} wrap="nowrap">
-          {read.length > 1 ? (
-            <Menu position="bottom-start" withinPortal>
-              <Menu.Target>
-                <Button
-                  variant="subtle"
-                  color="gray"
-                  size="xs"
-                  loading={discuss.isPending}
-                  leftSection={<IconMessages size={14} stroke={1.5} aria-hidden />}
-                  rightSection={<IconChevronDown size={12} aria-hidden />}
-                >
-                  Discuss
-                </Button>
-              </Menu.Target>
-              <Menu.Dropdown>
-                <ProjectItems
-                  projects={suggested === null ? read : [suggested, ...others]}
-                  onPick={discussIn}
-                />
-              </Menu.Dropdown>
-            </Menu>
-          ) : (
+      {ask}
+      <Group gap="xs" justify="flex-end" wrap="nowrap">
+        <Button
+          variant="default"
+          size="xs"
+          onClick={() => {
+            setDialog('not-doing');
+          }}
+        >
+          Not Now
+        </Button>
+        {primary !== null ? (
+          menu === null ? (
             <Button
-              variant="subtle"
-              color="gray"
               size="xs"
-              loading={discuss.isPending}
-              leftSection={<IconMessages size={14} stroke={1.5} aria-hidden />}
+              variant={filled ? 'filled' : 'default'}
+              loading={make.isPending}
               onClick={() => {
-                discussIn(suggested);
+                makeIn(primary);
               }}
             >
-              Discuss
+              Make a Task
             </Button>
-          )}
-        </Group>
-        <Group gap="xs" justify="flex-end" wrap="nowrap">
-          <Button
-            variant="default"
-            size="xs"
-            onClick={() => {
-              setDialog('not-doing');
-            }}
-          >
-            Not Now
-          </Button>
-          {primary !== null ? (
-            menu === null ? (
+          ) : (
+            <SplitButton
+              size="xs"
+              onClick={() => {
+                makeIn(primary);
+              }}
+              loading={make.isPending}
+              menuLabel="More ways to act on this finding"
+              menu={menu}
+            >
+              {filled && others.length > 0 ? `Make a Task in ${primary.name}` : 'Make a Task'}
+            </SplitButton>
+          )
+        ) : (
+          <Menu position="bottom-end" withinPortal>
+            <Menu.Target>
               <Button
                 size="xs"
                 variant={filled ? 'filled' : 'default'}
                 loading={make.isPending}
-                onClick={() => {
-                  makeIn(primary);
-                }}
+                rightSection={<IconChevronDown size={14} aria-hidden />}
               >
                 Make a Task
               </Button>
-            ) : (
-              <SplitButton
-                size="xs"
-                onClick={() => {
-                  makeIn(primary);
-                }}
-                loading={make.isPending}
-                menuLabel="More ways to act on this finding"
-                menu={menu}
-              >
-                {filled && others.length > 0 ? `Make a Task in ${primary.name}` : 'Make a Task'}
-              </SplitButton>
-            )
-          ) : (
-            <Menu position="bottom-end" withinPortal>
-              <Menu.Target>
-                <Button
-                  size="xs"
-                  variant={filled ? 'filled' : 'default'}
-                  loading={make.isPending}
-                  rightSection={<IconChevronDown size={14} aria-hidden />}
-                >
-                  Make a Task
-                </Button>
-              </Menu.Target>
-              <Menu.Dropdown>{menu}</Menu.Dropdown>
-            </Menu>
-          )}
-        </Group>
+            </Menu.Target>
+            <Menu.Dropdown>{menu}</Menu.Dropdown>
+          </Menu>
+        )}
       </Group>
       {dialog === 'not-doing' ? (
         <NotDoingDialog

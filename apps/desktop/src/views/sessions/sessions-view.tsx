@@ -307,7 +307,10 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
   }, [needingKey]);
 
   useSessionKeys((key) => {
-    const at = selected === null ? -1 : rows.findIndex((r) => r.key === selected.key);
+    // The panel lists sessions only, so the keys walk those: a fresh tab is on none of them, and ⌘⇧[ from it
+    // goes to the last.
+    const listed = rows.filter((r) => r.kind === 'chat');
+    const at = selected === null ? -1 : listed.findIndex((r) => r.key === selected.key);
     switch (key.kind) {
       case 'new':
         newTab();
@@ -323,10 +326,10 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
         return closing.reopenLast();
       case 'next_needing': {
         const next = nextNeeding(
-          rows.map((row) => needsYou(infos.get(row.key)?.state ?? 'idle')),
+          listed.map((row) => needsYou(infos.get(row.key)?.state ?? 'idle')),
           at,
         );
-        const row = next === null ? undefined : rows[next];
+        const row = next === null ? undefined : listed[next];
         if (row !== undefined) select_(row);
         return true;
       }
@@ -334,8 +337,8 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
       case 'last':
       case 'prev':
       case 'next': {
-        const index = targetIndex(key, at, rows.length);
-        const row = index === null ? undefined : rows[index];
+        const index = targetIndex(key, key.kind === 'prev' ? Math.max(at, 0) : at, listed.length);
+        const row = index === null ? undefined : listed[index];
         if (row !== undefined) select_(row);
         return true;
       }
