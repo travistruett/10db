@@ -32,6 +32,7 @@ import {
   releaseClaims,
   claimRequestsForTask,
   copyHazardNames,
+  FOLDER_CLAIM,
   copyInProgressOf,
   getLocalCopy,
   countLanes,
@@ -380,17 +381,23 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     if (notice !== null && notice.key !== CLAIM_WAIT_NOTICE_KEY) return;
     const holder = reads.holder(conflict.heldBy);
     const card = reads.holderCard(projectId, holder);
+    const folder = conflict.kind === ClaimKind.Folder;
+    const what = folder ? 'Your Folder' : conflict.name;
     const line =
-      card === null
-        ? `Waits for ${holder.title} to finish with ${conflict.name}`
-        : `Waits for ${conflict.name}, still held by ${failedHolderWords(holder.title, card)}`;
+      card !== null
+        ? `Waits for ${what}, still held by ${failedHolderWords(holder.title, card)}`
+        : folder
+          ? `Waits for ${holder.title} in Your Folder`
+          : `Waits for ${holder.title} to finish with ${conflict.name}`;
     if (notice?.line === line) return;
     opts.state.write((ctx) => {
       setWorkstreamNotice(ctx, id, {
         key: CLAIM_WAIT_NOTICE_KEY,
         tone: 'info',
         line,
-        body: `Another task holds the ${conflict.name} ${conflict.kind === ClaimKind.Hazard ? 'hazard' : 'area'}. This task starts once that task finishes.`,
+        body: folder
+          ? 'Another task is working in Your Folder. This task starts once that task finishes or gives the folder up.'
+          : `Another task holds the ${conflict.name} ${conflict.kind === ClaimKind.Hazard ? 'hazard' : 'area'}. This task starts once that task finishes.`,
       });
     });
     opts.logger.info(
@@ -469,11 +476,14 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       : claimRequestsForTask(task, project);
     // A run parked on a claim takes it with its areas, so it starts again holding what it waited for.
     const parked = reads.parks(ws.id).map((park) => ({ kind: park.kind, name: park.name }));
+    // A run in the project's own folder takes its turn there first, so two folder tasks that also share an
+    // area conflict on the folder, and the wait line names the folder.
+    const inFolder = areaScope === undefined && inPass === null && task.setsUpPass === null;
     // Saved work comes back with the claims that own its files, which may be none of the task's areas.
     return {
       projectId: project.id,
       workstreamId: ws.id,
-      requests: [...requests, ...parked, ...task.keptClaims],
+      requests: [...(inFolder ? [FOLDER_CLAIM] : []), ...requests, ...parked, ...task.keptClaims],
       copyHazards: copyHazardNames(project),
       ...(areaScope ? { areaScope } : {}),
     };
@@ -597,6 +607,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     const holder = reads.holder(conflict.heldBy);
     return queueWait.claim({
       name: conflict.name,
+      folder: conflict.kind === ClaimKind.Folder,
       holderTitle: holder.title,
       holder: { taskId: holder.taskId, workstreamId: holder.workstreamId },
       holderState: holder.state,

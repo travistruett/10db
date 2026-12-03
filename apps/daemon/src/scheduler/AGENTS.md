@@ -59,3 +59,6 @@
   So a new start of a task is never locked out by its own old run, whether its park was held or never ran.
 - The park sweep remembers why each park last kept its claims (`ParkSweep.held`); a waiter's claim wait line then reads
   "whose work can't leave Your folder: <why>" and is not endless, since the sweep retries every 5 minutes.
+- A run in the project's own folder (no batch worktree, no pass, not a pass's setup task) asks for `FOLDER_CLAIM`
+  first in `claimAskOf`, so one task's work is in the folder at a time and a second waits "in Your Folder"; it is a
+  claim, so the wait, takeover, recovery and park paths carry it (`decisions/2026-12-02-one-task-at-a-time-works-in-the-shared-folder.md`).

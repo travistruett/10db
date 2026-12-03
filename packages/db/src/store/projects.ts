@@ -287,6 +287,8 @@ function checkClaimedNames(
     .where(and(eq(schema.claims.projectId, id), isNull(schema.claims.releasedAt)))
     .all();
   for (const claim of held) {
+    // The folder claim owns no path and names neither an area nor a hazard.
+    if (claim.kind === ClaimKind.Folder) continue;
     if (known[claim.kind].has(claim.name) && !kept[claim.kind].has(claim.name))
       throw new ConflictError(
         `Can't remove or rename ${claim.kind} "${claim.name}": the running task "${claim.title}" holds it. Finish or stop that task first.`,
