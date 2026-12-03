@@ -64,8 +64,15 @@ Yes, more than the holding lane writes it:
 - **The builder's processes**: a dev stack (`make watch`) and its generators, an editor, a terminal
   takeover or an attended chat (`2026-11-15-a-chat-writes-under-the-folder-hold-and-10dbs-writers-keep-it-alone.md`).
 - **A process a lane started in the dev containers.** Stopping a lane's `docker compose exec` client
-  leaves the exec running in the container (`2026-11-30-a-gate-marks-and-stops-what-it-starts-in-containers.md`,
-  Limits), and it writes into the folder through the bind mount after the lane has moved on or ended.
+  left the exec running in the container (`2026-11-30-a-gate-marks-and-stops-what-it-starts-in-containers.md`,
+  Limits), writing into the folder through the bind mount after the lane had moved on or ended. The
+  lane now stops them: its shell's `docker` and `docker-compose` mark each `exec` and `run` with the
+  session's run id, as a gate's do, and the session's end (`endProcesses`, which a stop runs too) stops
+  what carries the mark in the container. The shell is the agent's on Claude and Codex accounts alike,
+  and the marking `docker` leads the PATH in the env file Claude's shell sources and in Codex's shell
+  env, so every account kind is covered. A process the session starts by another route (its own
+  engine socket call, or a `docker` called by absolute path) is not marked, and a write from one
+  that landed before this change is still not told apart from the builder's.
 - **10db's git work** under the folder hold: parks, put-backs of saved work, base merges, a pass's open
   and settle.
 - Not the lane's `commit` tool: 10db's git runs no repository hook (`core.hooksPath` is `/dev/null`).
