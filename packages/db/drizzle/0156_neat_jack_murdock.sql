@@ -1,0 +1,1 @@
+CREATE INDEX `events_gate_finished_idx` ON `events` (`seq`) WHERE "events"."type" = 'gate.finished';

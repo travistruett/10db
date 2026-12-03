@@ -1321,6 +1321,12 @@ export const events = sqliteTable(
     index('events_notice_idx')
       .on(t.type, t.seq)
       .where(sql`${t.type} = ${sql.raw(`'${EventType.NoticePosted}'`)}`),
+    // A project's passing gate runs (`passingGateDurations`) walk this one newest first. Partial for
+    // the same reason as `events_notice_idx`, and its WHERE is the literal `isFinishedGate` in
+    // `store/gate-history.ts`.
+    index('events_gate_finished_idx')
+      .on(t.seq)
+      .where(sql`${t.type} = ${sql.raw(`'${EventType.GateFinished}'`)}`),
   ],
 );
 
