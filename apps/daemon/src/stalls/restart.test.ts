@@ -1,4 +1,4 @@
-import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DecisionRule, EventType, isBuilderCard, type WorkstreamId } from '@10db/contracts';
 import {
@@ -7,6 +7,7 @@ import {
   listInbox,
   listSessions,
   listTasks,
+  patchProject,
   patchWorkstream,
   seedProject,
   setAppSetting,
@@ -344,6 +345,47 @@ describe('a stalled active run', () => {
     expect(stuck()).toEqual([]);
     expect(outOfMoves()).toEqual([]);
     expect(row(id).state).toBe('RUNNING');
+  });
+
+  it('counts a live gate by the longest limit among the project check commands', async () => {
+    // The step check's long passing history gives it 80 minutes; the gate command has none, so the floor.
+    const { id, sweep, stuck, restartNotices, silence } = await silentRun();
+    const projectId = getWorkstreamRow(engine.store.db, id).projectId;
+    const log = join(engine.dataDir, 'logs', 'gate', `${id}-1.log`);
+    mkdirSync(join(engine.dataDir, 'logs', 'gate'), { recursive: true });
+    writeFileSync(log, '');
+    engine.store.write((ctx) => {
+      patchProject(ctx, projectId, { gateCommand: 'full-gate', changedCheckCommand: 'step-check' });
+      for (let run = 1; run <= 3; run += 1)
+        ctx.emit({
+          type: EventType.GateFinished,
+          entityType: 'workstream',
+          entityId: id,
+          data: {
+            run,
+            projectId,
+            command: 'step-check',
+            exitCode: 0,
+            durationMs: 40 * 60_000,
+            aborted: false,
+          },
+        });
+      patchWorkstream(ctx, id, null, { gatePid: process.pid, gatePidStart: 'now' });
+    });
+    silence();
+    // The log's birth is the file system's real time, so the clock is set against it.
+    const gateRunningFor = (ms: number) => {
+      const target = statSync(log).birthtimeMs + ms;
+      engine.clock.advance(target - engine.clock.now().getTime());
+    };
+    gateRunningFor(31 * 60_000);
+    sweep.sweep();
+    expect(restartNotices()).toHaveLength(0);
+    expect(readRestart(engine.store.db, id)).toBeNull();
+    expect(stuck()).toEqual([]);
+    gateRunningFor(81 * 60_000);
+    sweep.sweep();
+    await waitFor(() => restartNotices().length + stuck().length > 0);
   });
 
   it('is left alone, with no notice and no attempt charged, when it ended while it stopped', async () => {
