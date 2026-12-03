@@ -236,7 +236,12 @@ export const AdvertisedBuilderToolInputs: Record<BuilderToolName, z.ZodType> = {
   ...BuilderToolInputs,
   [BuilderToolName.CreateTask]: NewTaskInput.extend({ projectId: ProjectId }),
   [BuilderToolName.EditTask]: z
-    .object({ taskId: TaskId, ...TaskPatchFields.partial().shape, landing: TaskLanding.optional() })
+    .object({
+      taskId: TaskId,
+      ...TaskPatchFields.partial().shape,
+      landing: TaskLanding.optional(),
+      workspaceMode: z.enum(WorkspaceMode).optional(),
+    })
     .refine(changesSomething, { message: CHANGE_NOTHING }),
 };
 

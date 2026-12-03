@@ -71,7 +71,7 @@ copyUnfit(project: ProjectDto, task: TaskDto): string | null;
 | Open task whose latest run is in an unfinished batch | Move Open Tasks | stays: its work is in a copy |
 | A page of a live pass, or a task with a pending join | Move Open Tasks | stays, with the reason |
 | Task already where the project's tasks work | Move Open Tasks | in neither list |
-| Queued copy of several tasks, one unfit | its cut | batch deleted; the unfit task to the folder; the others back to the Board |
+| Queued copy of several tasks, some unfit | its cut | the fit members are cut as one copy; each unfit one is placed in Your Folder with its own reason and a queued run the scheduler holds until its dependencies are done; a fit member that depends on an unfit one goes back to the Board with the start card naming that dependency |
 | A pass page, or a fix-join into an existing copy, that is unfit | start | refused, as today |
 | Copy task, process has no review step / deps hazard / lands off base / no gate / copies off | start, or a queued copy's cut | placed in Your Folder with the reason, started there; no card |
 | Local project with worktree default | a write leaves it unable to make copies (no gate, copies off) | default returns to Your Folder in the same write |

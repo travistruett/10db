@@ -6,6 +6,7 @@ import { ConfirmModal } from '../../shell/confirm-modal';
 import { SettingRow } from './setting-row';
 
 const plural = (n: number): string => (n === 1 ? '1 task' : `${String(n)} tasks`);
+const stays = (n: number): string => `${String(n)} ${n === 1 ? 'stays' : 'stay'}`;
 
 /**
  * Move Open Tasks: puts the project's open tasks where its saved Where Tasks Work says. It answers from the
@@ -28,8 +29,8 @@ export function MoveOpenTasksRow({
   const target =
     project.workspaceMode === WorkspaceMode.Worktree ? 'Separate Copies' : 'Your Folder';
   const titles = new Map((tasks.data ?? []).map((t) => [t.id, t.title]));
-  const stays = answer.stayed.length;
-  const summary = `Move ${plural(answer.moved.length)} to ${target}${stays > 0 ? `; ${String(stays)} stay` : ''}`;
+  const stayed = answer.stayed.length;
+  const summary = `Move ${plural(answer.moved.length)} to ${target}${stayed > 0 ? `; ${stays(stayed)}` : ''}`;
   const reasons = answer.stayed.map((s) => `${titles.get(s.taskId) ?? 'A task'}: ${s.reason}`);
   const close = (): void => {
     setAsking(false);
@@ -42,8 +43,8 @@ export function MoveOpenTasksRow({
         description={
           dirty ? (
             'Save first'
-          ) : stays > 0 ? (
-            <Tooltip multiline w={320} label={reasons.join('\n')} withArrow>
+          ) : stayed > 0 ? (
+            <Tooltip multiline w={320} label={reasons.join('\n')} position="bottom-start" withArrow>
               <Text span inherit>
                 {summary}
               </Text>

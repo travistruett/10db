@@ -1,4 +1,10 @@
-import { Delivery, WorkspaceMode, type KindDto, type ProjectDto } from '@10db/contracts';
+import {
+  DEPS_HAZARD,
+  Delivery,
+  WorkspaceMode,
+  type KindDto,
+  type ProjectDto,
+} from '@10db/contracts';
 
 /** Where a new task is proposed to work, and why it is a separate copy when the rule says so. */
 export interface PlacementProposal {
@@ -49,6 +55,10 @@ export function proposePlacement(project: ProjectPlacement, task: TaskTouches): 
     project.delivery === Delivery.PullRequest ||
     (project.localCopies && project.gateCommand !== null);
   if (!copies) return { workspaceMode: WorkspaceMode.Shared, reason: null };
+  // A local project's copy takes no work on the deps hazard (the start would send it to the folder), so
+  // the rule never proposes one for it.
+  if (project.delivery !== Delivery.PullRequest && task.areas.includes(DEPS_HAZARD))
+    return { workspaceMode: WorkspaceMode.Shared, reason: null };
   const isolated = new Set(project.isolate);
   const touches = new Set<string>();
   for (const area of task.areas) if (isolated.has(area)) touches.add(area);

@@ -1,6 +1,7 @@
 import { BatchState, CopyStep, WorkstreamState, type BatchId, type TaskDto } from '@10db/contracts';
 import {
   copiesAtWorkOf,
+  dependencyWaits,
   getBatch,
   getLocalCopy,
   getTask,
@@ -184,25 +185,31 @@ describe("a local project's copy tasks wait their turn", () => {
     expect(getBatch(h.store.db, third.id).state).toBe(BatchState.Open);
   });
 
-  it('runs a waiting copy task in the folder, with its reason and no card, when it can no longer be a copy', async () => {
+  it('cuts the fit members of a waiting copy and sends an unfit dependent to the folder behind them', async () => {
     const first = h.starter.startTask(inCopy('Alpha').id);
     await h.jobs.idle();
-    const beta = inCopy('Beta');
-    const second = h.starter.startTask(beta.id);
-    h.store.write((w) => patchProject(w, h.project.id, { localCopies: false }));
+    const alpha = inCopy('Beta');
+    const beta = inCopy('Gamma', [alpha.id]);
+    const copy = h.starter.startTask(alpha.id);
+    expect(h.starter.startTask(beta.id).id).toBe(copy.id);
+    // Gamma's process loses its review step after it was admitted.
+    h.store.write((w) => patchTask(w, beta.id, { rigor: 'light' }));
 
     end(first.id, BatchState.Abandoned);
     await h.jobs.idle();
 
-    expect(() => getBatch(h.store.db, second.id)).toThrow();
+    expect(getBatch(h.store.db, copy.id).state).toBe(BatchState.Open);
+    expect(runOf(alpha).state).not.toBe(WorkstreamState.Cancelled);
     const task = getTask(h.store.db, beta.id);
     expect(task.workspaceMode).toBe('shared');
-    expect(task.placementReason).toContain('does not allow separate copies');
-    const runs = listWorkstreams(h.store.db, {}).filter(
+    expect(task.placementReason).toContain('review');
+    const folderRuns = listWorkstreams(h.store.db, {}).filter(
       (w) => w.taskId === beta.id && w.state === WorkstreamState.Queued,
     );
-    expect(runs).toHaveLength(1);
-    expect(runs[0]?.batchId).toBeNull();
+    expect(folderRuns).toHaveLength(1);
+    expect(folderRuns[0]?.batchId).toBeNull();
+    // Its dependency is unfinished, so the scheduler holds that run until Beta's work has landed.
+    expect(dependencyWaits(h.store.db, beta.id).map((w) => w.taskId)).toEqual([alpha.id]);
     expect(listInbox(h.store.db, { states: ['OPEN'] })).toEqual([]);
   });
 });

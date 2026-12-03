@@ -833,6 +833,12 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   });
   expect(unfit.ok()).toBe(true);
   const unfitId = z.object({ id: z.string() }).parse(await unfit.json()).id;
+  // The rule leaves a deps task in Your Folder, so the builder places it in a copy by hand.
+  const placed = await request.patch(`${daemonUrl}/tasks/${unfitId}`, {
+    headers: authHeader,
+    data: { workspaceMode: 'worktree' },
+  });
+  expect(placed.ok()).toBe(true);
   const unfitStart = await request.post(`${daemonUrl}/tasks/${unfitId}/start`, {
     headers: authHeader,
   });

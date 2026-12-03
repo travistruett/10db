@@ -8,6 +8,9 @@ import {
   TagsInput,
   TextInput,
 } from '@mantine/core';
+import { Link } from '@tanstack/react-router';
+import { FIELD_HOMES } from './general-field-homes';
+import { useFocusTarget } from './focus-target';
 import { shownWorkspaceMode } from './general-values';
 import { MoveOpenTasksRow } from './move-open-tasks-row';
 import { asNumber, MONO_INPUT, useProjectFields } from './project-fields-state';
@@ -57,6 +60,7 @@ export function ProjectGeneralForm({ project }: { readonly project: ProjectDto }
     'copyAppCommand',
   ]);
   const { values, errors, set } = fields;
+  const { ref: gateRef } = useFocusTarget<HTMLDivElement>('gate-command');
   const pullRequests = values.delivery === Delivery.PullRequest;
   // checkGeneral checks the pull-request fields whatever the delivery, so one with an error stays shown.
   const showPrFields =
@@ -92,15 +96,17 @@ export function ProjectGeneralForm({ project }: { readonly project: ProjectDto }
               : 'Checks the work. A task is done only when it passes.'
           }
         >
-          <TextInput
-            aria-label="Gate Command"
-            styles={MONO_INPUT}
-            value={values.gateCommand}
-            error={errors.gateCommand}
-            onChange={(e) => {
-              set({ gateCommand: e.currentTarget.value });
-            }}
-          />
+          <div ref={gateRef}>
+            <TextInput
+              aria-label="Gate Command"
+              styles={MONO_INPUT}
+              value={values.gateCommand}
+              error={errors.gateCommand}
+              onChange={(e) => {
+                set({ gateCommand: e.currentTarget.value });
+              }}
+            />
+          </div>
         </SettingRow>
         <SettingRow
           label="Check After Each Step"
@@ -332,14 +338,15 @@ export function ProjectGeneralForm({ project }: { readonly project: ProjectDto }
               <>
                 Needs a gate command:{' '}
                 <Anchor
-                  component="button"
-                  type="button"
                   inherit
-                  onClick={() => {
-                    document
-                      .querySelector<HTMLInputElement>('input[aria-label="Gate Command"]')
-                      ?.focus();
-                  }}
+                  renderRoot={(props) => (
+                    <Link
+                      {...props}
+                      to="/settings/$section"
+                      params={{ section: FIELD_HOMES.gateCommand.section }}
+                      search={{ focus: 'gate-command' }}
+                    />
+                  )}
                 >
                   set one
                 </Anchor>

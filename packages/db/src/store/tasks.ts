@@ -2061,7 +2061,7 @@ function stayReason(
   if (task.placementReason === BUILDER_CHOSE_PLACEMENT) return 'placed by hand';
   // A rule's reason that sends a task to a copy stays with it: the rule would send it back at its next edit.
   if (project.workspaceMode === WorkspaceMode.Shared && task.placementReason !== null)
-    return `its areas ask for a separate copy (${task.placementReason})`;
+    return `placed in a separate copy: ${task.placementReason}`;
   const run = latestRunWhere(db, task.id);
   if (run && ACTIVE_STATES.includes(run.state)) return 'running';
   if (getTaskKeptWork(db, task.id) !== null || run?.laneBranch != null)

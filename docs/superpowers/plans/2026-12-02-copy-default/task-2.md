@@ -26,9 +26,12 @@ Spec: "1.2 Copy as the default, and moving tasks" (second bullet); the index's s
   refuse them. In one write, in this order: `deleteCuttingBatch` (it cancels the runs), `placeTaskByRule` for the
   unfit task, `insertPlannedWorkstream(w, taskId, plan, null)`, keeping `forgetStartSiblings` in that write as the catch has
   it today; then `ctx.onWorkQueued()`. No card.
-- A queued copy with several tasks exists only as a dependency join. When one member is unfit the whole queued
-  batch is deleted: the unfit task goes to the folder as above, and the other members' runs are cancelled so they
-  return to the Board and start by the ordinary rules once their dependency lands.
+- A queued copy with several tasks exists only as a dependency join. At its cut only the unfit members leave it: each is
+  placed `shared` by rule with its own reason and gets a planned QUEUED folder run, which the scheduler holds while
+  any dependency is unfinished (`queueWait.dependency` in `launchQueued`, `scheduler.ts`), so it starts after the
+  copy's work has landed. A fit member that depends on a task that left cannot be cut without it: its run is
+  cancelled and the start card naming the dependency is raised, so it returns to the Board. The other members are
+  cut as one copy. When no member stays, the batch is deleted.
 - **Stays a refusal:** `passMoves.startInCopy` (`apps/daemon/src/daemon/start.ts`, about 3229-3234: a pass holds the
   folder) and a fix-join into an existing copy (`start.ts`, about 562-563: the work is already in the copy).
 - The reason shows where a rule placement's reason shows today.

@@ -775,8 +775,15 @@ export function createServices(deps: {
     setProjectIcon: (projectId, bytes) => deps.projectIcons.set(projectId, bytes),
     removeProjectIcon: (projectId) => deps.projectIcons.remove(projectId),
     moveProjectTasks(projectId, input: PlacementMoveRequest): OpenTaskMove {
-      // A task with a join pending keeps its placement, as a single rule move does.
-      const skip = (taskId: TaskId) => deps.starter.joiningProblem(taskId);
+      refuseArchived(db, projectId);
+      const project = getProject(db, projectId);
+      // A task with a join pending keeps its placement, as a single rule move does; so does one the
+      // project's copies could not take, which would only start in Your folder again.
+      const skip = (taskId: TaskId) =>
+        deps.starter.joiningProblem(taskId) ??
+        (project.delivery === Delivery.Local && project.workspaceMode === WorkspaceMode.Worktree
+          ? deps.starter.copyUnfit(project, getTask(db, taskId))
+          : null);
       if (input.dryRun === true) return openTasksToMove(db, projectId, skip);
       return deps.state.write((ctx) => moveOpenTasks(ctx, projectId, skip));
     },
