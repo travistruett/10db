@@ -455,6 +455,8 @@ export function TaskDrawer({
                     batch={batch}
                     workstreams={workstreams}
                     gateCommand={gateCommand}
+                    // Only a pull-request project is given its base, so a batch with a worktree and none is a local copy.
+                    localCopy={pullRequestBase === undefined}
                     onOpenWorkbench={onOpenWorkbench}
                   />
                 </Stack>

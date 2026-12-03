@@ -12,6 +12,12 @@
       "minimum": 1,
       "maximum": 10000
     },
+    "memoryFloorGb": {
+      "default": 2,
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000
+    },
     "gateSlots": {
       "default": 1,
       "type": "integer",
@@ -26,6 +32,7 @@
         "enum": [
           "machineLaneCap",
           "diskFloorGb",
+          "memoryFloorGb",
           "gateSlots"
         ]
       }

@@ -12,7 +12,8 @@
             "enum": [
               "load",
               "disk",
-              "lane_cap"
+              "lane_cap",
+              "memory"
             ]
           },
           "line": {
@@ -41,6 +42,43 @@
       "type": "number",
       "minimum": 0
     },
+    "memory": {
+      "type": "object",
+      "properties": {
+        "pressure": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "engineFreeBytes": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "floorBytes": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "pressure",
+        "engineFreeBytes",
+        "floorBytes"
+      ]
+    },
     "lanesRunning": {
       "type": "integer",
       "minimum": 0,
@@ -56,6 +94,7 @@
     "holds",
     "freeBytes",
     "diskFloorBytes",
+    "memory",
     "lanesRunning",
     "machineLaneCap"
   ]

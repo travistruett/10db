@@ -13,12 +13,23 @@ import { useAddFixTask } from './use-start-work';
 export interface AddFixTaskProps {
   readonly batch: BatchDto;
   readonly workstreams: readonly WorkstreamSummaryDto[];
+  /** The batch is a local project's separate copy, which takes a fix task only once it has failed. */
+  readonly localCopy?: boolean | undefined;
   readonly opened: boolean;
   readonly onClose: () => void;
 }
 
-/** Joins one more task to a worktree batch that is open or failed, to fix what blocks its pull request. */
-export function AddFixTask({ batch, workstreams, opened, onClose }: AddFixTaskProps) {
+/**
+ * Joins one more task to a worktree batch that is open or failed, to fix what blocks its pull request;
+ * a separate copy takes one only once it has failed.
+ */
+export function AddFixTask({
+  batch,
+  workstreams,
+  localCopy = false,
+  opened,
+  onClose,
+}: AddFixTaskProps) {
   const tasks = useTasks(batch.projectId);
   const add = useAddFixTask(batch.projectId);
   const [picked, setPicked] = useState<TaskId | null>(null);
@@ -41,7 +52,7 @@ export function AddFixTask({ batch, workstreams, opened, onClose }: AddFixTaskPr
     <Modal opened={opened} onClose={close} title="Add a Fix Task">
       <Stack>
         <Text size="sm" c="dimmed">
-          {`The task joins ${batch.title} and works in its worktree.`}
+          {`The task joins ${batch.title} and works in its worktree.${localCopy ? ' A separate copy takes a fix task only after it fails; while it is open and a run has failed, use Retry.' : ''}`}
         </Text>
         <Select
           label="Task"

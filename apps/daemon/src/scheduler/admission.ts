@@ -8,8 +8,12 @@ import { countLanes, countWorkstreams, type DbReader } from '@10db/db';
 import {
   CLEAR_MARGIN_BYTES,
   gigabytes,
+  memoryClearBytes,
+  memoryShortage,
   type DiskHold,
   type LoadGuard,
+  type MemoryHold,
+  type MemoryReading,
   type OverloadEpisode,
 } from '../load';
 
@@ -23,6 +27,8 @@ export interface AdmissionFacts {
     readonly floorBytes: number;
     readonly clearBytes: number;
   } | null;
+  /** The memory reading while it holds lanes, or null when it doesn't. */
+  readonly memory: MemoryReading | null;
   /** Lanes running across all projects, the machine's cap, and the lanes queued behind it. */
   readonly lanes: { readonly running: number; readonly cap: number; readonly queued: number };
 }
@@ -31,10 +37,10 @@ function clockTime(at: Date): string {
   return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
 }
 
-/** What holds new work now, one line each, in the order load, disk, lane cap. */
+/** What holds new work now, one line each, in the order load, disk, memory, lane cap. */
 export function admissionHolds(facts: AdmissionFacts): AdmissionHoldDto[] {
   const holds: AdmissionHoldDto[] = [];
-  const { overload, disk, lanes } = facts;
+  const { overload, disk, memory, lanes } = facts;
   if (overload !== null)
     holds.push({
       kind: AdmissionHoldKind.Load,
@@ -44,6 +50,11 @@ export function admissionHolds(facts: AdmissionFacts): AdmissionHoldDto[] {
     holds.push({
       kind: AdmissionHoldKind.Disk,
       line: `New lanes wait: ${gigabytes(disk.freeBytes)} GB free, below the ${gigabytes(disk.floorBytes)} GB floor. They start again above ${gigabytes(disk.clearBytes)} GB.`,
+    });
+  if (memory !== null)
+    holds.push({
+      kind: AdmissionHoldKind.Memory,
+      line: `New lanes wait: memory is short (${memoryShortage(memory, memoryClearBytes(memory))}). They start again when it eases.`,
     });
   if (lanes.running >= lanes.cap && lanes.queued > 0)
     holds.push({
@@ -63,6 +74,7 @@ export interface Admission {
 export interface AdmissionOptions {
   readonly load: Pick<LoadGuard, 'holding' | 'episode'>;
   readonly disk: DiskHold;
+  readonly memory: MemoryHold;
   readonly drain: { readonly draining: boolean };
   /** The lane cap across all projects, read each time. */
   laneCap(): number;
@@ -76,10 +88,13 @@ export interface AdmissionOptions {
  */
 export function createAdmission(opts: AdmissionOptions): Admission {
   return {
-    held: () => opts.load.holding() || opts.disk.holding() || opts.drain.draining,
+    held: () =>
+      opts.load.holding() || opts.disk.holding() || opts.memory.holding() || opts.drain.draining,
     status() {
       const holdingDisk = opts.disk.holding();
       const reading = opts.disk.reading();
+      const holdingMemory = opts.memory.holding();
+      const memory = opts.memory.reading();
       const cap = opts.laneCap();
       const running = countLanes(opts.db).global;
       const queued = countWorkstreams(opts.db, [WorkstreamState.Queued]);
@@ -94,10 +109,16 @@ export function createAdmission(opts: AdmissionOptions): Admission {
                   clearBytes: reading.floorBytes + CLEAR_MARGIN_BYTES,
                 }
               : null,
+          memory: holdingMemory ? memory : null,
           lanes: { running, cap, queued },
         }),
         freeBytes: reading.freeBytes,
         diskFloorBytes: reading.floorBytes,
+        memory: {
+          pressure: memory.pressure,
+          engineFreeBytes: memory.engineFreeBytes,
+          floorBytes: memory.floorBytes,
+        },
         lanesRunning: running,
         machineLaneCap: cap,
       };

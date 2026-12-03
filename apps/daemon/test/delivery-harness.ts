@@ -239,6 +239,8 @@ export interface DeliveryHarness {
   readonly gh: FakeGh;
   readonly jobs: DeliveryJobs;
   readonly ctx: DeliveryContext;
+  /** Set `held` to stand in for a load, disk, drain or memory hold on new work. */
+  readonly admission: { held: boolean };
   /** The delivery logger's lines: what daemon.log says about cuts, gates, pushes and PRs. */
   readonly logs: LogCapture;
   readonly starter: BatchStarter;
@@ -395,6 +397,7 @@ export function createDeliveryHarness(
     }),
   };
   const folderHold = createFolderHold({ state, bus });
+  const admission = { held: false };
   const ctx: DeliveryContext = {
     state,
     folderHold,
@@ -414,6 +417,7 @@ export function createDeliveryHarness(
       maxFixAttempts: opts.maxFixAttempts ?? DEFAULT_DELIVERY_LIMITS.maxFixAttempts,
     },
     networkEnv: () => ({ ...NETWORK_ENV, GIT_CONFIG_GLOBAL: network.global, ...opts.networkEnv }),
+    held: () => admission.held,
     onWorkQueued: () => {
       ticks.count += 1;
     },
@@ -472,6 +476,7 @@ export function createDeliveryHarness(
     gh,
     jobs,
     ctx,
+    admission,
     logs,
     starter: createBatchStarter(ctx),
     get shipper() {

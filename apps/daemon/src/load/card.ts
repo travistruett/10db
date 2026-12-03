@@ -4,6 +4,7 @@ import type { Culprit, Owner, OverloadNote, OverloadReport } from './guard';
 
 export const OVERLOAD_FOLD_KEY = 'machine-overloaded';
 export const DISK_FOLD_KEY = 'machine-disk-low';
+export const MEMORY_FOLD_KEY = 'machine-memory-short';
 
 export interface OverloadCard {
   readonly title: string;
@@ -117,6 +118,55 @@ export function diskCard(reading: {
     title: 'Free disk is low: 10db is holding new tasks',
     body: `${gigabytes(reading.freeBytes)} GB free on the volume 10db makes worktrees on, below the ${gigabytes(reading.floorBytes)} GB floor. 10db starts no new task until more than ${gigabytes(reading.clearBytes)} GB is free, and starts them again by itself then. Tasks, checks and ships already running carry on, and each piece of work that ships removes its worktree.`,
     foldKey: DISK_FOLD_KEY,
+  };
+}
+
+/** What is short, in a clause: the sentence of the admission line and the card both say it. */
+export function memoryShortage(
+  reading: {
+    readonly pressure: number | null;
+    readonly engineFreeBytes: number | null;
+    readonly engineTotalBytes: number | null;
+    readonly floorBytes: number;
+  },
+  clearBytes: number,
+): string {
+  const parts: string[] = [];
+  // An engine whose whole memory is at or under the floor never holds, so it is never the shortage.
+  const engineCounts =
+    reading.floorBytes > 0 &&
+    (reading.engineTotalBytes === null || reading.engineTotalBytes > reading.floorBytes);
+  if (reading.pressure === 4) parts.push('macOS reports critical memory pressure');
+  else if (reading.pressure === 2) parts.push('macOS reports memory pressure while tasks run');
+  if (
+    engineCounts &&
+    reading.engineFreeBytes !== null &&
+    reading.engineFreeBytes < reading.floorBytes
+  )
+    parts.push(
+      `the container engine has ${gigabytes(reading.engineFreeBytes)} GB free, below the ${gigabytes(reading.floorBytes)} GB floor`,
+    );
+  else if (engineCounts && reading.engineFreeBytes !== null && reading.engineFreeBytes < clearBytes)
+    parts.push(
+      `the container engine has ${gigabytes(reading.engineFreeBytes)} GB free; new tasks start again at ${gigabytes(clearBytes)} GB`,
+    );
+  return parts.length === 0 ? 'memory is easing' : parts.join('; ');
+}
+
+/** The one card the builder gets when memory has held new tasks for ten minutes with nothing of 10db's running. */
+export function memoryCard(
+  reading: {
+    readonly pressure: number | null;
+    readonly engineFreeBytes: number | null;
+    readonly engineTotalBytes: number | null;
+    readonly floorBytes: number;
+  },
+  clearBytes: number,
+): OverloadCard {
+  return {
+    title: 'Memory is short: 10db is holding new tasks',
+    body: `${memoryShortage(reading, clearBytes)}, and nothing of 10db's is running, so quitting apps or stopping containers is what frees it. 10db starts new tasks again by itself when it eases. The Memory Floor in Capacity sets the container engine's limit; 0 turns it off.`,
+    foldKey: MEMORY_FOLD_KEY,
   };
 }
 

@@ -823,6 +823,72 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   ).toBeVisible();
   await page.screenshot({ path: resolve(E2E_DIR, 'copy-landed.png') });
 
+  // Two copies run at once: with room for two under Most Tasks at Once, both of two started copy tasks are cut
+  // and open together instead of the second waiting for the first.
+  const twoAtOnce = await request.patch(`${daemonUrl}/projects/${projectId}`, {
+    headers: authHeader,
+    data: { maxLanes: 2 },
+  });
+  expect(twoAtOnce.ok()).toBe(true);
+  const pair = ['Add the first copy note', 'Add the second copy note'];
+  for (const title of pair) {
+    const made = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
+      headers: authHeader,
+      data: {
+        title,
+        acceptanceCriteria: [`${title} exists`],
+        areas: ['greeting'],
+      },
+    });
+    expect(made.ok()).toBe(true);
+    const task = z.object({ id: z.string() }).parse(await made.json());
+    const placed = await request.patch(`${daemonUrl}/tasks/${task.id}`, {
+      headers: authHeader,
+      data: { workspaceMode: 'worktree' },
+    });
+    expect(placed.ok()).toBe(true);
+    const started = await request.post(`${daemonUrl}/tasks/${task.id}/start`, {
+      headers: authHeader,
+    });
+    expect(started.ok()).toBe(true);
+  }
+  const copiesOf = async (): Promise<z.infer<typeof Batches>> => {
+    const response = await request.get(`${daemonUrl}/projects/${projectId}/batches`, {
+      headers: authHeader,
+      maxRetries: 2,
+    });
+    return Batches.parse(await response.json()).filter((b) =>
+      pair.some((title) => b.title.includes(title)),
+    );
+  };
+  await expect
+    .poll(async () => (await copiesOf()).filter((b) => b.state === 'OPEN').length, {
+      timeout: 120_000,
+    })
+    .toBe(2);
+  // Left running they would hold both lanes: their runs are cancelled.
+  const live = z.array(z.object({ id: z.string(), taskTitle: z.string() }));
+  const copyRuns = async () =>
+    live
+      .parse(
+        await (
+          await request.get(`${daemonUrl}/workstreams?active=true`, {
+            headers: authHeader,
+            maxRetries: 2,
+          })
+        ).json(),
+      )
+      .filter((run) => pair.includes(run.taskTitle));
+  for (const run of await copyRuns())
+    expect(
+      (
+        await request.post(`${daemonUrl}/workstreams/${run.id}/cancel`, { headers: authHeader })
+      ).ok(),
+    ).toBe(true);
+  // The hanging runs end once their cancel settles, which frees both lanes. The copies are not abandoned:
+  // with every run cancelled each goes on to its landing, which an abandon would race.
+  await expect.poll(async () => (await copyRuns()).length, { timeout: 60_000 }).toBe(0);
+
   // Settings: add a human column, and accounts work.
   await open(page, 'Settings');
   await expectAccessible(page, 'settings, overview, dark');

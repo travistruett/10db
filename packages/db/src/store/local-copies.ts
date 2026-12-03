@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  BatchState,
   CopyId,
   CopyStep,
   EventType,
@@ -155,17 +156,25 @@ export function listOpenLocalCopies(db: DbReader): LocalCopyDto[] {
  * included: a copy that has been started is unfinished until it ships or is abandoned.
  */
 export function unfinishedCopyOf(db: DbReader, projectId: ProjectId): BatchDto | null {
-  return listUnfinishedBatches(db, projectId).find((b) => isLocalCopy(db, b.id)) ?? null;
+  return unfinishedCopiesOf(db, projectId)[0] ?? null;
 }
 
-/** The project's unfinished copy that has been cut, or is being cut: the one the others wait for. */
-export function copyInProgressOf(db: DbReader, projectId: ProjectId): BatchDto | null {
-  return (
-    listUnfinishedBatches(db, projectId).find((b) => {
-      const copy = getLocalCopy(db, b.id);
-      return copy !== null && copy.step !== CopyStep.Queued;
-    }) ?? null
-  );
+/**
+ * The project's copies being cut or worked on: CUTTING or OPEN with a journal step that is not
+ * `queued`. These are the copies the project's Most Tasks at Once caps; a landing (SHIPPING) or a
+ * FAILED copy holds no lane, and a queued one has begun no cut.
+ */
+export function copiesAtWorkOf(db: DbReader, projectId: ProjectId): BatchDto[] {
+  return listUnfinishedBatches(db, projectId).filter((b) => {
+    if (b.state !== BatchState.Cutting && b.state !== BatchState.Open) return false;
+    const copy = getLocalCopy(db, b.id);
+    return copy !== null && copy.step !== CopyStep.Queued;
+  });
+}
+
+/** Every copy of the project in CUTTING, OPEN, SHIPPING or FAILED, a waiting one included, newest first. */
+export function unfinishedCopiesOf(db: DbReader, projectId: ProjectId): BatchDto[] {
+  return listUnfinishedBatches(db, projectId).filter((b) => isLocalCopy(db, b.id));
 }
 
 /** The project's copy batches still waiting for their turn, the one started first leading. */

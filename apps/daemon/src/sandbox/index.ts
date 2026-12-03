@@ -14,6 +14,7 @@ export { expandReadPattern, parseReadPattern } from './read-patterns';
 export { realOrSelf } from './real-or-self';
 export { toolchainAccess } from './toolchain-reads';
 export { dockerAccess } from './docker-access';
+export { ContainerEngineError, distinctSockets, engineCall } from './engine-call';
 export { packageCacheEnv } from './package-cache';
 export { createLaneEnvFile, removeLaneEnvFile } from './env-file';
 export {
