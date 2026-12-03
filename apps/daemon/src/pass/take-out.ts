@@ -309,7 +309,9 @@ export async function takeOutSteps(
         drops: (input.shared ?? [])
           .filter((c) => c.choice === SharedChoiceKind.Drop)
           .map((c) => c.seq),
-        discarded: input.discard === true,
+        // An Abandon's own take-out is recorded as a discard, so a restart deletes; an unfinished row
+        // of the builder's keeping take-out that an Abandon goes on from stays a keep.
+        discarded: input.discard === true || input.within === TakeOutWithin.Abandon,
       });
     });
   const key = { taskId: task.id, passId: row.passId };
@@ -474,7 +476,7 @@ export async function takeOutSteps(
     });
   }
 
-  if (row.step < TakeOutStep.Done && (input.within === TakeOutWithin.Abandon || row.discarded)) {
+  if (row.step < TakeOutStep.Done && row.discarded) {
     deps.inbox.cancelForWorkstream(workstreamId);
     // An Abandon or a Discard deletes the page's changes: the pass's kept ref and any saved work the task carried
     // in go before the row forgets them, so a restart between the two deletes nothing more and
