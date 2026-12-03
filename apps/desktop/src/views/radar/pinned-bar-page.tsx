@@ -3,6 +3,7 @@ import { useElementSize } from '@mantine/hooks';
 import type { ReactNode } from 'react';
 import { ContentWidth } from '../../shell/content-width';
 import { SurfaceDrawer } from '../../shell/surface-drawer';
+import { DiscussionSplit } from './discussion';
 
 /** The page is at least this wide for a side panel to sit beside the form; narrower, it overlays as a drawer. */
 const DOCK_FROM_PX = 700;
@@ -22,11 +23,14 @@ const BLEED = {
 export function PinnedBarPage({
   children,
   bar,
+  thread,
   aside,
 }: {
   readonly children: ReactNode;
   /** The pinned bar; absent leaves the page without one. */
   readonly bar?: ReactNode;
+  /** A discussion under the page: the page and the thread split between them, each scrolling on its own. */
+  readonly thread?: ReactNode;
   readonly aside?: {
     readonly title: string;
     readonly closeLabel: string;
@@ -37,22 +41,25 @@ export function PinnedBarPage({
 }) {
   const { ref, width } = useElementSize();
   const docked = width >= DOCK_FROM_PX;
+  const page = (
+    <Box
+      style={{
+        flex: 1,
+        minHeight: 0,
+        overflowY: 'auto',
+        padding:
+          'var(--shell-content-padding-block, 20px) var(--shell-content-padding-inline, 24px)',
+      }}
+    >
+      <Container size={ContentWidth.Reading} w="100%" p={0}>
+        {children}
+      </Container>
+    </Box>
+  );
   return (
     <Box ref={ref} style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', ...BLEED }}>
       <Box style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-        <Box
-          style={{
-            flex: 1,
-            minHeight: 0,
-            overflowY: 'auto',
-            padding:
-              'var(--shell-content-padding-block, 20px) var(--shell-content-padding-inline, 24px)',
-          }}
-        >
-          <Container size={ContentWidth.Reading} w="100%" p={0}>
-            {children}
-          </Container>
-        </Box>
+        {thread === undefined ? page : <DiscussionSplit bare item={page} thread={thread} />}
         {bar === undefined ? null : (
           <Box
             style={{

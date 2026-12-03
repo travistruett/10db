@@ -1,0 +1,52 @@
+/* A finding or a report above its discussion: two panes that scroll on their own, and a hairline that is the
+   handle between them. */
+.split {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px var(--surface-drawer-inset, 24px) 12px;
+}
+
+.thread {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The ask box takes the foot's width: the composer carries its own inset. */
+.ask {
+  margin: 0 calc(-1 * var(--surface-drawer-inset, 24px));
+}
+
+.handle {
+  z-index: 1;
+  background: var(--mantine-color-default-border);
+  transition: background-color 120ms ease 150ms;
+}
+
+.handle::before {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+
+.handle:hover,
+.handle[data-active],
+.handle:focus-visible {
+  background: var(--mantine-primary-color-filled);
+}

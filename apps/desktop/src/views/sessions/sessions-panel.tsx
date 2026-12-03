@@ -1,10 +1,5 @@
 import { FromLinearItem } from './from-linear-item';
-import {
-  CHAT_DEFAULT_TITLE,
-  type ChatDto,
-  type ProjectId,
-  type ProjectViewDto,
-} from '@10db/contracts';
+import type { ChatDto, ProjectId, ProjectViewDto } from '@10db/contracts';
 import {
   closestCenter,
   DndContext,
@@ -51,7 +46,7 @@ export interface SessionsPanelProps {
   readonly groups: readonly PanelGroup[];
   readonly projects: readonly ProjectViewDto[];
   readonly selectedKey: string | null;
-  /** What each chat row shows; a fresh row shows none. */
+  /** What each chat row shows. */
   readonly states: ReadonlyMap<string, RowState>;
   readonly onSelect: (row: PanelRow) => void;
   readonly onClose: (row: PanelRow) => void;
@@ -104,7 +99,13 @@ function Found({
  * view are drawn, and drag is off, since a row that is not drawn cannot be a drop.
  */
 export function SessionsPanel(props: SessionsPanelProps): ReactNode {
-  const { groups, projects, selectedKey, states } = props;
+  const { projects, selectedKey, states } = props;
+  // A fresh tab has no row: the pane's New Session title and its open composer say where the builder is, and
+  // New Session is the button above. A project with only a fresh tab has no group.
+  const groups = props.groups.flatMap((g): PanelGroup[] => {
+    const rows = g.rows.filter((r) => r.kind === 'chat');
+    return rows.length === 0 ? [] : [{ ...g, rows }];
+  });
   const [query, setQuery] = useState('');
   const [menu, setMenu] = useState<{
     readonly row: PanelRow;
@@ -183,32 +184,7 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
 
   const renderRow = (row: PanelRow): ReactNode => {
     const project = nameOf(panelRowProject(row));
-    if (row.kind === 'fresh') {
-      return (
-        <SessionRow
-          key={row.key}
-          rowKey={row.key}
-          title="New Session"
-          fresh
-          name={sessionName(CHAT_DEFAULT_TITLE, project, '')}
-          detail={project}
-          selected={row.key === selectedKey}
-          tabbable={row.key === tabbableKey}
-          draggable={false}
-          onSelect={() => {
-            props.onSelect(row);
-          }}
-          onClose={() => {
-            props.onClose(row);
-          }}
-          onRename={() => undefined}
-          onContextMenu={(event) => {
-            event.preventDefault();
-            setMenu({ row, x: event.clientX, y: event.clientY });
-          }}
-        />
-      );
-    }
+    if (row.kind === 'fresh') return null;
     const state = states.get(row.key);
     const label = row.chat.conversation.capabilities.label;
     return (

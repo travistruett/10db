@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import { AccountId, ChatId, ResearchFindingId, ResearchRunId, ResearchTopicId } from './ids';
+import {
+  AccountId,
+  ChatId,
+  ProjectId,
+  ResearchFindingId,
+  ResearchRunId,
+  ResearchTopicId,
+} from './ids';
 import { HttpsUrl, ResearchProjects, ResearchRunDto, ResearchSearchMode } from './research';
 import { Effort } from './states';
 
@@ -184,6 +191,8 @@ export const TopicRecommendation = z.strictObject({
   displayName: z.string().min(1).max(80),
   /** The evidence, in the builder's words: what the project uses, and in which manifest. */
   why: z.string().min(1).max(300),
+  /** The version the project pins, only when its manifest names one exactly. */
+  version: z.string().nullable(),
 });
 export type TopicRecommendation = z.infer<typeof TopicRecommendation>;
 
@@ -273,7 +282,7 @@ export const RADAR_DEFAULT_CAP_TOKENS = 300_000;
 
 /** Settings › Radar: `GET` and `PUT /settings/radar`. */
 export const RadarSettingsDto = z.strictObject({
-  /** Stops every scheduled topic; Research It and Run Now still run. */
+  /** Stops every scheduled topic; Check and Run Now still run. */
   paused: z.boolean(),
   /** The account a topic that reads several projects runs on; null runs it on its first project's account. */
   everywhereAccountId: AccountId.nullable(),
@@ -288,6 +297,32 @@ export const DEFAULT_RADAR_SETTINGS: RadarSettingsDto = {
   capTokens: RADAR_DEFAULT_CAP_TOKENS,
   tellMe: TellMe.Actionable,
 };
+
+/**
+ * `GET /radar/run-target` query: what a run would read (`all`, or project ids joined by commas) and the account
+ * a topic itself chose, when it did.
+ */
+export const RunTargetQuery = z.strictObject({
+  projects: z.union([
+    z.literal('all'),
+    z
+      .string()
+      .transform((ids) => ids.split(','))
+      .pipe(z.array(ProjectId).min(1)),
+  ]),
+  account: AccountId.optional(),
+});
+export type RunTargetQuery = z.infer<typeof RunTargetQuery>;
+
+/**
+ * `GET /radar/run-target`: the project a run's conversation goes to and the account it is billed to, resolved as
+ * the launch resolves them. Null while there is no project to check.
+ */
+export const RunTargetDto = z.strictObject({
+  projectId: ProjectId.nullable(),
+  accountId: AccountId.nullable(),
+});
+export type RunTargetDto = z.infer<typeof RunTargetDto>;
 
 /** `GET /radar/search-status`: the web each account's research runs have. */
 export const RadarSearchStatusDto = z.strictObject({

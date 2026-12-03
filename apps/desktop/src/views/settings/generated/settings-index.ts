@@ -128,7 +128,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"radar","kind":"card","label":"Search by Account","description":"What a run can read on the web depends on the account it runs on."},
   {"section":"radar","kind":"row","label":"Account for Topics Across Projects","description":"Used by a topic that reads several projects; one that reads a single project uses that project's account."},
   {"section":"radar","kind":"row","label":"Cap per Run","description":"A run stops at this many tokens and is marked failed."},
-  {"section":"radar","kind":"row","label":"Pause Radar","description":"Stops every scheduled topic. Research It still runs."},
+  {"section":"radar","kind":"row","label":"Pause Radar","description":"Stops every scheduled topic. Check still runs."},
   {"section":"radar","kind":"row","label":"Tell Me","description":"A report with nothing to act on is still listed in Radar."},
   {"section":"remote-access","kind":"card","label":"After a Restart or a Power Cut"},
   {"section":"remote-access","kind":"card","label":"Always-On Host"},

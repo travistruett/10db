@@ -1,5 +1,5 @@
 import type { ProjectId, ProjectViewDto, ResearchRunDto, ResearchTopicDto } from '@10db/contracts';
-import { Alert, Button, Container, Stack, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Alert, Container, Stack, Text, Tooltip } from '@mantine/core';
 import { IconSparkles } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
@@ -13,6 +13,7 @@ import { RADAR_GUIDE, RadarGuide } from './radar-guide';
 import { HomeReports, homeReports } from './report-lists';
 import { ResearchBox } from './research-box';
 import { NewTopicModal } from './new-topic-modal';
+import { ideaQuestion, type TopicIdea } from './topic-idea';
 import { isReadyToRead } from './run-words';
 import { useSeenReports } from './seen-reports';
 
@@ -25,7 +26,7 @@ function homeTitle(listed: readonly ResearchRunDto[]): string {
 }
 
 /**
- * Radar's home: the Research It box with one line on what it does (and beside Research It, Ideas: New Topic's
+ * Radar's home: the Check box with one line on what it does (and beside Check, Ideas: New Topic's
  * recommendations, templates and help), then the reports, those to read standing out.
  */
 export function RadarHome({
@@ -50,10 +51,12 @@ export function RadarHome({
   const seen = useSeenReports();
   const [text, setText] = useState('');
   const [creating, setCreating] = useState(false);
+  // An Ideas pick fills the box and waits there; clearing the box drops it.
+  const [idea, setIdea] = useState<TopicIdea | null>(null);
   // Until the builder picks, the box's project follows the rail's.
   const [picked, setChecked] = useState<CheckedAgainst | null>(null);
   const checked = picked ?? startingChecked(railProject);
-  const field = useRef<HTMLTextAreaElement | null>(null);
+  const field = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);
   // The page opens with the cursor in the box.
   useEffect(() => {
     field.current?.focus();
@@ -68,26 +71,32 @@ export function RadarHome({
           <ResearchBox
             projects={projects}
             text={text}
-            onText={setText}
+            onText={(next) => {
+              setText(next);
+              if (next.trim() === '') setIdea(null);
+            }}
+            idea={idea}
+            onIdea={setIdea}
             checked={checked}
             onChecked={setChecked}
             fieldRef={field}
             secondary={
               <Tooltip
-                label="Templates and ideas for what to watch"
+                label="Ideas: templates and recommendations for what to watch, or help drafting a topic"
                 position="left"
                 openDelay={300}
               >
-                <Button
+                <ActionIcon
                   variant="subtle"
                   color="gray"
-                  leftSection={<IconSparkles size={16} stroke={1.5} />}
+                  size="lg"
+                  aria-label="Ideas"
                   onClick={() => {
                     setCreating(true);
                   }}
                 >
-                  Ideas
-                </Button>
+                  <IconSparkles size={18} stroke={1.5} />
+                </ActionIcon>
               </Tooltip>
             }
             onStarted={(run) => {
@@ -114,6 +123,14 @@ export function RadarHome({
         )}
       </Stack>
       <NewTopicModal
+        onIdea={(picked) => {
+          setIdea(picked);
+          const project = picked.project ?? (checked.length === 1 ? checked[0] : undefined);
+          const name = projects.find((p) => p.id === project)?.name ?? 'your project';
+          setText(ideaQuestion(picked, name));
+          if (picked.project !== null) setChecked([picked.project]);
+          field.current?.focus();
+        }}
         opened={creating}
         onClose={() => {
           setCreating(false);

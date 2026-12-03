@@ -31,6 +31,7 @@ export function SurfaceDrawer({
   showing,
   title,
   footer,
+  fill = false,
   children,
 }: {
   readonly opened: boolean;
@@ -51,6 +52,8 @@ export function SurfaceDrawer({
   readonly title?: ReactNode;
   /** The drawer's actions, in a bar pinned to its bottom edge below the scrolling body. */
   readonly footer?: ReactNode;
+  /** The body holds panes that scroll on their own (a split): it is not padded or scrolled itself. */
+  readonly fill?: boolean;
   readonly children: ReactNode;
 }): ReactNode {
   const { drawerHost } = useFrameSlots();
@@ -153,7 +156,9 @@ export function SurfaceDrawer({
           )}
           <CloseButton aria-label={closeLabel} onClick={onClose} />
         </div>
-        <div className={classes['body']}>{children}</div>
+        <div className={classes['body']} data-fill={fill ? '' : undefined}>
+          {children}
+        </div>
         {footer === undefined ? null : <div className={classes['footer']}>{footer}</div>}
       </aside>
     </div>

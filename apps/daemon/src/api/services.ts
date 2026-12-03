@@ -928,6 +928,8 @@ export interface ApiServices extends PlanRecordServices {
   openChats(): ChatDto[];
   /** A project's chats that have had a message and are not archived, newest first. */
   recentChats(projectId: ProjectId, limit: number): ChatDto[];
+  /** One chat by id, open, closed or archived; NotFoundError when there is none. */
+  getChat(id: ChatId): ChatDto;
   /** A title search across every session, open, closed or archived, newest activity first. */
   searchChats(query: ChatSearchQuery): ChatSearchPage;
   /** A new chat on the project's account; ConflictError, in words, on an account that runs none yet. */

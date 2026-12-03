@@ -55,7 +55,7 @@ export function useResearchRun(runId: ResearchRunId | null) {
   });
 }
 
-/** Research It: starts a run. A refusal carries the daemon's words. */
+/** Check: starts a run. A refusal carries the daemon's words. */
 export function useStartResearchRun() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
@@ -165,7 +165,7 @@ export function useFindingPrinciple(id: ResearchFindingId) {
   });
 }
 
-/** Discuss: a Plan session in the finding's project (the one named, else the finding's own). */
+/** Discuss: the finding's discussion chat, in the project named (else the finding's own); it starts no turn. */
 export function useDiscussFinding(id: ResearchFindingId) {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
@@ -192,7 +192,7 @@ export function useDiscussFinding(id: ResearchFindingId) {
   });
 }
 
-/** Discuss Report: a Plan session about the whole report, in the project named (else the run's first). */
+/** Discuss Report: the report's discussion chat, in the project named (else the run's first); it starts no turn. */
 export function useDiscussReport(id: ResearchRunId) {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
@@ -208,6 +208,7 @@ export function useDiscussReport(id: ResearchRunId) {
         ReportDiscussDto,
       ),
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: radarKeys.all });
       void queryClient.invalidateQueries({ queryKey: chatKeys.all });
     },
   });

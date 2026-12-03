@@ -3,9 +3,6 @@ import { IconPlus } from '@tabler/icons-react';
 import type { CSSProperties } from 'react';
 import classes from './create-button.module.css';
 
-/** The class a row wears while it stands for a new thing not yet made, so it reads as this button's slot. */
-export const CREATE_SLOT_CLASS = classes['slot'] ?? '';
-
 /**
  * The button that makes a new thing in a list (Add Page, Add Task): a dashed slot with a + and the thing's name in
  * Title Case. Hovered it fills and its + takes the primary colour; pressed it sinks a pixel.

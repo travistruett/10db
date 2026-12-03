@@ -3652,7 +3652,7 @@ export const researchRuns = sqliteTable(
   {
     id: text('id').$type<ResearchRunId>().primaryKey(),
     trigger: text('trigger').$type<ResearchTrigger>().notNull(),
-    /** The Research It text: a link, a pasted report or a question. */
+    /** The Check text: a link, a pasted report or a question. */
     input: text('input').notNull(),
     /** The projects the run read, as the builder chose them; empty when `all_projects`. */
     projectIds: text('project_ids', { mode: 'json' }).$type<ProjectId[]>().notNull(),
@@ -3682,6 +3682,8 @@ export const researchRuns = sqliteTable(
     archivedAt: text('archived_at'),
     /** What the report is called: the name the run filed, or the builder's rename. */
     name: text('name'),
+    /** The chat Discuss Report opened about the report; Discuss returns it while it stays open. */
+    discussionChatId: text('discussion_chat_id').$type<ChatId>(),
     /** The model and effort the run launches on; null is the account's default. */
     model: text('model'),
     effort: text('effort').$type<Effort>(),

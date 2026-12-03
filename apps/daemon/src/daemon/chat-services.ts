@@ -24,6 +24,7 @@ export type ChatApiServices = Pick<
   ApiServices,
   | 'openChats'
   | 'recentChats'
+  | 'getChat'
   | 'searchChats'
   | 'createChat'
   | 'discussGoal'
@@ -70,6 +71,7 @@ export function createChatApiServices(deps: {
   return {
     openChats: () => chat.open(),
     recentChats: (projectId, limit) => chat.recent(projectId, limit),
+    getChat: (id) => chat.get(id),
     searchChats: (query) => chat.search(query),
     createChat: (input) => chat.create(input),
     discussGoal: (goalId) => startGoalDiscussion({ state, chat }, goalId),

@@ -62,6 +62,8 @@ function SourceRow({
             component="button"
             type="button"
             fz={14}
+            c="var(--mantine-color-bright)"
+            underline="hover"
             ta="left"
             style={{ overflowWrap: 'anywhere' }}
             onClick={() => {
@@ -75,6 +77,8 @@ function SourceRow({
             component="button"
             type="button"
             fz={14}
+            c="var(--mantine-color-bright)"
+            underline="hover"
             ta="left"
             onClick={() => {
               onOpenRecord(record, source.title);
