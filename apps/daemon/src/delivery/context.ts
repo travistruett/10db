@@ -7,6 +7,7 @@ import type { Git, NetworkCall } from '../git';
 import type { Gh, GhCall } from '../github';
 import { flagCard, postNotice, rewordCard, withdrawCard, type InboxService } from '../inbox';
 import type { Logger } from '../log';
+import type { ComposeEngine } from '../sandbox';
 import type { Card, DeliveryNotice } from './cards';
 import type { CopyTeardown } from './copy-teardown-run';
 import type { DevMigrate } from './dev-migrate';
@@ -65,6 +66,11 @@ export interface DeliveryContext {
   readonly dependencies: WorktreeDependencies;
   /** Regenerates the generated files of a worktree after a merge with its base took the base's. */
   readonly generators: WorktreeGenerators;
+  /**
+   * The container engine a finished batch's compose projects are removed through; none removes
+   * nothing (a daemon without Docker, and delivery tests).
+   */
+  readonly composeEngine?: ComposeEngine | undefined;
   /** Runs a retiring local copy's pinned teardown command. */
   readonly copyTeardown: CopyTeardown;
   /** Runs a project's declared migrate command on its dev database after a landing brings migrations. */

@@ -578,6 +578,7 @@ import {
   sweepSystemTempDirs,
   sweepSystemTempFiles,
   type SweepReport,
+  socketComposeEngine,
   systemProcessTable,
   tmutilExclusion,
   type BackupExclusion,
@@ -2005,6 +2006,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       putBackKeptWork({ state, git, inbox, jobs: deliveryJobs, logger, clock }, input),
     worktreeRoot,
     keptRoot: keptRoot(),
+    composeEngine: socketComposeEngine(),
     // Not behind the gate slots: waiting out a long gate would hold the cut. A cut whose lockfile has
     // a template clones it; the first cut of a lockfile downloads the whole tree (the run's store is
     // empty), so several such cuts at once are several downloads.

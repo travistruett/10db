@@ -413,6 +413,7 @@ import {
   type LaneSession,
   SYSTEM_TEMP_ROOTS,
   programRunnable,
+  recordStacks,
 } from '../sandbox';
 import { builderAppFor, type BuilderApp, type LaneBrowserSession } from '../lane-browser';
 import {
@@ -4173,6 +4174,12 @@ export function createRunner(opts: RunnerOptions): Runner {
           taskFiles: taskFilesDir(opts.dataDir, task.id),
           // The builder is in a pass: a Read of the checkout's `.env` asks them instead of failing.
           attended: pass !== null,
+          // The compose projects it starts are removed when its task lands or is retired.
+          onComposeStacks: (stacks) => {
+            opts.state.write((ctx) => {
+              recordStacks(ctx, id, stacks);
+            });
+          },
           ...(agent.harness === Provider.Codex ? { tempRoot: opts.codexLaneTempRoot } : {}),
         });
       } catch (error) {
