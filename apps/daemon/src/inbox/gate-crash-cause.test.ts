@@ -1,6 +1,7 @@
 import {
   createTestStore,
   findOpenByFoldKey,
+  getWorkstreamRow,
   insertEvidence,
   insertTask,
   insertWorkstream,
@@ -25,7 +26,9 @@ import {
   gateCrashKey,
   type GateCrashSymptom,
 } from './gate-crash-cause';
+import { attachCrashedPeers } from './gate-crash-peers';
 import { closeEndedGateCrashes } from './gate-crash-sweep';
+import { flagFailedRun, openFailedCardFor } from './failed-card';
 
 let close: () => void;
 let store: Store;
@@ -125,5 +128,31 @@ describe('a gate that keeps crashing the same way is one card per project', () =
     clock.advance(25 * 60 * 60_000);
     attach(crash('4'));
     expect(card()?.detail?.[CARD_NO_PUSH]).toBeUndefined();
+  });
+
+  it('counts a run that crashed twice before the card opened, and takes its failed card onto the cause', () => {
+    const failed = store.write((ctx) => getWorkstreamRow(ctx.tx, run)).value;
+    store.write((ctx) => {
+      flagFailedRun(ctx, failed, { body: 'The check crashed again and no other run hit it.' });
+    });
+    expect(openFailedCardFor(store.db, failed)).toBeDefined();
+
+    // The second run's crash opens the card, and names the first run among those it crashed.
+    store.write((ctx) => {
+      attachToGateCrashCause(ctx, projectId, crash('2'), {
+        open: true,
+        crashLabel: 'server conn crashed?',
+      });
+      attachCrashedPeers(ctx, projectId, [run]);
+    });
+    expect(card()?.title).toBe("Ampsio's gate keeps crashing: server conn crashed? (2 runs)");
+    expect(card()?.body).toContain('"T": server conn crashed?');
+    expect(openFailedCardFor(store.db, failed)).toBeUndefined();
+
+    // A run with no failed card is not on the card, and naming the first again changes nothing.
+    store.write((ctx) => {
+      attachCrashedPeers(ctx, projectId, [run]);
+    });
+    expect(card()?.title).toBe("Ampsio's gate keeps crashing: server conn crashed? (2 runs)");
   });
 });
