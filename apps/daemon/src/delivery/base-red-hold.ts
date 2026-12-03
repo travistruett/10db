@@ -12,6 +12,7 @@ import {
   getInboxItem,
   insertFollowUpTask,
   listEvidence,
+  listOpenByFoldKeyPrefix,
   listWorkstreamRows,
   patchWorkstream,
   transitionWorkstream,
@@ -23,6 +24,7 @@ import { onTurnHeldAgain, onTurnPassed, type HeldRun } from './base-red-resume-r
 import {
   BASE_RED_CARD_KEYS,
   BASE_RED_FIX_CHOICE,
+  BASE_RED_KEY_PREFIX,
   baseRedDetailOf,
   baseRedKey,
   localBaseRedCard,
@@ -90,6 +92,20 @@ export function turnOn(tx: DbReader, projectId: ProjectId, branch: string): Work
       );
     }) ?? null
   );
+}
+
+/**
+ * The project and branch of every open base-red card, read from what each was raised with. The resume
+ * timer brings each in line, so a card whose last run left it without a turn's outcome (cancelled, or a
+ * turn that ended with no base to judge) is withdrawn there and no exit needs a hook of its own.
+ */
+export function openBaseRedCards(
+  tx: DbReader,
+): { readonly projectId: ProjectId; readonly branch: string }[] {
+  return listOpenByFoldKeyPrefix(tx, BASE_RED_KEY_PREFIX).flatMap((card) => {
+    const branch = baseRedDetailOf(getInboxItem(tx, card.id).detail)?.branch;
+    return branch === undefined ? [] : [{ projectId: card.projectId, branch }];
+  });
 }
 
 /**

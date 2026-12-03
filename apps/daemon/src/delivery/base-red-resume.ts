@@ -17,6 +17,7 @@ import {
   asHeldRun,
   heldOnBranch,
   moveHeldAt,
+  openBaseRedCards,
   sendToGate,
   syncBaseRedCards,
   turnOn,
@@ -67,6 +68,7 @@ export interface BaseRedResume {
  * called from the daemon's minute timer. Per card, it reads the tip, moves each held run whose base at the
  * tip has a red record holding every one of its keys, and, while no run gates in the card's turn, sends the
  * due run whose last gate is oldest to gate in it. It fetches only, never merges, and only while a run waits.
+ * It also withdraws an open card that no run waits on or gates in the turn of.
  */
 export function createBaseRedResume(deps: {
   readonly state: StateStore;
@@ -146,6 +148,8 @@ export function createBaseRedResume(deps: {
             projectId: run.projectId,
             branch: run.nextAction.branch,
           });
+      // An open card no run waits on is visited too: it is withdrawn unless a turn still gates on it.
+      for (const open of openBaseRedCards(db)) cards.set(`${open.projectId}\0${open.branch}`, open);
       for (const { projectId, branch } of cards.values())
         await card(projectId, branch).catch((error: unknown) => {
           deps.logger.warn({ projectId, branch, err: String(error) }, 'held runs not resumed');

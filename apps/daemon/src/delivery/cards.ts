@@ -1369,9 +1369,12 @@ export const CI_RERUN_DETAIL = 'ciRerun';
 /** The answer of a stop card that reruns the failed jobs on GitHub. */
 export const CI_RERUN_CHOICE = 'Retry';
 
+/** What the fold key of every base-red card starts with. */
+export const BASE_RED_KEY_PREFIX = 'local-base-red:';
+
 /** The fold key of the one card runs held on a red base branch share: one per project and branch. */
 export const baseRedKey = (projectId: ProjectId, branch: string): string =>
-  `local-base-red:${projectId}:${branch}`;
+  `${BASE_RED_KEY_PREFIX}${projectId}:${branch}`;
 
 /** The `detail` key of a base-red card; it holds the project and branch its answer files a fix task for. */
 const BASE_RED_DETAIL = 'baseRed';

@@ -199,7 +199,9 @@ F1 reads the records on a line with one `git rev-list` of it, not one call per r
   record's commit, up to 10 keys, a link to its log, and how many tasks wait. It is folded, never one per task.
 - The card's action **File Fix Task** files a task for the base. That task's own run, and a held run the
   builder retries from its task, own the keys: they take the fix loop.
-- The card is withdrawn when no run waits on it or gates in its turn (§6).
+- The card is withdrawn when no run waits on it or gates in its turn (§6). The timer visits every open card,
+  not only those a run waits on, so a card whose last run left another way (cancelled, or a turn that ended
+  with no base to judge) goes within a minute and no exit path needs its own hook.
 
 ## 6. Resume
 

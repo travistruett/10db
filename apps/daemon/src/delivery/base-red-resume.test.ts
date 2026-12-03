@@ -26,12 +26,13 @@ afterEach(async () => {
 describe('runs held on a red base branch', () => {
   // Value: protects=a gate that fails only on its base's own failures holds the run on one card with no
   // attempt, and when the base moves exactly one held run gates in the card's turn, its pass releases the
-  // rest and the card goes, across a restart; fails_when=a held run takes the fix loop or an attempt, both
-  // gate at once, recovery requeues one, a pass leaves the other held or the card open; why_new=recovery
+  // rest and the card goes, across a restart, and a card its last run left another way is withdrawn;
+  // fails_when=a held run takes the fix loop or an attempt, both gate at once, recovery requeues one, a
+  // pass leaves the other held or the card open, or a cancelled run's card stays open; why_new=recovery
   // and gate scheduling are core; no_claim=a worktree or copy's tip and fetch, or the File Fix Task answer.
   it('holds two runs on one card, gates one when the base moves, and releases the other on its pass', async () => {
     engine = await createTestEngine(
-      { Alpha: [[turn], [turn]], Beta: [[turn]] },
+      { Alpha: [[turn], [turn]], Beta: [[turn]], Gamma: [[turn]] },
       { gateCommand: GATE },
     );
     const e = engine;
@@ -55,6 +56,28 @@ describe('runs held on a red base branch', () => {
     expect(listBaseGateVerdicts(e.store.db, e.project.id, GATE)).toMatchObject([
       { commitSha: broken, verdict: BaseVerdict.Red, keys: ['exit:1'] },
     ]);
+
+    const resume = createBaseRedResume({
+      state: e.state,
+      git: createGit(),
+      fetch: () => Promise.reject(new Error('a shared folder fetches nothing')),
+      clock: e.clock,
+      onLaneFreed: () => undefined,
+      logger: silentLogger,
+    });
+
+    // A run held alone and then cancelled leaves no run on its card: the timer withdraws it.
+    const gamma = e.addTask('Gamma', ['ui']).workstream.id;
+    e.launch(gamma);
+    await e.runner.idle();
+    const lone = ws(gamma).nextAction;
+    if (lone.kind !== 'base_red') throw new Error('Gamma is not held');
+    await waitFor(() => activeClaims(e.store.db, gamma).length === 0);
+    await e.runner.cancel(gamma);
+    await resume.tick();
+    expect(
+      findOpenByFoldKey(e.store.db, e.project.id, baseRedKey(e.project.id, lone.branch)),
+    ).toBeUndefined();
 
     // Now the base is known red: Alpha's next gate and Beta's are held, and Beta counts no attempt.
     e.launch(alpha);
@@ -94,14 +117,6 @@ describe('runs held on a red base branch', () => {
         nextAction: { kind: 'base_red', inboxId: held.inboxId },
       });
 
-    const resume = createBaseRedResume({
-      state: e.state,
-      git: createGit(),
-      fetch: () => Promise.reject(new Error('a shared folder fetches nothing')),
-      clock: e.clock,
-      onLaneFreed: () => undefined,
-      logger: silentLogger,
-    });
     const queued = () => [alpha, beta].filter((id) => ws(id).state === 'QUEUED');
 
     // The base has not moved: both wait on.
