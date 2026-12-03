@@ -172,7 +172,8 @@ function grepPieceRefused(piece: string): boolean {
   const bare = piece.replace(/^(?:!|\.?\/)+/, '');
   const last = bare.split(/[\\/]/).at(-1) ?? '';
   if (last === '' || WILDCARD_SEGMENT.test(last)) return true;
-  return tailRefused(bare);
+  // ripgrep matches a glob with no slash against file names at any depth, so `credentials` is `**/credentials`.
+  return tailRefused(/[\\/]/.test(bare) ? bare : `**/${bare}`);
 }
 
 /**
