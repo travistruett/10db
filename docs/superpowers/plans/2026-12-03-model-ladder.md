@@ -46,18 +46,18 @@ Size: **Feature** (routing rule, no schema). One implementer, one PR, one review
 
   It is data, with one line of the maker's own wording per family.
 - **Ranking, for a maker the table names:**
-  - A model in a named family takes the family's rung, if it is the newest model of that family in the whole
-    catalogue (offered or not). An older one is Superseded.
+  - A model in a named family takes the family's rung, if it is the newest model of that family among the
+    offered models. An older one is Superseded; a newer model nobody offers retires nothing.
   - A model in an unnamed family released **after** the newest named family's newest model is a new line. It
     ranks by today's price bands against the maker's top named-family price.
   - A model in an unnamed family released **before** that is a legacy line: Superseded.
-- **A maker the table doesn't name** keeps today's price bands, with supersession read from the whole catalogue.
+- **A maker the table doesn't name** keeps today's price bands, with supersession read from the offered models.
 - **10db's data on top is unchanged.** Within a rung, routing already chooses by measured intelligence and cost
   (`routing/`). This PR changes no routing code.
 
 ## Parts and tests
 
-1. `maker-lines.ts` plus `deriveTiers` taking the whole catalogue for supersession. `profiles.ts` passes it.
+1. `maker-lines.ts` plus `deriveTiers` reading supersession and the named anchor from the offered models; `profiles.ts` is unchanged.
 2. **One test file** for `deriveTiers`. It's a pure rule table, a core test case under `.claude/rules/testing.md`.
    - A dead pricier model in a retired family moves no named line.
    - A named family maps to its rung.
@@ -73,7 +73,7 @@ Size: **Feature** (routing rule, no schema). One implementer, one PR, one review
 
 - Claude plan, Bedrock and API key: Anthropic's lines.
 - ChatGPT/Codex: OpenAI's lines.
-- OpenRouter: both makers' lines for their own models. Any other maker uses the price bands.
+- OpenRouter: runs only under the Codex harness, so its `anthropic/*` models stay unranked, as before this PR.
 
 ## Verify after install
 

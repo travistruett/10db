@@ -21,8 +21,7 @@ const rankable = (m: CatalogueModel): m is Ranked =>
   m.maker !== null && m.outputPrice !== null && m.outputPrice > 0;
 
 /**
- * Rungs for the offered models, from the whole catalogue. A model is Superseded when its family has a newer
- * model anywhere in `models`, offered or not. For a maker whose lines `MAKER_LINES` names, a model in a named
+ * Rungs for the offered models. A model is Superseded when its family has a newer offered model. For a maker whose lines `MAKER_LINES` names, a model in a named
  * family takes the family's rung; one in an unnamed family released before the newest named model is a legacy
  * line and Superseded, and a newer one is a new line, ranked by price against the top named price. Any other
  * maker is ranked by price against its most expensive model left. A model with no price is Unknown and a
@@ -43,7 +42,7 @@ export function deriveTiers(
 
   const familyKey = (m: CatalogueModel): string => JSON.stringify([m.maker, m.family]);
   const newest = new Map<string, string>();
-  for (const m of models) {
+  for (const m of live) {
     if (m.family === null || m.releaseDate === null) continue;
     const seen = newest.get(familyKey(m));
     if (seen === undefined || m.releaseDate > seen) newest.set(familyKey(m), m.releaseDate);
@@ -55,14 +54,14 @@ export function deriveTiers(
 
   // Per named maker: the newest release and the top output price among the named families' newest models.
   const named = new Map<string, { released: string; top: number }>();
-  for (const m of models) {
-    if (m.maker === null || m.family === null || m.deprecated || !isNewestOfFamily(m)) continue;
+  for (const m of live) {
+    if (m.family === null || !isNewestOfFamily(m)) continue;
     if (MAKER_LINES[m.maker]?.[m.family] === undefined) continue;
     const seen = named.get(m.maker) ?? { released: '', top: 0 };
     named.set(m.maker, {
       released:
         m.releaseDate !== null && m.releaseDate > seen.released ? m.releaseDate : seen.released,
-      top: Math.max(seen.top, m.outputPrice ?? 0),
+      top: Math.max(seen.top, m.outputPrice),
     });
   }
 

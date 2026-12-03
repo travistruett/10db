@@ -16,12 +16,13 @@ A maker's own lines set a model's rung, not a share of its top price (`catalogue
 | Frontier  | Fable     | Astra  |
 
 - The table names families, never model IDs, with the maker's own wording for each.
-- A model in a named family takes its rung if it is the newest of that family in the whole catalogue, offered
-  by an account or not. An older one is Superseded.
+- A model in a named family takes its rung if it is the newest of that family among the models an account
+  offers. An older one is Superseded. A newer model nobody offers, such as a variant a catalogue lists ahead of an
+  account's list, retires nothing.
 - A model in an unnamed family released after the newest named model is a new line, ranked by the price bands
   of the earlier decision against the maker's top named price. One released before is a legacy line and is
   Superseded: never chosen automatically, still pickable by hand.
-- A maker the table does not name keeps the price bands, with supersession read from the whole catalogue.
+- A maker the table does not name keeps the price bands, with supersession read from the offered models.
 - Routing is unchanged: within a rung it still chooses by measured intelligence and cost.
 
 ## Why
