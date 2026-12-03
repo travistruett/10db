@@ -50,6 +50,5 @@
   stop that outlasts its deadline (`STALL_STOP_DEADLINE_MS`, on the injected clock) answers `stop_hung` and writes
   nothing. A step that makes progress (`progressed`) clears the run's restart record with the attempts. Every place that
   reads a stop reason handles `stalled`: add a new reason to each, `leavesStateAlone` included.
-- A run held on a red base branch is `WAITING_HUMAN` with `base_red` (`delivery/base-red-hold.ts`): it releases its claims while held (`yieldClaimsWhileWaiting` accepts `base_red` with the card's id) and recovery leaves it waiting. A verify with `baseRed` is the card's turn to gate: `keepingVerify` carries it across the move to Verifying, a stall restart and a crash, so no other held run gates beside it. `deliverParkedAnswer` never requeues a `base_red` run from a card answer.
 - `handoff-measures.ts`: measures no lane reads. Its peak, arm and crossing writes and the re-orientation rule are
   in `docs/architecture/db-storage.md`, "Handoff measures".

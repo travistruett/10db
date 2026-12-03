@@ -35,6 +35,5 @@
 - Pictures read the verdict and composites via `pr-pictures.ts` (`pictures/AGENTS.md`).
 - `pass-copy.ts`: `passCheckout`, a pass's copy once its batch has a worktree, else the project's checkout; `pass/AGENTS.md` says which calls use it.
 - Generated paths: `generatedFor` (`worktree-generated.ts`) is every base merge's `resolve.generated`, 10db's own directories plus the project's `generatedPaths`, regenerated in the gate sandbox (`decisions/2026-12-01-a-project-declares-its-generated-paths.md`).
-- Base-red holds (`specs/2026-11-26-base-red-gate-waits-for-the-base-design.md`): a run whose gate failed only on its base's failures waits on one card per project and branch (`baseRedKey`, `localBaseRedCard` in `cards.ts`). `base-red-hold.ts` writes the hold (`holdOnBase`) and keeps the card true to the runs that wait or gate in their turn (`syncBaseRedCards`: raise, rewrite the count, withdraw at zero). `base-red-resume-rule.ts` is the pure rule for which held run gates next and who a pass or a re-hold moves; the timer's code reads git and calls it, never decides itself.
 - `folderOwners` is the one answer to whose a changed Your-folder file is (the run holding its `owningClaim`).
 - `compose-stack-removal.ts`: `decisions/2026-12-02-a-finished-task-removes-the-compose-projects-its-lanes-started.md`.

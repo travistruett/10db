@@ -1374,7 +1374,7 @@ export const baseRedKey = (projectId: ProjectId, branch: string): string =>
   `local-base-red:${projectId}:${branch}`;
 
 /** The `detail` key of a base-red card; it holds the project and branch its answer files a fix task for. */
-export const BASE_RED_DETAIL = 'baseRed';
+const BASE_RED_DETAIL = 'baseRed';
 
 /** The answer of a base-red card that files a task to fix the base branch. */
 export const BASE_RED_FIX_CHOICE = 'File Fix Task';
@@ -1406,6 +1406,19 @@ export function localBaseRedCard(input: {
       when: 'no task waits on this branch or gates in its turn (base-red-hold)',
     },
     decision: decidedByBuilder(BuilderOwns.ProductAndTaste),
+    brief: {
+      happened: clipText(
+        `${input.branch} fails on its own, and ${runs} for it: their gates fail only on those failures.`,
+        200,
+      ),
+      yours:
+        'Whether and how to fix the base branch is your call, so 10db starts no fix for the waiting tasks.',
+      did: [
+        'Held each waiting task without counting a fix attempt.',
+        `Watches ${input.branch} and runs one waiting task's gate again each time it changes.`,
+      ],
+      ifLeft: `The tasks wait until ${input.branch} changes; one that never does holds them until you act.`,
+    },
     title: `${input.branch} is red: ${runs} on it`,
     body: [
       `${input.branch} at ${input.commit.slice(0, 12)} fails ${keys.join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}, and the gate of each waiting task fails only on those failures.`,

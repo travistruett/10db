@@ -1,39 +1,28 @@
 import { WorkstreamState as S, type InboxItemId, type ProjectId } from '@10db/contracts';
-import {
-  clearLease,
-  findOpenByFoldKey,
-  listWorkstreamRows,
-  transitionWorkstream,
-  type WorkstreamRow,
-  type WriteContext,
-} from '@10db/db';
+import { findOpenByFoldKey, listWorkstreamRows, type WriteContext } from '@10db/db';
 import { BASE_RED_CARD_KEYS, baseRedKey, localBaseRedCard } from './cards';
 import { raiseIn, rewriteIn, withdrawIn } from './context';
 
-/** What a gate that failed only on its base branch's failures holds the run for. */
-export interface BaseRedHold {
-  readonly branch: string;
+// A run whose gate failed only on its base's failures is WAITING_HUMAN with `base_red` and waits on one
+// card per project and branch (`specs/2026-11-26-base-red-gate-waits-for-the-base-design.md` §5). It
+// releases its claims while held (`runner/claim-yield.ts`), recovery leaves it waiting, and a verify
+// with `baseRed` is the card's one turn to gate (`runner/next-action.ts` `keepingVerify`).
+// `base-red-resume-rule.ts` is the pure rule for which held run gates next.
+
+/** What the gate that held a run saw on its base branch, for the card's text. */
+interface BaseRedSeen {
   /** The base tip the failure was judged against. */
   readonly commit: string;
   /** The base's failures the gate's failures all matched. */
   readonly keys: readonly string[];
   readonly logLink: string | null;
-  readonly reason: string;
-}
-
-/** The card a hold raised was not found open right after: the hold writes nothing. */
-export class BaseRedCardError extends Error {
-  override readonly name = 'BaseRedCardError';
-  constructor(foldKey: string) {
-    super(`the base-red card ${foldKey} is not open`);
-  }
 }
 
 /** The run's own states in which it holds its card's turn: it was sent to gate while the base is red. */
 const TURN_STATES: readonly S[] = [S.Queued, S.Verifying, S.Running];
 
 /** The runs of the project held on `branch`: waiting, with the base-red action. */
-export function heldOnBranch(tx: WriteContext['tx'], projectId: ProjectId, branch: string) {
+function heldOnBranch(tx: WriteContext['tx'], projectId: ProjectId, branch: string) {
   return listWorkstreamRows(tx, { states: [S.WaitingHuman] }).flatMap((run) =>
     run.projectId === projectId &&
     run.nextAction.kind === 'base_red' &&
@@ -62,7 +51,7 @@ export function syncBaseRedCards(
   write: WriteContext,
   projectId: ProjectId,
   branch: string,
-  seen: Pick<BaseRedHold, 'commit' | 'keys' | 'logLink'> | null = null,
+  seen: BaseRedSeen | null = null,
 ): InboxItemId | null {
   const key = baseRedKey(projectId, branch);
   const open = findOpenByFoldKey(write.tx, projectId, key);
@@ -85,45 +74,4 @@ export function syncBaseRedCards(
   if (open === undefined) raiseIn(write, projectId, card);
   else rewriteIn(write, projectId, card);
   return findOpenByFoldKey(write.tx, projectId, key)?.id ?? null;
-}
-
-/**
- * Parks a run whose gate failed only on its base's failures, in one write: it waits on the project's one
- * card for the branch (raised here when none is open), counts no attempt, and lets go of its lease.
- * The caller has stored the gate's evidence as for a fix.
- */
-export function holdOnBase(
-  write: WriteContext,
-  row: WorkstreamRow,
-  fence: number | null,
-  hold: BaseRedHold,
-): InboxItemId {
-  const key = baseRedKey(row.projectId, hold.branch);
-  if (findOpenByFoldKey(write.tx, row.projectId, key) === undefined)
-    raiseIn(
-      write,
-      row.projectId,
-      localBaseRedCard({ ...hold, projectId: row.projectId, waiting: 1 }),
-    );
-  const card = findOpenByFoldKey(write.tx, row.projectId, key);
-  if (card === undefined) throw new BaseRedCardError(key);
-  const inboxId = card.id;
-  transitionWorkstream(write, row.id, {
-    to: S.WaitingHuman,
-    fence,
-    patch: {
-      nextAction: {
-        kind: 'base_red',
-        inboxId,
-        heldAt: hold.commit,
-        branch: hold.branch,
-        keys: hold.keys.slice(0, BASE_RED_CARD_KEYS),
-      },
-      currentSessionId: null,
-    },
-    reason: hold.reason,
-  });
-  clearLease(write, row.id);
-  syncBaseRedCards(write, row.projectId, hold.branch, hold);
-  return inboxId;
 }
