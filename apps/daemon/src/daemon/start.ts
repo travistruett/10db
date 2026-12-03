@@ -523,7 +523,13 @@ import {
   type PortReaders,
   launchPlaywrightDriver,
 } from '../lane-browser';
-import { createPassApps, createWorktreePreviews, startPreview, type Preview } from '../preview';
+import {
+  appAnswers,
+  createPassApps,
+  createWorktreePreviews,
+  startPreview,
+  type Preview,
+} from '../preview';
 import { createProjectIcons } from '../projects';
 import { recoverOnStartup, systemProcesses, type ProcessTerminator } from '../recovery';
 import { offeredModels } from '../routing';
@@ -3502,6 +3508,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   pictures = startPictures({
     changedFiles: (taskId) => taskChangedFiles({ db: state.db, git }, taskId),
     ensureApp: (projectId, signal) => appStartNow.ensureUp(projectId, signal),
+    appAnswers,
     onNoAnswer: (projectId) => {
       void previewNow.lost(projectId);
     },

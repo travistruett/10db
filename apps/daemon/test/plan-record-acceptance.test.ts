@@ -99,6 +99,7 @@ describe('a planning effort through 10db', () => {
       name: 'pairing',
       repoPath: repo.path,
       gateCommand: 'true',
+      workspaceMode: 'shared',
       defaultRigor: 'light',
       areas: [{ name: 'api', globs: ['src/api/**'] }],
     });

@@ -138,6 +138,30 @@ export function openAppPage(
 }
 
 /**
+ * Opens a page of an app whose address the daemon answers only after a wait (a copy's app being started).
+ * A plain browser opens its tab first, from the click, since a tab opened after the wait is taken for a
+ * pop-up and blocked, and points it at the address once it arrives. The address must be a loopback
+ * `http(s)` page, as `openAppPage` requires; a refusal or a failed wait closes the tab and rejects.
+ */
+export async function openAppPageLater(address: () => Promise<string>): Promise<void> {
+  const tab = isTauri() ? null : window.open('about:blank', '_blank');
+  if (!isTauri() && tab === null) throw new Error('the browser blocked the page');
+  try {
+    const url = new URL(await address());
+    const checked = appPageUrl(url.origin, `${url.pathname}${url.search}${url.hash}`);
+    if (tab === null) {
+      await invoke('open_app_page', { url: checked });
+      return;
+    }
+    tab.opener = null;
+    tab.location.href = checked;
+  } catch (error) {
+    tab?.close();
+    throw error instanceof Error ? error : new Error(String(error));
+  }
+}
+
+/**
  * Opens the page an agent names for a browser sign-in. The capability allows only
  * `https://auth.openai.com/*` besides GitHub and Artificial Analysis; a plain browser opens a tab.
  */

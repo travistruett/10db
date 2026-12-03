@@ -76,6 +76,7 @@ const projectBody = (repoPath: string) => ({
   name: 'demo',
   repoPath,
   gateCommand: 'true',
+  workspaceMode: 'shared',
   areas: [{ name: 'src', globs: ['src/**'] }],
 });
 

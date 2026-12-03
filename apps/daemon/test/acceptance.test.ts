@@ -137,6 +137,7 @@ describe('§1.3 with the fake adapter', () => {
       name: 'acceptance',
       repoPath: repo.path,
       gateCommand: 'test -d src',
+      workspaceMode: 'shared',
       defaultRigor: 'light',
       maxLanes: 3,
       areas: [

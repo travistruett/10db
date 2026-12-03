@@ -47,6 +47,7 @@ async function seed() {
     name: 'demo',
     repoPath: repo.path,
     gateCommand: 'true',
+    workspaceMode: 'shared',
     areas: [
       { name: 'src', globs: ['src/**'] },
       { name: 'docs', globs: ['docs/**'] },

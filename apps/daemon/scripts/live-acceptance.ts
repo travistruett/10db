@@ -412,6 +412,8 @@ async function main(): Promise<void> {
       defaultRigor: 'light',
       repoPath: repo,
       gateCommand: 'sh check.sh',
+      // The run's checks read the one checkout its tasks commit in.
+      workspaceMode: 'shared',
       maxLanes: 3,
       // The schema's minimums; Alpha's reference reading carries it past them (spec §1.3 point 2).
       handoffPct: 5,
