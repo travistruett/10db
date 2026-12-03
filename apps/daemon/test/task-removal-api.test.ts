@@ -6,6 +6,7 @@ import {
   TaskDto,
   TaskStatus,
 } from '@10db/contracts';
+import { getTaskKeptWork, insertBatch, setTaskKeptWork } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
@@ -112,5 +113,32 @@ describe('POST /tasks/:id/remove', () => {
     });
     expect((await send('POST', `/tasks/${task.id}/remove`)).status).toBe(200);
     expect(await tasksOf(project.id)).toEqual([]);
+  });
+
+  it('with discardSavedWork keeps the saved work when the remove is refused', async () => {
+    const project = await seedProject();
+    const saved = await seedTask(project.id, 'saved');
+    daemon.state.write((ctx) => {
+      setTaskKeptWork(ctx, saved.id, {
+        keptSha: 'a'.repeat(40),
+        keptBaseSha: 'b'.repeat(40),
+        claims: [],
+      });
+      // A batch being cut refuses a remove in its project.
+      insertBatch(ctx, {
+        projectId: project.id,
+        title: 'cutting',
+        baseBranch: 'main',
+      });
+    });
+
+    const res = await fetch(`${daemon.url}/tasks/${saved.id}/remove`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ discardSavedWork: true }),
+    });
+
+    expect(res.status).toBe(409);
+    expect(getTaskKeptWork(daemon.state.db, saved.id)).not.toBeNull();
   });
 });

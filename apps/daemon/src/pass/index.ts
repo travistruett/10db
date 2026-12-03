@@ -24,7 +24,7 @@ export {
 export { putBackKeptWork } from './put-back';
 export { abandonPass, startAbandon, type AbandonDeps } from './abandon';
 export { resumePassWork } from './resume';
-export { discardKeptWork } from './discard';
+export { discardKeptWork, discardKeptWorkWith } from './discard';
 export { goalPassPages } from './goal-pages';
 export { joinPass, type PassJoined } from './join';
 export { livePassViews } from './live';
