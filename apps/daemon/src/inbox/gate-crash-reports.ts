@@ -1,7 +1,8 @@
-import type { ProjectId } from '@10db/contracts';
+import type { ProjectId, WorkstreamId } from '@10db/contracts';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import { attachToGateCrashCause, crashedFoldKey } from './gate-crash-cause';
+import { attachCrashedPeers } from './gate-crash-peers';
 
 /** What a run whose gate crashed tells the project's gate-crash card. */
 export interface GateCrashes {
@@ -15,6 +16,11 @@ export interface GateCrashes {
     readonly key: string;
     readonly line: string;
     readonly label: string;
+    /**
+     * The other runs that hit the same crash. One that crashed twice before this run did was charged as its
+     * own failure: it joins the card, and its failed card closes.
+     */
+    readonly peers?: readonly WorkstreamId[] | undefined;
   }): void;
 }
 
@@ -26,14 +32,15 @@ export function createGateCrashes(deps: {
   return {
     crashed(input) {
       try {
-        deps.state.write((ctx) =>
+        deps.state.write((ctx) => {
           attachToGateCrashCause(
             ctx,
             input.projectId,
             { foldKey: crashedFoldKey(input.key), line: input.line },
             { open: true, crashLabel: input.label },
-          ),
-        );
+          );
+          attachCrashedPeers(ctx, input.projectId, input.peers ?? []);
+        });
       } catch (error) {
         deps.logger.error(
           { err: error instanceof Error ? error.message : String(error), key: input.key },
