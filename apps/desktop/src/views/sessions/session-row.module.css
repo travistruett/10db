@@ -53,10 +53,12 @@
 
 .end {
   flex: none;
-  width: 14px;
+  min-width: 14px;
   height: 14px;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
 }
 
 .close {
@@ -71,14 +73,15 @@
   place-items: center;
 }
 
-/* Hovered or focused, the × takes the mark's place and adds no width. */
+/* Hovered or focused, the × takes the mark's place and adds no width. A warning stays, beside the ×, so what
+   needs the builder is still readable while the pointer is on the row. */
 .row:hover .close,
 .row:focus-within .close {
   display: grid;
 }
 
-.row:hover .mark,
-.row:focus-within .mark {
+.row:hover .mark:not([data-warning]),
+.row:focus-within .mark:not([data-warning]) {
   display: none;
 }
 

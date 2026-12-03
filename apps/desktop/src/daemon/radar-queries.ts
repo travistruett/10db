@@ -5,6 +5,7 @@ import {
   ResearchRunDto,
   ResearchRunListDto,
   TaskRadarFindingDto,
+  type FindingDecisionBody,
   type FindingNotDoingBody,
   type FindingPrincipleBody,
   type ProjectId,
@@ -128,6 +129,21 @@ export function useFindingNotDoing(id: ResearchFindingId) {
     mutationFn: async (body: FindingNotDoingBody) =>
       readJson(
         await client.radar.findings[':id']['not-doing'].$post({ param: { id }, json: body }),
+        FindingTriageDto,
+      ),
+    ...after,
+  });
+}
+
+/** Record a Decision the run proposed for the finding. */
+export function useFindingDecision(id: ResearchFindingId) {
+  const { client } = useDaemon();
+  const after = useAfterTriage();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async (body: FindingDecisionBody) =>
+      readJson(
+        await client.radar.findings[':id'].decision.$post({ param: { id }, json: body }),
         FindingTriageDto,
       ),
     ...after,

@@ -89,8 +89,24 @@ function useOutcome(
               },
       };
     }
-    case FindingState.NotDoing:
     case FindingState.Decided: {
+      const choice = record?.decision?.choice;
+      return {
+        icon: IconCircleCheck,
+        words: choice === undefined ? 'Decided' : `Decided · ${choice}`,
+        hint: null,
+        link:
+          decision === null
+            ? null
+            : {
+                label: 'Open Decision',
+                open: () => {
+                  onOpenRecord(decision, finding.title);
+                },
+              },
+      };
+    }
+    case FindingState.NotDoing: {
       const reason = record?.decision?.rationale ?? '';
       return {
         icon: IconBan,

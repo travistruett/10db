@@ -1,4 +1,5 @@
 import type {
+  FindingDecisionBody,
   FindingDiscussBody,
   FindingNotDoingBody,
   FindingPrincipleBody,
@@ -37,6 +38,7 @@ export interface RadarRoutes {
   task(id: ResearchFindingId, body: FindingTaskBody): Promise<ResearchFindingDto>;
   notDoing(id: ResearchFindingId, body: FindingNotDoingBody): ResearchFindingDto;
   principle(id: ResearchFindingId, body: FindingPrincipleBody): ResearchFindingDto;
+  decision(id: ResearchFindingId, body: FindingDecisionBody): ResearchFindingDto;
   discuss(id: ResearchFindingId, body: FindingDiscussBody): ResearchFindingDto;
   discussReport(id: ResearchRunId, body: ReportDiscussBody): ReportDiscussDto;
   /** Archives a settled one-off check, or brings it back; a 409 names why not. */

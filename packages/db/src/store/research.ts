@@ -439,6 +439,11 @@ export type FindingTriage =
       readonly decisionId: DecisionId;
       readonly reopenWhen: string | null;
     }
+  | {
+      readonly state: typeof FindingState.Decided;
+      readonly decisionId: DecisionId;
+      readonly reopenWhen: null;
+    }
   | { readonly state: typeof FindingState.Principled; readonly principleId: PrincipleId }
   | { readonly state: typeof FindingState.Discussing; readonly chatId: ChatId };
 

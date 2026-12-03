@@ -10,6 +10,7 @@ import {
   KnowledgeScope,
   RADAR_VIA,
   ResearchRunState,
+  type FindingDecisionBody,
   type FindingDiscussBody,
   type FindingNotDoingBody,
   type FindingPrincipleBody,
@@ -65,6 +66,8 @@ export interface RadarTriage {
   task(id: ResearchFindingId, body: FindingTaskBody): Promise<ResearchFindingDto>;
   notDoing(id: ResearchFindingId, body: FindingNotDoingBody): ResearchFindingDto;
   principle(id: ResearchFindingId, body: FindingPrincipleBody): ResearchFindingDto;
+  /** Records a decision the run proposed for the finding. */
+  decision(id: ResearchFindingId, body: FindingDecisionBody): ResearchFindingDto;
   discuss(id: ResearchFindingId, body: FindingDiscussBody): ResearchFindingDto;
   /** A chat about the whole report; changes no finding. */
   discussReport(id: ResearchRunId, body: ReportDiscussBody): ReportDiscussDto;
@@ -207,6 +210,19 @@ export function createRadarTriage(
       });
       if ('dryRun' in written) throw new InvalidError('The principle was not written.');
       return settle(id, { state: FindingState.Principled, principleId: written.id });
+    },
+
+    decision(id, body) {
+      const { finding, run } = actionable(id);
+      const written = deps.services.recordDecision(placeOf(finding, run), {
+        scope: run.targetScope,
+        question: body.question,
+        choice: body.choice,
+        rationale: body.rationale,
+        source: source(finding),
+      });
+      if ('dryRun' in written) throw new InvalidError('The decision was not written.');
+      return settle(id, { state: FindingState.Decided, decisionId: written.id, reopenWhen: null });
     },
 
     discuss(id, body) {

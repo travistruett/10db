@@ -17,6 +17,13 @@ import { RowMark, type RowState } from './row-state';
 import classes from './session-row.module.css';
 
 /** The mark at a row's right: a spinner (a still dot under reduced motion) or a glyph, each its own shape. */
+/** The marks that say a session needs the builder or has stopped, which hovering the row does not hide. */
+const WARNING_MARKS: ReadonlySet<RowMark> = new Set([
+  RowMark.NeedsYou,
+  RowMark.Error,
+  RowMark.Paused,
+]);
+
 function MarkIcon({ mark }: { readonly mark: RowMark }): ReactNode {
   switch (mark) {
     case RowMark.Working:
@@ -173,7 +180,11 @@ export function SessionRow({
         </span>
         <span className={classes['end']}>
           {state?.mark === undefined || state.mark === null ? null : (
-            <span className={classes['mark']} data-mark={state.mark}>
+            <span
+              className={classes['mark']}
+              data-mark={state.mark}
+              data-warning={WARNING_MARKS.has(state.mark) ? '' : undefined}
+            >
               <MarkIcon mark={state.mark} />
             </span>
           )}

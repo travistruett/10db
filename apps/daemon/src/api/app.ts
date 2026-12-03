@@ -227,6 +227,7 @@ import {
   DeviceId,
   FindingDiscussBody,
   ReportDiscussBody,
+  FindingDecisionBody,
   FindingNotDoingBody,
   FindingPrincipleBody,
   FindingTaskBody,
@@ -840,6 +841,19 @@ export function createApp(deps: ApiDeps) {
         deps.radar
           ? c.json({
               finding: deps.radar.principle(
+                ResearchFindingId.parse(c.req.param('id')),
+                c.req.valid('json'),
+              ),
+            })
+          : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post(
+      '/radar/findings/:id/decision',
+      validator('json', (value): FindingDecisionBody => FindingDecisionBody.parse(value)),
+      (c) =>
+        deps.radar
+          ? c.json({
+              finding: deps.radar.decision(
                 ResearchFindingId.parse(c.req.param('id')),
                 c.req.valid('json'),
               ),

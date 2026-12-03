@@ -350,6 +350,14 @@ export type ReportDiscussBody = z.infer<typeof ReportDiscussBody>;
 export const ReportDiscussDto = z.strictObject({ chatId: ChatId });
 export type ReportDiscussDto = z.infer<typeof ReportDiscussDto>;
 
+/** `POST /radar/findings/:id/decision`: a decision the finding proposed, as the builder confirmed or edited it. */
+export const FindingDecisionBody = z.strictObject({
+  question: Text(PROPOSED_QUESTION_MAX),
+  choice: Text(PROPOSED_CHOICE_MAX),
+  rationale: Text(2000),
+});
+export type FindingDecisionBody = z.infer<typeof FindingDecisionBody>;
+
 /** `POST /radar/findings/:id/principle`. */
 export const FindingPrincipleBody = z.strictObject({
   kind: z.enum(['belief', 'heuristic']),
