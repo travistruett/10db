@@ -144,6 +144,7 @@ describe('a lane for a task filed from a proposal', () => {
     expect(launched).toEqual([lane.id]);
     expect(getWorkstream(state.db, lane.id).state).toBe(WorkstreamState.Starting);
     expect(activeClaims(state.db, lane.id).map((c) => [c.kind, c.name])).toEqual([
+      [ClaimKind.Folder, 'folder'],
       [ClaimKind.Area, 'api'],
     ]);
 
