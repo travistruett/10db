@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { z } from 'zod';
+import { LsofPid, lsofList, lsofOne, lsofRecords, PartialOutput, runLsof } from '../lsof';
 
 /** One running process, as `ps` lists it. */
 export interface ProcessRow {
@@ -68,45 +70,37 @@ export const systemProcessTable: ProcessTable = async () => {
  */
 export type OpenPathReader = (pids: readonly number[]) => Promise<ReadonlyMap<number, string[]>>;
 
-/** Parses `lsof -Fn` output: a `p<pid>` line, then an `n<path>` line for each file it has open. */
+/** A process of `lsof -Fn`: its pid and an `n` name for each file it has open. */
+const OpenFiles = z.object({ p: lsofOne(LsofPid), n: lsofList(z.string()) });
+
+/**
+ * Parses `lsof -Fn` output: a `p<pid>` line, then an `n<path>` line for each file it has open. A name that is not
+ * an absolute path (a socket) is left out, and so is a process with no path. Throws LsofUnreadableError otherwise.
+ */
 export function parseOpenPaths(output: string): Map<number, string[]> {
   const paths = new Map<number, string[]>();
-  let pid: number | null = null;
-  for (const line of output.split('\n')) {
-    if (line.startsWith('p')) {
-      const value = Number(line.slice(1));
-      pid = Number.isInteger(value) && value > 0 ? value : null;
-    } else if (line.startsWith('n/') && pid !== null) {
-      const list = paths.get(pid);
-      if (list === undefined) paths.set(pid, [line.slice(1)]);
-      else list.push(line.slice(1));
-    }
+  for (const record of lsofRecords(output, OpenFiles)) {
+    const absolute = record.n.filter((name) => name.startsWith('/'));
+    if (absolute.length === 0) continue;
+    const list = paths.get(record.p);
+    if (list === undefined) paths.set(record.p, absolute);
+    else list.push(...absolute);
   }
   return paths;
 }
 
-/** Open paths by `lsof`. Throws when `lsof` cannot run; a pid it could not list is left out. */
+/** Open paths by `lsof`. Throws when `lsof` cannot run or prints what cannot be read; a pid it could not list is left out. */
 export const systemOpenPaths: OpenPathReader = async (pids) => {
   if (pids.length === 0) return new Map();
   // `-b` keeps it from calling into the kernel where that could block on an unreachable mount.
   const args = ['-w', '-b', '-n', '-P', '-Fn', '-p', pids.join(',')];
-  try {
-    const { stdout } = await run('/usr/sbin/lsof', args, {
-      env: { LC_ALL: 'C' },
-      maxBuffer: 16 * 1024 * 1024,
-      timeout: READ_TIMEOUT_MS,
-      killSignal: 'SIGKILL',
-    });
-    return parseOpenPaths(stdout);
-  } catch (error) {
-    // lsof exits 1 when a pid is gone or can't be listed; what it did list still counts. A failure
-    // to run it at all (no exit code) is thrown.
-    const failed = error as { code?: unknown; stdout?: unknown };
-    if (typeof failed.code === 'number' && typeof failed.stdout === 'string') {
-      return parseOpenPaths(failed.stdout);
-    }
-    throw error;
-  }
+  // lsof exits 1 when a pid is gone or can't be listed; what it did list still counts.
+  const stdout = await runLsof(args, {
+    timeoutMs: READ_TIMEOUT_MS,
+    maxBuffer: 16 * 1024 * 1024,
+    partial: PartialOutput.Accept,
+  });
+  return parseOpenPaths(stdout);
 };
 
 /**

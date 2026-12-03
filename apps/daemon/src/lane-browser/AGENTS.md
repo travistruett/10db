@@ -39,7 +39,11 @@ The browser a lane drives against its own servers: its reach (what a page may lo
   with no owned verdict in the last minute, past which a new port is refused (cached ones still answer). A failed reading (`lsof`, `docker ps`, the process table) is a refusal that says so.
 - **The proxy holds** (`lane-proxy.ts`): Playwright's routing is a first check; the proxy answers every
   connection by asking `PortOwner.check` and connects only to the address it returns, never a name.
-  `lsof` and `docker ps` run through `execFile` with an argument list, a 5 s deadline and a fixed env.
+  `lsof` and `docker ps` run through `execFile` with an argument list, a 5 s deadline and a fixed env. `lsof` runs
+  and is read only through `lsof/` (`runLsof` with `PartialOutput.OnlyEmpty`, `lsofRecords` with a zod schema): exit 1
+  with nothing printed is no listener or holder, output beside any failure, or output that does not fit the schema
+  (a listener name that is not `host:port`, a bad pid), throws `LsofUnreadableError`, and the reading is a refusal
+  that says so, never an empty answer.
 - **Lifecycle** (`lane-browsers.ts`, `createLaneBrowsers`): one entry per session, and everything on the
   entry's queue (calls, launches, the idle close, `end`, `close`), so a close never races a launch. A call
   runs under `CALL_DEADLINE_MS` counted from its arrival; the driver it gets stops when the deadline or the
