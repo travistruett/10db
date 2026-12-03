@@ -1,16 +1,11 @@
 # A task's gate that fails on its base's own failures waits for the base
 
-<<<<<<< 4938ebbb74b6a885b6703d248a58d06c79f88967
-**Status:** revision 4, 2026-11-26; designed. Built so far: the `base_red` action and the `verify.baseRed` turn,
-the card, `holdOnBase` and `syncBaseRedCards`, recovery, the pure resume rule and the desktop label; the runner's
-classifier hook, the timer with its fetch, source (iv) and the File Fix Task answer wait on F1 (§12). **Size: Core** (recovery, a migration, a new
-||||||| 77813d40d
-**Status:** revision 4, 2026-11-26; designed, not built. **Size: Core** (recovery, a migration, a new
-=======
 **Status:** revision 4, 2026-11-26; designed. Built so far (F1): §3's two tables and their reader and writer,
 §2's keys, §4's classifier and `readBaseLine`; not built: the writers that record verdicts from the gates,
-the copy landing and two runs agreeing, and the call from `verify()` (F1b), and everything from §5 on (F2). **Size: Core** (recovery, a migration, a new
->>>>>>> 3ba8136dd2ea302fcc1001470755238e745b59f7
+the copy landing and two runs agreeing, and the call from `verify()` (F1b). Built so far (F2): the `base_red`
+action and the `verify.baseRed` turn, the card, `holdOnBase` and `syncBaseRedCards`, recovery, the pure resume
+rule and the desktop label; not built: the runner's classifier hook, the timer with its fetch, source (iv) and
+the File Fix Task answer (§12). **Size: Core** (recovery, a migration, a new
 `NextAction` kind). This pull request is the spec and
 `decisions/2026-11-26-a-gate-failure-the-base-has-holds-the-task.md`; the code is three follow-up tasks (§12).
 
