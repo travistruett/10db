@@ -339,3 +339,8 @@ committed_at)`.
   `deleteGateFailureRun` drops it, `listGateFailureRuns` reads a base branch's rows. Index
   `gate_failure_runs_line_idx` on `(project_id, gate_command, base_branch)`. The workstream, project and batch
   cascade.
+- The daemon reads them in `apps/daemon/src/delivery`: `gate-failure-keys.ts` (a failure as sorted keys),
+  `gate-failure-class.ts` (`classifyGateFailure`, hold or fix loop, pure) and `base-line.ts` (`readBaseLine`: a
+  line's records, what a red one may have brought, who holds whom; its header says which tip and own commits each
+  placement passes). Designed, not built: the writers that record verdicts from the gates, the copy landing and
+  two runs agreeing, and the call from `verify()` (F1b); the `base_red` hold, its card, timer and recovery (F2).
