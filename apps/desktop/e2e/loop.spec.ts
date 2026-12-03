@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
@@ -751,9 +751,14 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   expect(copyTask.ok()).toBe(true);
   await open(page, 'Settings');
   await chooseScope(page, 'This Project');
+  // The copy's gate waits for the release file, so the copy stands (its card and drawer offer a preview) until
+  // the test has looked at both, however slowly the browser goes; the file stays, so later gates pass at once.
+  const gateRelease = resolve(E2E_DATA, 'copy-gate.release');
   await page
     .getByRole('textbox', { name: 'Gate Command' })
-    .fill('test -f src/greeting/farewell.txt');
+    .fill(
+      `test -f src/greeting/farewell.txt && until test -f '${gateRelease}'; do sleep 0.2; done`,
+    );
   // Picked from the keyboard: the Unsaved bar is sticky at the page's foot and can sit over the control, so a
   // click at its point lands on the bar instead.
   const separateCopies = page.getByRole('radio', { name: 'Separate Copies' });
@@ -820,6 +825,7 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   ).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(taskDrawer).toBeHidden();
+  writeFileSync(gateRelease, '');
   await new Promise<void>((done) => {
     copyApp.close(() => {
       done();
