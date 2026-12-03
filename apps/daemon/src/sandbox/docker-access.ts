@@ -53,6 +53,8 @@ export function dockerAccess(home: string, env: Readonly<Record<string, string>>
   const docker = join(home, '.docker');
   const reads = [
     '/Applications/Docker.app',
+    // OrbStack links /usr/local/bin/docker and the compose and buildx plugins into its bundle.
+    '/Applications/OrbStack.app/Contents/MacOS/xbin',
     '/usr/local/lib/docker',
     join(docker, 'config.json'),
     join(docker, 'cli-plugins'),

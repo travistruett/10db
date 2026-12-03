@@ -16,7 +16,8 @@
     `~/.docker/run/docker.sock`, Colima's, OrbStack's, Rancher Desktop's, and the socket a `unix://` `DOCKER_HOST` names, each
     by the path as written and by its real path;
   - the profile reads what the CLI needs and no more of `~/.docker`: `config.json`, `cli-plugins`, `contexts`, plus
-    `/Applications/Docker.app` and `/usr/local/lib/docker`;
+    `/Applications/Docker.app`, OrbStack's CLI folder `/Applications/OrbStack.app/Contents/MacOS/xbin` and
+    `/usr/local/lib/docker`;
   - `DOCKER_HOST`, `DOCKER_CONTEXT` and `COMPOSE_*` pass through the env allowlist (`deniedEnvNames`'s `also`); a name that reads
     like a secret still does not, and `DOCKER_CONFIG` never does, because it names a directory the CLI reads plugins from.
 - **`sandbox_docker_opt_out`** records that the builder set the switch off by hand (a patch with `sandboxDocker: false`, or the
