@@ -19,7 +19,7 @@ export function GeneralPage({ project }: { readonly project: ProjectDto | null }
       {project ? (
         <>
           <ProjectGeneralForm key={project.id} project={project} guide={guide.opener} />
-          <GeneralGuide guide={guide} project={project.name} />
+          <GeneralGuide guide={guide} project={project.name} delivery={project.delivery} />
         </>
       ) : (
         <Text c="dimmed">Create a project on the board first.</Text>

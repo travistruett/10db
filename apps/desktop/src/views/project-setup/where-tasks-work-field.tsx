@@ -4,29 +4,35 @@ import { ChoiceCard } from './delivery-field';
 
 const NEEDS_GATE = 'Needs a gate command.';
 
+const SEVERAL = 'Several tasks run at the same time.';
+
 /** The two lines each card says for a delivery; every sentence is a fact of that mode and delivery. */
-const CARD_LINES = {
-  [Delivery.PullRequest]: {
-    [WorkspaceMode.Shared]: [
-      'Tasks change files in your folder, and you see each change in your editor.',
-      'One task runs at a time; the others wait for the folder.',
-    ],
-    [WorkspaceMode.Worktree]: [
-      'Each task works in its own copy and opens a pull request. Your folder shows nothing until it lands.',
-      'Up to Most Tasks at Once run together. Each copy takes about 1 GB of disk.',
-    ],
-  },
-  [Delivery.Local]: {
-    [WorkspaceMode.Shared]: [
-      'Commits go to the branch you have out, and you see each change in your editor.',
-      'One task runs at a time; the others wait for the folder.',
-    ],
-    [WorkspaceMode.Worktree]: [
-      'Each task works in its own copy. After review and the gate pass, your branch moves to its work.',
-      'Up to Most Tasks at Once run together. Each copy takes about 1 GB of disk.',
-    ],
-  },
-} as const;
+function cardLines(
+  delivery: Delivery,
+  mode: WorkspaceMode,
+  baseBranch: string,
+): readonly [string, string] {
+  if (delivery === Delivery.PullRequest) {
+    return mode === WorkspaceMode.Worktree
+      ? [
+          'Each task works in its own git worktree and opens a pull request. Your folder is left alone.',
+          SEVERAL,
+        ]
+      : [
+          'Tasks work in your folder on a new branch, one at a time, and you see each change in your editor.',
+          'The work goes up as one pull request; your folder must be clean to start.',
+        ];
+  }
+  return mode === WorkspaceMode.Worktree
+    ? [
+        `Each task works in its own git worktree. After review and the gate pass, ${baseBranch === '' ? 'the base branch' : baseBranch} moves to its work.`,
+        SEVERAL,
+      ]
+    : [
+        'Commits go to the branch you have out, and you see each change in your editor.',
+        'One task runs at a time; the others wait for the folder.',
+      ];
+}
 
 /** The mode setup starts on: copies for pull requests, your folder for Commit Directly. */
 export function recommendedMode(delivery: Delivery): WorkspaceMode {
@@ -39,14 +45,21 @@ export interface WhereTasksWorkFieldProps {
   readonly onMode: (mode: WorkspaceMode) => void;
   /** Whether the gate field holds a command; Commit Directly lands a copy only after the gate runs. */
   readonly hasGate: boolean;
+  /** The branch copies land on under Commit Directly. */
+  readonly baseBranch: string;
 }
 
 /** Where new tasks work: your folder or a copy each, with what each costs and the recommended one marked. */
-export function WhereTasksWorkField({ delivery, mode, onMode, hasGate }: WhereTasksWorkFieldProps) {
-  const lines = CARD_LINES[delivery];
+export function WhereTasksWorkField({
+  delivery,
+  mode,
+  onMode,
+  hasGate,
+  baseBranch,
+}: WhereTasksWorkFieldProps) {
   const recommended = recommendedMode(delivery);
   const copiesBlocked = delivery === Delivery.Local && !hasGate;
-  const copyLines = lines[WorkspaceMode.Worktree];
+  const copyLines = cardLines(delivery, WorkspaceMode.Worktree, baseBranch);
   return (
     <Radio.Group
       label="Where Tasks Work"
@@ -59,7 +72,7 @@ export function WhereTasksWorkField({ delivery, mode, onMode, hasGate }: WhereTa
         <ChoiceCard
           value={WorkspaceMode.Shared}
           title="Your Folder"
-          lines={lines[WorkspaceMode.Shared]}
+          lines={cardLines(delivery, WorkspaceMode.Shared, baseBranch)}
           recommended={recommended === WorkspaceMode.Shared}
         />
         <ChoiceCard

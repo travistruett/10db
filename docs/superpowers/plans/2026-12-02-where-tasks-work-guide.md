@@ -27,14 +27,19 @@ implementer end to end, one pull request. No daemon change, no migration, no uni
   no em dashes, no jargon (no "worktree", "lane", "claim" in builder-facing text).
 - Every sentence shown to the builder must be true of what is built. The facts:
 
+Facts, per delivery (checked against the daemon):
+
 | | Your Folder | Separate Copies |
 | --- | --- | --- |
-| Where commits go | your checkout, on the branch you have out | a copy's own branch; Commit Directly moves your branch to it after review and the gate pass; Pull Requests opens a pull request |
-| What you see, and when | each change as it is made, in your editor | nothing in your folder until it lands |
-| What runs at once | one task; others wait for the folder | up to Most Tasks at Once, held back when memory is short; landings go one at a time |
-| What it needs | nothing | Commit Directly: a gate command. A database per copy if tasks need one (the copy set-up command) |
-| What it can't do | run two tasks together; a waiting task is moved aside when another needs the folder and comes back at its next start | take a task with no review step or one that changes dependencies (those run in Your Folder and say why); show before-landing pictures unless the project has a copy app command |
-| Disk and memory | none extra | about 1 GB a copy, plus its containers' memory |
+| Where commits go | Pull Requests: a new branch cut from the base branch, in your checkout; 10db switches to it and back when the work ships, closes or is abandoned, unless you moved it or left changes. Commit Directly: your checkout, on the branch you have out | A copy's own git worktree and branch. Pull Requests: a pull request, opened one at a time. Commit Directly: after review and the gate pass, the base branch moves to it |
+| What you see, and when | each change as it is made, in your editor | Pull Requests: nothing in your folder, the work is in its pull request. Commit Directly: nothing until it lands |
+| What runs at once | one task; others wait for the folder | as many as Most Tasks at Once allows, held back when memory is short; Commit Directly landings go one at a time |
+| What it needs | Pull Requests: a clean checkout to start. Commit Directly: nothing | Commit Directly: a gate command. Pull Requests: nothing extra |
+| What it can't do | run two tasks together. A waiting task is moved aside when another needs the folder and comes back at its next start only under Commit Directly with a gate command; otherwise a waiting task with uncommitted changes keeps the folder until it finishes | Commit Directly only: take a task with no review step or one that changes dependencies (those run in Your Folder and say why); show before-landing pictures unless the project has a Copy App Command |
+| Disk and memory | none extra | each copy is a full checkout, plus its containers' memory |
+
+Under Commit Directly, copies are cut from and land on the base branch, so setup sends the folder's default
+branch as `baseBranch` and Settings shows Base Branch there while copies are on.
 
 ## Parts
 

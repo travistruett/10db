@@ -91,6 +91,8 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   await page.goto('/settings/general');
   // The choice made in setup is the project's Where Tasks Work, and its guide opens from the page's header.
   await expect(page.getByRole('radio', { name: 'Separate Copies' })).toBeChecked();
+  // Copies under Commit Directly land on the base branch, which setup took from the repository.
+  await expect(page.getByRole('textbox', { name: 'Base Branch' })).toHaveValue('main');
   await page.getByRole('button', { name: 'How Your Folder and Separate Copies Work' }).click();
   await expect(page.getByRole('dialog').getByText('Several copies at once')).toBeVisible();
   await page.getByRole('button', { name: 'Got It' }).click();

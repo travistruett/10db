@@ -40,6 +40,10 @@ export function toProjectInput(choices: ProjectChoices): ProjectInput {
       : {}),
     ...(choices.accountId === null ? {} : { accountId: choices.accountId }),
     // The pull request title prefix is left to Settings, where it is an optional override.
-    ...(choices.delivery === Delivery.PullRequest ? { baseBranch: choices.baseBranch.trim() } : {}),
+    // Copies are cut from the base branch and land on it, so Commit Directly with copies names it too.
+    ...(choices.delivery === Delivery.PullRequest ||
+    (choices.workspaceMode === WorkspaceMode.Worktree && choices.baseBranch.trim() !== '')
+      ? { baseBranch: choices.baseBranch.trim() }
+      : {}),
   };
 }

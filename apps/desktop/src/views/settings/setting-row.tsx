@@ -78,6 +78,8 @@ export interface SettingRowProps {
   readonly help?: ReactNode;
   /** The page's guide, linked from the last line of the help. */
   readonly guide?: GuideOpener;
+  /** The help card's width in px, when the default would make it tall. */
+  readonly helpWidth?: number;
   /** The control; it carries the label for assistive tech (`aria-label`). */
   readonly children: ReactNode;
   /** A control too wide for the right column, such as a list, goes under the text instead. */
@@ -106,6 +108,7 @@ export function SettingRow({
   description,
   help,
   guide,
+  helpWidth,
   children,
   stacked = false,
   below,
@@ -128,7 +131,11 @@ export function SettingRow({
           {label}
         </Text>
         {help ? (
-          <HelpHint label={label} {...(guide === undefined ? {} : { guide })}>
+          <HelpHint
+            label={label}
+            {...(guide === undefined ? {} : { guide })}
+            {...(helpWidth === undefined ? {} : { width: helpWidth })}
+          >
             {help}
           </HelpHint>
         ) : null}

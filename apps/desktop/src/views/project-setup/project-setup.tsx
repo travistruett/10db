@@ -247,6 +247,8 @@ export function useProjectSetup(
             value={typed.gate}
             candidates={inspection.gateCandidates}
             onChange={(gate) => {
+              // Clearing the gate takes copies back to Your Folder, and typing one again does not bring them back.
+              if (gate.trim() === '') setModeChoice(null);
               setTyped({ ...typed, gate });
             }}
           />
@@ -281,6 +283,7 @@ export function useProjectSetup(
             mode={workspaceMode}
             onMode={setModeChoice}
             hasGate={hasGate}
+            baseBranch={typed.baseBranch}
           />
         </>
       )}

@@ -73,6 +73,7 @@ export function ProjectGeneralForm({
 
   const showCopyFields = values.delivery === Delivery.Local;
   const workspaceMode = shownWorkspaceMode(values);
+  const showCopyBase = !pullRequests && workspaceMode === WorkspaceMode.Worktree;
   // Under Commit Directly a copy lands only after the gate runs, so copies need one.
   const needsGate = !pullRequests && values.gateCommand.trim() === '';
   const whereText = whereTasksWorkText(values.delivery, workspaceMode);
@@ -234,10 +235,14 @@ export function ProjectGeneralForm({
             />
           </SettingRow>
         ) : null}
-        {showPrFields ? (
+        {showPrFields || showCopyBase ? (
           <SettingRow
             label="Base Branch"
-            description="Pull requests start from and merge into this branch."
+            description={
+              showPrFields
+                ? 'Pull requests start from and merge into this branch.'
+                : 'Copies are cut from this branch and land on it.'
+            }
           >
             <TextInput
               aria-label="Base Branch"
@@ -363,6 +368,7 @@ export function ProjectGeneralForm({
           }
           help={whereText.help}
           guide={guide}
+          helpWidth={460}
           searchTerms={['Separate Copies', 'Your Folder', 'Default for New Tasks']}
         >
           <SegmentedControl
