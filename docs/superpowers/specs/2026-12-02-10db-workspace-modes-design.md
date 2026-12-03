@@ -70,8 +70,9 @@ copies give back the throughput.
   `project.maxLanes`; past it a copy waits with step `queued`, oldest first, as today. No new setting: Most Tasks at
   Once already caps a project's lanes across the folder and copies (`countLanes`, `roomForLane`).
 - The queue-wait line (`scheduler.ts` `copyWait`) names the count: "for one of N copies to finish its work".
-- `advanceCopyQueue` runs on batch and run events today. It also runs when Most Tasks at Once is raised and when an
-  admission hold clears, so a queued copy is never left uncut with room free.
+- `advanceCopyQueue` runs on batch and run events today. It also runs when Most Tasks at Once is raised, and from
+  the scheduler's tick whenever admission is not held and a copy waits, so no hold (load, disk, drain or memory)
+  leaves a queued copy uncut after it clears.
 - Landings already serialize: the ship queue is keyed per project (`delivery/jobs.ts`), promotion takes the repo
   lock, and a base that moved sends the landing back to merge and gate (`copy-landing.ts` `raced`). A landing parked
   on a wait frees the queue for the next copy; that stays.
@@ -122,11 +123,14 @@ State and event table (design, not a test list):
 ### 1.3 Memory in admission
 
 - `load/memory.ts`, shaped like `load/disk.ts`: `MemoryHold { holding(); reading() }`, sampled with the load guard.
-  It holds while either is true:
-  - macOS reports memory pressure above normal (`kern.memorystatus_vm_pressure_level`);
-  - a project with Docker on is asking, and the engine's memory limit less its containers' use is under the floor
-    (engine `info` and container stats over the socket, `sandbox/engine-call.ts`; no CLI).
-- It clears with a margin, like the disk hold. A read that fails never holds.
+  It holds while any is true:
+  - macOS reports critical memory pressure (`kern.memorystatus_vm_pressure_level`), or a warning while a lane or
+    gate of 10db's is running (a warning with nothing running is the builder's own apps, which holding cannot ease);
+  - a project with Docker on exists, and the engine's memory limit less its containers' use is under the floor
+    (engine `info` and container stats over the socket, `sandbox/engine-call.ts`; no CLI). A floor of 0 turns this
+    off.
+- It clears with a margin, like the disk hold. A read that fails never holds. A hold that lasts 10 minutes with
+  nothing running raises one Inbox card that opens Capacity.
 - The floor is `memoryFloorGb` in Capacity, default 2 (call 6).
 - It holds **new** work only: `admission.held()` (no lane, no cut) and a picture app's start. It never holds a gate,
   a landing or a teardown of work already started, for the reason the disk hold doesn't: those are what free the
@@ -163,7 +167,8 @@ The Migrate Command still runs in the folder (call 7), but no longer inside the 
 
 ### 1.6 Add a Fix Task
 
-`isCopyFixStart` accepts a local copy only while its batch is FAILED (call 5). The modal says so.
+`isCopyFixStart` accepts any open task for a local copy only while its batch is FAILED (call 5); an OPEN copy takes
+only a task that depends on one of its members or is a pending follow-up of one. The modal says so.
 
 ## 2. Your Folder is serial (Core, mostly removal)
 
