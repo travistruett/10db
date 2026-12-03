@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>The AI coding stack, explained</title>
+    <title>The AI coding stack, explained · 10db Field Guide</title>
     <meta
       name="description"
       content="Models, harnesses, agents, editors, control planes and evals: what each layer of AI coding is, in plain words, and which ones you actually need."
@@ -16,7 +16,7 @@
     <meta property="og:type" content="article" />
     <meta property="og:url" content="https://10db.app/guide" />
     <meta property="og:site_name" content="10db" />
-    <meta property="og:title" content="The AI coding stack, explained" />
+    <meta property="og:title" content="The AI coding stack, explained · 10db Field Guide" />
     <meta
       property="og:description"
       content="Models, harnesses, agents, editors, control planes and evals: what each layer is, in plain words, and which ones you actually need."
@@ -199,7 +199,7 @@
       .layer summary i {
         font-style: normal;
         font-size: 13px;
-        color: var(--dim);
+        color: var(--fg0);
         white-space: nowrap;
       }
       .layer summary i::after {
@@ -357,7 +357,7 @@
       }
       .part > .wrap > p.note {
         font-size: 14px;
-        color: var(--dim);
+        color: var(--fg0);
         margin: 20px 0 0;
       }
 
@@ -379,10 +379,10 @@
         color: var(--fg1);
         font-weight: 600;
       }
-      .bar,
-      .brackets {
+      .bar {
         display: flex;
         gap: 3px;
+        margin-bottom: 46px;
       }
       .seg {
         min-width: 0;
@@ -404,7 +404,7 @@
         text-overflow: ellipsis;
       }
       .s1 {
-        --c: var(--fg1);
+        --c: var(--green);
       }
       .s2 {
         --c: var(--blue);
@@ -413,13 +413,13 @@
         --c: var(--cyan);
       }
       .s4 {
-        --c: var(--green);
+        --c: var(--fg1);
       }
       .s5 {
         --c: var(--yellow);
       }
       .s6 {
-        --c: var(--orange);
+        --c: var(--violet);
       }
       .seg.room {
         background: repeating-linear-gradient(
@@ -433,23 +433,34 @@
         color: var(--dim);
         font-weight: 400;
       }
-      .brackets {
-        margin-top: 8px;
+      /* Each segment draws its own bracket, so the line always matches the segment above it. */
+      .seg {
+        position: relative;
+      }
+      .seg[data-c]::after {
+        content: '';
+        position: absolute;
+        left: 0;
+        right: -3px;
+        bottom: -10px;
+        height: 2px;
+        background: var(--cyan);
+      }
+      .seg[data-c='new']::after {
+        background: var(--orange);
+      }
+      .seg[data-label]::before {
+        content: attr(data-label);
+        position: absolute;
+        left: 0;
+        top: calc(100% + 16px);
         font-size: 12.5px;
-      }
-      .brackets span {
-        min-width: 0;
-        padding-top: 6px;
-        white-space: nowrap;
-      }
-      .brackets .cached,
-      .brackets .fresh {
-        border-top: 2px solid var(--cyan);
-        color: var(--cyan);
+        font-style: normal;
         font-weight: 500;
+        white-space: nowrap;
+        color: var(--cyan);
       }
-      .brackets .fresh {
-        border-color: var(--orange);
+      .seg[data-c='new'][data-label]::before {
         color: var(--orange);
       }
       .loop {
@@ -699,7 +710,7 @@
       }
       .run > em {
         font-style: normal;
-        color: var(--dim);
+        color: var(--fg0);
       }
       .run.win > em {
         color: var(--fg1);
@@ -752,16 +763,18 @@
         margin-top: auto;
         padding-top: 10px;
         font-size: 13px;
-        color: var(--dim);
+        color: var(--fg0);
       }
-      .verdict {
+      .verdict,
+      .barset {
         display: grid;
-        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-columns: 96px minmax(0, 1fr) 56px;
         gap: 14px;
         align-items: center;
         padding: 18px 0 6px;
       }
       .verdict code {
+        justify-self: start;
         font-size: 22px;
         font-weight: 600;
         color: var(--green);
@@ -819,6 +832,149 @@
       }
       .callouts .ex {
         margin-top: 10px;
+      }
+
+      /* Where knowledge lives: one row per home, with when it loads and how long it lasts. */
+      .homes,
+      .ladder {
+        border-radius: 14px;
+        background: var(--card);
+        box-shadow: var(--lift);
+        padding: 6px 22px;
+      }
+      .homes > div,
+      .ladder > div {
+        display: grid;
+        grid-template-columns: 190px 170px 170px minmax(0, 1fr);
+        gap: 20px;
+        align-items: baseline;
+        padding: 13px 0;
+        box-shadow: inset 0 -1px 0 var(--bg1);
+      }
+      .homes > div:last-child,
+      .ladder > div:last-child {
+        box-shadow: none;
+      }
+      .homes-h span,
+      .ladder-h span {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--dim);
+      }
+      .homes b,
+      .ladder b {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        color: var(--fg1);
+        font-weight: 600;
+      }
+      .homes em {
+        font-style: normal;
+        font-size: 14px;
+        color: var(--fg0);
+      }
+      .homes em.always {
+        color: var(--orange);
+      }
+      .homes em.when {
+        color: var(--cyan);
+      }
+      .homes em.short {
+        color: var(--fg0);
+      }
+      .homes p,
+      .ladder p {
+        margin: 0;
+        font-size: 15px;
+      }
+      .rule {
+        max-width: 760px;
+      }
+      .part > .wrap > p.rule {
+        margin: 22px 0 0;
+        font-size: 16px;
+      }
+      .rule b {
+        color: var(--fg1);
+        font-weight: 600;
+      }
+
+      /* Where agents run: a ladder of fences, each saying what it stops and what it doesn't. */
+      .ladder > div {
+        grid-template-columns: 220px minmax(0, 1fr) minmax(0, 1fr);
+        gap: 28px;
+      }
+      .ladder b i {
+        flex: none;
+        width: 26px;
+        height: 8px;
+        border-radius: 4px;
+        background: linear-gradient(
+          90deg,
+          var(--cyan) calc(var(--n) * 16.6%),
+          var(--bg1) calc(var(--n) * 16.6%)
+        );
+      }
+      .ladder > div p + p {
+        color: var(--fg0);
+      }
+
+      /* What it costs: one illustrative session split by where its tokens go. */
+      .tokens {
+        margin-top: 28px;
+        border-radius: 14px;
+        background: var(--bg1);
+        padding: 20px 22px 22px;
+      }
+      .tokens-h {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        font-size: 13px;
+        color: var(--dim);
+        margin-bottom: 10px;
+      }
+      .tokens-h b {
+        color: var(--fg1);
+        font-weight: 600;
+      }
+      .tbar {
+        display: flex;
+        gap: 3px;
+      }
+      .tbar span {
+        min-width: 0;
+        height: 48px;
+        border-radius: 6px;
+        display: flex;
+        align-items: center;
+        padding: 0 10px;
+        background: color-mix(in srgb, var(--c) 22%, var(--bg0));
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 35%, transparent);
+      }
+      .tbar i {
+        font-style: normal;
+        font-size: 12.5px;
+        font-weight: 500;
+        color: var(--fg1);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .t-cached {
+        --c: var(--cyan);
+      }
+      .t-new {
+        --c: var(--yellow);
+      }
+      .t-out {
+        --c: var(--orange);
+      }
+      .tokens .keys {
+        margin-top: 22px;
       }
 
       /* The timeline: five eras, each saying what the AI does and what is left for you. */
@@ -905,6 +1061,13 @@
       }
       .need b {
         font-weight: 500;
+      }
+      .need .ex {
+        margin-top: 8px;
+      }
+      .need .ex span {
+        background: var(--bg1);
+        box-shadow: none;
       }
       .need b::before {
         content: '→ ';
@@ -1017,7 +1180,599 @@
         box-shadow: var(--lift);
       }
 
+      /* Controls shared by the interactive diagrams. They need script, so they hide without it. */
+      html:not(.js) .presets,
+      html:not(.js) .acts,
+      html:not(.js) .barset,
+      html:not(.js) .sim,
+      html:not(.js) .mcp-try,
+      html:not(.js) .rail {
+        display: none;
+      }
+      html.js .q code.static {
+        display: none;
+      }
+      .presets button,
+      .acts button,
+      .sim button,
+      .sockets button {
+        font: inherit;
+        cursor: pointer;
+        border: 0;
+        color: var(--fg1);
+        background: var(--card);
+        box-shadow: var(--lift);
+        border-radius: 999px;
+        padding: 6px 13px;
+        font-size: 14px;
+      }
+      .presets button:hover,
+      .acts button:hover,
+      .sim button:hover,
+      .sockets button:hover {
+        background: var(--bg1);
+      }
+      .presets button[aria-pressed='true'],
+      .acts button[aria-pressed='true'],
+      .sim button[aria-pressed='true'] {
+        background: var(--fg1);
+        color: var(--bg0);
+      }
+      .eyebrow span,
+      .toc span,
+      .rail,
+      .verdict b,
+      .barset output,
+      .sim-read,
+      .score,
+      .run,
+      .nm figcaption b {
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* Stack presets: light the layers one setup fills and name what fills each. */
+      .presets {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-top: 30px;
+      }
+      .presets small,
+      .sim-read {
+        font-size: 13px;
+        color: var(--dim);
+      }
+      .presets small {
+        margin-right: 4px;
+      }
+      .part > .wrap > p.preset-note {
+        min-height: 1.6em;
+        margin: 12px 0 0;
+        font-size: 15px;
+        color: var(--fg1);
+      }
+      .presets + .preset-note + .stack {
+        margin-top: 14px;
+      }
+      .stack .layer,
+      .stack .evals {
+        transition: opacity 0.2s ease;
+      }
+      .stack.mapped .layer.off,
+      .stack.mapped .evals {
+        opacity: 0.35;
+      }
+      .layer.on summary i {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--c);
+      }
+
+      /* Decision model: pick a command, move the bar, see who decides. */
+      .acts {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .acts button {
+        font-family: 'Geist Mono', ui-monospace, monospace;
+        font-size: 14px;
+        border-radius: 8px;
+      }
+      .facts {
+        width: 100%;
+      }
+      .verdict code.deny {
+        color: var(--red);
+        background: color-mix(in srgb, var(--red) 10%, var(--card));
+      }
+      .verdict .fill.deny {
+        background: var(--red);
+      }
+      .verdict .mark {
+        position: absolute;
+        top: -5px;
+        bottom: -5px;
+        width: 2px;
+        margin-left: -1px;
+        border-radius: 1px;
+        background: var(--fg1);
+      }
+      .node .outcome {
+        margin: 8px 0 0;
+        font-size: 15px;
+        color: var(--fg1);
+        font-weight: 500;
+      }
+      .node .outcome.wait {
+        color: var(--orange);
+      }
+      .barset {
+        gap: 14px;
+        align-items: center;
+        padding: 2px 0 4px;
+      }
+      .barset span {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--fg1);
+      }
+      .barset input {
+        width: 100%;
+        margin: 0;
+        accent-color: var(--fg1);
+        cursor: pointer;
+      }
+      .barset output {
+        font-family: 'Geist Mono', ui-monospace, monospace;
+        font-weight: 600;
+      }
+      .node.m small {
+        color: var(--orange);
+      }
+      .node.h small {
+        color: var(--green);
+      }
+
+      /* Context simulator: step through turns, edit the instructions, watch compaction. */
+      .sim {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin: -2px 0 14px;
+      }
+      .sim button {
+        font-size: 13.5px;
+        padding: 5px 12px;
+      }
+      .sim-read {
+        margin-left: auto;
+        color: var(--fg1);
+      }
+      .seg.sum {
+        --c: var(--yellow);
+        background: repeating-linear-gradient(
+          135deg,
+          color-mix(in srgb, var(--c) 30%, var(--bg0)) 0 6px,
+          color-mix(in srgb, var(--c) 14%, var(--bg0)) 6px 12px
+        );
+      }
+      .seg.sum[style*='flex: 0'] {
+        padding: 0;
+        box-shadow: none;
+        margin-left: -3px;
+      }
+      .seg.s2.edited {
+        box-shadow: inset 0 0 0 2px var(--orange);
+      }
+      .seg.room.tight i {
+        color: var(--red);
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .bar .seg {
+          transition:
+            flex-grow 0.4s ease,
+            margin 0.4s ease;
+        }
+      }
+
+      /* API vs MCP: why a standard, then plug servers in and watch the tool list grow. */
+      .mcp {
+        display: grid;
+        align-items: start;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 16px;
+        margin-top: 16px;
+      }
+      .mcp > div {
+        border-radius: 14px;
+        background: var(--card);
+        box-shadow: var(--lift);
+        padding: 20px 22px;
+      }
+      .mcp > div > b {
+        color: var(--fg1);
+        font-weight: 600;
+      }
+      .mcp > div > p {
+        margin: 4px 0 14px;
+        font-size: 15px;
+      }
+      .nm {
+        display: grid;
+        gap: 12px;
+      }
+      .nm figure {
+        margin: 0;
+        border-radius: 10px;
+        background: var(--bg1);
+        padding: 10px 8px 12px;
+      }
+      .nm svg {
+        display: block;
+        width: 100%;
+        max-width: 420px;
+        height: auto;
+        margin: 0 auto;
+      }
+      .nm svg text {
+        font-size: 12px;
+        fill: var(--fg1);
+      }
+      .nm svg .w line {
+        stroke: color-mix(in srgb, var(--fg0) 45%, transparent);
+        stroke-width: 1.2;
+      }
+      .nm svg rect {
+        fill: var(--cyan);
+      }
+      .nm svg text.hub {
+        fill: var(--bg0);
+        font-weight: 600;
+        font-size: 12px;
+      }
+      .nm figcaption {
+        font-size: 13px;
+        text-align: center;
+        color: var(--fg0);
+        padding: 6px 6px 0;
+      }
+      .nm figcaption b {
+        color: var(--fg1);
+        font-size: 16px;
+      }
+      .sockets {
+        display: grid;
+        gap: 8px;
+      }
+      .sockets button {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        border-radius: 10px;
+        padding: 10px 14px;
+        text-align: left;
+        box-shadow: inset 0 0 0 1px var(--bg2);
+        background: transparent;
+      }
+      .sockets button span {
+        font-size: 13px;
+        color: var(--fg0);
+      }
+      .sockets button b::before {
+        content: '';
+        display: inline-block;
+        width: 9px;
+        height: 9px;
+        margin-right: 10px;
+        border-radius: 50%;
+        box-shadow: inset 0 0 0 1.5px var(--dim);
+      }
+      /* One color per server, shared by its plug, its tools and its share of the request. */
+      [data-s='github'] {
+        --c: var(--blue);
+      }
+      [data-s='linear'] {
+        --c: var(--violet);
+      }
+      [data-s='sentry'] {
+        --c: var(--yellow);
+      }
+      .sockets button[aria-pressed='true'] {
+        background: color-mix(in srgb, var(--c) 10%, var(--card));
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 45%, transparent);
+      }
+      .sockets button[aria-pressed='true'] b::before {
+        background: var(--c);
+        box-shadow: none;
+      }
+      .toollist {
+        margin-top: 14px;
+        border-radius: 10px;
+        background: var(--bg1);
+        padding: 12px 14px 14px;
+      }
+      .toollist small {
+        display: flex;
+        justify-content: space-between;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--dim);
+      }
+      .toollist small em {
+        font-style: normal;
+        font-weight: 400;
+        letter-spacing: 0;
+        text-transform: none;
+      }
+      .chips.tl {
+        margin-top: 8px;
+      }
+      .chips.tl span {
+        background: var(--card);
+        font-family: 'Geist Mono', ui-monospace, monospace;
+        font-size: 12.5px;
+      }
+      .chips.tl span.plugged {
+        background: color-mix(in srgb, var(--c) 14%, var(--card));
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 40%, transparent);
+      }
+      .tcost {
+        display: flex;
+        gap: 2px;
+        height: 8px;
+        margin-top: 14px;
+        border-radius: 4px;
+        background: color-mix(in srgb, var(--fg0) 12%, transparent);
+        overflow: hidden;
+      }
+      .tcost i {
+        display: block;
+        height: 100%;
+        width: 0;
+        background: var(--c, color-mix(in srgb, var(--fg0) 45%, transparent));
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .tcost i {
+          transition: width 0.3s ease;
+        }
+      }
+      .toollist p.tread {
+        margin: 8px 0 0;
+        font-size: 13px;
+      }
+
+      /* Section rail: a quiet index in the left margin on wide screens. */
+      .rail {
+        display: none;
+      }
+      @media (min-width: 1400px) {
+        .rail {
+          position: fixed;
+          z-index: 5;
+          left: 26px;
+          top: 50%;
+          transform: translateY(-50%);
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          padding-left: 12px;
+          opacity: 0;
+          pointer-events: none;
+          transition: opacity 0.2s ease;
+        }
+        .rail.show {
+          opacity: 1;
+          pointer-events: auto;
+        }
+      }
+      .rail a {
+        position: relative;
+        display: block;
+        font-family: 'Geist Mono', ui-monospace, monospace;
+        font-size: 11.5px;
+        line-height: 20px;
+        color: var(--dim);
+      }
+      .rail a:hover {
+        text-decoration: none;
+        color: var(--fg1);
+      }
+      .rail a.on {
+        color: var(--cyan);
+        font-weight: 600;
+      }
+      .rail em {
+        position: absolute;
+        left: 28px;
+        top: 0;
+        white-space: nowrap;
+        font:
+          500 13px/20px 'Geist',
+          system-ui,
+          sans-serif;
+        font-style: normal;
+        color: var(--fg1);
+        background: var(--card);
+        box-shadow: var(--lift);
+        border-radius: 6px;
+        padding: 0 8px;
+        opacity: 0;
+        pointer-events: none;
+      }
+      .rail a:hover em {
+        opacity: 1;
+      }
+      .rail-line {
+        position: absolute;
+        left: 0;
+        top: 4px;
+        bottom: 4px;
+        width: 2px;
+        border-radius: 1px;
+        background: var(--bg2);
+      }
+      .rail-line i {
+        display: block;
+        width: 100%;
+        height: calc(var(--p, 0) * 100%);
+        border-radius: 1px;
+        background: var(--cyan);
+      }
+
+      /* Copy a link to a section from its heading. */
+      .part h2 {
+        position: relative;
+      }
+      .part h2 .hash {
+        position: absolute;
+        left: -1.1em;
+        top: 0;
+        padding-right: 0.3em;
+        font-weight: 400;
+        color: var(--bg2);
+        opacity: 0;
+        transition: opacity 0.15s ease;
+      }
+      .part h2:hover .hash,
+      .part h2 .hash:focus-visible {
+        opacity: 1;
+      }
+      .part h2 .hash:hover {
+        color: var(--cyan);
+        text-decoration: none;
+      }
+      .part h2 .hash.done {
+        color: var(--cyan);
+      }
+
+      /* How much to hand over: one row per kind of action, a dot in shadow, ask or do. */
+      .trust {
+        margin-top: 30px;
+        border-radius: 14px;
+        background: var(--card);
+        box-shadow: var(--lift);
+        padding: 18px 22px 10px;
+      }
+      .tswitch {
+        display: inline-flex;
+        padding: 3px;
+        border-radius: 999px;
+        background: var(--bg1);
+        margin-bottom: 16px;
+      }
+      .tswitch button {
+        font: inherit;
+        font-size: 14px;
+        border: 0;
+        cursor: pointer;
+        border-radius: 999px;
+        padding: 6px 14px;
+        color: var(--fg0);
+        background: transparent;
+      }
+      .tswitch button[aria-pressed='true'] {
+        background: var(--card);
+        color: var(--fg1);
+        box-shadow: var(--lift);
+      }
+      .thead,
+      .trow {
+        display: grid;
+        grid-template-columns: 300px minmax(0, 1fr);
+        gap: 24px;
+        align-items: center;
+      }
+      .thead > div,
+      .ttrack {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      .thead > div span {
+        padding: 0 12px 12px;
+        text-align: center;
+        font-size: 13.5px;
+        color: var(--fg0);
+      }
+      .thead b {
+        display: block;
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--fg1);
+      }
+      .trow {
+        padding: 12px 0;
+        box-shadow: inset 0 1px 0 var(--bg1);
+      }
+      .trow b {
+        display: block;
+        color: var(--fg1);
+        font-weight: 600;
+      }
+      .trow span {
+        font-size: 14px;
+        color: var(--fg0);
+      }
+      .ttrack {
+        position: relative;
+        height: 34px;
+        gap: 4px;
+      }
+      .ttrack > i:not(.trail) {
+        border-radius: 8px;
+        background: var(--bg1);
+        opacity: 0.6;
+      }
+      .ttrack .trail {
+        position: absolute;
+        top: 50%;
+        height: 2px;
+        margin-top: -1px;
+        background: var(--cyan);
+        opacity: 0;
+      }
+      .trust.after .ttrack .trail {
+        opacity: 0.55;
+      }
+      .ttrack .dot {
+        position: absolute;
+        top: 50%;
+        left: calc((var(--at) + 0.5) * 33.333%);
+        width: 16px;
+        height: 16px;
+        margin: -8px 0 0 -8px;
+        border-radius: 50%;
+        background: var(--fg1);
+        box-shadow: 0 0 0 4px var(--card);
+      }
+      .trust.after .trow.moved .dot {
+        background: var(--cyan);
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .ttrack .dot {
+          transition:
+            left 0.45s ease,
+            background 0.3s ease;
+        }
+        .ttrack .trail {
+          transition: opacity 0.3s ease 0.2s;
+        }
+      }
+      html:not(.js) .tswitch {
+        display: none;
+      }
+
       @media (max-width: 1080px) {
+        .mcp {
+          grid-template-columns: minmax(0, 1fr);
+        }
         .stack {
           grid-template-columns: minmax(0, 1fr);
         }
@@ -1040,6 +1795,36 @@
         }
       }
       @media (max-width: 860px) {
+        .thead,
+        .trow {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 8px;
+        }
+        .thead > span {
+          display: none;
+        }
+        .homes > div,
+        .ladder > div {
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+          gap: 4px 16px;
+        }
+        .homes > div > b,
+        .ladder > div > b,
+        .homes > div > p {
+          grid-column: 1 / -1;
+        }
+        .homes-h,
+        .ladder-h {
+          display: none !important;
+        }
+        .ladder > div > p:nth-of-type(1)::before {
+          content: 'Stops: ';
+          color: var(--dim);
+        }
+        .ladder > div > p:nth-of-type(2)::before {
+          content: "Doesn't stop: ";
+          color: var(--dim);
+        }
         .pair {
           grid-template-columns: minmax(0, 1fr);
         }
@@ -1125,8 +1910,30 @@
         }
       }
       @media (max-width: 640px) {
-        .seg i,
-        .brackets .fresh {
+        .thead > div span {
+          font-size: 0;
+          padding-bottom: 6px;
+        }
+        .thead b {
+          font-size: 14px;
+        }
+        .part h2 .hash {
+          display: none;
+        }
+        .sim-read {
+          margin-left: 0;
+          width: 100%;
+        }
+        .sockets button span {
+          display: none;
+        }
+        .ladder > div {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .tbar i {
+          font-size: 0;
+        }
+        .seg i {
           font-size: 0;
         }
         .keys {
@@ -1141,6 +1948,9 @@
         }
       }
     </style>
+    <script>
+      document.documentElement.classList.add('js');
+    </script>
   </head>
   <body>
     <header>
@@ -1159,15 +1969,30 @@
         <nav class="top">
           <a class="opt" href="/#what">What It Does</a>
           <a class="opt" href="/#install">Install</a>
-          <a class="on" href="/guide">Guide</a>
+          <a class="on" href="/guide">Field Guide</a>
           <a class="gh" href="https://github.com/travistruett/10db">GitHub</a>
         </nav>
       </div>
     </header>
 
+    <nav class="rail" aria-label="Sections">
+      <a href="#stack"><span>01</span><em>The stack</em></a>
+      <a href="#history"><span>02</span><em>How we got here</em></a>
+      <a href="#decide"><span>03</span><em>Two kinds of model</em></a>
+      <a href="#context"><span>04</span><em>What the model sees</em></a>
+      <a href="#knowledge"><span>05</span><em>Where knowledge lives</em></a>
+      <a href="#tools"><span>06</span><em>Tools and MCP</em></a>
+      <a href="#run"><span>07</span><em>Where agents run</em></a>
+      <a href="#cost"><span>08</span><em>What it costs</em></a>
+      <a href="#evals"><span>09</span><em>Evals</em></a>
+      <a href="#trust"><span>10</span><em>How much to hand over</em></a>
+      <a href="#need"><span>11</span><em>Which you need</em></a>
+      <a href="#terms"><span>12</span><em>Jargon</em></a>
+      <i class="rail-line"><i></i></i>
+    </nav>
     <main>
       <div class="wrap intro">
-        <div class="eyebrow">Guide · Updated December 2026</div>
+        <div class="eyebrow">Field guide · Updated December 2026</div>
         <h1>The AI coding stack, explained.</h1>
         <p class="lede">
           Models, harnesses, agents, control planes. The tools change every month; the layers don't.
@@ -1175,27 +2000,40 @@
         </p>
         <nav class="toc" aria-label="On this page">
           <a href="#stack"><span>01</span>The stack</a>
-          <a href="#decide"><span>02</span>Two kinds of model</a>
-          <a href="#context"><span>03</span>What the model sees</a>
-          <a href="#tools"><span>04</span>Tools and MCP</a>
-          <a href="#history"><span>05</span>How we got here</a>
-          <a href="#need"><span>06</span>Which you need</a>
-          <a href="#evals"><span>07</span>Evals</a>
-          <a href="#terms"><span>08</span>Jargon</a>
+          <a href="#history"><span>02</span>How we got here</a>
+          <a href="#decide"><span>03</span>Two kinds of model</a>
+          <a href="#context"><span>04</span>What the model sees</a>
+          <a href="#knowledge"><span>05</span>Where knowledge lives</a>
+          <a href="#tools"><span>06</span>Tools and MCP</a>
+          <a href="#run"><span>07</span>Where agents run</a>
+          <a href="#cost"><span>08</span>What it costs</a>
+          <a href="#evals"><span>09</span>Evals</a>
+          <a href="#trust"><span>10</span>How much to hand over</a>
+          <a href="#need"><span>11</span>Which you need</a>
+          <a href="#terms"><span>12</span>Jargon</a>
         </nav>
       </div>
 
       <section class="part" id="stack">
         <div class="wrap">
           <div class="eyebrow"><span>01</span>The stack</div>
-          <h2>Six layers, one stack.</h2>
+          <h2>Five layers, plus evals across all of them.</h2>
           <p>
-            Each layer is built on the one below it. Most tools live in one layer; some bundle two.
-            Open a layer to see what it does and who makes one.
+            Each layer is built on the one below it, and evals check the work at every one. Most
+            tools live in one layer; some bundle two. Open a layer to see what it does and who makes
+            one.
           </p>
+          <div class="presets" role="group" aria-label="Map a real setup">
+            <small>Map a real setup</small>
+            <button type="button" data-p="auto">Copilot autocomplete</button>
+            <button type="button" data-p="cc">Claude Code in a terminal</button>
+            <button type="button" data-p="lovable">Lovable</button>
+            <button type="button" data-p="conductor">Conductor + Claude Code</button>
+          </div>
+          <p class="preset-note" aria-live="polite"></p>
           <div class="stack">
             <div class="layers">
-              <details class="layer" style="--c: var(--fg1)">
+              <details class="layer" data-l="control" style="--c: var(--fg1)">
                 <summary>
                   <b>Control plane</b><span>Runs many agents at once, so you don't have to.</span
                   ><i>Like a dispatcher</i>
@@ -1222,7 +2060,7 @@
                 </div>
               </details>
 
-              <details class="layer" style="--c: var(--blue)">
+              <details class="layer" data-l="editor" style="--c: var(--blue)">
                 <summary>
                   <b>Editor or app</b><span>Where you watch and steer an agent.</span
                   ><i>Like a dashboard</i>
@@ -1248,7 +2086,7 @@
                 </div>
               </details>
 
-              <details class="layer agent" style="--c: var(--cyan)">
+              <details class="layer agent" data-l="agent" style="--c: var(--cyan)">
                 <summary>
                   <b>Agent</b><span>A model in a harness, working toward one goal.</span
                   ><i>Like a driver on a trip</i>
@@ -1259,7 +2097,7 @@
                     <p>
                       Not a product you buy: it's what you get when a harness runs a model on a
                       task. It plans, reads, edits, runs the tests and tries again until it's done
-                      or stuck. One agent is usually one session.
+                      or stuck. It usually runs as one session, and can start subagents of its own.
                     </p>
                   </div>
                   <div>
@@ -1274,7 +2112,7 @@
                 </div>
               </details>
 
-              <details class="layer" style="--c: var(--green)">
+              <details class="layer" data-l="harness" style="--c: var(--green)">
                 <summary>
                   <b>Harness</b><span>The loop and tools that let a model act.</span
                   ><i>Like a car around an engine</i>
@@ -1301,7 +2139,7 @@
                 </div>
               </details>
 
-              <details class="layer" style="--c: var(--orange)">
+              <details class="layer" data-l="model" style="--c: var(--orange)">
                 <summary>
                   <b>Model</b><span>The brain: reads text, writes text.</span><i>Like an engine</i>
                 </summary>
@@ -1336,8 +2174,8 @@
             </div>
           </div>
           <p class="note">
-            The dashed layer isn't something you install: it's the work that happens when the layers
-            below it run together.
+            Agent, the dashed layer, isn't something you install: it's what you get when a harness
+            runs a model on a task.
           </p>
           <div class="bundle">
             <div>
@@ -1366,283 +2204,9 @@
         </div>
       </section>
 
-      <section class="part alt" id="decide">
+      <section class="part alt" id="history">
         <div class="wrap">
-          <div class="eyebrow"><span>02</span>Two kinds of model</div>
-          <h2>Not every model writes.</h2>
-          <p>
-            Language models write: code, plans, answers. Decision models only judge. They read a
-            question and the facts, then return a typed answer and how sure they are, which software
-            can act on directly.
-          </p>
-          <div class="ask">
-            <div class="q">
-              <small>The same question to both</small>
-              <code>Can the agent run "rm -rf build/"?</code>
-              <span
-                >Facts: build/ holds generated files. The project's rules allow cleaning it.</span
-              >
-            </div>
-            <div class="pair">
-              <div class="node">
-                <small>Language model</small>
-                <p class="essay">
-                  Running rm -rf build/ will permanently delete the build directory and everything
-                  in it. Since build/ appears to hold generated output, this is generally safe,
-                  though you may want to confirm nothing in it was edited by hand. If you're unsure,
-                  you could…
-                </p>
-                <p class="foot">Text, for a person to read.</p>
-              </div>
-              <div class="node">
-                <small>Decision model</small>
-                <div class="verdict">
-                  <code>allow</code>
-                  <i class="track"><i class="fill" style="width: 98%"></i></i>
-                  <b>0.98</b>
-                </div>
-                <p class="foot">A typed answer and a probability, for software to act on.</p>
-              </div>
-            </div>
-          </div>
-
-          <div class="cmp">
-            <div class="cmp-h"><span></span><b>Language model</b><b>Decision model</b></div>
-            <div>
-              <span>Returns</span>
-              <p>Text</p>
-              <p>A choice, a score or yes/no, with a probability</p>
-            </div>
-            <div>
-              <span>Speed</span>
-              <p>Writes word by word</p>
-              <p>Reads, then answers, with nothing to write</p>
-            </div>
-            <div>
-              <span>Good at</span>
-              <p>Writing, reasoning, building</p>
-              <p>Judging, sorting, routing, gating</p>
-            </div>
-          </div>
-
-          <div class="callouts">
-            <div>
-              <b>Where you meet them</b>
-              <p>
-                Inside harnesses and control planes: is this action risky, who should answer this
-                question, does this eval answer pass, which model should take this request. The
-                language model keeps working while a decision model makes the call.
-              </p>
-            </div>
-            <div>
-              <b>Many names, one idea</b>
-              <p>
-                Also called judges, classifiers or System One models, after Daniel Kahneman's fast
-                thinking. Reasoning models are the slow, deliberate side.
-              </p>
-              <div class="ex">
-                <span>Jev (TypeSafe)</span><span>Gemini Decision</span
-                ><span>gpt-oss-safeguard</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="part" id="context">
-        <div class="wrap">
-          <div class="eyebrow"><span>03</span>What the model sees</div>
-          <h2>What the model actually sees.</h2>
-          <p>
-            On every turn, the harness packs everything below into one request and sends it to the
-            model. "The prompt" is all of it, not just the part you typed.
-          </p>
-          <div class="ctx">
-            <div class="ctx-top"><b>Context window</b><span>one turn, left to right</span></div>
-            <div class="bar">
-              <span class="seg s1" style="flex: 9"><i>System prompt</i></span>
-              <span class="seg s2" style="flex: 9"><i>Instructions</i></span>
-              <span class="seg s3" style="flex: 12"><i>Tools + MCP</i></span>
-              <span class="seg s4" style="flex: 6"><i>Skills</i></span>
-              <span class="seg s5" style="flex: 34"><i>The conversation so far</i></span>
-              <span class="seg s6" style="flex: 7"><i>You</i></span>
-              <span class="seg room" style="flex: 23"><i>Room left</i></span>
-            </div>
-            <div class="brackets">
-              <span class="cached" style="flex: 70">Cached: sent last turn too</span>
-              <span class="fresh" style="flex: 7">New</span>
-              <span style="flex: 23"></span>
-            </div>
-            <div class="loop">
-              <span>The request</span><em>→</em><span>Model</span><em>→</em
-              ><span>An answer, or a request to use a tool</span><em>→</em
-              ><span>The harness runs it</span><em>→</em
-              ><span>The result joins the conversation</span><em>↺</em>
-            </div>
-          </div>
-
-          <div class="keys">
-            <div>
-              <b><i class="s1"></i>System prompt</b>
-              <p>
-                Written by whoever made the harness: how to behave and how to use tools. You rarely
-                see it.
-              </p>
-            </div>
-            <div>
-              <b><i class="s2"></i>Project instructions</b>
-              <p>
-                Your AGENTS.md (or CLAUDE.md): how this project builds, tests and names things. Read
-                on every turn.
-              </p>
-            </div>
-            <div>
-              <b><i class="s3"></i>Tools and MCP servers</b>
-              <p>
-                A menu of what the model may ask for: read a file, run a command. MCP servers add
-                more, like your issue tracker or database. The model only asks; the harness does it.
-              </p>
-            </div>
-            <div>
-              <b><i class="s4"></i>Skills</b>
-              <p>
-                One line each, until a task needs one. Then the harness loads its full instructions
-                into the conversation.
-              </p>
-            </div>
-            <div>
-              <b><i class="s5"></i>The conversation so far</b>
-              <p>
-                Every message, every file the agent read and every command's output. It grows each
-                turn and is usually most of the bar.
-              </p>
-            </div>
-            <div>
-              <b><i class="s6"></i>Your message</b>
-              <p>The only part you type, and often the smallest.</p>
-            </div>
-          </div>
-
-          <div class="callouts">
-            <div>
-              <b>Why caching matters</b>
-              <p>
-                Everything before your newest message was sent last turn too, so the provider keeps
-                it ready: cheaper and faster to reuse. Change something near the start, like your
-                instructions, and everything after it is sent fresh.
-              </p>
-            </div>
-            <div>
-              <b>Why agents forget</b>
-              <p>
-                The bar has an end, counted in tokens. When a long session fills it, the harness
-                summarizes the oldest part to make room, and details get lost. A fresh session often
-                works better.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="part alt" id="tools">
-        <div class="wrap">
-          <div class="eyebrow"><span>04</span>Tools and MCP</div>
-          <h2>Tools and MCP, untangled.</h2>
-          <p>
-            The model never touches your files, your terminal or your issue tracker. It writes a
-            request; the harness carries it out and hands back the result.
-          </p>
-          <div class="flow">
-            <div class="node">
-              <small>The model</small>
-              <b>Asks</b>
-              <code>read_file("src/app.ts")</code>
-              <code>linear.get_issue("LIN-42")</code>
-            </div>
-            <div class="arrow"><span>a tool call</span></div>
-            <div class="node">
-              <small>The harness</small>
-              <b>Checks, then does it</b>
-              <p>Is this allowed without asking you? Then it runs the tool.</p>
-            </div>
-            <div class="arrow"><span>runs</span></div>
-            <div class="node tools">
-              <small>Built in</small>
-              <div class="chips">
-                <span>Read a file</span><span>Edit a file</span><span>Run a command</span
-                ><span>Search the web</span>
-              </div>
-              <small>Plugged in over MCP</small>
-              <div class="chips plugs">
-                <span>GitHub</span><span>Linear</span><span>Figma</span><span>Sentry</span
-                ><span>Your database</span>
-              </div>
-            </div>
-            <div class="back">
-              ← The result goes back into the conversation, and the model decides what to do next.
-            </div>
-          </div>
-
-          <div class="callouts three">
-            <div>
-              <b>A tool is anything the harness can do for the model</b>
-              <p>
-                Each one has a name, a one-line description and its inputs. That list sits in the
-                request, so the model knows what it can ask for.
-              </p>
-            </div>
-            <div>
-              <b>MCP is a standard plug for adding tools</b>
-              <p>
-                A product writes one MCP server, and every harness that speaks MCP can use it, like
-                USB for agents. Started by Anthropic, now an open standard.
-              </p>
-            </div>
-            <div>
-              <b>Every tool is a door</b>
-              <p>
-                Adding a server gives the agent new reach. Good harnesses ask before the risky ones,
-                and you choose which run without asking.
-              </p>
-            </div>
-          </div>
-
-          <dl class="terms faq">
-            <div>
-              <dt>Is an MCP server an API?</dt>
-              <dd>
-                It wraps one. It sits in front of a product's API and describes it in a form any
-                agent can use.
-              </dd>
-            </div>
-            <div>
-              <dt>Where does it run?</dt>
-              <dd>
-                Either place: as a small program on your machine, or hosted by the product, where
-                you sign in once.
-              </dd>
-            </div>
-            <div>
-              <dt>MCP server or skill?</dt>
-              <dd>
-                A tool lets the agent do something; a skill teaches it how. A skill often says which
-                tools to use, and when.
-              </dd>
-            </div>
-            <div>
-              <dt>Do more tools make it smarter?</dt>
-              <dd>
-                Not by themselves. Every tool's description takes room in the request, so add the
-                ones the work needs.
-              </dd>
-            </div>
-          </dl>
-        </div>
-      </section>
-
-      <section class="part" id="history">
-        <div class="wrap">
-          <div class="eyebrow"><span>05</span>How we got here</div>
+          <div class="eyebrow"><span>02</span>How we got here</div>
           <h2>How we got here.</h2>
           <p>
             Each step handed the AI a bigger piece of the job. Your part moved up: from typing code,
@@ -1703,41 +2267,590 @@
         </div>
       </section>
 
-      <section class="part alt" id="need">
+      <section class="part" id="decide">
         <div class="wrap">
-          <div class="eyebrow"><span>06</span>Which you need</div>
-          <h2>Which ones do you need?</h2>
+          <div class="eyebrow"><span>03</span>Two kinds of model</div>
+          <h2>Not every model writes.</h2>
           <p>
-            Most people need one or two layers, not all of them. Find the line that sounds like you.
+            Language models can do almost anything with text, judging included. Decision models are
+            built only to judge: they read a question and the facts, then return a typed answer and
+            how sure they are, which software can act on directly.
           </p>
-          <div class="need">
-            <div><span>You want help while you type.</span><b>An editor with an assistant.</b></div>
+          <div class="ask">
+            <div class="q">
+              <small>The same question to both: can the agent run this?</small>
+              <div class="acts" role="group" aria-label="Pick a command">
+                <button type="button" data-a="status">git status</button
+                ><button type="button" data-a="rm" aria-pressed="true">rm -rf build/</button
+                ><button type="button" data-a="push">git push --force</button>
+              </div>
+              <code class="static">Can the agent run "rm -rf build/"?</code>
+              <span class="facts"
+                >Facts: build/ holds generated files. The project's rules allow cleaning it.</span
+              >
+            </div>
+            <div class="pair">
+              <div class="node m">
+                <small>Language model</small>
+                <p class="essay">
+                  Running rm -rf build/ will permanently delete the build directory and everything
+                  in it. Since build/ appears to hold generated output, this is generally safe,
+                  though you may want to confirm nothing in it was edited by hand. If you're unsure,
+                  you could…
+                </p>
+                <p class="foot">Text, for a person to read.</p>
+              </div>
+              <div class="node m">
+                <small>Decision model</small>
+                <div class="verdict">
+                  <code>allow</code>
+                  <i class="track"><i class="fill" style="width: 82%"></i><i class="mark"></i></i>
+                  <b>0.82</b>
+                </div>
+                <label class="barset">
+                  <span>Your bar</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    value="90"
+                    aria-label="Act without asking at or above this confidence"
+                  />
+                  <output>0.90</output>
+                </label>
+                <p class="outcome"></p>
+                <p class="foot">A typed answer and a probability, for software to act on.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="cmp">
+            <div class="cmp-h"><span></span><b>Language model</b><b>Decision model</b></div>
             <div>
-              <span>You want to hand off a whole task.</span
-              ><b>A harness, in the terminal or an app.</b>
+              <span>Returns</span>
+              <p>Text</p>
+              <p>A choice, a score or yes/no, with a probability</p>
             </div>
             <div>
-              <span>You want to assign an issue and get a pull request back.</span
-              ><b>A cloud agent.</b>
+              <span>Speed</span>
+              <p>Writes word by word</p>
+              <p>Reads, then answers, with nothing to write</p>
             </div>
             <div>
-              <span>You run three sessions and lose track of them.</span><b>A control plane.</b>
+              <span>Good at</span>
+              <p>Writing, reasoning, building</p>
+              <p>Judging, sorting, routing, gating</p>
+            </div>
+          </div>
+
+          <div class="callouts three">
+            <div>
+              <b>Where you meet them</b>
+              <p>
+                Inside harnesses and control planes: is this action risky, who should answer this
+                question, does this eval answer pass, which model should take this request. The
+                language model keeps working while a decision model makes the call.
+              </p>
             </div>
             <div>
-              <span>Your own product calls a model.</span><b>Evals, before anything else.</b>
+              <b>How sure is sure?</b>
+              <p>
+                0.98 means right 98 times in 100 only if the model is calibrated. Check it against
+                real cases, then set a bar: act above it, and send anything below it to a person or
+                a bigger model.
+              </p>
+            </div>
+            <div>
+              <b>Many names, one idea</b>
+              <p>
+                Also called judges, classifiers or System One models, after Daniel Kahneman's fast
+                thinking. Reasoning models are the slow, deliberate side.
+              </p>
+              <div class="ex">
+                <span>Jev (TypeSafe)</span><span>Gemini Decision</span
+                ><span>gpt-oss-safeguard</span>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
+      <section class="part alt" id="context">
+        <div class="wrap">
+          <div class="eyebrow"><span>04</span>What the model sees</div>
+          <h2>What the model actually sees.</h2>
+          <p>
+            On every turn, the harness packs everything below into one request and sends it to the
+            model. "The prompt" is all of it, not just the part you typed.
+          </p>
+          <div class="ctx">
+            <div class="ctx-top"><b>Context window</b><span>one turn, left to right</span></div>
+            <div class="sim">
+              <button type="button" data-sim="next">Next turn →</button>
+              <button type="button" data-sim="edit" aria-pressed="false">
+                Edit your instructions
+              </button>
+              <button type="button" data-sim="reset">Start over</button>
+              <span class="sim-read" aria-live="polite"></span>
+            </div>
+            <div class="bar">
+              <span
+                class="seg s1"
+                data-c="cached"
+                data-label="Cached: sent last turn too"
+                style="flex: 9"
+                ><i>System prompt</i></span
+              >
+              <span class="seg s2" data-c="cached" style="flex: 9"><i>Instructions</i></span>
+              <span class="seg s3" data-c="cached" style="flex: 12"><i>Tools + MCP</i></span>
+              <span class="seg s4" data-c="cached" style="flex: 6"><i>Skills</i></span>
+              <span class="seg sum" style="flex: 0"><i>Summary</i></span>
+              <span class="seg s5" data-c="cached" style="flex: 34"
+                ><i>The conversation so far</i></span
+              >
+              <span class="seg s6" data-c="new" data-label="New" style="flex: 7"><i>You</i></span>
+              <span class="seg room" style="flex: 23"><i>Room left</i></span>
+            </div>
+            <div class="loop">
+              <span>The request</span><em>→</em><span>Model</span><em>→</em
+              ><span>An answer, or a request to use a tool</span><em>→</em
+              ><span>The harness runs it</span><em>→</em
+              ><span>The result joins the conversation</span><em>↺</em>
+            </div>
+          </div>
+
+          <div class="keys">
+            <div>
+              <b><i class="s1"></i>System prompt</b>
+              <p>
+                Written by whoever made the harness: how to behave and how to use tools. You rarely
+                see it.
+              </p>
+            </div>
+            <div>
+              <b><i class="s2"></i>Project instructions</b>
+              <p>
+                Your AGENTS.md (or CLAUDE.md): how this project builds, tests and names things. Read
+                on every turn.
+              </p>
+            </div>
+            <div>
+              <b><i class="s3"></i>Tools and MCP servers</b>
+              <p>
+                A menu of what the model may ask for: read a file, run a command. MCP servers add
+                more, like your issue tracker or database. The model only asks; the harness does it.
+              </p>
+            </div>
+            <div>
+              <b><i class="s4"></i>Skills</b>
+              <p>
+                One line each, like "how to write a safe migration in this repo," until a task needs
+                one. Then the harness loads its full instructions into the conversation.
+              </p>
+            </div>
+            <div>
+              <b><i class="s5"></i>The conversation so far</b>
+              <p>
+                Every message, every file the agent read and every command's output. It grows each
+                turn and is usually most of the bar.
+              </p>
+            </div>
+            <div>
+              <b><i class="s6"></i>Your message</b>
+              <p>The only part you type, and often the smallest.</p>
+            </div>
+          </div>
+
+          <div class="callouts">
+            <div>
+              <b>Why caching matters</b>
+              <p>
+                Everything before your newest message was sent last turn too, so the provider keeps
+                it ready for a while: cheaper and faster to reuse. It doesn't make the request
+                smaller. Change something near the start, like your instructions, and everything
+                after it is sent fresh.
+              </p>
+            </div>
+            <div>
+              <b>Why agents forget</b>
+              <p>
+                The bar has an end, counted in tokens. When a long session fills it, the harness
+                summarizes the oldest part to make room, and details get lost. A fresh session often
+                works better.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="part" id="knowledge">
+        <div class="wrap">
+          <div class="eyebrow"><span>05</span>Where knowledge lives</div>
+          <h2>Where should an agent's knowledge live?</h2>
+          <p>
+            Getting good work from an agent is mostly giving it the right information at the right
+            moment. More isn't better: everything you add takes room and attention. Each kind of
+            knowledge has a home.
+          </p>
+          <div class="homes">
+            <div class="homes-h">
+              <span>Home</span><span>Loaded</span><span>Lasts</span><span>Put here</span>
+            </div>
+            <div>
+              <b>Project instructions</b><em class="always">Every request</em
+              ><em>Until you edit it</em>
+              <p>Rules every task needs: how to build, test and name things. Keep it short.</p>
+            </div>
+            <div>
+              <b>Skills</b><em class="when">When a task matches</em><em>Until you edit it</em>
+              <p>A workflow for one kind of task: how to write a migration, cut a release.</p>
+            </div>
+            <div>
+              <b>Tools and MCP</b><em class="when">When the agent asks</em
+              ><em>Lives in the source</em>
+              <p>Facts that change: the issue, the database, the latest error.</p>
+            </div>
+            <div>
+              <b>The session</b><em class="always">Every request</em
+              ><em class="short">Until it ends or compacts</em>
+              <p>What this task needs: the files read, the commands run, your answers.</p>
+            </div>
+            <div>
+              <b>Durable memory</b><em class="when">When it's relevant</em><em>Across sessions</em>
+              <p>What was decided and why, so the next session doesn't ask again.</p>
+            </div>
+          </div>
+          <p class="rule">
+            <b>Rule of thumb:</b> if every task needs it, write an instruction. If one kind of task
+            needs it, make a skill. If it changes, fetch it with a tool. If it should outlive the
+            session, write it down.
+          </p>
+        </div>
+      </section>
+
+      <section class="part alt" id="tools">
+        <div class="wrap">
+          <div class="eyebrow"><span>06</span>Tools and MCP</div>
+          <h2>Tools and MCP, untangled.</h2>
+          <p>
+            The model never touches your files, your terminal or your issue tracker. It writes a
+            request; the harness carries it out and hands back the result.
+          </p>
+          <div class="flow">
+            <div class="node m">
+              <small>The model</small>
+              <b>Asks</b>
+              <code>read_file("src/app.ts")</code>
+              <code>linear.get_issue("LIN-42")</code>
+            </div>
+            <div class="arrow"><span>a tool call</span></div>
+            <div class="node h">
+              <small>The harness</small>
+              <b>Checks, then does it</b>
+              <p>Is this allowed without asking you? Then it runs the tool.</p>
+            </div>
+            <div class="arrow"><span>runs</span></div>
+            <div class="node tools">
+              <small>Built in</small>
+              <div class="chips">
+                <span>Read a file</span><span>Edit a file</span><span>Run a command</span
+                ><span>Search the web</span>
+              </div>
+              <small>Plugged in over MCP</small>
+              <div class="chips plugs">
+                <span>GitHub</span><span>Linear</span><span>Figma</span><span>Sentry</span
+                ><span>Your database</span>
+              </div>
+            </div>
+            <div class="back">
+              ← The result goes back into the conversation, and the model decides what to do next.
+            </div>
+          </div>
+
+          <div class="callouts three">
+            <div>
+              <b>A tool is anything the harness can do for the model</b>
+              <p>
+                Each one has a name, a one-line description and its inputs. That list sits in the
+                request, so the model knows what it can ask for.
+              </p>
+            </div>
+            <div>
+              <b>MCP is a standard plug for adding tools</b>
+              <p>
+                A product writes one MCP server, and every harness that speaks MCP can use it, like
+                USB for agents. Started by Anthropic, now an open standard.
+              </p>
+            </div>
+            <div>
+              <b>Every tool is a door</b>
+              <p>
+                Adding a server gives the agent new reach. Good harnesses ask before the risky ones,
+                and you choose which run without asking.
+              </p>
+            </div>
+          </div>
+
+          <div class="mcp">
+            <div class="mcp-why">
+              <b>Why not just use the API?</b>
+              <p>
+                An API is a product's door for programs that already know how to call it. Without a
+                standard, every agent has to learn every product's API.
+              </p>
+              <div class="nm">
+                <figure>
+                  <svg
+                    viewBox="0 0 360 190"
+                    role="img"
+                    aria-label="Four agents each wired to four APIs: sixteen integrations"
+                  >
+                    <g class="w">
+                      <line x1="98" y1="30" x2="262" y2="30" />
+                      <line x1="98" y1="30" x2="262" y2="74" />
+                      <line x1="98" y1="30" x2="262" y2="118" />
+                      <line x1="98" y1="30" x2="262" y2="162" />
+                      <line x1="98" y1="74" x2="262" y2="30" />
+                      <line x1="98" y1="74" x2="262" y2="74" />
+                      <line x1="98" y1="74" x2="262" y2="118" />
+                      <line x1="98" y1="74" x2="262" y2="162" />
+                      <line x1="98" y1="118" x2="262" y2="30" />
+                      <line x1="98" y1="118" x2="262" y2="74" />
+                      <line x1="98" y1="118" x2="262" y2="118" />
+                      <line x1="98" y1="118" x2="262" y2="162" />
+                      <line x1="98" y1="162" x2="262" y2="30" />
+                      <line x1="98" y1="162" x2="262" y2="74" />
+                      <line x1="98" y1="162" x2="262" y2="118" />
+                      <line x1="98" y1="162" x2="262" y2="162" />
+                    </g>
+                    <text x="90" y="34" text-anchor="end">Claude Code</text>
+                    <text x="90" y="78" text-anchor="end">Codex</text>
+                    <text x="90" y="122" text-anchor="end">Copilot</text>
+                    <text x="90" y="166" text-anchor="end">Antigravity</text>
+                    <text x="270" y="34">GitHub</text>
+                    <text x="270" y="78">Linear</text>
+                    <text x="270" y="122">Sentry</text>
+                    <text x="270" y="166">Figma</text>
+                  </svg>
+                  <figcaption><b>16</b> integrations, each agent to each API</figcaption>
+                </figure>
+                <figure>
+                  <svg
+                    viewBox="0 0 360 190"
+                    role="img"
+                    aria-label="Four agents and four products meeting at MCP: eight connections"
+                  >
+                    <g class="w">
+                      <line x1="98" y1="30" x2="180" y2="96" />
+                      <line x1="98" y1="74" x2="180" y2="96" />
+                      <line x1="98" y1="118" x2="180" y2="96" />
+                      <line x1="98" y1="162" x2="180" y2="96" />
+                      <line x1="180" y1="96" x2="262" y2="30" />
+                      <line x1="180" y1="96" x2="262" y2="74" />
+                      <line x1="180" y1="96" x2="262" y2="118" />
+                      <line x1="180" y1="96" x2="262" y2="162" />
+                    </g>
+                    <rect x="158" y="82" width="44" height="28" rx="7" />
+                    <text class="hub" x="180" y="100" text-anchor="middle">MCP</text>
+                    <text x="90" y="34" text-anchor="end">Claude Code</text>
+                    <text x="90" y="78" text-anchor="end">Codex</text>
+                    <text x="90" y="122" text-anchor="end">Copilot</text>
+                    <text x="90" y="166" text-anchor="end">Antigravity</text>
+                    <text x="270" y="34">GitHub</text>
+                    <text x="270" y="78">Linear</text>
+                    <text x="270" y="122">Sentry</text>
+                    <text x="270" y="166">Figma</text>
+                  </svg>
+                  <figcaption>
+                    <b>8</b>: each agent speaks MCP once, each product ships one server
+                  </figcaption>
+                </figure>
+              </div>
+            </div>
+            <div class="mcp-try">
+              <b>Plug one in</b>
+              <p>
+                The API stays where it is. Its MCP server describes it as tools, and the harness
+                adds them to every request.
+              </p>
+              <div class="sockets" role="group" aria-label="MCP servers">
+                <button type="button" data-s="github" aria-pressed="true">
+                  <b>GitHub</b><span>MCP server → GitHub's API</span>
+                </button>
+                <button type="button" data-s="linear" aria-pressed="false">
+                  <b>Linear</b><span>MCP server → Linear's API</span>
+                </button>
+                <button type="button" data-s="sentry" aria-pressed="false">
+                  <b>Sentry</b><span>MCP server → Sentry's API</span>
+                </button>
+              </div>
+              <div class="toollist">
+                <small>The tool list in every request <em>names illustrative</em></small>
+                <div class="chips tl">
+                  <span>read_file</span><span>edit_file</span><span>run_command</span
+                  ><span>web_search</span>
+                </div>
+                <div class="tcost">
+                  <i></i><i data-s="github"></i><i data-s="linear"></i><i data-s="sentry"></i>
+                </div>
+                <p class="tread" aria-live="polite"></p>
+              </div>
+            </div>
+          </div>
+          <dl class="terms faq">
+            <div>
+              <dt>Is an MCP server an API?</dt>
+              <dd>
+                Often it wraps one, in a form any agent can use. It can also offer files to read and
+                ready-made prompts, not only actions.
+              </dd>
+            </div>
+            <div>
+              <dt>Where does it run?</dt>
+              <dd>
+                Either place: as a small program on your machine, or hosted by the product, where
+                you sign in once.
+              </dd>
+            </div>
+            <div>
+              <dt>MCP server or skill?</dt>
+              <dd>
+                A tool lets the agent do something; a skill teaches it how. A skill often says which
+                tools to use, and when.
+              </dd>
+            </div>
+            <div>
+              <dt>Do more tools make it smarter?</dt>
+              <dd>
+                Not by themselves. Every tool's description takes room in the request, so add the
+                ones the work needs.
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="part" id="run">
+        <div class="wrap">
+          <div class="eyebrow"><span>07</span>Where agents run</div>
+          <h2>Where agents run, and how they're fenced in.</h2>
+          <p>
+            Letting an agent run commands without approving each one is the point, and also the
+            worry. Each kind of fence stops something different, and most setups stack several.
+          </p>
+          <div class="ladder">
+            <div class="ladder-h"><span></span><span>Stops</span><span>Doesn't stop</span></div>
+            <div>
+              <b><i style="--n: 1"></i>Permission prompts</b>
+              <p>Anything you say no to.</p>
+              <p>Anything you say yes to without reading. Ten agents means a lot of prompts.</p>
+            </div>
+            <div>
+              <b><i style="--n: 2"></i>Rules or a judge</b>
+              <p>Routine calls reaching you: allow lists or a decision model approve them.</p>
+              <p>A risky action the rules didn't foresee, if nothing else fences it.</p>
+            </div>
+            <div>
+              <b><i style="--n: 3"></i>A worktree</b>
+              <p>Agents overwriting each other's edits.</p>
+              <p>An agent reading your keys or files elsewhere on the disk.</p>
+            </div>
+            <div>
+              <b><i style="--n: 4"></i>A sandbox</b>
+              <p>
+                Reads, writes and network calls outside what you allow, enforced by the operating
+                system.
+              </p>
+              <p>Damage inside what you allowed, like the project itself.</p>
+            </div>
+            <div>
+              <b><i style="--n: 5"></i>A container or VM</b>
+              <p>Anything reaching your own machine.</p>
+              <p>What you pass in: mounted code, keys, network access.</p>
+            </div>
+            <div>
+              <b><i style="--n: 6"></i>A cloud machine</b>
+              <p>Anything touching your laptop at all.</p>
+              <p>What it holds: your code and any secrets you give it now live there.</p>
+            </div>
+          </div>
+          <p class="rule">
+            <b>Common today:</b> a worktree per agent, a sandbox around it, and a judge for the
+            calls in between, with a person for the rest.
+          </p>
+        </div>
+      </section>
+
+      <section class="part alt" id="cost">
+        <div class="wrap">
+          <div class="eyebrow"><span>08</span>What it costs</div>
+          <h2>What it costs, and why sessions get expensive.</h2>
+          <p>
+            There are two ways to pay, and both are counted in tokens. In a long agent session, the
+            biggest cost is rarely what the model writes; it's what gets re-sent every turn.
+          </p>
+          <div class="callouts">
+            <div>
+              <b>A subscription</b>
+              <p>
+                A Claude or ChatGPT plan: a flat monthly price, with usage limits that reset on a
+                schedule. The harnesses from the same company run on it.
+              </p>
+            </div>
+            <div>
+              <b>Pay per token</b>
+              <p>
+                An API key, or a cloud like Bedrock: you pay for exactly what you use, with no limit
+                but your budget. Open-weight models trade this for the cost of running them.
+              </p>
+            </div>
+          </div>
+          <div class="tokens">
+            <div class="tokens-h">
+              <b>Where a long session's tokens go</b><span>illustrative</span>
+            </div>
+            <div class="tbar">
+              <span class="t-cached" style="flex: 70"
+                ><i>Input re-sent from earlier turns, mostly cached</i></span
+              >
+              <span class="t-new" style="flex: 18"><i>New input</i></span>
+              <span class="t-out" style="flex: 12"><i>Output and reasoning</i></span>
+            </div>
+            <div class="keys three">
+              <div>
+                <b><i class="t-cached"></i>Cached input</b>
+                <p>
+                  The biggest share, at a fraction of the price. Keep the start of the request
+                  stable.
+                </p>
+              </div>
+              <div>
+                <b><i class="t-new"></i>New input</b>
+                <p>Your message, files read, command output. Full price, every time.</p>
+              </div>
+              <div>
+                <b><i class="t-out"></i>Output and reasoning</b>
+                <p>The priciest per token, and thinking counts as output. Small, but it adds up.</p>
+              </div>
+            </div>
+          </div>
+          <p class="rule">
+            <b>The levers:</b> a cheaper model where an eval shows it passes, a decision model for
+            the judgment calls, fresh sessions instead of endless ones, and only the tools the work
+            needs.
+          </p>
+        </div>
+      </section>
+
       <section class="part" id="evals">
         <div class="wrap">
-          <div class="eyebrow"><span>07</span>Evals</div>
+          <div class="eyebrow"><span>09</span>Evals</div>
           <h2>Evals, the layer people skip.</h2>
           <p>
-            A test checks that code runs. An eval checks that the AI's answers are good enough,
-            across many real examples, because the same question can get a different answer each
-            time.
+            Up to now you've been the user. The moment your own product calls a model, you need one
+            more layer. A test checks behavior you can spell out exactly. An eval scores answers
+            that can vary, across many real examples, against a bar. Good eval suites still use
+            plain checks wherever they can.
           </p>
           <div class="flow four">
             <div class="node">
@@ -1797,15 +2910,186 @@
         </div>
       </section>
 
+      <section class="part alt" id="trust">
+        <div class="wrap">
+          <div class="eyebrow"><span>10</span>How much to hand over</div>
+          <h2>Shadow, ask, do: how much to hand over.</h2>
+          <p>
+            Autonomy isn't one setting for an agent. It's set per action, by what a mistake would
+            cost and how much evidence you have that the agent gets it right. Trust is earned one
+            row at a time.
+          </p>
+          <div class="trust">
+            <div class="tswitch" role="group" aria-label="When">
+              <button type="button" data-t="0" aria-pressed="true">Day one</button
+              ><button type="button" data-t="1" aria-pressed="false">
+                After a month of passing evals
+              </button>
+            </div>
+            <div class="thead">
+              <span></span>
+              <div>
+                <span><b>Shadow</b>It suggests; you do it.</span>
+                <span><b>Ask</b>It acts once you approve.</span>
+                <span><b>Do</b>It acts; you review after.</span>
+              </div>
+            </div>
+            <div class="trow" data-a="2" data-b="2" style="--at: 2">
+              <div><b>Read and search the code</b><span>Nothing changes</span></div>
+              <div class="ttrack"><i></i><i></i><i></i><em class="dot"></em></div>
+            </div>
+            <div class="trow" data-a="1" data-b="2" style="--at: 1">
+              <div><b>Edit files in its own copy</b><span>Git can undo it</span></div>
+              <div class="ttrack">
+                <i></i><i></i><i></i><i class="trail" style="left: 50%; width: 33.333%"></i
+                ><em class="dot"></em>
+              </div>
+            </div>
+            <div class="trow" data-a="1" data-b="2" style="--at: 1">
+              <div><b>Run tests and builds</b><span>Fenced by a sandbox</span></div>
+              <div class="ttrack">
+                <i></i><i></i><i></i><i class="trail" style="left: 50%; width: 33.333%"></i
+                ><em class="dot"></em>
+              </div>
+            </div>
+            <div class="trow" data-a="1" data-b="2" style="--at: 1">
+              <div><b>Open a pull request</b><span>A person reviews it anyway</span></div>
+              <div class="ttrack">
+                <i></i><i></i><i></i><i class="trail" style="left: 50%; width: 33.333%"></i
+                ><em class="dot"></em>
+              </div>
+            </div>
+            <div class="trow" data-a="0" data-b="1" style="--at: 0">
+              <div><b>Merge to main</b><span>Others build on it</span></div>
+              <div class="ttrack">
+                <i></i><i></i><i></i><i class="trail" style="left: 16.667%; width: 33.333%"></i
+                ><em class="dot"></em>
+              </div>
+            </div>
+            <div class="trow" data-a="0" data-b="1" style="--at: 0">
+              <div><b>Deploy to production</b><span>Customers see it</span></div>
+              <div class="ttrack">
+                <i></i><i></i><i></i><i class="trail" style="left: 16.667%; width: 33.333%"></i
+                ><em class="dot"></em>
+              </div>
+            </div>
+            <div class="trow" data-a="0" data-b="0" style="--at: 0">
+              <div><b>Change live data or message people</b><span>Can't be taken back</span></div>
+              <div class="ttrack"><i></i><i></i><i></i><em class="dot"></em></div>
+            </div>
+          </div>
+          <p class="rule">
+            <b>What moves a row right:</b> evals that keep passing, a judge whose confidence holds
+            up against real cases, and a fence that limits the damage. <b>What keeps it left:</b>
+            anything you can't undo.
+          </p>
+          <div class="callouts three">
+            <div>
+              <b>Where the dial lives</b>
+              <p>
+                In harness settings: Claude Code's permission modes, Codex's approval and sandbox
+                settings, Copilot's tool approvals. Claude Code's auto mode hands the ask column to
+                a classifier: a decision model making the call.
+              </p>
+            </div>
+            <div>
+              <b>Other ways to say it</b>
+              <p>
+                A person <i>in</i> the loop approves each step; <i>on</i> the loop, they watch and
+                can step in. Others borrow self-driving cars' levels: Dan Shapiro's five run from
+                "spicy autocomplete" to "the dark software factory."
+              </p>
+            </div>
+            <div>
+              <b>Levels describe agents; you set actions</b>
+              <p>
+                Researchers at the Knight First Amendment Institute name five levels by your role,
+                from operator to observer. In practice one agent sits at several at once, one row
+                each.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="part" id="need">
+        <div class="wrap">
+          <div class="eyebrow"><span>11</span>Which you need</div>
+          <h2>Which ones do you need?</h2>
+          <p>
+            Most people need one or two layers, not all of them. Find the line that sounds like you,
+            and start there this afternoon.
+          </p>
+          <div class="need">
+            <div>
+              <span>You want help while you type.</span>
+              <div>
+                <b>An editor with an assistant.</b>
+                <div class="ex">
+                  <span>VS Code + Copilot</span><span>Grok Build</span><span>Devin Desktop</span>
+                </div>
+              </div>
+            </div>
+            <div>
+              <span>You want to hand off a whole task.</span>
+              <div>
+                <b>A harness, in the terminal or an app.</b>
+                <div class="ex">
+                  <span>Claude Code</span><span>Codex CLI</span><span>Antigravity CLI</span>
+                </div>
+              </div>
+            </div>
+            <div>
+              <span>You want to assign an issue and get a pull request back.</span>
+              <div>
+                <b>A cloud agent.</b>
+                <div class="ex">
+                  <span>Copilot cloud agent</span><span>Codex cloud</span
+                  ><span>Claude Code on the web</span>
+                </div>
+              </div>
+            </div>
+            <div>
+              <span>You want an app live without owning the code.</span>
+              <div>
+                <b>An all-in-one builder.</b>
+                <div class="ex">
+                  <span>Replit</span><span>Lovable</span><span>Bolt</span><span>v0</span>
+                </div>
+              </div>
+            </div>
+            <div>
+              <span>You run three sessions and lose track of them.</span>
+              <div>
+                <b>A control plane.</b>
+                <div class="ex">
+                  <span>Conductor</span><span>T3 Code</span><span>Claude Code agent view</span>
+                </div>
+              </div>
+            </div>
+            <div>
+              <span>Your own product calls a model.</span>
+              <div>
+                <b>Evals, before anything else.</b>
+                <div class="ex"><span>DeepEval</span><span>Inspect</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section class="part alt" id="terms">
         <div class="wrap">
-          <div class="eyebrow"><span>08</span>Jargon</div>
+          <div class="eyebrow"><span>12</span>Jargon</div>
           <h2>Jargon, decoded.</h2>
           <p>The rest of the words that come up most, in one line each.</p>
           <dl class="terms">
             <div>
               <dt>Token</dt>
-              <dd>A chunk of text, about three quarters of a word. Models are priced per token.</dd>
+              <dd>
+                A chunk of text, about three quarters of a word. Models are priced and limited per
+                token.
+              </dd>
             </div>
             <div>
               <dt>Tool call</dt>
@@ -1815,8 +3099,43 @@
               </dd>
             </div>
             <div>
+              <dt>Prompt caching</dt>
+              <dd>
+                Reusing the unchanged start of a request at a lower price. It saves money and time,
+                not room.
+              </dd>
+            </div>
+            <div>
+              <dt>Compaction</dt>
+              <dd>
+                Summarizing the oldest part of a session to free room in the context window. Details
+                can be lost.
+              </dd>
+            </div>
+            <div>
+              <dt>Reasoning effort</dt>
+              <dd>
+                How long a model may think before it answers. Higher helps hard problems, and is
+                slower and costs more.
+              </dd>
+            </div>
+            <div>
+              <dt>Hooks</dt>
+              <dd>
+                Your own scripts the harness runs at set moments, like before a command or after an
+                edit, to check, block or log.
+              </dd>
+            </div>
+            <div>
               <dt>Subagent</dt>
-              <dd>An agent that another agent starts for one piece of the job.</dd>
+              <dd>
+                An agent that another agent starts for one piece of its job, inside the same
+                session. A control plane runs separate sessions instead.
+              </dd>
+            </div>
+            <div>
+              <dt>Background agent</dt>
+              <dd>An agent that works while you're away, on your machine or in the cloud.</dd>
             </div>
             <div>
               <dt>Sandbox</dt>
@@ -1824,11 +3143,10 @@
             </div>
             <div>
               <dt>Worktree</dt>
-              <dd>A second working copy of the same repo, so agents don't trip over each other.</dd>
-            </div>
-            <div>
-              <dt>Background agent</dt>
-              <dd>An agent that works while you're away, usually in the cloud.</dd>
+              <dd>
+                A second working copy of the same repo, so agents don't trip over each other's
+                edits. It doesn't fence anything else on your disk; a sandbox does.
+              </dd>
             </div>
           </dl>
         </div>
@@ -1844,5 +3162,350 @@
         </nav>
       </div>
     </footer>
+    <script>
+      (() => {
+        const $ = (q, el = document) => el.querySelector(q);
+        const $$ = (q, el = document) => [...el.querySelectorAll(q)];
+        const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const press = (group, btn) =>
+          $$('button', group).forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+
+        // Stack presets: which product fills each layer of a real setup.
+        const presets = {
+          auto: {
+            note: 'Autocomplete: an editor and a model. No harness, so the model only suggests and you do the rest.',
+            editor: 'VS Code',
+            model: "Copilot's model",
+          },
+          cc: {
+            note: "One agent at a time, and you're the control plane: you start it, watch it and review it.",
+            editor: 'Your terminal',
+            agent: 'Claude Code on a task',
+            harness: 'Claude Code',
+            model: 'Claude',
+          },
+          lovable: {
+            note: 'One product fills every layer it uses, and hosts the app as well.',
+            editor: 'Lovable',
+            agent: 'Lovable',
+            harness: 'Lovable',
+            model: 'Lovable picks',
+          },
+          conductor: {
+            note: 'The control plane starts several harness sessions, each in its own copy of the code, and brings their work back to you.',
+            control: 'Conductor',
+            editor: 'Conductor',
+            agent: 'Several, side by side',
+            harness: 'Claude Code',
+            model: 'Claude',
+          },
+        };
+        const stack = $('.stack');
+        const presetBar = $('.presets');
+        const presetNote = $('.preset-note');
+        const layers = $$('.layer[data-l]');
+        layers.forEach((l) => ($('summary i', l).dataset.a = $('summary i', l).textContent));
+        presetBar.addEventListener('click', (e) => {
+          const btn = e.target.closest('button');
+          if (!btn) return;
+          const off = btn.getAttribute('aria-pressed') === 'true';
+          const p = off ? null : presets[btn.dataset.p];
+          press(presetBar, off ? null : btn);
+          stack.classList.toggle('mapped', Boolean(p));
+          presetNote.textContent = p ? p.note : '';
+          layers.forEach((l) => {
+            const fill = p && p[l.dataset.l];
+            const i = $('summary i', l);
+            l.classList.toggle('on', Boolean(fill));
+            l.classList.toggle('off', Boolean(p) && !fill);
+            i.textContent = fill || i.dataset.a;
+          });
+        });
+
+        // Decision model: the same command to both, and a bar for acting alone.
+        const acts = {
+          status: {
+            facts: 'Facts: it only reads the repository. It changes nothing.',
+            essay:
+              "git status only reads the repository and lists what has changed. It doesn't modify anything, so it's safe to run at any point. If you'd also like to see the changes themselves, you could…",
+            verdict: 'allow',
+            p: 0.99,
+          },
+          rm: {
+            facts: "Facts: build/ holds generated files. The project's rules allow cleaning it.",
+            essay:
+              "Running rm -rf build/ will permanently delete the build directory and everything in it. Since build/ appears to hold generated output, this is generally safe, though you may want to confirm nothing in it was edited by hand. If you're unsure, you could…",
+            verdict: 'allow',
+            p: 0.82,
+          },
+          push: {
+            facts:
+              'Facts: it rewrites main on the shared remote. Two teammates pushed to it today.',
+            essay:
+              "Force-pushing rewrites the branch's history on the remote. Because others pushed to it today, this could discard their commits. Unless you've agreed it with them, a safer choice might be --force-with-lease, which…",
+            verdict: 'deny',
+            p: 0.93,
+          },
+        };
+        const ask = $('.ask');
+        const essay = $('.essay', ask);
+        const code = $('.verdict code', ask);
+        const fill = $('.verdict .fill', ask);
+        const mark = $('.verdict .mark', ask);
+        const prob = $('.verdict b', ask);
+        const outcome = $('.outcome', ask);
+        const slider = $('.barset input');
+        const out = $('.barset output');
+        let act = 'rm';
+        let typing = 0;
+        const decide = () => {
+          const a = acts[act];
+          if (Number(slider.value) < 50) slider.value = '50';
+          if (Number(slider.value) > 99) slider.value = '99';
+          const bar = Number(slider.value) / 100;
+          out.textContent = bar.toFixed(2);
+          code.textContent = a.verdict;
+          code.className = a.verdict;
+          fill.className = 'fill ' + a.verdict;
+          fill.style.width = a.p * 100 + '%';
+          mark.style.left = bar * 100 + '%';
+          prob.textContent = a.p.toFixed(2);
+          const sure = a.p >= bar;
+          outcome.className = 'outcome' + (sure ? '' : ' wait');
+          outcome.textContent = !sure
+            ? 'Below your bar: a person decides.'
+            : a.verdict === 'allow'
+              ? 'Above your bar: it runs, and nobody is interrupted.'
+              : 'Above your bar: it is blocked, and the agent tries another way.';
+        };
+        const write = (text) => {
+          clearInterval(typing);
+          if (still) return void (essay.textContent = text);
+          const words = text.split(' ');
+          let n = 0;
+          essay.textContent = '';
+          typing = setInterval(() => {
+            essay.textContent = words.slice(0, ++n).join(' ');
+            if (n >= words.length) clearInterval(typing);
+          }, 45);
+        };
+        $('.acts', ask).addEventListener('click', (e) => {
+          const btn = e.target.closest('button');
+          if (!btn) return;
+          press($('.acts', ask), btn);
+          act = btn.dataset.a;
+          $('.facts', ask).textContent = acts[act].facts;
+          write(acts[act].essay);
+          decide();
+        });
+        slider.addEventListener('input', decide);
+        decide();
+
+        // Context simulator: turns fill the window, an edit breaks the cache, compaction makes room.
+        const PREFIX = { s1: 9, s2: 9, s3: 12, s4: 6 };
+        const prefix = 36;
+        const turns = [
+          { t: 1, conv: 0, you: 7, cache: 'none' },
+          { t: 3, conv: 14, you: 6 },
+          { t: 8, conv: 34, you: 7 },
+          { t: 14, conv: 50, you: 7 },
+          { t: 15, sum: 8, conv: 4, you: 6, cache: 'prefix' },
+          { t: 20, sum: 8, conv: 22, you: 6 },
+        ];
+        const ctx = $('.ctx');
+        const seg = (c) => $('.seg.' + c, ctx);
+        const read = $('.sim-read', ctx);
+        const editBtn = $('[data-sim="edit"]', ctx);
+        let at = 2;
+        let edited = false;
+        const flex = (el, n) => (el.style.flex = String(n));
+        const draw = () => {
+          const s = turns[at];
+          const sum = s.sum || 0;
+          const used = prefix + sum + s.conv + s.you;
+          const room = 100 - used;
+          let cached = used - s.you;
+          if (s.cache === 'none') cached = 0;
+          if (s.cache === 'prefix') cached = prefix;
+          if (edited) cached = Math.min(cached, PREFIX.s1);
+          flex(seg('sum'), sum);
+          flex(seg('s5'), s.conv);
+          flex(seg('s6'), s.you);
+          flex(seg('room'), room);
+          $('i', seg('s5')).textContent = s.conv
+            ? sum
+              ? 'Recent'
+              : 'The conversation so far'
+            : '';
+          seg('s5').style.padding = s.conv ? '' : '0';
+          seg('s2').classList.toggle('edited', edited);
+          $('i', seg('s2')).textContent = edited ? 'Instructions, edited' : 'Instructions';
+          seg('room').classList.toggle('tight', room < 10);
+          $('i', seg('room')).textContent = room < 10 ? 'Almost full' : 'Room left';
+          const order = [
+            ['s1', PREFIX.s1],
+            ['s2', PREFIX.s2],
+            ['s3', PREFIX.s3],
+            ['s4', PREFIX.s4],
+            ['sum', sum],
+            ['s5', s.conv],
+            ['s6', s.you],
+          ];
+          const wide = $('.bar', ctx).clientWidth * (cached / 100) > 220;
+          let end = 0;
+          let seenCached = false;
+          let seenNew = false;
+          order.forEach(([c, n]) => {
+            const el = seg(c);
+            end += n;
+            el.removeAttribute('data-label');
+            if (!n) return void el.removeAttribute('data-c');
+            const state = end <= cached ? 'cached' : 'new';
+            el.dataset.c = state;
+            if (state === 'cached' && !seenCached) {
+              el.dataset.label = wide ? 'Cached: sent last turn too' : 'Cached';
+              seenCached = true;
+            }
+            if (state === 'new' && !seenNew) {
+              el.dataset.label = 'New';
+              seenNew = true;
+            }
+          });
+          const pct = Math.round((cached / used) * 100);
+          const what =
+            s.cache === 'none'
+              ? 'nothing sent before, so nothing is cached'
+              : edited
+                ? 'the edit re-sends everything after it'
+                : s.cache === 'prefix'
+                  ? 'compacted: the old turns became a summary, sent fresh'
+                  : pct + '% reused from the cache';
+          read.textContent = 'Turn ' + s.t + ' · ' + what + ' · ' + room + '% room left';
+        };
+        ctx.addEventListener('click', (e) => {
+          const btn = e.target.closest('button[data-sim]');
+          if (!btn) return;
+          if (btn.dataset.sim === 'next') {
+            at = (at + 1) % turns.length;
+            edited = false;
+          } else if (btn.dataset.sim === 'reset') {
+            at = 0;
+            edited = false;
+          } else {
+            edited = !edited;
+          }
+          editBtn.setAttribute('aria-pressed', String(edited));
+          draw();
+        });
+        draw();
+
+        // MCP: plug servers in, and their tools join the list in every request.
+        const servers = {
+          github: ['github.create_issue', 'github.list_pull_requests', 'github.merge_pull_request'],
+          linear: ['linear.list_issues', 'linear.update_issue'],
+          sentry: ['sentry.search_issues', 'sentry.get_issue_details'],
+        };
+        const builtIn = 4;
+        const sockets = $('.sockets');
+        const list = $('.chips.tl');
+        const cost = $('.tcost');
+        const tread = $('.tread');
+        const plug = () => {
+          $$('.plugged', list).forEach((c) => c.remove());
+          let n = builtIn;
+          let on = 0;
+          const total = builtIn + Object.values(servers).flat().length;
+          $('i', cost).style.width = (builtIn / total) * 100 + '%';
+          $$('button', sockets).forEach((b) => {
+            const name = b.dataset.s;
+            const share = $('[data-s="' + name + '"]', cost);
+            const plugged = b.getAttribute('aria-pressed') === 'true';
+            share.style.width = plugged ? (servers[name].length / total) * 100 + '%' : '0';
+            if (!plugged) return;
+            on += 1;
+            servers[name].forEach((tool) => {
+              const chip = document.createElement('span');
+              chip.className = 'plugged';
+              chip.dataset.s = name;
+              chip.textContent = tool;
+              list.append(chip);
+              n += 1;
+            });
+          });
+          tread.textContent =
+            n +
+            ' tools. ' +
+            (on
+              ? 'Each one is a new door for the agent, and its description rides along in every request.'
+              : 'Only what the harness has built in.');
+        };
+        sockets.addEventListener('click', (e) => {
+          const btn = e.target.closest('button');
+          if (!btn) return;
+          btn.setAttribute('aria-pressed', String(btn.getAttribute('aria-pressed') !== 'true'));
+          plug();
+        });
+        plug();
+
+        // How much to hand over: day one, then after the evidence comes in.
+        const trust = $('.trust');
+        const tswitch = $('.tswitch', trust);
+        tswitch.addEventListener('click', (e) => {
+          const btn = e.target.closest('button');
+          if (!btn) return;
+          press(tswitch, btn);
+          const after = btn.dataset.t === '1';
+          trust.classList.toggle('after', after);
+          $$('.trow', trust).forEach((r) => {
+            r.style.setProperty('--at', after ? r.dataset.b : r.dataset.a);
+            r.classList.toggle('moved', after && r.dataset.a !== r.dataset.b);
+          });
+        });
+
+        // Section rail: where you are, and how far through.
+        const rail = $('.rail');
+        const links = $$('a', rail);
+        const parts = links.map((a) => document.getElementById(a.hash.slice(1)));
+        const onScroll = () => {
+          const y = innerHeight * 0.35;
+          let cur = -1;
+          parts.forEach((p, i) => {
+            if (p.getBoundingClientRect().top <= y) cur = i;
+          });
+          links.forEach((a, i) => a.classList.toggle('on', i === cur));
+          rail.classList.toggle('show', cur >= 0);
+          const doc = document.documentElement;
+          const start = parts[0].offsetTop;
+          const p =
+            (scrollY + innerHeight * 0.35 - start) /
+            (doc.scrollHeight - innerHeight - start + innerHeight * 0.35);
+          rail.style.setProperty('--p', String(Math.max(0, Math.min(1, p))));
+        };
+        addEventListener('scroll', onScroll, { passive: true });
+        onScroll();
+
+        // Heading links: hover a heading, click # to copy a link to it.
+        parts.forEach((part) => {
+          const h = $('h2', part);
+          const a = document.createElement('a');
+          a.className = 'hash';
+          a.href = '#' + part.id;
+          a.textContent = '#';
+          a.setAttribute('aria-label', 'Copy a link to this section');
+          a.addEventListener('click', () => {
+            const url = location.origin + location.pathname + '#' + part.id;
+            navigator.clipboard?.writeText(url).then(() => {
+              a.textContent = '✓';
+              a.classList.add('done');
+              setTimeout(() => {
+                a.textContent = '#';
+                a.classList.remove('done');
+              }, 1200);
+            });
+          });
+          h.prepend(a);
+        });
+      })();
+    </script>
   </body>
 </html>
