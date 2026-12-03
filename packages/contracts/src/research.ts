@@ -182,8 +182,9 @@ export const ACT_NEEDS_PRIMARY_SOURCE =
 /** The report a Radar run files, once: `file_report`'s input. An act finding must cite a primary source. */
 export const FileReportInput = z
   .strictObject({
-    /** What the report covers, in a few words; the rail, Home and the report's title show it. */
-    name: Text(REPORT_NAME_MAX).optional(),
+    /** What the report covers, in a few words; the rail, Home and the title show it. Required, so a run that
+     * leaves it out is refused and files again with one. */
+    name: Text(REPORT_NAME_MAX),
     brief: Text(REPORT_BRIEF_MAX),
     findings: z.array(FileReportFinding).max(40),
     claims: z.array(ReportClaim).max(100),

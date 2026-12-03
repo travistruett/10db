@@ -370,7 +370,7 @@ export function fileResearchReport(
       state: ResearchRunState.Filed,
       endedAt: w.now,
       // A name the builder gave while the run worked stays.
-      name: run.name ?? report.name ?? null,
+      name: run.name ?? report.name,
       brief: report.brief,
       claims: report.claims.map((c) => ({ ...c, seenAt: c.seenAt ?? w.now })),
       setAside: report.setAside,
