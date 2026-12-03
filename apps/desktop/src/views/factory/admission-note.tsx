@@ -17,6 +17,8 @@ function pillFor(
       return { label: `${mac} Busy`, color: 'yellow' };
     case AdmissionHoldKind.Disk:
       return { label: 'Disk Low', color: 'yellow' };
+    case AdmissionHoldKind.Memory:
+      return { label: 'Memory Low', color: 'yellow' };
     case AdmissionHoldKind.LaneCap:
       return { label: 'Lanes Full', color: 'gray' };
   }
@@ -24,7 +26,7 @@ function pillFor(
 
 /**
  * A pill in Factory's title row saying new work waits on the Mac that runs it: a load that has stayed high, low free
- * disk, or the lane cap across all projects. It names the first hold; hovering it gives every hold's
+ * disk, short memory, or the lane cap across all projects. It names the first hold; hovering it gives every hold's
  * sentence. Nothing shows while nothing holds.
  */
 export function AdmissionNote() {

@@ -21,6 +21,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"capacity","kind":"card","label":"Other Caps"},
   {"section":"capacity","kind":"row","label":"Free Disk to Keep"},
   {"section":"capacity","kind":"row","label":"Gates at Once"},
+  {"section":"capacity","kind":"row","label":"Memory Floor"},
   {"section":"capacity","kind":"row","label":"Most Tasks at Once, per Account","description":"Set in each account's settings."},
   {"section":"capacity","kind":"row","label":"Most Tasks at Once, per Project","description":"Set in each project's General."},
   {"section":"capacity","kind":"row","label":"Tasks at Once"},

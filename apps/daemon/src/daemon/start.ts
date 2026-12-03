@@ -83,6 +83,7 @@ import {
   listLivePasses,
   listWorkstreamIdsInBatches,
   passOfBatch,
+  countLanes,
   listProjects,
   migrateDatabase,
   openDatabase,
@@ -416,7 +417,10 @@ import {
   createDiskHold,
   createLaneTempDirs,
   createLoadMonitor,
+  createMemoryHold,
+  engineFreeBytes,
   systemFreeBytes,
+  systemMemoryPressure,
   type LoadMonitorOptions,
 } from '../load';
 import { createLogger, openLogFile, rotateLogFile, type Logger } from '../log';
@@ -757,6 +761,15 @@ export interface DaemonOptions {
    * replaces the volume read (tests); absent, it reads the volume the worktree root is on.
    */
   readonly disk?: { readonly freeBytes?: () => number | null };
+  /**
+   * Watch memory pressure and the container engine's free memory and hold new lanes while it is short.
+   * Off unless given, so a test never reads the runner's memory; the entry point turns it on unless
+   * `TENDB_DISK=off`. `pressure` and `engineFreeBytes` replace the reads (tests).
+   */
+  readonly memory?: {
+    readonly pressure?: () => Promise<number | null>;
+    readonly engineFreeBytes?: () => Promise<number | null>;
+  };
   /** Recovery attempts, fix attempts, the gate timeout and the gate slots; merged over the runner defaults. */
   readonly limits?: Partial<RunnerLimits>;
   /** How long a lane lease lasts before the scheduler renews it. */
@@ -1567,15 +1580,36 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     inbox,
     logger: logger.child({ component: 'disk' }),
   });
+  // Short memory holds new lanes only, like low disk: a gate, a ship and a teardown are what free it.
+  const memoryHold = createMemoryHold({
+    // gateSlots is made below; the hold reads it only once started.
+    busy: () => countLanes(state.db).global > 0 || gateSlots.busy > 0,
+    floorBytes: () => capacitySettings(state.db).memoryFloorGb * 1_000_000_000,
+    pressure: opts.memory
+      ? (opts.memory.pressure ?? systemMemoryPressure)
+      : () => Promise.resolve(null),
+    engineFreeBytes: opts.memory
+      ? (opts.memory.engineFreeBytes ??
+        engineFreeBytes({
+          sockets: () => dockerAccess(homedir(), launcher.projectEnv()).sockets,
+          wanted: () => listProjects(state.db).some((project) => project.sandboxDocker),
+        }))
+      : () => Promise.resolve(null),
+    clock,
+    db: state.db,
+    inbox,
+    logger: logger.child({ component: 'memory' }),
+  });
   const laneCaps = opts.caps ?? {
     get global() {
       return capacitySettings(state.db).machineLaneCap;
     },
   };
-  // The one gate in front of new lanes: the load, free disk and the drain.
+  // The one gate in front of new lanes: the load, free disk, memory and the drain.
   const admission = createAdmission({
     load: loadGuard,
     disk: diskHold,
+    memory: memoryHold,
     drain: updateDrain,
     laneCap: () => laneCaps.global,
     db: state.db,
@@ -4804,6 +4838,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   gateCrashSweep.start();
   createdScheduler.requestTick();
   loadGuard.start();
+  memoryHold.start();
   prWatch.start();
   // After recovery: each workspace's watch first looks for the posts its sends left mid-flight, then reads replies.
   replyWatches.start();
@@ -4953,6 +4988,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       await createdRunner.stopAll('shutdown');
       // After the runner: a lane or gate held for load ends on its own stop, and nothing samples again.
       loadGuard.stop();
+      memoryHold.stop();
       updateDrain.stop();
       installHold.stop();
       // After every source that holds or releases a line: a pending timer must not write to the closed database.
