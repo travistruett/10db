@@ -6,8 +6,8 @@ import {
 import { createHash } from 'node:crypto';
 import { SECRET_CHARACTERS } from '@10db/contracts';
 import { z } from 'zod';
+import { KeychainService } from './keychain-service';
 
-export const KEYCHAIN_SERVICE = '10db';
 /** The Keychain account of the builder's Artificial Analysis key. */
 export const AA_KEY_ACCOUNT = 'artificial-analysis-api-key';
 /** The Keychain account of the builder's OpenRouter key. */
@@ -85,8 +85,13 @@ export class KeychainError extends Error {
   override readonly name = 'KeychainError';
 }
 
-/** Items in the login Keychain under service `10db`. Secrets are read when needed and never cached. */
+/**
+ * Items in the login Keychain under one service (`keychain-service.ts` picks it). Secrets are read when needed
+ * and never cached.
+ */
 export interface Keychain {
+  /** The service every item is kept under; a script that reads an item itself names it too. */
+  readonly service: string;
   /** The secret, or null when the item is missing or empty. */
   read(account: string): string | null;
   /** `read` without blocking the event loop, for a request or a decision that waits on it. */
@@ -117,11 +122,12 @@ export function keychainWith(
     Promise.resolve().then(() =>
       exec(command, args, { ...options, stdio: ['ignore', 'pipe', 'ignore'] }),
     ),
+  service: string = KeychainService.Dev,
 ): Keychain {
   const READ_ARGS = (account: string): string[] => [
     'find-generic-password',
     '-s',
-    KEYCHAIN_SERVICE,
+    service,
     '-a',
     account,
     '-w',
@@ -149,6 +155,7 @@ export function keychainWith(
     }
   };
   return {
+    service,
     read,
     async readAsync(account) {
       try {
@@ -173,7 +180,7 @@ export function keychainWith(
         // Interactive mode reads the command from standard input, so the secret is never on a command line.
         exec('/usr/bin/security', ['-i'], {
           encoding: 'utf8',
-          input: `add-generic-password -U -s ${KEYCHAIN_SERVICE} -a "${account}" -w "${secret}"\n`,
+          input: `add-generic-password -U -s ${service} -a "${account}" -w "${secret}"\n`,
           stdio: ['pipe', 'ignore', 'ignore'],
           timeout: KEYCHAIN_TIMEOUT_MS,
         });
@@ -188,15 +195,11 @@ export function keychainWith(
       if (!SAFE_ACCOUNT.test(account))
         throw new KeychainError(`${account} is not a Keychain account name 10db removes`);
       try {
-        exec(
-          '/usr/bin/security',
-          ['delete-generic-password', '-s', KEYCHAIN_SERVICE, '-a', account],
-          {
-            encoding: 'utf8',
-            stdio: ['ignore', 'ignore', 'ignore'],
-            timeout: KEYCHAIN_TIMEOUT_MS,
-          },
-        );
+        exec('/usr/bin/security', ['delete-generic-password', '-s', service, '-a', account], {
+          encoding: 'utf8',
+          stdio: ['ignore', 'ignore', 'ignore'],
+          timeout: KEYCHAIN_TIMEOUT_MS,
+        });
       } catch (error) {
         if (execFailure(error).status === ITEM_NOT_FOUND) return;
         throw new KeychainError(`Removing the Keychain item ${account} failed (${failure(error)})`);
@@ -205,10 +208,16 @@ export function keychainWith(
   };
 }
 
-export const systemKeychain: Keychain = keychainWith(execFileSync, execFileAsync);
+/** The login Keychain under `service`; the daemon's entry picks the service with `keychainServiceFor`. */
+export const systemKeychainFor = (service: KeychainService): Keychain =>
+  keychainWith(execFileSync, execFileAsync, service);
+
+/** The login Keychain under the service dev runs share: what a live test that writes real items uses. */
+export const devKeychain: Keychain = systemKeychainFor(KeychainService.Dev);
 
 /** For a daemon started without a Keychain (tests): nothing to read, and writing is refused. */
 export const unavailableKeychain: Keychain = {
+  service: KeychainService.Dev,
   read: () => null,
   readAsync: () => Promise.resolve(null),
   write: (account) => {

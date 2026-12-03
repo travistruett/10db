@@ -2486,7 +2486,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           apiKeyHelper:
             taken.apiKeyHelperAccount === null
               ? null
-              : apiKeyHelperCommand(taken.apiKeyHelperAccount),
+              : apiKeyHelperCommand(taken.keychainService, taken.apiKeyHelperAccount),
           // An API key with no helper stays in the env, where Claude Code would run in auto mode over it.
           keyInEnv:
             taken.scrub ||

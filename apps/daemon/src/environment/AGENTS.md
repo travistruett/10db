@@ -11,4 +11,10 @@
   variables, minus what the account sets), and where a key is read. It checks a keyed account's secret and holds no
   value: an API key or gateway key is read by the agent's `apiKeyHelper` from `apiKeyHelperAccount`, a Bedrock key
   by the script (`keychain`) with `scrub` set so the agent keeps it from the commands it runs.
+- Keychain service: `keychain-service.ts` alone names `KeychainService.Release` (`10db`, the builder's real secrets)
+  and picks it only for a bundled daemon (build-info.json) on the default data dir; every other daemon, test and
+  script uses `KeychainService.Dev` (`10db-dev`). No env var selects `10db`. A `Keychain` carries its `service`,
+  and anything that reads an item itself (the takeover script, Claude Code's `apiKeyHelper`) takes it from there.
+  A live test that writes real items uses `devKeychain`. `tests/repo/src/benchmarks-off.test.ts` checks both rules
+  (`docs/architecture/decisions/2026-12-02-dev-runs-keep-their-own-keychain-service.md`).
 - The Slack bot token is kept per workspace under Keychain account `slackBotAccount(teamId)` (`slack-bot:<teamId>`), written and read back by `PUT /slack/token` after `auth.test`; the signed-in workspaces are the `slack.workspaces` app setting and a project's binding is `slack.<projectId>` (`stakeholders/slack-workspaces.ts`). At startup `cleanUpSlackSignIns` deletes the old single `slack-bot` item and every Slack contact whose team is not signed in.

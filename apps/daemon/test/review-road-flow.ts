@@ -18,6 +18,7 @@ import {
 import { expect } from 'vitest';
 import { z } from 'zod';
 import {
+  KeychainService,
   REVIEW_CONTROL_TOKEN_ACCOUNT,
   REVIEW_DOOR_KEY_ACCOUNT,
   REVIEW_TUNNEL_TOKEN_ACCOUNT,
@@ -126,6 +127,7 @@ export interface MemoryKeychain extends Keychain {
 export function memoryKeychain(): MemoryKeychain {
   const items = new Map<string, string>();
   return {
+    service: KeychainService.Dev,
     read: (account) => items.get(account) ?? null,
     readAsync: (account) => Promise.resolve(items.get(account) ?? null),
     write: (account, secret) => {

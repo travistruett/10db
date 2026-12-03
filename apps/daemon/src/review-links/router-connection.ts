@@ -75,7 +75,8 @@ function missingPolicyOf(token: RouterCheckAnswer['token']): string | null {
  * This Mac's connection to its review router: Connect makes the install and keeps its three secrets in
  * the Keychain, Test holds the road and asks the router for one signed `hello`, Disconnect undoes both.
  * They run one at a time. Nothing is read or removed at start: the Keychain items are shared by every
- * daemon on the Mac, the `review.*` settings are one data dir's.
+ * daemon on the same service (dev daemons share theirs with each other, never with the installed app), and
+ * the `review.*` settings are one data dir's.
  */
 export function createRouterConnection(deps: {
   state: StateStore;

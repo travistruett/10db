@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { readAccountSecret, readAccountSecretAsync } from './account-secret';
 import { secretFingerprint, type Keychain } from './keychain';
+import { KeychainService } from './keychain-service';
 
 const SECRET = 'sk-or-v1-0123456789abcdef-NEVER-SHOWN';
 
 function keychain(items: Record<string, string>): Keychain {
   return {
+    service: KeychainService.Dev,
     read: (account) => items[account] ?? null,
     readAsync: (account) => Promise.resolve(items[account] ?? null),
     write: () => undefined,

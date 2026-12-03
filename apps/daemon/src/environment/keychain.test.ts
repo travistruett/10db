@@ -51,7 +51,7 @@ describe('keychainWith', () => {
     const write = security.calls[0];
     expect(write?.args).toEqual(['-i']);
     expect(String(write?.input)).toContain(
-      'add-generic-password -U -s 10db -a "account:acc_1" -w "sk-ant-SECRET-1234"',
+      'add-generic-password -U -s 10db-dev -a "account:acc_1" -w "sk-ant-SECRET-1234"',
     );
     for (const call of security.calls) expect(call.args.join(' ')).not.toContain('SECRET');
   });
@@ -98,7 +98,7 @@ describe('keychainWith', () => {
     expect(removal?.args).toEqual([
       'delete-generic-password',
       '-s',
-      '10db',
+      '10db-dev',
       '-a',
       'openrouter-api-key',
     ]);
@@ -175,7 +175,7 @@ describe('keychainWith', () => {
       expect(calls[0]).toEqual([
         'find-generic-password',
         '-s',
-        '10db',
+        '10db-dev',
         '-a',
         'openrouter-api-key',
         '-w',

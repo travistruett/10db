@@ -29,7 +29,7 @@ import {
   type Store,
 } from '@10db/db';
 import { inject } from 'vitest';
-import type { Keychain } from '../src/environment';
+import { KeychainService, type Keychain } from '../src/environment';
 import type { SandboxRuntime } from '../src/sandbox';
 import { buildTrustPolicy } from '../src/trust';
 
@@ -380,6 +380,7 @@ export async function waitForAsync<T>(
 export function createMemoryKeychain(items: Record<string, string> = {}): Keychain {
   const map = new Map(Object.entries(items));
   return {
+    service: KeychainService.Dev,
     read: (account) => map.get(account) ?? null,
     readAsync: (account) => Promise.resolve(map.get(account) ?? null),
     write: (account, secret) => {

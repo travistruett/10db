@@ -2,7 +2,7 @@
 
 Web Push to paired phones when a card needs the builder.
 
-- `vapid-keys.ts`: the host's VAPID key pair, one secret (`<public>.<private>`, base64url: the Keychain refuses quotes) in the login Keychain (service `10db`, account
+- `vapid-keys.ts`: the host's VAPID key pair, one secret (`<public>.<private>`, base64url: the Keychain refuses quotes) in the login Keychain (the daemon's service, account
   `web-push-vapid`). `ensure()` makes it on the first subscription or the first `GET /push/key`; `read()` never makes
   one, so the sender on a Mac nobody subscribed on touches no Keychain item. A new Mac makes its own; a phone
   holding a subscription made with another key is replaced when the app starts or This Device opens (`resyncPush`).
