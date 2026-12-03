@@ -68,6 +68,7 @@ describe('refusedRead', () => {
       ['*.ts,id_rsa', true],
       ['*.{ts,tsx}', false],
       ['*.[jt]s', false],
+      ['[]{]x,{.npm,.npmr}c,[]}]', true],
       ['[{]x,{.npm,.npmr}c,[}]', true],
       ['[{]x,{.npm,.npmr}c,\\}', true],
       ['*.ts,[{]x,{cred,xcred}entials.json,[}]', true],

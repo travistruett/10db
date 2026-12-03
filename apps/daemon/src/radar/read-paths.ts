@@ -117,9 +117,9 @@ export function globPieces(glob: string): string[] {
  * comma, brace and whitespace are judged as well as the brace-aware ones.
  */
 export function grepGlobRefused(glob: string): boolean {
-  // An escape or a bracket class holding a brace or comma is read whole by Claude Code's split and not by this
-  // one, so the two could cut the glob differently; such a glob is refused rather than modelled.
-  if (glob.includes('\\') || /\[[^\]]*[{},][^\]]*\]/.test(glob)) return true;
+  // An escape or a bracket class is read whole by Claude Code's split and not by this one, so with a brace or a
+  // comma in the glob the two could cut it differently; such a glob is refused rather than modelled.
+  if (glob.includes('\\') || (glob.includes('[') && /[{},]/.test(glob))) return true;
   const opens = glob.match(/\{/g)?.length ?? 0;
   const closes = glob.match(/\}/g)?.length ?? 0;
   if (opens !== closes) return true;
