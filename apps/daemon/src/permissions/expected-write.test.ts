@@ -154,6 +154,12 @@ describe('editResult', () => {
       ],
       ['a Write with no content', 'Write', {}, 'a'],
       ['a MultiEdit with a part that is no edit', 'MultiEdit', { edits: [1] }, 'a'],
+      [
+        'a replace_all Edit whose result would be too large to build',
+        'Edit',
+        { old_string: 'a', new_string: 'b'.repeat(70_000), replace_all: true },
+        'a'.repeat(1_000),
+      ],
     ];
     for (const [name, tool, input, current] of rows) {
       expect.soft(editResult(tool, input, current), name).toBeUndefined();
