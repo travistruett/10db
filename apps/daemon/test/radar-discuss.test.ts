@@ -45,6 +45,7 @@ it('Discuss on a finding or a report returns its chat, closed tab or not, and ma
   const radar = conversationOf(w.state.db, { kind: ConversationOwnerKind.Radar, id: started.id });
   if (radar === null) throw new Error('no conversation');
   runs.fileReport(radar.id, {
+    name: 'Caching',
     brief: 'One thing to try.',
     findings: [
       {
