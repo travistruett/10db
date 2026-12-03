@@ -30,7 +30,7 @@ export type AccountRow = typeof schema.accounts.$inferSelect;
 const DEFAULT_ACCOUNT_KEY = 'accounts.default';
 const Email = z.email();
 
-/** The Keychain account (service `10db`) that holds an account's secret. */
+/** The Keychain account (under the daemon's own service) that holds an account's secret. */
 export function accountSecretRef(id: AccountId): string {
   return `account:${id}`;
 }

@@ -38,6 +38,7 @@ import type { AccountLists } from '../catalogue';
 import type { Clock } from '../clock';
 import {
   AccountLaunchError,
+  accountItemLabel,
   KeychainError,
   secretFingerprint,
   signInCommandFor,
@@ -238,14 +239,31 @@ export function createAccountService(deps: {
       saved(id);
       return account;
     },
-    archive: (id) => deps.state.write((ctx) => archiveAccount(ctx, id)),
+    archive(id) {
+      // Archived first: a refused archive keeps its key, and a key that fails to go leaves the next start's
+      // tidy pass to report it.
+      const account = deps.state.write((ctx) => archiveAccount(ctx, id));
+      const { secretRef } = getAccountRow(db, id);
+      if (secretRef !== null) {
+        try {
+          deps.keychain.remove(secretRef);
+        } catch (error) {
+          if (!(error instanceof KeychainError)) throw error;
+          deps.logger.warn(
+            { accountId: id, error: error.name },
+            'the archived account’s key could not be removed from the Keychain',
+          );
+        }
+      }
+      return account;
+    },
     setSecret(id, input) {
       const { secret } = AccountSecretInput.parse(input);
       const row = getAccountRow(db, id);
       if (row.archived) throw new ConflictError(`Account "${row.label}" is archived`);
       if (row.secretRef === null) throw new InvalidError(`Account "${row.label}" takes no secret`);
       try {
-        deps.keychain.write(row.secretRef, secret);
+        deps.keychain.write(row.secretRef, secret, accountItemLabel(row.kind, row.label));
       } catch (error) {
         // Keychain messages name the item and the status, never the value.
         if (error instanceof KeychainError) throw new ConflictError(error.message);

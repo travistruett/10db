@@ -45,6 +45,7 @@ import {
   ReviewCardDetail,
   reviewRounds,
   Answerer,
+  AccountKind,
   type AccountId,
   type Rigor,
   type WatchpointHit,
@@ -110,7 +111,7 @@ import {
   HANDOFF_NUDGE_ACCOUNT,
   RESULT_NUDGE,
 } from '../briefing';
-import { createLauncher } from '../environment';
+import { accountItemLabel, createLauncher } from '../environment';
 import { createEventBus } from '../events';
 import { createFolderHold } from '../folder-hold';
 import { recordBreak } from '../mcp';
@@ -2426,7 +2427,11 @@ describe('accounts', () => {
         secret: 'sk-ant-api03-original-key',
       },
     );
-    engine.keychain.write(`account:${engine.project.accountId}`, 'sk-ant-api03-someone-elses');
+    engine.keychain.write(
+      `account:${engine.project.accountId}`,
+      'sk-ant-api03-someone-elses',
+      accountItemLabel(AccountKind.AnthropicApiKey, 'someone else'),
+    );
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
     await engine.runner.idle();

@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { silentLogger } from '../src/log';
 import { resolveSandboxRuntime } from '../src/paths';
 import { createDoorHost, gateDoorLaunch, type DoorLaunch } from '../src/review-door';
-import { REVIEW_DOOR_KEY_ACCOUNT, type Keychain } from '../src/environment';
+import { KeychainService, REVIEW_DOOR_KEY_ACCOUNT, type Keychain } from '../src/environment';
 import { cloudflaredProfile, createTunnel } from '../src/review-tunnel';
 import { claimSandboxTempRoot, ensurePrivateRoot, laneTempRoot } from '../src/sandbox';
 
@@ -154,6 +154,7 @@ describe.skipIf(!SEATBELT)('the review door under its launch (Seatbelt)', () => 
   it("leaves no token on disk when cloudflared's launch throws", async () => {
     const dataDir = join(root, 'Library', 'Application Support', '10db');
     const keychain: Keychain = {
+      service: KeychainService.Dev,
       read: () => null,
       readAsync: (account) =>
         Promise.resolve(
@@ -161,6 +162,7 @@ describe.skipIf(!SEATBELT)('the review door under its launch (Seatbelt)', () => 
         ),
       write: () => undefined,
       remove: () => undefined,
+      items: () => Promise.resolve([]),
     };
     const tunnel = createTunnel({
       dataDir,

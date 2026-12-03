@@ -16,7 +16,7 @@ import {
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ManualClock } from '../clock';
-import { REVIEW_CONTROL_TOKEN_ACCOUNT, type Keychain } from '../environment';
+import { KeychainService, REVIEW_CONTROL_TOKEN_ACCOUNT, type Keychain } from '../environment';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { silentLogger } from '../log';
 import { createControlClient } from './control-client';
@@ -74,10 +74,12 @@ beforeEach(() => {
   });
   const secrets = new Map([[REVIEW_CONTROL_TOKEN_ACCOUNT, `rc1.${INSTALL}.tag.secret`]]);
   const keychain: Keychain = {
+    service: KeychainService.Dev,
     read: (account) => secrets.get(account) ?? null,
     readAsync: (account) => Promise.resolve(secrets.get(account) ?? null),
     write: (account, secret) => void secrets.set(account, secret),
     remove: (account) => void secrets.delete(account),
+    items: () => Promise.resolve([]),
   };
   batch = [];
   acks = [];

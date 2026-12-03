@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TakeoverLaunch } from '../environment';
 import { claudeTakeoverCommand } from './claude-takeover';
-import { SECRET_VARIABLES } from '../environment';
+import { KeychainService, SECRET_VARIABLES } from '../environment';
 import type { TakeoverSpec } from './takeover-command';
 
 // Sessions spec §7.5: Claude's column of the command table.
@@ -11,6 +11,7 @@ const NONE: TakeoverLaunch = {
   unset: ['ANTHROPIC_API_KEY', 'CLAUDECODE'],
   unsetPrefixes: ['ANTHROPIC_DEFAULT_', 'CLAUDE_CODE_USE_', 'TENDB_'],
   keychain: [],
+  keychainService: KeychainService.Dev,
   apiKeyHelperAccount: null,
   scrub: false,
   model: 'claude-sonnet-5-5',

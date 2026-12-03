@@ -11,7 +11,7 @@ import {
   captureLoginEnv,
   createLauncher,
   ensureAgent,
-  systemKeychain,
+  devKeychain,
   accountAgentOf,
 } from '../environment';
 import { createLogger, silentLogger } from '../log';
@@ -53,7 +53,7 @@ async function liveSession(spec: {
   const launcher = createLauncher({
     base: login.vars,
     clientApp: '10db/live-test',
-    keychain: systemKeychain,
+    keychain: devKeychain,
   });
   const defaultAccount: AccountRow = {
     id: mintId('Account'),
@@ -132,7 +132,7 @@ async function livePlanSession(spec: { readonly prompt: string; readonly model?:
   const launcher = createLauncher({
     base: login.vars,
     clientApp: '10db/live-test',
-    keychain: systemKeychain,
+    keychain: devKeychain,
   });
   const defaultAccount: AccountRow = {
     id: mintId('Account'),

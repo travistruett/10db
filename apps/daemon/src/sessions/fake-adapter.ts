@@ -244,6 +244,7 @@ export class FakeAdapter implements AgentAdapter {
       unsetPrefixes: spec.launch.unsetPrefixes,
       set: spec.launch.set,
       keychain: spec.launch.keychain,
+      keychainService: spec.launch.keychainService,
       sources: [],
       argv: ['/usr/bin/true'],
     };

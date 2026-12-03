@@ -29,7 +29,7 @@ import {
   type Store,
 } from '@10db/db';
 import { inject } from 'vitest';
-import type { Keychain } from '../src/environment';
+import { KeychainService, type Keychain } from '../src/environment';
 import type { SandboxRuntime } from '../src/sandbox';
 import { buildTrustPolicy } from '../src/trust';
 
@@ -376,18 +376,22 @@ export async function waitForAsync<T>(
   }
 }
 
-/** A Keychain double at the `Keychain` interface: items live in memory, `items` seeds it. */
+/** A Keychain double at the `Keychain` interface: items live in memory, `items` seeds it (with no label). */
 export function createMemoryKeychain(items: Record<string, string> = {}): Keychain {
-  const map = new Map(Object.entries(items));
+  const map = new Map<string, { secret: string; label: string | null }>(
+    Object.entries(items).map(([account, secret]) => [account, { secret, label: null }]),
+  );
   return {
-    read: (account) => map.get(account) ?? null,
-    readAsync: (account) => Promise.resolve(map.get(account) ?? null),
-    write: (account, secret) => {
-      map.set(account, secret);
+    service: KeychainService.Dev,
+    read: (account) => map.get(account)?.secret ?? null,
+    readAsync: (account) => Promise.resolve(map.get(account)?.secret ?? null),
+    write: (account, secret, label) => {
+      map.set(account, { secret, label });
     },
     remove: (account) => {
       map.delete(account);
     },
+    items: () => Promise.resolve([...map].map(([account, { label }]) => ({ account, label }))),
   };
 }
 
