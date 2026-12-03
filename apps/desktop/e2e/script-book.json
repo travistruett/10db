@@ -978,6 +978,7 @@
         "do": "mcp",
         "tool": "file_report",
         "args": {
+          "name": "Lane profile tool list",
           "brief": "Claude Code now prints fewer built-in tools when a profile lists none it cannot use, so the lane profile can drop its long disallowed list.",
           "findings": [
             {
@@ -992,6 +993,7 @@
               "ifYouDont": "Lanes keep paying for the long list on every start.",
               "nextStep": "Remove the disallowed names the profile never reaches, and keep the sandbox's own list.",
               "evidencePaths": ["src/login.ts"],
+              "principle": "A lane's prompt names only what the lane can reach.",
               "sources": [
                 {
                   "url": "https://example.com/claude-code/changelog",
@@ -1013,10 +1015,34 @@
               "ifYouDont": "Start time stays as it is.",
               "nextStep": "Turn the flag on for one lane and compare start times.",
               "evidencePaths": [],
+              "decision": {
+                "question": "Should lanes defer tool schemas?",
+                "choice": "Try it on one lane first"
+              },
               "sources": [
                 {
                   "url": "https://example.com/claude-code/flags",
                   "title": "Claude Code flags",
+                  "kind": "lead"
+                }
+              ]
+            },
+            {
+              "verdict": "watch",
+              "title": "Watch the next Claude Code release for prompt changes",
+              "lenses": ["cost"],
+              "size": "small",
+              "confidence": "low",
+              "whatChanged": "A later release may change how long the default prompt is.",
+              "whereItTouches": "The lane profile in `src/login.ts` sets its own prompt.",
+              "ifYouDo": "You hear about it when it ships.",
+              "ifYouDont": "Nothing changes now.",
+              "nextStep": "Read the next release's notes.",
+              "evidencePaths": [],
+              "sources": [
+                {
+                  "url": "https://example.com/claude-code/changelog",
+                  "title": "Claude Code changelog",
                   "kind": "lead"
                 }
               ]

@@ -10,6 +10,7 @@ import {
   KnowledgeScope,
   RADAR_VIA,
   ResearchRunState,
+  type FindingDecisionBody,
   type FindingDiscussBody,
   type FindingNotDoingBody,
   type FindingPrincipleBody,
@@ -28,6 +29,7 @@ import {
   getProject,
   getResearchTopic,
   listResearchFindings,
+  renameResearchRun,
   reopenResearchFinding,
   setChatTitle,
   requireResearchFinding,
@@ -64,11 +66,15 @@ export interface RadarTriage {
   task(id: ResearchFindingId, body: FindingTaskBody): Promise<ResearchFindingDto>;
   notDoing(id: ResearchFindingId, body: FindingNotDoingBody): ResearchFindingDto;
   principle(id: ResearchFindingId, body: FindingPrincipleBody): ResearchFindingDto;
+  /** Records a decision the run proposed for the finding. */
+  decision(id: ResearchFindingId, body: FindingDecisionBody): ResearchFindingDto;
   discuss(id: ResearchFindingId, body: FindingDiscussBody): ResearchFindingDto;
-  /** A Plan chat about the whole report; changes no finding. */
+  /** A chat about the whole report; changes no finding. */
   discussReport(id: ResearchRunId, body: ReportDiscussBody): ReportDiscussDto;
   /** Archives a settled one-off check or brings it back; an archived report's open card closes. */
   archiveRun(id: ResearchRunId, archived: boolean): ResearchRunDto;
+  /** Names a report for the builder, over the name the run filed. */
+  rename(id: ResearchRunId, name: string): ResearchRunDto;
   reopen(id: ResearchFindingId): ResearchFindingDto;
   forTask(taskId: TaskId): TaskRadarFindingDto;
 }
@@ -206,15 +212,29 @@ export function createRadarTriage(
       return settle(id, { state: FindingState.Principled, principleId: written.id });
     },
 
+    decision(id, body) {
+      const { finding, run } = actionable(id);
+      const written = deps.services.recordDecision(placeOf(finding, run), {
+        scope: run.targetScope,
+        question: body.question,
+        choice: body.choice,
+        rationale: body.rationale,
+        source: source(finding),
+      });
+      if ('dryRun' in written) throw new InvalidError('The decision was not written.');
+      return settle(id, { state: FindingState.Decided, decisionId: written.id, reopenWhen: null });
+    },
+
     discuss(id, body) {
       const { finding, run } = actionable(id);
       if (body.projectId !== undefined && !run.projectIds.includes(body.projectId))
         throw new InvalidError('Discuss it in one of the projects this report read.');
       const chat = deps.chat.create({
         projectId: body.projectId ?? finding.projectId ?? firstProject(run),
+        // No model asks for the account's default for a chat; the builder picks another in the docked chat.
         model: null,
         tabPosition: deps.chat.open().length,
-        plan: true,
+        plan: false,
       });
       deps.chat.send(chat.conversationId, {
         // The finding's own text, title included, is research output from the web, so it is read through a tool
@@ -242,9 +262,10 @@ export function createRadarTriage(
         throw new InvalidError('Discuss it in one of the projects this report read.');
       const chat = deps.chat.create({
         projectId: body.projectId ?? firstProject(run),
+        // No model asks for the account's default for a chat; the builder picks another in the docked chat.
         model: null,
         tabPosition: deps.chat.open().length,
-        plan: true,
+        plan: false,
       });
       deps.chat.send(chat.conversationId, {
         // The report's text is research output from the web, so it is read through a tool that labels it
@@ -262,7 +283,7 @@ export function createRadarTriage(
         setChatTitle(
           ctx,
           chat.id,
-          cutTitle(topic !== null && topic.name !== '' ? topic.name : run.input),
+          cutTitle(run.name ?? (topic !== null && topic.name !== '' ? topic.name : run.input)),
           ChatTitleSource.Builder,
         );
       });
@@ -274,6 +295,11 @@ export function createRadarTriage(
       const run = runOf(id);
       if (archived) deps.archived(run);
       return run;
+    },
+
+    rename(id, name) {
+      state.write((ctx) => renameResearchRun(ctx, id, name));
+      return runOf(id);
     },
 
     reopen(id) {

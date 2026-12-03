@@ -34,6 +34,8 @@ const FIELDS: readonly BriefField[] = [
   'accountId',
   'capTokens',
   'tellMe',
+  'model',
+  'effort',
 ];
 
 /**

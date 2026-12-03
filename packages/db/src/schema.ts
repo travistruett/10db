@@ -218,6 +218,7 @@ import type {
   FindingLens,
   FindingSize,
   FindingSource,
+  ProposedDecision,
   FindingState,
   FindingVerdict,
   StoredClaim,
@@ -3679,6 +3680,11 @@ export const researchRuns = sqliteTable(
       .references(() => researchTopics.id, { onDelete: 'set null' }),
     /** When the builder archived a one-off check; null while the rail and Home show it. */
     archivedAt: text('archived_at'),
+    /** What the report is called: the name the run filed, or the builder's rename. */
+    name: text('name'),
+    /** The model and effort the run launches on; null is the account's default. */
+    model: text('model'),
+    effort: text('effort').$type<Effort>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -3719,6 +3725,9 @@ export const researchTopics = sqliteTable(
     releaseError: text('release_error'),
     /** The conversation that fills a draft. */
     chatId: text('chat_id').$type<ChatId>(),
+    /** The model and effort the topic's runs launch on; null is the account's default. */
+    model: text('model'),
+    effort: text('effort').$type<Effort>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -3752,6 +3761,10 @@ export const researchFindings = sqliteTable(
       .$type<ProjectId>()
       .references(() => projects.id),
     sources: text('sources', { mode: 'json' }).$type<FindingSource[]>().notNull(),
+    /** A principle the run proposed for this finding, written for Keep as Principle; null when it proposed none. */
+    proposedPrinciple: text('proposed_principle'),
+    /** A decision the run proposed, written for Record a Decision; null when it proposed none. */
+    proposedDecision: text('proposed_decision', { mode: 'json' }).$type<ProposedDecision>(),
     state: text('state').$type<FindingState>().notNull(),
     taskId: text('task_id')
       .$type<TaskId>()

@@ -121,7 +121,7 @@ export function createChatApiServices(deps: {
         deps.folderHold.holders(projectId),
       );
     },
-    chatModels: (projectId) => chat.models(projectId),
+    chatModels: (projectId, accountId) => chat.models(projectId, accountId),
     fullAccessPreview: (id) => chat.fullAccessPreview(id),
     sessionsSettings: () => sessionsSettings(state.db),
     setSessionsSettings: (input) => setSessionsSettings(state, input),

@@ -3,10 +3,11 @@ import { Button, Menu, Text } from '@mantine/core';
 import { IconChevronDown, IconMessages } from '@tabler/icons-react';
 import { useDiscussReport } from '../../daemon/radar-queries';
 import { useOpenSessionNotice } from '../sessions/open-session';
+import { useOpenDiscussion } from './report-discussion';
 import { ProjectItems } from './finding-actions';
 import { readProjects } from './finding-projects';
 
-/** Opens a Plan chat about the whole report; a project menu asks which when the run read several. */
+/** Opens a chat about the whole report beside it; a project menu asks which when the run read several. */
 export function DiscussReport({
   run,
   projects,
@@ -17,11 +18,13 @@ export function DiscussReport({
 }) {
   const discuss = useDiscussReport(run.id);
   const { open, notice } = useOpenSessionNotice();
+  const dock = useOpenDiscussion();
   const read = readProjects(run, projects);
   const discussIn = (project: ProjectViewDto | null): void => {
     discuss.mutate(project?.id ?? null, {
       onSuccess: ({ chatId }) => {
-        open(chatId);
+        if (dock === null) open(chatId);
+        else dock(chatId, 'report');
       },
     });
   };

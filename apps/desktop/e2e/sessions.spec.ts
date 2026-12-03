@@ -1152,6 +1152,17 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await page.getByRole('option').filter({ hasText: 'sessions-radar' }).click();
   await expect(field).toContainText('sessions-radar');
   await expect(field).not.toContainText('projects');
+  // The model chip is the Sessions one, over the project's account; it is off for All projects.
+  const chip = page
+    .getByRole('region', { name: 'Research It' })
+    .getByRole('button', { name: 'Model and effort' });
+  await expect(chip).toBeVisible();
+  await field.click();
+  await page.getByRole('option').filter({ hasText: 'All projects' }).click();
+  await expect(chip).toHaveCount(0);
+  await field.click();
+  await page.getByRole('option').filter({ hasText: 'sessions-radar' }).click();
+  await expect(chip).toBeVisible();
   await scan(page, [1280, 480], 'Radar, empty');
 
   // Enter is a new line, ⌘↵ submits and the page goes to the report, which shows the run and then the report.
@@ -1162,6 +1173,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
     timeout: 60_000,
   });
   // Every item is a tagged row, set-aside ones too, with a chip per tag; a row opens in the drawer.
+  await expect(page.getByRole('heading', { name: 'Lane profile tool list' }).first()).toBeVisible();
   const actRow = page.getByRole('button', { name: /Drop the lane profile's disallowed list/ });
   await expect(page.getByText('Act 1', { exact: true })).toBeVisible();
   await expect(page.getByText('Filtered 1', { exact: true })).toBeVisible();
@@ -1178,7 +1190,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   // Home now lists the report to read, and the panel's Home row counts it.
   await page.goto('/radar');
   const toRead = page.getByRole('region', { name: 'Reports' });
-  await expect(toRead.getByText('Should the lane profile list fewer entries?')).toBeVisible();
+  await expect(toRead.getByText('Lane profile tool list')).toBeVisible();
   await expect(page.getByRole('heading', { name: '1 report to read', level: 1 })).toBeVisible();
   await expect(
     page.getByRole('navigation', { name: 'Radar panel' }).getByText('1 to read'),
@@ -1186,7 +1198,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   // A rail row's ⋯ holds what the report page's ⋯ does.
   const railRow = page
     .getByRole('navigation', { name: 'Radar panel' })
-    .getByRole('link', { name: /Should the lane profile/ });
+    .getByRole('link', { name: /Lane profile tool list/ });
   await railRow.hover();
   await page.getByRole('button', { name: 'Report actions' }).click();
   await expect(page.getByRole('menuitem', { name: 'Run Again' })).toBeVisible();
@@ -1195,9 +1207,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
 
   // The Inbox holds a card that opens the report, and it closes once every finding is acted on.
   await page.goto('/inbox');
-  const reportCard = page
-    .getByText('Report ready: Should the lane profile list fewer entries?')
-    .first();
+  const reportCard = page.getByText('Report ready: Lane profile tool list').first();
   await expect(reportCard).toBeVisible();
   // Earlier tests in the shard leave other cards open, so the detail pane shows this one only once chosen.
   await reportCard.click();
@@ -1207,15 +1217,25 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   // Make a Task is one click in the finding's drawer; its bottom then says what it became, and Open Task opens
   // the task with Why This Exists.
   await actRow.click();
+  // Make a Task is a split button; its menu offers only what the run proposed for this finding, already written.
+  await finding.getByRole('button', { name: 'More ways to act on this finding' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Record a Decision' })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Keep as Principle' }).click();
+  const keep = page.getByRole('dialog', { name: 'Keep as Principle' });
+  await expect(keep.getByRole('textbox').first()).toHaveValue(
+    "A lane's prompt names only what the lane can reach.",
+  );
+  await keep.getByRole('button', { name: 'Cancel' }).click();
+  await expect(keep).toHaveCount(0);
   await finding.getByRole('button', { name: 'Make a Task', exact: true }).click();
   await expect(finding.getByText('Task made · in sessions-radar')).toBeVisible();
-  await expect(page.getByText('1 of 2 decided')).toBeVisible();
+  await expect(page.getByText('1 of 3 decided')).toBeVisible();
   await expect(actRow).toContainText('Task made');
   await finding.getByRole('button', { name: 'Open Task' }).click();
   await expect(page).toHaveURL(/task=tsk_/);
   const why = page.getByTestId('radar-why');
   await expect(why).toBeVisible();
-  await expect(why.getByText('Should the lane profile list fewer entries?')).toBeVisible();
+  await expect(why.getByText('Lane profile tool list')).toBeVisible();
   await expect(why.getByText("Drop the lane profile's disallowed list")).toBeVisible();
   await expect(why.getByText('Lanes start with a shorter prompt.')).toBeVisible();
   await expectAccessible(page, 'the task drawer with Why This Exists');
@@ -1227,6 +1247,28 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   const tryRow = page.getByRole('button', { name: /Try the new tool search flag on one lane/ });
   await finding.getByRole('button', { name: 'Next finding' }).click();
   await expect(finding.getByText('Try the new tool search flag on one lane')).toBeVisible();
+  await finding.getByRole('button', { name: 'More ways to act on this finding' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Keep as Principle' })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Record a Decision' }).click();
+  const record = page.getByRole('dialog', { name: 'Record a Decision' });
+  await expect(record.getByRole('textbox', { name: 'Question' })).toHaveValue(
+    'Should lanes defer tool schemas?',
+  );
+  await expect(record.getByRole('textbox', { name: 'Choice' })).toHaveValue(
+    'Try it on one lane first',
+  );
+  // The scope is the run's, said as a line, not a choice.
+  await expect(record.getByText(/^Saved as a decision for /)).toBeVisible();
+  await record.getByRole('button', { name: 'Record Decision' }).click();
+  await expect(record).toHaveCount(0);
+  await expect(finding.getByText('Decided · Try it on one lane first')).toBeVisible();
+  await expect(page.getByText('2 of 3 decided')).toBeVisible();
+
+  // A watch finding takes Not Now, which wants a reason; then the row says what it became.
+  const watchRow = page.getByRole('button', {
+    name: /Watch the next Claude Code release for prompt changes/,
+  });
+  await finding.getByRole('button', { name: 'Next finding' }).click();
   await finding.getByRole('button', { name: 'Not Now' }).click();
   const dialog = page.getByRole('dialog', { name: 'Not Now' });
   await dialog.getByRole('button', { name: 'Save Decision' }).click();
@@ -1236,18 +1278,19 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await dialog.getByRole('textbox', { name: 'Reason' }).press('Meta+Enter');
   await expect(dialog).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await expect(tryRow).toContainText('Not now');
-  await expect(page.getByText('2 of 2 decided')).toBeVisible();
+  await expect(watchRow).toContainText('Not now');
+  await expect(tryRow).toContainText('Decided');
+  await expect(page.getByText('3 of 3 decided')).toBeVisible();
 
   // With nothing left to read the Home row's count goes, the one-off stays under its project's folder, and
   // the Inbox card is gone.
   const panel = page.getByRole('navigation', { name: 'Radar panel' });
   await expect(panel.getByText('to read')).toHaveCount(0);
-  await expect(panel.getByText('Should the lane profile list fewer entries?')).toBeVisible();
+  await expect(panel.getByText('Lane profile tool list')).toBeVisible();
   await page.goto('/inbox');
   // The list is drawn before its absence means anything.
   await expect(page.getByRole('radiogroup', { name: 'Inbox state' })).toBeVisible();
-  await expect(page.getByText('Report ready: Should the lane profile')).toHaveCount(0);
+  await expect(page.getByText('Report ready: Lane profile')).toHaveCount(0);
 
   // Archive hides the one-off from the rail and Home; its URL still reads, says Archived, and Unarchive
   // brings it back.
@@ -1257,16 +1300,30 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await railRow.hover();
   await page.getByRole('button', { name: 'Report actions' }).click();
   await page.getByRole('menuitem', { name: 'Archive' }).click();
-  await expect(panel.getByText('Should the lane profile list fewer entries?')).toHaveCount(0);
+  await expect(panel.getByText('Lane profile tool list')).toHaveCount(0);
   await expect(
-    page.getByRole('region', { name: 'Reports' }).getByText('Should the lane profile'),
+    page.getByRole('region', { name: 'Reports' }).getByText('Lane profile tool list'),
   ).toHaveCount(0);
   await page.goto(reportHref ?? '/radar');
   await expect(page.getByText('Archived', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'More' }).click();
   await page.getByRole('menuitem', { name: 'Unarchive' }).click();
   await expect(page.getByText('Archived', { exact: true })).toHaveCount(0);
-  await expect(panel.getByText('Should the lane profile list fewer entries?')).toBeVisible();
+  await expect(panel.getByText('Lane profile tool list')).toBeVisible();
+
+  // Rename is in the report's ⋯: the builder's name replaces the run's in the title and the rail.
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  const renaming = page.getByRole('dialog', { name: 'Rename Report' });
+  await expect(renaming.getByRole('textbox', { name: 'Report name' })).toHaveValue(
+    'Lane profile tool list',
+  );
+  await renaming.getByRole('textbox', { name: 'Report name' }).fill('Lane prompts, trimmed');
+  await renaming.getByRole('button', { name: 'Save' }).click();
+  await expect(renaming).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Lane prompts, trimmed' }).first()).toBeVisible();
+  await expect(panel.getByText('Lane prompts, trimmed')).toBeVisible();
+  await expect(panel.getByText('Lane profile tool list')).toHaveCount(0);
 
   // New Topic is a stepper over real inputs, saved field by field as a draft; the assistant is offered, named for
   // the account it runs on (a Claude plan here), not started.
@@ -1336,9 +1393,17 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   ).toBeVisible({
     timeout: 60_000,
   });
-  // Discuss Report opens a Plan session about the whole report.
+  // Discuss Report docks a conversation beside the report, so the builder never leaves Radar; its setup message
+  // is hidden.
   await page.getByRole('button', { name: 'Discuss Report' }).click();
-  await expect(page).toHaveURL(/\/sessions\?.*chat=/);
+  const discussion = page
+    .getByRole('complementary', { name: 'Discussion' })
+    .or(page.getByRole('dialog', { name: 'Discussion' }));
+  await expect(discussion.getByRole('textbox', { name: /^Ask/ })).toBeVisible({ timeout: 60_000 });
+  await expect(page).toHaveURL(/\/radar\/runs\/rrn_/);
+  await expect(page.getByText("Let's talk about this Radar report")).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close Discussion' }).click();
+  await expect(discussion).toHaveCount(0);
   await page.goto('/radar');
   await panel.locator('a[href^="/radar/topics/rtp_"]', { hasText: 'Short lane prompts' }).click();
   await expect(page).toHaveURL(/\/radar\/topics\/rtp_/);

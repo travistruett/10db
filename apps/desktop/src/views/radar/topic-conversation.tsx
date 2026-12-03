@@ -1,8 +1,14 @@
-import { ConversationState, type ChatDto, type ConversationItemDto } from '@10db/contracts';
-import { Alert, Box, Text } from '@mantine/core';
-import { useState } from 'react';
+import {
+  ConversationState,
+  type ChatDto,
+  type ConversationItemDto,
+  type Effort,
+} from '@10db/contracts';
+import { Alert, Box, Group, Text } from '@mantine/core';
+import { useState, type ReactNode } from 'react';
 import { ConversationList, toolDoing, WorkingLine } from '../../conversation';
 import { Composer } from '../../conversation/composer';
+import { ModelMenu } from '../../conversation/model-menu';
 import { composerPhase } from '../../conversation/composer-phase';
 import { ConversationLayout } from '../../conversation/conversation-layout';
 import { hasContent, type Draft } from '../../conversation/drafts';
@@ -15,6 +21,7 @@ import {
   useConversationCards,
 } from '../../conversation/permission-request';
 import type { Streaming } from '../../conversation/working-line';
+import { useChatModels, usePatchChat } from '../../daemon/chat-queries';
 import {
   useConversation,
   useConversationItemsState,
@@ -27,11 +34,26 @@ import { useDaemonStatus } from '../../daemon/provider';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { draftKey, useSessionDraft } from '../sessions/session-drafts';
 
-/** The conversation's first line: 10db's own setup message, which the builder did not write. */
-const SETUP_FIRST_LINE = 'New Topic draft';
+/** What a docked conversation says about itself, and which setup message it hides. */
+export interface DockedCopy {
+  /** The conversation region's name. */
+  readonly label: string;
+  /** 10db's own setup message, which the builder did not write: the first message and nothing else. */
+  readonly setup: RegExp;
+  /** What the composer asks, given the agent's name when known. */
+  readonly placeholder: (assistant: string | null) => string;
+  /** What shows above the first reply; null for nothing. */
+  readonly intro: ((assistant: string | null) => ReactNode) | null;
+  /** The model chip in the composer, for a conversation the builder may run on another model. */
+  readonly modelChip: boolean;
+}
 
-function Intro({ assistant }: { readonly assistant: string | null }) {
-  return (
+export const TOPIC_COPY: DockedCopy = {
+  label: 'New Topic conversation',
+  setup: /^New Topic draft/,
+  placeholder: (assistant) =>
+    assistant === null ? 'Ask about this topic' : `Ask ${assistant} about this topic`,
+  intro: (assistant) => (
     <Box px="md" pt="md">
       <Text size="sm" c="var(--mantine-color-bright)">
         Ask for suggestions: measures, files to read first, sources or a rhythm.
@@ -41,6 +63,68 @@ function Intro({ assistant }: { readonly assistant: string | null }) {
         agree.
       </Text>
     </Box>
+  ),
+  modelChip: false,
+};
+
+/** What a report's or a finding's discussion is about. */
+export type DiscussionAbout = 'report' | 'finding';
+
+/**
+ * A report's or a finding's discussion. Its setup message is the fixed one the daemon sends (a line naming the id,
+ * then "Let's talk about this Radar …"), so a message of the builder's own that starts with "Radar" still shows.
+ */
+export function discussionCopy(about: DiscussionAbout): DockedCopy {
+  return {
+    label: 'Radar discussion',
+    setup: /^Radar (finding|report) \S+\n\nLet's talk about this Radar (finding|report)\./,
+    placeholder: (assistant) =>
+      assistant === null ? `Ask about this ${about}` : `Ask ${assistant} about this ${about}`,
+    intro: null,
+    modelChip: true,
+  };
+}
+
+/** The Sessions model chip for a docked chat: a change takes effect between turns. */
+function DockedModel({
+  chat,
+  model,
+  effort,
+  busy,
+}: {
+  readonly chat: ChatDto;
+  readonly model: string | null;
+  readonly effort: Effort | null;
+  readonly busy: boolean;
+}) {
+  const models = useChatModels(chat.projectId);
+  const patch = usePatchChat();
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const offered = models.data?.offered ?? [];
+  if (offered.length === 0) return null;
+  return (
+    <Group gap={4} wrap="nowrap">
+      <ModelMenu
+        offered={offered}
+        default={models.data?.default ?? null}
+        picked={model}
+        effort={effort}
+        busy={busy}
+        pending={patch.isPending}
+        error={refusal}
+        onPick={(next, nextEffort) => {
+          setRefusal(null);
+          patch.mutate(
+            { chatId: chat.id, model: next, effort: nextEffort },
+            {
+              onError: (error) => {
+                setRefusal(error.message);
+              },
+            },
+          );
+        }}
+      />
+    </Group>
   );
 }
 
@@ -51,24 +135,24 @@ const WORKING_STATES: ReadonlySet<string> = new Set([
   'stopping',
 ]);
 
-/** Hides the setup message; every other item is the conversation kit's to draw. */
-function ownItem(item: ConversationItemDto): ConversationEntry | null | undefined {
-  if (item.kind === 'message' && item.text.startsWith(SETUP_FIRST_LINE)) return null;
-  return undefined;
-}
-
 /**
- * New Topic's optional conversation: the agent suggests, the builder agrees, and an agreed field is written into
- * the form. It is a Plan-style chat in the draft's first project, drawn without the session's own bar.
+ * A chat docked beside a Radar page, drawn without the session's own bar. New Topic's is a Plan-style chat in
+ * the draft's first project: the agent suggests, the builder agrees, and an agreed field is written into the
+ * form. A report's or a finding's is an ordinary chat about it. Either hides its setup message.
  */
 export function TopicConversation({
   chat,
   assistant,
+  copy = TOPIC_COPY,
 }: {
   readonly chat: ChatDto;
   /** Claude or Codex; null while unknown. */
   readonly assistant: string | null;
+  readonly copy?: DockedCopy;
 }) {
+  /** Hides the setup message; every other item is the conversation kit's to draw. */
+  const ownItem = (item: ConversationItemDto): ConversationEntry | null | undefined =>
+    item.kind === 'message' && copy.setup.test(item.text) ? null : undefined;
   const conversation = useConversation(chat.conversationId).data ?? chat.conversation;
   const { items, loading } = useConversationItemsState(chat.conversationId);
   const live = useConversationLive(chat.conversationId);
@@ -126,7 +210,7 @@ export function TopicConversation({
   });
   return (
     <ConversationLayout
-      label="New Topic conversation"
+      label={copy.label}
       footer={
         <>
           <WorkingLine
@@ -150,17 +234,19 @@ export function TopicConversation({
                 setDraft(next);
               }}
               capabilities={caps}
-              phase={
-                working
-                  ? phase
-                  : {
-                      ...phase,
-                      placeholder:
-                        assistant === null
-                          ? 'Ask about this topic'
-                          : `Ask ${assistant} about this topic`,
-                    }
-              }
+              phase={working ? phase : { ...phase, placeholder: copy.placeholder(assistant) }}
+              {...(copy.modelChip && caps.modelSwitch !== 'none'
+                ? {
+                    modelControl: (
+                      <DockedModel
+                        chat={chat}
+                        model={conversation.model}
+                        effort={conversation.effort}
+                        busy={working}
+                      />
+                    ),
+                  }
+                : {})}
               label={assistant === null ? 'Ask' : `Ask ${assistant}`}
               disabledReason={
                 daemon.kind === 'reconnecting' ? 'Reconnecting… your message stays here.' : null
@@ -188,7 +274,7 @@ export function TopicConversation({
           <PageLoading shape={PageLoadingShape.Lines} label="Loading the conversation" />
         </Box>
       ) : null}
-      {agentSpoke ? null : <Intro assistant={assistant} />}
+      {agentSpoke || copy.intro === null ? null : copy.intro(assistant)}
       <ConversationList
         entries={entries}
         highlight={null}

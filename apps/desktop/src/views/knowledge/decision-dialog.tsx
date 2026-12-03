@@ -1,5 +1,5 @@
 import { KnowledgeScope, type KnowledgeTarget, type ProjectViewDto } from '@10db/contracts';
-import { Button, Stack, Textarea, TextInput } from '@mantine/core';
+import { Button, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { useId, useState, type SyntheticEvent } from 'react';
 import { FormModal } from '../../shell/form-modal';
 import { TargetSelect } from './target-select';
@@ -20,6 +20,7 @@ export function DecisionDialog({
   title,
   submitLabel,
   initial,
+  fixedTarget,
   pending,
   error,
   onSubmit,
@@ -29,6 +30,8 @@ export function DecisionDialog({
   readonly title: string;
   readonly submitLabel: string;
   readonly initial?: DecisionFields;
+  /** Where the decision goes, said as a line in place of the scope choice, for a caller that decides it. */
+  readonly fixedTarget?: string;
   readonly pending: boolean;
   readonly error: string | null;
   readonly onSubmit: (fields: DecisionFields) => void;
@@ -100,7 +103,13 @@ export function DecisionDialog({
               setRationale(e.currentTarget.value);
             }}
           />
-          <TargetSelect project={project} value={target} onChange={setTarget} />
+          {fixedTarget === undefined ? (
+            <TargetSelect project={project} value={target} onChange={setTarget} />
+          ) : (
+            <Text size="xs" c="dimmed">
+              {fixedTarget}
+            </Text>
+          )}
         </Stack>
       </form>
     </FormModal>

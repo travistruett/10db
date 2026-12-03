@@ -41,7 +41,7 @@ function kindLabel(task: BackgroundTaskDto): string {
 }
 
 export interface BackgroundTasksProps {
-  readonly capabilities: Pick<AgentCapabilitiesDto, 'backgroundTasks' | 'label'>;
+  readonly capabilities: Pick<AgentCapabilitiesDto, 'backgroundTasks'>;
   readonly tasks: readonly BackgroundTaskDto[];
   /** A card waits on the builder: the list starts folded, so the question keeps the room. */
   readonly cardWaiting?: boolean;
@@ -49,8 +49,7 @@ export interface BackgroundTasksProps {
 
 /**
  * The commands and subagents a chat's session started that still run, above the composer. It folds
- * to its heading and scrolls inside a height cap. An agent that reports none says so in one dim line
- * instead of drawing an empty panel.
+ * to its heading and scrolls inside a height cap. An agent that reports none draws nothing.
  */
 export function BackgroundTasks({
   capabilities,
@@ -59,14 +58,7 @@ export function BackgroundTasks({
 }: BackgroundTasksProps) {
   const [picked, setPicked] = useState<boolean | null>(null);
   const folded = picked ?? cardWaiting;
-  if (!capabilities.backgroundTasks)
-    return (
-      <Box px="md" py={4} data-background-tasks="unavailable" style={{ flex: 'none' }}>
-        <Text size="xs" c="dimmed">
-          {capabilities.label} doesn’t report background tasks.
-        </Text>
-      </Box>
-    );
+  if (!capabilities.backgroundTasks) return null;
   if (tasks.length === 0) return null;
   return (
     <Box
