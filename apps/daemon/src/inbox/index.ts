@@ -119,12 +119,7 @@ export { causeFor, planAttach, SymptomKind, type Symptom } from './cause';
 export { createGateCrashes, type GateCrashes } from './gate-crash-reports';
 export { createGateCrashSweep } from './gate-crash-sweep';
 export { createGateCrashAnswers } from './gate-crash-answers';
-export {
-  attachToGateCrashCause,
-  crashedFoldKey,
-  GateCrashAnswer,
-  gateCrashKey,
-} from './gate-crash-cause';
+export { attachToGateCrashCause, crashedFoldKey } from './gate-crash-cause';
 export {
   flagFailedRun,
   noteOnFailedCard,
