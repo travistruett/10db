@@ -172,6 +172,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /benchmarks/models',
   'GET /benchmarks/status',
   'GET /chats',
+  'GET /chats/:chatId',
   'GET /chats/:chatId/changes',
   'GET /chats/:chatId/work',
   'GET /chats/recent',

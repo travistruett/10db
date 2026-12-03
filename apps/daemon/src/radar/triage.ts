@@ -22,7 +22,6 @@ import {
   type ResearchRunDto,
   type ReportDiscussBody,
   type ReportDiscussDto,
-  type ChatDto,
   type ChatId,
   type ResearchRunId,
   type TaskId,
@@ -56,12 +55,7 @@ import { findingTaskDefaults, untrustedFindingBlock } from './finding-text';
 export interface RadarTriageDeps {
   readonly state: StateStore;
   readonly services: Pick<ApiServices, 'createTask' | 'recordDecision' | 'createPrinciple'>;
-  /** What Discuss needs of the chat service: a chat made, one looked up, and how many tabs are open. */
-  readonly chat: {
-    create(input: Parameters<ChatService['create']>[0]): Pick<ChatDto, 'id' | 'conversationId'>;
-    get(id: ChatId): Pick<ChatDto, 'archivedAt'>;
-    open(): readonly unknown[];
-  };
+  readonly chat: Pick<ChatService, 'create' | 'get' | 'open'>;
   /** Told after a triage or a reopen, so a report with nothing open can close its card. */
   readonly changed: (run: ResearchRunDto) => void;
   /** Told after a report is archived, so its open card closes whatever is still open in it. */

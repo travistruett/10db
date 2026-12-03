@@ -19,7 +19,7 @@ import {
 } from '../../conversation/drafts';
 import { itemEntries } from '../../conversation/item-entries';
 import type { Streaming } from '../../conversation/working-line';
-import { useOpenChats } from '../../daemon/chat-queries';
+import { useChat, useReadChat } from '../../daemon/chat-queries';
 import {
   useConversation,
   useConversationItemsState,
@@ -41,10 +41,10 @@ const KEPT = storedWidth({ key: 'tendb.radar.discussion.split', min: 20, max: 80
 const THREAD_PANE_MIN_PX = 160;
 const ITEM_PANE_MIN_PX = 160;
 
-/** The discussion's chat, when it is still open. */
+/** The discussion's chat, read by id: its Sessions tab may be closed, which leaves the discussion as it is. */
 export function useDiscussionChat(chatId: ChatId | null): ChatDto | null {
-  const chats = useOpenChats().data;
-  return chatId === null ? null : (chats?.find((chat) => chat.id === chatId) ?? null);
+  const chat = useChat(chatId).data;
+  return chat?.archivedAt === null ? chat : null;
 }
 
 /** The item above and its thread below, each scrolling on its own, with a hairline between that is the handle. */
@@ -168,7 +168,7 @@ export function DiscussionAsk({
   /** Makes (or goes back to) the discussion's chat and answers its id. */
   readonly start: (project: ProjectId | null) => Promise<ChatId>;
 }) {
-  const chats = useOpenChats();
+  const readChat = useReadChat();
   const send = useSendConversationMessage();
   const stop = useStopConversation();
   const conversation =
@@ -189,13 +189,7 @@ export function DiscussionAsk({
   });
   const onSend = async (sent: Draft): Promise<void> => {
     try {
-      let target = chat;
-      if (target === null) {
-        const id = await start(null);
-        const read = await chats.refetch();
-        target = read.data?.find((candidate) => candidate.id === id) ?? null;
-        if (target === null) throw new Error('The discussion could not be opened.');
-      }
+      const target = chat ?? (await readChat(await start(null)));
       await send.mutateAsync({
         conversationId: target.conversationId,
         text: asked ? sent.text : withSetup(about, sent.text),

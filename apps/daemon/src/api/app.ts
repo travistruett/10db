@@ -1369,6 +1369,9 @@ export function createApp(deps: ApiDeps) {
       validator('query', (value): ChatSearchQuery => ChatSearchQuery.parse(value)),
       (c) => c.json(deps.services.searchChats(c.req.valid('query'))),
     )
+    .get('/chats/:chatId', (c) =>
+      c.json(deps.services.getChat(ChatId.parse(c.req.param('chatId')))),
+    )
     .post(
       '/chats',
       validator('json', (value): ChatCreateInput => ChatCreateInput.parse(value)),
