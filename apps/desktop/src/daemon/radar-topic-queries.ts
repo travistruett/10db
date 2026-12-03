@@ -199,10 +199,13 @@ export function useStartWatch() {
     meta: { quiet: true },
     mutationFn: async ({
       draft,
+      objective,
       model,
       effort,
     }: {
       readonly draft: StartTopicDraftBody;
+      /** The builder's own words when they changed the idea's question; null keeps the topic's objective. */
+      readonly objective: string | null;
       readonly model: string | null;
       readonly effort: Effort | null;
     }) => {
@@ -215,6 +218,7 @@ export function useStartWatch() {
         made.rhythm !== null &&
         (made.rhythm.every === TopicEvery.Daily || made.rhythm.every === TopicEvery.Monthly);
       const patch: ResearchTopicPatch = {
+        ...(objective === null ? {} : { objective }),
         ...(everyDay ? { rhythm: { every: TopicEvery.Weekly, weekday: 1, time: '09:00' } } : {}),
         ...(model === null ? {} : { model }),
         ...(effort === null ? {} : { effort }),

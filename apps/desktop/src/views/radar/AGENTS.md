@@ -7,8 +7,9 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
 - Radar follows the rail's project picker; there is no project filter and no `?project=` on Home, a report or a
   topic. `/radar/topics/new?project=` only names the project a blank draft starts in (else the rail's);
   `?from=<runId>` is Track This, `?starter=<id>` a template and `?help=1` opens Help Me Draft docked. `?task=` opens `RadarTaskDrawer` over a report.
-- New Topic (`new-topic-modal.tsx`, from the panel's New Topic and Ideas, the sparkles beside Check) is the one place
-  a topic starts: Help Me Draft, the templates (`topic-templates.tsx`: names, lines, rhythms) or Start From Scratch.
+- New Topic (`new-topic-modal.tsx`, from the panel's New Topic and Ideas, the sparkles beside Check) is where a topic
+  starts from a blank form: Help Me Draft, the templates (`topic-templates.tsx`: names, lines, rhythms) or Start From
+  Scratch. An idea's Watch weekly in the Check box also starts one (`useStartWatch`: draft, save, first run).
   A "For <project>" section leads it (one per project with any, three at most) with the release watches the daemon
   recommends from the project's manifests; from the panel one starts a draft and opens `/radar/topics/<id>?recommended=1`.
   From Home (`onIdea`) a recommendation or template instead fills the Check box with a ready question
@@ -74,6 +75,6 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
 - A report's name is `runLabel` (`run.name`, then the topic's, then the input) in the rail, Home, the title and the
   task's Why This Exists; Rename (`rename-run-modal.tsx`) is in the rail ⋯ and the report ⋯.
 - The model chip (`radar-model-chip.tsx`) is the Sessions `ModelMenu` over the first picked project's `chat-models`, in the
-  Check box and a topic's Options; it is hidden for All projects. Make a Task in `finding-actions.tsx` is a split button
+  Check box and a topic's Options; for All or several projects it reads the account their runs would use (the daemon's `run-target`). Make a Task in `finding-actions.tsx` is a split button
   whose menu offers Keep as Principle or Record a Decision only when the run proposed one, opening the dialog prefilled.
 - Settings › Radar is `views/settings/radar-section.tsx`.

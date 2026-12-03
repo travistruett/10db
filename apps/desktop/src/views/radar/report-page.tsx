@@ -112,7 +112,6 @@ function Gone() {
   );
 }
 
-/** One report: loaded, then drawn by what state its run is in. */
 /** The ask box under a filed report: its first question makes the report's discussion. */
 function ReportAsk({ run, chat }: { readonly run: ResearchRunDto; readonly chat: ChatDto | null }) {
   const discuss = useDiscussReport(run.id);

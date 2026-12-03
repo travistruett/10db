@@ -2,7 +2,7 @@
 
 - A Radar run (spec `docs/superpowers/specs/2026-11-30-10db-radar-design.md`, decision
   `decisions/2026-11-30-a-radar-run-is-an-explore-owner-that-files-through-one-tool.md`) is an explore-engine owner
-  of `ConversationOwnerKind.Radar`. `runs.ts` is the lifecycle (start from Research It, the 30-minute deadline,
+  of `ConversationOwnerKind.Radar`. `runs.ts` is the lifecycle (start from Check, the 30-minute deadline,
   settle once, recover a restart's orphans), `owner.ts` the session (`radarHooks`: baselines, the packed Knowledge
   and the report rules as the first message), `judge-call.ts` its PreToolUse (reads and web as a Plan session's
   are judged; everything else refused), `launch.ts` the launch: the run's own model and effort, else a chat's default for the account (`conversationRun`), `search-mode.ts` the pure account to

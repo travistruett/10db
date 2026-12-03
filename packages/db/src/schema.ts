@@ -3652,7 +3652,7 @@ export const researchRuns = sqliteTable(
   {
     id: text('id').$type<ResearchRunId>().primaryKey(),
     trigger: text('trigger').$type<ResearchTrigger>().notNull(),
-    /** The Research It text: a link, a pasted report or a question. */
+    /** The Check text: a link, a pasted report or a question. */
     input: text('input').notNull(),
     /** The projects the run read, as the builder chose them; empty when `all_projects`. */
     projectIds: text('project_ids', { mode: 'json' }).$type<ProjectId[]>().notNull(),

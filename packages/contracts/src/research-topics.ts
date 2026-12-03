@@ -282,7 +282,7 @@ export const RADAR_DEFAULT_CAP_TOKENS = 300_000;
 
 /** Settings › Radar: `GET` and `PUT /settings/radar`. */
 export const RadarSettingsDto = z.strictObject({
-  /** Stops every scheduled topic; Research It and Run Now still run. */
+  /** Stops every scheduled topic; Check and Run Now still run. */
   paused: z.boolean(),
   /** The account a topic that reads several projects runs on; null runs it on its first project's account. */
   everywhereAccountId: AccountId.nullable(),

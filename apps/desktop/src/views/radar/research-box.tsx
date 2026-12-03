@@ -13,7 +13,7 @@ import { applyDraftChange, type Draft, type DraftChange } from '../../conversati
 import { ProjectsField } from '../../shell/project-picker';
 import { projectsOf, type CheckedAgainst } from './check-against';
 import { RadarModelChip } from './radar-model-chip';
-import { ideaDraftBody, useCustomizeIdea, type TopicIdea } from './topic-idea';
+import { ideaDraftBody, ideaQuestion, useCustomizeIdea, type TopicIdea } from './topic-idea';
 import { useRunAccount } from './run-account';
 
 /** Past this many characters a count shows under the field. */
@@ -75,14 +75,27 @@ export function ResearchBox({
   const picked = pick !== null && pick.accountId === accountId ? pick : null;
   const [failure, setFailure] = useState<string | null>(null);
   const draft: Draft = { text, mentions: [], pictures: [] };
+  /** The question the idea wrote into the box, so an edit to it can be told from the idea's own words. */
+  const asked = (picked: TopicIdea): string => {
+    const only = picked.project ?? (checked.length === 1 ? checked[0] : undefined);
+    return ideaQuestion(picked, projects.find((p) => p.id === only)?.name ?? 'your project');
+  };
   // The composer clears the input as it sends and puts the text back when this rejects with the daemon's words.
   const submit = async (sent: Draft): Promise<void> => {
-    if (!canStart || start.isPending || startWatch.isPending) return;
+    // A refused send throws, so the composer puts the words back instead of treating the box as sent.
+    const keepIdea = (): void => {
+      if (idea !== null) onIdea(idea);
+    };
+    if (!canStart || start.isPending || startWatch.isPending) {
+      keepIdea();
+      throw new Error('A check is already starting.');
+    }
     try {
       const run =
         idea?.watch === true
           ? await startWatch.mutateAsync({
               draft: ideaDraftBody(idea, body),
+              objective: sent.text.trim() === asked(idea) ? null : sent.text.trim(),
               model: picked?.model ?? null,
               effort: picked?.effort ?? null,
             })
@@ -94,6 +107,7 @@ export function ResearchBox({
       onStarted(run);
     } catch (error) {
       setFailure(error instanceof Error ? error.message : String(error));
+      keepIdea();
       throw error;
     }
   };

@@ -26,7 +26,7 @@ export interface RadarMessageParts {
   readonly workingIn: string;
   /** A Codex run reads files through a shell by name, with no code search. */
   readonly readsByName?: boolean;
-  /** A topic's run: the topic's brief and what its earlier reports found; absent for Research It. */
+  /** A topic's run: the topic's brief and what its earlier reports found; absent for Check. */
   readonly topic?: { readonly brief: string; readonly history: string };
 }
 

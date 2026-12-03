@@ -246,7 +246,7 @@ export const ResearchRunDto = z.strictObject({
   /** Where its findings' Knowledge goes. */
   target: KnowledgeTarget,
   accountId: z.string().nullable(),
-  /** The topic that made the run; null for Research It, and once its topic is deleted. */
+  /** The topic that made the run; null for Check, and once its topic is deleted. */
   topicId: ResearchTopicId.nullable(),
   /** When a one-off check was archived; null while the rail and Home show it. */
   archivedAt: z.iso.datetime().nullable(),
