@@ -90,6 +90,9 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
   there, naming the skill command that calls it, or into `AGENT_SKILL_REFUSED` (`api/agent-skill-refused.ts`);
   `render-reads.test.ts` fails while it is in neither. `PATCH /projects/:projectId` takes only
   `AGENT_SKILL_PROJECT_FIELDS` from the skill.
+- A route, project field or judge decision that lets agents do more is named in `api/builder-only-settings.ts` in the
+  same commit; only the builder's window or a paired device, sending the builder's answerer header, reaches it
+  (`decisions/2026-12-03-settings-that-widen-what-agents-may-do-are-builder-only.md`).
 - The review road is four modules: `review-door/` (a process of its own under the gate's sandbox, importing no
   daemon module), `review-tunnel/` (the pinned `cloudflared` under its own Seatbelt profile), `review-links/`
   (Connect This Mac, Test, Disconnect and the links) and `review-preview/` (a link's review commit and guest

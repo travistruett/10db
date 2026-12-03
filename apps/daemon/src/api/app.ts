@@ -67,7 +67,6 @@ import {
   YourWatchpoints,
   SKILL_VERSION_HEADER,
   ANSWERER_HEADER,
-  Answerer,
   InboxDelegationInput,
   KindId,
   KindInput,
@@ -244,6 +243,13 @@ import {
   agentSkillMay,
   agentSkillMayPatchProject,
 } from './agent-skill-access';
+import {
+  BUILDER_ONLY_SETTING_REFUSAL,
+  builderOnlyJudgePatch,
+  builderOnlyProjectPatch,
+  builderOnlySetting,
+  isBuilderCall,
+} from './builder-only-settings';
 import { serveApp } from './app-static';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -426,10 +432,6 @@ const deviceOnly = {
 const macOnly = {
   error: 'forbidden',
   message: 'Only the 10db app on this Mac can do this',
-} as const;
-const delegationBuilderOnly = {
-  error: 'forbidden',
-  message: 'Only you can let an agent answer cards for you, in Settings › Lane Permissions',
 } as const;
 const builderOnly = {
   error: 'forbidden',
@@ -692,6 +694,12 @@ export function createApp(deps: ApiDeps) {
     // The skill's token reaches only the routes its commands call, judged by the routes Hono matched.
     if (principal.kind === 'agent_skill' && !agentSkillMay(matchedRoutes(c)))
       return c.json(AGENT_SKILL_REFUSAL, 403);
+    // A setting that widens what agents may do is changed only by a call the builder makes.
+    if (
+      builderOnlySetting(matchedRoutes(c)) &&
+      !isBuilderCall(c.req.header(ANSWERER_HEADER), principal)
+    )
+      return c.json(BUILDER_ONLY_SETTING_REFUSAL, 403);
     return next();
   });
   base.use('*', async (c, next) => {
@@ -2285,6 +2293,11 @@ export function createApp(deps: ApiDeps) {
         // The skill adds hazards; every other field decides what 10db runs or how, so it is the builder's.
         if (c.var.principal.kind === 'agent_skill' && !agentSkillMayPatchProject(patch))
           return c.json(AGENT_SKILL_REFUSAL, 403);
+        if (
+          builderOnlyProjectPatch(patch) &&
+          !isBuilderCall(c.req.header(ANSWERER_HEADER), c.var.principal)
+        )
+          return c.json(BUILDER_ONLY_SETTING_REFUSAL, 403);
         return c.json(
           await deps.services.patchProject(ProjectId.parse(c.req.param('projectId')), patch),
         );
@@ -2901,7 +2914,16 @@ export function createApp(deps: ApiDeps) {
     .patch(
       '/judge',
       validator('json', (value): JudgeConfigPatch => JudgeConfigPatch.parse(value)),
-      async (c) => c.json(await deps.services.patchJudge(c.req.valid('json'))),
+      async (c) => {
+        const patch = c.req.valid('json');
+        // How the limits judge decides is the builder's; which account answers stays open.
+        if (
+          builderOnlyJudgePatch(patch) &&
+          !isBuilderCall(c.req.header(ANSWERER_HEADER), c.var.principal)
+        )
+          return c.json(BUILDER_ONLY_SETTING_REFUSAL, 403);
+        return c.json(await deps.services.patchJudge(patch));
+      },
     )
     .get('/judge/models', async (c) => c.json(await deps.services.listDecisionModels()))
     .get(
@@ -3479,12 +3501,7 @@ export function createApp(deps: ApiDeps) {
     .put(
       '/settings/inbox-delegation',
       validator('json', (value): InboxDelegationInput => InboxDelegationInput.parse(value)),
-      (c) => {
-        // Letting an agent answer for the builder is the builder's own act: an agent can't grant it to itself.
-        const answerer = answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal);
-        if (answerer !== Answerer.Builder) return c.json(delegationBuilderOnly, 403);
-        return c.json(deps.services.setInboxDelegation(c.req.valid('json')));
-      },
+      (c) => c.json(deps.services.setInboxDelegation(c.req.valid('json'))),
     )
     .post('/events/ticket', (c) => {
       const scope = ticketScopeOf(c.var.principal);
