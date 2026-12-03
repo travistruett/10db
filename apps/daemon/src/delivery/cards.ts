@@ -1141,13 +1141,14 @@ export const shipCards = {
    * (`note` says which), so the shipping gate did not run: its tools could not have started, and a
    * failure would have said nothing of the batch's code. Retry installs again before the gate.
    */
-  installBroken: (batch: BatchDto, note: string, noPnpm = false): ShipFailure => ({
+  installBroken: (batch: BatchDto, note: string, noPnpm = false, noNode = false): ShipFailure => ({
     failure: BatchFailure.InstallBroken,
     card: shipCard(batch, {
       title: `${notShipped(batch)}: the install in its copy is broken`,
-      // With no trustworthy pnpm a Retry meets the same refusal: it removes and installs nothing.
+      // With no trustworthy pnpm, or without the node the project pins, a Retry meets the same
+      // refusal: it removes and installs nothing.
       // The daemon captures the login PATH once, at startup, so a PATH change needs a restart.
-      body: `${note}\n\nNo gate ran and nothing was pushed. This is the copy's packages, not this work's code. ${noPnpm ? "Fix pnpm on the login shell's PATH first (a real program outside the project's checkouts, not a script or a version manager's shim): until then Try Again meets the same refusal and nothing changes. If you change PATH, restart 10db so it reads the new one, then press Try Again; a program replaced in a directory already on PATH needs only Try Again." : "Try Again removes the copy's node_modules and installs again from the lockfile before the gate runs."}\n\n${RETRY}`,
+      body: `${note}\n\nNo gate ran and nothing was pushed. This is the copy's packages, not this work's code. ${noNode ? 'Install the node this project pins first (the note above names it), then press Try Again: until then it meets the same refusal and nothing changes.' : noPnpm ? "Fix pnpm on the login shell's PATH first (a real program outside the project's checkouts, not a script or a version manager's shim): until then Try Again meets the same refusal and nothing changes. If you change PATH, restart 10db so it reads the new one, then press Try Again; a program replaced in a directory already on PATH needs only Try Again." : "Try Again removes the copy's node_modules and installs again from the lockfile before the gate runs."}\n\n${RETRY}`,
       detail: answers(batch),
     }),
   }),

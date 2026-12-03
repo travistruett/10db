@@ -569,6 +569,9 @@ Under the lane sandbox (**built**), the design column holds for a lane's Bash:
   profile keeps it closed, and the pnpm hazard card says to run the install outside the lane or use npm. A package-install gate may write
   it (`openPnpmLockDir`, which refuses a link or a directory open to other users); afterwards `sweepPnpmLockDir` never looks into it in
   place: it renames it into a private directory under the lane temp root and removes only that moved name (§4.7).
+  Package-install runs hold the directory by count (`acquirePnpmLockDir`): the first sweeps and opens it, the last
+  out sweeps it, so overlapping installs never lose it. An install's node is the project's pin, found by the daemon,
+  not the lane's own `mise.toml` (`decisions/2026-12-03-an-install-runs-on-the-node-the-project-pins.md`).
 - **The git dirs are read-only to lanes.** Only the daemon writes git state. Claude Code opens the checkout,
   `.git` included, and a linked worktree's own git dir for writing; the profile denies writes to the checkout's
   git dir, its common dir and `<checkout>/.git`, file or directory, wherever the git dir lies, and to those of

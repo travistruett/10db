@@ -14,10 +14,11 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 
-const under = (path: string, root: string): boolean => path === root || path.startsWith(`${root}/`);
+export const under = (path: string, root: string): boolean =>
+  path === root || path.startsWith(`${root}/`);
 
 /** Directory names of version managers, whose `pnpm` picks a version from the project it runs in. */
-const VERSION_MANAGER_DIRS = [
+export const VERSION_MANAGER_DIRS = [
   'shims',
   'corepack',
   '.volta',
@@ -27,7 +28,7 @@ const VERSION_MANAGER_DIRS = [
   'asdf',
 ];
 
-function executable(path: string): boolean {
+export function executable(path: string): boolean {
   try {
     accessSync(path, constants.X_OK);
     return true;
@@ -78,7 +79,7 @@ export async function readPnpmVersion(
   }
 }
 
-function realpathOrSelf(path: string): string {
+export function realpathOrSelf(path: string): string {
   try {
     return realpathSync(path);
   } catch {
@@ -189,7 +190,7 @@ export function choosePnpm(
 }
 
 /** Where mise keeps what it installed: its data folder, which `MISE_DATA_DIR` or the XDG data home moves. */
-function miseDataDir(env: Readonly<Record<string, string>>): string {
+export function miseDataDir(env: Readonly<Record<string, string>>): string {
   const explicit = env['MISE_DATA_DIR'];
   if (explicit !== undefined && isAbsolute(explicit)) return explicit;
   const xdg = env['XDG_DATA_HOME'];
@@ -200,7 +201,7 @@ function miseDataDir(env: Readonly<Record<string, string>>): string {
 }
 
 /** The exact versions (`10.25.0`, no aliases or pre-releases) installed under a mise `installs/pnpm` folder. */
-function installedVersions(installs: string): string[] {
+export function installedVersions(installs: string): string[] {
   try {
     return readdirSync(installs).filter((name) => /^\d+\.\d+\.\d+$/.test(name));
   } catch {
