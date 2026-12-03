@@ -1,6 +1,8 @@
 # A task's gate that fails on its base's own failures waits for the base
 
-**Status:** revision 4, 2026-11-26; designed, not built. **Size: Core** (recovery, a migration, a new
+**Status:** revision 4, 2026-11-26; designed. Built so far (F1): §3's two tables and their reader and writer,
+§2's keys, §4's classifier and `readBaseLine`; not built: the writers that record verdicts from the gates,
+the copy landing and two runs agreeing, and the call from `verify()` (F1b), and everything from §5 on (F2). **Size: Core** (recovery, a migration, a new
 `NextAction` kind). This pull request is the spec and
 `decisions/2026-11-26-a-gate-failure-the-base-has-holds-the-task.md`; the code is three follow-up tasks (§12).
 
