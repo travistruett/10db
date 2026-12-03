@@ -1,6 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
+  ANSWERER_HEADER,
+  Answerer,
   DaemonEvent,
   FolderInspectResult,
   NetworkHostDto,
@@ -44,7 +46,11 @@ const api = () => apiClient(daemon.url, daemon.token);
 async function send(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown) {
   const res = await fetch(`${daemon.url}${path}`, {
     method,
-    headers: { Authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' },
+    headers: {
+      Authorization: `Bearer ${daemon.token}`,
+      'content-type': 'application/json',
+      [ANSWERER_HEADER]: Answerer.Builder,
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   return { status: res.status, body: z.unknown().parse(await res.json()) };
