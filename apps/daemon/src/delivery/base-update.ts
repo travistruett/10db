@@ -162,6 +162,8 @@ export type BaseUpdate =
        * refusal and removes and installs nothing until pnpm is fixed, so the card says to fix it first.
        */
       readonly noPnpm?: true;
+      /** Set when no install ran because the node the project pins is not installed: the card says to install it. */
+      readonly noNode?: true;
     }
   /**
    * Shutdown or a cancel stopped it: no gate runs. Asked for a pull request, `head` is the head the
@@ -311,6 +313,8 @@ type Installed =
       readonly final?: true;
       /** Set when `refresh` ran no install because it found no trustworthy pnpm. */
       readonly noPnpm?: true;
+      /** Set when `refresh` ran no install because the node the project pins is not installed. */
+      readonly noNode?: true;
       /** How many installs ran, over every pass, as `refresh` reported them; none when absent. */
       readonly installs?: number;
       /** Some install removed the copy's `node_modules` first, in `refresh` or the second pass. */
@@ -1584,7 +1588,11 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
                 ? `10db could not run the install this branch's lockfile needs (${installed.tail.trim()}; log: ${installed.logPath}), so its packages may not match it.`
                 : `The install this branch's lockfile needs failed (${how}; log: ${installed.logPath}), so its packages may not match it.${blocked}`,
             final: true as const,
-            ...(installed.installs === 0 ? { noPnpm: true as const } : {}),
+            ...(installed.installs !== 0
+              ? {}
+              : installed.unmetNodePin === undefined
+                ? { noPnpm: true as const }
+                : { noNode: true as const }),
             installs: installed.installs,
             ...(installed.startedOver ? { startedOver: true as const } : {}),
             ...(broken === undefined ? {} : { broken }),
@@ -1725,6 +1733,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
         ...(merged.kind === 'merged' ? { head: merged.head } : {}),
         ...(left.length > 0 ? { unregenerated: left } : {}),
         ...(installed.noPnpm === true ? { noPnpm: true as const } : {}),
+        ...(installed.noNode === true ? { noNode: true as const } : {}),
       };
     }
     switch (merged.kind) {
