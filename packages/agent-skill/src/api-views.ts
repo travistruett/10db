@@ -82,6 +82,11 @@ export const ActedOn = z.looseObject({
 });
 export type ActedOn = z.infer<typeof ActedOn>;
 
+/** A task closed or removed, with the tasks released from waiting on it. */
+export const ReleasedOn = ActedOn.extend({
+  released: z.array(z.object({ id: z.string(), title: z.string() })).default([]),
+});
+
 export const AttachedView = z.looseObject({
   id: z.string(),
   name: z.string(),

@@ -14,6 +14,7 @@ import { z } from 'zod';
 import {
   AccountView,
   ActedOn,
+  ReleasedOn,
   AttachedView,
   Adopted,
   BoardColumnView,
@@ -488,10 +489,33 @@ const edit: Command = async (args, deps) => {
   await attachFiles(deps, id, files);
 };
 
-const remove: Command = async ([raw], deps) => {
-  const id = taskId(raw, 'remove <taskId>');
-  const task = await call(deps, 'POST', `/tasks/${id}/remove`, ActedOn);
+const RELEASE_FLAG = '--release-dependents';
+
+/** The body of a close or remove: `--release-dependents` asks to release the tasks waiting on it. */
+function releaseBody(
+  flags: readonly string[],
+  usage: string,
+): { releaseDependents: true } | undefined {
+  const unknown = flags.filter((f) => f !== RELEASE_FLAG);
+  if (unknown.length > 0) throw new TendbError(`usage: ${usage}`);
+  return flags.length > 0 ? { releaseDependents: true } : undefined;
+}
+
+function printReleased(
+  deps: CommandDeps,
+  released: readonly { id: string; title: string }[],
+): void {
+  for (const r of released)
+    deps.out(`Released ${r.id} "${r.title}": it no longer waits on this task.`);
+}
+
+const REMOVE_USAGE = `remove <taskId> [${RELEASE_FLAG}]`;
+const remove: Command = async ([raw, ...flags], deps) => {
+  const id = taskId(raw, REMOVE_USAGE);
+  const body = releaseBody(flags, REMOVE_USAGE);
+  const task = await call(deps, 'POST', `/tasks/${id}/remove`, ReleasedOn, body);
   deps.out(`Removed ${task.id} "${task.title}".`);
+  printReleased(deps, task.released);
 };
 
 const start: Command = async ([raw], deps) => {
@@ -566,10 +590,13 @@ const abandon: Command = async ([raw], deps) => {
   deps.out(`Abandoned ${batch.id} "${batch.title}" (${batch.state ?? ''}).`);
 };
 
-const close: Command = async ([raw], deps) => {
-  const id = taskId(raw, 'close <taskId>');
-  const task = await call(deps, 'POST', `/tasks/${id}/close`, ActedOn);
+const CLOSE_USAGE = `close <taskId> [${RELEASE_FLAG}]`;
+const close: Command = async ([raw, ...flags], deps) => {
+  const id = taskId(raw, CLOSE_USAGE);
+  const body = releaseBody(flags, CLOSE_USAGE);
+  const task = await call(deps, 'POST', `/tasks/${id}/close`, ReleasedOn, body);
   deps.out(`Closed ${task.id} "${task.title}" (${task.status ?? ''}).`);
+  printReleased(deps, task.released);
 };
 
 /** Stops a queued or running run, as the window's Cancel does. */
