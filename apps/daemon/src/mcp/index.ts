@@ -21,6 +21,7 @@ export {
   parksReader,
   type ClaimPark,
 } from './claim-parks';
+export { hasHolds, releaseAnsweredHolds } from './prerequisite-holds';
 export { reportClaimDeadlock } from './claim-deadlock-report';
 export {
   ClaimWaits,

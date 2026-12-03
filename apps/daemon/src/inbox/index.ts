@@ -64,6 +64,7 @@ export { createProjectMcpReader, flagMcpFailure } from './project-mcp-reader';
 export {
   PLAN_REVIEW_WORKSTREAM_DETAIL,
   askPlanReview,
+  autoFiledPrerequisiteOf,
   carriesKinds,
   fileProposalByItself,
   planReviewRoute,
@@ -88,6 +89,7 @@ export {
 } from './park-held-card';
 export { createPermissionBroker, type WaitObserver } from './permission-broker';
 export { createReadRequest, type ReadRequest } from './read-request';
+export { openReadCardNaming } from './read-card-fold';
 export { withdrawStaleConversationCards } from './conversation-cards';
 export { cardsResolvedByEvent, resolveStaleCards } from './resolve-cards';
 export {

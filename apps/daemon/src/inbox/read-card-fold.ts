@@ -49,6 +49,23 @@ export function readCardFoldKeyFor(
   return paths.length === 1 ? readCardFoldKey(first) : null;
 }
 
+/**
+ * The open Read card of a project whose folder holds, or is held by, one of `paths` (absolute): the card whose
+ * answer decides whether work that names that path can read it. Null when no open card concerns them.
+ */
+export function openReadCardNaming(
+  db: DbReader,
+  projectId: ProjectId,
+  paths: readonly string[],
+): InboxItemId | null {
+  const card = listOpenByFoldKeyPrefix(db, PREFIX).find((open) => {
+    if (open.projectId !== projectId) return false;
+    const folder = pathOf(open.foldKey);
+    return paths.some((path) => isEqualOrUnder(path, folder) || isEqualOrUnder(folder, path));
+  });
+  return card?.id ?? null;
+}
+
 /** The open Read cards of a project strictly beneath `folder`, which allowing `folder` covers. */
 export function readCardsBeneath(
   db: DbReader,

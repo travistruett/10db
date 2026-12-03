@@ -108,6 +108,7 @@ import {
   type Json,
   type TaskScope,
 } from '@10db/db';
+import { homedir } from 'node:os';
 import type { z } from 'zod';
 import { buildContextPack, quoteSlackAnswer } from '../briefing';
 import {
@@ -135,6 +136,7 @@ import {
   leftWithBuilder,
   PLAN_REVIEW_WORKSTREAM_DETAIL,
   askPlanReview,
+  autoFiledPrerequisiteOf,
   planReviewRoute,
   postNotice,
   prerequisiteChainKey,
@@ -172,6 +174,7 @@ import { reportClaimDeadlock } from './claim-deadlock-report';
 import { matchEarlierFollowUps } from './follow-up-match';
 import { ownerNamedIn, resolveLaneOwner } from './lane-owner';
 import { heldNote, overlappingNotNow } from './not-now-match';
+import { holdOnCard, readCardTextDependsOn } from './prerequisite-holds';
 import { findProposalRepeat, type ProposalRepeat } from './proposal-match';
 import type { Judge } from '../judge';
 import { createPlanToolHandlers, PLAN_TOOL_DESCRIPTIONS } from './plan-tools';
@@ -265,6 +268,8 @@ export interface McpDeps {
   readonly dependencyChanges?: DependencyChanges;
   /** Starts a prerequisite a lane's task waits on, as the Board's Start does; absent, it waits on the Board. */
   readonly startPrerequisite?: (taskId: TaskId) => void;
+  /** The builder's home, which `~/` in a prerequisite's text means; the daemon's own when absent. */
+  readonly home?: string;
   /** The tools of a Shape conversation's session; absent, such a session is refused. */
   readonly shapeTools?: ShapeToolsFor;
   /** The tools of a chat's session; absent, such a session is refused. */
@@ -1753,6 +1758,7 @@ export function createToolHandlers(
                   message: `${prerequisite.title} is now this task's prerequisite, but it ${ended === 'failed' ? 'failed and waits for the builder on its own card' : 'was cancelled, so it lands only if the builder starts it again'}. Do not try to land or redo its work. ${lands}`,
                 };
           let start: TaskId | null = null;
+          let reply = result;
           if (added.waits && ended === null) {
             // One card per task and prerequisite, so a repeat call folds into it.
             raisePrerequisiteCard(ctx, {
@@ -1761,10 +1767,29 @@ export function createToolHandlers(
               prerequisiteId: prerequisite.id,
               why: input.why,
             });
-            if (prerequisite.status === TaskStatus.Open && prerequisite.workstreamId === null)
-              start = prerequisite.id;
+            if (prerequisite.status === TaskStatus.Open && prerequisite.workstreamId === null) {
+              // A task 10db filed for this need that only the builder's answer to an open Read card can
+              // satisfy would run and fail, so it waits on that card and starts when it is answered.
+              const card =
+                autoFiledPrerequisiteOf(prerequisite) === null
+                  ? null
+                  : readCardTextDependsOn(
+                      ctx.tx,
+                      prerequisite.projectId,
+                      `${prerequisite.title}\n${prerequisite.description}`,
+                      deps.home ?? homedir(),
+                    );
+              if (card === null) start = prerequisite.id;
+              else {
+                holdOnCard(ctx, prerequisite.id, card);
+                reply = {
+                  waiting: true,
+                  message: `${result.message} It reads a folder the builder has not yet allowed, so 10db holds it until they answer that card, then starts it.`,
+                };
+              }
+            }
           }
-          return { reply: record('wait_on_prerequisite', input.opId, result, ctx), start };
+          return { reply: record('wait_on_prerequisite', input.opId, reply, ctx), start };
         });
       } catch (error) {
         if (error instanceof InvalidError || error instanceof NotFoundError)
