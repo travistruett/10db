@@ -65,6 +65,9 @@ function TypedPath({ state, onInspect }: FolderFieldProps) {
   return (
     <Stack gap="xs">
       <TextInput
+        // A modal's focus trap moves focus from a timer after it opens, to this field rather than to the
+        // close button, so a path typed or filled before the timer fires keeps its focus.
+        data-autofocus
         aria-label="Folder path"
         {...(host === null ? {} : { description: `A path on ${host.name}` })}
         placeholder="/Users/you/Projects/app"
