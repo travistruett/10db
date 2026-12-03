@@ -129,21 +129,31 @@ const fold = foldPathCase;
 
 const SECRET_FILE_PREFIX = foldPathCase('.env');
 
-/** The endings that mark a `.env*` name as a template: placeholders, committed to be shared. */
-const TEMPLATE_ENDINGS = ['.example', '.sample', '.template'].map(foldPathCase);
+/**
+ * The endings that mark a `.env*` name as a template: placeholders, committed to be shared. The one list for
+ * the sandbox, commits and the watcher's stray cards
+ * (`decisions/2026-12-03-an-env-template-raises-no-stray-card.md`).
+ */
+const TEMPLATE_ENDINGS = ['.example', '.sample', '.template', '.dist'].map(foldPathCase);
+
+/**
+ * Whether a file name ends as a `.env*` template does (`.env.example`, `.env.local.sample`, `.env.template`,
+ * `.env.dist`), folded the way the file system folds names. Only the ending counts, so `.env.example.local`
+ * is no template.
+ */
+export function isEnvTemplateName(name: string): boolean {
+  const folded = foldPathCase(name);
+  return TEMPLATE_ENDINGS.some((ending) => folded.endsWith(ending));
+}
 
 /**
  * Whether a file name is one the sandbox treats as secret: `.env` and every name after it, folded the way
- * the file system folds names, so `.ENV` is caught where it is the same file. A template (`.env.example`,
- * `.env.local.sample`, `.env.template`) is not one: a project's tools read it where `.env` is closed
+ * the file system folds names, so `.ENV` is caught where it is the same file. A template (`isEnvTemplateName`)
+ * is not one: a project's tools read it where `.env` is closed
  * (`decisions/2026-11-24-an-env-template-is-not-a-secret.md`).
  */
 export function isSecretFileName(name: string): boolean {
-  const folded = foldPathCase(name);
-  return (
-    folded.startsWith(SECRET_FILE_PREFIX) &&
-    !TEMPLATE_ENDINGS.some((ending) => folded.endsWith(ending))
-  );
+  return foldPathCase(name).startsWith(SECRET_FILE_PREFIX) && !isEnvTemplateName(name);
 }
 
 /**

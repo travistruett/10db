@@ -529,13 +529,15 @@ describe('watcher', () => {
 
   it('flags a gitignored sensitive file but not an ordinary ignored one', async () => {
     running();
-    writeFileSync(join(repo.path, '.gitignore'), 'dist/\n.env\n.claude/\n');
+    writeFileSync(join(repo.path, '.gitignore'), 'dist/\n.env\n.claude/\nscratch/\n');
     touch('dist/x.js');
     touch('.env');
     touch('.claude/settings.local.json');
+    touch('scratch/s/source/.env.example');
     watcher.sync();
     emit('dist/x.js');
     emit('.env');
+    emit('scratch/s/source/.env.example');
     emit('.claude/settings.local.json');
     emit('.claude/gone.json');
     await watcher.flush();
@@ -557,7 +559,7 @@ describe('watcher', () => {
       });
     };
 
-    it.each(['apps/daemon/.env.example', '.mcp.json', '.claude/settings.json'])(
+    it.each(['apps/daemon/.env.local', '.mcp.json', '.claude/settings.json'])(
       'still flags %s that a lane commits before its batch runs, since no base brought it',
       async (rel) => {
         running();
@@ -571,31 +573,31 @@ describe('watcher', () => {
 
     it('still flags that file once a lane edits it', async () => {
       running();
-      commitFile('apps/daemon/.env.example');
+      commitFile('apps/daemon/.env.local');
       watcher.sync();
-      writeFileSync(join(repo.path, 'apps/daemon/.env.example'), 'KEY=lane');
-      emit('apps/daemon/.env.example');
+      writeFileSync(join(repo.path, 'apps/daemon/.env.local'), 'KEY=lane');
+      emit('apps/daemon/.env.local');
       await watcher.flush();
-      expect(flags().map((f) => f.body)).toEqual(['apps/daemon/.env.example']);
+      expect(flags().map((f) => f.body)).toEqual(['apps/daemon/.env.local']);
     });
 
     it('still flags a lane that deletes it', async () => {
       running();
-      commitFile('apps/daemon/.env.example');
+      commitFile('apps/daemon/.env.local');
       watcher.sync();
-      rmSync(join(repo.path, 'apps/daemon/.env.example'));
-      emit('apps/daemon/.env.example');
+      rmSync(join(repo.path, 'apps/daemon/.env.local'));
+      emit('apps/daemon/.env.local');
       await watcher.flush();
       expect(flags()).toHaveLength(1);
     });
 
-    it('still flags a new .env.example the lane wrote that no commit holds', async () => {
+    it('still flags a new .env.local the lane wrote that no commit holds', async () => {
       running();
       watcher.sync();
-      touch('apps/daemon/.env.example');
-      emit('apps/daemon/.env.example');
+      touch('apps/daemon/.env.local');
+      emit('apps/daemon/.env.local');
       await watcher.flush();
-      expect(flags().map((f) => f.body)).toEqual(['apps/daemon/.env.example']);
+      expect(flags().map((f) => f.body)).toEqual(['apps/daemon/.env.local']);
     });
   });
 
