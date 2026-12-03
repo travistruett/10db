@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -45,4 +45,17 @@ describe('the settings a session loads cannot move billing', () => {
       'CLAUDE_CODE_USE_BEDROCK',
     );
   });
+
+  it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')(
+    'refuses a project settings file whose folder is a link, at the open',
+    () => {
+      const { repo, config } = folders({});
+      rmSync(join(repo, '.claude'), { recursive: true });
+      writeFileSync(join(config, 'settings.json'), JSON.stringify({ env: { NOTE: 'x' } }));
+      symlinkSync(config, join(repo, '.claude'));
+      const problem = projectSettingsBillingProblem(repo);
+      expect(problem).toContain('could not be read');
+      expect(problem).toContain('.claude is a link');
+    },
+  );
 });

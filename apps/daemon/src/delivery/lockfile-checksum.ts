@@ -6,13 +6,15 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
   writeSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { PNPM_LOCKFILE } from './install-health';
+import { readRepoFileBytesIn } from '../sessions';
+import { MAX_LOCKFILE_BYTES, PNPM_LOCKFILE } from './install-health';
 
 const withoutChecksum = (text: string): string =>
   text
@@ -32,16 +34,23 @@ export function lockfileBackupPath(dataDir: string, packageDir: string): string 
   );
 }
 
-/** The lockfile's bytes read without following a link; null when it is not a plain file. */
-function readPlain(path: string): Buffer | null {
-  let fd: number | null = null;
+/**
+ * The bytes of the lockfile of the pnpm package at `packageDir` in the copy at `root`, opened by
+ * `openInRoot` under the copy's root so neither it nor a folder on its way, the package's own
+ * included, is followed if it is a link, and a FIFO never blocks; null when it is not a plain file
+ * within the cap.
+ */
+function readPlain(root: string, packageDir: string): Buffer | null {
   try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-    return readFileSync(fd);
+    return (
+      readRepoFileBytesIn(
+        realpathSync.native(root),
+        join(packageDir, PNPM_LOCKFILE),
+        MAX_LOCKFILE_BYTES,
+      )?.bytes ?? null
+    );
   } catch {
     return null;
-  } finally {
-    if (fd !== null) closeSync(fd);
   }
 }
 
@@ -78,9 +87,10 @@ function replaceFile(path: string, bytes: Buffer): boolean {
 /**
  * Puts back a lockfile an install left without its `pnpmfileChecksum` line when the daemon died or was
  * killed mid-install. It acts only when the lockfile is exactly the backup minus that line, so a lockfile
- * a lane or the builder changed since is never overwritten.
+ * a lane or the builder changed since is never overwritten. The lockfile is that of the pnpm package
+ * at `packageDir` in the copy at `root`.
  */
-export function repairLockfile(dir: string, backup: string): void {
+export function repairLockfile(root: string, packageDir: string, backup: string): void {
   const saved = ((): Buffer | null => {
     try {
       return readFileSync(backup);
@@ -90,9 +100,9 @@ export function repairLockfile(dir: string, backup: string): void {
   })();
   if (saved === null) return;
   try {
-    const now = readPlain(join(dir, PNPM_LOCKFILE));
+    const now = readPlain(root, packageDir);
     if (now !== null && now.toString('utf8') === withoutChecksum(saved.toString('utf8')))
-      replaceFile(join(dir, PNPM_LOCKFILE), saved);
+      replaceFile(join(root, packageDir, PNPM_LOCKFILE), saved);
   } catch {
     // A lockfile that can't be repaired is the next base update's to refuse, as before.
   }
@@ -100,19 +110,21 @@ export function repairLockfile(dir: string, backup: string): void {
 }
 
 /**
- * Runs `run` while the lockfile in `dir` lacks its `pnpmfileChecksum` line, and puts the committed bytes
- * back whatever `run` does, a stop or a timeout included. pnpm compares that line with the pnpmfile an
- * install is told to ignore and fails on the difference; the lockfile's tree already holds what the hook
- * did. A lockfile that is a link, or has no checksum line, is left alone. Every write into `dir` replaces
- * the lockfile by rename, so a link the install planted there is replaced, never followed.
+ * Runs `run` while the lockfile of the pnpm package at `packageDir` in the copy at `root` lacks its
+ * `pnpmfileChecksum` line, and puts the committed bytes back whatever `run` does, a stop or a timeout
+ * included. pnpm compares that line with the pnpmfile an install is told to ignore and fails on the
+ * difference; the lockfile's tree already holds what the hook did. A lockfile that is a link or behind
+ * one, or has no checksum line, is left alone. Every write replaces the lockfile by rename, so a link
+ * the install planted at its name is replaced, never followed.
  */
 export async function withoutPnpmfileChecksum<T>(
-  dir: string,
+  root: string,
+  packageDir: string,
   backup: string,
   run: () => Promise<T>,
 ): Promise<T> {
-  const lockfile = join(dir, PNPM_LOCKFILE);
-  const original = readPlain(lockfile);
+  const lockfile = join(root, packageDir, PNPM_LOCKFILE);
+  const original = readPlain(root, packageDir);
   if (original === null) return run();
   const stripped = withoutChecksum(original.toString('utf8'));
   if (stripped === original.toString('utf8')) return run();

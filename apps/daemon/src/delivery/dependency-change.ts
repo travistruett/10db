@@ -1,7 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { BatchId } from '@10db/contracts';
 import { getBatch, getProject } from '@10db/db';
+import { readRepoConfigFileIn } from '../sessions';
 import { batchBaseRef } from './base-ref';
 import type { BaseUpdates } from './base-update';
 import type { DeliveryContext } from './context';
@@ -78,13 +77,15 @@ export function createDependencyChanges(
     const found: string[] = [];
     for (const file of [...touched].sort()) {
       if (file !== 'package.json' && !file.endsWith('/package.json')) continue;
-      let now: string;
+      let now: string | null;
       try {
-        now = readFileSync(join(path, file), 'utf8');
+        now = readRepoConfigFileIn(path, file, MAX_MANIFEST);
       } catch {
-        // Deleted or unreadable: nothing to pin.
+        // Unreadable, a link or behind one: nothing to pin.
         continue;
       }
+      // Deleted: nothing to pin.
+      if (now === null) continue;
       const atBase = base === null ? null : await ctx.git.fileAt(path, base, file, MAX_MANIFEST);
       const was = parseManifest(atBase?.kind === 'file' ? atBase.text : null);
       const after = parseManifest(now);

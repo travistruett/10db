@@ -1,7 +1,8 @@
-import { lstat, readdir, readFile } from 'node:fs/promises';
+import { lstat, readdir } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import type { ProjectDto } from '@10db/contracts';
 import type { Git } from '../git';
+import { readRepoBytesIn } from '../sessions';
 
 /** The most of a file `readCommitted` reads, from the base and from the checkout. */
 export const MAX_COMMITTED_BYTES = 256 * 1024;
@@ -63,7 +64,14 @@ async function inCheckout(checkout: string, path: string, maxBytes: number): Pro
     if (last ? !stat.isFile() || stat.size > maxBytes : !stat.isDirectory())
       return { kind: 'other' };
   }
-  return { kind: 'file', bytes: await readFile(at) };
+  // The walk above names the file; the read opens it by `openInRoot`, so a folder swapped for a link
+  // since the walk is refused at the open.
+  try {
+    const read = await readRepoBytesIn(checkout, path, maxBytes);
+    return read === null ? { kind: 'absent' } : { kind: 'file', bytes: read.bytes };
+  } catch {
+    return { kind: 'other' };
+  }
 }
 
 /** The base's file at `path`: its bytes, absent, or `other` for a link, a folder or a file over the cap. */

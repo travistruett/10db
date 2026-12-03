@@ -1,6 +1,6 @@
-import { constants } from 'node:fs';
-import { lstat, open, readdir, realpath } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { readdir, realpath } from 'node:fs/promises';
+import { join } from 'node:path';
+import { readRepoBytesIn } from '../sessions';
 
 /** A package file bigger than this counts as absent; the biggest lockfiles are a few megabytes. */
 export const MAX_FILE_BYTES = 16 * 1024 * 1024;
@@ -25,28 +25,12 @@ async function realFolder(root: string, folder: string): Promise<string | null> 
  * The text of the file at `file` (a path from the project root, such as `.cargo/config.toml`), or
  * null when it is absent, is not a regular file under the root (a link, in the file's name or in any
  * folder on its way, counts as absent and is never followed), is over the size cap, or can't be read.
- * A repository's files are written by lanes, so nothing here follows a link or waits on a pipe.
+ * A repository's files are written by lanes, so nothing here follows a link or waits on a pipe: the
+ * file is opened by `openInRoot`, which refuses a link at the open itself.
  */
 export async function readRegularFile(root: string, file: string): Promise<string | null> {
-  const folder = dirname(file) === '.' ? '' : dirname(file);
-  const real = await realFolder(root, folder);
-  if (real === null) return null;
-  const path = join(real, basename(file));
   try {
-    const before = await lstat(path);
-    if (!before.isFile() || before.size > MAX_FILE_BYTES) return null;
-    // The file may be swapped for a link or a pipe after the lstat: never follow, never block.
-    const handle = await open(
-      path,
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    );
-    try {
-      const opened = await handle.stat();
-      if (!opened.isFile() || opened.size > MAX_FILE_BYTES) return null;
-      return await handle.readFile({ encoding: 'utf8' });
-    } finally {
-      await handle.close();
-    }
+    return (await readRepoBytesIn(root, file, MAX_FILE_BYTES))?.bytes.toString('utf8') ?? null;
   } catch {
     return null;
   }

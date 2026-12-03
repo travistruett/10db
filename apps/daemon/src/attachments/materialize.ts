@@ -1,18 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
-import {
-  chmod,
-  copyFile,
-  lstat,
-  mkdir,
-  open,
-  readFile,
-  rename,
-  rm,
-  writeFile,
-} from 'node:fs/promises';
+import { chmod, copyFile, lstat, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
-import { pipeline } from 'node:stream/promises';
+import { readRepoBytesIn, RepoConfigFileError } from '../sessions';
 
 // A task's attached files in a lane's copy: `.10db/attachments/<name>`, read-only, beside a `.gitignore`
 // of `*` that ignores itself and every file, so git status, `git add -A` and every commit pass them by and
@@ -58,8 +48,21 @@ const isMissing = (error: unknown): boolean =>
   error instanceof Error && 'code' in error && error.code === 'ENOENT';
 
 // A lane writes its copy and the daemon runs outside the sandbox, so every entry here is read as the entry it
-// is, never as what a link points at: a link is told by `lstat`, and a file is opened with `O_NOFOLLOW`.
-const READ_NO_FOLLOW = constants.O_RDONLY | constants.O_NOFOLLOW;
+// is, never as what a link points at: a link is told by `lstat`, and a file is opened by `openInRoot`, which
+// refuses a link at the file or at a folder on the way to it.
+
+/**
+ * The bytes of the regular file `name` in the copy's attachments folder, at most `maxBytes`; null when it
+ * is missing, bigger, not a regular file, or behind a link.
+ */
+async function heldBytes(checkout: string, name: string, maxBytes: number): Promise<Buffer | null> {
+  try {
+    return (await readRepoBytesIn(checkout, `${ATTACHMENTS_DIR}/${name}`, maxBytes))?.bytes ?? null;
+  } catch (error) {
+    if (error instanceof RepoConfigFileError) return null;
+    throw error;
+  }
+}
 
 async function entryAt(path: string): Promise<Stats | null> {
   try {
@@ -77,11 +80,10 @@ async function ownFolder(path: string): Promise<void> {
   else if (!held.isDirectory()) throw new AttachmentsPathTakenError(path);
 }
 
-async function sha256Of(path: string): Promise<string> {
-  const hash = createHash('sha256');
-  const file = await open(path, READ_NO_FOLLOW);
-  await pipeline(file.createReadStream(), hash);
-  return hash.digest('hex');
+/** Whether the copy already holds this attachment under `name`: a regular file of its size and hash. */
+async function holds(checkout: string, name: string, row: AttachmentToPlace): Promise<boolean> {
+  const bytes = await heldBytes(checkout, name, row.size);
+  return bytes !== null && createHash('sha256').update(bytes).digest('hex') === row.sha256;
 }
 
 /** `name`, then `stem-2.ext`, `stem-3.ext`… */
@@ -96,14 +98,10 @@ function* candidates(name: string): Generator<string> {
  * Leaves a `.gitignore` of `*` in `dir`. Any other entry holding the name is replaced by a rename, which takes
  * the place of a link and never writes to what it points at.
  */
-async function ignoreEverything(dir: string): Promise<void> {
+async function ignoreEverything(checkout: string, dir: string): Promise<void> {
   const path = join(dir, '.gitignore');
-  const held = await entryAt(path);
-  if (
-    held?.isFile() === true &&
-    (await readFile(path, { encoding: 'utf8', flag: READ_NO_FOLLOW })) === IGNORE_ALL
-  )
-    return;
+  const held = await heldBytes(checkout, '.gitignore', IGNORE_ALL.length);
+  if (held?.toString('utf8') === IGNORE_ALL) return;
   const temporary = join(dir, `.${randomUUID()}.part`);
   try {
     await writeFile(temporary, IGNORE_ALL, { flag: 'wx' });
@@ -138,14 +136,14 @@ export async function placeAttachments(
   const dir = join(checkout, ATTACHMENTS_DIR);
   await ownFolder(dirname(dir));
   await ownFolder(dir);
-  await ignoreEverything(dir);
+  await ignoreEverything(checkout, dir);
   const placed: PlacedAttachment[] = [];
   for (const row of rows) {
     for (const name of candidates(row.name)) {
       const path = join(dir, name);
       const held = await entryAt(path);
       if (held === null) await placeCopy(row.storedPath, path, dir);
-      else if (!held.isFile() || held.size !== row.size || (await sha256Of(path)) !== row.sha256)
+      else if (!held.isFile() || held.size !== row.size || !(await holds(checkout, name, row)))
         continue;
       placed.push({
         name,
