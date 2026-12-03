@@ -7,16 +7,19 @@ import { useConversation, useConversationLive } from '../../daemon/conversation-
 import { SKELETON_ON_PANEL } from '../../shell/page-loading';
 import { WhatYouAsked } from './what-you-asked';
 
-/** Three card shapes mark where the findings will go. */
+/**
+ * Three card shapes mark where the findings will go. They stand still: a run takes minutes and the working line
+ * above is its motion, so a pulsing ghost beneath would be a second animation competing with it.
+ */
 function FindingShapes() {
   return (
     <Stack gap="md" className={SKELETON_ON_PANEL} aria-hidden>
       {[0, 1, 2].map((index) => (
         <Paper key={index} variant="raised" radius="md" p="md">
           <Stack gap="xs">
-            <Skeleton height={14} width="45%" />
-            <Skeleton height={10} width="30%" />
-            <Skeleton height={64} />
+            <Skeleton height={14} width="45%" animate={false} />
+            <Skeleton height={10} width="30%" animate={false} />
+            <Skeleton height={64} animate={false} />
           </Stack>
         </Paper>
       ))}
