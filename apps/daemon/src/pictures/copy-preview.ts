@@ -15,6 +15,10 @@ import { devLoginAt, runDevLogin, type SignInDeps } from './sign-in';
 // drawer. The copy app command that takes the copy's pictures is idempotent (it starts the app when it is
 // not running and prints its address), so the address of a copy's app is remembered from its last start and
 // asked whether it still answers; a copy with no such address, or none that answers, can be started.
+// `stateOf` says `none` (no copy stands, or the project has no copy app command), `stopped` or `running`
+// and starts nothing. An address is remembered from every copy app start that succeeded, a picture's or
+// the preview's. `open` runs the copy app command, then the copy's dev login for the address that signs
+// the builder in; a dev login that fails or is absent opens the plain address.
 
 export interface CopyPreviewDeps {
   readonly db: TendbDatabase;
