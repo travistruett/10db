@@ -35,7 +35,8 @@ The watchdog (`decisions/2026-11-25-queue-waits-live-in-the-scheduler.md`).
   not flagged the moment its session launches. The lane cap needs no entry: a queued run waiting for a lane is
   an uncounted wait.
 - A run whose gate process (`gate_pid`) is alive is not idle while the gate is within its own timeout
-  (`gateTimeoutFor`), counted from its newest log's start (`logs/gate/<run id>-*.log`, `live-gate.ts`), whether
+  (the longest `gateTimeoutFor` among the project's gate, changed-check and pre-check commands, since the runner
+  gives each step check the limit of its own command), counted from its newest log's start (`logs/gate/<run id>-*.log`, `live-gate.ts`), whether
   or not the log grows: a project's gate may log elsewhere and print one line at the end. A gate past its
   timeout no longer counts, so a gate that hangs is still stuck; its card names the limit as fixed text.
 - A verifying run waiting for a gate slot or its batch's gate turn has a `QueueWaitKind.Gate` wait (the runner
