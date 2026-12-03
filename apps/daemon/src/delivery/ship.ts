@@ -919,7 +919,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
     steps: readonly GateStepFailure[],
     gate: { readonly tail: string; readonly timedOut: boolean },
     command: string,
-    reran: boolean,
+    crashRerun: boolean,
   ): Promise<GateBlame> {
     const inFolder = batch.worktreePath === null;
     const crashed = infraLineOf(gate.tail);
@@ -927,7 +927,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
     const crashedAlone = (): GateBlame | null =>
       crashed === null
         ? null
-        : reran
+        : crashRerun
           ? { kind: 'own', why: 'the check crashed again' }
           : { kind: 'infra', line: crashed, rerun: 'once' };
     if ((inFolder || crashed !== null) && deps.gateFacts !== undefined) {
@@ -949,7 +949,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
             ownFiles: own.files,
             ownShas: own.shas,
             baseChanged: [],
-            rerunUsed: reran,
+            rerunUsed: crashRerun,
             heldAreas: [],
           }),
         );
@@ -1671,8 +1671,9 @@ export function createShipper(deps: ShipperDeps): Shipper {
         run: Run,
         steps: readonly GateStepFailure[],
         reran: boolean,
+        crashRerun: boolean,
       ): Promise<boolean> => {
-        const blame = await shipBlame(batch, checkout, steps, run.gate, check.command, reran);
+        const blame = await shipBlame(batch, checkout, steps, run.gate, check.command, crashRerun);
         const signature = failureSignature(steps, run.gate.tail);
         const action = gateFailureAction({
           blame: blame.kind,
@@ -1684,8 +1685,10 @@ export function createShipper(deps: ShipperDeps): Shipper {
           fail(batch, shipCards.gateFailed(batch, run.gate, cardNote(run), steps, reran, name));
           return false;
         }
-        // The gate runs once more after a hold or a crash, and the table is read afresh.
-        const runAgain = async (reranNow: boolean): Promise<boolean> => {
+        // The gate runs once more after a hold or a crash, and the table is read afresh. A crash's
+        // rerun is not the base's: a crash followed by a failure outside the batch still gets the
+        // base's own rerun.
+        const runAgain = async (reranNow: boolean, crashRerunNow: boolean): Promise<boolean> => {
           const next = await gateOnce();
           if (next === null) return false;
           if (next.gate.timedOut) {
@@ -1702,7 +1705,12 @@ export function createShipper(deps: ShipperDeps): Shipper {
             return false;
           }
           if (next.gate.exitCode === 0) return true;
-          return decide(next, await readGateFailures(checkout, next.gate.tail), reranNow);
+          return decide(
+            next,
+            await readGateFailures(checkout, next.gate.tail),
+            reranNow,
+            crashRerunNow,
+          );
         };
         switch (action.kind) {
           case 'hold': {
@@ -1720,11 +1728,18 @@ export function createShipper(deps: ShipperDeps): Shipper {
             const settled = await releases.hold(batch, signal, async (held) => {
               for (;;) {
                 if (!(await waitFor(deps.clock, GATE_FILES_POLL_MS, held))) return false;
-                const now = await shipBlame(batch, checkout, steps, run.gate, check.command, reran);
+                const now = await shipBlame(
+                  batch,
+                  checkout,
+                  steps,
+                  run.gate,
+                  check.command,
+                  crashRerun,
+                );
                 if (now.kind !== 'foreign') return true;
               }
             });
-            return settled ? runAgain(reran) : false;
+            return settled ? runAgain(reran, crashRerun) : false;
           }
           case 'unowned_fix': {
             if (blame.kind !== 'unowned') return false;
@@ -1753,7 +1768,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
                   { taskId: fix.taskId, checkout, paths: blame.paths, signal: held },
                 )) === 'settled',
             );
-            return settled ? runAgain(reran) : false;
+            return settled ? runAgain(reran, crashRerun) : false;
           }
           case 'infra_rerun': {
             if (blame.kind !== 'infra') return false;
@@ -1777,7 +1792,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
               ))
             )
               return false;
-            return runAgain(true);
+            return runAgain(reran, true);
           }
           case 'rerun': {
             // Every failing test is one the batch couldn't have caused: one more run, by itself,
@@ -1810,7 +1825,12 @@ export function createShipper(deps: ShipperDeps): Shipper {
               showNotice(deps.state, batchId, gateNotices.rerunPassed(steps));
               return true;
             }
-            return decide(second, await readGateFailures(checkout, second.gate.tail), true);
+            return decide(
+              second,
+              await readGateFailures(checkout, second.gate.tail),
+              true,
+              crashRerun,
+            );
           }
           case 'fix':
             await sendToFix(batch, steps, run.gate, signature, name, cardNote(run), reran);
@@ -1831,7 +1851,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
             return false;
         }
       };
-      return decide(first, await readGateFailures(checkout, first.gate.tail), false);
+      return decide(first, await readGateFailures(checkout, first.gate.tail), false, false);
     }
     return true;
   }
