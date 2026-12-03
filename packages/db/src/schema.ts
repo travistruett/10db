@@ -20,6 +20,8 @@ import type {
   AppUrl,
   AccountSettings,
   AreaDef,
+  BaseGateVerdictId,
+  BaseVerdict,
   BatchFailure,
   WorkstreamFailure,
   BatchId,
@@ -150,6 +152,7 @@ import type {
   StepRole,
   SupportedAccountKind,
   TaskId,
+  VerdictSource,
   TaskScreenId,
   ScreenKind,
   RoutePictureVerdict,
@@ -1125,6 +1128,66 @@ export const evidence = sqliteTable(
     createdAt: createdAt(),
   },
   (t) => [index('evidence_workstream_idx').on(t.workstreamId)],
+);
+
+/**
+ * What a gate run said of a commit on a project's base line: red with the failure keys it had, or green.
+ * Append-only; per project and gate command only the newest 200 by commit date are kept.
+ */
+export const baseGateVerdicts = sqliteTable(
+  'base_gate_verdicts',
+  {
+    id: text('id').$type<BaseGateVerdictId>().primaryKey(),
+    projectId: text('project_id')
+      .$type<ProjectId>()
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    gateCommand: text('gate_command').notNull(),
+    commitSha: text('commit_sha').notNull(),
+    /** The commit's own date, ISO: retention orders by it, since a derived row can be written at an older commit. */
+    committedAt: text('committed_at').notNull(),
+    verdict: text('verdict').$type<BaseVerdict>().notNull(),
+    /** The failure keys of a red verdict; `[]` for a green one. */
+    keys: text('keys', { mode: 'json' }).$type<string[]>().notNull(),
+    source: text('source').$type<VerdictSource>().notNull(),
+    evidenceId: text('evidence_id')
+      .$type<EvidenceId>()
+      .notNull()
+      .references(() => evidence.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index('base_gate_verdicts_line_idx').on(t.projectId, t.gateCommand, t.committedAt)],
+);
+
+/** The latest failing gate of a run in a worktree or copy, which two unrelated runs' agreement is read from. */
+export const gateFailureRuns = sqliteTable(
+  'gate_failure_runs',
+  {
+    workstreamId: text('workstream_id')
+      .$type<WorkstreamId>()
+      .primaryKey()
+      .references(() => workstreams.id, { onDelete: 'cascade' }),
+    projectId: text('project_id')
+      .$type<ProjectId>()
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    gateCommand: text('gate_command').notNull(),
+    taskId: text('task_id').$type<TaskId>().notNull(),
+    batchId: text('batch_id')
+      .$type<BatchId>()
+      .references(() => batches.id, { onDelete: 'cascade' }),
+    baseBranch: text('base_branch').notNull(),
+    /** `batch.baseSha` after the gate's base update. */
+    base: text('base').notNull(),
+    head: text('head').notNull(),
+    keys: text('keys', { mode: 'json' }).$type<string[]>().notNull(),
+    evidenceId: text('evidence_id')
+      .$type<EvidenceId>()
+      .notNull()
+      .references(() => evidence.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index('gate_failure_runs_line_idx').on(t.projectId, t.gateCommand, t.baseBranch)],
 );
 
 export const decisions = sqliteTable(

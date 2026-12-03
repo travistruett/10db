@@ -318,3 +318,29 @@ these stores. Add a line here when a migration adds or changes a store.
     `tasks.follow_up_of_task_id`, the `skip_follow_ups` of the node's runs and the follow-ups its runs filed at the
     retry limit. A cycle stops it.
   - None of these writes appends an event; the caller emits in its own write.
+
+## Base gate verdicts
+
+Built (migration 0155, generated); nothing writes either table yet. The design is
+`docs/superpowers/specs/2026-11-26-base-red-gate-waits-for-the-base-design.md` §3.
+
+- `base_gate_verdicts` holds what a gate run said of a commit on a project's base line: `project_id` (cascade),
+  `gate_command`, `commit_sha`, `committed_at` (the commit's own ISO date), `verdict` (`red` | `green`), `keys` (JSON
+  array of failure keys, `[]` when green; a `test:` key holds a NUL, so it stays out of `LIKE` and FTS), `source`
+  (`gate` | `landing` | `two_runs` | `held_run`), `evidence_id` and `created_at`. Rows are never updated.
+  `recordBaseGateVerdict` (`store/base-gate-verdicts.ts`) inserts one and, in the same transaction, keeps only
+  the newest 200 of the project's gate command ordered by `committed_at`, then `created_at`: a record derived at
+  an older commit never outlives a newer one. The cap bounds a line, so `listBaseGateVerdicts` and
+  `baseGateVerdictsAt` take no page. Index `base_gate_verdicts_line_idx` on `(project_id, gate_command,
+committed_at)`.
+- `gate_failure_runs` holds a worktree or copy run's latest failing gate, one row per `workstream_id`, which the
+  agreement of two unrelated runs is read from: `project_id`, `gate_command`, `task_id`, `batch_id`,
+  `base_branch`, `base`, `head`, `keys`, `evidence_id`, `created_at`. `upsertGateFailureRun` replaces the row,
+  `deleteGateFailureRun` drops it, `listGateFailureRuns` reads a base branch's rows. Index
+  `gate_failure_runs_line_idx` on `(project_id, gate_command, base_branch)`. The workstream, project and batch
+  cascade.
+- The daemon reads them in `apps/daemon/src/delivery`: `gate-failure-keys.ts` (a failure as sorted keys),
+  `gate-failure-class.ts` (`classifyGateFailure`, hold or fix loop, pure) and `base-line.ts` (`readBaseLine`: a
+  line's records, what a red one may have brought, who holds whom; its header says which tip and own commits each
+  placement passes). Designed, not built: the writers that record verdicts from the gates, the copy landing and
+  two runs agreeing, and the call from `verify()` (F1b); the `base_red` hold, its card, timer and recovery (F2).
