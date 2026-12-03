@@ -56,6 +56,12 @@ const ALLOWED: readonly Allowed[] = [
     reason:
       'the family Claude Code gives no tool search, read from a lane’s model ID so 10db leaves the variable alone there: its vocabulary, not a model 10db chose',
   },
+  {
+    file: 'apps/daemon/src/catalogue/maker-lines.ts',
+    names: ['claude-haiku', 'claude-sonnet', 'claude-opus', 'claude-fable'],
+    reason:
+      'the makers’ own lines: the rung each maker puts its families on, in its own words, keyed by family so a new release needs no change',
+  },
 ];
 
 function namesIn(file: string): Set<string> {

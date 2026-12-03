@@ -1,4 +1,5 @@
 import { ModelStatus, ModelTier } from '@10db/contracts';
+import { MAKER_LINES } from './maker-lines';
 import type { CatalogueModel } from './source';
 
 /** A model at this share of the maker's top output price or more is Frontier, so two listings of one model stay together. */
@@ -20,9 +21,11 @@ const rankable = (m: CatalogueModel): m is Ranked =>
   m.maker !== null && m.outputPrice !== null && m.outputPrice > 0;
 
 /**
- * Rungs from output price, for the offered models only. Within a maker's family only the newest model is
- * ranked, the older ones are Superseded; the rest are compared with the maker's most expensive model
- * left. A model with no price is Unknown and a deprecated one is Retired; neither is ranked.
+ * Rungs for the offered models. A model is Superseded when its family has a newer offered model. For a maker whose lines `MAKER_LINES` names, a model in a named
+ * family takes the family's rung; one in an unnamed family released before the newest named model is a legacy
+ * line and Superseded, and a newer one is a new line, ranked by price against the top named price. Any other
+ * maker is ranked by price against its most expensive model left. A model with no price is Unknown and a
+ * deprecated one is Retired; neither is ranked.
  */
 export function deriveTiers(
   models: readonly CatalogueModel[],
@@ -44,21 +47,51 @@ export function deriveTiers(
     const seen = newest.get(familyKey(m));
     if (seen === undefined || m.releaseDate > seen) newest.set(familyKey(m), m.releaseDate);
   }
-
-  const topByMaker = new Map<string, number>();
-  const ranked: Ranked[] = [];
-  for (const m of live) {
+  const isNewestOfFamily = (m: CatalogueModel): boolean => {
     const latest = m.family === null ? undefined : newest.get(familyKey(m));
-    if (latest !== undefined && m.releaseDate !== null && m.releaseDate < latest) {
+    return latest === undefined || m.releaseDate === null || m.releaseDate >= latest;
+  };
+
+  // Per named maker: the newest release and the top output price among the named families' newest models.
+  const named = new Map<string, { released: string; top: number }>();
+  for (const m of live) {
+    if (m.family === null || !isNewestOfFamily(m)) continue;
+    if (MAKER_LINES[m.maker]?.[m.family] === undefined) continue;
+    const seen = named.get(m.maker) ?? { released: '', top: 0 };
+    named.set(m.maker, {
+      released:
+        m.releaseDate !== null && m.releaseDate > seen.released ? m.releaseDate : seen.released,
+      top: Math.max(seen.top, m.outputPrice),
+    });
+  }
+
+  const toRank: Ranked[] = [];
+  for (const m of live) {
+    if (!isNewestOfFamily(m)) {
       result.set(m.id, { tier: null, status: ModelStatus.Superseded });
       continue;
     }
-    ranked.push(m);
-    topByMaker.set(m.maker, Math.max(topByMaker.get(m.maker) ?? 0, m.outputPrice));
+    const lines = MAKER_LINES[m.maker];
+    const line = m.family === null ? undefined : lines?.[m.family];
+    if (line !== undefined) {
+      result.set(m.id, { tier: line.tier, status: ModelStatus.Current });
+      continue;
+    }
+    const anchor = named.get(m.maker);
+    if (anchor !== undefined && m.releaseDate !== null && m.releaseDate <= anchor.released) {
+      result.set(m.id, { tier: null, status: ModelStatus.Superseded });
+      continue;
+    }
+    toRank.push(m);
   }
 
-  for (const m of ranked) {
-    const share = m.outputPrice / (topByMaker.get(m.maker) ?? m.outputPrice);
+  const topByMaker = new Map<string, number>();
+  for (const m of toRank) {
+    topByMaker.set(m.maker, Math.max(topByMaker.get(m.maker) ?? 0, m.outputPrice));
+  }
+  for (const m of toRank) {
+    const top = named.get(m.maker)?.top ?? topByMaker.get(m.maker) ?? m.outputPrice;
+    const share = m.outputPrice / top;
     const tier =
       share >= FRONTIER_FROM
         ? ModelTier.Frontier
