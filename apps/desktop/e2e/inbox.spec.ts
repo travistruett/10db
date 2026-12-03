@@ -673,6 +673,42 @@ test('a run that stalled again asks Keep Trying, Change the Task or Give Up, and
   await expect(row).toHaveCount(0);
 });
 
+test('a gate that crashed in two runs is one card with both lines, its first answer is Run Gate Again, and answering closes it', async ({
+  page,
+}) => {
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-gate-crash-cause.ts',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({ projectId }),
+    ],
+    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  );
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(inboxUrl(''));
+  const row = rowsOf(page).filter({
+    hasText: `${PROJECT_NAME}'s gate keeps crashing: server conn crashed? (2 runs)`,
+  });
+  await expect(row).toHaveCount(1);
+  await row.click();
+  await page.getByRole('button', { name: 'Details' }).click();
+  await expect(page.getByText('"Greet in the e2e": server conn crashed?')).toBeVisible();
+  await expect(page.getByText('"Wave in the e2e": server conn crashed?')).toBeVisible();
+  // The recommended answer is the first button. Scoped to the card's answers: the Open and Done filter
+  // above the list is a radio group too, and Mantine puts the group's aria-label on its wrapper.
+  const answers = page
+    .getByRole('radiogroup')
+    .filter({ has: page.getByRole('radio', { name: /Run Gate Again/ }) });
+  const first = answers.getByRole('radio').first();
+  await expect(first).toHaveAccessibleName(/Run Gate Again/);
+  await first.click();
+  await page.getByRole('button', { name: /^Send Answer/ }).click();
+  await expect(row).toHaveCount(0);
+});
+
 test("a status is in Activity, not in Open, and it is not the builder's", async ({
   page,
   request,
