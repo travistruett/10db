@@ -11,4 +11,21 @@
   variables, minus what the account sets), and where a key is read. It checks a keyed account's secret and holds no
   value: an API key or gateway key is read by the agent's `apiKeyHelper` from `apiKeyHelperAccount`, a Bedrock key
   by the script (`keychain`) with `scrub` set so the agent keeps it from the commands it runs.
+- Keychain service: `keychain-service.ts` alone names `KeychainService.Release` (`10db`, the builder's real secrets)
+  and picks it only for a bundled daemon (build-info.json) on the default data dir; every other daemon, test and
+  script uses `KeychainService.Dev` (`10db-dev`). No env var selects `10db`. A `Keychain` carries its `service`,
+  and anything that reads an item itself (the takeover script, Claude Code's `apiKeyHelper`) takes it from there.
+  A live test that writes real items uses `devKeychain`. `tests/repo/src/benchmarks-off.test.ts` checks both rules
+  (`docs/architecture/decisions/2026-12-02-dev-runs-keep-their-own-keychain-service.md`).
+- Keychain labels: `Keychain.write` takes a label from `keychain-labels.ts` (a fixed `KeychainLabel`,
+  `accountItemLabel`, `slackBotLabel`) and puts it and `KEYCHAIN_COMMENT` on the `security -i` line; a label
+  with `"`, `\` or a control character is refused, so names go in parentheses and pass through `labelText`.
+  Lookups stay on service and account. `Keychain.items()` lists a service's items and labels with
+  `security dump-keychain` (no `-d`, so no secret), read by `parseKeychainDump`.
+- At start `daemon/keychain-tidy.ts` runs only when `serviceHasOneOwner(keychain.service)` (the installed app):
+  `planKeychainTidy` (`keychain-tidy-plan.ts`, pure) relabels items whose label differs, rewriting the secret
+  read just before, and names leftovers (an `account:*` item of no account or an archived one, and a
+  `slack-bot:<team>` item of a workspace not signed in, judged only with Slack on). Leftovers are labelled
+  `leftoverLabel`, reported once in one Activity notice (app setting `keychain.leftoversReported`), and never
+  deleted. Archiving an account removes its secret after the row is archived; a Keychain failure there only warns.
 - The Slack bot token is kept per workspace under Keychain account `slackBotAccount(teamId)` (`slack-bot:<teamId>`), written and read back by `PUT /slack/token` after `auth.test`; the signed-in workspaces are the `slack.workspaces` app setting and a project's binding is `slack.<projectId>` (`stakeholders/slack-workspaces.ts`). At startup `cleanUpSlackSignIns` deletes the old single `slack-bot` item and every Slack contact whose team is not signed in.

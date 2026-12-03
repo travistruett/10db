@@ -36,6 +36,7 @@ import {
   type ChatHooksDeps,
   type ChatService,
 } from '../src/chat';
+import { KeychainService } from '../src/environment';
 import { createFolderHold, type FolderHold } from '../src/folder-hold';
 import { createExploreEngine, pictureLimitsFor, type ExploreEngine } from '../src/conversation';
 import { createEventBus, createLiveFrames, createStateStore, type StateStore } from '../src/events';
@@ -333,6 +334,7 @@ export function chatWorld(
         unset: [],
         unsetPrefixes: ['TENDB_'],
         keychain: [],
+        keychainService: KeychainService.Dev,
         apiKeyHelperAccount: null,
         scrub: false,
         model: 'claude-opus-5-5',

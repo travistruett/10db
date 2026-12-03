@@ -162,6 +162,7 @@ export function codexTakeoverCommand(spec: TakeoverSpec): TakeoverCommand {
     unsetPrefixes: launch.unsetPrefixes,
     set: launch.set,
     keychain: launch.keychain,
+    keychainService: launch.keychainService,
     sources: spec.sealedEnvFile === null ? [] : [spec.sealedEnvFile],
     argv,
   };

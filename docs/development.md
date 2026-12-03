@@ -14,6 +14,9 @@ checklist is in [CONTRIBUTING.md](../CONTRIBUTING.md#set-up).
     root, uses the e2e's fake CLI instead. It keeps the serve mapping in a file and names the Mac `mac.e2e.ts.net`, so
     nothing is shared beyond this Mac. `TENDB_TAILSCALE=on` is needed with the path too: the default `off` makes the path do
     nothing.
+- Keys you enter in a dev daemon (`pnpm dev`, e2e, live tests, a bundle on another data dir) live in the login
+  Keychain under service `10db-dev`, never under `10db`, where the installed app keeps your real ones. So a dev run
+  starts with none of the installed app's keys; enter the ones it needs in its own Settings.
 - `pnpm --filter @10db/desktop dev:shell`: open the Tauri window ("10db Dev", its own app identifier, data in `.dev/data`) against that daemon. It runs beside the installed app. Run `pnpm --filter @10db/desktop sidecar` once first.
 - `pnpm dev:factory`: the UI with hot reload over your installed 10db; see [Hot-reload the UI over your real 10db](#hot-reload-the-ui-over-your-real-10db).
 - 10db's tools in Claude Code, Codex or another MCP client (list, create, edit and start tasks; read the

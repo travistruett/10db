@@ -1,12 +1,22 @@
 import type { ExecFileSyncOptionsWithStringEncoding } from 'node:child_process';
+import { AccountKind } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import {
+  accountItemLabel,
   execFileAsync,
   KeychainError,
+  KeychainLabel,
+  KeychainService,
   keychainWith,
   secretFingerprint,
+  slackBotLabel,
   unavailableKeychain,
 } from './index';
+import { leftoverLabel } from './keychain-labels';
+import { parseKeychainDump } from './keychain';
+import { planKeychainTidy } from './keychain-tidy-plan';
+
+const LABEL = '10db: test item';
 
 interface Call {
   args: readonly string[];
@@ -46,12 +56,14 @@ describe('keychainWith', () => {
   it('writes through security -i on standard input, never on the command line, and reads it back', () => {
     const security = securityDouble();
     const keychain = keychainWith(security.exec);
-    keychain.write('account:acc_1', 'sk-ant-SECRET-1234');
+    keychain.write('account:acc_1', 'sk-ant-SECRET-1234', "10db: Claude account (Ann's Mac)");
     expect(keychain.read('account:acc_1')).toBe('sk-ant-SECRET-1234');
     const write = security.calls[0];
     expect(write?.args).toEqual(['-i']);
-    expect(String(write?.input)).toContain(
-      'add-generic-password -U -s 10db -a "account:acc_1" -w "sk-ant-SECRET-1234"',
+    expect(String(write?.input)).toBe(
+      'add-generic-password -U -s 10db-dev -l "10db: Claude account (Ann\'s Mac)" ' +
+        '-j "Managed by 10db; remove it in 10db Settings." ' +
+        '-a "account:acc_1" -w "sk-ant-SECRET-1234"\n',
     );
     for (const call of security.calls) expect(call.args.join(' ')).not.toContain('SECRET');
   });
@@ -61,25 +73,32 @@ describe('keychainWith', () => {
     const keychain = keychainWith(security.exec);
     for (const bad of ['has space', 'quote"d', 'back\\slash', 'new\nline'])
       expect(() => {
-        keychain.write('account:acc_1', bad);
+        keychain.write('account:acc_1', bad, LABEL);
       }).toThrow(KeychainError);
     expect(security.calls).toEqual([]);
   });
 
-  it('refuses an account name that would inject arguments into the security line', () => {
+  it('refuses an account name or a label that would inject arguments into the security line', () => {
     const security = securityDouble();
     const keychain = keychainWith(security.exec);
     for (const bad of ['acc" -w "x', 'a b', 'a\nb', ''])
       expect(() => {
-        keychain.write(bad, 'sk-ant-SECRET-1234');
+        keychain.write(bad, 'sk-ant-SECRET-1234', LABEL);
       }).toThrow(KeychainError);
+    for (const bad of ['10db" -w "x', 'back\\slash', 'new\nline', '', 'x'.repeat(129)]) {
+      const write = () => {
+        keychain.write('account:acc_1', 'sk-ant-SECRET-1234', bad);
+      };
+      expect(write).toThrow(KeychainError);
+      expect(write).not.toThrow(/SECRET/);
+    }
     expect(security.calls).toEqual([]);
   });
 
   it('fails a write the Keychain did not store as given, naming no value', () => {
     const keychain = keychainWith(securityDouble({ mangle: (s) => s.slice(1) }).exec);
     const write = () => {
-      keychain.write('account:acc_1', 'sk-ant-SECRET-1234');
+      keychain.write('account:acc_1', 'sk-ant-SECRET-1234', LABEL);
     };
     expect(write).toThrow(KeychainError);
     expect(write).not.toThrow(/SECRET/);
@@ -88,7 +107,7 @@ describe('keychainWith', () => {
   it('removes an item, and removing a missing one is not an error', () => {
     const security = securityDouble();
     const keychain = keychainWith(security.exec);
-    keychain.write('openrouter-api-key', 'fake-router-key-SECRET-1234');
+    keychain.write('openrouter-api-key', 'fake-router-key-SECRET-1234', LABEL);
     keychain.remove('openrouter-api-key');
     expect(keychain.read('openrouter-api-key')).toBeNull();
     expect(() => {
@@ -98,7 +117,7 @@ describe('keychainWith', () => {
     expect(removal?.args).toEqual([
       'delete-generic-password',
       '-s',
-      '10db',
+      '10db-dev',
       '-a',
       'openrouter-api-key',
     ]);
@@ -175,7 +194,7 @@ describe('keychainWith', () => {
       expect(calls[0]).toEqual([
         'find-generic-password',
         '-s',
-        '10db',
+        '10db-dev',
         '-a',
         'openrouter-api-key',
         '-w',
@@ -243,7 +262,7 @@ describe('keychainWith', () => {
   it('has an unavailable Keychain that reads nothing and refuses writes', () => {
     expect(unavailableKeychain.read('anything')).toBeNull();
     expect(() => {
-      unavailableKeychain.write('account:acc_1', 'sk-ant-SECRET-1234');
+      unavailableKeychain.write('account:acc_1', 'sk-ant-SECRET-1234', LABEL);
     }).toThrow(KeychainError);
     expect(() => {
       unavailableKeychain.remove('account:acc_1');
@@ -255,5 +274,105 @@ describe('keychainWith', () => {
     expect(print).toMatch(/^sha256:[0-9a-f]{16}$/);
     expect(secretFingerprint('sk-ant-SECRET-1234')).toBe(print);
     expect(secretFingerprint('sk-ant-SECRET-1235')).not.toBe(print);
+  });
+});
+
+describe('parseKeychainDump', () => {
+  // `security dump-keychain` without -d: attributes only, never a secret. A label security cannot print as
+  // text comes as hex with an escaped copy after it.
+  const DUMP = [
+    'keychain: "/Users/b/Library/Keychains/login.keychain-db"',
+    'version: 512',
+    'class: "genp"',
+    'attributes:',
+    '    0x00000007 <blob>="old label"',
+    '    0x00000008 <blob>=<NULL>',
+    '    "acct"<blob>="account:acc_live"',
+    '    "icmt"<blob>=<NULL>',
+    '    "svce"<blob>="10db-dev"',
+    'keychain: "/Users/b/Library/Keychains/login.keychain-db"',
+    'version: 512',
+    'class: "genp"',
+    'attributes:',
+    '    0x00000007 <blob>=0x3130646220C3A9  "10db \\303\\251"',
+    '    "acct"<blob>="slack-bot:T1"',
+    '    "svce"<blob>="10db-dev"',
+    'keychain: "/Users/b/Library/Keychains/login.keychain-db"',
+    'class: "genp"',
+    'attributes:',
+    '    0x00000007 <blob>="the installed app\'s"',
+    '    "acct"<blob>="account:acc_other"',
+    '    "svce"<blob>="10db"',
+    'keychain: "/Users/b/Library/Keychains/login.keychain-db"',
+    'class: "inet"',
+    'attributes:',
+    '    "acct"<blob>="account:acc_inet"',
+    '    "svce"<blob>="10db-dev"',
+    'keychain: "/Users/b/Library/Keychains/login.keychain-db"',
+    'class: "genp"',
+    'attributes:',
+    '    "acct"<blob>="not an account"',
+    '    "svce"<blob>="10db-dev"',
+    'keychain: "/Users/b/Library/Keychains/login.keychain-db"',
+    'class: "genp"',
+    'attributes:',
+    '    0x00000007 <blob>=<NULL>',
+    '    "acct"<blob>="review-door-key"',
+    '    "svce"<blob>="10db-dev"',
+    '',
+  ].join('\n');
+
+  it('lists the generic items of one service with their labels, and skips anything else', () => {
+    expect(parseKeychainDump(DUMP, KeychainService.Dev)).toEqual([
+      { account: 'account:acc_live', label: 'old label' },
+      { account: 'slack-bot:T1', label: '10db é' },
+      { account: 'review-door-key', label: null },
+    ]);
+  });
+});
+
+describe('planKeychainTidy', () => {
+  const live = { item: 'account:acc_live', kind: AccountKind.AnthropicApiKey, name: 'Work' };
+  const same = { item: 'account:acc_same', kind: AccountKind.Bedrock, name: 'Same' };
+  const accounts = [
+    { ...live, archived: false },
+    { item: 'account:acc_old', kind: AccountKind.ClaudeSubscription, name: 'Old', archived: true },
+    { ...same, archived: false },
+  ];
+  const workspaces = [{ teamId: 'T1', teamName: 'Acme' }];
+  const items = [
+    { account: 'account:acc_live', label: 'old label' },
+    { account: 'account:acc_same', label: accountItemLabel(same.kind, same.name) },
+    { account: 'account:acc_old', label: null },
+    { account: 'account:acc_gone', label: leftoverLabel('account:acc_gone') },
+    { account: 'slack-bot:T1', label: null },
+    { account: 'slack-bot:T9', label: 'x' },
+    { account: 'artificial-analysis-api-key', label: null },
+    { account: 'openrouter-api-key', label: null },
+    { account: 'slack-bot', label: null },
+  ];
+
+  it('relabels what differs, names leftovers, and leaves unknown names alone', () => {
+    expect(planKeychainTidy(items, { accounts, workspaces })).toEqual({
+      relabel: [
+        { account: 'account:acc_live', label: accountItemLabel(live.kind, live.name) },
+        { account: 'account:acc_old', label: leftoverLabel('account:acc_old') },
+        { account: 'slack-bot:T1', label: slackBotLabel('Acme') },
+        { account: 'slack-bot:T9', label: leftoverLabel('slack-bot:T9') },
+        { account: 'artificial-analysis-api-key', label: KeychainLabel.ArtificialAnalysisKey },
+      ],
+      leftovers: [
+        { account: 'account:acc_old', label: leftoverLabel('account:acc_old') },
+        { account: 'account:acc_gone', label: leftoverLabel('account:acc_gone') },
+        { account: 'slack-bot:T9', label: leftoverLabel('slack-bot:T9') },
+      ],
+    });
+  });
+
+  it('with Slack off, neither relabels a Slack item nor calls one a leftover', () => {
+    const plan = planKeychainTidy(items, { accounts, workspaces: null });
+    const touched = [...plan.relabel, ...plan.leftovers].map((i) => i.account);
+    expect(touched.filter((account) => account.startsWith('slack-bot'))).toEqual([]);
+    expect(plan.leftovers.map((i) => i.account)).toEqual(['account:acc_old', 'account:acc_gone']);
   });
 });

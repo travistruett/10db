@@ -67,6 +67,7 @@ import {
 } from '../src/accounts';
 import { ManualClock } from '../src/clock';
 import {
+  accountItemLabel,
   AwsCredentialsError,
   createLauncher,
   secretFingerprint,
@@ -703,7 +704,11 @@ export async function createTestEngine(
   const account = setup.account ? seedAccount(store, setup.account) : null;
   const secret = setup.secret;
   if (account && secret !== undefined) {
-    keychain.write(accountSecretRef(account.id), secret);
+    keychain.write(
+      accountSecretRef(account.id),
+      secret,
+      accountItemLabel(account.kind, account.label),
+    );
     state.write((ctx) => recordAccountSecret(ctx, account.id, secretFingerprint(secret)));
   }
   const seeded = seedProject(store, {
