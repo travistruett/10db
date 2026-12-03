@@ -24,7 +24,20 @@ import { findGoogleDriveFolders } from './cloud-folders';
 export const OffsiteSetting = {
   Folder: 'backups.offsite_folder',
   Last: 'backups.offsite_last',
+  /** How many copies in a row have failed; absent once one succeeds. */
+  Failures: 'backups.offsite_failures',
 } as const;
+
+/** Failed copies in a row before the builder is told outside Settings. */
+export const OFFSITE_FAILURES_BEFORE_ALERT = 2;
+
+/** Where the builder is told the off-Mac copy keeps failing, and that it recovered. */
+export interface OffsiteAlert {
+  /** Called on each failed copy from the threshold on, with how many have failed in a row and the latest message. */
+  raise(failures: number, message: string): void;
+  /** Called when the copy works again or is turned off. */
+  clear(): void;
+}
 
 const OFFSITE = 'offsite';
 const NIGHTLY = 'nightly';
@@ -80,6 +93,7 @@ export function createOffsiteBackup(deps: {
   /** How many database copies the folder keeps. */
   readonly keep: number;
   readonly sqliteBinding?: string;
+  readonly alert?: OffsiteAlert;
 }): OffsiteBackup {
   const notesFolder = join(deps.builderHome, 'Agents', 'notes');
   // One copy at a time: a folder chosen during the nightly run waits for it.
@@ -111,11 +125,30 @@ export function createOffsiteBackup(deps: {
     });
   };
 
+  const failures = (): number => {
+    const parsed = z
+      .number()
+      .int()
+      .nonnegative()
+      .safeParse(getAppSetting(deps.state.db, OffsiteSetting.Failures));
+    return parsed.success ? parsed.data : 0;
+  };
+
   const record = (result: OffsiteCopyResult): void => {
+    const failed = result.ok ? 0 : failures() + 1;
     deps.state.write((ctx) => {
       setAppSetting(ctx, OffsiteSetting.Last, result);
       changed(ctx, OffsiteSetting.Last);
+      if (failed === 0) deleteAppSetting(ctx, OffsiteSetting.Failures);
+      else setAppSetting(ctx, OffsiteSetting.Failures, failed);
     });
+    try {
+      if (failed === 0) deps.alert?.clear();
+      else if (failed >= OFFSITE_FAILURES_BEFORE_ALERT)
+        deps.alert?.raise(failed, result.message ?? '');
+    } catch (error) {
+      deps.logger.warn({ err: error }, 'the off-Mac backup alert could not be updated');
+    }
   };
 
   const refuseUnless = (chosen: string): void => {
@@ -216,8 +249,15 @@ export function createOffsiteBackup(deps: {
       deps.state.write((ctx) => {
         if (chosen === null) deleteAppSetting(ctx, OffsiteSetting.Folder);
         else setAppSetting(ctx, OffsiteSetting.Folder, chosen);
+        // A different folder starts the count again: its failures are not the old one's.
+        deleteAppSetting(ctx, OffsiteSetting.Failures);
         changed(ctx, OffsiteSetting.Folder);
       });
+      try {
+        deps.alert?.clear();
+      } catch (error) {
+        deps.logger.warn({ err: error }, 'the off-Mac backup alert could not be cleared');
+      }
       const newest = chosen === null ? null : newestBackup(deps.backupsDir, NIGHTLY);
       if (newest !== null) void run(newest);
       return status();
