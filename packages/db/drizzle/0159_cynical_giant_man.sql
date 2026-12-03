@@ -1,0 +1,1 @@
+ALTER TABLE `research_runs` ADD `discussion_chat_id` text;

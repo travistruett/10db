@@ -47,7 +47,7 @@ export interface RadarDeps {
   readonly runs: RadarRuns;
   readonly inbox: Pick<InboxService, 'flag' | 'notice' | 'resolve'>;
   readonly services: Pick<ApiServices, 'createTask' | 'recordDecision' | 'createPrinciple'>;
-  readonly chat: Pick<ChatService, 'create' | 'send' | 'open'>;
+  readonly chat: Pick<ChatService, 'create' | 'send' | 'open' | 'get'>;
   readonly topics: RadarTopics;
   readonly schedule: Pick<RadarSchedule, 'rearm'>;
 }

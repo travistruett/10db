@@ -1114,6 +1114,13 @@
       "when": 1796322393457,
       "tag": "0158_foamy_shotgun",
       "breakpoints": true
+    },
+    {
+      "idx": 159,
+      "version": "6",
+      "when": 1796334737810,
+      "tag": "0159_cynical_giant_man",
+      "breakpoints": true
     }
   ]
 }

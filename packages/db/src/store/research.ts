@@ -328,6 +328,20 @@ export function setResearchRunArchived(
   return row;
 }
 
+/** Records the chat Discuss Report opened about a report, which Discuss returns while the chat is open. */
+export function setResearchRunDiscussion(
+  w: WriteContext,
+  id: ResearchRunId,
+  chatId: ChatId,
+): ResearchRunRow {
+  return w.tx
+    .update(schema.researchRuns)
+    .set({ discussionChatId: chatId, updatedAt: w.now })
+    .where(eq(schema.researchRuns.id, id))
+    .returning()
+    .get();
+}
+
 /** The builder's name for a report, whatever the run filed. */
 export function renameResearchRun(
   w: WriteContext,

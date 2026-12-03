@@ -3682,6 +3682,8 @@ export const researchRuns = sqliteTable(
     archivedAt: text('archived_at'),
     /** What the report is called: the name the run filed, or the builder's rename. */
     name: text('name'),
+    /** The chat Discuss Report opened about the report; Discuss returns it while it stays open. */
+    discussionChatId: text('discussion_chat_id').$type<ChatId>(),
     /** The model and effort the run launches on; null is the account's default. */
     model: text('model'),
     effort: text('effort').$type<Effort>(),
