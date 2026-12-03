@@ -1,0 +1,952 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The AI coding stack, explained</title>
+    <meta
+      name="description"
+      content="Models, harnesses, agents, editors, control planes and evals: what each layer of AI coding is, in plain words, and which ones you actually need."
+    />
+    <link rel="canonical" href="https://10db.app/guide" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/icon.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#fbf3db" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://10db.app/guide" />
+    <meta property="og:site_name" content="10db" />
+    <meta property="og:title" content="The AI coding stack, explained" />
+    <meta
+      property="og:description"
+      content="Models, harnesses, agents, editors, control planes and evals: what each layer is, in plain words, and which ones you actually need."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap"
+    />
+    <style>
+      /* Selenized light, as on the home page. */
+      :root {
+        --bg0: #fbf3db;
+        --bg1: #ece3cc;
+        --bg2: #d5cdb6;
+        --dim: #909995;
+        --fg0: #53676d;
+        --fg1: #3a4d53;
+        --red: #d2212d;
+        --green: #489100;
+        --yellow: #ad8900;
+        --blue: #0072d4;
+        --cyan: #009c8f;
+        --orange: #c25d1e;
+        --violet: #8762c6;
+        --shadow: rgba(16, 60, 72, 0.22);
+        color-scheme: light;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg0);
+        color: var(--fg0);
+        font:
+          16px/1.6 Geist,
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      a {
+        color: var(--blue);
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      p,
+      li,
+      dd {
+        text-wrap: pretty;
+      }
+      code {
+        font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.92em;
+      }
+      .wrap {
+        max-width: 1240px;
+        margin: 0 auto;
+        padding-left: max(28px, env(safe-area-inset-left, 0px));
+        padding-right: max(28px, env(safe-area-inset-right, 0px));
+      }
+
+      header .wrap {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 72px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+      }
+      .brand svg {
+        display: block;
+        height: 27px;
+        width: auto;
+      }
+      nav.top {
+        display: flex;
+        gap: 24px;
+        font-size: 15px;
+      }
+      nav.top a {
+        color: var(--fg0);
+      }
+      nav.top .on {
+        color: var(--fg1);
+      }
+      nav.top .gh {
+        color: var(--fg1);
+        font-weight: 600;
+      }
+
+      h1,
+      h2,
+      h3 {
+        color: var(--fg1);
+        font-weight: 600;
+        text-wrap: balance;
+      }
+      h1 {
+        margin: 0 0 20px;
+        font-size: clamp(2.6rem, 5.4vw, 4.2rem);
+        line-height: 1.02;
+        letter-spacing: -0.045em;
+      }
+      h2 {
+        margin: 0 0 12px;
+        font-size: clamp(1.9rem, 3.4vw, 2.6rem);
+        line-height: 1.08;
+        letter-spacing: -0.03em;
+      }
+      .eyebrow {
+        color: var(--cyan);
+        font-weight: 500;
+        font-size: 15px;
+        margin-bottom: 18px;
+      }
+      .lede {
+        font-size: 20px;
+        line-height: 1.55;
+        max-width: 640px;
+        margin: 0;
+      }
+      .intro {
+        padding-block: 72px 40px;
+      }
+      section.part {
+        padding: 64px 0;
+        box-shadow: inset 0 1px 0 var(--bg1);
+      }
+      .part > .wrap > p {
+        max-width: 640px;
+        margin: 0 0 32px;
+        font-size: 17px;
+      }
+
+      /* The stack: each layer is a <details> that opens in place; evals run beside all of them. */
+      .stack {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 128px;
+        gap: 10px;
+      }
+      .layers {
+        display: grid;
+        gap: 10px;
+      }
+      .layer {
+        --c: var(--cyan);
+        border-radius: 14px;
+        background: color-mix(in srgb, var(--c) 9%, var(--bg0));
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 22%, transparent);
+      }
+      .layer summary {
+        list-style: none;
+        cursor: pointer;
+        display: grid;
+        grid-template-columns: 168px minmax(0, 1fr) auto;
+        gap: 18px;
+        align-items: center;
+        padding: 16px 20px;
+      }
+      .layer summary::-webkit-details-marker {
+        display: none;
+      }
+      .layer summary b {
+        color: var(--c);
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      .layer summary span {
+        color: var(--fg1);
+      }
+      .layer summary i {
+        font-style: normal;
+        font-size: 13px;
+        color: var(--dim);
+        white-space: nowrap;
+      }
+      .layer summary i::after {
+        content: '+';
+        display: inline-block;
+        width: 18px;
+        margin-left: 8px;
+        text-align: center;
+        color: var(--c);
+        font-size: 18px;
+        font-weight: 500;
+      }
+      .layer[open] summary i::after {
+        content: '−';
+      }
+      .layer .more {
+        display: grid;
+        grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+        gap: 12px 32px;
+        padding: 0 20px 20px 206px;
+        font-size: 15px;
+      }
+      .more h3 {
+        margin: 0 0 4px;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--dim);
+      }
+      .more p {
+        margin: 0;
+      }
+      .ex {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 2px;
+      }
+      .ex span {
+        font-size: 13px;
+        color: var(--fg1);
+        background: var(--bg0);
+        border-radius: 6px;
+        padding: 2px 8px;
+        box-shadow: inset 0 0 0 1px var(--bg2);
+      }
+      .layer.agent {
+        background: none;
+        box-shadow: inset 0 0 0 1px var(--bg2);
+        border: 0;
+        outline: 1.5px dashed color-mix(in srgb, var(--c) 45%, transparent);
+        outline-offset: -1.5px;
+      }
+      .evals {
+        --c: var(--yellow);
+        border-radius: 14px;
+        background: color-mix(in srgb, var(--c) 10%, var(--bg0));
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 25%, transparent);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 16px 12px;
+        text-align: center;
+      }
+      .evals b {
+        color: var(--c);
+        font-size: 18px;
+        font-weight: 600;
+      }
+      .evals span {
+        font-size: 13px;
+        color: var(--fg1);
+        line-height: 1.4;
+      }
+      .evals a {
+        font-size: 13px;
+        white-space: nowrap;
+      }
+      /* A product that spans the whole stack: its edge carries every layer's colour. */
+      .bundle {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 12px 32px;
+        align-items: center;
+        margin-top: 28px;
+        padding: 18px 22px;
+        border-radius: 14px;
+        background: var(--bg1);
+      }
+      .bundle b {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .bundle b i {
+        display: grid;
+        gap: 2px;
+        width: 18px;
+      }
+      .bundle b i span {
+        height: 3px;
+        border-radius: 1px;
+      }
+      .bundle b i span:nth-child(1) {
+        background: var(--fg1);
+      }
+      .bundle b i span:nth-child(2) {
+        background: var(--blue);
+      }
+      .bundle b i span:nth-child(3) {
+        background: var(--cyan);
+      }
+      .bundle b i span:nth-child(4) {
+        background: var(--green);
+      }
+      .bundle b i span:nth-child(5) {
+        background: var(--orange);
+      }
+      .bundle b {
+        color: var(--fg1);
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      .bundle p {
+        margin: 4px 0 0;
+        font-size: 15px;
+        max-width: 620px;
+      }
+      .bundle .ex {
+        justify-content: flex-end;
+      }
+      .renamed {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 22px;
+        align-items: baseline;
+        margin-top: 18px;
+        padding: 14px 18px;
+        border-radius: 12px;
+        background: var(--bg1);
+        font-size: 14px;
+      }
+      .renamed b {
+        color: var(--fg1);
+        font-weight: 600;
+      }
+      .renamed em {
+        font-style: normal;
+        color: var(--fg1);
+        font-weight: 500;
+      }
+      .part > .wrap > p.note {
+        font-size: 14px;
+        color: var(--dim);
+        margin: 20px 0 0;
+      }
+
+      /* The timeline: five eras, each saying what the AI does and what is left for you. */
+      .eras {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 14px;
+        position: relative;
+        padding-top: 28px;
+      }
+      .eras::before {
+        content: '';
+        position: absolute;
+        top: 6px;
+        left: 6px;
+        right: 0;
+        height: 2px;
+        background: linear-gradient(90deg, var(--bg2), var(--cyan));
+      }
+      .era {
+        position: relative;
+      }
+      .era::before {
+        content: '';
+        position: absolute;
+        top: -28px;
+        left: 0;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--bg0);
+        box-shadow: inset 0 0 0 2.5px var(--cyan);
+      }
+      .era:last-child::before {
+        background: var(--cyan);
+      }
+      .era small {
+        font-family: 'Geist Mono', ui-monospace, monospace;
+        font-size: 12.5px;
+        color: var(--dim);
+      }
+      .era h3 {
+        margin: 2px 0 12px;
+        font-size: 17px;
+        line-height: 1.3;
+      }
+      .era dl {
+        margin: 0;
+        font-size: 14px;
+        line-height: 1.45;
+      }
+      .era dt {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--dim);
+      }
+      .era dd {
+        margin: 0 0 10px;
+      }
+      .era dd.you {
+        color: var(--fg1);
+        font-weight: 500;
+      }
+
+      /* Which do you need: a situation on the left, the layer that answers it on the right. */
+      .need {
+        display: grid;
+        gap: 8px;
+        max-width: 860px;
+      }
+      .need div {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 24px;
+        align-items: baseline;
+        padding: 14px 18px;
+        border-radius: 12px;
+        background: var(--bg1);
+      }
+      .need span {
+        color: var(--fg1);
+      }
+      .need b {
+        font-weight: 500;
+      }
+      .need b::before {
+        content: '→ ';
+        color: var(--cyan);
+      }
+
+      /* The jargon decoder. */
+      .terms {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px 48px;
+        margin: 0;
+      }
+      .terms div {
+        padding: 14px 0;
+        box-shadow: inset 0 -1px 0 var(--bg1);
+      }
+      .terms dt {
+        color: var(--fg1);
+        font-weight: 600;
+      }
+      .terms dd {
+        margin: 2px 0 0;
+        font-size: 15px;
+      }
+
+      footer .wrap {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 24px;
+        justify-content: space-between;
+        padding-block: 28px 44px;
+        font-size: 14px;
+        color: var(--dim);
+        box-shadow: inset 0 1px 0 var(--bg1);
+      }
+      footer nav {
+        display: flex;
+        gap: 22px;
+      }
+      footer nav a {
+        color: var(--dim);
+      }
+
+      /* Mid widths: evals move under the stack as a band, and the analogies give way to the text. */
+      @media (max-width: 1080px) {
+        .stack {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .evals {
+          flex-direction: row;
+          flex-wrap: wrap;
+          justify-content: flex-start;
+          text-align: left;
+          gap: 16px;
+          padding: 14px 20px;
+        }
+        .layer summary {
+          grid-template-columns: 150px minmax(0, 1fr) auto;
+        }
+        .layer summary i {
+          font-size: 0;
+        }
+        .layer .more {
+          padding-left: 188px;
+        }
+      }
+      @media (max-width: 860px) {
+        .stack {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .layer summary {
+          grid-template-columns: minmax(0, 1fr) auto;
+        }
+        .layer summary {
+          row-gap: 2px;
+        }
+        .layer summary span {
+          grid-column: 1 / -1;
+          grid-row: 2;
+        }
+        .layer .more {
+          grid-template-columns: minmax(0, 1fr);
+          padding-left: 20px;
+        }
+        .eras {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 28px;
+          padding: 0 0 0 30px;
+        }
+        .eras::before {
+          top: 8px;
+          bottom: 8px;
+          left: 6px;
+          right: auto;
+          width: 2px;
+          height: auto;
+          background: linear-gradient(var(--bg2), var(--cyan));
+        }
+        .era::before {
+          top: 4px;
+          left: -30px;
+        }
+        .need div,
+        .terms {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 4px;
+        }
+      }
+      @media (max-width: 640px) {
+        .wrap {
+          padding-left: max(18px, env(safe-area-inset-left, 0px));
+          padding-right: max(18px, env(safe-area-inset-right, 0px));
+        }
+        nav.top .opt {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="10db home"
+          ><svg viewBox="-42 -760 2054 790" aria-hidden="true">
+            <path
+              fill="var(--fg1)"
+              d="M344 0L192 0L192-467L38-467L38-578L99-578Q165-578 194-606.50Q223-635 223-710L223-710L344-710L344 0ZM760 16L760 16Q666 16 598-29Q530-74 493.50-157Q457-240 457-354L457-354Q457-469 494-552.50Q531-636 598.50-681Q666-726 760-726L760-726Q853-726 920.50-681Q988-636 1025-552.50Q1062-469 1062-354L1062-354Q1062-240 1025.50-157Q989-74 921-29Q853 16 760 16ZM760-112L760-112Q830-112 867.50-173Q905-234 905-354L905-354Q905-474 867.50-536Q830-598 760-598L760-598Q689-598 651.50-536Q614-474 614-354L614-354Q614-234 651.50-173Q689-112 760-112Z"
+            />
+            <path
+              fill="var(--cyan)"
+              d="M1305.94 9.36L1305.94 9.36Q1252.12 9.36 1213.12-17.16Q1174.12-43.68 1153.06-92.04Q1132-140.40 1132-206.70L1132-206.70Q1132-273 1153.06-321.36Q1174.12-369.72 1213.12-396.24Q1252.12-422.76 1305.94-422.76L1305.94-422.76Q1351.18-422.76 1387.06-400.53Q1422.94-378.30 1438.54-340.86L1438.54-340.86L1438.54-553.80L1490.02-553.80L1490.02 0L1444.78 0L1442.44-77.22Q1425.28-36.66 1388.23-13.65Q1351.18 9.36 1305.94 9.36ZM1314.52-39.78L1314.52-39.78Q1373.02-39.78 1405.78-85.41Q1438.54-131.04 1438.54-206.70L1438.54-206.70Q1438.54-281.58 1405.78-327.60Q1373.02-373.62 1314.52-373.62L1314.52-373.62Q1256.02-373.62 1220.92-328.77Q1185.82-283.92 1185.82-206.70L1185.82-206.70Q1185.82-130.26 1220.92-85.02Q1256.02-39.78 1314.52-39.78ZM1755.22 9.36L1755.22 9.36Q1708.42 9.36 1673.32-14.43Q1638.22-38.22 1621.06-76.44L1621.06-76.44L1618.72 0L1573.48 0L1573.48-553.80L1624.96-553.80L1624.96-340.86Q1640.56-374.40 1674.88-398.58Q1709.20-422.76 1755.22-422.76L1755.22-422.76Q1809.04-422.76 1848.82-396.24Q1888.60-369.72 1910.05-321.36Q1931.50-273 1931.50-206.70L1931.50-206.70Q1931.50-140.40 1910.05-92.04Q1888.60-43.68 1848.82-17.16Q1809.04 9.36 1755.22 9.36ZM1752.88-39.78L1752.88-39.78Q1809.82-39.78 1843.36-85.02Q1876.90-130.26 1876.90-206.70L1876.90-206.70Q1876.90-283.92 1843.75-328.77Q1810.60-373.62 1753.66-373.62L1753.66-373.62Q1694.38-373.62 1659.67-327.99Q1624.96-282.36 1624.96-206.70L1624.96-206.70Q1624.96-131.04 1659.28-85.41Q1693.60-39.78 1752.88-39.78Z"
+            /></svg
+        ></a>
+        <nav class="top">
+          <a class="opt" href="/#what">What It Does</a>
+          <a class="opt" href="/#install">Install</a>
+          <a class="on" href="/guide">Guide</a>
+          <a class="gh" href="https://github.com/travistruett/10db">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <div class="wrap intro">
+        <div class="eyebrow">Guide · Updated December 2026</div>
+        <h1>The AI coding stack, explained.</h1>
+        <p class="lede">
+          Models, harnesses, agents, control planes. The tools change every month; the layers don't.
+          Here is what each one is, in plain words, and which ones you actually need.
+        </p>
+      </div>
+
+      <section class="part" id="stack">
+        <div class="wrap">
+          <h2>Six layers, one stack.</h2>
+          <p>
+            Each layer is built on the one below it. Most tools live in one layer; some bundle two.
+            Open a layer to see what it does and who makes one.
+          </p>
+          <div class="stack">
+            <div class="layers">
+              <details class="layer" style="--c: var(--fg1)">
+                <summary>
+                  <b>Control plane</b><span>Runs many agents at once, so you don't have to.</span
+                  ><i>Like a dispatcher</i>
+                </summary>
+                <div class="more">
+                  <div>
+                    <h3>What it is</h3>
+                    <p>
+                      Software that queues work for many agents, gives each its own copy of the
+                      code, and brings their results back for review. Also called an agent
+                      orchestrator. The newest layer: most of the big apps now build one in.
+                    </p>
+                  </div>
+                  <div>
+                    <h3>You need one when</h3>
+                    <p>You run more agents than you can watch.</p>
+                    <h3 style="margin-top: 12px">Examples</h3>
+                    <div class="ex">
+                      <span>Conductor</span><span>T3 Code</span><span>Claude Code agent view</span
+                      ><span>Antigravity Orchestrator</span><span>Devin Desktop</span
+                      ><span>10db</span>
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              <details class="layer" style="--c: var(--blue)">
+                <summary>
+                  <b>Editor or app</b><span>Where you watch and steer an agent.</span
+                  ><i>Like a dashboard</i>
+                </summary>
+                <div class="more">
+                  <div>
+                    <h3>What it is</h3>
+                    <p>
+                      The window you work in: a code editor with an agent built in, a desktop app,
+                      the terminal, or a web page where you hand an agent an issue and it comes back
+                      with a pull request.
+                    </p>
+                  </div>
+                  <div>
+                    <h3>You need one when</h3>
+                    <p>Always. It's how you talk to everything below it.</p>
+                    <h3 style="margin-top: 12px">Examples</h3>
+                    <div class="ex">
+                      <span>VS Code + Copilot</span><span>Grok Build</span><span>Devin Desktop</span
+                      ><span>Antigravity</span><span>Claude app</span><span>ChatGPT app</span>
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              <details class="layer agent" style="--c: var(--cyan)">
+                <summary>
+                  <b>Agent</b><span>A model in a harness, working toward one goal.</span
+                  ><i>Like a driver on a trip</i>
+                </summary>
+                <div class="more">
+                  <div>
+                    <h3>What it is</h3>
+                    <p>
+                      Not a product you buy: it's what you get when a harness runs a model on a
+                      task. It plans, reads, edits, runs the tests and tries again until it's done
+                      or stuck. One agent is usually one session.
+                    </p>
+                  </div>
+                  <div>
+                    <h3>You get one when</h3>
+                    <p>You give a harness a task instead of a question.</p>
+                    <h3 style="margin-top: 12px">Run in the cloud</h3>
+                    <div class="ex">
+                      <span>Copilot cloud agent</span><span>Codex cloud</span
+                      ><span>Claude Code on the web</span><span>Devin</span>
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              <details class="layer" style="--c: var(--green)">
+                <summary>
+                  <b>Harness</b><span>The loop and tools that let a model act.</span
+                  ><i>Like a car around an engine</i>
+                </summary>
+                <div class="more">
+                  <div>
+                    <h3>What it is</h3>
+                    <p>
+                      A model on its own only writes text. A harness gives it tools (read a file,
+                      run a command, edit code), feeds the results back, and repeats. It also
+                      decides what the model may touch without asking you.
+                    </p>
+                  </div>
+                  <div>
+                    <h3>You need one when</h3>
+                    <p>You want the AI to do the work, not just describe it.</p>
+                    <h3 style="margin-top: 12px">Examples</h3>
+                    <div class="ex">
+                      <span>Claude Code</span><span>Codex CLI</span><span>Copilot CLI</span
+                      ><span>Antigravity CLI</span><span>OpenCode</span><span>Aider</span
+                      ><span>goose</span>
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              <details class="layer" style="--c: var(--orange)">
+                <summary>
+                  <b>Model</b><span>The brain: reads text, writes text.</span><i>Like an engine</i>
+                </summary>
+                <div class="more">
+                  <div>
+                    <h3>What it is</h3>
+                    <p>
+                      A large language model, trained to predict text. Bigger models reason better
+                      and cost more; smaller ones are fast and cheap. Most coding tools let you pick
+                      which one runs.
+                    </p>
+                  </div>
+                  <div>
+                    <h3>You choose one when</h3>
+                    <p>You pick it in your harness or app, or when your own product calls one.</p>
+                    <h3 style="margin-top: 12px">Examples</h3>
+                    <div class="ex">
+                      <span>Claude</span><span>GPT</span><span>Gemini</span><span>Qwen</span
+                      ><span>DeepSeek</span>
+                    </div>
+                  </div>
+                </div>
+              </details>
+            </div>
+
+            <div class="evals">
+              <b>Evals</b>
+              <span>Tests for how the AI behaves, at every layer.</span>
+              <a href="#evals">What they are ↓</a>
+            </div>
+          </div>
+          <p class="note">
+            The dashed layer isn't something you install: it's the work that happens when the layers
+            below it run together.
+          </p>
+          <div class="bundle">
+            <div>
+              <b
+                ><i aria-hidden="true"
+                  ><span></span><span></span><span></span><span></span><span></span></i
+                >All-in-one builders</b
+              >
+              <p>
+                Some products bundle every layer, plus hosting: describe an app and they build it
+                and put it online. Great for getting something live fast; less so when you need to
+                own and steer the code.
+              </p>
+            </div>
+            <div class="ex">
+              <span>Replit</span><span>Lovable</span><span>Bolt</span><span>v0</span>
+            </div>
+          </div>
+          <div class="renamed">
+            <b>Renamed in 2026</b>
+            <span>Cursor is now <em>Grok Build</em></span>
+            <span>Windsurf is now <em>Devin Desktop</em></span>
+            <span>The Codex app is part of the <em>ChatGPT app</em></span>
+            <span>Gemini CLI is <em>Antigravity CLI</em> for most people</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="part" id="history">
+        <div class="wrap">
+          <h2>How we got here.</h2>
+          <p>
+            Each step handed the AI a bigger piece of the job. Your part moved up: from typing code,
+            to reviewing it, to deciding what gets built.
+          </p>
+          <div class="eras">
+            <div class="era">
+              <small>2021</small>
+              <h3>Autocomplete</h3>
+              <dl>
+                <dt>The AI</dt>
+                <dd>Finishes the line you're typing.</dd>
+                <dt>You</dt>
+                <dd class="you">Write the code.</dd>
+              </dl>
+            </div>
+            <div class="era">
+              <small>2022–23</small>
+              <h3>Chat</h3>
+              <dl>
+                <dt>The AI</dt>
+                <dd>Answers questions and writes snippets.</dd>
+                <dt>You</dt>
+                <dd class="you">Copy, paste and fix.</dd>
+              </dl>
+            </div>
+            <div class="era">
+              <small>2024</small>
+              <h3>Agents in the editor</h3>
+              <dl>
+                <dt>The AI</dt>
+                <dd>Edits many files across the project.</dd>
+                <dt>You</dt>
+                <dd class="you">Watch each step and accept it.</dd>
+              </dl>
+            </div>
+            <div class="era">
+              <small>2025</small>
+              <h3>Agents that run the code</h3>
+              <dl>
+                <dt>The AI</dt>
+                <dd>Runs commands and tests, and fixes its own mistakes.</dd>
+                <dt>You</dt>
+                <dd class="you">Review the finished change.</dd>
+              </dl>
+            </div>
+            <div class="era">
+              <small>2026</small>
+              <h3>Many agents at once</h3>
+              <dl>
+                <dt>The AI</dt>
+                <dd>Several agents work in parallel, each on its own task.</dd>
+                <dt>You</dt>
+                <dd class="you">Decide what gets built and what ships.</dd>
+              </dl>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="part" id="need">
+        <div class="wrap">
+          <h2>Which ones do you need?</h2>
+          <p>
+            Most people need one or two layers, not all six. Find the line that sounds like you.
+          </p>
+          <div class="need">
+            <div><span>You want help while you type.</span><b>An editor with an assistant.</b></div>
+            <div>
+              <span>You want to hand off a whole task.</span
+              ><b>A harness, in the terminal or an app.</b>
+            </div>
+            <div>
+              <span>You want to assign an issue and get a pull request back.</span
+              ><b>A cloud agent.</b>
+            </div>
+            <div>
+              <span>You run three sessions and lose track of them.</span><b>A control plane.</b>
+            </div>
+            <div>
+              <span>Your own product calls a model.</span><b>Evals, before anything else.</b>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="part" id="evals">
+        <div class="wrap">
+          <h2>Evals, the layer people skip.</h2>
+          <p>
+            Ordinary tests check that code runs. Evals check that the AI's answers are good enough:
+            a set of real inputs, a bar to clear, and a score. Change a prompt or a model and the
+            eval tells you whether it got better or worse, often before users do.
+          </p>
+          <div class="need">
+            <div><span>Without evals</span><b>"It seemed fine when I tried it."</b></div>
+            <div><span>With evals</span><b>"It passes 96 of 100 cases, up from 81."</b></div>
+          </div>
+          <p class="note">Examples: promptfoo, Inspect, or a script and a spreadsheet.</p>
+        </div>
+      </section>
+
+      <section class="part" id="terms">
+        <div class="wrap">
+          <h2>Jargon, decoded.</h2>
+          <p>The words that come up most, in one line each.</p>
+          <dl class="terms">
+            <div>
+              <dt>Token</dt>
+              <dd>A chunk of text, about three quarters of a word. Models are priced per token.</dd>
+            </div>
+            <div>
+              <dt>Context window</dt>
+              <dd>How much text a model can hold in mind at once, counted in tokens.</dd>
+            </div>
+            <div>
+              <dt>System prompt</dt>
+              <dd>Standing instructions a model reads before every conversation.</dd>
+            </div>
+            <div>
+              <dt>AGENTS.md / CLAUDE.md</dt>
+              <dd>
+                A file in your repo that tells agents how your project works. AGENTS.md is the
+                shared name; Claude Code also reads CLAUDE.md.
+              </dd>
+            </div>
+            <div>
+              <dt>MCP</dt>
+              <dd>
+                Model Context Protocol: a standard plug that connects agents to tools and data, like
+                your issue tracker or database.
+              </dd>
+            </div>
+            <div>
+              <dt>Skills</dt>
+              <dd>
+                Folders of instructions an agent loads only when a task needs them. An open format
+                most agents read.
+              </dd>
+            </div>
+            <div>
+              <dt>Subagent</dt>
+              <dd>An agent that another agent starts for one piece of the job.</dd>
+            </div>
+            <div>
+              <dt>Sandbox</dt>
+              <dd>A fence around an agent: what it may read, write and reach on the network.</dd>
+            </div>
+            <div>
+              <dt>Worktree</dt>
+              <dd>A second working copy of the same repo, so agents don't trip over each other.</dd>
+            </div>
+            <div>
+              <dt>Background agent</dt>
+              <dd>An agent that works while you're away, usually in the cloud.</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <span>Open source, Apache-2.0</span>
+        <nav>
+          <a href="https://github.com/travistruett/10db">GitHub</a>
+          <a href="https://travistruett.com">Made by Travis Truett</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>

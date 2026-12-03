@@ -1,11 +1,15 @@
 # apps/site
 
-The 10db.app website: one static page served by a Cloudflare Worker with static assets and no script
+The 10db.app website: static pages served by a Cloudflare Worker with static assets and no script
 (`wrangler.jsonc`). Everything served is in `public/`.
 
-- **`public/index.html` is the whole site**, hand-written HTML with its CSS and script inline: no build
+- **`public/index.html` is the home page**, hand-written HTML with its CSS and script inline: no build
   step, no framework. It commits to Selenized light; the product views inside it are Selenized dark, as
   the app ships. Its Factory, Inbox, Radar and other views are illustrative, not live data.
+- **`public/guide.html` is `/guide`**, a vendor-neutral explainer of the AI coding stack, linked from
+  the home page's nav. It repeats the home page's tokens, header and footer, so a change to either
+  is made on both pages. Its product names are dated ("Updated December 2026"): the field renames
+  and retires tools often, so check each name against its vendor's own page when you change it.
 - **Headers** are in `public/_headers`. The CSP allows inline style and script (the page has both) and
   Google Fonts for Geist, plus Cloudflare Web Analytics, which the zone injects on its own (its
   cookieless beacon script and the endpoint it reports to). Nothing else comes from off the site; a new
