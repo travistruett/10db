@@ -87,9 +87,14 @@ function signedOff(db: DbReader, task: TaskDto): boolean {
   );
 }
 
-/** What the pass's take-outs put back and left, read from their rows. */
+/**
+ * What the pass's discarding take-outs put back and left, read from their rows. A page whose own
+ * take-out kept its work is not named: the confirm names only the pages an Abandon deletes.
+ */
 function takenOut(db: DbReader, pass: PassDto) {
-  const rows = listPassTakeOuts(db, pass.id).filter((row) => row.step === TakeOutStep.Done);
+  const rows = listPassTakeOuts(db, pass.id).filter(
+    (row) => row.step === TakeOutStep.Done && row.discarded,
+  );
   return {
     reverted: rows.map((row) => row.taskId),
     left: rows.flatMap((row) =>
