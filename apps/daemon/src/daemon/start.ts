@@ -2220,6 +2220,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     stopHung: (id) => {
       stallWatch?.stopHung(id);
     },
+    restarting: (id) => {
+      stallWatch?.restarting(id);
+    },
     log: logger,
   });
   const watcher =
