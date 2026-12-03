@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { holderFromLsof, LsofUnreadableError } from './lsof-holder';
+import { holderFromLsof, lsofFailureMessage, LsofUnreadableError } from './lsof-holder';
+
+describe('lsofFailureMessage', () => {
+  it.each<[string, { killed?: boolean; code?: unknown }, string]>([
+    ['a timeout', { killed: true, code: null }, 'lsof timed out'],
+    [
+      'an overflowed output buffer',
+      { killed: true, code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' },
+      'lsof output was too large',
+    ],
+    ['a missing binary', { killed: false, code: 'ENOENT' }, 'lsof could not run (ENOENT)'],
+  ])('%s', (_name, error, expected) => {
+    expect(lsofFailureMessage(error)).toBe(expected);
+  });
+});
 
 describe('holderFromLsof', () => {
   it.each<[string, string, string | null]>([
