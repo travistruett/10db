@@ -5,6 +5,7 @@ import {
   InboxState,
   PassCopyState,
   PassState,
+  TakeOutStep,
   WorkstreamState,
   type WorkstreamId,
 } from '@10db/contracts';
@@ -724,6 +725,34 @@ describe('abandonPass', () => {
       passId: null,
       status: 'cancelled',
     });
+  });
+
+  it("finishes a page's take-out the builder asked for before the Abandon, keeping its work and not reporting it reverted", async () => {
+    w = await worked();
+    const db = w.h.store.db;
+    // The builder's Take Out of Settings is cut short after its check, its row still unfinished.
+    const cut: Git = {
+      ...w.deps.git,
+      filesChangedBetween: (repo, from, to) => {
+        if (lastTakeOut(db, w.settings.id)?.step === TakeOutStep.Checked)
+          return Promise.reject(new Error('cut short'));
+        return w.deps.git.filesChangedBetween(repo, from, to);
+      },
+    };
+    await expect(
+      takeOutSteps(deps(w.deps, cut), { taskId: w.settings.id, within: TakeOutWithin.Alone }),
+    ).rejects.toThrow('cut short');
+    expect(lastTakeOut(db, w.settings.id)?.step).toBe(TakeOutStep.Checked);
+
+    const result = await abandonPass(deps(), w.opened.pass.id);
+
+    // The page's work is kept with its task; the Abandon deleted only the page it took out itself.
+    expect(w.h.git$('for-each-ref', '--format=%(refname)', keptRef(w.settings.id))).toBe(
+      keptRef(w.settings.id),
+    );
+    expect(getTaskKeptWork(db, w.settings.id)).not.toBeNull();
+    expect(getTask(db, w.settings.id)).toMatchObject({ passId: null, status: 'open' });
+    expect(result.reverted).toEqual([w.people.id]);
   });
 
   it('finishes when a page keeps changing, leaving its files and naming them with the page', async () => {
