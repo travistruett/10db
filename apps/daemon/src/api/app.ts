@@ -176,6 +176,7 @@ import {
   TaskId,
   ChangesScope,
   NewTaskInput,
+  PlacementMoveRequest,
   TaskMessageInput,
   TASK_MESSAGE_PICTURES_MAX_BYTES,
   TaskMove,
@@ -949,6 +950,17 @@ export function createApp(deps: ApiDeps) {
             c.req.valid('json'),
           ),
           201,
+        ),
+    )
+    .post(
+      '/projects/:projectId/placement',
+      validator('json', (value): PlacementMoveRequest => PlacementMoveRequest.parse(value)),
+      (c) =>
+        c.json(
+          deps.services.moveProjectTasks(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('json'),
+          ),
         ),
     )
     .post(

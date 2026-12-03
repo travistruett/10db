@@ -64,6 +64,8 @@ import {
   type WatchpointCoverageDto,
   type ProjectId,
   type NewTaskInput,
+  type OpenTaskMove,
+  type PlacementMoveRequest,
   type TaskInput,
   type EvalCandidateDto,
   type EvalSuiteKey,
@@ -151,6 +153,8 @@ import {
   patchModelProfile,
   patchPersona,
   patchProject,
+  moveOpenTasks,
+  openTasksToMove,
   patchTask,
   placeTaskByRule,
   placementRuleMoves,
@@ -770,6 +774,12 @@ export function createServices(deps: {
     },
     setProjectIcon: (projectId, bytes) => deps.projectIcons.set(projectId, bytes),
     removeProjectIcon: (projectId) => deps.projectIcons.remove(projectId),
+    moveProjectTasks(projectId, input: PlacementMoveRequest): OpenTaskMove {
+      // A task with a join pending keeps its placement, as a single rule move does.
+      const skip = (taskId: TaskId) => deps.starter.joiningProblem(taskId);
+      if (input.dryRun === true) return openTasksToMove(db, projectId, skip);
+      return deps.state.write((ctx) => moveOpenTasks(ctx, projectId, skip));
+    },
     projectIcon: (projectId) => deps.projectIcons.read(projectId),
     async createProject(input) {
       const config = ProjectInput.parse(input);

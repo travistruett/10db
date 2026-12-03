@@ -287,6 +287,7 @@ import { StatusDto, StatusLine } from './status';
 import { McpToolInputs, McpToolName, McpToolOutputs } from './mcp-tools';
 import { ModelProfileDto, ModelProfilePatch } from './model-profiles';
 import { PickerProposalDto } from './picker';
+import { OpenTaskMove, PlacementMoveRequest } from './placement-move';
 import { RunNextResult } from './run-next';
 import {
   PlanDraft,
@@ -629,6 +630,8 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'board-column-input': BoardColumnInput,
   'board-column-patch': BoardColumnPatch,
   'task-move': TaskMove,
+  'placement-move-request': PlacementMoveRequest,
+  'open-task-move': OpenTaskMove,
   'run-next-result': RunNextResult,
   'kind-dto': KindDto,
   'kind-input': KindInput,
