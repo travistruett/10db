@@ -114,8 +114,9 @@ export function createParkSweep(opts: ParkSweepOptions): ParkSweep {
     for (const project of listProjects(opts.db)) {
       const last = strandedAt.get(project.id);
       if (last !== undefined && opts.now() - last < PARK_RETRY_MS) continue;
-      if (unclaimedIdleLanes(opts.db, project.id, opts.isRunning).length === 0) continue;
+      // The wait covers the database read too: it visits every failed run the project has had.
       strandedAt.set(project.id, opts.now());
+      if (unclaimedIdleLanes(opts.db, project.id, opts.isRunning).length === 0) continue;
       started.push(
         sweepStrandedLanes(
           opts.ctx,

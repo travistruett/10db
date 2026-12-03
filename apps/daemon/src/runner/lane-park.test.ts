@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ClaimKind, WorkstreamState, type WorkstreamId } from '@10db/contracts';
 import {
@@ -232,7 +232,19 @@ describe('parking a lane run in Your folder', () => {
   // run's files are taken; why_new=an escaped bug (queued runs' unclaimed files failed every gate in a
   // builder's folder) in recovery and git (core); no_claim=when the sweep runs or the put-back itself.
   it('takes idle unclaimed runs’ lane files out of the folder and records them as kept work', async () => {
-    h = createDeliveryHarness({}, {});
+    const writeLate = { on: false };
+    h = createDeliveryHarness(
+      {},
+      {
+        wrapGit: (git: Git): Git => ({
+          ...git,
+          restoreFiles: (...args) => {
+            if (writeLate.on) writeFileSync(join(h.repo, 'src/api/late.ts'), 'written since\n');
+            return git.restoreFiles(...args);
+          },
+        }),
+      },
+    );
     h.commit('src/api/base.ts', 'base\n');
     const base = h.git$('rev-parse', 'HEAD');
     const idle = (title: string, area: string, next: 'start' | 'verify'): WorkstreamId => {
@@ -302,6 +314,11 @@ describe('parking a lane run in Your folder', () => {
     // Edited since the lane's commit: no lane's bytes, so nobody's to move.
     writeFileSync(join(h.repo, 'src/api/edited.ts'), 'edited by hand\n');
 
+    // A file written between the sweep's match and its restore holds bytes on no branch.
+    const late = idle('Zeta', 'api', 'start');
+    await commitOn(late, { 'src/api/late.ts': 'late\n' });
+    writeLate.on = true;
+
     const moved = await sweepStrandedLanes(
       h.ctx,
       h.project.id,
@@ -319,6 +336,7 @@ describe('parking a lane run in Your folder', () => {
     for (const gone of moved) expect(existsSync(join(h.repo, gone))).toBe(false);
     expect(existsSync(join(h.repo, 'src/api/edited.ts'))).toBe(true);
     expect(existsSync(join(h.repo, 'src/ui/delta.ts'))).toBe(true);
+    expect(readFileSync(join(h.repo, 'src/api/late.ts'), 'utf8')).toBe('written since\n');
     // A run about to be verified keeps its files: the verification reads them.
     expect(existsSync(join(h.repo, 'src/api/checking.ts'))).toBe(true);
     const kept = (id: WorkstreamId) =>

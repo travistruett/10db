@@ -60,6 +60,10 @@ export function unclaimedIdleLanes(
     .filter((row) => isUnclaimedIdleLane(db, row, isRunning));
 }
 
+const UNFINISHED_STATES = Object.values(WorkstreamState).filter(
+  (state) => state !== WorkstreamState.Done && state !== WorkstreamState.Cancelled,
+);
+
 interface Stranded {
   readonly row: WorkstreamRow;
   readonly lane: LaneBranch;
@@ -137,6 +141,14 @@ async function sweep(
     return owner !== null && getWorkstreamRow(db, owner).taskId === row.taskId;
   };
   const head = await git.currentBranch(checkout);
+  // A file a run that is not idle committed alike is that run's work too, and stays for its session.
+  const idleIds = new Set(idle.map((row) => row.id));
+  const busy = listWorkstreamPlaces(db, { projectId, states: UNFINISHED_STATES })
+    .filter((place) => place.worktreePath === null && !idleIds.has(place.id))
+    .map((place) => place.id);
+  const theirs = await pathsLanesCommitted(git, db, checkout, busy, plain);
+  /** The blob each found path held when it was matched to a lane tip: the restore writes over no other. */
+  const matched = new Map<string, string | null>();
 
   const found: Stranded[] = [];
   let baseTip: string | null = null;
@@ -145,7 +157,7 @@ async function sweep(
     if (lane === null) continue;
     // Files go back to the base's version only while the folder is on the base.
     if (lane.base !== head) continue;
-    const free = plain.filter((p) => !ownedByTask(row, p));
+    const free = plain.filter((p) => !theirs.has(p) && !ownedByTask(row, p));
     const paths = [...(await pathsLanesCommitted(git, db, checkout, [row.id], free))].sort();
     if (paths.length === 0) continue;
     const tip = await git.branchTip(checkout, lane.lane);
@@ -164,18 +176,21 @@ async function sweep(
       paths: await git.filesChangedBetween(checkout, forkedAt, tip),
       allowed: (now) => isUnclaimedIdleLane(db, now, isRunning),
     });
-    if (recorded !== null) found.push({ row, lane, paths });
+    if (recorded === null) continue;
+    for (const entry of await git.blobsAt(checkout, tip, paths))
+      matched.set(entry.path, entry.blob);
+    found.push({ row, lane, paths });
   }
   if (found.length === 0 || baseTip === null) return [];
 
   // One restore for every run: a file two lanes committed alike is put back once.
   const from = baseTip;
   const all = [...new Set(found.flatMap((s) => s.paths))].sort();
-  const onDisk = await git.hashOnDisk(checkout, all);
+  // A file written since it was matched holds bytes no branch has: the restore leaves it as it is.
   const restored = await git.restoreFiles(
     checkout,
     all.map((path) => ({ path, from })),
-    onDisk.map((entry) => ({ path: entry.path, blob: entry.blob })),
+    all.map((path) => ({ path, blob: matched.get(path) ?? null })),
   );
   const written = new Set(restored.written);
   ctx.state.write((w) => {
