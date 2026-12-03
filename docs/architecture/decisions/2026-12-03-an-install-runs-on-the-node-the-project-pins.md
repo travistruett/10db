@@ -34,6 +34,12 @@ not be: it is lane-writable and can carry `[env]` and hooks. The pin is a string
 only selects among nodes the builder installed, as the pnpm pin does, so the repository gains no way to run its
 own code.
 
+## Tests
+
+`node-binary.test.ts` covers the pin parser and the choice of node, both pure rule tables. The two cases in
+`worktree-dependencies.test.ts` run the real install pipeline with and without the pinned node installed, which
+is the regression that sent a lane's install down the wrong node.
+
 ## Not done
 
 10db installing the pinned node itself; the pinned node for gate commands other than an install; generators
