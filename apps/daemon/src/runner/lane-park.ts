@@ -332,7 +332,6 @@ async function saveAndRestore(
     readonly landed: ReadonlySet<string>;
   },
 ): Promise<Step> {
-  const db = ctx.state.db;
   const { git } = ctx;
   const { checkout, baseTip, paths } = input;
   // Everything the folder holds of the run goes on the lane branch first, so nothing is lost below.
@@ -368,6 +367,35 @@ async function saveAndRestore(
     const kept = await git.blobsAt(checkout, keptSha, names);
     if (kept.every((e) => onBase.get(e.path) === e.blob)) return { kind: 'landed', extra: [] };
   }
+  const recorded = await recordKeptWork(ctx, row, { checkout, keptSha, baseTip, paths });
+  if (recorded === null) return { kind: 'nothing', extra: [] };
+  const restored = await git.restoreFiles(
+    checkout,
+    paths.map((path) => ({ path, from: baseTip })),
+    onDisk.map((entry) => ({ path: entry.path, blob: entry.blob })),
+  );
+  return { kind: 'restored', keptSha, ...recorded, left: restored.left };
+}
+
+/**
+ * Records `keptSha` as the task's kept work, with the claims that own `paths` added to those already
+ * recorded; kept work the new commit does not contain keeps a ref of its own. With `allowed`, the
+ * record is written only while it holds for the run's row as the write reads it; null when it does not.
+ */
+export async function recordKeptWork(
+  ctx: ParkContext,
+  row: WorkstreamRow,
+  input: {
+    readonly checkout: string;
+    readonly keptSha: string;
+    readonly baseTip: string;
+    readonly paths: readonly string[];
+    readonly allowed?: (row: WorkstreamRow) => boolean;
+  },
+): Promise<{ readonly keptBaseSha: string; readonly extra: readonly string[] } | null> {
+  const db = ctx.state.db;
+  const { git } = ctx;
+  const { checkout, keptSha, baseTip, paths } = input;
   // The base commit the lane started on: a put-back then merges only the run's own changes into a
   // base other runs moved since.
   const keptBaseSha = (await git.mergeBase(checkout, keptSha, baseTip)) ?? baseTip;
@@ -387,15 +415,12 @@ async function saveAndRestore(
   const claims = new Map<string, { kind: ClaimKind; name: string }>();
   for (const c of [...(existing?.claims ?? []), ...owningClaimsOf(db, row, paths)])
     claims.set(`${c.kind}:${c.name}`, { kind: c.kind, name: c.name });
-  ctx.state.write((w) => {
+  const written = ctx.state.write((w) => {
+    if (input.allowed !== undefined && !input.allowed(getWorkstreamRow(w.tx, row.id))) return false;
     setTaskKeptWork(w, row.taskId, { keptSha, keptBaseSha, claims: [...claims.values()] });
+    return true;
   });
-  const restored = await git.restoreFiles(
-    checkout,
-    paths.map((path) => ({ path, from: baseTip })),
-    onDisk.map((entry) => ({ path: entry.path, blob: entry.blob })),
-  );
-  return { kind: 'restored', keptSha, keptBaseSha, left: restored.left, extra };
+  return written ? { keptBaseSha, extra } : null;
 }
 
 /** What the failed card or the task notice says of the run's work once its park ended. */
