@@ -213,6 +213,42 @@ describe('parking a lane run in Your folder', () => {
     expect(findOpenByFoldKey(h.store.db, h.project.id, key)).toBeUndefined();
   });
 
+  // Value: protects=a failed run's take-out that a stop cut short is finished by the first sweep of a
+  // new daemon, from the database alone; fails_when=a failed run's claims or files stay in the folder
+  // until something else asks; why_new=recovery (core); no_claim=the retry timing or the card's wording.
+  it('finishes a take-out a stop cut short with the first sweep of a fresh scheduler', async () => {
+    const crash = { at: null as Crash };
+    const { failed, lane, base } = await world(crash);
+    crash.at = 'after_record';
+    expect(
+      await parkLane(h.ctx, failed, owedFailed(failed), new AbortController().signal),
+    ).toMatchObject({ kind: 'held', cause: 'git' });
+    expect(existsSync(join(h.repo, 'src/api/uncommitted.ts'))).toBe(true);
+    crash.at = null;
+
+    // A new daemon: nothing remembered, so the sweep reads the failed run and its claims afresh.
+    const restarted = createParkSweep({
+      db: h.store.db,
+      ctx: h.ctx,
+      gate: { parking: () => () => undefined, isParking: () => false },
+      isRunning: () => false,
+      now: () => Date.now(),
+      logger: h.ctx.logger,
+    });
+    await restarted.run(new Map());
+
+    const tip = h.git$('rev-parse', lane);
+    for (const file of ['committed', 'uncommitted'] as const) {
+      expect(h.git$('show', `${tip}:src/api/${file}.ts`)).toBe(file);
+      expect(existsSync(join(h.repo, `src/api/${file}.ts`))).toBe(false);
+    }
+    expect(getTaskKeptWork(h.store.db, getWorkstreamRow(h.store.db, failed).taskId)).toMatchObject({
+      keptSha: tip,
+      keptBaseSha: base,
+    });
+    expect(activeClaims(h.store.db, failed)).toEqual([]);
+  });
+
   // Value: protects=a file edited while the park puts it back is kept in the newest bytes; fails_when=the second save of the same file is skipped as already done and the restore drops the newest edit; why_new=a data-loss defect found in review before merge (git and recovery, core); no_claim=the wording of any notice.
   it('keeps the newest bytes of a file that changed between its commit and its put-back', async () => {
     const crash = { at: null as Crash };
