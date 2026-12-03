@@ -1,4 +1,5 @@
 import {
+  ClaimKind,
   EventType,
   implementationReportFor,
   type ContextPack,
@@ -90,7 +91,10 @@ export function buildContextPack(
       description: task.description,
       acceptanceCriteria: task.acceptanceCriteria,
     },
-    claims: activeClaims(db, workstream.id).map((c) => ({ kind: c.kind, name: c.name })),
+    // The folder claim owns no path, so a lane is not told about it.
+    claims: activeClaims(db, workstream.id)
+      .filter((c) => c.kind !== ClaimKind.Folder)
+      .map((c) => ({ kind: c.kind, name: c.name })),
     handoff,
     pendingAnswer: answered?.answer
       ? {

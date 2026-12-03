@@ -1,4 +1,4 @@
-import { NotFoundError, WorkstreamState, type TaskId } from '@10db/contracts';
+import { ClaimKind, NotFoundError, WorkstreamState, type TaskId } from '@10db/contracts';
 import {
   activeClaims,
   getProject,
@@ -72,7 +72,15 @@ function holdsOf(
   if (input.lane) held.push('its session');
   const id = input.stall.workstreamId;
   const claims =
-    id === null ? [] : [...new Set(activeClaims(db, id).map((claim) => claim.name))].sort();
+    id === null
+      ? []
+      : [
+          ...new Set(
+            activeClaims(db, id)
+              .filter((claim) => claim.kind !== ClaimKind.Folder)
+              .map((claim) => claim.name),
+          ),
+        ].sort();
   if (claims.length > 0) held.push(`its claims (${claims.join(', ')})`);
   if (input.gate) held.push('a gate slot');
   const last = held.pop();

@@ -1,16 +1,25 @@
-import { ClaimKind, WorkstreamState, type WorkstreamId } from '@10db/contracts';
+import {
+  ClaimKind,
+  mintId,
+  WorkstreamState,
+  type NextAction,
+  type WorkstreamId,
+} from '@10db/contracts';
 import {
   acquireClaims,
   createTestStore,
   FOLDER_CLAIM,
   getWorkstreamRow,
   insertTask,
+  iceboxColumnId,
   insertWorkstream,
   patchWorkstream,
+  schema,
   seedProject,
   transitionWorkstream,
   type Store,
 } from '@10db/db';
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEventBus, createStateStore } from '../events';
 import { ParkReason, type NeededClaim } from '../runner';
@@ -22,7 +31,10 @@ afterEach(() => {
 });
 
 /** A lane run in Your folder that holds the folder claim and its area, in `state`, with no session. */
-function holder(state: WorkstreamState) {
+function holder(
+  state: WorkstreamState,
+  how: { readonly parked?: boolean; readonly nextAction?: NextAction } = {},
+) {
   let store: Store;
   ({ store, close } = createTestStore());
   const writer = createStateStore(store, createEventBus());
@@ -52,8 +64,18 @@ function holder(state: WorkstreamState) {
     const path =
       state === WorkstreamState.Queued
         ? []
-        : [WorkstreamState.Starting, WorkstreamState.Running, state];
+        : state === WorkstreamState.Held
+          ? [state]
+          : [WorkstreamState.Starting, WorkstreamState.Running, state];
     for (const to of path) transitionWorkstream(ctx, id, { to, fence: null });
+    if (how.nextAction) patchWorkstream(ctx, id, null, { nextAction: how.nextAction });
+    const column = iceboxColumnId(ctx.tx, project.id);
+    if (how.parked && column !== null)
+      ctx.tx
+        .update(schema.tasks)
+        .set({ boardColumnId: column })
+        .where(eq(schema.tasks.id, getWorkstreamRow(ctx.tx, id).taskId))
+        .run();
   });
   const need = (kind: ClaimKind, name: string): ReadonlyMap<WorkstreamId, NeededClaim[]> =>
     new Map([[id, [{ waiter, kind, name }]]]);
@@ -72,5 +94,19 @@ describe('what a run owes for the folder claim', () => {
     const queued = holder(WorkstreamState.Queued);
     expect(queued.owed(queued.need(ClaimKind.Folder, 'folder'))).toBeNull();
     expect(queued.owed(queued.need(ClaimKind.Area, 'api'))?.reason).toBe(ParkReason.Taken);
+    close();
+    // A task moved off the queue never launches, and a held run does not either: both give the folder up.
+    const parked = holder(WorkstreamState.Queued, { parked: true });
+    expect(parked.owed(parked.need(ClaimKind.Folder, 'folder'))?.reason).toBe(ParkReason.Taken);
+    close();
+    const stopped = holder(WorkstreamState.Held);
+    expect(stopped.owed(stopped.need(ClaimKind.Folder, 'folder'))?.reason).toBe(ParkReason.Taken);
+    expect(stopped.owed(stopped.need(ClaimKind.Area, 'api'))).toBeNull();
+    close();
+    // The builder's check, once approved, marks the run done: its work must not be aside.
+    const check = holder(WorkstreamState.WaitingHuman, {
+      nextAction: { kind: 'builder_review', inboxId: mintId('InboxItem') },
+    });
+    expect(check.owed(check.need(ClaimKind.Folder, 'folder'))).toBeNull();
   });
 });

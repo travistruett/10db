@@ -69,3 +69,6 @@
 - `owedPark` and the folder claim: a `WAITING_HUMAN` lane run with no session or lease owes `taken` only when a waiter
   needs its folder claim (an area alone changes nothing), so its answer card stays open and its answer queues it for
   its turn; a `QUEUED` run owes nothing for the folder claim, since its steps run inside its turn.
+- An answer that arrives while a waiting run's park is in flight ends the park `not_owed` after the files moved; the
+  run keeps the folder and its start puts the work back. A waiting run with no lane branch gives up only its folder
+  claim (`yieldFolderWhileWaiting`, from the park sweep when a waiter needs it, and at recovery) when its claims are clean.
