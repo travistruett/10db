@@ -127,6 +127,8 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
     "A picture of the builder's app is for the UI Workbench and the drawer, not for a screen.",
   '/tasks/:taskId/design-checks':
     "A design check shows the builder's app to the task's drawer, not to a screen.",
+  '/tasks/:taskId/preview':
+    "Whether a task's copy app runs is asked of the app over HTTP, for the card's Open Preview, not for a screen.",
   '/design-checks/:checkId/mockup':
     "A design check's pictures are for the task's drawer, not for a screen.",
   '/design-checks/:checkId/shots/:index':

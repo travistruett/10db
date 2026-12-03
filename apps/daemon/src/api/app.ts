@@ -116,6 +116,8 @@ import {
   PersonInput,
   PickSize,
   PreviewSignInDto,
+  TaskPreviewDto,
+  TaskPreviewOpenDto,
   ProjectId,
   TrustGrantId,
   TrustPrecedentId,
@@ -3169,6 +3171,18 @@ export function createApp(deps: ApiDeps) {
       c.json(
         PreviewSignInDto.parse(
           await deps.services.previewSignIn(ProjectId.parse(c.req.param('projectId'))),
+        ),
+      ),
+    )
+    .get('/tasks/:taskId/preview', async (c) =>
+      c.json(
+        TaskPreviewDto.parse(await deps.services.taskPreview(TaskId.parse(c.req.param('taskId')))),
+      ),
+    )
+    .post('/tasks/:taskId/preview', async (c) =>
+      c.json(
+        TaskPreviewOpenDto.parse(
+          await deps.services.openTaskPreview(TaskId.parse(c.req.param('taskId'))),
         ),
       ),
     )

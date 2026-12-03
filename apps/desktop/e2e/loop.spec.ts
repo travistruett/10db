@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { z } from 'zod';
@@ -761,8 +762,19 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await page
     .getByRole('textbox', { name: 'Teardown Command' })
     .fill('echo torn-down-$TENDB_COPY_ID');
-  // The project has no app address, so the copy's app is never asked for: this saves the field only.
-  await page.getByRole('textbox', { name: 'Copy App Command' }).fill('echo http://localhost:9100');
+  // The copy's own app is a stand-in server on this machine; its command prints the address it answers at. The
+  // project has no app address, so no picture asks for it: only the card's Open Preview does.
+  const copyApp = createServer((_request, response) => {
+    response.end('the copy app');
+  });
+  await new Promise<void>((done) => copyApp.listen(0, '127.0.0.1', done));
+  const copyAppAddress = copyApp.address();
+  if (copyAppAddress === null || typeof copyAppAddress === 'string')
+    throw new Error('the copy app has no port');
+  const copyAppUrl = `http://127.0.0.1:${String(copyAppAddress.port)}/`;
+  await page
+    .getByRole('textbox', { name: 'Copy App Command' })
+    .fill(`echo ${copyAppUrl.slice(0, -1)}`);
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Saved', { exact: true })).toBeVisible();
   // Move Open Tasks offers what the saved default would do, and moves it on confirm.
@@ -786,6 +798,32 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await copySheet.getByRole('checkbox', { name: COPY_TASK }).check();
   await copySheet.getByRole('button', { name: 'Start 1 task' }).click();
   await expect(copySheet).toBeHidden();
+
+  // While its copy stands the card offers the copy's own app: Start Preview runs the project's copy app command
+  // and opens the address it prints in a new tab, and once the app answers the card says Open Preview.
+  const startPreview = page.getByRole('button', { name: 'Start Preview' });
+  await expect(startPreview).toBeVisible({ timeout: 60_000 });
+  const startedTab = page.waitForEvent('popup');
+  await startPreview.click();
+  await expect.poll(async () => (await startedTab).url(), { timeout: 30_000 }).toBe(copyAppUrl);
+  const openPreview = page.getByRole('button', { name: 'Open Preview' });
+  await expect(openPreview).toBeVisible({ timeout: 30_000 });
+  const openedTab = page.waitForEvent('popup');
+  await openPreview.click();
+  await expect.poll(async () => (await openedTab).url(), { timeout: 30_000 }).toBe(copyAppUrl);
+  // A task in Your Folder has none: only the copy task's card offers a preview, and its drawer the same.
+  await expect(page.getByRole('button', { name: /Preview$/ })).toHaveCount(1);
+  await page.getByRole('button', { name: COPY_TASK, exact: true }).click();
+  await expect(
+    page.getByRole('dialog', { name: 'Task' }).getByRole('button', { name: 'Open Preview' }),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(taskDrawer).toBeHidden();
+  await new Promise<void>((done) => {
+    copyApp.close(() => {
+      done();
+    });
+  });
 
   const authHeader = { Authorization: `Bearer ${E2E_TOKEN}` };
   const copyBatch = async () => {

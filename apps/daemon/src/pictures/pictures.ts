@@ -47,6 +47,8 @@ import {
   type TaskScreenId,
   type TaskScreensDto,
   type PreviewSignInDto,
+  type TaskPreviewDto,
+  type TaskPreviewOpenDto,
 } from '@10db/contracts';
 import {
   findOpenPass,
@@ -115,6 +117,7 @@ import {
   type ScreenToKeep,
 } from './picture-files';
 import { runCopyApp } from './copy-app';
+import { createCopyPreview } from './copy-preview';
 import { devUiOrigins } from '../screens';
 import { scanOutbound } from '../stakeholders';
 import { copyOfPass, copyOfTask, passOfTask, taskInLocalCopy } from './copy-task';
@@ -296,6 +299,11 @@ export interface PicturesDeps {
     projectId: ProjectId,
     signal: AbortSignal,
   ) => Promise<{ readonly up: true } | { readonly up: false; readonly why: string }>;
+  /**
+   * Whether anything answers at an app address, for a task's Open Preview to tell a copy app that runs
+   * from one to start; absent, no copy app is known to run.
+   */
+  readonly appAnswers?: (appUrl: string) => Promise<boolean>;
 }
 
 /** What a QA lane's browser is seeded with. */
@@ -360,6 +368,13 @@ export interface Pictures {
    * dev login when none is. The shell reads the kept cookies itself; this answers no credential.
    */
   signInForPreview(projectId: ProjectId): Promise<PreviewSignInDto>;
+  /** Where the task's own copy app stands (Open Preview on its card); starts nothing. */
+  previewOfTask(taskId: TaskId): Promise<TaskPreviewDto>;
+  /**
+   * The address that opens the task's own copy app in the builder's browser: its start command run when
+   * the app is not running, and the copy's dev login's sign-in address when the project has one.
+   */
+  openTaskPreview(taskId: TaskId): Promise<TaskPreviewOpenDto>;
   /**
    * A QA lane's sign-in to the project's shared app: the kept state, cut to the app host's cookies and
    * the app's origin, or the dev login run first (the app brought up before it) when none is kept, one
@@ -1132,6 +1147,12 @@ export function startPictures(deps: PicturesDeps): Pictures {
   void deps.daemonPort.then((port) => {
     listenPort = port;
   });
+  const copyPreview = createCopyPreview({
+    db,
+    signIn: { ...deps.signIn, camera: deps.camera },
+    daemonPort: () => deps.daemonPort,
+    ...(deps.appAnswers === undefined ? {} : { answers: deps.appAnswers }),
+  });
 
   /** An app address on the daemon's own port: a page there would reach 10db's API, so none is shot. */
   const onDaemon = (appUrl: AppUrl, port: number): boolean => isDaemonAddress(appUrl, port);
@@ -1509,7 +1530,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
       port,
       signal,
     );
-    if (app.ok) return { appUrl: app.appUrl, copy };
+    if (app.ok) {
+      copyPreview.remember(copy.copyId, app.appUrl);
+      return { appUrl: app.appUrl, copy };
+    }
     if (!signal.aborted)
       log.warn(
         { taskId, projectId: project.id, problem: app.problem, output: app.output },
@@ -2661,6 +2685,17 @@ export function startPictures(deps: PicturesDeps): Pictures {
     }
   }
 
+  async function openTaskPreview(taskId: TaskId): Promise<TaskPreviewOpenDto> {
+    whileRunning();
+    const abort = new AbortController();
+    nowRuns.add(abort);
+    try {
+      return await copyPreview.open(taskId, abort.signal);
+    } finally {
+      nowRuns.delete(abort);
+    }
+  }
+
   async function signInForPreview(projectId: ProjectId): Promise<PreviewSignInDto> {
     whileRunning();
     const project = getProject(db, projectId);
@@ -2824,6 +2859,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
     shootNow,
     drawMockup,
     signInForPreview,
+    previewOfTask: (taskId) => copyPreview.stateOf(taskId),
+    openTaskPreview,
     laneSignIn,
     bytesOf(sha256) {
       try {
