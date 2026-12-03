@@ -28,6 +28,14 @@ export const ESCALATED_KEY = 'escalated';
  */
 export const SECRET_READ_KEY = 'secretRead';
 
+/**
+ * The longest file a replace_all edit's result is built to, in characters. An agent's short match and long
+ * replacement can multiply a file many times over; past this the result can't be told, so no hash is
+ * recorded and the card excuses no write. It stays far above any file a person edits, since the hash must
+ * be of the exact result.
+ */
+const EXPECTED_WRITE_MAX_CHARS = 64 * 1024 * 1024;
+
 const SHA256 = /^[0-9a-f]{64}$/;
 
 const sha256 = (text: string): string =>
@@ -79,7 +87,18 @@ function applyEdit(current: string | null, edit: unknown, strip: boolean): strin
     newText === '' && !oldText.endsWith('\n') && current.includes(`${oldText}\n`)
       ? `${oldText}\n`
       : oldText;
-  if (replaceAll) return current.split(search).join(newText);
+  if (replaceAll) {
+    let count = 0;
+    for (
+      let at = current.indexOf(search);
+      at >= 0;
+      at = current.indexOf(search, at + search.length)
+    )
+      count += 1;
+    if (current.length + count * (newText.length - search.length) > EXPECTED_WRITE_MAX_CHARS)
+      return undefined;
+    return current.split(search).join(newText);
+  }
   const from = current.indexOf(search);
   return current.slice(0, from) + newText + current.slice(from + search.length);
 }
