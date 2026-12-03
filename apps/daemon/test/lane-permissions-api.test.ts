@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { LanePermissionsDto } from '@10db/contracts';
+import { ANSWERER_HEADER, Answerer, LanePermissionsDto } from '@10db/contracts';
 import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
 import { tempDir } from './fixtures';
@@ -28,7 +28,11 @@ afterEach(async () => {
 async function call(method: 'GET' | 'PUT', body?: unknown): Promise<unknown> {
   const res = await fetch(`${daemon.url}/settings/lane-permissions`, {
     method,
-    headers: { authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' },
+    headers: {
+      authorization: `Bearer ${daemon.token}`,
+      'content-type': 'application/json',
+      [ANSWERER_HEADER]: Answerer.Builder,
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   return LanePermissionsDto.parse(await res.json());

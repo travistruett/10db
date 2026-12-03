@@ -1,7 +1,9 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  ANSWERER_HEADER,
   AccountCreatedDto,
+  Answerer,
   AccountDto,
   JudgeKind,
   LiveSystemsDto,
@@ -120,7 +122,11 @@ async function send(
 ): Promise<Response> {
   return fetch(`${daemon.url}${path}`, {
     method,
-    headers: { authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' },
+    headers: {
+      authorization: `Bearer ${daemon.token}`,
+      'content-type': 'application/json',
+      [ANSWERER_HEADER]: Answerer.Builder,
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
