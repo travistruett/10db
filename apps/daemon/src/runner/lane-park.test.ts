@@ -232,15 +232,17 @@ describe('parking a lane run in Your folder', () => {
   // run's files are taken; why_new=an escaped bug (queued runs' unclaimed files failed every gate in a
   // builder's folder) in recovery and git (core); no_claim=when the sweep runs or the put-back itself.
   it('takes idle unclaimed runs’ lane files out of the folder and records them as kept work', async () => {
-    const writeLate = { on: false };
+    const writeLate = { tip: '' };
     h = createDeliveryHarness(
       {},
       {
         wrapGit: (git: Git): Git => ({
           ...git,
-          restoreFiles: (...args) => {
-            if (writeLate.on) writeFileSync(join(h.repo, 'src/api/late.ts'), 'written since\n');
-            return git.restoreFiles(...args);
+          // Runs for each run after its files were matched to its lane tip, and before the restore.
+          filesChangedBetween: (repo, from, tip) => {
+            if (tip === writeLate.tip)
+              writeFileSync(join(h.repo, 'src/api/late.ts'), 'written since\n');
+            return git.filesChangedBetween(repo, from, tip);
           },
         }),
       },
@@ -314,11 +316,9 @@ describe('parking a lane run in Your folder', () => {
     // Edited since the lane's commit: no lane's bytes, so nobody's to move.
     writeFileSync(join(h.repo, 'src/api/edited.ts'), 'edited by hand\n');
 
-    // A file written between the sweep's match and its restore holds bytes on no branch.
+    // A file written after the sweep matched it to its lane tip holds bytes on no branch.
     const late = idle('Zeta', 'api', 'start');
-    await commitOn(late, { 'src/api/late.ts': 'late\n' });
-    writeLate.on = true;
-
+    writeLate.tip = await commitOn(late, { 'src/api/late.ts': 'late\n' });
     const moved = await sweepStrandedLanes(
       h.ctx,
       h.project.id,
