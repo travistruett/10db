@@ -1,5 +1,6 @@
 import { TaskStatus, type TaskDto, type TaskId } from '@10db/contracts';
 import { Button, Group, Modal, Stack, Text } from '@mantine/core';
+import { useState } from 'react';
 import { useTasks } from '../../daemon/queries';
 
 export type WaitingTask = Pick<TaskDto, 'id' | 'title'>;
@@ -48,7 +49,12 @@ export function ReleaseDependentsModal({
   onConfirm,
   onClose,
 }: ReleaseDependentsModalProps) {
-  const count = waiting?.length ?? 0;
+  // The last open confirm's words stay while the dialog fades out, so its button never reads "0 Tasks".
+  const key = waiting ? `${verb}:${waiting.map((t) => t.id).join(',')}` : null;
+  const [last, setLast] = useState({ key, verb, waiting: waiting ?? [] });
+  if (key !== null && waiting !== null && key !== last.key) setLast({ key, verb, waiting });
+  const shown = waiting === null ? last : { verb, waiting };
+  const count = shown.waiting.length;
   return (
     <Modal
       opened={waiting !== null}
@@ -58,7 +64,7 @@ export function ReleaseDependentsModal({
       size="md"
     >
       <Stack>
-        <Text size="sm">{waiting ? `Waiting: ${namesOf(waiting)}.` : ''}</Text>
+        <Text size="sm">{`Waiting: ${namesOf(shown.waiting)}.`}</Text>
         <Text size="sm">
           They stop waiting on this task. They start by themselves if they were waiting to run.
         </Text>
@@ -67,7 +73,7 @@ export function ReleaseDependentsModal({
             Keep Task
           </Button>
           <Button color="red" loading={pending} onClick={onConfirm}>
-            {`${verb} and Release ${String(count)} ${count === 1 ? 'Task' : 'Tasks'}`}
+            {`${shown.verb} and Release ${String(count)} ${count === 1 ? 'Task' : 'Tasks'}`}
           </Button>
         </Group>
       </Stack>

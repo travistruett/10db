@@ -9,7 +9,7 @@ refused as before (`TaskHasDependentsError`). With it, the task's dependency edg
 the same write, the task is retired, each task that waited on it gets a `TaskChanged`, and the answer names
 them (id and title). The daemon also withdraws each released task's `waits-on` card, and the closed task's own.
 A task already cancelled with the flag has its leftover edges released, so a half-done close can be repaired.
-The `10db-task` CLI offers it as `--release-dependents`; the Board's Close and Remove still refuse. [Corrected: the Board's Close and Remove for one task offer "Close and Release N Tasks" and "Remove and Release N Tasks" in a confirm; Factory's bulk Close still refuses.] A released
+The `10db-task` CLI offers it as `--release-dependents`. On the Board, a card's Close and the task drawer's Close Task and Remove offer it in a confirm, as "Close and Release N Tasks" or "Remove and Release N Tasks"; a card menu's Remove and Factory's bulk Close still refuse. A released
 task goes back to planned work: Ready, or still waiting on another unfinished dependency. One that holds a
 queued run starts by itself on the scheduler's next tick.
 
