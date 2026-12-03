@@ -19,7 +19,6 @@ export {
   socketComposeEngine,
   type ComposeEngine,
   type ComposeStack,
-  type StackRemoval,
 } from './compose-stacks';
 export { keepStacks, recordedStacks, recordStacks } from './compose-stack-marks';
 export { ContainerEngineError, distinctSockets, engineCall } from './engine-call';

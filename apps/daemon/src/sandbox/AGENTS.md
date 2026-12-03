@@ -51,4 +51,4 @@
   a Unix socket may be bound; the run reads `programReads` (node, and the bundle or what tsx needs from
   source, never the workspace, which holds a dev daemon's data dir) and no toolchain.
   `test/review-road.seatbelt.test.ts` holds it.
-- A lane session records the compose projects it started (`compose-stacks.ts` `ownedStacks`, from the containers `endSessionContainers` judged its own, and only those whose compose folder is its temp dir or its own copy) through `LaneSessionInput.onComposeStacks`; the runner keeps them per run (`compose-stack-marks.ts`), and delivery removes them when the batch finishes (`decisions/2026-12-02-a-finished-task-removes-the-compose-projects-its-lanes-started.md`). Removal matches the compose folder, so a project name shared with a stack from another folder is left whole.
+- `compose-stacks.ts`, `compose-stack-marks.ts`: `decisions/2026-12-02-a-finished-task-removes-the-compose-projects-its-lanes-started.md`.
