@@ -204,6 +204,10 @@ write a module's notes there, not here. This file keeps what crosses modules.
   hooks and `allowed-tools` run as in Claude Code (live checks L3b and L3c: the guard doesn't judge a hook's
   rewrite again, and `allowed-tools` skips the card, never a guard deny); a plugin hook starts in its wrapper's
   folder.
+- **A checkout file is opened by `openInRoot`.** Read a file a lane can write with `readRepoFileBytesIn`,
+  `readRepoConfigFileIn` or `readRepoBytesIn` (`sessions`), which refuse a link at any part of the path in
+  the open itself; checks by path before a by-path open can't see a folder swapped for a link and back.
+  `tests/repo/src/checkout-reads.test.ts` lists every module that opens a file by path, and why.
 - A test that needs what no sandbox gives (a setuid `ps`, a short path under the shared `/tmp`, the builder's real home, Seatbelt itself) skips with `SANDBOXED` from `test/fixtures.ts` (`TENDB_SANDBOX=1`) and says why; CI and an unsandboxed `make gate` still run it. A test that starts a daemon process passes it the test's own `TMPDIR` and `GIT_CONFIG_GLOBAL=/dev/null`.
 - `createTempRepo` copies a template repository that `test/repo-template.global.ts` builds once per test run with `buildRepoTemplate` and removes after it: a copy is a few file writes, where building a repository takes nine git calls. A change to what every test repository holds (its config, its first commit) goes in `buildRepoTemplate`.
 - A session runs in its launch env (the project env plus its account's variables); the gate and the shipping gate get the lanes' allowlist of the project env (the login env with every billing switch stripped), inside their sandbox, and the repo's stdio MCP servers get `PATH`, `HOME` and their approved variables from it, plus the lanes' allowlist inside their sandbox. Nothing from the daemon's own `process.env` reaches a project's commands.

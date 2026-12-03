@@ -1251,8 +1251,8 @@ Plan's and the thread's routes move onto these, and the old ones go in the same 
   - The launch command is a pure table test per harness and profile.
 - **File mentions.** `git ls-files` only. A mention reaches the agent as a path, and the session's judge decides each
   read.
-- **Write cards.** Their before-text is read only after `lstat` and `realpath` confirm a regular file inside the
-  checkout, up to 1 MB.
+- **Write cards.** Their before-text is a regular file inside the checkout, up to 1 MB, opened by `openInRoot`
+  (`sessions/open-in-root.ts`), which refuses a link at any part of the path in the open itself.
 
 ## 12. Milestones
 
