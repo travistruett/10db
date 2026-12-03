@@ -36,3 +36,4 @@
 - `pass-copy.ts`: `passCheckout`, a pass's copy once its batch has a worktree, else the project's checkout; `pass/AGENTS.md` says which calls use it.
 - Generated paths: `generatedFor` (`worktree-generated.ts`) is every base merge's `resolve.generated`, 10db's own directories plus the project's `generatedPaths`, regenerated in the gate sandbox (`decisions/2026-12-01-a-project-declares-its-generated-paths.md`).
 - `folderOwners` is the one answer to whose a changed Your-folder file is (the run holding its `owningClaim`).
+- A finished batch's lanes' compose projects go with it (`compose-stack-removal.ts`, `decisions/2026-12-02-a-finished-task-removes-the-compose-projects-its-lanes-started.md`): `retireWorktree` first, and `afterEnd` for a batch with no worktree, remove each stack recorded for its runs through `DeliveryContext.composeEngine` (the sandbox's `removeComposeStack`). A failure keeps the record and posts one notice, never a card.

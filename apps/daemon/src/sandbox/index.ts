@@ -14,6 +14,14 @@ export { expandReadPattern, parseReadPattern } from './read-patterns';
 export { realOrSelf } from './real-or-self';
 export { toolchainAccess } from './toolchain-reads';
 export { dockerAccess } from './docker-access';
+export {
+  removeComposeStack,
+  socketComposeEngine,
+  type ComposeEngine,
+  type ComposeStack,
+  type StackRemoval,
+} from './compose-stacks';
+export { keepStacks, recordedStacks, recordStacks } from './compose-stack-marks';
 export { ContainerEngineError, distinctSockets, engineCall } from './engine-call';
 export { packageCacheEnv } from './package-cache';
 export { createLaneEnvFile, removeLaneEnvFile } from './env-file';
