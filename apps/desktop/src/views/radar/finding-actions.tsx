@@ -50,7 +50,7 @@ export function ProjectItems({
 
 /**
  * The four ways a finding ends, in one row of small buttons in three weights: Discuss and Keep as Principle
- * quiet at the left, Not Doing This outlined and Make a Task (filled on Act and Try) at the right. A refusal
+ * quiet at the left, Not Now outlined and Make a Task (filled on Act and Try) at the right. A refusal
  * shows over the row in the daemon's words.
  */
 export function FindingActions({
@@ -161,7 +161,7 @@ export function FindingActions({
               setDialog('not-doing');
             }}
           >
-            Not Doing This
+            Not Now
           </Button>
           {suggested !== null && others.length > 0 && filled ? (
             <SplitButton

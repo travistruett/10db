@@ -54,7 +54,7 @@ function ActionsPicture() {
         Discuss
       </Button>
       <Button size="compact-xs" variant="default" tabIndex={-1}>
-        Not Doing This
+        Not Now
       </Button>
       <Button size="compact-xs" tabIndex={-1}>
         Make a Task

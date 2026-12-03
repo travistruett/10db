@@ -406,9 +406,13 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     endSession(new SessionOver());
   };
 
+  /** The start call asked last, so a refusal can say which step Codex refused. */
+  let lastAsked = '';
+
   /** One call under the start deadline; a session that ends meanwhile abandons it. */
   const ask: CodexCall = async (method, params, schema) => {
     if (rpc === null || done) throw new SessionOver();
+    lastAsked = method;
     const call = rpc.call(method, params, schema);
     let timer: { cancel(): void } = { cancel: () => undefined };
     const deadline = new Promise<never>((_, reject) => {
@@ -1303,9 +1307,13 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
       return;
     }
     if (error instanceof CodexRpcError) {
+      log.warn(
+        { method: lastAsked, code: error.code, rpcMessage: error.message },
+        'codex refused a start call',
+      );
       finish(
         failed,
-        `Codex could not start the session. ${noAccountWhy(START_CALL_MS, [stderrTail], spec.account.harness).printed}.${unlessStarted(started)}`,
+        `Codex could not start the session: ${lastAsked} failed with "${error.message}". ${noAccountWhy(START_CALL_MS, [stderrTail], spec.account.harness).printed}.${unlessStarted(started)}`,
         undefined,
         !inGuardChecks && mayAnswerAgain(error),
       );

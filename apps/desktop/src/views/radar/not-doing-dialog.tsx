@@ -4,7 +4,7 @@ import { useId, useState, type KeyboardEvent, type SyntheticEvent } from 'react'
 import { FormModal } from '../../shell/form-modal';
 
 /**
- * Not Doing This: the reason the next run reads before raising the finding again, and when to raise it
+ * Not Now: the reason the next run reads before raising the finding again, and when to raise it
  * anyway. Mounted when the builder opens it, so it always starts empty.
  */
 /** ⌘↵ in a field saves, as it does in every composer. */
@@ -55,7 +55,7 @@ export function NotDoingDialog({
     <FormModal
       opened
       onClose={onClose}
-      title="Not Doing This"
+      title="Not Now"
       size="md"
       error={error}
       actions={

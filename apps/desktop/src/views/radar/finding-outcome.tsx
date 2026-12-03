@@ -32,7 +32,7 @@ export function outcomeWords(state: FindingState): string {
     case FindingState.Tasked:
       return 'Task made';
     case FindingState.NotDoing:
-      return 'Not doing';
+      return 'Not now';
     case FindingState.Principled:
       return 'Principle';
     case FindingState.Decided:
@@ -94,7 +94,7 @@ function useOutcome(
       const reason = record?.decision?.rationale ?? '';
       return {
         icon: IconBan,
-        words: reason === '' ? 'Not doing this' : `Not doing this · ${reason}`,
+        words: reason === '' ? 'Not now' : `Not now · ${reason}`,
         hint: finding.reopenWhen === null ? null : `Raise again when ${finding.reopenWhen}`,
         link:
           decision === null

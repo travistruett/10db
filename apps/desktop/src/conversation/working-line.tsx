@@ -3,7 +3,7 @@ import { Box, Group, Text } from '@mantine/core';
 import { IconPlayerPause } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import { useEffect, useState, type ReactNode } from 'react';
-import { formatDuration } from './tool-words';
+import { formatDuration, webPage } from './tool-words';
 
 // Sessions UI spec §7.5: one line pinned under the transcript, outside the windowed list, saying what
 // the turn is doing. It is not a live region: it ticks, and a tick is never announced. It names no
@@ -94,6 +94,13 @@ function lineOf(
   }
 }
 
+/** A web call names the site it reads, or what it searches for; never a whole address. */
+function webDoing(url: string | null, query: string | null): string {
+  const page = query === null ? url : webPage(query);
+  if (page !== null) return `reading ${URL.parse(page)?.host ?? page}`;
+  return query === null || query === '' ? 'searching the web' : `searching the web for ${query}`;
+}
+
 /** What a running tool call is doing, as the line says it: "reading src/a.ts". */
 export function toolDoing(call: ToolCallView): string {
   switch (call.kind) {
@@ -106,6 +113,7 @@ export function toolDoing(call: ToolCallView): string {
     case 'search':
       return `searching for ${call.pattern}`;
     case 'web':
+      return webDoing(call.url, call.query);
     case 'mcp':
     case 'subagent':
     case 'other':
