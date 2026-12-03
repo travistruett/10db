@@ -21,7 +21,8 @@ The watchdog (`decisions/2026-11-25-queue-waits-live-in-the-scheduler.md`).
   base) is left out of the batch stalls: that card names the cause, and a Stuck card already open for it closes
   with `STALL_NAMED_REASON`. A batch Stuck card's first answer is Keep Waiting, which loses no work: it writes
   `stall_kept:<key>` and the sweep skips that batch for one `batchMovingMs`, so the closed card is not raised again
-  at the next look.
+  at the next look. The sweep writes the same setting at each look while a wait card is open, so the quiet period
+  starts over when the wait card closes instead of counting the time behind it.
 - A queued run whose Dependency wait names a run with an open failure card (`planAttach`, `inbox/cause.ts`) raises no
   Stuck card and feeds no batch Stuck card: `sweep.ts` takes it out of the queued runs before `findStalls` and lists
   it on that failure card in one write (`causeFor`: "Holding up: N tasks", Retry Dependency). A repeat writes
