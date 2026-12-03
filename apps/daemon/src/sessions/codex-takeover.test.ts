@@ -1,6 +1,6 @@
 import { parse } from 'smol-toml';
 import { describe, expect, it } from 'vitest';
-import type { TakeoverLaunch } from '../environment';
+import { KeychainService, type TakeoverLaunch } from '../environment';
 import { codexTakeoverCommand } from './codex-takeover';
 import type { TakeoverSpec } from './takeover-command';
 
@@ -11,6 +11,7 @@ const LAUNCH: TakeoverLaunch = {
   unset: ['OPENAI_API_KEY', 'CODEX_API_KEY', 'CLAUDECODE'],
   unsetPrefixes: ['ANTHROPIC_DEFAULT_', 'TENDB_'],
   keychain: [],
+  keychainService: KeychainService.Dev,
   apiKeyHelperAccount: null,
   scrub: false,
   model: 'gpt-5.6-sol',

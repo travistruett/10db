@@ -78,4 +78,24 @@ describe('daemons that are not the installed app', () => {
     expect(spawners.length).toBeGreaterThanOrEqual(4);
     expect(spawners.filter((path) => !SLACK_OFF.test(readRepoFile(path)))).toEqual([]);
   });
+
+  // The builder's real secrets live under Keychain service `10db`. Only the installed app picks it, in one
+  // place, and no script or test reads or writes it by name.
+  it('only keychain-service.ts picks the release Keychain service, and nothing names it in a command', () => {
+    const code = globSync(
+      [
+        'apps/daemon/src/**/*.{ts,mjs}',
+        'apps/daemon/test/**/*.{ts,mjs}',
+        'apps/daemon/scripts/**/*.{ts,mjs}',
+        'scripts/**/*.{ts,mjs,sh}',
+      ],
+      { cwd: repoRoot },
+    );
+    expect(code.length).toBeGreaterThan(100);
+    expect(code.filter((path) => readRepoFile(path).includes('KeychainService.Release'))).toEqual([
+      'apps/daemon/src/environment/keychain-service.ts',
+    ]);
+    const RELEASE_BY_NAME = /generic-password -s '?10db(?![\w-])/;
+    expect(code.filter((path) => RELEASE_BY_NAME.test(readRepoFile(path)))).toEqual([]);
+  });
 });

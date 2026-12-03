@@ -31,7 +31,7 @@ import {
   captureLoginEnv,
   createLauncher,
   ensureAgent,
-  systemKeychain,
+  devKeychain,
   accountAgentOf,
 } from '../src/environment';
 import { createEventBus, createStateStore } from '../src/events';
@@ -102,7 +102,7 @@ describe.skipIf(!live)('a Shape session, live', () => {
     const launcher = createLauncher({
       base: login.vars,
       clientApp: '10db/live-test',
-      keychain: systemKeychain,
+      keychain: devKeychain,
     });
     const account: AccountRow = {
       id: mintId('Account'),
@@ -281,7 +281,7 @@ describe.skipIf(!live)('a Shape session, live', () => {
     const launcher = createLauncher({
       base: login.vars,
       clientApp: '10db/live-test',
-      keychain: systemKeychain,
+      keychain: devKeychain,
     });
     const account: AccountRow = {
       id: mintId('Account'),
@@ -404,7 +404,7 @@ describe.skipIf(!live)('a Shape session, live', () => {
     const launcher = createLauncher({
       base: login.vars,
       clientApp: '10db/live-test',
-      keychain: systemKeychain,
+      keychain: devKeychain,
     });
     const defaultAccount: AccountRow = {
       id: mintId('Account'),
@@ -628,7 +628,7 @@ async function readInSession(
   const launcher = createLauncher({
     base: login.vars,
     clientApp: '10db/live-test',
-    keychain: systemKeychain,
+    keychain: devKeychain,
   });
   const account: AccountRow = {
     id: mintId('Account'),
