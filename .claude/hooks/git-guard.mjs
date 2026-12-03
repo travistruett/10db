@@ -946,6 +946,25 @@ function mergeConflicts(cwd) {
   return paths === null ? null : [...new Set(paths)];
 }
 
+/**
+ * The paths the merge in progress brings in: those changed between the merge base and MERGE_HEAD,
+ * repository-relative. Renames are listed as a delete and an add, so both sides are named.
+ * @param {string} cwd
+ * @returns {string[]}
+ */
+function mergeBroughtPaths(cwd) {
+  return gitOutput(cwd, [
+    'diff',
+    '--name-only',
+    '--no-renames',
+    '--no-ext-diff',
+    '-z',
+    'HEAD...MERGE_HEAD',
+  ])
+    .split('\0')
+    .filter(Boolean);
+}
+
 // A line git writes to open or close a conflict in a file.
 const CONFLICT_MARKER = /^(<{7}|>{7})( |$)/m;
 
@@ -1424,14 +1443,23 @@ function judge(command, cwd, whole = command, startDir = cwd) {
           const covered = (/** @type {string} */ p) =>
             addedPaths.some((added) => p === added || p.startsWith(`${added}/`));
           // A merge that stopped on conflicts can only be finished by a commit of the whole index
-          // (git refuses a pathspec then), and git merge starts only from an index that matches
-          // HEAD, so the rest of the index is the merge's own. It passes when this command names
-          // every conflicted path and none still holds conflict markers.
+          // (git refuses a pathspec then). It passes when this command names every conflicted
+          // path, none still holds conflict markers, and everything else staged is either named
+          // by this command or a path the merge brought in. Anything staged after the merge
+          // stopped is another piece of work and is not swept in.
           const conflicts = mergeConflicts(dir ?? cwd);
           const root = repoTop();
           if (conflicts !== null && conflicts.length > 0 && root) {
             const unnamed = conflicts.filter((p) => !addedPaths.includes(p));
             const marked = conflicts.filter((p) => holdsConflictMarkers(join(root, p)));
+            const staged = attempt(() => stagedPaths(dir ?? cwd));
+            const brought = attempt(() => mergeBroughtPaths(dir ?? cwd));
+            const foreign =
+              staged === null
+                ? []
+                : staged.filter(
+                    (p) => !covered(p) && !conflicts.includes(p) && !(brought ?? []).includes(p),
+                  );
             if (unnamed.length > 0 || marked.length > 0) {
               verdicts.push({
                 decision: 'deny',
@@ -1439,6 +1467,11 @@ function judge(command, cwd, whole = command, startDir = cwd) {
                   unnamed.length > 0
                     ? `This merge commit leaves out conflicted paths: ${unnamed.slice(0, 5).join(', ')}. Add every conflicted path in the same command: git add <path> <path> && git commit -m '...'.`
                     : `${marked.slice(0, 5).join(', ')} still holds conflict markers. Resolve them, then git add <path> <path> && git commit -m '...'.`,
+              });
+            } else if (foreign.length > 0) {
+              verdicts.push({
+                decision: 'deny',
+                reason: `This merge commit would take ${foreign.slice(0, 3).join(', ')}, which the merge didn't bring in and this command doesn't name. Unstage it, or add it in the same command: git add <path> && git commit -m '...'.`,
               });
             }
           } else {
