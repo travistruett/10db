@@ -8,11 +8,9 @@ import {
   IconGitPullRequest,
   IconListCheck,
   IconPlayerPause,
-  IconPlus,
   IconX,
 } from '@tabler/icons-react';
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
-import { CREATE_SLOT_CLASS } from '../../shell/create-button';
 import { RowMark, type RowState } from './row-state';
 import classes from './session-row.module.css';
 
@@ -52,9 +50,6 @@ export interface SessionRowProps {
   /** The row's key: what the panel and the keys agree on. */
   readonly rowKey: string;
   readonly title: string;
-  /** A fresh row: dim and italic, until its first message makes it a session. */
-  readonly fresh?: boolean;
-  /** Absent for a fresh row, which has no state. */
   readonly state?: RowState;
   /** The accessible name: title, project and what the state says. */
   readonly name: string;
@@ -78,7 +73,6 @@ export interface SessionRowProps {
 export function SessionRow({
   rowKey,
   title,
-  fresh = false,
   state,
   name,
   detail,
@@ -143,7 +137,7 @@ export function SessionRow({
         aria-label={name}
         aria-selected={selected}
         tabIndex={tabbable ? 0 : -1}
-        className={`${classes['row'] ?? ''} ${classes['nested'] ?? ''}${fresh ? ` ${CREATE_SLOT_CLASS}` : ''}`}
+        className={`${classes['row'] ?? ''} ${classes['nested'] ?? ''}`}
         data-session-row={rowKey}
         data-selected={selected ? '' : undefined}
         data-state={state?.mark ?? 'idle'}
@@ -151,7 +145,7 @@ export function SessionRow({
         aria-describedby={sortable.attributes['aria-describedby']}
         {...sortable.listeners}
         onClick={onSelect}
-        onDoubleClick={fresh ? undefined : onRename}
+        onDoubleClick={onRename}
         onContextMenu={onContextMenu}
         onKeyDown={onKeyDown}
         style={{
@@ -162,15 +156,8 @@ export function SessionRow({
           opacity: sortable.isDragging ? 0.6 : 1,
         }}
       >
-        {/* Where a session works is its title row's line; a fresh tab is a button for a new one, so it has a +. */}
-        {fresh ? (
-          <span className={classes['icon']} aria-hidden="true">
-            <IconPlus size={14} stroke={1.5} />
-          </span>
-        ) : null}
         <span
           className={classes['title']}
-          data-fresh={fresh ? '' : undefined}
           style={{
             fontWeight: selected || state?.bold === true ? 600 : 400,
             ...(state?.dim === true ? { color: 'var(--mantine-color-dimmed)' } : {}),
@@ -188,20 +175,17 @@ export function SessionRow({
               <MarkIcon mark={state.mark} />
             </span>
           )}
-          {/* Delete and the menu's Close are the keyboard's way; this is the pointer's. A fresh tab reads as a
-              button for a new session, so it has none. */}
-          {fresh ? null : (
-            <span
-              aria-hidden="true"
-              className={classes['close']}
-              onClick={(event) => {
-                event.stopPropagation();
-                onClose();
-              }}
-            >
-              <IconX size={12} stroke={1.5} />
-            </span>
-          )}
+          {/* Delete and the menu's Close are the keyboard's way; this is the pointer's. */}
+          <span
+            aria-hidden="true"
+            className={classes['close']}
+            onClick={(event) => {
+              event.stopPropagation();
+              onClose();
+            }}
+          >
+            <IconX size={12} stroke={1.5} />
+          </span>
         </span>
       </div>
     </Tooltip>
