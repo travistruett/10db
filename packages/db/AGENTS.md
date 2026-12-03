@@ -26,12 +26,15 @@ only process that writes the database.
 - Every row has a prefixed UUIDv7 ID (`tsk_<uuidv7>`, sortable by creation) plus `created_at` and
   `updated_at` as ISO text.
   Settings-style tables keyed by a natural key are the first exception; append-only record tables
-  (`events`, `tool_ops`, `evidence`, `handoffs`, `sources`, and `handoff_crossings`, keyed by
+  (`events`, `tool_ops`, `evidence`, `base_gate_verdicts`, `handoffs`, `sources`, and `handoff_crossings`, keyed by
   `(workstream_id, line)`; `created_at` only, none for `events`),
   immutable once written, are the second. `events` is the one that is pruned: the nightly run deletes a finished
   task's `session.context` and `session.activity` rows after 14 days (`deleteSessionEventsEndedBefore`,
   `docs/architecture/decisions/2026-11-27-finished-sessions-lose-their-context-and-activity-events-after-14-days.md`). Join tables keyed by their two foreign keys (`task_deps`)
   have no ID or timestamps.
+  `base_gate_verdicts` is pruned too: `recordBaseGateVerdict` keeps the newest 200 per project and gate command
+  by the commit's date (`committed_at`), never by when the row was written. `gate_failure_runs` is one mutable row
+  per run, keyed by `workstream_id`.
 - Every state change writes its row and appends its event in one transaction (M1a adds the helper). `composeKnowledgeText` is an exception: it composes stored Knowledge text at daemon start and appends no event (see Knowledge repositories in `docs/architecture/db-storage.md`).
 - Full-text search lives in one module so the storage engine can change later.
 - Tests use a real database file in a temp directory, never `:memory:`, so WAL and file paths are

@@ -1087,6 +1087,11 @@ export interface Git extends ChatGit {
    */
   ownCommitsSince(repo: string, base: string, tip: string): Promise<string[]>;
   /**
+   * Every commit `tip` holds, through all parents, minus those the `not` commits hold: one `git rev-list`.
+   * With `not` it is what `tip` has that none of them has.
+   */
+  reachableCommits(repo: string, tip: string, not?: readonly string[]): Promise<string[]>;
+  /**
    * Removes a 10db worktree of `repo` at `path` and its pin; 'absent' when git lists none and
    * nothing is there. Anything else at `path`, or a path outside the worktree root, is refused.
    */
@@ -5498,6 +5503,20 @@ export function createGit(opts: GitOptions = {}): Git {
           '--first-parent',
           '--no-merges',
           `${base}..${tip}`,
+        ])
+      )
+        .split('\n')
+        .filter(Boolean);
+    },
+    async reachableCommits(repo, tip, not = []) {
+      if ([tip, ...not].some((rev) => rev.startsWith('-')))
+        throw new InvalidError('a revision cannot start with a dash');
+      return (
+        await git(await pinned(repo), [
+          'rev-list',
+          tip,
+          ...(not.length > 0 ? ['--not', ...not] : []),
+          '--',
         ])
       )
         .split('\n')
