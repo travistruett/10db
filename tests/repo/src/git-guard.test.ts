@@ -741,6 +741,23 @@ describe('git guard finishing a merge that stopped on conflicts', TABLE, () => {
     }
   });
 
+  it('refuses a merge commit that would take a path staged after the merge stopped', () => {
+    const repo = conflictedMerge(['a.ts'], ['a.ts']);
+    try {
+      const command = "git add a.ts && git commit -m 'chore: merge theirs'";
+      expect(runHook(bash(command, repo.dir)).outcome).toBe('allow');
+      repo.stage('unrelated.ts', 'x\n');
+      const { outcome, reason } = runHook(bash(command, repo.dir));
+      expect(outcome).toBe('deny');
+      expect(reason).toContain('unrelated.ts');
+      // Naming it in the command is the author's own choice, as for any commit.
+      const named = "git add a.ts unrelated.ts && git commit -m 'chore: merge theirs'";
+      expect(runHook(bash(named, repo.dir)).outcome).toBe('allow');
+    } finally {
+      repo.remove();
+    }
+  });
+
   it('refuses a merge commit while a named path still holds conflict markers', () => {
     const repo = conflictedMerge(['a.ts', 'b.ts'], ['a.ts']);
     try {
