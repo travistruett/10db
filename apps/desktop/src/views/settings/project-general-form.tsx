@@ -390,11 +390,7 @@ export function ProjectGeneralForm({
             }}
           >
             <Stack gap="xs">
-              <Radio
-                value={WorkspaceMode.Worktree}
-                label="Separate Copies"
-                disabled={needsGate}
-              />
+              <Radio value={WorkspaceMode.Worktree} label="Separate Copies" disabled={needsGate} />
               <Text size="xs" c="dimmed">
                 Advanced
               </Text>
