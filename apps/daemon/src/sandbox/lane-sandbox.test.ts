@@ -70,9 +70,11 @@ function sandbox(
     gitDirs?: LaneSandboxDeps['gitDirs'];
     laneWritableRoots?: readonly string[];
     codexLaneTempRoot?: string;
+    containerWork?: LaneSandboxDeps['containerWork'];
   } = {},
 ): LaneSandbox {
   return createLaneSandbox({
+    ...(overrides.containerWork === undefined ? {} : { containerWork: overrides.containerWork }),
     home,
     dataDir,
     loginConfigDir: overrides.loginConfigDir ?? null,
@@ -307,6 +309,79 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
       );
       expect(session.spec.shellEnv['DOCKER_HOST']).toBeUndefined();
       expect(session.spec.shellEnv['COMPOSE_PROJECT_NAME']).toBeUndefined();
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  // Value: protects the project's dev containers from a stray `docker compose exec` a lane session
+  // started and left writing into the checkout; fails_when the session's shell runs the real docker
+  // unmarked, or its end signals nothing in the container; why_new: killing the exec client leaves
+  // the exec running in the engine (escaped bug: a write into the builder's folder after the lane
+  // ended); no_claim: that a real engine finds and stops the process, which the sweep's own test holds.
+  it("marks the `docker compose exec` its shell runs and stops that exec in the container when the session ends, for Claude's shell and Codex's alike", async () => {
+    const real = join(root, 'real-docker');
+    mkdirSync(real);
+    writeFileSync(join(real, 'docker'), '#!/bin/sh\nprintf "%s\\n" "$@"\n');
+    chmodSync(join(real, 'docker'), 0o755);
+    const swept: string[][] = [];
+    const container = {
+      id: 'c1',
+      names: ['/amps-backend-1'],
+      image: 'amps',
+      binds: [],
+      composeDir: null,
+      composeProject: null,
+      socket: '/var/run/docker.sock',
+    };
+    const containerWork: LaneSandboxDeps['containerWork'] = () => ({
+      list: () => Promise.resolve({ containers: [container], failed: [] }),
+      marks: () => Promise.resolve({ env: [], execIds: ['e1'] }),
+      stop: () => Promise.resolve(),
+      run: (_container, argv) => {
+        swept.push([...argv]);
+        return Promise.resolve('');
+      },
+    });
+    const session = await sandbox({ containerWork }).forSession(
+      input({
+        project: {
+          id: projectId,
+          repoPath: repo.path,
+          sandboxLoopback: false,
+          sandboxDocker: true,
+          gateCommand: 'make gate',
+        },
+        env: { PATH: `${real}:/usr/bin:/bin`, HOME: home },
+      }),
+    );
+    try {
+      // A session that starts nothing in a container costs the engine no call.
+      await session.endProcesses();
+      expect(swept).toEqual([]);
+
+      const envFile = session.spec.env['CLAUDE_ENV_FILE'] ?? '';
+      const shellPath = session.spec.shellEnv['PATH'] ?? '';
+      expect(readFileSync(envFile, 'utf8')).toContain(`export PATH='${shellPath}'`);
+      expect(session.spec.env['PATH']).toBeUndefined();
+      expect(session.commandEnv).not.toHaveProperty('PATH');
+      const out = execFileSync('docker', ['compose', 'exec', 'backend', 'ls'], {
+        env: { PATH: shellPath },
+        encoding: 'utf8',
+      });
+      expect(out.split('\n')).toEqual([
+        'compose',
+        'exec',
+        '-e',
+        expect.stringMatching(/^TENDB_GATE_RUN=[0-9a-f-]{36}$/),
+        'backend',
+        'ls',
+        '',
+      ]);
+      const mark = out.split('\n')[3] ?? '';
+
+      await session.endProcesses();
+      expect(swept.map((argv) => argv.at(-1))).toEqual([mark]);
     } finally {
       await session.dispose();
     }
@@ -2064,7 +2139,12 @@ describe.skipIf(SANDBOXED)('secretFilesIn', () => {
       writeIn(checkout, '.env.example.local'),
       writeIn(checkout, 'apps/a/.env.local'),
     ];
-    for (const template of ['.env.example', 'apps/a/.env.local.sample', 'apps/a/.env.template']) {
+    for (const template of [
+      '.env.example',
+      'apps/a/.env.local.sample',
+      'apps/a/.env.template',
+      'apps/a/.env.dist',
+    ]) {
       writeIn(checkout, template);
     }
     expect(await secretFilesIn(checkout)).toEqual(closed.sort());

@@ -1,4 +1,5 @@
-import { existsSync, realpathSync, statSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, lstatSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { Provider, type CopyId, type PermissionRuleDto, type ProjectDto } from '@10db/contracts';
 import type { Clock } from '../clock';
@@ -9,6 +10,13 @@ import { dockerAccess, dockerEnvNames } from './docker-access';
 import { deniedEnvNames } from './env-allowlist';
 import { createLaneEnvFile, removeLaneEnvFile } from './env-file';
 import { ownedStacks, type ComposeStack } from './compose-stacks';
+import {
+  socketGateEngine,
+  stopGateContainerWork,
+  writeMarkingShims,
+  type GateContainerEngine,
+  type GateContainerWork,
+} from './gate-container-work';
 import {
   endSessionContainers,
   socketEngine,
@@ -306,6 +314,8 @@ export interface LaneSandbox {
 /** The daemon's logger, as far as the sandbox tells it what it could not do. */
 export interface SandboxLog {
   warn(fields: object, message: string): void;
+  /** Names each container and process a session's end stopped; left out, only the failures are told. */
+  info?(fields: object, message: string): void;
 }
 
 export interface LaneSandboxDeps extends Omit<ProjectAccessDeps, 'tmpRoot'> {
@@ -334,11 +344,44 @@ export interface LaneSandboxDeps extends Omit<ProjectAccessDeps, 'tmpRoot'> {
    * the engine's own sockets by default. Tests pass a fake.
    */
   readonly containers?: (sockets: readonly string[]) => ContainerEngine;
+  /**
+   * The engine behind a session's Docker sockets as the end of its marked `docker compose exec` and
+   * `run` commands reaches it (`stopGateContainerWork`); the engine's own sockets by default. Tests
+   * pass a fake.
+   */
+  readonly containerWork?: (sockets: readonly string[]) => GateContainerEngine;
 }
+
+/** The file the marking `docker` creates in a session's temp dir when it marks a command. */
+const CONTAINER_WORK_MARKER = 'container-work';
 
 /** How the log names a container: its first name, or its id, and its image. */
 const containerLabel = (container: EngineContainer): string =>
   `${container.names[0] ?? container.id} (${container.image})`;
+
+/** Says in the log what the end of a session stopped in the project's containers, and what it could not. */
+function logContainerWork(
+  log: SandboxLog | undefined,
+  projectId: string,
+  work: GateContainerWork,
+): void {
+  for (const container of work.stoppedContainers)
+    log?.info?.({ projectId, container }, 'stopped a container a lane session ran');
+  for (const p of work.signalled)
+    log?.info?.(
+      { projectId, container: p.container, pid: p.pid, command: p.command, signal: p.signal },
+      'stopped a process a lane session started in a container',
+    );
+  for (const failure of work.failures)
+    log?.warn(
+      {
+        projectId,
+        what: failure.what,
+        err: failure.error instanceof Error ? failure.error.message : String(failure.error),
+      },
+      'could not stop what a lane session started in a container',
+    );
+}
 
 /** What the log is told when a session's process watch fails, by what it could not do. */
 const WATCH_FAILURES: Readonly<Record<LaneProcessFailure, string>> = {
@@ -520,9 +563,26 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
           withCopyId(prepareCommandEnv(tmpDir, deps.home, input.env), input.copyId ?? null),
           input.appPort ?? null,
         );
+        // A `docker compose exec` the shell starts is run by the engine, outside every process
+        // tree: stopping its client leaves the command running in the container, writing through the
+        // bind mount. So the shell's PATH leads with a `docker` that marks each command it starts in
+        // a container with this session's run id, and the session's end stops what carries the mark
+        // (`endContainerWork`). The env file and Codex's shell env carry the PATH; the session env
+        // never does, since Claude Code runs outside the sandbox and must not run what a lane can write.
+        // A session whose env has no PATH has none to put the shims before, so it is left unmarked.
+        const containerRun = randomUUID();
+        const containerMarker = join(tmpDir, CONTAINER_WORK_MARKER);
+        let shimmedPath: { PATH: string } | null = null;
+        const searchPath = input.env['PATH'];
+        if (docker !== null && searchPath !== undefined) {
+          const binDir = join(tmpDir, 'bin');
+          mkdirSync(binDir, { mode: 0o700 });
+          writeMarkingShims(binDir, { runId: containerRun, marker: containerMarker, searchPath });
+          shimmedPath = { PATH: [binDir, searchPath].join(':') };
+        }
         // Claude Code strips some of these from a sandboxed command's env; the shell sets every one
         // of them again from this file before each command, and holds the file open from then on.
-        envFile = createLaneEnvFile(commandEnv, filesRoot);
+        envFile = createLaneEnvFile({ ...commandEnv, ...shimmedPath }, filesRoot);
         // A job a command hands to launchd at once is named by a path it holds in the lane's own
         // temp dir (its working dir, or the output file Claude Code gives each command there), or by
         // the env file its shell opened and the job inherited, which only this session can open,
@@ -600,6 +660,24 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
               'the container engine could not list, inspect or stop what a lane session started, so those containers may still run',
             );
           }
+        };
+        // Stops what the session's marked `docker` started in the engine's containers: a container it
+        // ran, and the processes of its `exec`s. A session that marked nothing costs no engine call.
+        const containerWorkEngine =
+          docker === null ? null : (deps.containerWork ?? socketGateEngine);
+        const endContainerWork = async (): Promise<void> => {
+          if (docker === null || containerWorkEngine === null) return;
+          try {
+            // The lane can write its temp dir, so the marker is only looked at, never followed.
+            if (!lstatSync(containerMarker).isFile()) return;
+          } catch {
+            return;
+          }
+          logContainerWork(
+            deps.log,
+            input.project.id,
+            await stopGateContainerWork(containerWorkEngine(docker.sockets), containerRun),
+          );
         };
         let markedAt: number | null = null;
         // The file carries every variable; the session env, which Claude Code and its own git run
@@ -691,7 +769,12 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
           env,
           shellEnv: withAppPort(
             withCopyId(
-              { ...allowlisted(input.env, dockerNames), TMPDIR: tmpDir, ...commandEnv },
+              {
+                ...allowlisted(input.env, dockerNames),
+                TMPDIR: tmpDir,
+                ...commandEnv,
+                ...shimmedPath,
+              },
               input.copyId ?? null,
             ),
             input.appPort ?? null,
@@ -771,12 +854,26 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
             providerSessionId = id;
           },
           trackProcesses: (root) => watch.track(root),
-          // Containers are ended whatever the watch does, and never mask its rejection.
+          // Containers are ended whatever the watch does, and never mask its rejection. What the
+          // session's commands started in them goes first, so a process is told to stop before its
+          // container is.
           async endProcesses() {
             try {
               await watch.end();
             } finally {
-              await endContainers(sessionStart);
+              try {
+                await endContainerWork();
+              } catch (error) {
+                deps.log?.warn(
+                  {
+                    projectId: input.project.id,
+                    err: error instanceof Error ? error.message : String(error),
+                  },
+                  'what a lane session started in the dev containers could not be stopped, so it may still run',
+                );
+              } finally {
+                await endContainers(sessionStart);
+              }
             }
           },
           processMembers: () => watch.members(),

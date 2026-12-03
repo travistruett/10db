@@ -1,4 +1,5 @@
 import { foldCase, GitDirPart, gitDirPart } from './git-dir-part';
+import { isEnvSecretName } from './strays';
 
 /** What a stray-write card tells the builder about a file, in plain words. */
 export interface StrayDescription {
@@ -61,7 +62,7 @@ const ROWS: readonly StrayRow[] = [
     },
   },
   {
-    matches: (rel) => /^\.env(\..+)?$/.test(basename(rel)),
+    matches: (rel) => isEnvSecretName(basename(rel)),
     description: {
       purpose: 'Secrets and settings your app reads, such as keys and passwords.',
       writer: 'A task setting the app up, or a tool you ran.',
