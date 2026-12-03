@@ -531,13 +531,13 @@ const ConversationMessageForm = TaskMessageForm.extend({
     .transform((parts) => (parts === undefined ? [] : [parts].flat())),
 });
 
-/** The pictures of a message's form, read whole. */
 /** A close or remove's body: empty text is a plain call; a body that is not JSON is a 400. */
 async function releaseInput(req: Context['req']): Promise<ReleaseDependentsInput> {
   const text = await req.text();
   return ReleaseDependentsInput.parse(text.trim() === '' ? {} : JSON.parse(text));
 }
 
+/** The pictures of a message's form, read whole. */
 function pastedPictures(
   parts: readonly File[],
 ): Promise<{ readonly name: string; readonly bytes: Uint8Array }[]> {

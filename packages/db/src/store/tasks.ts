@@ -1846,15 +1846,15 @@ function settleDependents(
 
 /**
  * Deletes every dependency edge naming the task, both ways, so nothing waits on it and it waits on
- * nothing. Each task that waited on it that is not cancelled gets a `TaskChanged` and is returned,
- * in board order.
+ * nothing. Each open task that waited on it gets a `TaskChanged` and is returned, in board order: a
+ * finished or cancelled one loses its edge too, but was not waiting, so it is not named as released.
  */
 function releaseDependents(ctx: WriteContext, id: TaskId): ReleasedTask[] {
   const released = ctx.tx
     .select({ id: schema.tasks.id, title: schema.tasks.title })
     .from(schema.taskDeps)
     .innerJoin(schema.tasks, eq(schema.tasks.id, schema.taskDeps.taskId))
-    .where(and(eq(schema.taskDeps.dependsOnId, id), ne(schema.tasks.status, TaskStatus.Cancelled)))
+    .where(and(eq(schema.taskDeps.dependsOnId, id), eq(schema.tasks.status, TaskStatus.Open)))
     .orderBy(asc(schema.tasks.boardOrder))
     .all();
   ctx.tx
