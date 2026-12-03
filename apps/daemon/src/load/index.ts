@@ -2,7 +2,7 @@ export { gateNote, gigabytes, memoryShortage } from './card';
 export { capacitySettings, machineFacts, savedGateSlots, setCapacitySettings } from './capacity';
 export { CLEAR_MARGIN_BYTES, createDiskHold, systemFreeBytes } from './disk';
 export type { DiskHold } from './disk';
-export { createMemoryHold, MEMORY_CLEAR_MARGIN_BYTES } from './memory';
+export { createMemoryHold } from './memory';
 export type { MemoryHold, MemoryReading } from './memory';
 export { engineFreeBytes, systemMemoryPressure } from './memory-sources';
 export type { LoadGuard, OverloadEpisode } from './guard';

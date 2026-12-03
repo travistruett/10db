@@ -129,6 +129,13 @@ export function createMemoryHold(opts: MemoryHoldOptions): MemoryHold {
         decision: decidedByBuilder(BuilderOwns.YourHands),
         title: content.title,
         body: content.body,
+        brief: {
+          happened: 'Memory has been short for ten minutes, so no new task has started.',
+          yours:
+            'Nothing of 10db’s is running, so the memory is held by your own apps or containers, which only you can close.',
+          did: ['Held new tasks and new copies.', 'Left gates, landings and clean-up running.'],
+          ifLeft: 'New tasks wait until memory eases, then start by themselves.',
+        },
         foldKey: content.foldKey,
         refresh: true,
       });
