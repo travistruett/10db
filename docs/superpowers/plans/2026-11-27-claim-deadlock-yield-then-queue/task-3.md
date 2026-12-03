@@ -62,11 +62,13 @@ if (behind !== null) {
 **Taking a queued task's claim.** The other task asks for a claim the queued task still holds. In `tryAcquire`'s
 conflict path, in ONE `state.write`, take it only if all three hold:
 
-1. the pair's record reads `queued = { yielder: holder, behind: me }`;
+1. a pair's record reads `queued = { yielder: holder, … }`, behind `me` or behind a third task (O waits on C,
+   C waits on the yielder: the yielder has no live wait, so no cycle shows, and only this take frees C);
 2. the holder's row is `Queued`;
 3. its `leaseOwner` is null.
 
-Then release the holder's claim, acquire it for me, add it to `contested`, and `handOver(holder)` after the write
+Then release the holder's claim, acquire it for me, add it to `contested` only when the holder is queued behind
+me, and `handOver(holder)` after the write
 records the holder's uncommitted edits as its own. Any one false: a plain wait.
 
 **Telling the queued task.** It has no session and no live wait, so `ClaimWaits.yielded` would answer false and
@@ -90,7 +92,7 @@ wait), or the launch commits first and nothing is taken. Claims never lapse by t
 on `releasedAt` only), so without this take the other task would wait on a task that cannot run.
 
 **State-table rows:** `yield_and_queue`, "A queued task calls `request_claim`", "A queued task's session ends by
-handoff", "A queued task ends its step instead", "The other task asks for a claim the queued task holds", "The
+handoff", "A queued task ends its step instead", "The other task asks for a claim the queued task holds", "A third task asks for a claim the queued task holds", "The
 other is terminal, or holds none of `contested`", "Undo on a row" (the queue's part).
 
 **Tests (two, both extended where a deadlock test exists).**
