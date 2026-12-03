@@ -3612,9 +3612,12 @@ describe('flows', () => {
   });
 
   it('posts a notice for a read-only step that leaves changes in its claims, and the flow still completes', async () => {
-    engine = await createTestEngine({
-      Alpha: [implement('op-flow-0101'), [approve('op-flow-0102'), turn]],
-    });
+    engine = await createTestEngine(
+      { Alpha: [implement('op-flow-0101'), [approve('op-flow-0102'), turn]] },
+      {},
+      {},
+      sessionsEndAfterFiles(),
+    );
     const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
     engine.launch(workstream.id);
     await engine.runner.idle();
@@ -4287,7 +4290,8 @@ describe('a step that ends with changes in its claims', () => {
   // fails_when=verify charges an attempt for a path written after the session ended;
   // why_new=escaped bug: two Ampsio tasks failed retry_limit on 2026-12-03 for files other writers left;
   // no_claim=does not prove behavior with a live gate or the real Ampsio dev stack
-  it("sends back only the session's own uncommitted file, never one written after it ended, and charges it once", async () => {
+  it("sends back only the session's own uncommitted file, never one written after it ended or between its sessions, and charges it once", async () => {
+    const setup = sessionsEndAfterFiles();
     engine = await createTestEngine(
       {
         Alpha: [
@@ -4297,7 +4301,7 @@ describe('a step that ends with changes in its claims', () => {
       },
       {},
       {},
-      sessionsEndAfterFiles(),
+      setup,
     );
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
@@ -4311,9 +4315,20 @@ describe('a step that ends with changes in its claims', () => {
       paths: ['src/api/a.txt'],
     });
     expect(ws(workstream.id).attempt).toBe(1);
+
+    // Another writer's file lands between the sessions; the next session only commits its own.
+    writeFileSync(join(engine.repoPath, 'src/api/between.txt'), 'theirs');
+    const between = (setup.clockStart.getTime() + 60_000) / 1000;
+    utimesSync(join(engine.repoPath, 'src/api/between.txt'), between, between);
+    engine.clock.advance(120_000);
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+
+    expect(ws(workstream.id)).toMatchObject({ state: 'DONE', attempt: 1 });
   });
 
-  it('finishes the step and posts a notice when the only uncommitted claimed file was written after the session ended', async () => {
+  it('finishes the step and posts a notice when the only uncommitted claimed file was written after its last write, before the session ended', async () => {
+    const setup = sessionsEndAfterFiles();
     engine = await createTestEngine(
       {
         Alpha: [
@@ -4327,7 +4342,7 @@ describe('a step that ends with changes in its claims', () => {
       },
       {},
       {},
-      sessionsEndAfterFiles(),
+      setup,
     );
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
@@ -4337,7 +4352,11 @@ describe('a step that ends with changes in its claims', () => {
           (o) => o.kind === 'mcp_result' && o.detail['tool'] === 'commit',
         ) || undefined,
     );
-    writeAfterSession('src/api/theirs.txt');
+    // Another writer's file lands after the session's commit and before its session ends.
+    writeFileSync(join(engine.repoPath, 'src/api/theirs.txt'), 'theirs');
+    const between = (setup.clockStart.getTime() + 60_000) / 1000;
+    utimesSync(join(engine.repoPath, 'src/api/theirs.txt'), between, between);
+    engine.clock.advance(120_000);
     engine.adapter.signal('session-ending');
     await engine.runner.idle();
 

@@ -338,7 +338,7 @@ import {
   readStartDirt,
   withoutStartDirt,
 } from './start-dirt';
-import { splitWrittenAfter } from './written-after-session';
+import { mayWriteFiles, splitWrittenAfter } from './written-after-session';
 import {
   answerUnattended,
   areaMatches,
@@ -1488,6 +1488,12 @@ export function createRunner(opts: RunnerOptions): Runner {
     exportAwsCredentials: opts.exportAwsCredentials,
   });
   const active = new Map<WorkstreamId, Control>();
+  /**
+   * When each run's latest session last did something that may write a file, as this process saw it:
+   * the session's start, then each report of a call that may write (a finished call's report comes
+   * once it has run) and each change to the commands it left running. Lost on a restart.
+   */
+  const lastWrites = new Map<WorkstreamId, { readonly sessionId: SessionId; atMs: number }>();
   /** Shares each Claude plan's usage meter among the sessions running on it (the meter is one number per plan). */
   const planMeter = createPlanMeter<SessionId>();
   let idleWaiters: (() => void)[] = [];
@@ -4730,6 +4736,12 @@ export function createRunner(opts: RunnerOptions): Runner {
       releaseStart();
       throw error;
     }
+    lastWrites.set(id, { sessionId: session.id, atMs: Date.parse(session.startedAt) });
+    const noteMayWrite = (): void => {
+      const last = lastWrites.get(id);
+      if (last?.sessionId === session.id)
+        last.atMs = Math.max(last.atMs, opts.clock.now().getTime());
+    };
 
     const abort = new AbortController();
     const st: SessionState = {
@@ -5538,6 +5550,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             break;
           }
           case 'background_tasks': {
+            if (st.backgroundTasks.length > 0 || event.tasks.length > 0) noteMayWrite();
             if (pass) {
               // A command a turn left running never holds the page or wakes the session: its
               // finishing is a notice on the thread, read once the builder looks.
@@ -5569,6 +5582,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           case 'tool_call': {
             log.debug(streamEventLogFields(event), 'session stream event');
             items?.recorder.record(event);
+            if (mayWriteFiles(event.call)) noteMayWrite();
             // A call is the live line's once, when first seen: a Codex command reports each piece of output.
             if (seenCalls.has(event.call.id)) break;
             seenCalls.add(event.call.id);
@@ -6128,17 +6142,32 @@ export function createRunner(opts: RunnerOptions): Runner {
     claimedChangesOf(db, opts.git, row);
 
   /**
-   * In the project's own folder, `paths` less those written after the run's last session ended: no
-   * session of the run wrote them, so they are another writer's and charge it nothing. They are set
+   * In the project's own folder, `paths` less those written after the run's last session last could
+   * write: no session of the run wrote them, so they are another writer's and charge it nothing. That
+   * moment is when the session's last call that may write was reported done, or its left-running
+   * commands last changed (`lastWrites`), and the session's end when this process did not see it run.
+   * A file written after the session's last commit and before it ended is caught so. They are set
    * aside as the files stand now (a further write is judged again) and one notice names them. A run
-   * with no ended session, or in a separate checkout, keeps every path.
+   * with no ended session, or in a separate checkout, keeps every path, and so does every run when
+   * `seenOnly` and this process did not see its last session run.
    */
-  function withoutLaterWrites(row: WorkstreamRow, paths: readonly string[]): string[] {
-    const endedAt = listSessions(db, row.id).at(-1)?.endedAt ?? null;
+  function withoutLaterWrites(
+    row: WorkstreamRow,
+    paths: readonly string[],
+    seenOnly = false,
+  ): string[] {
+    const last = listSessions(db, row.id).at(-1);
+    const endedAt = last?.endedAt ?? null;
     const checkout = checkoutOf(db, row);
-    if (endedAt === null || checkout !== getProject(db, row.projectId).repoPath) return [...paths];
-    const endedAtMs = Date.parse(endedAt);
-    const { own, after } = splitWrittenAfter(checkout, paths, endedAtMs);
+    if (last === undefined || endedAt === null) return [...paths];
+    if (checkout !== getProject(db, row.projectId).repoPath) return [...paths];
+    const seen = lastWrites.get(row.id);
+    if (seenOnly && seen?.sessionId !== last.id) return [...paths];
+    const cutoffMs = Math.min(
+      Date.parse(endedAt),
+      seen?.sessionId === last.id ? seen.atMs : Number.POSITIVE_INFINITY,
+    );
+    const { own, after } = splitWrittenAfter(checkout, paths, cutoffMs);
     if (after.length === 0) return own;
     const stood = after.map(({ path }) => ({ path, fingerprint: fileFingerprint(checkout, path) }));
     const others = otherTasksRuns(db, row).map((other) => {
@@ -6154,9 +6183,9 @@ export function createRunner(opts: RunnerOptions): Runner {
       taskId: row.taskId,
       key: `written-after-session:${row.id}`,
       tone: 'warning',
-      line: 'Files in the run’s claims were written after its session ended',
+      line: 'Files in the run’s claims were written after its session’s last edit',
       body: [
-        `The session ended at ${new Date(endedAtMs).toISOString()}. These files were written later, so they are not the run’s work: they are left uncommitted and not charged to it.`,
+        `The session last could write a file at ${new Date(cutoffMs).toISOString()} and ended at ${endedAt}. These files were written later, so they are not the run’s work: they are left uncommitted and not charged to it.`,
         ...after.map(
           ({ path, writtenMs }) => `${path} (written ${new Date(writtenMs).toISOString()})`,
         ),
@@ -7707,6 +7736,27 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
+   * Before a run launches again, and before 10db brings in its base or puts back its saved work, the
+   * files in its claims written since its last session last could write are another writer's: they
+   * are set aside as they stand, so the next session is charged for them only once it writes them.
+   * Only when this process saw that session run; a path it can't read stays the run's.
+   */
+  async function setAsideWritesBetweenSessions(id: WorkstreamId): Promise<void> {
+    const row = getWorkstreamRow(db, id);
+    const last = lastWrites.get(id);
+    if (last === undefined || listSessions(db, id).at(-1)?.id !== last.sessionId) return;
+    if (checkoutOf(db, row) !== getProject(db, row.projectId).repoPath) return;
+    try {
+      withoutLaterWrites(row, await claimedChanges(row), true);
+    } catch (error) {
+      opts.logger.warn(
+        { workstreamId: id, err: error instanceof Error ? error.message : String(error) },
+        'files written between sessions not read at launch',
+      );
+    }
+  }
+
+  /**
    * A retried or restarted run's saved work goes back in its checkout before its session begins, now
    * that the run holds its lane and claims: a run waiting in the queue never has files in a shared
    * folder. A put-back that fails is logged and the work stays saved. Stopped like a gate is.
@@ -7791,6 +7841,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         }
       } else {
         // A pass's branch takes no base and runs no migrations step: its work lands at its close.
+        await setAsideWritesBetweenSessions(id);
         await baseFirst(id, ctl);
         if (await migrationsBaseFirst(id, ctl)) return;
         // A run that waits its turn puts nothing back: its work stays saved, and the sweep owes it a yield.
