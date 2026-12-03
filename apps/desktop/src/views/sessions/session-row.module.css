@@ -105,7 +105,7 @@
   }
 }
 
-/* A session sits under its project's folder: its text starts where the project's name does (12 + 16 + 6). */
+/* A session sits under its project's folder: its mark sits a short step in from the folder's. */
 .nested {
-  padding-left: 34px;
+  padding-left: 24px;
 }

@@ -72,17 +72,17 @@ function bylineOf(
   return account === null ? `${verb} ${scope}` : `${verb} ${scope} on ${account}`;
 }
 
-/** The run's own facts, under the report: when it finished, how long it took, what it read and what it cost. */
+/** The run's own facts, under the report: when it finished, how long it took, what its findings cite and what it cost. */
 function runFacts(run: ResearchRunDto, findings: readonly ResearchFindingDto[]): string {
   const files = new Set(findings.flatMap((f) => f.evidencePaths)).size;
-  const read = [
+  const cited = [
     run.sourcesRead > 0 ? count(run.sourcesRead, 'source', 'sources') : null,
     files > 0 ? count(files, 'file', 'files') : null,
   ].filter((part): part is string => part !== null);
   return [
     runWhen(run.endedAt ?? run.startedAt),
     took(run),
-    read.length === 0 ? null : `read ${read.join(' and ')}`,
+    cited.length === 0 ? null : `cites ${cited.join(' and ')}`,
     run.tokens === null ? null : tokenWords(run.tokens),
   ]
     .filter((part): part is string => part !== null)
@@ -93,7 +93,7 @@ function Gone() {
   const navigate = useNavigate();
   return (
     <Container size={ContentWidth.Reading} w="100%">
-      <TitleRow title="Radar" />
+      <TitleRow title="Report" />
       <EmptyState
         icon={IconRadar2}
         title="This report is gone."
@@ -122,7 +122,7 @@ export function ReportPage({
       <Gone />
     ) : (
       <Container size={ContentWidth.Reading} w="100%">
-        <TitleRow title="Radar" />
+        <TitleRow title="Report" />
         <Alert color="red" title="Couldn't load the report">
           {detail.error.message}
         </Alert>
@@ -131,7 +131,7 @@ export function ReportPage({
   if (detail.data === undefined || detail.data === null)
     return (
       <Container size={ContentWidth.Reading} w="100%">
-        <TitleRow title="Radar" />
+        <TitleRow title="Report" />
         <PageLoading shape={PageLoadingShape.Cards} rows={3} label="Loading the report" />
       </Container>
     );

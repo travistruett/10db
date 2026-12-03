@@ -119,7 +119,7 @@ export function useMakeFindingTask() {
   });
 }
 
-/** Not Doing This: a decision, with the reason the next run reads. */
+/** Not Now: a decision, with the reason the next run reads. */
 export function useFindingNotDoing(id: ResearchFindingId) {
   const { client } = useDaemon();
   const after = useAfterTriage();

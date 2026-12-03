@@ -40,13 +40,17 @@ export function RunSessionDrawer({
       widthPx={720}
       title="What the run did · read only"
     >
-      <Box style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+      {/* The list pads its own sides; the drawer's inset already does, so the steps line up with the title. */}
+      <Box
+        mx={-16}
+        style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}
+      >
         {loading ? (
           <Box px="md" pt="md">
             <PageLoading shape={PageLoadingShape.Lines} label="Loading the session" />
           </Box>
         ) : null}
-        <ConversationList entries={entries} highlight={null} agentLabel={label} />
+        <ConversationList entries={entries} highlight={null} agentLabel={label} unfolded />
       </Box>
     </SurfaceDrawer>
   );

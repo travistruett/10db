@@ -136,6 +136,7 @@ export function SurfaceDrawer({
       <aside
         ref={drawer}
         className={classes['drawer']}
+        data-full={full ? '' : undefined}
         style={{ width: drawerWidth }}
         role="dialog"
         aria-modal="false"
