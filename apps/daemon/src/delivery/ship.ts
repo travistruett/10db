@@ -73,7 +73,7 @@ import {
 import type { Judge } from '../judge';
 import { askOwnershipShadow } from '../ownership';
 import { commitAdaptsMerge, insertPlannedWorkstream, planForStart, revertOfRun } from '../team';
-import { raiseGateHostCards, withdrawCard } from '../inbox';
+import { raiseGateHostCards, withdrawCard, type GateCrashes } from '../inbox';
 import { takeFoundHostsReading } from '../registries';
 import { BlockedRun, gateTimeoutFor, type GateResult, type GateRunner } from '../verify';
 import { gateNote, type BaseUpdate, type BaseUpdates } from './base-update';
@@ -249,6 +249,8 @@ export interface ShipperDeps extends DeliveryContext {
    * copy is unless it lies outside the batch.
    */
   readonly gateFacts?: (input: GateFactsInput) => Promise<GateFacts>;
+  /** Told when a ship gate keeps crashing the same way, so the project's gate-crash card counts the batch. */
+  readonly crashes?: GateCrashes;
 }
 
 export interface Shipper {
@@ -1742,6 +1744,13 @@ export function createShipper(deps: ShipperDeps): Shipper {
               batchId,
               gateNotices.crashed(blame.line.label, timed ? INFRA_RERUN_MS / 60_000 : null),
             );
+            if (timed)
+              deps.crashes?.crashed({
+                projectId: batch.projectId,
+                key: batchId,
+                line: `Batch "${batch.title}": ${blame.line.label}`,
+                label: blame.line.label,
+              });
             if (timed && !(await waitFor(deps.clock, INFRA_RERUN_MS, signal))) return false;
             return runAgain(true);
           }

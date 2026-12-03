@@ -350,6 +350,7 @@ import {
   outOfMovesFields,
   withdrawFailedCard,
   withdrawPrerequisiteCards,
+  type GateCrashes,
   type InboxService,
   type WaitObserver,
   BY_ANSWER,
@@ -631,6 +632,8 @@ export interface RunnerOptions {
   /** The daemon's delivery jobs, which a pass task's kept work is written beside. */
   readonly jobs: DeliveryJobs;
   readonly gate: GateRunner;
+  /** Told when a run's gate keeps crashing the same way, so the project's gate-crash card counts it. */
+  readonly crashes?: GateCrashes;
   /**
    * Told while a verifying run's gate waits for a gate slot or its batch's gate turn, and when that
    * wait is over: the run shows the wait, and the stall sweep does not count it as idle.
@@ -757,6 +760,11 @@ export interface Runner {
   cancel(id: WorkstreamId): Promise<void>;
   stopAccount(accountId: AccountId, reason: StopReason): Promise<void>;
   stopAll(reason: StopReason): Promise<void>;
+  /**
+   * Ends the wait of each of the project's runs whose gate is held off for a crash, so its gate runs again
+   * now; answers how many it ended. A run being cancelled or stopped is not released: the stop wins.
+   */
+  releaseHeldGates(projectId: ProjectId): number;
   isRunning(id: WorkstreamId): boolean;
   /**
    * Stops a stalled run's session and gate and queues it again from its latest handoff, claims kept and
@@ -1212,6 +1220,8 @@ interface Control {
   requestHandoff: ((cause: HandoffCause, reason: string) => void) | null;
   /** Set while the gate runs; aborting it kills the gate's process group. */
   gateAbort: AbortController | null;
+  /** Set while the run's gate is held off, not running: ends the hold so the gate runs again now. */
+  releaseHold: (() => void) | null;
   /**
    * The acceptance check's calls. A stop ends them, a pause excepted: the decisions account's judge is not the
    * build account whose limit paused the run.
@@ -7395,6 +7405,8 @@ export function createRunner(opts: RunnerOptions): Runner {
         });
       });
     };
+    // The builder's Run Gate Again ends a crash's wait like an abort that is not a stop: a stop still wins.
+    const release = { requested: false };
     try {
       let outcome: 'settled' | 'stopped';
       switch (blame.kind) {
@@ -7465,6 +7477,16 @@ export function createRunner(opts: RunnerOptions): Runner {
             label: blame.line.label,
             everyMinutes: INFRA_RERUN_MS / 60_000,
           });
+          opts.crashes?.crashed({
+            projectId: row.projectId,
+            key: id,
+            line: `"${title}": ${blame.line.label}`,
+            label: blame.line.label,
+          });
+          ctl.releaseHold = () => {
+            release.requested = true;
+            abort.abort();
+          };
           notice(
             `${title}'s check keeps failing: ${blame.line.label}`,
             `Another task's check failed the same way within the hour, so this is the machinery, not the code: ${blame.line.label}. The task is not sent back and loses no attempt. The check runs again in ${String(INFRA_RERUN_MS / 60_000)} minutes.`,
@@ -7477,9 +7499,11 @@ export function createRunner(opts: RunnerOptions): Runner {
         cancelNow(id, ctl.fence);
         return false;
       }
+      if (release.requested && ctl.stopReason === null) outcome = 'settled';
       return outcome === 'settled' && !leavesStateAlone(stopRequested(ctl));
     } finally {
       ctl.gateAbort = null;
+      ctl.releaseHold = null;
       opts.gateWaits?.endGate(id);
     }
   }
@@ -7934,6 +7958,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         handle: null,
         requestHandoff: null,
         gateAbort: null,
+        releaseHold: null,
         acceptAbort: null,
         holdAbort: null,
         parked: false,
@@ -7987,6 +8012,15 @@ export function createRunner(opts: RunnerOptions): Runner {
       // A pause only stops sessions; a re-read of a landed run is not one.
       if (reason !== 'paused') for (const reading of rereads) reading.abort();
       await Promise.all([...active.keys()].map((id) => runner.stop(id, reason)));
+    },
+    releaseHeldGates(projectId) {
+      let released = 0;
+      for (const ctl of active.values()) {
+        if (ctl.projectId !== projectId || ctl.releaseHold === null) continue;
+        ctl.releaseHold();
+        released += 1;
+      }
+      return released;
     },
     isRunning: (id) => active.has(id),
     restartStalled(id, restartOpts = {}) {
