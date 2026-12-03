@@ -2,7 +2,8 @@ import { GoalDto, GoalStatus, listReachSearch } from '@10db/contracts';
 import { z } from 'zod';
 import type { CommandDeps } from './commands';
 import { TendbError } from './errors';
-import { GoalListView, ProjectView, TaskView } from './api-views';
+import { GoalListView, TaskView } from './api-views';
+import { projectByRef } from './project-ref';
 
 async function read<S extends z.ZodType>(
   deps: CommandDeps,
@@ -80,13 +81,7 @@ function goalText(goal: GoalDto, status: string, tasks: Map<string, TaskView>): 
 export async function goalsCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
   const [ref, goalId] = args;
   if (!ref) throw new TendbError('usage: goals <projectId|name> [goalId]');
-  const projects = await read(deps, '/projects', z.array(ProjectView));
-  const project = projects.find((p) => p.id === ref) ?? projects.find((p) => p.name === ref);
-  if (!project) {
-    throw new TendbError(
-      `No project ${ref}. Projects: ${projects.map((p) => `${p.name} (${p.id})`).join(', ')}`,
-    );
-  }
+  const project = await projectByRef(deps, ref);
   const list = await read(deps, `/projects/${project.id}/goals`, GoalListView);
   if (goalId === undefined) {
     if (list.goals.length === 0) deps.out(`${project.name} has no goals.`);
