@@ -1,27 +1,38 @@
 # Task 2: a copy task that cannot be a copy runs in the folder
 
-Spec: "1.2 Copy as the default, and moving tasks" (second bullet); the index's state table, fifth row.
+Spec: "1.2 Copy as the default, and moving tasks" (second bullet); the index's state table.
 
 ## Files
 
-- `apps/daemon/src/delivery/start.ts`: `refuseLocalCopy`, `startLocalCopy`, `cutWaitingCopy`, `advanceCopyQueue`.
-- `packages/db/src/store/tasks.ts`: `placeTaskByRule` (called, not changed).
-- The Inbox card `cutWaitingCopy` raises for a refused queued copy: removed with its builder.
+- `apps/daemon/src/delivery/start.ts`: `refuseLocalCopy` (about 287-304), `refuseStart` (about 1156-1163),
+  `startLocalCopy`, `cutWaitingCopy`.
+- `apps/daemon/src/daemon/services.ts`: `startTask` (about 852-872), which picks `inCopy` and otherwise calls
+  `startTaskWithPlan(state, taskId)` (`apps/daemon/src/team/steps.ts:221`): that is the folder start path.
+- `packages/db/src/store/tasks.ts` `placeTaskByRule`, `packages/db/src/store/batches.ts` `deleteCuttingBatch`:
+  called, not changed.
 
 ## What it must do
 
-- Where `refuseLocalCopy` throws for a reason about the task or the project's set-up (no review step, a
-  `deps`-scoped hazard, lands off the base, no gate, copies off), the task is placed in Your Folder with that
-  reason (`placeTaskByRule`) and handed to the folder start path. The starter itself refuses folder starts for a
-  local project, so hand it the way a folder task is started today (the scheduler's queue), not by calling the
-  folder branch of the starter.
-- A batch of several tasks where one cannot be a copy: that task goes to the folder; the rest start as the copy.
-- `cutWaitingCopy` does the same for a queued copy, then deletes the empty batch; no card.
-- A refusal that is not about copy fitness (a dirty folder, a live promote) stays a refusal.
-- The reason shows where a rule placement's reason shows today (the task's placement line).
+- Add `copyUnfit(project, task): string | null` in `start.ts`: the reason a task cannot be a copy, or null. Reasons:
+  its process has no review step; its areas name a `deps`-scoped hazard (a new check); it lands off the base; the
+  project has no gate command; `localCopies` is off. `refuseLocalCopy` and `refuseStart` stop refusing for these and
+  keep every other refusal (a `planForStart` failure, a dirty folder, a live promote).
+- **At a start:** `services.startTask` asks `copyUnfit` before choosing `inCopy`. With a reason, it calls
+  `placeTaskByRule` (shared, that reason) in a write and takes the existing `startTaskWithPlan` branch, so the
+  answer's kind is the folder one and `BatchStarter.startTask` keeps returning a `BatchDto`.
+- **At a queued copy's cut** (`cutWaitingCopy`): a queued copy's tasks hold QUEUED runs, so `placeTaskByRule` would
+  refuse them. In one write, in this order: `deleteCuttingBatch` (it cancels the runs), `placeTaskByRule` for the
+  unfit task, `insertPlannedWorkstream(w, taskId, plan, null)`; then `ctx.onWorkQueued()`. No card.
+- A queued copy with several tasks exists only as a dependency join. When one member is unfit the whole queued
+  batch is deleted: the unfit task goes to the folder as above, and the other members' runs are cancelled so they
+  return to the Board and start by the ordinary rules once their dependency lands.
+- **Stays a refusal:** `passMoves.startInCopy` (`apps/daemon/src/daemon/start.ts`, about 3229-3234: a pass holds the
+  folder) and a fix-join into an existing copy (`start.ts`, about 562-563: the work is already in the copy).
+- The reason shows where a rule placement's reason shows today.
 
 ## Tests (only these)
 
-- Extend `apps/daemon/src/delivery/copy-queue.test.ts`'s refused-copy case: the task ends placed `shared` with the
-  reason and queued for the folder; no Inbox item. Red first.
-  `Value: protects=a copy start that cannot be a copy still runs; fails_when=the task is refused or left with no run; why_new=core (the copy start path, recovery of a queued copy); no_claim=the folder run's outcome`.
+- One new case in `apps/daemon/src/delivery/copy-queue.test.ts`: a queued copy whose task turns unfit before its cut
+  ends with the batch gone, the task placed `shared` with the reason, one QUEUED folder run and no Inbox item. Red
+  first.
+  `Value: protects=a queued copy that cannot be cut still runs its task; fails_when=the task is left with no run and no card; why_new=core (the copy start path); no_claim=the hand-off in services.startTask, which the loop e2e covers in task 4`.

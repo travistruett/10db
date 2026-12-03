@@ -1,6 +1,6 @@
 # Plan: Separate Copies as a Commit Directly project's default, and Move Open Tasks
 
-Size: **Core** (task placement, project settings, the copy start path), about 400 lines. Milestone 3 of
+Size: **Core** (task placement, project settings, the copy start path), about 500 lines. Milestone 3 of
 `docs/superpowers/specs/2026-12-02-10db-workspace-modes-design.md` (§1.2, and the row and Move Open Tasks of §3).
 Four tasks, two tracks, one pull request. No migration.
 
@@ -35,15 +35,28 @@ Four tasks, two tracks, one pull request. No migration.
 ```ts
 // packages/db/src/store/tasks.ts
 /** Moves every open task that may move to `mode`; answers what moved and what stayed, with reasons. */
+export interface OpenTaskMove {
+  moved: TaskId[];
+  stayed: { taskId: TaskId; reason: string }[];
+}
+/** Moves every open task that may move to the project's saved mode. `skip` is the daemon's pending-join check. */
 export function moveOpenTasks(
   ctx: WriteContext,
   projectId: ProjectId,
-  mode: WorkspaceMode,
-): { moved: TaskId[]; stayed: { taskId: TaskId; reason: string }[] };
+  skip: (taskId: TaskId) => string | null,
+): OpenTaskMove;
 /** The same answer without writing, for the count the button shows. */
-export function openTasksToMove(db: DbReader, projectId: ProjectId, mode: WorkspaceMode): ReturnType<typeof moveOpenTasks>;
+export function openTasksToMove(
+  db: DbReader,
+  projectId: ProjectId,
+  skip: (taskId: TaskId) => string | null,
+): OpenTaskMove;
 
-// apps/daemon/src/api: POST /projects/:id/placement { workspaceMode, dryRun?: boolean } -> the answer above
+// apps/daemon/src/delivery/start.ts
+/** Why this task cannot be a separate copy, or null. */
+export function copyUnfit(project: ProjectDto, task: TaskDto): string | null;
+
+// apps/daemon/src/api: POST /projects/:id/placement { dryRun?: boolean } -> OpenTaskMove
 // packages/contracts: the request and response schemas; `edit_task` (builder MCP) gains `workspaceMode`
 ```
 
@@ -55,8 +68,14 @@ export function openTasksToMove(db: DbReader, projectId: ProjectId, mode: Worksp
 | Open task the builder placed by hand | Move Open Tasks | stays: "placed by hand" |
 | Open task with kept work or a lane branch from a folder run | Move Open Tasks | stays: its work is in the folder |
 | Open task whose latest run is active | Move Open Tasks | stays: "running" |
+| Open task whose latest run is in an unfinished batch | Move Open Tasks | stays: its work is in a copy |
+| A page of a live pass, or a task with a pending join | Move Open Tasks | stays, with the reason |
+| Task already where the project's tasks work | Move Open Tasks | in neither list |
+| Queued copy of several tasks, one unfit | its cut | batch deleted; the unfit task to the folder; the others back to the Board |
+| A pass page, or a fix-join into an existing copy, that is unfit | start | refused, as today |
 | Copy task, process has no review step / deps hazard / lands off base / no gate / copies off | start, or a queued copy's cut | placed in Your Folder with the reason, started there; no card |
-| Local project with worktree default | gate removed, copies off, or delivery changed | default returns to Your Folder in the same write |
+| Local project with worktree default | a write leaves it unable to make copies (no gate, copies off) | default returns to Your Folder in the same write |
+| Any project | delivery changed, and the patch names a default valid for the new delivery | that default is kept |
 
 ## Tracks
 
