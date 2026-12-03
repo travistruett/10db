@@ -63,9 +63,16 @@ export function withAgentStatus(
   };
 }
 
-/** Docker Desktop links docker into `/usr/local/bin`, or into `~/.docker/bin` for a user install. */
+/**
+ * Docker Desktop links docker into `/usr/local/bin`, or into `~/.docker/bin` for a user install;
+ * OrbStack installed without admin rights links it into `~/.orbstack/bin`.
+ */
 export function findDocker(home: string): string | null {
-  return firstExecutable([...installCandidates('docker'), join(home, '.docker', 'bin', 'docker')]);
+  return firstExecutable([
+    ...installCandidates('docker'),
+    join(home, '.docker', 'bin', 'docker'),
+    join(home, '.orbstack', 'bin', 'docker'),
+  ]);
 }
 
 /** The git and gh the daemon resolved at startup and runs for every call. */

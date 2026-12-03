@@ -521,6 +521,9 @@ describe.skipIf(SANDBOXED)('createGateSandbox', () => {
           expect(settings.filesystem['allowRead']).toEqual(
             expect.arrayContaining([join(home, '.docker', 'cli-plugins')]),
           );
+          expect(settings.filesystem['allowWrite']).toEqual(
+            expect.arrayContaining([join(home, '.docker', 'buildx')]),
+          );
           expect(run.commandEnv['DOCKER_HOST']).toBe('unix:///var/run/docker.sock');
           expect(run.commandEnv['COMPOSE_PROJECT_NAME']).toBe('amps');
           // The config dir names plugins the CLI would run: never passed.
