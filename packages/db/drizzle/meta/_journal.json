@@ -1107,6 +1107,13 @@
       "when": 1796319428809,
       "tag": "0157_colossal_loki",
       "breakpoints": true
+    },
+    {
+      "idx": 158,
+      "version": "6",
+      "when": 1796322393457,
+      "tag": "0158_foamy_shotgun",
+      "breakpoints": true
     }
   ]
 }
