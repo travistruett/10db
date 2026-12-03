@@ -45,8 +45,12 @@ the certificate (5 years) or the API key is replaced.
    | `APPLE_API_KEY_P8`           | the whole contents of `AuthKey_<key id>.p8` |
    | `APPLE_TEAM_ID`              | the Team ID (step 4)                        |
 
-   No pull request workflow uses the `release` environment, so a pull request never sees them. Delete
-   the local `.p12` and `.p8` once they are stored (keep the certificate in your login keychain).
+   No pull request workflow uses the `release` environment, so a pull request never sees them.
+
+6. **Keep a copy you can read back.** GitHub secrets can't be read, Apple serves the `.p8` only once, and
+   the certificate's private key exists only in your keychain. Store `developer-id.p12`, its password and
+   `AuthKey_<key id>.p8` in your password manager, then delete the local files (keep the certificate in
+   your login keychain).
 
 ## Check it before the first release
 
