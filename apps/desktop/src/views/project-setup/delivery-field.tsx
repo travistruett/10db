@@ -1,5 +1,5 @@
 import { Delivery, type FolderInspection } from '@10db/contracts';
-import { Box, Group, Radio, Select, Stack, Text } from '@mantine/core';
+import { Badge, Box, Group, Radio, Select, Stack, Text } from '@mantine/core';
 import { MONO_INPUT } from './folder-field';
 
 const PULL_REQUEST_LINE =
@@ -7,15 +7,18 @@ const PULL_REQUEST_LINE =
 const LOCAL_LINE =
   '10db commits straight to the branch checked out in this folder. Nothing goes to GitHub.';
 
-function ChoiceCard({
+/** One radio choice as a card: its title, a "Recommended" mark when asked, and a line or two under it. */
+export function ChoiceCard({
   value,
   title,
-  line,
+  lines,
+  recommended = false,
   disabled = false,
 }: {
-  readonly value: Delivery;
+  readonly value: string;
   readonly title: string;
-  readonly line: string;
+  readonly lines: readonly string[];
+  readonly recommended?: boolean;
   readonly disabled?: boolean;
 }) {
   return (
@@ -23,10 +26,19 @@ function ChoiceCard({
       <Group wrap="nowrap" align="flex-start">
         <Radio.Indicator disabled={disabled} />
         <Box>
-          <Text fw={500}>{title}</Text>
-          <Text size="sm" c="dimmed">
-            {line}
-          </Text>
+          <Group gap="xs">
+            <Text fw={500}>{title}</Text>
+            {recommended ? (
+              <Badge size="sm" variant="light">
+                Recommended
+              </Badge>
+            ) : null}
+          </Group>
+          {lines.map((line) => (
+            <Text key={line} size="sm" c="dimmed">
+              {line}
+            </Text>
+          ))}
         </Box>
       </Group>
     </Radio.Card>
@@ -65,10 +77,10 @@ export function DeliveryField({
           <ChoiceCard
             value={Delivery.PullRequest}
             title="Open a Pull Request"
-            line={pullRequestBlock ?? PULL_REQUEST_LINE}
+            lines={[pullRequestBlock ?? PULL_REQUEST_LINE]}
             disabled={pullRequestBlock !== null}
           />
-          <ChoiceCard value={Delivery.Local} title="Commit Directly" line={LOCAL_LINE} />
+          <ChoiceCard value={Delivery.Local} title="Commit Directly" lines={[LOCAL_LINE]} />
         </Stack>
       </Radio.Group>
       {delivery === Delivery.PullRequest ? (

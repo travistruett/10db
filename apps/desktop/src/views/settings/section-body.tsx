@@ -29,7 +29,7 @@ import { PlanningSection } from './planning-section';
 import { SettingsPageHeader } from './settings-page';
 import { ProjectAreas } from './project-areas';
 import { ProjectBilling } from './project-billing';
-import { ProjectGeneralForm } from './project-general-form';
+import { GeneralPage } from './general-page';
 import { ProjectLinear } from './project-linear';
 import { ProjectPagesForm } from './project-pages-form';
 import { SandboxSection } from './sandbox-section';
@@ -57,12 +57,7 @@ export function SectionBody({
   const heading = <SettingsPageHeader sectionKey={sectionKey} project={project} />;
   switch (sectionKey) {
     case SettingsSectionKey.General:
-      return (
-        <>
-          {heading}
-          {project ? <ProjectGeneralForm key={project.id} project={project} /> : <NoProject />}
-        </>
-      );
+      return <GeneralPage project={project} />;
     case SettingsSectionKey.PagesAndPictures:
       return (
         <>
