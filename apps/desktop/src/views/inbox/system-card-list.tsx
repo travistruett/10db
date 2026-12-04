@@ -1,10 +1,26 @@
 import { Badge, Button, Group, Stack, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
-import { useRecheckSystem } from '../../daemon/queries';
+import { AgentCopyState, type AgentCopy } from '@10db/contracts';
+import { useFetchAgentAgain } from '../../daemon/queries';
 import { SettingsSectionKey } from '../settings/sections';
 import { SystemCardKind, type SystemCard } from './system-cards';
 import { CardSurface } from './card-surface';
+
+/** A refused copy stops its sessions; a set-aside release only leaves new sessions on the last good copy. */
+function refusedCopyText(agent: AgentCopy): { readonly title: string; readonly body: string } {
+  if (agent.state === AgentCopyState.Refused)
+    return {
+      title: `${agent.label} ${agent.running} can't be used`,
+      body: `${agent.problem ?? 'Its copy failed the check.'} No session runs on it. Fetch It Again removes this copy and downloads a fresh one, checked against the same recorded checksum.`,
+    };
+  const version = agent.setAside?.version ?? agent.running;
+  const reason = agent.setAside?.reason ?? 'it failed a check';
+  return {
+    title: `${agent.label} ${version} was set aside`,
+    body: `10db set it aside because ${reason}. Sessions run on ${agent.label} ${agent.running}, the last good copy. Fetch It Again downloads ${version} and checks it once more.`,
+  };
+}
 
 /** What a 10db card says: what is wrong, and what the builder does about it. */
 export function cardText(card: SystemCard): { readonly title: string; readonly body: string } {
@@ -15,10 +31,7 @@ export function cardText(card: SystemCard): { readonly title: string; readonly b
         body: '10db runs it only from /opt/homebrew/bin, /usr/local/bin or /usr/bin, never from your PATH, where a lane could put one. Install it there, then restart 10db. Sessions can’t start until it is found.',
       };
     case SystemCardKind.RefusedCopy:
-      return {
-        title: `${card.agent.label} ${card.agent.pinned} can't be used`,
-        body: `${card.agent.problem ?? 'Its copy failed the check.'} No session runs on it. Fetch It Again removes this copy and downloads a fresh one, checked against the same recorded checksum.`,
-      };
+      return refusedCopyText(card.agent);
     case SystemCardKind.LoginShell:
       return {
         title: "10db couldn't read your login shell's environment",
@@ -63,7 +76,7 @@ export function SystemCardView({
   /** Whether the card draws its own border; false in the Inbox's content area, which frames it. */
   readonly framed?: boolean;
 }) {
-  const recheck = useRecheckSystem();
+  const fetchAgain = useFetchAgentAgain();
   const { title, body } = cardText(card);
   let action: ReactNode = null;
   if (card.kind === SystemCardKind.RefusedCopy)
@@ -71,9 +84,9 @@ export function SystemCardView({
       <Button
         size="xs"
         variant="default"
-        loading={recheck.isPending}
+        loading={fetchAgain.isPending}
         onClick={() => {
-          recheck.mutate();
+          fetchAgain.mutate(card.agent.tool);
         }}
       >
         Fetch It Again

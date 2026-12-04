@@ -24,12 +24,12 @@ export function codexRow(
   if (copy?.state === AgentCopyState.Fetching)
     return {
       mark: 'pending',
-      detail: `Downloading Codex ${copy.pinned}, the release 10db runs, and checking it against its recorded checksum…`,
+      detail: `Downloading Codex ${copy.running}, the release 10db runs, and checking it against its recorded checksum…`,
     };
   if (copy?.state === AgentCopyState.Refused)
     return {
       mark: claudeFound ? 'warn' : 'bad',
-      detail: `${copy.problem ?? `Codex ${copy.pinned} was refused.`} Recheck removes this copy and downloads a fresh one, checked against the same recorded checksum.`,
+      detail: `${copy.problem ?? `Codex ${copy.running} was refused.`} Recheck removes this copy and downloads a fresh one, checked against the same recorded checksum.`,
     };
   return claudeFound
     ? { mark: 'warn', detail: 'Optional. Needed only for projects on a ChatGPT plan.' }

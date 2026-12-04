@@ -16,6 +16,7 @@ import {
   ProjectViewDto,
   RunNextResult,
   AgentCopyState,
+  type AgentCopy,
   SystemCheckDto,
   TaskDto,
   TaskRowDto,
@@ -515,6 +516,38 @@ export function useRecheckSystem() {
   return useMutation({
     mutationFn: async () =>
       readJson(await client.system.$get({ query: { recheck: '1' } }), SystemCheckDto),
+    onSuccess: (check) => {
+      queryClient.setQueryData(queryKeys.system, check);
+    },
+  });
+}
+
+/** Turns "Update Claude Code and Codex by itself" on or off, or null for the default; the answer is the system check. */
+export function useSetAgentUpdates() {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (enabled: boolean | null) =>
+      readJson(await client.settings['agent-updates'].$put({ json: { enabled } }), SystemCheckDto),
+    onSuccess: (check) => {
+      queryClient.setQueryData(queryKeys.system, check);
+    },
+  });
+}
+
+/**
+ * Clears a set-aside release of one agent and fetches its copy again, refused or not; the answer is the
+ * system check.
+ */
+export function useFetchAgentAgain() {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (tool: AgentCopy['tool']) =>
+      readJson(
+        await client.system.agents[':tool']['fetch-again'].$post({ param: { tool } }),
+        SystemCheckDto,
+      ),
     onSuccess: (check) => {
       queryClient.setQueryData(queryKeys.system, check);
     },
