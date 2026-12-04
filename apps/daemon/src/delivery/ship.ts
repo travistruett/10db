@@ -159,6 +159,7 @@ import { jobKey, JobQueue } from './jobs';
 import { shipCheck, type LocalCheck } from './local-check';
 import {
   gateNotices,
+  keptRunNotices,
   leftOutNotices,
   mergeNotices,
   migrationNotices,
@@ -2061,8 +2062,51 @@ export function createShipper(deps: ShipperDeps): Shipper {
   }
 
   function checkBatch(batchId: BatchId): void {
+    considerShipping(batchId, true);
+  }
+
+  /**
+   * A batch whose every run was cancelled ships nothing: the builder stopped the work, so what the
+   * runs left is theirs to go on from or give up. The batch stays open with a notice saying where it
+   * is, unless the runs left nothing, which closes it as any batch with no commits. A fix batch, a
+   * pass's batch and a separate copy keep their own endings.
+   */
+  async function keepCancelledWork(batchId: BatchId, signal: AbortSignal): Promise<void> {
+    const batch = getBatch(db, batchId);
+    if (signal.aborted || batch.state !== BatchState.Open) return;
+    const { branch, baseSha, worktreePath } = batch;
+    const checkout = worktreePath ?? getProject(db, batch.projectId).repoPath;
+    // Anything git can't read here (a worktree gone, the folder on another branch) is the ship's to
+    // find and say, as it always was.
+    const kept = await (async () => {
+      if (branch === null || baseSha === null) return null;
+      if (worktreePath === null && (await deps.git.currentBranch(checkout)) !== branch) return null;
+      return {
+        paths: await deps.git.changedPaths(checkout),
+        commits: (await deps.git.commitsSince(checkout, baseSha, `refs/heads/${branch}`)).length,
+      };
+    })().catch((): null => null);
+    if (kept !== null && (kept.paths.length > 0 || kept.commits > 0)) {
+      const notice = keptRunNotices.kept(batch, {
+        where: worktreePath ?? 'your folder',
+        ...kept,
+      });
+      deps.state.write((w) => {
+        if (getBatch(w.tx, batchId).state === BatchState.Open) setBatchNotice(w, batchId, notice);
+      });
+      deps.logger.info(
+        { batchId, paths: kept.paths.length, commits: kept.commits },
+        'every run of the batch was cancelled; its work is kept and the batch is not shipped',
+      );
+      return;
+    }
+    considerShipping(batchId, false);
+  }
+
+  function considerShipping(batchId: BatchId, keepCancelled: boolean): void {
     // The batch stays open; the check that follows the drain ships it.
     if (deps.holdShips?.()) return;
+    const found = { cancelled: false };
     const moved = deps.state.write((w) => {
       const batch = getBatch(w.tx, batchId);
       if (batch.state !== BatchState.Open) return false;
@@ -2084,6 +2128,16 @@ export function createShipper(deps: ShipperDeps): Shipper {
       // The builder chose to ship without a left-out run, and its commits are gone: it holds nothing up.
       const held = current.filter((m) => !leftOut(m)).map((m) => m.state);
       if (shipReadiness(held) !== ShipReadiness.Ready) return false;
+      if (
+        keepCancelled &&
+        held.length > 0 &&
+        held.every((state) => state === WorkstreamState.Cancelled) &&
+        batch.ciFixHead === null &&
+        !isLocalCopy(w.tx, batchId)
+      ) {
+        found.cancelled = true;
+        return false;
+      }
       transitionBatch(w, batchId, {
         to: BatchState.Shipping,
         reason: 'every workstream is done or cancelled',
@@ -2091,6 +2145,10 @@ export function createShipper(deps: ShipperDeps): Shipper {
       return true;
     });
     if (moved) resume(batchId);
+    else if (found.cancelled)
+      deps.jobs.run(jobKey(getBatch(db, batchId), JobQueue.Ship), (signal) =>
+        deps.git.operation(() => keepCancelledWork(batchId, signal)),
+      );
   }
 
   /** The refusal while a member still runs, waits or is queued; null once every member settled or failed. */
