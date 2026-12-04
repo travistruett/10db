@@ -27,7 +27,7 @@ export interface GateFactsInput {
   readonly heldAreas: readonly string[];
 }
 
-/** Another task in the folder that can still write a file a gate failed on. */
+/** Another task in the folder that can still settle a file a gate failed on. */
 export interface GateOwner {
   readonly taskId: TaskId;
   readonly workstreamId: WorkstreamId;
