@@ -86,6 +86,8 @@ export const NOTICE_KEY = {
   ciOutOfMoves: 'ci-out-of-moves',
   /** A task started over from a failed attempt whose commits are still on the batch's branch. */
   supersededAttempt: 'superseded-attempt',
+  /** Every run of the batch was cancelled and left edits or commits, so the batch waits instead of shipping. */
+  cancelledKept: 'cancelled-kept',
   /** The install before a gate left the copy broken, and 10db removed node_modules and installed again. */
   installRepaired: INSTALL_REPAIRED_NOTICE_KEY,
   /** A merge of the base re-created the batch's migrations under new numbers. */
@@ -235,6 +237,44 @@ export const supersededNotices = {
       tone: 'warning',
       line: `${named} failed here and ${one ? 'its' : 'their'} start over was refused: this work is waiting`,
       body: `${named} failed here and ${one ? 'was' : 'were'} started over, but that new start was refused, so nothing is running ${one ? 'it' : 'them'} now. This work keeps the failed attempt${one ? '' : 's'} so ${one ? 'it' : 'they'} can still be tried again, and doesn't ship by itself.\n\nStart ${one ? 'the task' : 'the tasks'} again to try again, or Ship anyway to ship the other tasks' work without ${one ? 'it' : 'them'}. Closing ${one ? 'the task' : 'the tasks'} lets the rest ship by itself.`,
+    };
+  },
+};
+
+/** The most uncommitted paths a cancelled-work notice names; the rest are counted. */
+const CANCELLED_PATHS_SHOWN = 10;
+
+/**
+ * What a batch's tasks are told when every run of the batch was cancelled: nothing ships, and what
+ * the runs left stays where it was.
+ */
+export const keptRunNotices = {
+  /**
+   * `where` is the folder holding the uncommitted `paths`; `commits` are the run's commits on the branch.
+   * Starting a task of the batch again joins it there, so the new run goes on from them.
+   */
+  kept: (
+    batch: BatchDto,
+    kept: { readonly where: string; readonly paths: readonly string[]; readonly commits: number },
+  ): Notice => {
+    const branch = batch.branch ?? 'the batch branch';
+    const parts: string[] = [];
+    if (kept.paths.length > 0) {
+      const shown = kept.paths.slice(0, CANCELLED_PATHS_SHOWN);
+      const more = kept.paths.length - shown.length;
+      parts.push(
+        `${String(kept.paths.length)} uncommitted file${kept.paths.length === 1 ? '' : 's'} in ${kept.where}:\n${shown.map((p) => `- ${p}`).join('\n')}${more > 0 ? `\n- and ${String(more)} more` : ''}`,
+      );
+    }
+    if (kept.commits > 0)
+      parts.push(
+        `${String(kept.commits)} commit${kept.commits === 1 ? '' : 's'} on ${branch}, which are not in any pull request`,
+      );
+    return {
+      key: NOTICE_KEY.cancelledKept,
+      tone: 'info',
+      line: `Cancelled: nothing shipped, and its work is kept in ${kept.where}`,
+      body: `The run was cancelled, so 10db did not ship this work. What it left is kept:\n\n${parts.join('\n\n')}\n\nStarting the task again goes on from them, in the same copy. To give them up instead, abandon this batch.`,
     };
   },
 };
