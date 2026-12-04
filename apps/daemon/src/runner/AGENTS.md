@@ -50,6 +50,6 @@
   stop that outlasts its deadline (`STALL_STOP_DEADLINE_MS`, on the injected clock) answers `stop_hung` and writes
   nothing. A step that makes progress (`progressed`) clears the run's restart record with the attempts. Every place that
   reads a stop reason handles `stalled`: add a new reason to each, `leavesStateAlone` included.
-- `band.ts` holds every token-band rule, pure; add none elsewhere.
-- `handoff-measures.ts`: measures no lane reads. Its peak, arm and crossing writes and the re-orientation rule are
-  in `docs/architecture/db-storage.md`, "Handoff measures".
+- `band.ts` holds every token-band rule, pure; add none elsewhere. A session picks band or percent
+  at its first reading; resume rebuilds from that and `keep_reason`. See `handoff-measures.ts`:
+  `docs/architecture/db-storage.md`, "Handoff measures".

@@ -1,4 +1,5 @@
 export { createLiveSessions, type LiveSessions } from './live-sessions';
+export type { BandLines } from './band';
 export { outstandingFixEvidence } from './fix-evidence';
 export { applyPlanAnswer } from './plan-answer';
 export { applyCheckAnswer, RunnerNotStartedError, type StartSignOff } from './check-answer';

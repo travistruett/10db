@@ -1,4 +1,28 @@
-import { BAND_BRIEFING_MARGIN_TOKENS, type BandArm } from '@10db/contracts';
+import {
+  BAND_ARMS,
+  BAND_BRIEFING_MARGIN_TOKENS,
+  BAND_MIN_WINDOW_TOKENS,
+  type BandArm,
+  type BandArmName,
+} from '@10db/contracts';
+
+/** Whether a workstream's stored arm names a band; the percent arm and its stored pairs name none. */
+export function isBandArm(arm: string | null): arm is BandArmName {
+  return arm !== null && Object.hasOwn(BAND_ARMS, arm);
+}
+
+/**
+ * Whether a session runs its workstream's band: the project has tuned nothing since the arm was
+ * written, the window holds the band's lines, and the task is no Workbench pass, whose idle session
+ * is closed rather than nudged.
+ */
+export function takesBand(session: {
+  readonly learns: boolean;
+  readonly maxTokens: number;
+  readonly pass: boolean;
+}): boolean {
+  return session.learns && session.maxTokens >= BAND_MIN_WINDOW_TOKENS && !session.pass;
+}
 
 /**
  * Where a session stands in its band: `banded` waits for a checkpoint, `asked` has had the soft nudge,
