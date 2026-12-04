@@ -9,10 +9,14 @@ const DAEMON_DIR = resolve(import.meta.dirname, '..');
 
 let data: TempDir;
 let child: ChildProcess | null = null;
+// The child's stderr so far: the daemon's exit handlers say why they exited there, and a failed
+// assertion prints it.
+let childStderr = '';
 
 beforeEach(() => {
   data = tempDir('parent-death');
   writeFileSync(join(data.path, 'book.json'), '{}');
+  childStderr = '';
 });
 afterEach(() => {
   child?.kill('SIGKILL');
@@ -21,7 +25,7 @@ afterEach(() => {
 });
 
 function launch(extraEnv: Record<string, string>): ChildProcess {
-  return spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], {
+  const launched = spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], {
     cwd: DAEMON_DIR,
     env: {
       PATH: process.env['PATH'] ?? '',
@@ -44,8 +48,13 @@ function launch(extraEnv: Record<string, string>): ChildProcess {
       TENDB_FAKE_SCRIPTS: join(data.path, 'book.json'),
       ...extraEnv,
     },
-    stdio: ['pipe', 'ignore', 'ignore'],
+    stdio: ['pipe', 'ignore', 'pipe'],
   });
+  launched.stderr.setEncoding('utf8');
+  launched.stderr.on('data', (chunk: string) => {
+    childStderr += chunk;
+  });
+  return launched;
 }
 
 async function listening(): Promise<void> {
@@ -58,10 +67,12 @@ async function listening(): Promise<void> {
 describe('parent death through stdin', () => {
   it('shuts down cleanly when stdin closes and TENDB_PARENT_STDIN is 1', async () => {
     child = launch({ TENDB_PARENT_STDIN: '1' });
-    const exited = new Promise<number | null>((resolveExit) => child?.once('exit', resolveExit));
+    // 'close', not 'exit': it comes after the stderr pipe has drained, so the message below is whole.
+    const exited = new Promise<number | null>((resolveExit) => child?.once('close', resolveExit));
     await listening();
     child.stdin?.end();
-    expect(await exited).toBe(0);
+    const code = await exited;
+    expect(code, `the daemon exited with ${String(code)}; its stderr:\n${childStderr}`).toBe(0);
     expect(existsSync(join(data.path, 'daemon.json'))).toBe(false);
   });
 
