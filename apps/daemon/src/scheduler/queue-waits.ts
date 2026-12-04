@@ -13,6 +13,7 @@ import {
 import type { DependencyWait } from '@10db/db';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
+import { HoldKind, type HoldReason } from '../verify';
 
 /** The other task and the files a gate that failed in a shared folder waits on. */
 export interface GateFilesWait {
@@ -68,6 +69,14 @@ export interface QueueWaits {
   gateCrash(id: WorkstreamId, input: GateCrashWait): void;
   /** The run's gate wait is over: its gate holds its turn and slot, or stopped waiting. */
   endGate(id: WorkstreamId): void;
+  /**
+   * A run that is under way (its next session or its gate) waits for a hold on new work: the overloaded
+   * Mac or a waiting update. Kept as `gateSlot`'s wait is, and its `since` stays while the run goes
+   * from one hold to the other.
+   */
+  held(id: WorkstreamId, hold: HoldReason): void;
+  /** The run is no longer held: the hold cleared, or the wait was stopped. */
+  endHeld(id: WorkstreamId): void;
   /** Emits one `workstream.wait_changed` per run whose wait said something new since the last flush. */
   flush(): void;
 }
@@ -134,6 +143,24 @@ export function createQueueWaits(deps: {
     },
     endGate(id) {
       if (!gates.delete(id)) return;
+      if (gateShown.has(id)) gateChanged.add(id);
+      else gateChanged.delete(id);
+    },
+    held(id, hold) {
+      const found =
+        hold.kind === HoldKind.Update ? queueWait.heldByUpdate() : queueWait.heldByLoad();
+      const before = gates.get(id);
+      const heldBefore =
+        before?.kind === QueueWaitKind.Machine || before?.kind === QueueWaitKind.Update;
+      const { wait, changed: isNew } = next(before, found);
+      // The lane has been held since it first waited, whichever hold it waits for now.
+      gates.set(id, heldBefore ? { ...wait, since: before.since } : wait);
+      if (isNew) gateChanged.add(id);
+    },
+    endHeld(id) {
+      const before = gates.get(id);
+      if (before?.kind !== QueueWaitKind.Machine && before?.kind !== QueueWaitKind.Update) return;
+      gates.delete(id);
       if (gateShown.has(id)) gateChanged.add(id);
       else gateChanged.delete(id);
     },
@@ -323,6 +350,20 @@ export const queueWait = {
   ceiling: (): FoundWait => ({
     kind: QueueWaitKind.Ceiling,
     line: 'for tomorrow: 10db reached its daily limit in this project',
+    endless: false,
+    on: null,
+  }),
+  /** Under way, its next session or its gate is held while the Mac is overloaded. */
+  heldByLoad: (): FoundWait => ({
+    kind: QueueWaitKind.Machine,
+    line: 'for the overloaded Mac to ease before its next session or gate starts',
+    endless: false,
+    on: null,
+  }),
+  /** Under way, its next session or its gate is held until the update that waits has installed. */
+  heldByUpdate: (): FoundWait => ({
+    kind: QueueWaitKind.Update,
+    line: 'for the update that waits to install before its next session or gate starts',
     endless: false,
     on: null,
   }),
