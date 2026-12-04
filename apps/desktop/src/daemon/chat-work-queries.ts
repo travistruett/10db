@@ -42,7 +42,7 @@ export interface ChoseWork {
   readonly work: ChatWork;
 }
 
-/** Answers the bar: Here or On a New Branch. A second choice is a 409 carrying the settled place. */
+/** Answers the bar: Your checkout or A new branch. A second choice is a 409 carrying the settled place. */
 export function useChooseWork() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();

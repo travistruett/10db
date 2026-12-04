@@ -10,6 +10,7 @@ import {
   type ChatId,
   type ChatWork,
   type ChatWorkStateDto,
+  FirstChangeKind,
   type InboxAnswer,
   type InboxItemDto,
   type InboxOption,
@@ -33,7 +34,7 @@ import type { FolderHold } from '../folder-hold';
 import { BY_ANSWER, CardTier, decidedByBuilder, flagCard, withdrawCard } from '../inbox';
 import type { Logger } from '../log';
 
-import { rememberChoice } from './last-choice';
+import { recordAskedFor, rememberChoice } from './last-choice';
 import { chatWorkCardKey, CHAT_WORK_CARD_DETAIL } from './work-card';
 import type { ChatWorkStateReader } from './work-state';
 import { enterHere, takeHereForGitTool } from './work-takes-checkout';
@@ -47,7 +48,8 @@ export interface ChatWorkServiceDeps {
   readonly engine: ExploreEngine;
   readonly folderHold: FolderHold;
   /** Posts the message that resumes a session after the builder's choice, and asks for its turn. */
-  readonly carryOn: (chatId: ChatId, text: string) => void;
+  /** The agent reads `text`; the builder reads `shown`. */
+  readonly carryOn: (chatId: ChatId, text: string, shown: string) => void;
   readonly log: Logger;
   readonly now: () => Date;
   /** What the move to a new branch needs of git and the worktree root. */
@@ -78,7 +80,7 @@ export interface ChatMoveDeps {
 
 export interface ChatWorkService {
   /** A reading session's first change: asks where, once; a later one only raises `askedAt`. */
-  firstChange(chatId: ChatId, sessionId?: SessionId): void;
+  firstChange(chatId: ChatId, kind: FirstChangeKind, sessionId?: SessionId): void;
   /**
    * The builder's choice of where the work happens. A repeat of the settled choice answers it; any other
    * choice is a `ChatWorkConflict` carrying the settled state.
@@ -146,17 +148,16 @@ export function applyChatWorkAnswer(
 
 /** The options of the card a first change raises, in the order a card's answer maps them. */
 export function chatWorkOptions(branch: string | null): readonly InboxOption[] {
-  const here = branch === null ? 'Here' : `Here, on ${branch}`;
   return [
     {
-      label: here,
+      label: 'Your checkout',
       description:
         branch === null
           ? 'The session changes files in your checkout, as a chat does today.'
           : `The session changes files in your checkout, on ${branch}.`,
     },
     {
-      label: 'On a New Branch',
+      label: 'A new branch',
       description:
         'The same conversation goes on in its own worktree, on a new branch cut from the commit you are on.',
     },
@@ -169,6 +170,7 @@ function raiseChoiceCard(
   chat: ChatRow,
   project: ProjectDto,
   branch: string | null,
+  kind: FirstChangeKind,
 ): void {
   flagCard(ctx, {
     projectId: chat.projectId,
@@ -178,7 +180,10 @@ function raiseChoiceCard(
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.ProductAndTaste),
     title: 'Where should this session change files?',
-    body: `The session “${chat.title ?? 'New session'}” wants to change files in ${project.name}. It has only read so far.`,
+    body:
+      kind === FirstChangeKind.Command
+        ? `The session “${chat.title ?? 'New session'}” wants to run a command outside its sandbox in ${project.name}. It has only read so far, and a command outside the sandbox runs only in your checkout.`
+        : `The session “${chat.title ?? 'New session'}” wants to change files in ${project.name}. It has only read so far.`,
     foldKey: chatWorkCardKey(chat.id),
     options: chatWorkOptions(branch),
     detail: { [CHAT_WORK_CARD_DETAIL]: chat.id, conversationId: chat.conversationId },
@@ -212,6 +217,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       deps.carryOn(
         chatId,
         `The builder chose to work here${branch === null ? '' : `, on ${branch}`}. Carry on.`,
+        `You chose your checkout${branch === null ? '' : ` (${branch})`}.`,
       );
     } finally {
       // A turn that waits for the checkout stays parked: its wait releases it.
@@ -324,7 +330,11 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       }
       if (!reopen) {
         deps.firstStartAfterMove.add(chatId);
-        deps.carryOn(chatId, `The builder chose a new branch, ${branch}. Carry on.`);
+        deps.carryOn(
+          chatId,
+          `The builder chose a new branch, ${branch}. Carry on.`,
+          `You chose a new branch (${branch}).`,
+        );
       }
       engine.releaseStarts(chat.conversationId);
     } catch (error) {
@@ -358,7 +368,13 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
           askedAt: at,
         })
       )
-        raiseChoiceCard(ctx, chat, project, checkoutBranchNow(project.repoPath));
+        raiseChoiceCard(
+          ctx,
+          chat,
+          project,
+          checkoutBranchNow(project.repoPath),
+          FirstChangeKind.Edit,
+        );
     });
     engine.releaseStarts(chat.conversationId);
   }
@@ -448,14 +464,15 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       }
     },
 
-    firstChange(chatId) {
+    firstChange(chatId, kind) {
       const at = deps.now().toISOString();
       const chat = getChat(state.db, chatId);
       const project = getProject(state.db, chat.projectId);
       const branch = checkoutBranchNow(project.repoPath);
       const place = state.write((ctx) => {
+        recordAskedFor(ctx, chatId, kind);
         if (setChatWork(ctx, chatId, null, { place: WorkPlace.Choosing, askedAt: at })) {
-          raiseChoiceCard(ctx, chat, project, branch);
+          raiseChoiceCard(ctx, chat, project, branch, kind);
           return WorkPlace.Choosing;
         }
         // Another first change while choosing only asks the bar to show again.

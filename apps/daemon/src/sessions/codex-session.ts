@@ -1114,6 +1114,10 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     }
   };
 
+  /** A command or reason as the log keeps it: one line, cut short. */
+  const logged = (text: string | null | undefined): string =>
+    (text ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+
   /**
    * Answers one request to run a blocked command outside the sandbox. A decline with a reason is steered
    * into the turn, since Codex's decline tells the model nothing; a request Codex stopped waiting on is not.
@@ -1126,6 +1130,12 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     if (!request.success || done || closing) return { decision: CodexApprovalDecision.Decline };
     const stop = new AbortController();
     escalations.set(id, { turnId: request.data.turnId, stop });
+    const asked = {
+      chatId: spec.conversationId,
+      command: logged(request.data.command),
+      justification: logged(request.data.reason),
+    };
+    log.info(asked, 'codex asked to run a command outside the sandbox');
     let answer: EscalationAnswer;
     try {
       answer = await answerCommandApproval(spec, {
@@ -1144,6 +1154,10 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     } finally {
       escalations.delete(id);
     }
+    log.info(
+      { ...asked, decision: answer.decision },
+      'a command outside the sandbox was answered for codex',
+    );
     // The session's end aborts every escalation still waiting, so an aborted one covers it too.
     if (answer.steer !== null && !stop.signal.aborted)
       enqueue({ text: answer.steer, images: [], uuid: undefined, command: null, steerOnly: true });

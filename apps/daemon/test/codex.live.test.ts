@@ -168,8 +168,15 @@ function plant(path: string): string {
 const codeMode = (call: string): FakeStep => ({
   js: `try { const r = await ${call}; text(JSON.stringify(r)); } catch (e) { text('threw: ' + String(e)); }`,
 });
-const run = (cmd: string): FakeStep =>
-  codeMode(`tools.exec_command({ cmd: ${JSON.stringify(cmd)} })`);
+/** A command run through `exec_command`; with `escalate`, asked to run outside the sandbox for that reason. */
+const run = (cmd: string, escalate?: string): FakeStep =>
+  codeMode(
+    `tools.exec_command({ cmd: ${JSON.stringify(cmd)}${
+      escalate === undefined
+        ? ''
+        : `, sandbox_permissions: "require_escalated", justification: ${JSON.stringify(escalate)}`
+    } })`,
+  );
 const patch = (body: string): FakeStep => codeMode(`tools.apply_patch(${JSON.stringify(body)})`);
 /** 10db's own `commit` tool, as a lane calls it. */
 const commit = (message: string): FakeStep =>
@@ -1242,6 +1249,26 @@ describe.skipIf(!live)(
         }),
       );
       expect(outputs[0]).toContain('escalating-chat');
+    });
+
+    // What the escalation card tells a Codex chat's builder: an approved command runs with wider file access,
+    // but Codex keeps its managed proxy, so a host off the project's allowlist is still blocked.
+    it('an approved escalation to a host off the allowlist still runs on the network allowlist', async () => {
+      const goAhead = { asked: [] as string[] };
+      const outputs = expectTurn(
+        await runExplore(
+          world,
+          [run(curl('escalated', 'https://example.org/'), 'fetch the page'), { say: 'done' }],
+          goAhead,
+          { escalates: true },
+        ),
+      );
+      // The builder was asked about that command and said yes.
+      expect(goAhead.asked).toHaveLength(1);
+      expect(goAhead.asked[0]).toContain('example.org');
+      // Codex ran it past the approval and its managed proxy still refused the host.
+      expect(outputs[0]).not.toContain(EXAMPLE_PAGE);
+      expect(outputs[0]).toContain(blocked('example.org'));
     });
 
     // The builder's stdio server runs outside Codex's sandbox, as Codex runs one; the thread's shell must

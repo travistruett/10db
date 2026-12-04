@@ -25,9 +25,9 @@ Terminal and the folder hold for 10db's own writers.
   and nothing waits on it.
 - **The first time a session goes to change files** (an edit, a commit, or a command that writes), 10db pauses and
   shows a bar above the composer asking where the work should happen:
-  - **Here, on `main`:** the work happens in your checkout, as Claude Code does in your terminal. The bar names
-    whatever branch you're on.
-  - **On a New Branch:** the same conversation carries on in its own worktree, on a new branch from the commit
+  - **Your checkout:** the work happens in your checkout, as Claude Code does in your terminal. The bar's dim line
+    names whatever branch you're on.
+  - **A new branch:** the same conversation carries on in its own worktree, on a new branch from the commit
     you're on. 10db sets it up as it does for Board tasks, with its dependencies installed. Your checkout is
     untouched, and you can start another session in the meantime.
 
@@ -157,7 +157,7 @@ The conversation shows a line: "Moved to a new branch, `<branch>`, from `<base>`
 There is no mode toggle and no Shift+Tab. A session works out which of these you want, as Claude Code does:
 
 1. **Talking.** A new session starts reading (§1.1) and changes nothing.
-2. **A quick change.** Its first file change asks Here or On a New Branch (§1.2). The bar offers your last answer in
+2. **A quick change.** Its first file change asks Your checkout or A new branch (§1.2). The bar offers your last answer in
    that project (§3), so the same answer again is one Enter.
 3. **Planning tasks.** The **Plan Tasks** button opens the panel that turns the conversation into Board tasks, and
    ⋯ → Make a Board Task does it for one. The button and the panel say Tasks because "Plan" alone reads as
@@ -181,7 +181,7 @@ compare-and-set on the state it expects. The choice route is `POST /chats/:id/wo
 | ----------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | reading           | first change                                                        | → choosing. Call denied, turn interrupted, bar shown, Inbox card raised                        |
 | choosing          | Here (bar or Inbox)                                                 | → here. Card withdrawn. Next turn takes the hold                                               |
-| choosing          | On a New Branch                                                     | → moving (CAS). Card withdrawn                                                                 |
+| choosing          | A new branch                                                        | → moving (CAS). Card withdrawn                                                                 |
 | choosing          | a second choice, any source                                         | 409 with the settled state; the UI shows it                                                    |
 | choosing          | you send a message                                                  | the turn runs reading only; the bar stays                                                      |
 | choosing          | Esc on the bar                                                      | the bar hides; the state stays choosing, and the next first change shows it again              |
@@ -210,15 +210,19 @@ badge, ⌘J and the needs-you mirror read it as they read any open card, and it 
 
 - It sits above the composer, in the composer's column:
   - a `bg1` panel with radius 12;
-  - a 3 px blue left edge (`inset 3px 0 0`);
+  - a full 1 px soft amber border (Mantine `yellow` at about 35% alpha), the one every card that waits on the
+    builder wears, with a small solid amber dot before the bold lead;
   - 10 × 12 px padding.
 - **Its text:** "**Claude is about to start changing files.** Where should this work happen?" The bar names the
-  agent, Claude or Codex.
+  agent, Claude or Codex. Under it a dim line says "Your checkout is on `main`." When a command outside the sandbox
+  raised the question, the lead reads "**Claude wants to run a command outside its sandbox.**", a dim line says a
+  new branch can't run it, and Your checkout is the filled button whatever the last answer was (a branch session
+  can't run outside the sandbox).
 - When your checkout has uncommitted files, a dim second line reads: "A new branch starts from your last commit. Your
   2 uncommitted files stay in your checkout."
 - **Buttons:**
-  - **Here, on `<branch>`** (default variant).
-  - **On a New Branch** (primary).
+  - **Your checkout** (default variant).
+  - **A new branch** (primary).
   - If a Board task or a pass holds your checkout, Here still works. The session then waits, and a dim line says so:
     "A Board task is changing files on `<branch>`; this session will wait for it." The line follows
     `FolderHoldChanged` live.
@@ -229,7 +233,7 @@ badge, ⌘J and the needs-you mirror read it as they read any open card, and it 
   - The bar takes focus when it appears, unless you're typing.
   - Esc hides it (§2).
 - **Your last answer is the default.** The daemon keeps it per project. Its button is the filled one in place of On
-  a New Branch, and a dim line says "You chose Here last time in this project." (or On a New Branch), adding "Press
+  a New Branch, and a dim line says "You chose your checkout last time in this project." (or a new branch), adding "Press
   Enter to choose it again." while the bar has focus. Only an answer you give, on the bar or its Inbox card, is
   remembered, not a Here that 10db records itself (Open in Terminal, a git step, a failed move). The Inbox card's
   options keep their order.

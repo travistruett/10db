@@ -114,6 +114,8 @@ export const ConversationItemDto = z.discriminatedUnion('kind', [
     mentions: z.array(z.string()).default([]),
     /** Set on a line 10db posted to the session, not one the builder wrote: `carry_on` goes on after a hold. */
     purpose: z.enum(['brief', 'carry_on']).optional(),
+    /** What the builder reads in the thread in place of `text`, for a line 10db wrote to the agent. */
+    shown: z.string().optional(),
     /** The pictures sent with it; absent for a message without. */
     files: z.array(ConversationFileDto).optional(),
   }),

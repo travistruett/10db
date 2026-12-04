@@ -295,8 +295,12 @@ const chatOnceOptions = (agent: string): readonly InboxOption[] => [
 const OUTSIDE_CARD_TITLE = 'Run this outside the sandbox?';
 /** How much of what the agent says a command is for the card quotes. */
 const SAID_MAX = 300;
-const OUTSIDE_CARD_WARNING =
-  'It runs with your full rights: it can read and write anywhere you can.';
+/** What a command run outside the sandbox gets, by agent: a Codex escalation keeps its network allowlist and its denied reads. */
+const OUTSIDE_CARD_WARNING: Readonly<Record<Provider, string>> = {
+  [Provider.Claude]: 'Outside the sandbox it can read and write anywhere you can.',
+  [Provider.Codex]:
+    'Outside the sandbox it gets wider file access, but it stays on the network allowlist and still cannot read secret files.',
+};
 const OUTSIDE_NOT_AVAILABLE =
   'A command outside the sandbox is not available in this session. Run it inside the sandbox.';
 
@@ -933,9 +937,12 @@ export function createPermissionBroker(
         title: OUTSIDE_CARD_TITLE,
         // The command is the card's detail.summary, shown on its own in a code block; the body is only what
         // the agent says and 10db's warning, so nothing in the command can pass for either.
-        body: [why === '' ? '' : `${agentName()} says: “${why}”`, OUTSIDE_CARD_WARNING]
+        body: [
+          why === '' ? '' : `${agentName()}: ${why}`,
+          OUTSIDE_CARD_WARNING[sandbox.unsandboxed.agent],
+        ]
           .filter((part) => part !== '')
-          .join('\n\n'),
+          .join('\n'),
         chatOnce: true,
       };
     }
