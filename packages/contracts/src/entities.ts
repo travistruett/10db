@@ -629,6 +629,8 @@ export const ProjectInput = z
     // Defaults hand off at about 300k tokens on a 1M window, at the next step boundary, and tell the agent firmly
     // to hand off at about 400k: accuracy and recall degrade gradually as context grows, with no safe threshold,
     // and 400k is the builder's hard point (decisions/2026-11-25-lanes-hand-off-at-300k-and-stop-at-400k.md).
+    // While a project keeps both defaults, a lane on a 1M window runs a token band instead
+    // (decisions/2026-11-30-lanes-on-a-1m-window-hand-off-at-a-checkpoint.md).
     // Low minimums let acceptance runs force a handoff on a large context window.
     handoffPct: z.int().min(5).max(95).default(30),
     nudgePct: z.int().min(6).max(98).default(40),

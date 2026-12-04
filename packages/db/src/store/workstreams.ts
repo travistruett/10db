@@ -5,8 +5,10 @@ import {
   ConflictError,
   EventType,
   EvidenceKind,
+  HandoffArm,
   LANE_STATES,
   lastRevertTold,
+  learnsBand,
   mintId,
   NotFoundError,
   LEFT_OUT_NOTICE_KEY,
@@ -543,7 +545,11 @@ export function insertWorkstream(
     notice: null,
     selfStarted: opts.selfStarted ?? false,
     autoRerun: false,
-    handoffArm: percentPairArm(project.handoffPct, project.nudgePct),
+    // A project that has tuned nothing runs the control band; its sessions' windows decide whether
+    // they can, and mark the row `percent` when one can't.
+    handoffArm: learnsBand(project)
+      ? HandoffArm.Control
+      : percentPairArm(project.handoffPct, project.nudgePct),
     loop: projectLoop(ctx.tx, project.id) !== null,
     createdAt: ctx.now,
     updatedAt: ctx.now,
