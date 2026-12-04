@@ -6,6 +6,7 @@ import {
   PARKED_NOTICE_KEY,
   PullRequestChecks,
   PullRequestState,
+  QueueWaitKind,
   retryTargetAfterRejection,
   REVERT_COMMIT_LINE,
   REVERTED_NOTICE_KEY,
@@ -18,6 +19,7 @@ import {
   type WorkstreamStep,
   type ShippedAtLimit,
   type Notice,
+  type QueueWait,
   type TaskDto,
   type WorkstreamSummaryDto,
 } from '@10db/contracts';
@@ -188,6 +190,26 @@ const RETRY_TURN_LINE = 'Retry Turn sends your last message again.';
 export function passTurnFailureLine(failureKind: string | null): string {
   const happened = failureKind === null ? 'The turn failed.' : whatHappened(failureKind, null);
   return `${happened} ${RETRY_TURN_LINE}`;
+}
+
+/**
+ * What a run under way is held for: its next session or gate waits for an overloaded Mac or a waiting
+ * update, which the run's wait names with the time it first waited. Null when it is held by neither.
+ */
+export function heldWords(
+  wait: Pick<QueueWait, 'kind' | 'since'> | null | undefined,
+  now: number = Date.now(),
+): string | null {
+  if (wait === null || wait === undefined) return null;
+  const since = elapsedWords(wait.since, now);
+  if (wait.kind === QueueWaitKind.Machine) return `Held: the Mac is overloaded · ${since}`;
+  if (wait.kind === QueueWaitKind.Update) return `Held: an update is waiting to install · ${since}`;
+  return null;
+}
+
+function heldState(workstream: RunWithSteps): TaskState | null {
+  const line = heldWords(workstream.wait);
+  return line === null ? null : { line, color: 'orange' };
 }
 
 function building(workstream: RunWithSteps): string {
@@ -516,9 +538,14 @@ function stateOf(
     case S.Running:
     case S.HandingOff:
     case S.TakenOver:
-      return { line: building(workstream), color: 'blue' };
+      return heldState(workstream) ?? { line: building(workstream), color: 'blue' };
     case S.Verifying:
-      return { line: gateCommand ? `Checking: ${gateCommand}` : 'Checking', color: 'blue' };
+      return (
+        heldState(workstream) ?? {
+          line: gateCommand ? `Checking: ${gateCommand}` : 'Checking',
+          color: 'blue',
+        }
+      );
     case S.WaitingHuman:
       // A question out with someone else needs nothing from the builder: a line and a dot, no yellow border.
       if (workstream.waitingOn)
