@@ -1284,6 +1284,44 @@ describe('a shipped pull request that conflicts with its base', () => {
     expect(h.gh.merged).toEqual([url]);
   });
 
+  it("starts a new resolving session once the pull request's head moved past one that failed: the failed one ends, its commits are kept at a ref and the branch takes the new head", async () => {
+    const batch = await shippedWith('README.md', '# ours\n');
+    const branch = batch.branch ?? '';
+    h.teammatePush('main', 'README.md', '# theirs\n');
+    conflicts(batch);
+    const fixes = (): BatchDto[] =>
+      listBatches(h.store.db, { projectId: h.project.id }).filter((b) => b.ciFixOf === batch.id);
+    await catchUp(batch);
+    const failed = h.only(fixes());
+    // Its session starts on 10db's merge of main, commits something, and fails.
+    await createBaseUpdates(h.ctx).atLaunch(failed.id, new AbortController().signal);
+    await commitIn(h, getBatch(h.store.db, failed.id), 'src/partial.ts');
+    const partial = h.git$('rev-parse', `refs/heads/${branch}`);
+    h.settle(h.only(listWorkstreams(h.store.db, { batchId: failed.id })).id, 'FAILED');
+    await catchUp(batch);
+    expect(h.cards()).toHaveLength(1);
+
+    // Someone pushes to the pull request, and main moves again.
+    const pushed = h.teammatePush(branch, 'src/other.ts', 'export {};\n');
+    h.teammatePush('main', 'README.md', '# theirs again\n');
+    conflicts(batch);
+    h.shipClock.advance(31 * 60_000);
+
+    await catchUp(batch);
+
+    expect(h.cards()).toEqual([]);
+    expect(getBatch(h.store.db, failed.id)).toMatchObject({
+      state: 'ABANDONED',
+      worktreePath: null,
+    });
+    const next = h.only(fixes().filter((b) => b.id !== failed.id));
+    expect(next).toMatchObject({ state: 'OPEN', branch, ciFixHead: pushed });
+    expect(h.git$('rev-parse', `refs/heads/${branch}`)).toBe(pushed);
+    expect(h.git$('for-each-ref', '--contains', partial, '--format=%(refname)')).toContain(
+      'refs/10db/',
+    );
+  });
+
   it("names only the builder's commit, and 10db's own unpushed merge as 10db's, in the kept worktree", async () => {
     const batch = await shippedWith('src/index.ts', BOTH.mine, { keepWorktree: true });
     const kept = batch.worktreePath ?? '';
