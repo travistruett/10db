@@ -1691,6 +1691,37 @@ describe('survey', () => {
     expect(first).toBe('surveyed');
   });
 
+  it('stops reading when its signal aborts, killing the git call that is running', async () => {
+    // A tree listing that never ends stands in for a very large or unresponsive repository.
+    const started = join(scratch.path, 'ls-tree.started');
+    const wrapper = gitWrapper(
+      `case " $* " in *" ls-tree "*) : > '${started}'; exec sleep 30;; esac\nexec "$GIT" "$@"`,
+    );
+    try {
+      const git = createGit({ bin: join(wrapper.path.split(':')[0] ?? '', 'git') });
+      const abort = new AbortController();
+      const settled = git.survey(repo.path, 50, abort.signal).then(
+        () => 'read',
+        (error: unknown) => error,
+      );
+      await vi.waitFor(() => {
+        expect(existsSync(started)).toBe(true);
+      });
+      abort.abort(new Error('daemon stopping'));
+      const outcome = await Promise.race([
+        settled,
+        new Promise((resolve) => {
+          setTimeout(() => {
+            resolve('still reading');
+          }, 10_000);
+        }),
+      ]);
+      expect(outcome).toBeInstanceOf(Error);
+    } finally {
+      wrapper.cleanup();
+    }
+  });
+
   it('reads the texts HEAD holds, not the checkout, and leaves out what is no small text', async () => {
     write('src/a.ts', "export const a = 'é';\n");
     write('src/b.ts', 'import { a } from "./a";\n');

@@ -327,6 +327,7 @@ export async function createTestEngine(
       | 'onLaneFreed'
       | 'baseUpdates'
       | 'hold'
+      | 'holdWaits'
       | 'gateWaits'
       | 'laneTempDirs'
       | 'migrationsBase'
