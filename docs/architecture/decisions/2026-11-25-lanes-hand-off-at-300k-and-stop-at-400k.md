@@ -3,6 +3,8 @@
 - **Date:** 2026-11-25
 - **Amends:** the context thresholds of `docs/architecture/research/spikes-summary.md` (M1b plan changes, item 3),
   which set 40 / 50
+- **Amended by:** `decisions/2026-11-30-lanes-on-a-1m-window-hand-off-at-a-checkpoint.md`, for projects at 30 / 40
+  on a 1M-token window
 
 ## Decision
 

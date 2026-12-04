@@ -1,4 +1,4 @@
-import type { HandoffCause, SessionId } from '@10db/contracts';
+import type { CheckpointKind, HandoffCause, KeepAnswer, SessionId } from '@10db/contracts';
 import type { ReadRequest, WaitObserver } from '../inbox';
 import type { LaneBrowserSession } from '../lane-browser';
 import type { ToolImages } from '../mcp';
@@ -18,6 +18,12 @@ export interface LiveSession {
   askedToGiveWay(): void;
   /** Why 10db asked the session to hand off, or null while it has not asked. */
   handoffCause(): HandoffCause | null;
+  /** The session committed, or recorded its plan: a place a banded session may hand off at. */
+  checkpoint(kind: CheckpointKind): void;
+  /** The session's handoff was recorded, so its band asks nothing more. */
+  handoffWritten(): void;
+  /** The answer to the session's keep_context. */
+  keepContext(reason: string): KeepAnswer;
   /**
    * Hands the session the pictures a tool answered, as a message. Present only for an agent that drops
    * the image blocks of a tool result.

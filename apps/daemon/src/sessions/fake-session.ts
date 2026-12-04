@@ -342,14 +342,16 @@ export function runFakeLaneSession(
   const runStep = async (step: FakeStep, index: number): Promise<'continue' | 'halt'> => {
     if (TURN_STEPS.has(step.do)) inTurn = true;
     switch (step.do) {
-      case 'context':
+      case 'context': {
+        const maxTokens = step.maxTokens ?? 200_000;
         emit({
           type: 'context',
           percentage: step.percentage,
-          totalTokens: step.percentage * 2000,
-          maxTokens: 200_000,
+          totalTokens: Math.round((step.percentage / 100) * maxTokens),
+          maxTokens,
         });
         return 'continue';
+      }
       case 'activity':
         emit({ type: 'activity', kind: 'text', summary: step.summary });
         return 'continue';

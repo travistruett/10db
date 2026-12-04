@@ -176,6 +176,18 @@ export function setSessionLimitShare(
     .run();
 }
 
+/**
+ * Why the session's conversation kept its context. A conversation keeps once, so a session that
+ * resumes it carries the reason over.
+ */
+export function setKeepReason(ctx: WriteContext, sessionId: SessionId, reason: string): void {
+  ctx.tx
+    .update(schema.sessions)
+    .set({ keepReason: reason, updatedAt: ctx.now })
+    .where(eq(schema.sessions.id, sessionId))
+    .run();
+}
+
 /** `pidStart` is the OS start time of `pid`; recovery signals the pid only while it still matches. */
 export function markSessionStarted(
   ctx: WriteContext,
