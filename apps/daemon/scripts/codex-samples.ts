@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { gzipSync } from 'node:zlib';
 import { z } from 'zod';
 
 export class SampleError extends Error {
@@ -66,6 +67,15 @@ const LOCAL_REF = '#/definitions/';
 export function sampleInstances(document: unknown): unknown[] {
   const root = parseNode(document, '#');
   return new Sampler(root.definitions ?? {}).sample(document, '#');
+}
+
+/**
+ * The bytes of a fixture file: the samples as one JSON array, gzipped. The samples repeat a whole
+ * payload with one choice changed, so the gzip is about a twentieth of the JSON and a schema that
+ * grows still fits under the commit limit; `codex-protocol.test.ts` gunzips it.
+ */
+export function encodeFixtures(samples: readonly unknown[]): Buffer {
+  return gzipSync(JSON.stringify(samples), { level: 9 });
 }
 
 function parseNode(raw: unknown, at: string): SchemaNode {
