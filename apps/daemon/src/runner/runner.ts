@@ -466,7 +466,14 @@ import {
 } from '../team';
 import { addedStepWhy, noteStepsAdded } from './steps-added';
 import { gateFacts } from './gate-facts';
+<<<<<<< e6832c03ee743771ed6e373c6c621fb32af2cf29
 import { GATE_FILES_POLL_MS, waitForForeignFiles } from './gate-foreign-hold';
+||||||| 92baa78a6
+import { waitForForeignFiles } from './gate-foreign-hold';
+=======
+import { waitForForeignFiles } from './gate-foreign-hold';
+import { foreignOwner, type GateHoldOf } from './gate-foreign-owner';
+>>>>>>> 99a7a6bcf3ceaf46b6d8258f9195bacac8c3bbf2
 import { gateReadGitState } from './gate-git-state';
 import {
   fileTestValueFollowUps,
@@ -797,6 +804,13 @@ export interface Runner {
    * now; answers how many it ended. A run being cancelled or stopped is not released: the stop wins.
    */
   releaseHeldGates(projectId: ProjectId): number;
+  /** What the run's held gate waits on: null while its gate is not held. */
+  readonly gateHoldOf: GateHoldOf;
+  /**
+   * The runs that held gates wait on to settle files. The scheduler starts a queued one over the lane
+   * caps, since the held runs fill lanes until it has run.
+   */
+  gateAwaited(): ReadonlySet<WorkstreamId>;
   isRunning(id: WorkstreamId): boolean;
   /**
    * Stops a stalled run's session and gate and queues it again from its latest handoff, claims kept and
@@ -1254,6 +1268,11 @@ interface Control {
   gateAbort: AbortController | null;
   /** Set while the run's gate is held off, not running: ends the hold so the gate runs again now. */
   releaseHold: (() => void) | null;
+  /**
+   * While the gate is held, the files it still waits for other tasks to settle: empty for a hold on a fix
+   * task or a crash. Null while it is not held. In memory: a restart runs the gate again and reads afresh.
+   */
+  gateHold: readonly string[] | null;
   /**
    * The acceptance check's calls. A stop ends them, a pause excepted: the decisions account's judge is not the
    * build account whose limit paused the run.
@@ -7657,7 +7676,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     const steps = await readGateFailures(checkout, gate.tail);
     return gateBlame(
       await gateFacts(
-        { db, git: opts.git, clock: opts.clock },
+        { db, git: opts.git, clock: opts.clock, holdOf: runner.gateHoldOf },
         {
           row,
           ownTaskIds: [row.taskId],
@@ -7716,10 +7735,21 @@ export function createRunner(opts: RunnerOptions): Runner {
     };
     // The builder's Run Gate Again ends a crash's wait like an abort that is not a stop: a stop still wins.
     const release = { requested: false };
+    // Read and recorded with no await between: of two runs whose gates blame each other, the second sees
+    // the first held on it and reads its own gate again instead of holding. Every file needs an owner
+    // still, as for the blame itself: one whose owner now waits on this run would hold both.
+    const stale =
+      blame.kind === 'foreign' &&
+      blame.paths.some((path) => foreignOwner(db, row, [path], runner.gateHoldOf) === null);
+    ctl.gateHold = blame.kind === 'foreign' ? blame.paths : [];
     try {
       let outcome: 'settled' | 'stopped';
       switch (blame.kind) {
         case 'foreign': {
+          if (stale) {
+            outcome = 'settled';
+            break;
+          }
           const { owner } = blame;
           const files = blame.paths.join(', ');
           opts.gateWaits?.gateFiles(id, { title: owner.title, paths: blame.paths, on: owner });
@@ -7744,8 +7774,16 @@ export function createRunner(opts: RunnerOptions): Runner {
             'gate failed only on another task’s files; waiting for it to settle them',
           );
           outcome = await waitForForeignFiles(
-            { db, git: opts.git, clock: opts.clock },
-            { row, checkout, paths: blame.paths, signal: abort.signal },
+            { db, git: opts.git, clock: opts.clock, holdOf: runner.gateHoldOf },
+            {
+              row,
+              checkout,
+              paths: blame.paths,
+              signal: abort.signal,
+              waitsOn: (unsettled) => {
+                ctl.gateHold = unsettled;
+              },
+            },
           );
           break;
         }
@@ -7814,6 +7852,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     } finally {
       ctl.gateAbort = null;
       ctl.releaseHold = null;
+      ctl.gateHold = null;
       opts.gateWaits?.endGate(id);
     }
   }
@@ -8292,6 +8331,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         requestHandoff: null,
         gateAbort: null,
         releaseHold: null,
+        gateHold: null,
         acceptAbort: null,
         holdAbort: null,
         parked: false,
@@ -8354,6 +8394,17 @@ export function createRunner(opts: RunnerOptions): Runner {
         released += 1;
       }
       return released;
+    },
+    gateHoldOf: (id) => active.get(id)?.gateHold ?? null,
+    gateAwaited() {
+      const awaited = new Set<WorkstreamId>();
+      for (const [id, ctl] of active) {
+        if (ctl.gateHold === null || ctl.gateHold.length === 0) continue;
+        const row = getWorkstreamRow(db, id);
+        const owner = foreignOwner(db, row, ctl.gateHold, runner.gateHoldOf);
+        if (owner !== null) awaited.add(owner.workstreamId);
+      }
+      return awaited;
     },
     isRunning: (id) => active.has(id),
     restartStalled(id, restartOpts = {}) {

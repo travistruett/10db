@@ -2,7 +2,15 @@ import type { ToolCallView } from '@10db/contracts';
 import { Box, Button, Group, Stack, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
 import type { ToolEntry } from './entry';
-import { CommandBody, EditBody, EditPeek, McpBody, PreviewBody, ReadLine } from './tool-bodies';
+import {
+  CommandBody,
+  EditBody,
+  EditPeek,
+  McpBody,
+  PreviewBody,
+  ReadDetail,
+  ReadLine,
+} from './tool-bodies';
 import { useAllowed, useRowOpen } from './row-state';
 import { ToolRow } from './tool-row';
 import { editGroupWords, groupWords, toolRowWords, ToolIcon } from './tool-words';
@@ -54,9 +62,11 @@ function Body({
         return <CommandBody call={call} peek={peek} loadFull={loadFull} />;
       case 'edit':
         return <EditBody call={call} loadFull={loadFull} />;
+      // The row already says the path or pattern; only what a read adds is drawn.
       case 'read':
+        return call.range === null ? null : <ReadDetail call={call} />;
       case 'search':
-        return <ReadLine call={call} />;
+        return null;
       case 'mcp':
         return <McpBody call={call} />;
       case 'subagent':
@@ -82,6 +92,7 @@ function Body({
         return <PreviewBody text={call.inputPreview} />;
     }
   })();
+  if (refusal === null && body === null) return null;
   return (
     <Stack gap={4} pl={28} pb={4}>
       {refusal}
@@ -196,7 +207,6 @@ export function ToolGroupRow({ entries }: { readonly entries: readonly ToolEntry
         verb={words.text}
         target={null}
         meta={null}
-        tone="dimmed"
         name={words.name}
         running={running}
         open={open}
@@ -235,7 +245,6 @@ export function EditGroupRow({
         verb={verb ?? words.text}
         target={null}
         meta={meta ?? null}
-        tone="dimmed"
         name={words.name}
         running={last?.status === 'running'}
         open={open}

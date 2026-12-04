@@ -40,7 +40,7 @@ tokens; the app still uses the main listener.
 - MSW 3 intercepts jsdom's `WebSocket` as is; no extra environment option is needed.
 - Hooks, query keys and fixtures are scoped per backend entity (`daemon/<entity>-queries.ts`, `test/<entity>-fixtures.ts`), accounts first. An account secret is sent by `daemon/account-secret.ts`, never through TanStack Query, and never kept in UI state.
 - Server state lives in TanStack Query; routes are code-based TanStack Router in `src/router.tsx`.
-- Mantine components and theme tokens only; see `DESIGN.md`. A side panel that slides over the content is
+- Mantine components and theme tokens only; see `DESIGN.md`. Shadows are the elevation scale in `theme.ts` (`Elevation`: `edge`, `lift`, `float`; `var(--tendb-shadow-*)` or `shadow="lift"`); a new shadow uses one of the three, never its own values. A side panel that slides over the content is
   `SurfaceDrawer` (`src/shell/surface-drawer.tsx`), never Mantine's `Drawer`. Use the Mantine MCP server for
   component docs (pinned to our Mantine version).
 - A Mantine `Modal`'s close button is named by the theme (`components.Modal` in `src/theme.ts`), so axe's button-name
