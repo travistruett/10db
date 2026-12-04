@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  AccountId,
   ChatId,
   ConversationId,
   DecisionId,
@@ -220,6 +221,8 @@ export const StartResearchRunBody = z.strictObject({
   /** The model and effort the run launches on; left out or null, the account's default. */
   model: z.string().min(1).max(200).nullable().optional(),
   effort: z.enum(Effort).nullable().optional(),
+  /** The account the run is billed to, as a topic's own; left out or null, the daemon resolves it. */
+  accountId: AccountId.nullable().optional(),
 });
 export type StartResearchRunBody = z.infer<typeof StartResearchRunBody>;
 
