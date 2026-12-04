@@ -193,8 +193,9 @@ export function blockedReason(input: BlockedInput): BlockedReason {
     case WorkstreamState.PausedLimit:
       return {
         why: 'Paused at a usage limit',
-        next: 'It moves by itself when the limit resets',
-        ...(run.pausedUntil === null ? {} : { until: run.pausedUntil }),
+        ...(run.pausedUntil === null
+          ? { next: 'It moves by itself when the limit resets; no reset time is known' }
+          : { next: 'It moves by itself when the limit resets', until: run.pausedUntil }),
       };
     case WorkstreamState.Held: {
       const reason = run.holdReason;

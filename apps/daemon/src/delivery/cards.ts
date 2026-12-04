@@ -1785,7 +1785,7 @@ export const prCards = {
       closesWhen: BY_ANSWER,
       decision: decidedByBuilder(BuilderOwns.OneWayDoor),
       title: `Pull request closed without merging: "${batch.title}"`,
-      body: `${prUrl}\n\nThe work's tasks are in Blocked on the Board, because their code is not on ${batch.baseBranch}.${keeps}\n\nOn the Board, reopen a task to run it again, or close it if you don't want the work. To land the existing work instead, reopen the pull request on GitHub and merge it there; 10db doesn't follow a reopened pull request, so close the tasks once it merges.`,
+      body: `${prUrl}\n\nThe work's tasks are in Blocked on the Board, because their code is not on ${batch.baseBranch}.${keeps}\n\nAnswering this card leaves the tasks in Blocked. On the Board, reopen a task to run it again, or close it with Close Task if you don't want the work or it landed another way. To land the existing work instead, reopen the pull request on GitHub and merge it there; 10db doesn't follow a reopened pull request, so close the tasks once it merges.`,
       foldKey: prCardKey.closed(batch.id),
       ...offer,
       detail: { ...prDetail(batch, prUrl), ...offer.detail },
