@@ -213,13 +213,13 @@ const LEFT_OUT_SUBJECT = 'revert: leave out ';
 /** How long a merge GitHub refused waits before 10db asks again while the pull request stays clean. */
 const MERGE_RETRY_MS = 10 * 60_000;
 
-/** Batch states whose work runs, and ends by itself: its worktree goes when it does. */
 /** A conflict the catch-up leaves for a session: the pull request's head and the files. */
 interface ResolveWanted {
   readonly head: string;
   readonly paths: readonly string[];
 }
 
+/** Batch states whose work runs, and ends by itself: its worktree goes when it does. */
 const RUNNING_BATCH: readonly BatchState[] = [
   BatchState.Cutting,
   BatchState.Open,

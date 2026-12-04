@@ -7753,10 +7753,9 @@ export function createRunner(opts: RunnerOptions): Runner {
    * commits takes the base by 10db's base merge. A lane that already ran a session keeps its copy:
    * its changes are in it. What kept the base out is a notice on the batch, never a stop to the lane.
    * Stopped like a gate is.
-   */
-  /**
-   * Brings the base into the copy as a run first launches on it. True when the run was failed instead:
-   * a session made to resolve a conflict git can't lay out as markers has nothing it can resolve.
+   *
+   * True when the run was failed instead: a session made to resolve a conflict git can't lay out as
+   * markers has nothing it can resolve.
    */
   async function baseFirst(id: WorkstreamId, ctl: Control): Promise<boolean> {
     const row = getWorkstreamRow(db, id);
