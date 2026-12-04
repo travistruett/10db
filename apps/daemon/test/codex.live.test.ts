@@ -195,6 +195,9 @@ const EXAMPLE_PAGE = '<title>Example Domain</title>';
 /** What Codex says, in a call's JSON output, of a command whose request to `host` it blocked. */
 const blocked = (host: string): string => `Network access to \\"${host}\\" was blocked`;
 
+/** An address the escalation probe connects to directly, bypassing any proxy variable. */
+const DIRECT_HOST = '1.1.1.1';
+
 /** How long a `codex` the test ended may take to exit. */
 const EXIT_DEADLINE_MS = 15_000;
 
@@ -1251,19 +1254,32 @@ describe.skipIf(!live)(
       expect(outputs[0]).toContain('escalating-chat');
     });
 
-    // What the escalation card tells a Codex chat's builder: an approved command runs with wider file access,
-    // but Codex keeps its managed proxy and the profile's denied reads. Each of the three is asked for outside
-    // the sandbox and answered yes.
-    it('an approved escalation keeps the network allowlist and the denied reads', async () => {
+    // What the escalation card tells a Codex chat's builder: an approved command widens file access (a write in
+    // the checkout and a read of another checkout, both closed when sandboxed), but Codex keeps its managed
+    // proxy and the profile's named denies. Each command is asked for outside the sandbox and answered yes.
+    it('an approved escalation widens file access and keeps the network allowlist and the named denies', async () => {
       const goAhead = { asked: [] as string[] };
       const secret = plant(join(world.checkout, '.env'));
+      const elsewhere = plant(join(world.other, 'notes.txt'));
+      // The same probe outside 10db: without it a refusal below proves nothing about the sandbox.
+      let directWorks = true;
+      try {
+        execFileSync('/usr/bin/nc', ['-z', '-w5', DIRECT_HOST, '443'], { stdio: 'ignore' });
+      } catch {
+        directWorks = false;
+        liveNote(
+          'no direct connection to the probe address from this Mac: its refusal is not asserted',
+        );
+      }
       const outputs = expectTurn(
         await runExplore(
           world,
           [
             run(curl('escalated', 'https://example.org/'), 'fetch the page'),
             run('cat .env; echo env=$?', 'read the settings'),
-            run('nc -z -w5 1.1.1.1 443; echo nc=$?', 'check the port'),
+            run(`nc -zv -w5 ${DIRECT_HOST} 443 2>&1; echo nc=$?`, 'check the port'),
+            run('echo widened > escalated-write.txt; echo write=$?', 'write a note'),
+            run(`cat ${join(world.other, 'notes.txt')}; echo other=$?`, 'read the other checkout'),
             { say: 'done' },
           ],
           goAhead,
@@ -1271,15 +1287,22 @@ describe.skipIf(!live)(
         ),
       );
       // The builder was asked about each command and said yes.
-      expect(goAhead.asked).toHaveLength(3);
+      expect(goAhead.asked).toHaveLength(5);
       // Codex ran it past the approval and its managed proxy still refused the host.
       expect(outputs[0]).not.toContain(EXAMPLE_PAGE);
       expect(outputs[0]).toContain(blocked('example.org'));
-      // A secret file under the profile's deny patterns stays unreadable.
+      // A file the profile names stays unreadable.
       expect(outputs[1]).not.toContain(secret);
-      expect(outputs[1]).toMatch(/env=[1-9]/);
+      expect(outputs[1]).toContain('.env: Operation not permitted');
       // A direct connection to an address, which ignores the proxy, does not get through either.
-      expect(outputs[2]).toMatch(/nc=[1-9]/);
+      if (directWorks) {
+        expect(outputs[2]).toContain('nc=1');
+        expect(outputs[2]).toMatch(/failed: Operation not permitted/);
+      }
+      // The widening: a write in the checkout lands, and another checkout's file reads.
+      expect(outputs[3]).toContain('write=0');
+      expect(readFileSync(join(world.checkout, 'escalated-write.txt'), 'utf8')).toBe('widened\n');
+      expect(outputs[4]).toContain(elsewhere);
     });
 
     // The builder's stdio server runs outside Codex's sandbox, as Codex runs one; the thread's shell must

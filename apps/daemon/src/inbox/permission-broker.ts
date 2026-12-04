@@ -295,11 +295,11 @@ const chatOnceOptions = (agent: string): readonly InboxOption[] => [
 const OUTSIDE_CARD_TITLE = 'Run this outside the sandbox?';
 /** How much of what the agent says a command is for the card quotes. */
 const SAID_MAX = 300;
-/** What a command run outside the sandbox gets, by agent: a Codex escalation keeps its network allowlist and its denied reads. */
+/** What a command run outside the sandbox gets, by agent: a Codex escalation keeps its network allowlist and the files 10db's profile denies by name. */
 const OUTSIDE_CARD_WARNING: Readonly<Record<Provider, string>> = {
   [Provider.Claude]: 'Outside the sandbox it can read and write anywhere you can.',
   [Provider.Codex]:
-    'Outside the sandbox it gets wider file access, but it stays on the network allowlist and still cannot read secret files.',
+    'Outside the sandbox it can read and write anywhere you can, except 10db’s own files, your agent config, your Keychain and this checkout’s .env files. Its network stays on the allowlist.',
 };
 const OUTSIDE_NOT_AVAILABLE =
   'A command outside the sandbox is not available in this session. Run it inside the sandbox.';
@@ -928,8 +928,8 @@ export function createPermissionBroker(
     if (runsOutsideSandbox(req.input)) {
       if (sandbox.unsandboxed === undefined)
         return { behavior: 'deny', message: OUTSIDE_NOT_AVAILABLE, by: DeniedBy.TenDb };
-      // What the agent says the command is for stays one quoted line with its hidden characters shown: a paragraph
-      // of its own, or a bidi or format character, could pass for 10db's words.
+      // What the agent says the command is for stays one line, led by the agent's name, with its hidden
+      // characters shown: a paragraph of its own, or a bidi or format character, could pass for 10db's words.
       const said = (stringField(req.input, 'description') ?? '').replace(/\s+/g, ' ').trim();
       const why = visibleLine(said.length > SAID_MAX ? `${said.slice(0, SAID_MAX)}…` : said);
       return {

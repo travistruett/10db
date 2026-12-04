@@ -82,6 +82,7 @@ import { refuseArchived } from '../projects';
 import type { FolderHold, ServeResult } from '../folder-hold';
 import type { Logger } from '../log';
 import { chatFolder } from './hooks';
+import { forgetAskedFor } from './last-choice';
 import type { ChatWorkService } from './work-service';
 import { chatWorkCardKey } from './work-card';
 
@@ -503,6 +504,7 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
             setChatWork(ctx, id, chat.workPlace, { place: chat.workPlace, worktreePath: null });
           }
           archiveChat(ctx, id, ctx.now);
+          forgetAskedFor(ctx, id);
         });
         // A chat in the builder's terminal gives the folder back and its files go.
         await takeover?.ended(id);

@@ -42,7 +42,6 @@ import {
   rateLimitEvents,
 } from './codex-mapping';
 import { CODEX_COMMANDS, codexCommandOf, type CodexCommandCall } from './codex-commands';
-import { escalationLogText } from './escalation-log-text';
 import { answerCommandApproval, type EscalationAnswer } from './codex-escalation';
 import {
   BUILDER_REVIEWS,
@@ -1116,6 +1115,15 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
   };
 
   /**
+   * The program a command runs, as its basename, for the log: null unless the first word is a plain path,
+   * so an assignment such as `TOKEN=x cmd` is never logged.
+   */
+  const programOf = (command: string | null | undefined): string | null => {
+    const first = (command ?? '').trim().split(/\s+/)[0] ?? '';
+    return /^[\w./+-]+$/.test(first) ? (first.split('/').pop() ?? null) : null;
+  };
+
+  /**
    * Answers one request to run a blocked command outside the sandbox. A decline with a reason is steered
    * into the turn, since Codex's decline tells the model nothing; a request Codex stopped waiting on is not.
    */
@@ -1124,15 +1132,22 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     params,
   }: ServerRequest): Promise<{ decision: CodexApprovalDecision }> => {
     const request = CommandApprovalRequest.safeParse(params);
-    if (!request.success || done || closing) return { decision: CodexApprovalDecision.Decline };
+    // The log names the request, never its command or reason: a command can carry a credential in any form.
+    const asked = {
+      conversationId: spec.conversationId,
+      requestId: id,
+      program: request.success ? programOf(request.data.command) : null,
+      commandLength: request.success ? (request.data.command ?? '').length : null,
+    };
+    if (!request.success || done || closing) {
+      log.info(
+        { ...asked, decision: CodexApprovalDecision.Decline },
+        'a command outside the sandbox was declined for codex before it was asked',
+      );
+      return { decision: CodexApprovalDecision.Decline };
+    }
     const stop = new AbortController();
     escalations.set(id, { turnId: request.data.turnId, stop });
-    const asked = {
-      chatId: spec.conversationId,
-      requestId: id,
-      command: escalationLogText(request.data.command),
-      justification: escalationLogText(request.data.reason),
-    };
     log.info(asked, 'codex asked to run a command outside the sandbox');
     let answer: EscalationAnswer;
     try {

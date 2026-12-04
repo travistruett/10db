@@ -34,7 +34,7 @@ import type { FolderHold } from '../folder-hold';
 import { BY_ANSWER, CardTier, decidedByBuilder, flagCard, withdrawCard } from '../inbox';
 import type { Logger } from '../log';
 
-import { recordAskedFor, rememberChoice } from './last-choice';
+import { forgetAskedFor, readAskedFor, recordAskedFor, rememberChoice } from './last-choice';
 import { chatWorkCardKey, CHAT_WORK_CARD_DETAIL } from './work-card';
 import type { ChatWorkStateReader } from './work-state';
 import { enterHere, takeHereForGitTool } from './work-takes-checkout';
@@ -208,6 +208,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       const applied = state.write((ctx) => {
         if (!setChatWork(ctx, chatId, WorkPlace.Choosing, { place: WorkPlace.Here })) return false;
         rememberChoice(ctx, chat.projectId, WorkPlace.Here);
+        forgetAskedFor(ctx, chatId);
         const card = findOpenByFoldKey(ctx.tx, chat.projectId, chatWorkCardKey(chatId));
         if (card !== undefined) withdrawCard(ctx, card.id);
         return true;
@@ -315,6 +316,8 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
           })
         )
           return false;
+        // Kept until here so a move that fails asks the same question again.
+        forgetAskedFor(ctx, chatId);
         if (!reopen)
           insertItem(ctx, chat.conversationId, {
             author: ConversationItemAuthor.System,
@@ -373,7 +376,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
           chat,
           project,
           checkoutBranchNow(project.repoPath),
-          FirstChangeKind.Edit,
+          readAskedFor(ctx.tx, chat.id),
         );
     });
     engine.releaseStarts(chat.conversationId);
@@ -470,16 +473,27 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       const project = getProject(state.db, chat.projectId);
       const branch = checkoutBranchNow(project.repoPath);
       const place = state.write((ctx) => {
-        recordAskedFor(ctx, chatId, kind);
         if (setChatWork(ctx, chatId, null, { place: WorkPlace.Choosing, askedAt: at })) {
+          recordAskedFor(ctx, chatId, kind);
           raiseChoiceCard(ctx, chat, project, branch, kind);
           return WorkPlace.Choosing;
         }
-        // Another first change while choosing only asks the bar to show again.
+        // Another first change while choosing only asks the bar to show again. An edit among the asks makes
+        // it the question of an edit, which a branch can answer; the card is told the same.
         if (
           setChatWork(ctx, chatId, WorkPlace.Choosing, { place: WorkPlace.Choosing, askedAt: at })
-        )
+        ) {
+          const before = readAskedFor(ctx.tx, chatId);
+          const merged =
+            before === FirstChangeKind.Edit || kind === FirstChangeKind.Edit
+              ? FirstChangeKind.Edit
+              : FirstChangeKind.Command;
+          if (merged !== before) {
+            recordAskedFor(ctx, chatId, merged);
+            raiseChoiceCard(ctx, chat, project, branch, merged);
+          }
           return WorkPlace.Choosing;
+        }
         return getChat(ctx.tx, chatId).workPlace;
       });
       if (place !== WorkPlace.Choosing) return;

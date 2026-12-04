@@ -232,11 +232,12 @@ badge, ⌘J and the needs-you mirror read it as they read any open card, and it 
     bar's buttons, with Shift, on a held key, or before the project has an answer.
   - The bar takes focus when it appears, unless you're typing.
   - Esc hides it (§2).
-- **Your last answer is the default.** The daemon keeps it per project. Its button is the filled one in place of On
-  a New Branch, and a dim line says "You chose your checkout last time in this project." (or a new branch), adding "Press
+- **Your last answer is the default.** The daemon keeps it per project. Its button is the filled one in place of A
+  new branch (which is filled when there is no earlier answer), and a dim line says "You chose your checkout last time in this project." (or a new branch), adding "Press
   Enter to choose it again." while the bar has focus. Only an answer you give, on the bar or its Inbox card, is
   remembered, not a Here that 10db records itself (Open in Terminal, a git step, a failed move). The Inbox card's
-  options keep their order.
+  options keep their order. A question raised by a command outside the sandbox is the exception: Your checkout is
+  filled whatever the last answer was, with no last-answer line and no Enter.
 - **Shown once per session.** The choice lives on the chat's row.
 
 ## 4. How it works
