@@ -179,7 +179,9 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await expect(sessionsBadge(page)).toContainText('1 session needs you');
   // The card docks where the composer was, with the input focused; the turn's Stop stays on it.
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0);
-  await expect(card.getByRole('textbox', { name: 'Tell Claude what to do instead' })).toBeFocused();
+  await expect(
+    card.getByRole('textbox', { name: 'Tell Claude Code what to do instead' }),
+  ).toBeFocused();
   await expect(card.getByRole('button', { name: 'Stop' })).toBeVisible();
   // With a card waiting, the plan and the background tasks fold to their headings, so on a short narrow
   // window the card stays on screen.
