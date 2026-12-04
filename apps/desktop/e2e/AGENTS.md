@@ -52,14 +52,16 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
 
 ## Rules for the specs
 
-- **No skipped flows.** A flow that is slow or flaky in WebKit on Linux is fixed, not skipped or retried.
+- **No skipped flows.** A flow that is slow or flaky in WebKit, on Linux or macOS, is fixed, not skipped or retried.
 - **A flow runs the real thing.** The daemon and app are real; only the Claude adapter is the fake, and only the
   network and the platform's own windows (Keychain, Terminal) are cut off. A spec seeds a database row or calls the
   API only to reach a state a lane would reach, never to stand in for the step under test.
 - **No new axe checks.** Accessibility isn't work unless the builder asks (`DESIGN.md`); an existing
   `expectAccessible` call that blocks a change may be removed.
 - **Run time stays about where it was.** CI runs two shards (`GATE_E2E_ARGS: --shard=n/2`); files run in name
-  order with one worker. A flow that adds minutes folds into one that exists.
+  order with one worker. A flow that adds minutes folds into one that exists. The specs also run in WebKit on
+  macOS after each push to main (`.github/workflows/e2e-macos.yml`, two shards, not required on pull requests); a
+  failure there shows in the "Workflows are failing on main" issue.
 - **A spec imports `test` from `./routed-test`**, never from `@playwright/test`. Its page drops its routes when the
   test ends (the app polls `/system`, and a route callback still running then fails the test or the next one), and
   its `request` retries a reset connection on every method (`retrying-request.ts`).
