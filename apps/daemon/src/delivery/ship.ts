@@ -419,8 +419,11 @@ export async function runGate(
     'gate',
     `batch-${batch.id}-${String(deps.clock.now().getTime())}.log`,
   );
-  deps.logger.info({ batchId: batch.id, command: gateCommand, logPath }, 'gate started');
   const result = await deps.gate.run({
+    // Logged when the process begins: a gate held for load, or waiting for a slot, has not started.
+    onStarted: () => {
+      deps.logger.info({ batchId: batch.id, command: gateCommand, logPath }, 'gate started');
+    },
     project,
     command: gateCommand,
     copyId: copyIdForBatch(deps.state.db, batch.id),

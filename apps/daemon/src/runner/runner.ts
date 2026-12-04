@@ -478,12 +478,15 @@ import {
   BlockedRun,
   gateLogDir,
   gateTimeoutFor,
+  heldGateLogPath,
   nextGateRun,
   type GateRequest,
   type GateResult,
   type GateRunner,
   type Hold,
+  type HoldReason,
 } from '../verify';
+import { waitOutHold } from './hold-wait';
 import type { LiveSessions } from './live-sessions';
 import { checkedCommits, raiseBuilderCheck, waitsForCheck } from './builder-check';
 import { checkCoverage, coverageNote, type CheckCoverage } from './check-coverage';
@@ -756,6 +759,14 @@ export interface RunnerOptions {
    * turn or a slot, and a stop or cancel ends the wait. Nothing that runs is stopped.
    */
   readonly hold?: Hold;
+  /**
+   * Told which hold a lane waits at, and since when, while `hold` makes its next session or gate wait,
+   * and when that wait is over: the run shows it, and the stall sweep does not count it as idle.
+   */
+  readonly holdWaits?: {
+    held(id: WorkstreamId, hold: HoldReason): void;
+    endHeld(id: WorkstreamId): void;
+  };
   /**
    * Told each lane session's temp dir while it runs and when it is gone, so the load guard can name
    * the lane a busy process left in it belongs to.
@@ -3896,7 +3907,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       ctl.holdAbort = holding;
       ctl.parked = true;
       try {
-        await opts.hold.untilClear(holding.signal);
+        await waitOutHold(opts, { id, signal: holding.signal, what: 'session' });
       } finally {
         ctl.holdAbort = null;
         ctl.parked = false;
@@ -6993,7 +7004,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       return !heldAgain;
     };
     const logPath = join(gateLogDir(opts.dataDir), `${id}-${String(run)}.log`);
-    opts.logger.info({ workstreamId: id, command: gateCommand, logPath }, 'gate started');
+    const heldNote = heldGateLogPath(gateLogDir(opts.dataDir), id, run);
     const request: GateRequest = {
       beforeStart: async () => {
         opts.gateWaits?.endGate(id);
@@ -7038,6 +7049,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       },
       onStarted: () => {
         gateStarted = true;
+        opts.logger.info({ workstreamId: id, command: gateCommand, logPath }, 'gate started');
         opts.state.write((ctx) => {
           ctx.emit({
             type: EventType.GateStarted,
@@ -7080,7 +7092,12 @@ export function createRunner(opts: RunnerOptions): Runner {
       // migrations claim, and a ship all wait behind the turn, and an update waits for them.
       ctl.parked = opts.hold !== undefined;
       try {
-        await opts.hold?.untilClear(gateAbort.signal);
+        await waitOutHold(opts, {
+          id,
+          signal: gateAbort.signal,
+          what: 'gate',
+          notePath: heldNote,
+        });
       } finally {
         ctl.parked = false;
       }
@@ -7105,7 +7122,12 @@ export function createRunner(opts: RunnerOptions): Runner {
           opts.state.write((ctx) => {
             patchWorkstream(ctx, id, ctl.fence, { gatePid: null, gatePidStart: null });
           });
-          await opts.hold?.untilClear(gateAbort.signal);
+          await waitOutHold(opts, {
+            id,
+            signal: gateAbort.signal,
+            what: 'gate',
+            notePath: heldNote,
+          });
           const again: GateRequest = {
             ...request,
             command,

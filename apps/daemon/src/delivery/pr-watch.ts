@@ -53,6 +53,7 @@ import {
 } from './ci-stop';
 import { ghCall, postIn, raiseIn, rewriteIn, withdrawIn, type DeliveryContext } from './context';
 import { clearGuardrailHold } from './guardrail-hold-card';
+import { createStalledAutoMerge } from './stalled-auto-merge';
 import { withdrawHeldCards } from './watchpoint-hold';
 import {
   baseNotices,
@@ -292,8 +293,19 @@ export function createPrWatch(input: {
    * notice for the builder to resolve on GitHub.
    */
   readonly landing?: PullRequestLanding;
+  /**
+   * How long after its last check a clean pull request with auto-merge on and every required check
+   * passed may stay open before 10db merges it itself. Defaults to ten minutes.
+   */
+  readonly stalledAutoMergeMs?: number;
 }): PrWatch {
   const { ctx, clock, afterRound, ciFix, endFixes, landing } = input;
+  const stalledAutoMerge = createStalledAutoMerge({
+    ctx,
+    clock,
+    isDown: ghDown,
+    ...(input.stalledAutoMergeMs === undefined ? {} : { afterMs: input.stalledAutoMergeMs }),
+  });
   const intervalMs = input.intervalMs ?? PR_WATCH_INTERVAL_MS;
   const logger = ctx.logger.child({ module: 'pr-watch' });
   const controller = new AbortController();
@@ -1614,6 +1626,18 @@ export function createPrWatch(input: {
           landing.retryMerge(root.id, { catchUpCardWasOpen });
       }
       followMissingRuns(root, read, required, queue);
+      if (read !== null) {
+        try {
+          await stalledAutoMerge.follow(root, { read, required, queue }, signal);
+        } catch (error) {
+          if (controller.signal.aborted) return;
+          logger.warn(
+            { batchId: root.id, err: detailOf(error) },
+            'could not merge a stalled pull request',
+          );
+          if (ghDown(error)) ended = { error, at: root.id };
+        }
+      }
       try {
         // A job GitHub cancelled for want of a runner is dealt with first, and the rest go on.
         const rest = await followNoRunner(root, read, required, queue, signal);

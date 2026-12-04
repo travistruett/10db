@@ -37,6 +37,8 @@ export const NOTICE_KEY = {
   baseUncommitted: 'base-uncommitted',
   /** The pull request waits for the builder to merge it. */
   merge: 'pull-request-merge',
+  /** The pull request was clean with every required check passed and auto-merge on, and 10db merged it because GitHub had not. */
+  autoMergeStalled: 'auto-merge-stalled',
   /** The shipping gate failed once, in tests the batch didn't change, and passed when run again. */
   gateRerun: 'gate-rerun',
   /** The shipping gate failed only in tests that passed when 10db ran just their files again. */
@@ -310,29 +312,16 @@ export const leftOutNotices = {
   }),
 };
 
+/** How many unusable packages the notice names before it counts the rest. */
+const UNBUILT_SHOWN = 10;
+
+/** How many of the project's scripts the notice names as failing. */
+const SCRIPTS_SHOWN = 3;
+
 /**
  * What a copy's tasks are told when its cut skipped the seed because Your folder had an unfinished
  * shared batch, and the install did not make every directory the seed would have cloned.
  */
-/** How many unbuilt packages the install-scripts notice names before it counts the rest. */
-const SCRIPTS_SKIPPED_SHOWN = 10;
-
-/**
- * Why a copy holds no built output: its cut skipped the seed, 10db removed its `node_modules`, or
- * 10db made its `node_modules` from its lockfile (an install, or a clone of the template of one).
- */
-export type UnbuiltWhy = 'seed_skipped' | 'started_over' | 'made_by_install';
-
-/** Where the built output went, for each reason a copy has none. */
-const UNBUILT_CAUSE: Record<UnbuiltWhy, string> = {
-  seed_skipped:
-    'A task in Your folder was unfinished when this copy was made, so 10db cloned nothing into it, and the install that made its node_modules runs no repository code, install scripts included.',
-  started_over:
-    "This copy's node_modules was made by another version of pnpm than the one 10db runs, or had packages missing, so 10db removed it and installed it from nothing, and that install runs no repository code, install scripts included.",
-  made_by_install:
-    "10db made this copy's node_modules from its lockfile, by an install (or a clone of one) that runs no repository code, install scripts included.",
-};
-
 export const seedNotices = {
   skipped: (dirs: readonly string[]): Notice => {
     const named = dirs.join(', ');
@@ -344,31 +333,27 @@ export const seedNotices = {
     };
   },
   /**
-   * The install made `node_modules` but ran no install script, and the built output a seed carries
-   * is not in the copy, so these packages the project allows to build are unbuilt. `why` says where
-   * the built output went: the cut skipped the seed, or 10db removed the `node_modules` that held it.
+   * The install made `node_modules` but ran no install script, and `names`, packages the project
+   * allows to build, don't work without theirs. `scripts` are the project's own scripts that run
+   * them, which are what fails; none known says a build or a test run will.
    */
-  scriptsSkipped: (names: readonly string[], why: UnbuiltWhy, legacyPnpmMajor?: number): Notice => {
-    const shown = names.slice(0, SCRIPTS_SKIPPED_SHOWN);
+  scriptsSkipped: (names: readonly string[], scripts: readonly string[] = []): Notice => {
+    const shown = names.slice(0, UNBUILT_SHOWN);
     const rest = names.length - shown.length;
     const named = rest > 0 ? `${shown.join(', ')} and ${String(rest)} more` : shown.join(', ');
     const one = names.length === 1;
     // pnpm rebuild with no names rebuilds every package, so a long list needn't be typed out.
     const rebuild = rest > 0 ? 'pnpm rebuild' : `pnpm rebuild ${named}`;
-    const allows =
-      legacyPnpmMajor === undefined
-        ? `The project lets ${named} run ${one ? 'its' : 'their'} install script (allowBuilds),`
-        : `The copy was installed with pnpm ${String(legacyPnpmMajor)}, which builds every dependency that has an install script unless the project limits it, ${named} included,`;
-    const cause = UNBUILT_CAUSE[why];
-    const otherwise =
-      why === 'seed_skipped'
-        ? ', or give up this work and start the task again once the work in Your folder has shipped or been given up'
-        : '';
+    const failing = scripts.slice(0, SCRIPTS_SHOWN).map((s) => `pnpm run ${s}`);
+    const it = one ? 'it' : 'them';
+    const anyRun = `build or test run that uses ${it}`;
+    const failure = failing.length > 0 ? failing.join(', ') : `any ${anyRun}`;
+    const fails = failing.length > 0 ? failure : `Any ${anyRun}`;
     return {
       key: NOTICE_KEY.scriptsSkipped,
       tone: 'warning',
-      line: `${named} ${one ? 'is' : 'are'} not built in this copy: its install ran without install scripts`,
-      body: `${allows} and a new copy usually gets Your folder's built output for ${one ? 'it' : 'them'}. ${cause} ${one ? 'This package is' : 'These packages are'} installed but not built (a native addon, a generated client, a downloaded binary), and the copy's gate may fail on that.\n\nTo build ${one ? 'it' : 'them'}, run ${rebuild} in the copy${otherwise}.`,
+      line: `${named} ${one ? "doesn't" : "don't"} work in this copy: ${failure} will fail`,
+      body: `${named} ${one ? 'needs' : 'need'} a build step after install (a native addon, a generated client, a downloaded program), and it hasn't run in this copy, so ${one ? 'it is' : 'they are'} unusable here. ${fails} will fail, and so will the copy's gate.\n\nTo fix it, run ${rebuild} in the copy.`,
     };
   },
 };
@@ -1103,6 +1088,26 @@ function ghWords(error: unknown): string {
   const words = detailOf(error);
   return words.length <= GH_WORDS_MAX ? words : `${words.slice(0, GH_WORDS_MAX - 1)}…`;
 }
+
+/**
+ * What delivery shows on a shipped batch's tasks when GitHub's auto-merge left a clean pull request
+ * open and 10db merged it. The refused notice keeps the head 10db tried, so it asks GitHub once per head.
+ */
+export const stalledAutoMergeNotices = {
+  merged: (prUrl: string, waitedMinutes: number): Notice => ({
+    key: NOTICE_KEY.autoMergeStalled,
+    tone: 'info',
+    line: 'Merged by 10db: GitHub’s auto-merge had not',
+    body: `Auto-merge was on, every required check had passed and GitHub reported the pull request clean, but it was still open ${String(waitedMinutes)} minutes after its last check finished. 10db squash-merged it: ${prUrl}`,
+  }),
+  refused: (prUrl: string, head: string, error: unknown): Notice => ({
+    key: NOTICE_KEY.autoMergeStalled,
+    tone: 'warning',
+    line: 'Pull request waits for you to merge it: auto-merge had not, and GitHub refused 10db’s merge',
+    body: `Auto-merge was on and every required check had passed, but the pull request stayed open, so 10db tried to merge it and GitHub refused:\n\n${ghWords(error)}\n\nThe pull request is open and waits for you to merge it: ${prUrl}`,
+    record: head,
+  }),
+};
 
 /** What delivery shows on a shipped batch's tasks when its pull request can't merge by itself. */
 export const mergeNotices = {

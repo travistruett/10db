@@ -364,6 +364,9 @@ function unreachableMessage(cause: unknown): string {
 }
 
 const short = (commit: string): string => commit.slice(0, 12);
+/** Why a failed-update card closes: the Resolved tab shows this beside it. */
+const installedReason = (commit: string): string =>
+  `Resolved because a later update installed: 10db ${short(commit)} is installed.`;
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
@@ -1103,6 +1106,40 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     deps.rollback.clear();
   }
 
+  /** Commits whose failed-update cards the running build is known not to be ahead of. */
+  const notBehindRunning = new Set<string>();
+
+  /**
+   * Closes the failed-update cards for a commit the running build is, or is ahead of: the update the
+   * card reports as failed has been made moot by one that installed. A comparison GitHub could not
+   * make is tried again on the next call; one it made is kept, since a commit's place relative to the
+   * running build never changes.
+   */
+  async function closeInstalled(): Promise<void> {
+    const running = deps.runningCommit;
+    if (running === null) return;
+    const open = cardsResolvedByEvent(state.db, null).flatMap(({ when }) =>
+      when.event === 'update_installed' ? [when.commit] : [],
+    );
+    const installed = new Set<string>();
+    for (const commit of new Set(open)) {
+      if (notBehindRunning.has(commit)) continue;
+      try {
+        if (commit === running || (await deps.isAhead(deps.repository, commit, running)))
+          installed.add(commit);
+        else notBehindRunning.add(commit);
+      } catch (error) {
+        logger.warn({ err: error, commit }, 'could not tell whether a failed update took');
+      }
+    }
+    if (isStopped()) return;
+    resolveStaleCards(state.db, inbox, null, (when) =>
+      when.event === 'update_installed' && installed.has(when.commit)
+        ? installedReason(running)
+        : null,
+    );
+  }
+
   async function tick(): Promise<TickResult> {
     if (deps.runningCommit === null) return TickResult.Disabled;
     if (working || applying) return TickResult.Working;
@@ -1114,6 +1151,9 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
         unreachable = result === TickResult.Unreachable;
         // Neither did a check that could not ask GitHub, so the last reason still holds.
         if (!unreachable) notInstalling = NOT_INSTALLING[result] ?? null;
+        // GitHub answers now, so a card the start could not compare (it ran as the app came up, before
+        // the network did) is compared again rather than left for the builder to dismiss.
+        if (!unreachable) await closeInstalled();
       }
       return result;
     } finally {
@@ -1163,7 +1203,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
         });
         // An install that took leaves every earlier failure behind, whichever build it was for.
         resolveStaleCards(state.db, inbox, null, (when) =>
-          when.event === 'update_installed' ? `10db ${short(marker.commit)} is installed` : null,
+          when.event === 'update_installed' ? installedReason(marker.commit) : null,
         );
         return;
       }
@@ -1192,28 +1232,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       // A stage can be waiting on GitHub's build for many minutes, with gh and the builder's token.
       await deps.stopStage();
     },
-    async closeInstalled() {
-      const running = deps.runningCommit;
-      if (running === null) return;
-      const open = cardsResolvedByEvent(state.db, null).flatMap(({ when }) =>
-        when.event === 'update_installed' ? [when.commit] : [],
-      );
-      const installed = new Set<string>();
-      for (const commit of new Set(open)) {
-        try {
-          if (commit === running || (await deps.isAhead(deps.repository, commit, running)))
-            installed.add(commit);
-        } catch (error) {
-          logger.warn({ err: error, commit }, 'could not tell whether a failed update took');
-        }
-      }
-      if (isStopped()) return;
-      resolveStaleCards(state.db, inbox, null, (when) =>
-        when.event === 'update_installed' && installed.has(when.commit)
-          ? `10db ${short(running)} is installed`
-          : null,
-      );
-    },
+    closeInstalled,
     retry() {
       failure = null;
       notInstalling = null;

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import {
   GhError,
+  lastCheckFinishedAt,
   PrMergeable,
   PrState,
   summariseChecks,
@@ -97,6 +98,8 @@ export class FakeGh implements Gh {
       headSha: string | null;
       mergeBlocked: MergeBlocked | null;
       blockedOnChecks: boolean;
+      mergeClean: boolean;
+      autoMergeOn: boolean | null;
       inMergeQueue: boolean;
       mergeable: PrMergeable;
       body: string;
@@ -181,6 +184,9 @@ export class FakeGh implements Gh {
               headSha: found.headSha,
               mergeBlocked: found.mergeBlocked,
               blockedOnChecks: found.blockedOnChecks,
+              mergeClean: found.mergeClean,
+              autoMergeOn: found.autoMergeOn,
+              checksFinishedAt: lastCheckFinishedAt(found.rollup),
               mergeable: found.mergeable,
               ...summariseChecks(found.rollup),
             }
@@ -366,6 +372,16 @@ export class FakeGh implements Gh {
     found.blockedOnChecks = blocked;
   }
 
+  /** Whether GitHub reports the PR's merge state as CLEAN from now on; a new PR is not. */
+  setMergeClean(url: string, clean: boolean): void {
+    this.found(url).mergeClean = clean;
+  }
+
+  /** Whether GitHub has auto-merge on for the PR from now on; a new PR has it off. */
+  setAutoMergeOn(url: string, on: boolean): void {
+    this.found(url).autoMergeOn = on;
+  }
+
   /** Whether the PR waits in its base's merge queue from now on; a new PR does not. */
   setInMergeQueue(url: string, inQueue: boolean): void {
     const found = this.byRef.get(url);
@@ -421,6 +437,8 @@ export class FakeGh implements Gh {
       headSha: null,
       mergeBlocked: null,
       blockedOnChecks: false,
+      mergeClean: false,
+      autoMergeOn: false,
       inMergeQueue: false,
       mergeable: PrMergeable.Mergeable,
       body,
