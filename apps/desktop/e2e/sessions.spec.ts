@@ -452,7 +452,7 @@ test('a session on a new branch: the first change asks, the move cuts a worktree
   await expect(page.getByRole('button', { name: /Merge into main/ })).toHaveCount(0);
 });
 
-test('the question survives a reload: the bar and the Inbox card are there again, and 2 answers it', async ({
+test('the question survives a reload, 1 answers it, and the next session offers that answer, which Enter takes', async ({
   page,
   request,
 }) => {
@@ -466,14 +466,30 @@ test('the question survives a reload: the bar and the Inbox card are there again
     'data-state',
     'needs_you',
   );
+  // A project that has never answered offers no default.
+  await expect(workBar(page).getByText(/last time in this project/)).toHaveCount(0);
   // The daemon holds the question, not the page: its restart is the daemon test's, since the e2e daemon
   // is the runner's to start and stop.
-  await page.keyboard.press('2');
+  await page.keyboard.press('1');
   await expect(page.getByText('Wrote the later notes.')).toBeVisible();
   await expect(sessionRow(page, /Choose after a reload/)).not.toHaveAttribute(
     'data-state',
     'needs_you',
   );
+
+  // The next session still starts reading, and its first change offers the last answer: Here, on Enter.
+  await startSession(page, 'Edit then archive');
+  await expect(page.getByText('Reading the notes before editing.')).toBeVisible();
+  await expect(
+    workBar(page).getByText(
+      'You chose Here last time in this project. Press Enter to choose it again.',
+    ),
+  ).toBeVisible();
+  await expect(workBar(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Wrote the dirty notes.')).toBeVisible();
+  await expect(workBar(page)).toHaveCount(0);
+  await expect(page.getByText(/ · on main/)).toBeVisible();
 });
 
 test('Archive on a dirty worktree lists what would be lost, deletes it on the builder’s word, and Reopen brings the session back', async ({
