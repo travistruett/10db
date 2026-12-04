@@ -61,7 +61,8 @@
       "matchPackageNames": ["@anthropic-ai/claude-code"],
       "groupName": "Claude Code CLI",
       "prBodyNotes": [
-        "Before merging: run `TENDB_LIVE_CLAUDE=1 pnpm --filter @10db/daemon exec vitest run src/sessions/claude-adapter.live.test.ts`. It fetches this release into the live tests' own folder (~/Library/Application Support/10db/live-tests/tools, never the copy the running app uses), checks it against the checksum in this PR, and runs on it. It must pass; CI never runs it."
+        "Before merging: run `TENDB_LIVE_CLAUDE=1 pnpm --filter @10db/daemon exec vitest run src/sessions/claude-adapter.live.test.ts`. It fetches this release into the live tests' own folder (~/Library/Application Support/10db/live-tests/tools, never the copy the running app uses), checks it against the checksum in this PR, and runs on it. It must pass; CI never runs it.",
+        "Then, on a Mac with a signed-in Claude login, run `TENDB_LIVE_CLAUDE=1 pnpm --filter @10db/daemon review:claude-tools` and commit `apps/daemon/src/guard/reviewed-tools.listing.json`. Read the new tools it prints, then move `version` (and `tools`, if one acts inside the session) in `apps/daemon/src/guard/reviewed-tools.ts`. The repo tests fail until both name this release."
       ]
     },
     {
