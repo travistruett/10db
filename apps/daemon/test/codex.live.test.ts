@@ -877,6 +877,8 @@ async function runExplore(
     readonly yours?: LaneSessionInput['yourMcpServers'];
     /** Runs on each Bash call before it is judged, while the session's servers are up. */
     readonly onBash?: () => void;
+    /** The chat may ask to run a command outside its sandbox, so its thread starts on the granular policy. */
+    readonly escalates?: boolean;
   } = {},
 ): Promise<SessionRun> {
   const launch = launcher.session(world.account, MODEL, []);
@@ -908,7 +910,13 @@ async function runExplore(
       account: launch.expect,
       projectMcpServers: {},
       yourMcpServers: yourSessionServers(laneSession),
-      sandbox: laneSession.spec,
+      sandbox:
+        opts.escalates === true
+          ? {
+              ...laneSession.spec,
+              settings: { ...laneSession.spec.settings, allowUnsandboxedCommands: true },
+            }
+          : laneSession.spec,
       setup: {
         plugins: laneSession.setup.pluginDirs,
         skillRoots: laneSession.setup.skillRoots,
@@ -1222,6 +1230,18 @@ describe.skipIf(!live)(
       expect(goAhead.asked[0]).toContain(DENIED);
       expect(outputs[0]).toContain(DENIED);
       expect(existsSync(join(world.checkout, 'explore-write.txt'))).toBe(false);
+    });
+
+    // A chat that is not Full access may ask to run a command outside its sandbox, so its thread starts on
+    // the granular approval policy, which Codex takes only from a client that declared `experimentalApi`.
+    it('starts a chat thread that can escalate, on the granular policy with the builder as reviewer', async () => {
+      const goAhead = { asked: [] as string[] };
+      const outputs = expectTurn(
+        await runExplore(world, [run('echo escalating-chat'), { say: 'done' }], goAhead, {
+          escalates: true,
+        }),
+      );
+      expect(outputs[0]).toContain('escalating-chat');
     });
 
     // The builder's stdio server runs outside Codex's sandbox, as Codex runs one; the thread's shell must

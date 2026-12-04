@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import { systemClock } from '../clock';
-import { CODEX_CLIENT_INFO } from './codex-account-read';
+import { CODEX_INITIALIZE } from './codex-account-read';
 import type { CodexAdapterOptions } from './codex-adapter';
 import { codexHomeProviderOf, type CodexHome, type CodexHomeProvider } from './codex-home';
 import { InitializeResponse, MODEL_ITEMS, ThreadTurnsPage } from './codex-protocol';
@@ -88,7 +88,7 @@ export async function readThreadClientUuids(
   const wanted = new Set(spec.wanted);
   const since = Date.parse(spec.since);
   const readAll = async (): Promise<string[]> => {
-    await rpc.call('initialize', { clientInfo: CODEX_CLIENT_INFO }, InitializeResponse);
+    await rpc.call('initialize', CODEX_INITIALIZE, InitializeResponse);
     rpc.notify('initialized');
     const found: string[] = [];
     let cursor: string | null = null;

@@ -344,6 +344,10 @@ describe('a Codex session', () => {
         expect(policyOf(method)).toEqual(row.lane ? 'never' : GRANULAR);
         expect(reviewerOf(method)).toBe(row.lane ? undefined : 'user');
       }
+      // Codex refuses a granular policy from a client that didn't declare `experimentalApi`.
+      expect(server.sent().find((r) => r.method === 'initialize')?.params).toMatchObject({
+        capabilities: { experimentalApi: true },
+      });
       const reply = await server.request('item/commandExecution/requestApproval', {
         threadId: 'thr-1',
         turnId: 'turn-1',

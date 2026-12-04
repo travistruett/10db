@@ -3,7 +3,7 @@ import type { Logger } from '../log';
 import type { SeenAccount } from './account-check';
 import { codexCapabilities } from './capabilities';
 import { completeWithCodex } from './codex-complete';
-import { CODEX_CLIENT_INFO, readSeenAccount } from './codex-account-read';
+import { CODEX_INITIALIZE, readSeenAccount } from './codex-account-read';
 import { startCodexLogin } from './codex-connect';
 import { codexTakeoverCommand, codexTakeoverNotes } from './codex-takeover';
 import { codexMcpAuthStatus, startCodexMcpSignIn } from './codex-mcp-sign-in';
@@ -39,7 +39,7 @@ export interface CodexAdapterOptions {
 const PROBE_MS = 30_000;
 
 async function readAccount(rpc: CodexRpc): Promise<SeenAccount> {
-  await rpc.call('initialize', { clientInfo: CODEX_CLIENT_INFO }, InitializeResponse);
+  await rpc.call('initialize', CODEX_INITIALIZE, InitializeResponse);
   rpc.notify('initialized');
   return readSeenAccount((method, params, schema) => rpc.call(method, params, schema), true);
 }
