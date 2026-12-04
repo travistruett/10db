@@ -98,10 +98,8 @@ export function failedRepoCheck(testLog: string, flags: readonly string[] = []):
   const checkout = tempDir('repo-check').path;
   for (const dir of ['scripts', 'bin', 'apps/x/src', 'docs', 'tests/repo'])
     mkdirSync(join(checkout, dir), { recursive: true });
-  cpSync(
-    join(import.meta.dirname, '../../../scripts/check-changed.mjs'),
-    join(checkout, 'scripts/check-changed.mjs'),
-  );
+  for (const script of ['check-changed.mjs', 'lint-workspaces.mjs'])
+    cpSync(join(import.meta.dirname, '../../../scripts', script), join(checkout, 'scripts', script));
   writeFileSync(join(checkout, 'apps/x/package.json'), '{"name":"x"}');
   writeFileSync(join(checkout, 'tests/repo/package.json'), '{"name":"@10db/repo-checks"}');
   writeFileSync(join(checkout, 'apps/x/src/a.ts'), 'export {};\n');
