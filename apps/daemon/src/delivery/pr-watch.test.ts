@@ -631,6 +631,8 @@ describe('gh unavailable', () => {
       closePullRequest: (input) => h.gh.closePullRequest(input),
       prEditBase: (input) => h.gh.prEditBase(input),
       prEditBody: (input) => h.gh.prEditBody(input),
+      watchPullRequests: (input) => h.gh.watchPullRequests(input),
+      rateLimits: () => h.gh.rateLimits(),
       prStatus: () => Promise.reject(new GhError('failed', 'HTTP 502')),
     };
     const w = watcher({ ...h.ctx, gh: offline });
@@ -715,6 +717,8 @@ describe('restart and stop', () => {
       closePullRequest: (input) => h.gh.closePullRequest(input),
       prEditBase: (input) => h.gh.prEditBase(input),
       prEditBody: (input) => h.gh.prEditBody(input),
+      watchPullRequests: (input) => h.gh.watchPullRequests(input),
+      rateLimits: () => h.gh.rateLimits(),
       prStatus: (_input, call) =>
         new Promise((_resolve, reject) => {
           entered = true;
