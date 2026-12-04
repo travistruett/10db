@@ -217,7 +217,7 @@ export async function proposeSetupAreas(
   openTasks: readonly { readonly areas: readonly string[] }[],
   signal?: AbortSignal,
 ): Promise<WorkbenchSetupAreas> {
-  const survey = await deps.git.survey(project.repoPath, HISTORY_COMMITS);
+  const survey = await deps.git.survey(project.repoPath, HISTORY_COMMITS, signal);
   if ('refused' in survey) throw new InvalidError(survey.message);
   signal?.throwIfAborted();
   const { files, commits } = survey;

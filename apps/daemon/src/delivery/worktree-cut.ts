@@ -394,7 +394,7 @@ export async function cutWorktree(
     // allows to build (a native addon, a generated client) is installed but not built. An install
     // that started over has told the builder already, recordInstall above.
     if (installed.kind === 'installed' && !installed.startedOver && (!seed || installMakes))
-      noticeUnbuilt(ctx, batchId, path, seed ? 'made_by_install' : 'seed_skipped');
+      noticeUnbuilt(ctx, batchId, path);
     ctx.state.write((w) => {
       patchBatch(w, batchId, { branch, baseSha, ...(repo === null ? {} : { repo }) });
       if (local) patchLocalCopy(w, batchId, { teardownSha: baseSha });
