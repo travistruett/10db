@@ -1534,7 +1534,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
     signal: AbortSignal,
   ): Promise<string> {
     const status = await deps.gh.prStatus({ repo, ref: prUrl }, ghCall(deps, signal));
-    if (status === null || status.state !== PrState.Open)
+    if (status?.state !== PrState.Open)
       throw new GhError(GhFailure.Failed, `${prUrl} is not open, so it is not merged`);
     const head =
       status.headSha ??

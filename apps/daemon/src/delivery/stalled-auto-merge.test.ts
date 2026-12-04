@@ -137,4 +137,26 @@ describe('a pull request GitHub auto-merge left open', () => {
     expect(h.gh.calls.filter((c) => c.method === 'prMerge')).toHaveLength(1);
     expect(h.gh.merged).toEqual([]);
   });
+
+  it('is merged pinned to the head it read, and a push in between waits for the next round without a notice', async () => {
+    const { id, prUrl } = readyPr();
+    const read = 'a'.repeat(40);
+    h.gh.failNext.set(
+      'prMerge',
+      new GhError(
+        'failed',
+        'gh pr merge failed (exit 1): GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)',
+      ),
+    );
+    const w = watcher();
+    w.start();
+    await w.idle();
+    expect(h.gh.calls.find((c) => c.method === 'prMerge')?.args).toMatchObject({ headSha: read });
+    expect(h.gh.merged).toEqual([]);
+    expect(noticeOf(id)).toBeUndefined();
+
+    clock.advance(INTERVAL);
+    await w.idle();
+    expect(h.gh.merged).toEqual([prUrl]);
+  });
 });
