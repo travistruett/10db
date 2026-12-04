@@ -78,6 +78,9 @@
                   "carry_on"
                 ]
               },
+              "shown": {
+                "type": "string"
+              },
               "files": {
                 "type": "array",
                 "items": {
