@@ -30,6 +30,14 @@ interface Plan {
   readonly repoTests?: boolean;
 }
 
+/** Copies the scripts a run of check-changed needs into `dir/scripts`, which it creates. */
+function copyScripts(dir: string): void {
+  mkdirSync(join(dir, 'scripts'));
+  for (const name of ['check-changed.mjs', 'lint-workspaces.mjs']) {
+    copyFileSync(join(repoRoot, 'scripts', name), join(dir, 'scripts', name));
+  }
+}
+
 /** What `scripts/check-changed.mjs --plan` says it would run for these changed files. */
 function planFor(...files: string[]): Plan {
   return planWith([], files);
@@ -367,15 +375,14 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
   it('skips a changed file it cannot stat, naming it, and a deleted one silently', () => {
     const dir = mkdtempSync(join(tmpdir(), 'check-changed-'));
     dirs.push(dir);
-    mkdirSync(join(dir, 'scripts'));
-    copyFileSync(
-      join(repoRoot, 'scripts/check-changed.mjs'),
-      join(dir, 'scripts/check-changed.mjs'),
-    );
+    copyScripts(dir);
     mkdirSync(join(dir, 'apps/x/src'), { recursive: true });
+    mkdirSync(join(dir, 'apps/y/src'), { recursive: true });
     mkdirSync(join(dir, 'apps/x/locked'));
     writeFileSync(join(dir, 'apps/x/package.json'), '{"name":"x"}');
+    writeFileSync(join(dir, 'apps/y/package.json'), '{"name":"y"}');
     writeFileSync(join(dir, 'apps/x/src/a.ts'), 'export {};\n');
+    writeFileSync(join(dir, 'apps/y/src/c.ts'), 'export {};\n');
     writeFileSync(join(dir, 'apps/x/locked/b.ts'), 'export {};\n');
     // A directory without search permission makes lstat of what is inside fail with EACCES, as the
     // sandbox's read deny list does for apps/daemon/.env.example.
@@ -394,6 +401,7 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
           '--precheck',
           '--',
           'apps/x/src/a.ts',
+          'apps/y/src/c.ts',
           'apps/x/src/gone.ts',
           'apps/x/locked/b.ts',
         ],
@@ -405,10 +413,15 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
       );
       expect(result.stdout).not.toContain('gone.ts');
       const commands = readFileSync(log, 'utf8').split('\n').filter(Boolean);
-      expect(commands).toContain('pnpm exec prettier --check --ignore-unknown apps/x/src/a.ts');
       expect(commands).toContain(
-        'pnpm exec eslint --max-warnings=0 --no-warn-ignored apps/x/src/a.ts',
+        'pnpm exec prettier --check --ignore-unknown apps/x/src/a.ts apps/y/src/c.ts',
       );
+      // One eslint per package: one process over several packages holds a TypeScript program for
+      // each of them and runs out of memory.
+      expect(commands.filter((c) => c.startsWith('pnpm exec eslint'))).toEqual([
+        'pnpm exec eslint --max-warnings=0 --no-warn-ignored apps/x/src/a.ts',
+        'pnpm exec eslint --max-warnings=0 --no-warn-ignored apps/y/src/c.ts',
+      ]);
     } finally {
       chmodSync(join(dir, 'apps/x/locked'), 0o755);
     }
@@ -545,13 +558,9 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
   function runFailing(fails: string, files: string[], flags: string[] = []) {
     const dir = mkdtempSync(join(tmpdir(), 'check-changed-'));
     dirs.push(dir);
-    mkdirSync(join(dir, 'scripts'));
+    copyScripts(dir);
     mkdirSync(join(dir, 'bin'));
     mkdirSync(join(dir, 'apps/x/src'), { recursive: true });
-    copyFileSync(
-      join(repoRoot, 'scripts/check-changed.mjs'),
-      join(dir, 'scripts/check-changed.mjs'),
-    );
     writeFileSync(
       join(dir, 'apps/x/package.json'),
       JSON.stringify({ name: '@10db/x', scripts: { drift: 'true' } }),
@@ -632,13 +641,9 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
   it('prints a test step’s output while the step still runs, and keeps it in the step’s log', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'check-changed-'));
     dirs.push(dir);
-    mkdirSync(join(dir, 'scripts'));
+    copyScripts(dir);
     mkdirSync(join(dir, 'bin'));
     mkdirSync(join(dir, 'apps/x/src'), { recursive: true });
-    copyFileSync(
-      join(repoRoot, 'scripts/check-changed.mjs'),
-      join(dir, 'scripts/check-changed.mjs'),
-    );
     writeFileSync(join(dir, 'apps/x/package.json'), JSON.stringify({ name: '@10db/x' }));
     writeFileSync(join(dir, 'apps/x/src/a.ts'), 'export {};\n');
     // The test step prints a line, then waits until the test creates `release`.

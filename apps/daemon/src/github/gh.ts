@@ -279,10 +279,26 @@ export interface Gh {
     call: GhCall,
   ): Promise<void>;
   /**
-   * Squash-merges the pull request now, for one with nothing to wait for. Throws a GhError when
-   * GitHub refuses, with its reason, such as a conflict or a branch rule.
+   * Squash-merges the pull request now, for one with nothing to wait for, and only if its branch is
+   * still at `headSha`, the commit the caller read and checked. Throws a GhError when GitHub refuses,
+   * with its reason, such as a conflict or a branch rule; `refusedForMovedHead` tells the refusal for a
+   * branch that moved from the others.
    */
-  prMerge(input: { readonly repo: string; readonly url: string }, call: GhCall): Promise<void>;
+  prMerge(
+    input: { readonly repo: string; readonly url: string; readonly headSha: string },
+    call: GhCall,
+  ): Promise<void>;
+}
+
+/**
+ * GitHub's answer to a merge pinned with `--match-head-commit` when the branch is no longer at that
+ * commit: `Head branch was modified. Review and try the merge again.`
+ */
+const HEAD_MOVED = /head branch was modified|head (?:commit|sha) (?:did not|didn't) match/i;
+
+/** Whether the error is GitHub refusing a merge because the branch moved off the commit it was pinned to. */
+export function refusedForMovedHead(error: unknown): boolean {
+  return error instanceof GhError && HEAD_MOVED.test(error.message);
 }
 
 interface GhOutput {
@@ -1010,8 +1026,8 @@ export function createGh(exec: GhExec): Gh {
       if (out.exitCode === 0 || AUTO_MERGE_NOT_ENABLED.test(out.stderr)) return;
       throw failure(args, out);
     },
-    async prMerge({ repo, url }, call) {
-      await ok(['pr', 'merge', url, '-R', repo, '--squash'], call);
+    async prMerge({ repo, url, headSha }, call) {
+      await ok(['pr', 'merge', url, '-R', repo, '--squash', '--match-head-commit', headSha], call);
     },
     async prReady({ repo, url }, call) {
       await ok(['pr', 'ready', url, '-R', repo], call);

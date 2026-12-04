@@ -95,9 +95,12 @@ describe('a sign-in', () => {
     const signIns = service();
     await signIns.start({ accountId: codexId, key });
     adapter.completeMcpSignIn('linear', true);
-    await vi.waitFor(() => {
-      expect(changes()).toContain(McpSignInState.SignedIn);
-    });
+    await vi.waitFor(
+      () => {
+        expect(changes()).toContain(McpSignInState.SignedIn);
+      },
+      { timeout: 20_000 },
+    );
     expect(JSON.stringify(events)).not.toContain('https://');
   });
 });

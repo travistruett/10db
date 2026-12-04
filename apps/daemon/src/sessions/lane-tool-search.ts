@@ -14,7 +14,7 @@ const NO_TOOL_SEARCH_MODEL = /haiku|claude-(?:[123](?:[.-]|$)|instant)/i;
 /**
  * What a Claude lane's env adds so its MCP tools wait behind tool search whatever the account. Claude Code
  * defaults tool search on for a plan, an API key and Bedrock, but only from 2.1.304 behind an
- * `ANTHROPIC_BASE_URL` gateway, and 10db pins 2.1.302, so a lane says it outright. A model without tool
+ * `ANTHROPIC_BASE_URL` gateway, so a lane says it outright whichever release it runs. A model without tool
  * search, an account where it does not run, and a builder's own `ENABLE_TOOL_SEARCH` keep Claude Code's own
  * answer: forcing it there would load nothing less and could fail the call.
  */

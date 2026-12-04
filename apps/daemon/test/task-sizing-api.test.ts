@@ -2,6 +2,8 @@ import {
   AccountCreatedDto,
   AccountDto,
   BatchDto,
+  DecisionStatsListDto,
+  JudgeDecision,
   JudgeStatusDto,
   KindDto,
   ProjectDto,
@@ -21,6 +23,7 @@ import { startDaemonWithProfiles } from './daemon-with-profiles';
 let data: { path: string; cleanup(): void };
 let repo: { path: string; cleanup(): void };
 let daemon: RunningDaemon | null;
+let keychain: ReturnType<typeof createMemoryKeychain>;
 /** Each question OpenRouter was asked, held until a test lets it answer. */
 let held: { readonly rigor: boolean; answer(): void }[];
 /** Once set, a question is answered as it arrives: at most four are asked at once, so the rest follow. */
@@ -47,8 +50,8 @@ afterEach(async () => {
 });
 
 /** A daemon whose judge is a fake OpenRouter that holds every question; a start waits `sizingWaitMs`. */
-async function start(sizingWaitMs: number, extra: Record<string, unknown> = {}) {
-  daemon = await startDaemonWithProfiles({
+function launch(sizingWaitMs: number, keychain: ReturnType<typeof createMemoryKeychain>) {
+  return startDaemonWithProfiles({
     sandbox: null,
     dataDir: data.path,
     port: 0,
@@ -58,13 +61,17 @@ async function start(sizingWaitMs: number, extra: Record<string, unknown> = {}) 
     watch: false,
     caps: { global: 0 },
     tickMs: 3_600_000,
-    keychain: createMemoryKeychain(),
+    keychain,
     sizingWaitMs,
     fetch: (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const nouls = noulAnswer(url, init?.body);
       if (nouls !== null) return Promise.resolve(nouls);
-      return new Promise<Response>((resolve) => {
+      return new Promise<Response>((resolve, reject) => {
+        // Like fetch, a question ends with the signal that was passed.
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'));
+        });
         const rigor = typeof init?.body === 'string' && init.body.includes('"careful"');
         const call = {
           rigor,
@@ -91,6 +98,11 @@ async function start(sizingWaitMs: number, extra: Record<string, unknown> = {}) 
       });
     },
   });
+}
+
+async function start(sizingWaitMs: number, extra: Record<string, unknown> = {}) {
+  keychain = createMemoryKeychain();
+  daemon = await launch(sizingWaitMs, keychain);
   const api = apiClient(daemon.url, daemon.token);
   const { account } = await api.post('/accounts', AccountCreatedDto, {
     kind: 'openrouter',
@@ -132,6 +144,28 @@ const taskOf = async (api: ReturnType<typeof apiClient>, projectId: string, id: 
 // The list leaves out who sized a task; its own read has it.
 const wholeTask = (api: ReturnType<typeof apiClient>, id: string) =>
   api.get(`/tasks/${id}`, TaskDto);
+
+describe('a shutdown that cuts sizing calls off', () => {
+  it('counts each applied answer as one acted call once the next start has asked again', async () => {
+    const { api } = await start(30_000);
+    // Four questions are in flight: the rigor and three kinds. They answer; the rest still wait their turn.
+    for (const call of held.splice(0)) call.answer();
+    const rigorStats = async (client: typeof api) =>
+      (await client.get('/judge/decisions', DecisionStatsListDto)).decisions.find(
+        (d) => d.decision === JudgeDecision.TaskRigor,
+      );
+    await waitForAsync(async () => (await rigorStats(api))?.calls === 1);
+    await daemon?.stop();
+
+    // The next start asks again, and its answers are applied.
+    answering = true;
+    daemon = await launch(30_000, keychain);
+    const again = apiClient(daemon.url, daemon.token);
+    await waitForAsync(async () => (await rigorStats(again))?.acted === 1);
+
+    expect(await rigorStats(again)).toMatchObject({ calls: 2, acted: 1, stopped: 1 });
+  });
+});
 
 describe('POST /tasks/:id/start while the judge is sizing', () => {
   it('waits for the answer, then starts on the sized task', async () => {

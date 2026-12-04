@@ -5,7 +5,8 @@ import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { AgentTool, CODEX_VERIFIED_ON, ensureAgent } from '../src/environment';
 import { importClosure } from './codex-closure';
-import { sampleInstances } from './codex-samples';
+import { checkGeneratedSizes, FIXTURES_DIR } from './codex-fixture-limits';
+import { encodeFixtures, sampleInstances } from './codex-samples';
 import { formatStamp, GENERATED_DIR, hashTree, STAMP_FILE } from './codex-stamp';
 
 // Writes `src/sessions/codex-generated/` from the pinned Codex: the generated protocol types 10db
@@ -42,7 +43,7 @@ const CODEX_SEED_TYPES = [
 
 /**
  * The generated JSON schema of each type a runtime schema in `codex-protocol.ts` reads. Each is
- * copied to `schema/<Type>.json` and sampled into `fixtures/<Type>.json`, which
+ * copied to `schema/<Type>.json` and sampled into `fixtures/<Type>.json.gz`, which
  * `codex-protocol.test.ts` reads.
  */
 const RUNTIME_SCHEMAS = [
@@ -69,13 +70,6 @@ const RUNTIME_SCHEMAS = [
   'v2/ReviewStartResponse',
   'v2/ThreadCompactStartResponse',
 ] as const;
-
-/** The pre-commit hygiene check refuses a file over 1 MB. */
-const MAX_FILE_BYTES = 1024 * 1024;
-
-class GeneratedFileTooLargeError extends Error {
-  override readonly name = 'GeneratedFileTooLargeError';
-}
 
 const run = promisify(execFile);
 
@@ -108,16 +102,9 @@ try {
     written.set(`schema/${name}`, schema);
     // Codex's own output, read as JSON; sampleInstances parses each node it walks.
     const document: unknown = JSON.parse(schema.toString('utf8'));
-    const fixtures = `${JSON.stringify(sampleInstances(document), null, 2)}\n`;
-    written.set(`fixtures/${name}`, Buffer.from(fixtures));
+    written.set(`${FIXTURES_DIR}/${name}.gz`, encodeFixtures(sampleInstances(document)));
   }
-  const tooLarge = [...written]
-    .filter(([, bytes]) => bytes.length > MAX_FILE_BYTES)
-    .map(([path, bytes]) => `${path} (${String(bytes.length)} bytes)`);
-  if (tooLarge.length > 0)
-    throw new GeneratedFileTooLargeError(
-      `Over the 1 MB a commit allows, so nothing was written: ${tooLarge.join(', ')}`,
-    );
+  checkGeneratedSizes(written);
 
   const kept = importClosure(
     (path) => readFileSync(join(generatedTs, path), 'utf8'),

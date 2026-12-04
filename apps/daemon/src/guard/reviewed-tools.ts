@@ -14,6 +14,6 @@ export const CLAUDE_TOOLS_REVIEWED: {
   readonly version: string;
   readonly tools: ReadonlySet<string>;
 } = {
-  version: '2.1.302',
+  version: '2.1.336',
   tools: new Set(['ReportFindings']),
 };

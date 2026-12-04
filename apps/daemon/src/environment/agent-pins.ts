@@ -7,14 +7,14 @@
  */
 
 /** The Codex release the ChatGPT-plan checks and the app-server protocol 10db reads were verified on. */
-export const CODEX_VERIFIED_ON = '0.167.0';
+export const CODEX_VERIFIED_ON = '0.174.0';
 export const CODEX_SHA512 =
-  'sha512-7YtMDZX/jbWH9+fCVQg7BVsov8WvBzu4iuedXJEDlUdZxaTrYX2bEQwHIn3p0gxgSMfm30HGK9+bZm1aGSZaHw==';
+  'sha512-ie0JZzv1LN9jfbD8qNHYFSFNKdcaupfzHyxlXEyIpmyImAOq3Hf5Gj0FvQybgPIj7whAbypDM7Ym8ykf2AVANA==';
 
 /** The Claude Code release the account variables and `accountInfo()` fields were verified on (spike 12). */
-export const CLAUDE_CODE_VERIFIED_ON = '2.1.302';
+export const CLAUDE_CODE_VERIFIED_ON = '2.1.336';
 export const CLAUDE_CODE_SHA512 =
-  'sha512-h0MlQtldJnHXdPB6KGQ6rYQocvNTEXBI+NW4791OD2mIZcq6fHrV4PsM+XK297OL0+wVENlDHtlBj1BL/3S52A==';
+  'sha512-ZqtLhiHjmz9KSa4ykB2PCEkAd1O70G+4idkKRCHRhSVGVz5ln5HWXd0TtlNohjjM2FgBOE4ja1bpSRppgrDPnw==';
 
 export const AgentTool = { Claude: 'claude', Codex: 'codex' } as const;
 export type AgentTool = (typeof AgentTool)[keyof typeof AgentTool];

@@ -1103,15 +1103,42 @@ function trackedAsOneFile(path, cwd) {
   return entries !== null && entries.length === 1 && entries[0] === path;
 }
 
+const FD_COPY = /^\d*[<>]&(\d+|-)$/;
+const TO_NULL = /^(\d*|&)>>?\/dev\/null$/;
+const TO_NULL_OPERATOR = /^(\d*|&)>>?$/;
+
+/**
+ * Drops the redirections that touch no file: a file-descriptor copy (`2>&1`) and output sent to
+ * `/dev/null`. They belong to the shell, not to git's arguments. Any other redirection stays, so
+ * it reads as a pathspec and the discard still asks.
+ * @param {string[]} args
+ * @returns {string[]}
+ */
+function withoutHarmlessRedirects(args) {
+  /** @type {string[]} */
+  const kept = [];
+  for (let j = 0; j < args.length; j += 1) {
+    const x = args[j];
+    if (FD_COPY.test(x) || TO_NULL.test(x)) continue;
+    if (TO_NULL_OPERATOR.test(x) && args[j + 1] === '/dev/null') {
+      j += 1;
+      continue;
+    }
+    kept.push(x);
+  }
+  return kept;
+}
+
 /**
  * True for the discards an agent may run without asking in its own worktree: `checkout [-q]
  * [<commit>] -- <file>...` and `restore` of named files with only the options that pick which copy.
  * `stash` is never one: `refs/stash` is shared by every worktree of the repository.
  * @param {string} verb
- * @param {string[]} a
+ * @param {string[]} args
  * @param {string} cwd
  */
-function isFileDiscard(verb, a, cwd) {
+function isFileDiscard(verb, args, cwd) {
+  const a = withoutHarmlessRedirects(args);
   const dashDash = a.indexOf('--');
   if (verb === 'checkout') {
     if (dashDash < 0) return false;

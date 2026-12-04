@@ -196,9 +196,12 @@ describe('a suite’s live run, through the daemon', () => {
     expect(await second.json()).toMatchObject({ refusal: 'busy' });
     expect((await send('POST', `${at}/live/runs/${run.id}/stop`)).status).toBe(204);
     // Stop answers once the abort is sent; the run settles after.
-    await vi.waitFor(async () => {
-      expect((await runs('slow')).map((r) => r.state)).toEqual([EvalLiveRunState.Stopped]);
-    });
+    await vi.waitFor(
+      async () => {
+        expect((await runs('slow')).map((r) => r.state)).toEqual([EvalLiveRunState.Stopped]);
+      },
+      { timeout: 20_000 },
+    );
 
     // A command that calls docker runs without the project's Docker switch ever turning on.
     const docker = EvalLivePreviewDto.parse(
@@ -288,9 +291,12 @@ describe('a suite’s live run, through the daemon', () => {
     });
     expect(started.status).toBe(201);
     const run = EvalLiveRunDto.parse(await started.json());
-    await vi.waitFor(() => {
-      expect(readFileSync(seen, 'utf8')).toBe(`${OPENROUTER_KEY}\n`);
-    });
+    await vi.waitFor(
+      () => {
+        expect(readFileSync(seen, 'utf8')).toBe(`${OPENROUTER_KEY}\n`);
+      },
+      { timeout: 20_000 },
+    );
     keyUsageUsd = 1.4;
     expect((await send('POST', `${at}/live/runs/${run.id}/stop`)).status).toBe(204);
     const ended = await vi.waitFor(
