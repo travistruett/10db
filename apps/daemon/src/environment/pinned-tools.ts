@@ -146,14 +146,19 @@ export function liveTestDataDir(): string {
 }
 
 /**
- * The pinned copy of `tool` under `liveTestDataDir()`, fetched and verified if need be. The live tests
- * run on it, so a pin is verified on the release it names. Nothing else in that folder is removed.
+ * The copy of `release` under `liveTestDataDir()`, fetched and verified against its checksum if need
+ * be. Nothing else in that folder is removed.
  */
-export function ensureAgent(tool: AgentTool): Promise<string> {
-  return ensurePinned(liveTestDataDir(), AGENT_PINS[tool], {
+export function ensureRelease(release: AgentPin): Promise<string> {
+  return ensurePinned(liveTestDataDir(), release, {
     download: downloadFile,
     extract: extractWithTar,
   });
+}
+
+/** The pinned copy of `tool`. The live tests run on it, so a pin is verified on the release it names. */
+export function ensureAgent(tool: AgentTool): Promise<string> {
+  return ensureRelease(AGENT_PINS[tool]);
 }
 
 export interface PinnedToolsOptions {

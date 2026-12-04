@@ -49,9 +49,6 @@ export interface PinnedLaneRun {
   readonly laneBranch: string | null;
 }
 
-/** The `detail` key of a failed run's card naming the lane branch that holds its work. */
-export const LANE_BRANCH_DETAIL = 'laneBranch';
-
 /** A run's lane branch and the base it lands on. */
 export interface LaneBranch {
   readonly lane: string;

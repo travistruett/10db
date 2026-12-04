@@ -217,7 +217,7 @@ without it):
   G6: a model auto mode doesn't run reports `default`). On the floor the guard is today's whole guard. Where a
   judge runs, `guard/judged-rules.ts` hands it deploys, unreadable shell (unread words, a hidden redirection,
   `env -S`), a pipe into a shell and an `rm -r` the guard can't judge, plus WebFetch, WebSearch and a Monitor
-  socket (`ws`, which opens from Claude Code's own process like WebFetch) with the Web switch on, and the tools `guard/reviewed-tools.ts` lists for the pinned Claude Code. Those refusals still stand
+  socket (`ws`, which opens from Claude Code's own process like WebFetch) with the Web switch on, and the tools `guard/reviewed-tools.ts` lists. Those refusals still stand
   under an allow rule that covers the call, but for a deploy, which the builder's allow rule lets run: the hook
   settles it, so neither the classifier nor a card stands in its way, as an allow rule does in Claude Code
   (`decisions/2026-11-12-what-the-builder-allows-runs-as-in-claude-code.md`). They stand
@@ -1239,9 +1239,12 @@ guard task tests each one.
   classifier denial short enough to name whole. Against a hard deny the go-ahead is refused again, and the notice
   says so. A built-in safety check (`safetyCheck`) is shown with no Allow this: only the builder can run it, in a
   terminal.
-- **Reviewed tools go to the judge.** A tool the pinned Claude Code lists and 10db has reviewed as running inside
-  the session (`guard/reviewed-tools.ts`) is judged, not carded, where a judge runs; a Claude Code bump fails a repo
-  test until its tools are reviewed again. A tool no list names still asks under every judge.
+- **Reviewed tools go to the judge.** A tool 10db has reviewed as running inside the session
+  (`guard/reviewed-tools.ts`) is judged, not carded, where a judge runs. A Claude Code bump fails a repo test until
+  `review:claude-tools` has listed the tools of the last reviewed release and of the new one into
+  `guard/reviewed-tools.listing.json`, so the new names show in the diff, and `version` has moved to the pin
+  (`decisions/2026-12-04-a-claude-code-bump-lists-both-releases-tools.md`). The test can't prove a person read them,
+  and a release 10db adopts by itself brings no listing. A tool no list names still asks under every judge.
 - **The T3 gate ran on the Claude plan only.** Its rows (inline settings, a custom soft deny and its go-ahead, a
   deploy denied with and without an allow rule, the per-call mode, a safety check, a tracked file's delete, an MCP
   call) passed there; none ran on Bedrock in this build.

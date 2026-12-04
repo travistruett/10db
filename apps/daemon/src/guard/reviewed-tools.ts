@@ -7,13 +7,17 @@
  * A tool is listed only when it can be shown to act inside the session: `ReportFindings` takes
  * findings text and returns a count. `SendMessage` reaches other sessions, `Workflow` runs scripts
  * that start agents from Claude Code's own process, and `ListAgents` has no published contract, so
- * none of the three is listed. The release is the one `CLAUDE_CODE_VERIFIED_ON` pins; a repo test
- * fails when they differ, so a Claude Code bump brings its tools to review.
+ * none of the three is listed.
+ *
+ * `version` is the newest release whose list was compared with the one reviewed before it. It moves
+ * to a bumped `CLAUDE_CODE_VERIFIED_ON` only after `review:claude-tools` has written both lists'
+ * difference to `reviewed-tools.listing.json` and the new names have been read; a repo test fails
+ * while the two differ or the listing is not of the pinned release.
  */
 export const CLAUDE_TOOLS_REVIEWED: {
   readonly version: string;
   readonly tools: ReadonlySet<string>;
 } = {
-  version: '2.1.336',
+  version: '2.1.302',
   tools: new Set(['ReportFindings']),
 };

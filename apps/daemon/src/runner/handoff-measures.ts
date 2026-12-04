@@ -18,8 +18,7 @@ const REORIENT_TOOLS: ReadonlySet<string> = new Set([McpToolName.Commit, McpTool
 /**
  * Whether the session's own call is real work on the task: an edit, a commit or a recorded step that
  * was not refused. The calls a continuation makes before its first such call re-orient it. A nested
- * call is a subagent's where the agent has subagents, and otherwise the session's own, made inside
- * a code-mode script.
+ * call is a subagent's where the agent has subagents, and otherwise the session's own.
  */
 export function isReorientAct(call: ToolCallView, agent: { readonly subagents: boolean }): boolean {
   if (call.parentId !== null && agent.subagents) return false;
