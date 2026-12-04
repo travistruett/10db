@@ -2,7 +2,7 @@ import type { LimitName, ToolCallView } from '@10db/contracts';
 import type { ToolEntry } from './entry';
 
 // The words of a tool row (sessions UI spec §7.3 and §14), one pure table per kind. A row draws
-// `verb`, `target` in mono and `meta` dimmed (red when it failed); `name` is the whole row as a
+// `verb`, `target` in mono and `meta` dimmed; `name` is the whole row as a
 // screen reader says it.
 
 /** The Tabler icon a row draws, by name. */
@@ -24,7 +24,6 @@ export interface ToolRowWords {
   readonly verb: string;
   readonly target: string | null;
   readonly meta: string | null;
-  readonly tone: 'dimmed' | 'red';
   readonly name: string;
 }
 
@@ -231,17 +230,24 @@ export function toolRowWords(call: ToolCallView, nested = 0): ToolRowWords {
     // 10db's own reason is already in its meta; another denier's reason follows it.
     const reason = call.deniedBy === '10db' ? null : call.refusal;
     const why = [meta ?? 'denied', reason].filter((p) => p !== null && p !== '');
-    return { ...kind, meta, tone: 'dimmed', name: [said, ...why].join(', ') };
+    return { ...kind, meta, name: [said, ...why].join(', ') };
   }
   const failed = call.status === 'failed' || (call.kind === 'mcp' && call.error !== null);
   const spoken = kind.spoken === undefined ? kind.meta : kind.spoken;
   const status = failed ? `${said}, failed` : said;
+  // A call the agent tried that did not work is routine (a file that is not there): a quiet word on a dimmed
+  // row, never red, which is for what the builder must act on. A command's exit code already says it.
+  const meta =
+    !failed || (call.kind === 'command' && kind.meta !== null)
+      ? kind.meta
+      : kind.meta === null
+        ? 'failed'
+        : `failed · ${kind.meta}`;
   return {
     icon: kind.icon,
     verb: kind.verb,
     target: kind.target,
-    meta: kind.meta,
-    tone: failed ? 'red' : 'dimmed',
+    meta,
     name: spoken === null ? status : `${status}${kind.metaJoin ?? ', '}${spoken}`,
   };
 }

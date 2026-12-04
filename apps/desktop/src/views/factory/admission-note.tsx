@@ -36,7 +36,7 @@ export function AdmissionNote() {
   if (first === undefined) return null;
   const pill = pillFor(first, host?.name ?? 'Mac');
   return (
-    <HoverCard width={320} position="bottom-end" withArrow shadow="md" openDelay={150}>
+    <HoverCard width={320} position="bottom-end" withArrow shadow="float" openDelay={150}>
       <HoverCard.Target>
         <Badge
           component="button"

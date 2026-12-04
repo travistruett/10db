@@ -18,7 +18,7 @@ export function CardSurface({
   const marker = selected ? { [SELECTED_CARD_ATTRIBUTE]: true } : {};
   if (framed)
     return (
-      <Paper withBorder p="md" shadow="xs" {...marker}>
+      <Paper withBorder p="md" shadow="lift" {...marker}>
         {children}
       </Paper>
     );

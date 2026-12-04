@@ -110,7 +110,20 @@ const variantColorResolver: VariantColorsResolver = (input) => {
   return input.variant === 'filled' ? { ...colors, color: 'var(--mantine-color-body)' } : colors;
 };
 
+/**
+ * The elevation scale, named for what a thing is: `edge` is the content pane's inner shade, the subtlest; `lift` a
+ * small step up (a Board card, a raised panel, a scroll edge, a sticky bar, a docked card); `float` what floats
+ * above the page (menus, popovers, hover cards, tooltips, a dragged card). New shadows use these, as
+ * `var(--tendb-shadow-*)` in a stylesheet or `shadow="lift"` on a Mantine component.
+ */
+export const Elevation = { Edge: 'edge', Lift: 'lift', Float: 'float' } as const;
+
 export const theme = createTheme({
+  shadows: {
+    [Elevation.Edge]: 'var(--tendb-shadow-edge)',
+    [Elevation.Lift]: 'var(--tendb-shadow-lift)',
+    [Elevation.Float]: 'var(--tendb-shadow-float)',
+  },
   colors: {
     dark,
     gray,
@@ -187,7 +200,7 @@ export const theme = createTheme({
     // Level 1 of the elevation is `<Paper variant="raised">`, drawn in `paper.module.css` (DESIGN.md, Elevation).
     Paper: Paper.extend({ classNames: paper }),
     // Level 2: what floats above the page. Menus, hover cards and select lists are popovers, so they all take it.
-    Popover: Popover.extend({ defaultProps: { shadow: 'md' } }),
+    Popover: Popover.extend({ defaultProps: { shadow: 'float' } }),
     SegmentedControl: SegmentedControl.extend({ classNames: segmented }),
     Tooltip: Tooltip.extend({ classNames: tooltip }),
     NavLink: NavLink.extend({
@@ -240,7 +253,7 @@ function boardVariables(
 
 /**
  * Level 1 of the elevation, a self-contained thing the builder scans as a unit (DESIGN.md, Elevation):
- * one Selenized step lighter than the body in dark, the body's own tone in light, and the `xs` shadow.
+ * one Selenized step lighter than the body in dark, the body's own tone in light, and the `lift` shadow.
  */
 function elevationVariables(
   variant: SelenizedVariant,
@@ -248,7 +261,7 @@ function elevationVariables(
 ): Record<string, string> {
   return {
     '--tendb-color-card': scheme === 'dark' ? variant.bg1 : variant.bg0,
-    '--tendb-elevation-raised': 'var(--mantine-shadow-xs)',
+    '--tendb-elevation-raised': 'var(--tendb-shadow-lift)',
   };
 }
 
@@ -300,6 +313,14 @@ export const cssVariablesResolver: CSSVariablesResolver = (t) => {
     variables: {
       '--tendb-width-reading': rem(CONTENT_WIDTH_PX[ContentWidth.Reading]),
       '--tendb-width-page': rem(CONTENT_WIDTH_PX[ContentWidth.Page]),
+      // The elevation scale (`Elevation`): a darker shade of the content's own tone for the edge, and two steps up.
+      '--tendb-shade-edge':
+        'color-mix(in srgb, color-mix(in srgb, var(--mantine-color-body), black 45%) 40%, transparent)',
+      '--tendb-shadow-edge': 'inset 0 0 3px var(--tendb-shade-edge)',
+      '--tendb-shadow-lift':
+        '0 1px 3px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.32)), 0 1px 2px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.2))',
+      '--tendb-shadow-float':
+        '0 8px 24px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.45)), 0 2px 6px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.3))',
     },
     light: {
       ...schemeVariables(names, SelenizedLight),
