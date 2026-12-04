@@ -115,29 +115,10 @@ export async function resolveLaneOwner(
         kind: 'none',
         why: `${ref.commit} is already on ${run.branch}, so it has landed and there is nothing to wait for. Carry on.`,
       };
-<<<<<<< 55c67347967fda47f5e36da24891f8ac09e2b885
-    const [owner] = (await lanesHolding(deps.git, checkout, ref.commit)).flatMap(
-      (branch) => ownerOfBranch(deps.db, run.projectId, branch, run.taskId) ?? [],
+    const holders = (await lanesHolding(deps.git, checkout, ref.commit)).flatMap(
+      (branch) => ownerRunOfBranch(deps.db, run.projectId, branch, run.taskId) ?? [],
     );
-||||||| 2614ed0ca
-    const lanes = await deps.git.localBranches(checkout, LANE_BRANCH_PREFIX);
-    const holders: TaskId[] = [];
-    for (const lane of lanes) {
-      if (!(await deps.git.isAncestor(checkout, ref.commit, lane.sha))) continue;
-      const owner = ownerOfBranch(deps.db, run.projectId, lane.name, run.taskId);
-      if (owner !== null) holders.push(owner);
-    }
-    const [owner] = holders;
-=======
-    const lanes = await deps.git.localBranches(checkout, LANE_BRANCH_PREFIX);
-    const holders: LaneRun[] = [];
-    for (const lane of lanes) {
-      if (!(await deps.git.isAncestor(checkout, ref.commit, lane.sha))) continue;
-      const holder = ownerRunOfBranch(deps.db, run.projectId, lane.name, run.taskId);
-      if (holder !== undefined) holders.push(holder);
-    }
     const [owner] = holders.sort(byAge);
->>>>>>> 92baa78a6ca51bff51035b73620f8f661769f59d
     return owner === undefined
       ? {
           kind: 'none',
