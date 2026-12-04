@@ -77,11 +77,11 @@ export function stepIndexOf(state: PassCopyState): number {
 
 /**
  * What the copy waits for while the queue holds its setup session, in the scheduler's own words:
- * "The setup session for orgtools's app waits for the Mac to be less busy."
+ * "Setup for orgtools's copy is waiting for the Mac to be less busy."
  */
 export function copyWaitWords(wait: Pick<QueueWait, 'line'>, name: string): string {
   // A sentence never starts with a project's name, which is often lowercase.
-  return `The setup session for ${name}'s app waits ${wait.line}.`;
+  return `Setup for ${name}'s copy is waiting ${wait.line}.`;
 }
 
 /** "5 s", "1 min 5 s": how long a step has run, said only once it has run past two seconds. */
