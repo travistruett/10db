@@ -2778,8 +2778,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       folderHold,
       clock,
     }),
-    carryOn: (chatId, text) => {
-      chat.carryOn(chatId, text);
+    carryOn: (chatId, text, shown) => {
+      chat.carryOn(chatId, text, shown);
     },
     log: logger.child({ component: 'chat-work' }),
     now: () => clock.now(),
@@ -2822,8 +2822,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       judge,
       composeServices: (project) => readComposeServices(git, project),
       readCommitted: (project, checkout) => readCommitted(git, project, checkout),
-      firstChange: (chatId) => {
-        chatWork.firstChange(chatId);
+      firstChange: (chatId, kind) => {
+        chatWork.firstChange(chatId, kind);
       },
     }),
   );

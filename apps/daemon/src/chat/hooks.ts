@@ -24,6 +24,7 @@ import {
   type ProjectId,
   type TrustPolicy,
   type ChatId,
+  type FirstChangeKind,
   WorkPlace,
 } from '@10db/contracts';
 import {
@@ -284,7 +285,7 @@ export interface ChatHooksDeps {
   /** Where the chat's tools find the session that calls them. */
   readonly live: ChatLiveSessions;
   /** A reading session's first change: asks the builder where the work happens. */
-  readonly firstChange?: (chatId: ChatId) => void;
+  readonly firstChange?: (chatId: ChatId, kind: FirstChangeKind) => void;
 }
 
 /** A builder message's words for the session: under its id, with each picture not sent as a block named by path. */
@@ -590,7 +591,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
             .join(' and ') || 'something else',
         root,
         checkout: launch.cwd,
-        firstChange: () => deps.firstChange?.(chat.id),
+        firstChange: (kind) => deps.firstChange?.(chat.id, kind),
       };
       // A chat's sandbox lets one command ask to run outside it, each judged by the hook and then the builder:
       // Claude's flagged command, or Codex's sandbox escalation. Full access has no sandbox.

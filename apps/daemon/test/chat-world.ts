@@ -232,8 +232,8 @@ export function chatWorld(
     firstStartAfterMove,
     move: opts.move === undefined ? NO_MOVE : opts.move({ state }),
     facts: opts.facts === undefined ? NO_FACTS : opts.facts({ state, folderHold, clock }),
-    carryOn: (chatId, text) => {
-      chatService?.carryOn(chatId, text);
+    carryOn: (chatId, text, shown) => {
+      chatService?.carryOn(chatId, text, shown);
     },
     log: silentLogger,
     now: () => clock.now(),
@@ -260,8 +260,8 @@ export function chatWorld(
       clock,
       composeServices: () => Promise.resolve(null),
       readCommitted: () => null,
-      firstChange: (chatId) => {
-        work.firstChange(chatId);
+      firstChange: (chatId, kind) => {
+        work.firstChange(chatId, kind);
       },
       ...(opts.tendb === undefined ? {} : { judge: opts.tendb({ store }) }),
     }),

@@ -401,7 +401,7 @@ test('a session on a new branch: the first change asks, the move cuts a worktree
   await scan(page, [1280, 900], 'the work bar');
 
   // On a New Branch: the same conversation carries on in a worktree, which is the root of its edits.
-  await workBar(page).getByRole('button', { name: 'On a New Branch' }).click();
+  await workBar(page).getByRole('button', { name: 'A new branch' }).click();
   await expect(page.getByText('Wrote the notes.')).toBeVisible();
   await expect(workBar(page)).toHaveCount(0);
   const worktree = await worktreeOf(request, 'sessions-branch');
@@ -484,7 +484,7 @@ test('the question survives a reload, 1 answers it, and the next session offers 
   await expect(page.getByText('Reading the todo list first.')).toBeVisible();
   await expect(
     workBar(page).getByText(
-      'You chose Here last time in this project. Press Enter to choose it again.',
+      'You chose your checkout last time in this project. Press Enter to choose it again.',
     ),
   ).toBeVisible();
   await expect(workBar(page)).toBeFocused();
@@ -510,7 +510,7 @@ test('Archive on a dirty worktree lists what would be lost, deletes it on the bu
   await openProject(page, request, 'sessions-archive');
   await startSession(page, 'Edit then archive');
   await expect(workBar(page)).toBeVisible();
-  await workBar(page).getByRole('button', { name: 'On a New Branch' }).click();
+  await workBar(page).getByRole('button', { name: 'A new branch' }).click();
   await expect(page.getByText('Wrote the dirty notes.')).toBeVisible();
   const worktree = await worktreeOf(request, 'sessions-archive');
   writeFileSync(join(worktree, 'scratch.txt'), 'not committed\n');

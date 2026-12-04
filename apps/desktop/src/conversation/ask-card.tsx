@@ -5,13 +5,13 @@ import {
   type InboxOption,
 } from '@10db/contracts';
 import { Button, Divider, Group, Kbd, Paper, Stack, Text, TextInput, Tooltip } from '@mantine/core';
-import { IconShieldHalf } from '@tabler/icons-react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { DaemonRequestError } from '../daemon/client';
 import { useAnswerInbox } from '../daemon/queries';
 import { CommandBlock } from '../views/inbox/command-block';
 import { optionLabel } from '../views/inbox/permission-labels';
 import { WAITING_CARD_ATTRIBUTE } from './escape';
+import { WAITING_BORDER, WaitingDot } from './waiting-mark';
 
 // Every ask a conversation's session raises (a limit, a push, a command outside the sandbox) is this card,
 // docked where the composer was: the question, its options, and a line to tell the agent what to do instead.
@@ -102,21 +102,18 @@ export function AskCard({
       {...{ [WAITING_CARD_ATTRIBUTE]: true }}
       role="group"
       aria-label={item.title}
-      withBorder
       radius="md"
       p="md"
       onKeyDown={onKeyDown}
-      style={{ background: 'var(--tendb-color-card, var(--mantine-color-default))' }}
+      style={{
+        background: 'var(--tendb-color-card, var(--mantine-color-default))',
+        border: WAITING_BORDER,
+      }}
     >
       <Stack gap="sm">
         <Group gap="xs" wrap="nowrap" align="flex-start">
-          <IconShieldHalf
-            size={18}
-            stroke={1.75}
-            color="var(--mantine-color-orange-6)"
-            aria-hidden
-          />
           <Text fw={700} size="sm" style={{ flex: 1, overflowWrap: 'anywhere' }}>
+            <WaitingDot />
             {item.title}
           </Text>
           {queued > 0 ? (

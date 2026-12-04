@@ -1,6 +1,12 @@
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { ChatToolName, JudgeKind, ShapeToolName, WorkPlace } from '@10db/contracts';
+import {
+  ChatToolName,
+  FirstChangeKind,
+  JudgeKind,
+  ShapeToolName,
+  WorkPlace,
+} from '@10db/contracts';
 import {
   editPathOf,
   isEditTool,
@@ -79,7 +85,7 @@ export interface ChatPlace {
   /** The builder's checkout. */
   readonly checkout: string;
   /** The first change was asked for: records the question and stops the turn. */
-  firstChange(): void;
+  firstChange(kind: FirstChangeKind): void;
 }
 
 /** What a chat's agent reads when it calls a tool after its turn ended, or from another session. */
@@ -195,7 +201,7 @@ export function judgeChatCall(
     if (folder.place === 'moving' && firstChangeOf(call) !== null) return deny(CHAT_MOVING);
     // The first change asks where the work happens, and is refused until the builder answers.
     if ((folder.place === null || folder.place === 'choosing') && firstChangeOf(call) !== null) {
-      folder.firstChange();
+      folder.firstChange(outside ? FirstChangeKind.Command : FirstChangeKind.Edit);
       return deny(WAITING_FOR_CHOICE);
     }
   }
