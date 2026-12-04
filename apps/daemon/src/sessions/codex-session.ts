@@ -42,7 +42,7 @@ import {
   rateLimitEvents,
 } from './codex-mapping';
 import { CODEX_COMMANDS, codexCommandOf, type CodexCommandCall } from './codex-commands';
-import { maskedProse } from '../pictures';
+import { escalationLogText } from './escalation-log-text';
 import { answerCommandApproval, type EscalationAnswer } from './codex-escalation';
 import {
   BUILDER_REVIEWS,
@@ -1115,10 +1115,6 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     }
   };
 
-  /** A command or reason as the log keeps it: addresses, query strings and secrets masked, one line, cut short. */
-  const logged = (text: string | null | undefined): string =>
-    maskedProse((text ?? '').replace(/\s+/g, ' ').trim()).slice(0, 200);
-
   /**
    * Answers one request to run a blocked command outside the sandbox. A decline with a reason is steered
    * into the turn, since Codex's decline tells the model nothing; a request Codex stopped waiting on is not.
@@ -1134,8 +1130,8 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     const asked = {
       chatId: spec.conversationId,
       requestId: id,
-      command: logged(request.data.command),
-      justification: logged(request.data.reason),
+      command: escalationLogText(request.data.command),
+      justification: escalationLogText(request.data.reason),
     };
     log.info(asked, 'codex asked to run a command outside the sandbox');
     let answer: EscalationAnswer;
