@@ -45,9 +45,12 @@ function bodyWithoutCall(body: string, call: string | null): string {
 export function AskCard({
   item,
   queued,
+  agentLabel,
   onAnswered,
 }: {
   readonly item: InboxItemDto;
+  /** The conversation's agent (Claude or Codex); unknown, the line says no name. */
+  readonly agentLabel?: string | undefined;
   /** Other cards waiting behind this one. */
   readonly queued: number;
   readonly onAnswered?: () => void;
@@ -155,8 +158,16 @@ export function AskCard({
         <TextInput
           variant="unstyled"
           size="xs"
-          aria-label="Tell Claude what to do instead"
-          placeholder="Or tell Claude what to do instead…"
+          aria-label={
+            agentLabel === undefined
+              ? 'Say what to do instead'
+              : `Tell ${agentLabel} what to do instead`
+          }
+          placeholder={
+            agentLabel === undefined
+              ? 'Or say what to do instead…'
+              : `Or tell ${agentLabel} what to do instead…`
+          }
           ref={field}
           value={note}
           onChange={(event) => {

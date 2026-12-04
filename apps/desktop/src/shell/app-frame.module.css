@@ -10,12 +10,6 @@
   --shell-bar-height: 44px;
   --shell-bar-divider-inset: 12px;
   --shell-box-radius: 10px;
-  /* The box's inner shade: a darker shade of the content's own tone, faint and narrow. */
-  --shell-inset-shade: color-mix(
-    in srgb,
-    color-mix(in srgb, var(--mantine-color-body), black 45%) 40%,
-    transparent
-  );
   position: relative;
   display: grid;
   height: 100dvh;
@@ -222,7 +216,7 @@
   border-radius: var(--shell-box-radius);
   box-shadow:
     0 0 0 1px var(--mantine-color-default-border),
-    inset 0 0 3px var(--shell-inset-shade);
+    var(--tendb-shadow-edge);
 }
 
 /* Inside the column, what a view fills: it holds the scroll, so the window never scrolls. */

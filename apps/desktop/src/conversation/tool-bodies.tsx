@@ -96,9 +96,12 @@ export function CommandBody({
   const [full, setFull] = useState<string | null>(null);
   const tail = peek ? call.outputTail.split('\n').slice(-PEEK_LINES).join('\n') : call.outputTail;
   const cut = call.outputBytes > new TextEncoder().encode(call.outputTail).length;
+  // A denied or silent command has no output: no empty box.
+  const text = full ?? tail;
+  if (text === '' && !cut) return null;
   return (
     <Stack gap={4}>
-      <Output testId="command-output">{full ?? tail}</Output>
+      {text === '' ? null : <Output testId="command-output">{text}</Output>}
       {cut && full === null && (
         <Group gap={6}>
           <Text size="xs" c="dimmed">
@@ -176,6 +179,19 @@ export function EditBody({
       </Group>
       {patch !== null && <Output>{patch}</Output>}
     </Stack>
+  );
+}
+
+/** What an opened read adds to its row: the lines it read. A search's row already says its pattern and matches. */
+export function ReadDetail({ call }: { readonly call: Call<'read'> }) {
+  if (call.range === null) return null;
+  const { offset, limit } = call.range;
+  return (
+    <Text size="xs" c="dimmed">
+      {limit === null
+        ? `From line ${String(offset + 1)}`
+        : `Lines ${String(offset + 1)}–${String(offset + limit)}`}
+    </Text>
   );
 }
 

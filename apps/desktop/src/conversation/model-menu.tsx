@@ -34,6 +34,13 @@ export interface ModelMenuProps {
 }
 
 /**
+ * Where a model menu opens: flipped to the other side of its chip or shifted when the window has no room. It does
+ * not scroll: a submenu (Effort, More Models) is drawn inside the dropdown and would be clipped by it, and the
+ * lists are short (More Models scrolls its own).
+ */
+export const MENU_FITS_WINDOW = { flip: true, shift: true } as const;
+
+/**
  * The model and effort a conversation's next turn runs on, as one chip in the composer: a menu of the
  * account's models, an Effort submenu listing what the model in use offers, and More models, searchable.
  */
@@ -89,6 +96,7 @@ export function ModelMenu({
             opened={opened && !off}
             onChange={setOpened}
             position="top-start"
+            middlewares={MENU_FITS_WINDOW}
             width={240}
             withinPortal
             closeOnItemClick={false}
