@@ -128,85 +128,90 @@ function merged(url: string): void {
 const followOnNotice = () =>
   w.h.notices().find((n) => n.key === `pass-follow-on:${w.opened.pass.id}`);
 
+/**
+ * Waits for the follow-on notice. A close, a follow-on pass's opening and its git work run on the
+ * job queue, so under a full parallel run they take far longer than alone: the deadline is the
+ * room for that load, and the suite's timeout is set above it.
+ */
+const FOLLOW_ON_DEADLINE_MS = 60_000;
+const awaitFollowOnNotice = () => waitFor(followOnNotice, FOLLOW_ON_DEADLINE_MS);
+
 /** No card is stored for it: the follow-on is a notice. */
 const followOnCards = () =>
   listInbox(w.h.store.db, {}).filter((i) =>
     i.title.includes('closed when its pull request merged'),
   );
 
-describe('a pull request that merges while its pass is open', () => {
-  // A close, a follow-on pass's opening and a settle: room for a full run's load.
-  it(
-    'closes with no gate or push, and carries the unfinished page and later sign-offs to a stacked follow-on pass',
-    { timeout: 120_000 },
-    async () => {
-      const { deps } = await world(undefined, { pageCap: 6 });
-      // As the daemon wires it: a carry-over that finished looks at its pass again. Without it the
-      // pass settles only if the settle the follow-on's stacking queues runs after the notice posts.
-      unsubscribe();
-      unsubscribe = subscribeMergedPasses(
-        w.h.bus,
-        w.h.store.db,
-        createPassCloses({
-          ...deps,
-          carriedOver: (passId) => {
-            queuePassSettle(w.h.ctx, passId, settleClosedPass);
-          },
-        }),
-      );
-      settingsSignedOff();
-      const { url, pushed } = await opened();
-      // A page signed off after the push.
-      w.commit('src/settings/old.tsx', 'signed off later\n');
-      const tip = w.git$('rev-parse', w.branch);
-      const turn = w.startTurn(w.people);
-      w.write('src/people/page.tsx', 'people, unfinished\n');
-      w.endTurn(turn);
-      await keepTurnWork(w.deps, { workstreamId: w.runOf(w.people), turnId: turn.id });
-      // GitHub squash-merged the pull request as pushed.
-      const squash = w.h.origin$('commit-tree', '-p', 'main', '-m', 'squash', `${pushed}^{tree}`);
-      w.h.origin$('update-ref', 'refs/heads/main', squash);
-      const settles = subscribePassSettles(w.h.bus, w.h.ctx);
+// The first test waits twice at the deadline (the notice, then the settle) after its setup, so the
+// suite's timeout is above both waits and a saturated run fails on a named wait, not on the clock.
+describe('a pull request that merges while its pass is open', { timeout: 180_000 }, () => {
+  it('closes with no gate or push, and carries the unfinished page and later sign-offs to a stacked follow-on pass', async () => {
+    const { deps } = await world(undefined, { pageCap: 6 });
+    // As the daemon wires it: a carry-over that finished looks at its pass again. Without it the
+    // pass settles only if the settle the follow-on's stacking queues runs after the notice posts.
+    unsubscribe();
+    unsubscribe = subscribeMergedPasses(
+      w.h.bus,
+      w.h.store.db,
+      createPassCloses({
+        ...deps,
+        carriedOver: (passId) => {
+          queuePassSettle(w.h.ctx, passId, settleClosedPass);
+        },
+      }),
+    );
+    settingsSignedOff();
+    const { url, pushed } = await opened();
+    // A page signed off after the push.
+    w.commit('src/settings/old.tsx', 'signed off later\n');
+    const tip = w.git$('rev-parse', w.branch);
+    const turn = w.startTurn(w.people);
+    w.write('src/people/page.tsx', 'people, unfinished\n');
+    w.endTurn(turn);
+    await keepTurnWork(w.deps, { workstreamId: w.runOf(w.people), turnId: turn.id });
+    // GitHub squash-merged the pull request as pushed.
+    const squash = w.h.origin$('commit-tree', '-p', 'main', '-m', 'squash', `${pushed}^{tree}`);
+    w.h.origin$('update-ref', 'refs/heads/main', squash);
+    const settles = subscribePassSettles(w.h.bus, w.h.ctx);
 
-      merged(url);
-      await waitFor(() => followOnNotice() !== undefined, 60_000);
-      await w.h.jobs.idle();
-      await waitFor(
-        () => getPass(w.h.store.db, w.opened.pass.id).state === PassState.Settled,
-        60_000,
-      );
-      await w.h.jobs.idle();
-      settles();
+    merged(url);
+    await awaitFollowOnNotice();
+    await w.h.jobs.idle();
+    await waitFor(
+      () => getPass(w.h.store.db, w.opened.pass.id).state === PassState.Settled,
+      FOLLOW_ON_DEADLINE_MS,
+    );
+    await w.h.jobs.idle();
+    settles();
 
-      const db = w.h.store.db;
-      const a = w.opened.pass;
-      expect(getBatch(db, a.batchId).state).toBe('SHIPPED');
-      // No gate ran (it would have failed and reopened the pass), and nothing was pushed again.
-      expect(w.h.origin$('rev-parse', w.branch)).toBe(pushed);
-      expect(w.h.gh.prCreates()).toHaveLength(1);
-      expect(followOnCards()).toEqual([]);
-      expect(followOnNotice()).toMatchObject({ tone: 'info', taskId: null });
-      const followOnPassId = getTask(db, w.people.id).passId;
-      if (!followOnPassId) throw new Error('no follow-on pass');
-      const b = getPass(db, followOnPassId);
-      expect(followOnNotice()?.body).toContain(`carried over to pass "${b.name}"`);
-      expect(b.state).toBe(PassState.Open);
-      expect(b.startSha).toBe(tip);
-      expect(getPassProgress(db, b.id).stackedOn).toBe(a.id);
-      expect(b.pageCap).toBe(6);
-      expect(getTask(db, w.people.id).passId).toBe(b.id);
-      // The follow-on pass took the base in by a merge that changes no file: its pull request shows
-      // the later sign-offs and its own pages, not the merged pass's commits.
-      const head = w.git$('rev-parse', `refs/heads/${getBatch(db, b.batchId).branch ?? ''}`);
-      expect(w.git$('rev-parse', `${head}^2`)).toBe(squash);
-      expect(w.git$('rev-parse', `${head}^{tree}`)).toBe(w.git$('rev-parse', `${tip}^{tree}`));
-      expect(getPassProgress(db, b.id).notices).toEqual([]);
-      // The unfinished page's work is back, in the follow-on pass's own copy.
-      const copy = getBatch(db, b.batchId).worktreePath;
-      if (copy === null) throw new Error('the follow-on pass has no copy');
-      expect(readFileSync(join(copy, 'src/people/page.tsx'), 'utf8')).toBe('people, unfinished\n');
-    },
-  );
+    const db = w.h.store.db;
+    const a = w.opened.pass;
+    expect(getBatch(db, a.batchId).state).toBe('SHIPPED');
+    // No gate ran (it would have failed and reopened the pass), and nothing was pushed again.
+    expect(w.h.origin$('rev-parse', w.branch)).toBe(pushed);
+    expect(w.h.gh.prCreates()).toHaveLength(1);
+    expect(followOnCards()).toEqual([]);
+    expect(followOnNotice()).toMatchObject({ tone: 'info', taskId: null });
+    const followOnPassId = getTask(db, w.people.id).passId;
+    if (!followOnPassId) throw new Error('no follow-on pass');
+    const b = getPass(db, followOnPassId);
+    expect(followOnNotice()?.body).toContain(`carried over to pass "${b.name}"`);
+    expect(b.state).toBe(PassState.Open);
+    expect(b.startSha).toBe(tip);
+    expect(getPassProgress(db, b.id).stackedOn).toBe(a.id);
+    expect(b.pageCap).toBe(6);
+    expect(getTask(db, w.people.id).passId).toBe(b.id);
+    // The follow-on pass took the base in by a merge that changes no file: its pull request shows
+    // the later sign-offs and its own pages, not the merged pass's commits.
+    const head = w.git$('rev-parse', `refs/heads/${getBatch(db, b.batchId).branch ?? ''}`);
+    expect(w.git$('rev-parse', `${head}^2`)).toBe(squash);
+    expect(w.git$('rev-parse', `${head}^{tree}`)).toBe(w.git$('rev-parse', `${tip}^{tree}`));
+    expect(getPassProgress(db, b.id).notices).toEqual([]);
+    // The unfinished page's work is back, in the follow-on pass's own copy.
+    const copy = getBatch(db, b.batchId).worktreePath;
+    if (copy === null) throw new Error('the follow-on pass has no copy');
+    expect(readFileSync(join(copy, 'src/people/page.tsx'), 'utf8')).toBe('people, unfinished\n');
+  });
 
   it('with every page signed off, pushes the later sign-offs and opens a follow-on pull request', async () => {
     await world();
@@ -221,7 +226,7 @@ describe('a pull request that merges while its pass is open', () => {
     w.h.origin$('update-ref', 'refs/heads/main', squash);
 
     merged(url);
-    await waitFor(() => followOnNotice() !== undefined);
+    await awaitFollowOnNotice();
     await w.h.jobs.idle();
 
     const db = w.h.store.db;
@@ -272,7 +277,7 @@ describe('a pull request that merges while its pass is open', () => {
     });
     await w.h.jobs.idle();
     await w.h.jobs.idle();
-    await waitFor(() => followOnNotice() !== undefined, 60_000);
+    await awaitFollowOnNotice();
 
     expect(getPass(w.h.store.db, w.opened.pass.id).state).toBe(PassState.Closed);
   });
@@ -344,7 +349,7 @@ describe('a pull request that merges while its pass is open', () => {
     await before(deps);
 
     createPassCloses({ ...deps, ...w.restart() }).resume();
-    await waitFor(() => followOnNotice() !== undefined);
+    await awaitFollowOnNotice();
     await w.h.jobs.idle();
 
     const db = w.h.store.db;
@@ -360,7 +365,7 @@ describe('a pull request that merges while its pass is open', () => {
     const { url } = await opened();
     merged(url);
     createPassCloses(deps).resume();
-    await waitFor(() => followOnNotice() !== undefined);
+    await awaitFollowOnNotice();
     await w.h.jobs.idle();
     const db = w.h.store.db;
     const placed = getTask(db, w.people.id).passId;
@@ -399,7 +404,7 @@ describe('a pull request that merges while its pass is open', () => {
     await expect(
       closes.close(w.opened.pass.id, { token: shown.token, pages: [], files: [], shared: [] }),
     ).rejects.toThrow(/merged/);
-    await waitFor(() => followOnNotice() !== undefined);
+    await awaitFollowOnNotice();
     expect(getPass(w.h.store.db, w.opened.pass.id).state).toBe(PassState.Closed);
   });
 });
