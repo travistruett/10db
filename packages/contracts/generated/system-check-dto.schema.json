@@ -124,6 +124,9 @@
           "pinned": {
             "type": "string"
           },
+          "running": {
+            "type": "string"
+          },
           "state": {
             "type": "string",
             "enum": [
@@ -143,17 +146,70 @@
               "string",
               "null"
             ]
+          },
+          "newerMajor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lastUpdatedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "setAside": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "version",
+                  "reason"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "tool",
           "label",
           "pinned",
+          "running",
           "state",
           "problem",
-          "newerRelease"
+          "newerRelease",
+          "newerMajor",
+          "lastUpdatedAt",
+          "setAside"
         ]
       }
+    },
+    "agentUpdates": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "isDefault": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled",
+        "isDefault"
+      ]
     },
     "benchmarkSync": {
       "default": null,

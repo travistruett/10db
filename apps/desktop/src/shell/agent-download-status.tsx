@@ -13,7 +13,7 @@ export function AgentDownloadStatus() {
   return (
     <>
       {fetching.map((agent) => {
-        const name = `${agent.label} ${agent.pinned}`;
+        const name = `${agent.label} ${agent.running}`;
         return (
           <Tooltip
             key={agent.tool}

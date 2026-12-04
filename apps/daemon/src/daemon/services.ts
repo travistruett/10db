@@ -214,7 +214,13 @@ import {
   type Shipper,
   watchpointHitsOf,
 } from '../delivery';
-import { markGhRequired, withAgentStatus, type AgentTools } from '../environment';
+import {
+  agentUpdateSetting,
+  markGhRequired,
+  setAgentUpdateChoice,
+  withAgentStatus,
+  type AgentTools,
+} from '../environment';
 import type { EventBus, LiveFrames, StateStore } from '../events';
 import { inspectFolder, proposeAreas, proposeSetupAreas, type AreaNamer } from '../folders';
 import { dropPendingPageLabels } from './page-label-guess';
@@ -575,6 +581,31 @@ export function createServices(deps: {
   const turnFiles = createTurnFiles(deps.git);
   // The tool check and gh's login are probed on the first request and on a recheck, never otherwise.
   let lastCheck: Promise<SystemCheckDto> | null = null;
+  async function readSystemCheck(recheck: boolean): Promise<SystemCheckDto> {
+    if (recheck || lastCheck === null) {
+      const probing = deps.systemCheck();
+      lastCheck = probing;
+      // A failed probe is not remembered, so the next request tries again.
+      probing.catch(() => {
+        if (lastCheck === probing) lastCheck = null;
+      });
+    }
+    // A recheck starts fetching again a copy that failed and asks upstream for its newest release; the
+    // answer says a copy is fetching rather than waiting on its download.
+    if (recheck) await deps.agents?.retry();
+    const checked = markGhRequired(
+      await lastCheck,
+      listActiveProjects(db).some((p) => p.delivery === Delivery.PullRequest),
+    );
+    return {
+      // The pinned copies are read per request: they are fetched in the background and upstream moves on.
+      ...(deps.agents
+        ? withAgentStatus(checked, deps.agents.statuses(), agentUpdateSetting(db))
+        : checked),
+      // Read per request: the tool check is kept from the first request until a recheck, but a sync can fail or recover at any time.
+      benchmarkSync: syncWarning(deps.benchmarks.status()),
+    };
+  }
 
   /**
    * A task that lands in a branch other than its project's base is built from that branch, so it has
@@ -1249,28 +1280,16 @@ export function createServices(deps: {
     subscribe: (listener) => deps.bus.subscribe(listener),
     subscribeLive: (listener) => deps.liveFrames.subscribe(listener),
     codexFeatures: () => deps.codexFeatures(),
-    systemCheck: async ({ recheck }) => {
-      if (recheck || lastCheck === null) {
-        const probing = deps.systemCheck();
-        lastCheck = probing;
-        // A failed probe is not remembered, so the next request tries again.
-        probing.catch(() => {
-          if (lastCheck === probing) lastCheck = null;
-        });
-      }
-      // A recheck starts fetching again a copy that failed and asks upstream for its newest release; the
-      // answer says a copy is fetching rather than waiting on its download.
-      if (recheck) await deps.agents?.retry();
-      const checked = markGhRequired(
-        await lastCheck,
-        listActiveProjects(db).some((p) => p.delivery === Delivery.PullRequest),
-      );
-      return {
-        // The pinned copies are read per request: they are fetched in the background and upstream moves on.
-        ...(deps.agents ? withAgentStatus(checked, deps.agents.statuses()) : checked),
-        // Read per request: the tool check is kept from the first request until a recheck, but a sync can fail or recover at any time.
-        benchmarkSync: syncWarning(deps.benchmarks.status()),
-      };
+    systemCheck: ({ recheck }) => readSystemCheck(recheck),
+    setAgentUpdates: async (enabled) => {
+      setAgentUpdateChoice(deps.state, enabled);
+      // Turned on, upstream is asked at once rather than at the next poll.
+      if (agentUpdateSetting(db).enabled) await deps.agents?.retry();
+      return readSystemCheck(false);
+    },
+    fetchAgentAgain: async (tool) => {
+      await deps.agents?.fetchAgain(tool);
+      return readSystemCheck(false);
     },
     yourWatchpoints: () => readYourWatchpoints(db),
     setYourWatchpoints(watchpoints) {

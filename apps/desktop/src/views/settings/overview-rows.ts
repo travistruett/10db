@@ -192,11 +192,11 @@ export function catalogueState(status: CatalogueStatusDto, now: number): RowStat
 export function agentState(agent: AgentCopy): RowState {
   switch (agent.state) {
     case AgentCopyState.Ready:
-      return ready(ConnectionTone.Works, `${agent.pinned} · ready`);
+      return ready(ConnectionTone.Works, `${agent.running} · ready`);
     case AgentCopyState.Fetching:
-      return ready(ConnectionTone.Off, `${agent.pinned} · downloading`);
+      return ready(ConnectionTone.Off, `${agent.running} · downloading`);
     case AgentCopyState.Refused:
-      return ready(ConnectionTone.NeedsYou, `${agent.pinned} · refused`, agent.problem);
+      return ready(ConnectionTone.NeedsYou, `${agent.running} · refused`, agent.problem);
   }
 }
 

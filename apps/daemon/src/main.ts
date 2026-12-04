@@ -146,7 +146,7 @@ function sourceOf(tool: AgentTool): AdapterSource {
   if (status?.state === AgentState.Refused)
     return {
       ready: false,
-      message: `${status.problem ?? `${status.label} ${status.pinned} was refused`}. No session runs on it; Recheck in the setup check or the system alert removes the copy under ${pinnedToolsRoot(dataDir)} and fetches it again.`,
+      message: `${status.problem ?? `${status.label} ${status.running} was refused`}. No session runs on it; Fetch It Again in Settings › Updates or the Inbox removes the copy under ${pinnedToolsRoot(dataDir)} and fetches it again.`,
     };
   return {
     ready: false,
@@ -166,32 +166,42 @@ function chooseAdapter(): AgentAdapter | ((logger: Logger) => AgentAdapter) {
     createRoutedAdapter({
       claude: createPinnedAdapter(
         () => sourceOf(AgentTool.Claude),
-        (claudePath) =>
-          createClaudeAdapter({
-            claudePath,
-            pluginDir: resolveHarnessDir(),
-            logger: logger.child({ component: 'claude' }),
-            loginConfigDir: () => loginConfigDirOf(login.vars),
-            connectorProbeRoot: connectorProbeRoot(dataDir),
-            ...(env.TENDB_LANE_TRANSCRIPT_DAYS === undefined
-              ? {}
-              : { transcriptDays: env.TENDB_LANE_TRANSCRIPT_DAYS }),
-          }),
+        (claudePath) => adapterOn(AgentTool.Claude, claudePath, logger),
         (account, model) => claudeCapabilities(account.kind, model),
         claudeTakeoverNotes,
+        (path, end) => agents?.sessionEnded(AgentTool.Claude, path, end),
       ),
       codex: createPinnedAdapter(
         () => sourceOf(AgentTool.Codex),
-        (codexPath) =>
-          createCodexAdapter({
-            codexPath,
-            logger: logger.child({ component: 'codex' }),
-            signInCheck: (sessionEnv) => codexLoginStatus(codexPath, sessionEnv),
-          }),
+        (codexPath) => adapterOn(AgentTool.Codex, codexPath, logger),
         (account) => codexCapabilities(account.kind),
         codexTakeoverNotes,
+        (path, end) => agents?.sessionEnded(AgentTool.Codex, path, end),
       ),
     });
+}
+
+/** The adapter that runs the agent CLI copy at `path`: what sessions use, and what a newer release is tried on. */
+function adapterOn(tool: AgentTool, path: string, logger: Logger): AgentAdapter {
+  switch (tool) {
+    case AgentTool.Claude:
+      return createClaudeAdapter({
+        claudePath: path,
+        pluginDir: resolveHarnessDir(),
+        logger: logger.child({ component: 'claude' }),
+        loginConfigDir: () => loginConfigDirOf(login.vars),
+        connectorProbeRoot: connectorProbeRoot(dataDir),
+        ...(env.TENDB_LANE_TRANSCRIPT_DAYS === undefined
+          ? {}
+          : { transcriptDays: env.TENDB_LANE_TRANSCRIPT_DAYS }),
+      });
+    case AgentTool.Codex:
+      return createCodexAdapter({
+        codexPath: path,
+        logger: logger.child({ component: 'codex' }),
+        signInCheck: (sessionEnv) => codexLoginStatus(path, sessionEnv),
+      });
+  }
 }
 
 // The shell holds our stdin open; EOF means it is gone. While starting nothing is serving, so leave at once rather
@@ -245,7 +255,7 @@ try {
           join(dataDir, 'codex-features'),
           login.vars['PATH'],
         ),
-    ...(agents ? { agents } : {}),
+    ...(agents ? { agents, agentTrialAdapter: adapterOn } : {}),
     networkEnv: () => buildNetworkEnv(login.vars),
     ...(sqliteBinding ? { sqliteBinding } : {}),
   });

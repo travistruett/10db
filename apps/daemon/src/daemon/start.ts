@@ -112,6 +112,7 @@ import {
   giveOpenRouterHomes,
   removeLegacyOpenRouterKey,
   createStartGate,
+  createAgentTrial,
   createUsageReports,
   type AccountLimits,
 } from '../accounts';
@@ -341,6 +342,7 @@ import {
   readAccountSecretAsync,
   unavailableKeychain,
   type AgentTools,
+  agentUpdateSetting,
   type Keychain,
   type GhLoginProbe,
   type ResolvedTools,
@@ -874,6 +876,11 @@ export interface DaemonOptions {
   readonly codexFeatures?: () => Promise<CodexFeaturesDto>;
   /** The pinned Claude Code and Codex the daemon runs; the system check reports them. None where nothing is managed (tests). */
   readonly agents?: AgentTools;
+  /**
+   * An adapter on a candidate copy of an agent CLI, for the account check a newer release passes before
+   * new sessions use it. Absent (tests, fake sessions), a release is adopted on its `--version` alone.
+   */
+  readonly agentTrialAdapter?: (tool: AgentTool, path: string, logger: Logger) => AgentAdapter;
   /** `false` turns the file watcher off (tests that don't need it). */
   readonly watch?: WatchFn | false;
   /**
@@ -4396,6 +4403,28 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     build,
     ghBin !== null || opts.selfUpdate?.installer != null,
   );
+  // Newer Claude Code and Codex releases of the same major are adopted under the builder's switch,
+  // once they pass the account check sessions make.
+  if (opts.agents) {
+    const trialAdapter = opts.agentTrialAdapter;
+    const trialLogger = logger.child({ component: 'agent-updates' });
+    opts.agents
+      .connect({
+        autoUpdate: () => agentUpdateSetting(state.db).enabled,
+        trial: trialAdapter
+          ? createAgentTrial({
+              db: state.db,
+              launcher,
+              startGate,
+              dataDir: opts.dataDir,
+              adapterFor: (tool, path) => trialAdapter(tool, path, trialLogger),
+            })
+          : () => Promise.resolve({ ok: true }),
+      })
+      .catch((error: unknown) => {
+        trialLogger.warn({ err: error }, 'could not check for newer agent releases');
+      });
+  }
   const selfUpdateServices: SelfUpdateServices = {
     selfUpdateStatus: () => {
       const progress = selfUpdate?.status();

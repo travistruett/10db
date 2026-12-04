@@ -2,11 +2,25 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { outboundFetch } from '../outbound';
 import { defaultDataDir } from '../runtime-files';
-import { AGENT_PINS, AgentTool, type AgentPin } from './agent-pins';
+import { AGENT_PINS, agentRelease, AgentTool, type AgentPin } from './agent-pins';
+import {
+  decideUpdate,
+  effectiveRelease,
+  fetchRegistryIntegrity,
+  isNewerRelease,
+  NO_UPDATES,
+  readUpdates,
+  RegistryDocumentError,
+  UpdateDecision,
+  writeUpdates,
+  type FetchIntegrity,
+  type ToolUpdates,
+} from './agent-updates';
 import {
   downloadFile,
   ensurePinned,
   extractWithTar,
+  PinnedDownloadError,
   PinnedToolError,
   prunePinned,
   type InstallDeps,
@@ -18,6 +32,19 @@ export const RELEASE_CHECK_MS = 6 * 60 * 60_000;
 const LATEST_TIMEOUT_MS = 15_000;
 /** Claude Code's own updater must never replace what a lane runs; this is the switch it documents. */
 export const AUTOUPDATE_OFF = { DISABLE_AUTOUPDATER: '1' } as const;
+/** An adopted release that crashes this many sessions before one goes well is set aside for the copy before it. */
+export const CRASHES_BEFORE_ROLLBACK = 3;
+/** The reason a release that crashed its first sessions is set aside with; it reads after "because". */
+export const CRASHED_SESSIONS = 'it kept crashing sessions';
+
+/**
+ * What a session's end says about the copy it ran on. `proved`: a turn finished, or the session completed.
+ * `crashed`: it ended in an error, or failed to start before its prompt was handed over (a copy that can't
+ * start a session ends that way). `neutral`: it says nothing about the copy (stopped, rate limited, refused
+ * for a cause the agent named after the prompt).
+ */
+export const CopyVerdict = { Proved: 'proved', Crashed: 'crashed', Neutral: 'neutral' } as const;
+export type CopyVerdict = (typeof CopyVerdict)[keyof typeof CopyVerdict];
 
 export const AgentState = { Fetching: 'fetching', Ready: 'ready', Refused: 'refused' } as const;
 export type AgentState = (typeof AgentState)[keyof typeof AgentState];
@@ -26,8 +53,10 @@ export type AgentState = (typeof AgentState)[keyof typeof AgentState];
 export interface AgentStatus {
   readonly tool: AgentTool;
   readonly label: string;
-  /** The release 10db is verified on. */
+  /** The reviewed release in the repository: the floor, and the major 10db runs. */
   readonly pinned: string;
+  /** The release new sessions run on: the pin, or a later one of its major 10db adopted by itself. */
+  readonly running: string;
   readonly state: AgentState;
   /** The executable, once ready. */
   readonly path: string | null;
@@ -35,8 +64,30 @@ export interface AgentStatus {
   readonly version: string | null;
   /** Why the copy was refused, or could not be fetched. */
   readonly problem: string | null;
-  /** The newest upstream release, when it is newer than the pin. */
+  /** The newest upstream release of the same major, when it is newer than the one running. */
   readonly newerRelease: string | null;
+  /** The newest upstream release when it is a new major, which only a reviewed 10db update brings. */
+  readonly newerMajor: string | null;
+  /** When the running release was adopted by itself; null while the pin runs. */
+  readonly lastUpdatedAt: string | null;
+  /** A release that failed a check or kept crashing sessions, and why; it is not tried again on its own. */
+  readonly setAside: { readonly version: string; readonly reason: string } | null;
+}
+
+/**
+ * What 10db's account check made of a release before any session runs on it. `unreachable` marks a check
+ * that could not be made (the provider did not answer), which is no verdict on the release.
+ */
+type TrialVerdict =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: string; readonly unreachable?: true };
+/** Runs the account check on the copy at `path`, before new sessions use it. */
+export type AgentTrial = (tool: AgentTool, path: string) => Promise<TrialVerdict>;
+
+/** What adopting a release needs from the daemon once it is up: the builder's switch and the account check. */
+export interface AgentUpdateLink {
+  readonly autoUpdate: () => boolean;
+  readonly trial: AgentTrial;
 }
 
 /** What the daemon exposes of its agent CLIs: their status now, and a try again for those not ready. */
@@ -48,6 +99,13 @@ export interface AgentTools {
    * Resolves once that answer is in, without waiting for the downloads.
    */
   retry(): Promise<void>;
+  /**
+   * Lets newer releases be adopted, under the builder's switch and after the account check, and asks
+   * upstream right away. Until it is called, nothing is adopted.
+   */
+  connect(link: AgentUpdateLink): Promise<void>;
+  /** Forgets a set-aside release of `tool`, so it is fetched and checked again, and retries. */
+  fetchAgain(tool: AgentTool): Promise<void>;
 }
 
 export type FetchLatest = (url: string) => Promise<string>;
@@ -79,23 +137,6 @@ export const fetchLatestVersion: FetchLatest = async (url) => {
   return LatestDocument.parse(await response.json()).version;
 };
 
-const triple = (version: string): [number, number, number] | null => {
-  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
-};
-
-/** Whether `candidate` is a later release than `base`. A pre-release, or anything unreadable, is not. */
-export function isNewerRelease(candidate: string, base: string): boolean {
-  const a = triple(candidate);
-  const b = triple(base);
-  if (a === null || b === null) return false;
-  for (const [i, part] of a.entries()) {
-    const other = b[i] ?? 0;
-    if (part !== other) return part > other;
-  }
-  return false;
-}
-
 /**
  * Where the live tests keep their pinned copies: a tools folder of their own beside the app's, so a
  * live test of a newer pin never touches the copy the running app runs, and the app never prunes theirs.
@@ -123,6 +164,8 @@ export interface PinnedToolsOptions {
   readonly install?: InstallDeps;
   readonly probe: PinnedProbe;
   readonly fetchLatest?: FetchLatest;
+  /** The checksum npm records for a release's download, which a release adopted by itself must match. */
+  readonly fetchIntegrity?: FetchIntegrity;
   readonly releaseCheckMs?: number;
   /** The wait of each `--version` attempt; a copy is refused when the last one fails. */
   readonly probeTimeoutsMs?: readonly number[];
@@ -131,57 +174,88 @@ export interface PinnedToolsOptions {
 }
 
 export interface RunningAgentTools extends AgentTools {
-  /** Resolves once every copy has been fetched or refused and the first release check is done. */
+  /** Resolves once every copy has been fetched or refused, and every release check and adoption is done. */
   settled(): Promise<void>;
+  /**
+   * A session that ran on `path` has ended, and `end` is what that says about the copy. A release adopted
+   * by itself that crashes `CRASHES_BEFORE_ROLLBACK` sessions before one goes well is set aside, and the
+   * copy before it runs again; the count and the session that went well are kept across restarts.
+   */
+  sessionEnded(tool: AgentTool, path: string, end: CopyVerdict): void;
   stop(): void;
 }
 
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
 /**
- * Fetches and verifies the pinned copy of each agent CLI in the background, and keeps asking upstream
- * for its newest release. Sessions that start before a copy is ready end with the status's reason.
+ * Fetches and verifies the copy of each agent CLI in the background, and keeps asking upstream for its
+ * newest release. A later release of the pin's major is fetched, checked against the registry's
+ * checksum, run and tried on an account, then used for new sessions; sessions already running keep
+ * the copy they started on. Sessions that start before a copy is ready end with the status's reason.
  */
 export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools {
   const pins = options.pins ?? AGENT_PINS;
   const install = options.install ?? { download: downloadFile, extract: extractWithTar };
   const fetchLatest = options.fetchLatest ?? fetchLatestVersion;
+  const fetchIntegrity = options.fetchIntegrity ?? fetchRegistryIntegrity;
   const tools = Object.values(AgentTool);
-  const state = new Map<AgentTool, Omit<AgentStatus, 'newerRelease'>>();
+  type CopyState = Pick<AgentStatus, 'state' | 'path' | 'version' | 'problem'>;
+  const state = new Map<AgentTool, CopyState>();
   const latest = new Map<AgentTool, string>();
-  const base = (tool: AgentTool) => {
-    const pin = pins[tool];
-    return { tool, label: pin.label, pinned: pin.version } as const;
-  };
-  for (const tool of tools)
-    state.set(tool, {
-      ...base(tool),
-      state: AgentState.Fetching,
-      path: null,
-      version: null,
-      problem: null,
-    });
+  const updates = readUpdates(options.dataDir);
+  const updatesOf = (tool: AgentTool): ToolUpdates => updates[tool] ?? NO_UPDATES;
+  // The release each tool's new sessions run on: a reviewed pin, or one adopted since.
+  const releases = new Map<AgentTool, AgentPin>();
+  for (const tool of tools) {
+    releases.set(tool, effectiveRelease(pins[tool], updatesOf(tool).adopted));
+    state.set(tool, { state: AgentState.Fetching, path: null, version: null, problem: null });
+  }
+  const releaseOf = (tool: AgentTool): AgentPin => releases.get(tool) ?? pins[tool];
+  const isAdopted = (tool: AgentTool): boolean => releaseOf(tool) !== pins[tool];
+  let link: AgentUpdateLink | null = null;
 
-  const settle = (tool: AgentTool, next: Partial<Omit<AgentStatus, 'tool'>>): void => {
+  const settle = (tool: AgentTool, next: Partial<CopyState>): void => {
     const current = state.get(tool);
     if (current) state.set(tool, { ...current, ...next });
   };
 
+  // One write at a time, each of the whole state as it is then: two tools adopting at once would
+  // otherwise race their renames, and the last to land could leave out the other's record.
+  let writing: Promise<void> = Promise.resolve();
+  const save = (tool: AgentTool, next: ToolUpdates): Promise<void> => {
+    updates[tool] = next;
+    const write = writing.then(() => writeUpdates(options.dataDir, updates));
+    writing = write.catch(() => undefined);
+    return write;
+  };
+
+  /** The copies a tool keeps: the one running, the one to go back to, and the reviewed pin's. */
+  const keptBeside = (tool: AgentTool): AgentPin[] => {
+    const fallback = updatesOf(tool).fallback;
+    return isAdopted(tool) && fallback !== null
+      ? [pins[tool], agentRelease(tool, fallback.version, fallback.sha512)]
+      : [pins[tool]];
+  };
+
   async function check(tool: AgentTool, replaceRefused: boolean): Promise<void> {
     const override = options.overrides?.[tool];
-    const pin = pins[tool];
+    const release = releaseOf(tool);
     try {
       const path =
-        override ?? (await ensurePinned(options.dataDir, pin, install, { replaceRefused }));
-      const version = await probeWithRetry(path, pin);
-      if (override === undefined && !version.includes(pin.version))
-        throw new PinnedToolError(pin, `${path} reports "${version}", which is not ${pin.version}`);
+        override ?? (await ensurePinned(options.dataDir, release, install, { replaceRefused }));
+      const version = await probeWithRetry(path, release);
+      if (override === undefined && !version.includes(release.version))
+        throw new PinnedToolError(
+          release,
+          `${path} reports "${version}", which is not ${release.version}`,
+        );
       // Only the daemon's own verified copy lets an older release go.
-      if (override === undefined) await prunePinned(options.dataDir, pin);
+      if (override === undefined) await prunePinned(options.dataDir, release, keptBeside(tool));
       settle(tool, { state: AgentState.Ready, path, version, problem: null });
     } catch (error) {
       const refusal =
-        error instanceof PinnedToolError
-          ? error
-          : new PinnedToolError(pin, error instanceof Error ? error.message : String(error));
+        error instanceof PinnedToolError ? error : new PinnedToolError(release, messageOf(error));
       settle(tool, {
         state: AgentState.Refused,
         path: null,
@@ -193,7 +267,7 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
   }
 
   /** The version the copy printed; each attempt waits longer, and the last failure's reason is what the refusal says. */
-  async function probeWithRetry(path: string, pin: AgentPin): Promise<string> {
+  async function probeWithRetry(path: string, release: AgentPin): Promise<string> {
     let reason = 'no attempt was made';
     for (const timeoutMs of options.probeTimeoutsMs ?? PROBE_TIMEOUTS_MS) {
       const result = await options.probe(
@@ -204,7 +278,7 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
       if (result.ok) return result.version;
       reason = result.reason;
     }
-    throw new ProbeFailedError(pin, `${path} does not run: --version failed: ${reason}`);
+    throw new ProbeFailedError(release, `${path} does not run: --version failed: ${reason}`);
   }
 
   // A copy refused for not running is looked at again on its own, so a slow first run does not hold
@@ -221,17 +295,30 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
     rechecks.set(tool, timer);
   }
 
-  // One fetch or check per tool at a time: a second would race the first for the same folder.
+  // One fetch, check or adoption per tool at a time: a second would race the first for the same folder.
   const inFlight = new Map<AgentTool, Promise<void>>();
-  function prepare(tool: AgentTool, replaceRefused = false): Promise<void> {
+  function exclusive(tool: AgentTool, work: () => Promise<void>): Promise<void> {
     const running = inFlight.get(tool);
     if (running) return running;
-    settle(tool, { state: AgentState.Fetching });
-    const next = check(tool, replaceRefused).finally(() => {
+    const next = work().finally(() => {
       inFlight.delete(tool);
     });
     inFlight.set(tool, next);
     return next;
+  }
+
+  /** Runs `work` under the tool's lock once the work holding it now is done, rather than in its place. */
+  async function afterInFlight(tool: AgentTool, work: () => Promise<void>): Promise<void> {
+    for (let held = inFlight.get(tool); held; held = inFlight.get(tool))
+      await held.catch(() => undefined);
+    await exclusive(tool, work);
+  }
+
+  function prepare(tool: AgentTool, replaceRefused = false): Promise<void> {
+    const running = inFlight.get(tool);
+    if (running) return running;
+    settle(tool, { state: AgentState.Fetching });
+    return exclusive(tool, () => check(tool, replaceRefused));
   }
 
   async function checkReleases(): Promise<void> {
@@ -246,6 +333,123 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
     );
   }
 
+  const decisionOf = (tool: AgentTool) =>
+    decideUpdate({
+      running: releaseOf(tool).version,
+      pin: pins[tool].version,
+      latest: latest.get(tool) ?? null,
+      setAside: updatesOf(tool).setAside?.version ?? null,
+    });
+
+  /**
+   * Fetches `version`, checks it against the registry's checksum, runs it and tries it on an account;
+   * only then do new sessions use it. A failed check sets the release aside and leaves the copy as it
+   * was. A check that could not be made (the registry, the download or the account can't be reached)
+   * says nothing about the release: it is left for the next poll.
+   */
+  async function adopt(tool: AgentTool, version: string, trial: AgentTrial): Promise<void> {
+    const previous = releaseOf(tool);
+    const at = new Date().toISOString();
+    let adopted: { readonly release: AgentPin; readonly path: string; readonly printed: string };
+    try {
+      let sha512: string;
+      try {
+        sha512 = await fetchIntegrity(tool, version);
+      } catch (error) {
+        if (!(error instanceof RegistryDocumentError)) return;
+        const unread = { ...agentRelease(tool, version, ''), label: pins[tool].label };
+        throw new PinnedToolError(
+          unread,
+          `the registry's checksum for its download can't be used: ${error.message}`,
+        );
+      }
+      const release = { ...agentRelease(tool, version, sha512), label: pins[tool].label };
+      const path = await ensurePinned(options.dataDir, release, install, { replaceRefused: true });
+      const printed = await probeWithRetry(path, release);
+      if (!printed.includes(version))
+        throw new PinnedToolError(release, `${path} reports "${printed}", which is not ${version}`);
+      const verdict = await trial(tool, path);
+      // The verified copy stays in its folder, so the next poll only repeats the account check.
+      if (!verdict.ok && verdict.unreachable === true) return;
+      if (!verdict.ok)
+        throw new PinnedToolError(release, `the account check failed: ${verdict.reason}`);
+      adopted = { release, path, printed };
+    } catch (error) {
+      // Only a refusal is a failed check; a download that did not arrive, or a folder that can't be
+      // written, is tried again.
+      if (!(error instanceof PinnedToolError) || error instanceof PinnedDownloadError) return;
+      await save(tool, { ...updatesOf(tool), setAside: { version, reason: error.reason, at } });
+      await prunePinned(options.dataDir, previous, keptBeside(tool));
+      return;
+    }
+    await save(tool, {
+      adopted: { version, sha512: adopted.release.sha512, at, proven: false, crashes: 0 },
+      fallback: { version: previous.version, sha512: previous.sha512 },
+      setAside: null,
+    });
+    releases.set(tool, adopted.release);
+    settle(tool, {
+      state: AgentState.Ready,
+      path: adopted.path,
+      version: adopted.printed,
+      problem: null,
+    });
+    await prunePinned(options.dataDir, adopted.release, keptBeside(tool));
+  }
+
+  async function consider(tool: AgentTool): Promise<void> {
+    const decision = decisionOf(tool);
+    if (
+      options.overrides?.[tool] !== undefined ||
+      link === null ||
+      decision.kind !== UpdateDecision.Adopt ||
+      decision.version === null ||
+      state.get(tool)?.state !== AgentState.Ready ||
+      !link.autoUpdate()
+    )
+      return;
+    const { version } = decision;
+    const { trial } = link;
+    await exclusive(tool, () => adopt(tool, version, trial));
+  }
+
+  async function considerAll(): Promise<void> {
+    await Promise.all(
+      tools.map(async (tool) => {
+        try {
+          await consider(tool);
+        } catch {
+          // A folder that can't be written: the copy running stays, and the next poll tries again.
+        }
+      }),
+    );
+  }
+
+  /**
+   * Goes back to the copy before `version`, a release that crashed its first sessions, and sets it aside.
+   * Once `version` is no longer the adopted release (an earlier call went back already), it does nothing.
+   */
+  async function rollBack(tool: AgentTool, version: string): Promise<void> {
+    const { adopted, fallback } = updatesOf(tool);
+    if (adopted?.version !== version) return;
+    const at = new Date().toISOString();
+    // Back to the pin, unless the copy before was itself adopted by itself. That copy is taken as proven:
+    // sessions ran on it until the newer one came, and a second rollback would set it aside in place of
+    // the release that crashed, which the next poll would then fetch again.
+    const back =
+      fallback === null || effectiveRelease(pins[tool], fallback) === pins[tool]
+        ? null
+        : { ...fallback, at, proven: true, crashes: 0 };
+    await save(tool, {
+      adopted: back,
+      fallback: null,
+      setAside: { version: adopted.version, reason: CRASHED_SESSIONS, at },
+    });
+    releases.set(tool, effectiveRelease(pins[tool], back));
+    settle(tool, { state: AgentState.Fetching, path: null, version: null });
+    await check(tool, false);
+  }
+
   let working: Promise<unknown> = Promise.all([
     ...tools.map((tool) => prepare(tool)),
     checkReleases(),
@@ -255,37 +459,86 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
   }, options.releaseCheckMs ?? RELEASE_CHECK_MS);
   timer.unref();
 
-  async function retry(): Promise<void> {
+  function retry(): Promise<void> {
     const fetches = tools
       .filter((tool) => state.get(tool)?.state !== AgentState.Ready)
       .map((tool) => prepare(tool, state.get(tool)?.state === AgentState.Refused));
-    const releases = checkReleases();
-    const before = working;
-    working = Promise.all([before, ...fetches, releases]);
+    const releasesChecked = checkReleases();
+    const adoption = Promise.all([releasesChecked, ...fetches]).then(considerAll);
+    working = Promise.all([working, adoption]);
     // A download can take minutes: the answer carries the release check, and says a copy is fetching.
-    await releases;
+    return releasesChecked;
   }
 
   return {
     statuses: () =>
       tools.flatMap((tool) => {
         const current = state.get(tool);
-        const newest = latest.get(tool);
-        return current
-          ? [
-              {
-                ...current,
-                newerRelease:
-                  newest !== undefined && isNewerRelease(newest, pins[tool].version)
-                    ? newest
-                    : null,
-              },
-            ]
-          : [];
+        if (!current) return [];
+        const pin = pins[tool];
+        const decision = decisionOf(tool);
+        const { adopted, setAside } = updatesOf(tool);
+        const running = releaseOf(tool).version;
+        return [
+          {
+            tool,
+            label: pin.label,
+            pinned: pin.version,
+            running,
+            ...current,
+            newerRelease: decision.kind === UpdateDecision.Adopt ? decision.version : null,
+            newerMajor: decision.kind === UpdateDecision.NewerMajor ? decision.version : null,
+            lastUpdatedAt: isAdopted(tool) ? (adopted?.at ?? null) : null,
+            // A release a reviewed pin has since reached or passed is no longer worth a note or a card.
+            setAside:
+              setAside === null || !isNewerRelease(setAside.version, running)
+                ? null
+                : { version: setAside.version, reason: setAside.reason },
+          },
+        ];
       }),
     retry,
+    connect: (next) => {
+      link = next;
+      return retry();
+    },
+    fetchAgain: async (tool) => {
+      const current = updatesOf(tool);
+      if (current.setAside !== null) await save(tool, { ...current, setAside: null });
+      await retry();
+    },
+    sessionEnded: (tool, path, end) => {
+      const current = updatesOf(tool);
+      const { adopted } = current;
+      // Only the copy adopted by itself and running now is watched, until a session on it goes well.
+      if (
+        end === CopyVerdict.Neutral ||
+        options.overrides?.[tool] !== undefined ||
+        !isAdopted(tool) ||
+        adopted === null ||
+        adopted.proven ||
+        state.get(tool)?.path !== path
+      )
+        return;
+      const next =
+        end === CopyVerdict.Proved
+          ? { ...adopted, proven: true }
+          : { ...adopted, crashes: adopted.crashes + 1 };
+      const { version } = adopted;
+      const recorded = save(tool, { ...current, adopted: next }).then(() =>
+        next.crashes >= CRASHES_BEFORE_ROLLBACK && !next.proven
+          ? afterInFlight(tool, () => rollBack(tool, version))
+          : undefined,
+      );
+      working = Promise.all([working, recorded.catch(() => undefined)]);
+    },
     settled: async () => {
-      await working;
+      // Work started while waiting (an adoption after a release check) is waited for too.
+      let seen: Promise<unknown> | null = null;
+      while (seen !== working) {
+        seen = working;
+        await seen;
+      }
     },
     stop: () => {
       stopped = true;
