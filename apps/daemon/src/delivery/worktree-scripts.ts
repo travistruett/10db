@@ -145,46 +145,101 @@ function storeEntryName(entry: string): string | undefined {
   return PACKAGE_NAME.test(name) ? name : undefined;
 }
 
+/** What a package that still needs its build is run as: the names of the programs it installs. */
+interface Unbuilt {
+  readonly bins: readonly string[];
+}
+
+/** The names of the programs `manifest` installs; a package that lists one as a string names it after itself. */
+function binsOf(manifest: unknown, name: string): string[] {
+  if (!isRecord(manifest)) return [];
+  const bin = manifest['bin'];
+  if (typeof bin === 'string') return [name.slice(name.lastIndexOf('/') + 1)];
+  return isRecord(bin) ? Object.keys(bin) : [];
+}
+
 /**
- * Whether the package installed at `dir`, a path below the copy at `root`, has something pnpm would
- * build: an install script or a binding.gyp. Its manifest is opened under the copy's root, since a
- * lane can swap any folder of the virtual store for a link.
+ * Whether the package at `entry` of the virtual store holds a program for this machine that came as
+ * its own package (esbuild's `@esbuild/darwin-arm64`, workerd's `@cloudflare/workerd-darwin-arm64`):
+ * it lists optional dependencies and pnpm, which installs only those that fit the machine, linked at
+ * least one beside it. Such a package's install script only checks the program, so it works unbuilt.
  */
-function needsBuild(root: string, dir: string): boolean {
+function shipsItsProgram(root: string, entry: string, manifest: unknown): boolean {
+  if (!isRecord(manifest) || !isRecord(manifest['optionalDependencies'])) return false;
+  return Object.keys(manifest['optionalDependencies']).some((optional) => {
+    if (!PACKAGE_NAME.test(optional)) return false;
+    try {
+      lstatSync(join(root, entry, 'node_modules', optional));
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * What the package installed at `entry` of the virtual store, a path below the copy at `root`, lacks
+ * when it has something pnpm would build (an install script or a binding.gyp) that its own platform
+ * package doesn't make unnecessary; undefined when it lacks nothing. Its manifest is opened under
+ * the copy's root, since a lane can swap any folder of the virtual store for a link.
+ */
+function unbuiltAt(root: string, entry: string, name: string): Unbuilt | undefined {
+  const dir = join(entry, 'node_modules', name);
   const manifest = readData(root, join(dir, 'package.json'));
+  let needs = false;
   if (isRecord(manifest) && isRecord(manifest['scripts'])) {
     const scripts = manifest['scripts'];
-    if (INSTALL_SCRIPTS.some((script) => typeof scripts[script] === 'string')) return true;
+    needs = INSTALL_SCRIPTS.some((script) => typeof scripts[script] === 'string');
   }
-  try {
-    return lstatSync(join(root, dir, 'binding.gyp')).isFile();
-  } catch {
-    return false;
+  if (!needs) {
+    try {
+      needs = lstatSync(join(root, dir, 'binding.gyp')).isFile();
+    } catch {
+      needs = false;
+    }
   }
+  if (!needs || shipsItsProgram(root, entry, manifest)) return undefined;
+  return { bins: binsOf(manifest, name) };
+}
+
+/**
+ * The names of the scripts in the project's own package.json that run one of `words` (a package's
+ * name or one of its programs) as a word of their command. Read as data, like the build policy.
+ */
+function scriptsRunning(root: string, words: readonly string[]): string[] {
+  const manifest = readData(root, 'package.json');
+  if (words.length === 0 || !isRecord(manifest) || !isRecord(manifest['scripts'])) return [];
+  const escaped = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const uses = new RegExp(`(?:^|[\\s&|;"'/])(?:${escaped.join('|')})(?=$|[\\s&|;"'])`);
+  return Object.entries(manifest['scripts'])
+    .filter(([, command]) => typeof command === 'string' && uses.test(command))
+    .map(([script]) => script);
 }
 
 export interface UnbuiltPackages {
   /** The packages, by name. */
   readonly names: string[];
-  /** Set when pnpm 9 or earlier made the install and built everything by default: its major version. */
-  readonly legacyPnpmMajor: number | undefined;
+  /** The scripts of the project's package.json that run one of them, by name. */
+  readonly scripts: string[];
 }
 
 /**
  * The packages the project allows to build (`allowBuilds`) that a `--ignore-scripts` install left
- * unbuilt in the pnpm virtual store at `<root>/node_modules/.pnpm`, by name. A package the project
- * allows but that has no install script is not named: there is nothing it lacks. When the project
- * allows every build, every package in the store with something to build is named, less the ones
- * it never builds. Under pnpm 9 and earlier (the version that made the copy's `node_modules`) a
- * project with no onlyBuiltDependencies list allows every build, so the same holds there.
+ * unbuilt and unusable in the pnpm virtual store at `<root>/node_modules/.pnpm`, by name. A package
+ * the project allows but that has no install script is not named: there is nothing it lacks. Nor is
+ * one that came with its program as a platform package, whose install script only checks it
+ * (`shipsItsProgram`). When the project allows every build, every package in the store with
+ * something to build is named, less the ones it never builds. Under pnpm 9 and earlier (the version
+ * that made the copy's `node_modules`) a project with no onlyBuiltDependencies list allows every
+ * build, so the same holds there.
  */
 export function unbuiltAllowedPackages(root: string): UnbuiltPackages {
   const major = installedPnpmMajor(root);
   const legacy = major !== undefined && major < 10;
   const policy = buildPolicy(root, legacy);
-  const unbuilt = (names: string[]): UnbuiltPackages => ({
+  const unbuilt = (names: string[], bins: string[] = []): UnbuiltPackages => ({
     names,
-    legacyPnpmMajor: legacy && policy.all ? major : undefined,
+    scripts: scriptsRunning(root, [...names, ...bins]),
   });
   if (!policy.all && policy.allowed.length === 0) return unbuilt([]);
   const store = join('node_modules', '.pnpm');
@@ -197,14 +252,19 @@ export function unbuiltAllowedPackages(root: string): UnbuiltPackages {
   const candidates = policy.all
     ? valid(new Set(entries.flatMap((entry) => storeEntryName(entry) ?? [])))
     : policy.allowed;
-  const allowed = candidates.filter((name) => !policy.denied.includes(name));
-  return unbuilt(
-    allowed.filter((name) => {
-      const prefix = `${name.replace('/', '+')}@`;
-      return entries.some(
-        (entry) =>
-          entry.startsWith(prefix) && needsBuild(root, join(store, entry, 'node_modules', name)),
-      );
-    }),
-  );
+  const names: string[] = [];
+  const bins: string[] = [];
+  for (const name of candidates.filter((candidate) => !policy.denied.includes(candidate))) {
+    const prefix = `${name.replace('/', '+')}@`;
+    for (const entry of entries) {
+      const lacking = entry.startsWith(prefix)
+        ? unbuiltAt(root, join(store, entry), name)
+        : undefined;
+      if (lacking === undefined) continue;
+      names.push(name);
+      bins.push(...lacking.bins);
+      break;
+    }
+  }
+  return unbuilt(names, bins);
 }

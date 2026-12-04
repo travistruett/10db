@@ -300,9 +300,14 @@ describe('seeding a new copy', () => {
 
   describe('install scripts the copy did not run', () => {
     /** What an install of `name` leaves in a pnpm virtual store, with `scripts` in its package.json. */
-    const installed = (name: string, version: string, scripts: object): Record<string, string> => ({
+    const installed = (
+      name: string,
+      version: string,
+      scripts: object,
+      extra: object = {},
+    ): Record<string, string> => ({
       [`node_modules/.pnpm/${name.replace('/', '+')}@${version}/node_modules/${name}/package.json`]:
-        JSON.stringify({ name, version, scripts }),
+        JSON.stringify({ name, version, scripts, ...extra }),
     });
     function allowing(workspace: string): void {
       h.commit('.gitignore', 'node_modules/\n');
@@ -331,6 +336,45 @@ describe('seeding a new copy', () => {
       expect(notice.line).not.toContain('sharp');
       expect(notice.line).not.toContain('left-pad');
       expect(notice.body).toContain('pnpm rebuild');
+      expect(notice.body).not.toContain('install script');
+    });
+
+    it('says which script fails, and shows nothing for a package whose binary came as a platform package', async () => {
+      allowing('allowBuilds:\n  prisma: true\n  esbuild: true\n');
+      h.commit(
+        'package.json',
+        JSON.stringify({
+          scripts: { build: 'esbuild src/a.ts', test: 'prisma generate && vitest' },
+        }),
+      );
+      h.git$('push', '-q', 'origin', 'main');
+      h.pnpm.makes({
+        ...installed(
+          'prisma',
+          '6.0.0',
+          { postinstall: 'node build.js' },
+          { bin: { prisma: 'x.js' } },
+        ),
+        ...installed(
+          'esbuild',
+          '0.28.2',
+          { postinstall: 'node install.js' },
+          {
+            bin: { esbuild: 'bin/esbuild' },
+            optionalDependencies: { '@esbuild/darwin-arm64': '0.28.2' },
+          },
+        ),
+        // pnpm links an optional dependency it installed beside the package that lists it.
+        'node_modules/.pnpm/esbuild@0.28.2/node_modules/@esbuild/darwin-arm64/package.json':
+          JSON.stringify({ name: '@esbuild/darwin-arm64', version: '0.28.2' }),
+      });
+      await startedOne(shared('Alpha'));
+      const batch = await startedOne(copy('Copied'));
+      const notice = h.only(batch.notices);
+      expect(notice.line).toContain('prisma');
+      expect(notice.line).not.toContain('esbuild');
+      expect(notice.body).toContain('pnpm run test');
+      expect(notice.body).not.toContain('pnpm run build');
     });
 
     describe('under pnpm 9 and earlier, which builds every package unless told not to', () => {
@@ -356,7 +400,6 @@ describe('seeding a new copy', () => {
         expect(notice.line).toContain('sharp');
         expect(notice.line).not.toContain('left-pad');
         expect(notice.body).toContain('pnpm rebuild');
-        expect(notice.body).toContain('pnpm 9');
       });
     });
   });
