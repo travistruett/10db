@@ -4555,6 +4555,8 @@ describe('a step that ends with changes in its claims', () => {
     await waitFor(() => held() ?? (ws(workstream.id).state === 'QUEUED' || undefined));
     expect(ws(workstream.id)).toMatchObject({ state: 'VERIFYING', attempt: 0 });
     expect(held()?.body).toContain('src/api/theirs.txt');
+    // With no session it settles nothing, so no held gate may take it for an owner and wait on it.
+    expect(engine.runner.gateHoldOf(workstream.id)).toEqual([]);
 
     rmSync(join(engine.repoPath, 'src/api/theirs.txt'));
     await waitFor(() => {

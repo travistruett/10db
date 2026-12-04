@@ -19,6 +19,10 @@ the run's claims and none of them is known to be the run's (`noneKnownOwn` in `r
   committed, reverted, or written to again while no session could have written it, which sets it
   aside as another writer's. Cancel cancels it; a restart leaves it Verifying.
 
+The waiting run has no session, so it counts as a held gate that owns nothing (`gateHold = []`): another
+run's held gate never waits on it, and reads its held files as unowned, so two runs can't wait on each
+other.
+
 When at least one path is known to be the run's, the round is charged and can fail the run, as before.
 A separate copy is unchanged: only the run writes there. A restart forgets the edits, so nothing is
 known to be the run's until a later edit names it: the run then waits rather than fails. Claude (plan,
@@ -49,5 +53,6 @@ Turned down:
 - A run that leaves only files its own commands wrote (or a lockfile `install_dependencies` wrote)
   uncommitted twice waits instead of failing. Nothing is lost, and the notice says what to do.
 - A run with one of its own edits uncommitted beside another writer's file is charged for the round.
-- The waiting run keeps the folder, so other tasks that work there wait behind it.
+- The waiting run keeps the folder, so other tasks that work there wait behind it. A fix task filed for
+  its held files (by another run's gate) waits behind it too.
 - `parkLane` still commits a held file onto the lane when the run is cancelled.
