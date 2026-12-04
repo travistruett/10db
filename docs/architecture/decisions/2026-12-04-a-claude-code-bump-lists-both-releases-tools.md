@@ -38,7 +38,9 @@ No full `init` list was recorded for any release, so the script runs both releas
 baseline. An account can change which tools a release lists; both runs use the same login, so those
 differences cancel in the new and gone names. A tool that account never sees is not listed, and keeps asking.
 
-No check can prove a person read the names. The listing guarantees they were taken and are there to read.
+No check can prove a person read the names. Nor can the test tell the script's listing from one written by
+hand with the pin's version and checksum: that only the script writes it is a rule (`guard/AGENTS.md`), and
+the file's diff is what a reviewer reads.
 
 Turned down:
 
