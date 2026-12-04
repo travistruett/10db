@@ -490,6 +490,14 @@ test('the question survives a reload, 1 answers it, and the next session offers 
   await expect(page.getByText('Wrote the dirty notes.')).toBeVisible();
   await expect(workBar(page)).toHaveCount(0);
   await expect(page.getByText(/ · on main/)).toBeVisible();
+
+  // Make a Board Task says where the task will run and how it lands before anything is created.
+  await page.getByRole('button', { name: 'More session actions' }).click();
+  await page.getByRole('menuitem', { name: /^Make a Board Task/ }).click();
+  const newTask = page.getByRole('dialog', { name: 'New Task' });
+  await expect(newTask.getByRole('status', { name: 'Where this work runs' })).toHaveText(
+    'This task runs in Your Folder and lands as a commit on the branch you have out.',
+  );
 });
 
 test('Archive on a dirty worktree lists what would be lost, deletes it on the builder’s word, and Reopen brings the session back', async ({

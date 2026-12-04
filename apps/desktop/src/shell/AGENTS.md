@@ -8,6 +8,10 @@ Drawers), spec `docs/superpowers/specs/2026-11-17-10db-app-shell-design.md`.
 - `StatTile` (`stat-tile.tsx`) is one raised figure: a count (a dash when there is none to count), an optional note,
   and a mark with its label. Given `onToggle` it is a toggle button (`aria-pressed`, hover, a border in its `color`
   while `selected`): Evals' filter tiles. Factory's `GlanceTiles` use it without.
+- `WhereWorkRuns` (`where-work-runs.tsx`) is the one line that says, before tasks are made, where they will run
+  (separate copies or Your Folder) and how they land (pull requests, commits on the base branch, or in Your Folder
+  the branch you have out), from the project's `workspaceMode`, `delivery` and `baseBranch`. Accept Plan and New
+  Task draw it. It states the project's default; a task's placement rules can still give it a separate copy.
 - `AppFrame` (`app-frame.tsx`, `app-frame.module.css`) is the frame: one bar across the top 44 px and the rail down
   the left, one surface on bg1 with no line between them, round a rounded content box
   (`decisions/2026-11-19-the-content-sits-in-a-rounded-box.md`). The bar holds the traffic lights, the sidebar
