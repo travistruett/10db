@@ -91,6 +91,7 @@ import {
   Urgency,
   HandoffArm,
   HandoffCause,
+  BAND_MIN_WINDOW_TOKENS,
 } from '@10db/contracts';
 import {
   approvedLines,
@@ -250,7 +251,7 @@ import {
 } from '../linear';
 import { linksForSession, placeAttachments } from '../attachments';
 import { handoffStands, nextUnaskedRun, workLeftIn, type UnaskedRun } from './handoff-rule';
-import { BAND_MIN_WINDOW_TOKENS, isReorientAct, linesNewlyCrossed } from './handoff-measures';
+import { isReorientAct, linesNewlyCrossed } from './handoff-measures';
 import {
   ceilingLimit,
   createPlanMeter,

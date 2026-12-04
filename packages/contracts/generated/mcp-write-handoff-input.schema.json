@@ -171,6 +171,37 @@
         "notes"
       ]
     },
+    "orientation": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "why": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "path",
+              "why"
+            ]
+          }
+        }
+      },
+      "required": [
+        "files"
+      ]
+    },
     "opId": {
       "type": "string",
       "pattern": "^[A-Za-z0-9._:-]{8,100}$",

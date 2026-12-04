@@ -429,6 +429,8 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
     "Name the app's routes this turn's pictures should load, beyond the page areas your task names: a page area's route with its parameter filled in (/people/42 for /people/[id]), or the pages a change only in shared code shows. Only a page area's route is loaded: each parameter one plain value of letters, digits, _ or -, and your query dropped (the area route's own query is kept); any other path is refused. At most four a turn (a task outside a Workbench pass: a run); a read-only step can't call it, except QA, which names the flows it drove that show the change. 10db only takes pictures for the builder; nothing is sent back to you. Optional stories: up to 12 steps a route (click, fill, select, press, wait_for, goto), each with a caption of at most 80 characters, targets by role and name, label, text or test id. 10db rehearses a story at once and answers each step's result; a story it could not finish in time is answered in your next tool call. When the task is done it is replayed into a GIF whose first frame, labeled the result, is the story's last page, so a story ends on what your change shows: when no steps can reach it (it needs a file upload, or data the dev login lacks), name the route with no story. The steps run as the app's dev login test user and must be safe to repeat: they run at least twice (a rehearsal and a replay), and again whenever another picture interrupts a run.",
   write_handoff:
     'Write the six-part handoff when 10db asks you to hand off, or when you must stop with work left: name that work under progress.notDone. 10db adds the git facts. End your turn after calling it. Never call it to finish a step: ending your turn finishes the step, and a handoff that names nothing left ends it too.',
+  keep_context:
+    "Only after 10db's firm handoff nudge: say once why the context you hold is worth more than a fresh session's, and go on. At the band's stop you hand off regardless.",
   report_blocked:
     "Only in a task nobody is watching: say the step can't do its job without a call 10db or auto mode skipped. The step ends failed when your turn ends, naming your reason and the skipped calls, and the builder can run them. Use it only when carrying on without the call can't do the step's job.",
   resize_task:
@@ -1948,6 +1950,12 @@ export function createToolHandlers(
         }),
       );
     },
+
+    keep_context: () =>
+      Promise.resolve({
+        kept: false,
+        message: '10db: keep_context is offered only after 10db asks you to hand off now.',
+      }),
 
     report_blocked: (input) => {
       const away = deps.awayFor?.(sessionId);
