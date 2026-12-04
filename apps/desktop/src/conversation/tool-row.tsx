@@ -31,7 +31,6 @@ export interface ToolRowProps {
   readonly verb: string;
   readonly target: string | null;
   readonly meta: string | null;
-  readonly tone: 'dimmed' | 'red';
   /** The whole row as a screen reader says it. */
   readonly name: string;
   readonly running: boolean;
@@ -41,21 +40,10 @@ export interface ToolRowProps {
 
 /**
  * One 28 px row: the kind's icon (a blue dot while it runs), the verb, the target in mono, the meta
- * dimmed or red, and a chevron. The row is a button that opens what it holds.
+ * dimmed, and a chevron. The row is a button that opens what it holds.
  */
-export function ToolRow({
-  icon,
-  verb,
-  target,
-  meta,
-  tone,
-  name,
-  running,
-  open,
-  onToggle,
-}: ToolRowProps) {
+export function ToolRow({ icon, verb, target, meta, name, running, open, onToggle }: ToolRowProps) {
   const Glyph = ICONS[icon];
-  const color = tone === 'red' ? 'red' : 'dimmed';
   return (
     <UnstyledButton
       aria-expanded={open}
@@ -77,12 +65,7 @@ export function ToolRow({
               aria-hidden="true"
             />
           ) : (
-            <Glyph
-              size={16}
-              stroke={1.5}
-              color={`var(--mantine-color-${color === 'red' ? 'red-text' : 'dimmed'})`}
-              aria-hidden="true"
-            />
+            <Glyph size={16} stroke={1.5} color="var(--mantine-color-dimmed)" aria-hidden="true" />
           )}
         </Box>
         <Text size="sm" style={{ flex: 'none' }}>
@@ -98,7 +81,7 @@ export function ToolRow({
           // A refusal can run long: the meta gives up width after the target has, and ends in an ellipsis.
           <Text
             size="xs"
-            c={color}
+            c="dimmed"
             truncate="end"
             title={meta}
             style={{ flex: '0 1 auto', minWidth: 0 }}

@@ -88,7 +88,7 @@ export function GoalRow(props: GoalRowProps) {
       <HoverCard
         position="bottom-start"
         openDelay={400}
-        shadow="md"
+        shadow="float"
         // The row keeps its own name; the card only repeats details.
         withRoles={false}
         disabled={(props.details ?? []).length === 0}

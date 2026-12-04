@@ -306,7 +306,7 @@ function GoalCell({ summary }: { readonly summary: GoalSummaryDto }) {
   const plannedIn = useShapeOf({ goalId: summary.goal.id }).data?.title ?? null;
   const { goal, digest } = summary;
   return (
-    <HoverCard position="bottom-start" openDelay={400} shadow="md" width={420}>
+    <HoverCard position="bottom-start" openDelay={400} shadow="float" width={420}>
       <HoverCard.Target>
         <Box style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
           <StatusDot color={GOAL_STATUS_LOOK[digest.status].color} />

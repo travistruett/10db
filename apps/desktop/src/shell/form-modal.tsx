@@ -1,16 +1,15 @@
 import { Box, Group, Modal, Text, type ModalRootProps } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
+import { SCROLL_EDGE_SHADE } from './scroll-edges';
 import { useHiddenEdges } from './use-hidden-edges';
 
 /**
- * A soft shadow cast by the header or footer onto the content scrolled under it. A fade into the
- * panel's own color barely shows on a modal, whose edges mostly sit over empty panel.
+ * A faint shadow cast by the header or footer onto the content scrolled under it, in the `edge` shade as
+ * `EdgeShadows`.
  */
 const scrollShadow = (shown: boolean, direction: 1 | -1) =>
-  shown
-    ? `0 ${String(6 * direction)}px 12px -6px color-mix(in srgb, var(--mantine-color-black) 45%, transparent)`
-    : 'none';
+  shown ? `0 ${String(3 * direction)}px 4px -2px ${SCROLL_EDGE_SHADE}` : 'none';
 
 export interface FormModalProps {
   readonly opened: boolean;

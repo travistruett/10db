@@ -268,7 +268,7 @@ function ProjectItem({
           <HoverCard
             position="bottom-start"
             openDelay={150}
-            shadow="md"
+            shadow="float"
             width={220}
             withRoles={false}
           >
