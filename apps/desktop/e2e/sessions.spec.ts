@@ -478,8 +478,10 @@ test('the question survives a reload, 1 answers it, and the next session offers 
   );
 
   // The next session still starts reading, and its first change offers the last answer: Here, on Enter.
-  await startSession(page, 'Edit then archive');
-  await expect(page.getByText('Reading the notes before editing.')).toBeVisible();
+  // No other test sends this line: the fake counts a scripted line's sessions across the whole run, and
+  // choosing uses both of a line's scripts.
+  await startSession(page, 'Edit here');
+  await expect(page.getByText('Reading the todo list first.')).toBeVisible();
   await expect(
     workBar(page).getByText(
       'You chose Here last time in this project. Press Enter to choose it again.',
@@ -487,7 +489,7 @@ test('the question survives a reload, 1 answers it, and the next session offers 
   ).toBeVisible();
   await expect(workBar(page)).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Wrote the dirty notes.')).toBeVisible();
+  await expect(page.getByText('Wrote the todo list.')).toBeVisible();
   await expect(workBar(page)).toHaveCount(0);
   await expect(page.getByText(/ · on main/)).toBeVisible();
 
