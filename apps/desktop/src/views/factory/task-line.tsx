@@ -2,6 +2,7 @@ import { WorkstreamState } from '@10db/contracts';
 import { Box, UnstyledButton } from '@mantine/core';
 import type { ReactNode } from 'react';
 import type { RunWithSteps } from '../../daemon/run-steps';
+import { heldWords } from '../board/task-state';
 import { ClippedText } from './clipped-text';
 import classes from './factory-overview.module.css';
 import { ModelBadge, StepProgress, stepLabel } from './stacked-bar';
@@ -39,6 +40,8 @@ export function doing(ws: RunWithSteps): string {
     case S.Running:
     case S.HandingOff:
     case S.Verifying: {
+      const held = heldWords(ws.wait);
+      if (held !== null) return held;
       const step = ws.steps[ws.stepIndex];
       if (step === undefined) return ws.model;
       return `${step.role} ${String(ws.stepIndex + 1)}/${String(ws.steps.length)} · ${step.model}`;
@@ -84,8 +87,10 @@ export function TaskLine({
   readonly compact?: boolean;
   readonly onOpen: () => void;
 }) {
+  // A held run says what it is held for in place of its step: nothing of it is moving.
   const running =
     run !== undefined &&
+    heldWords(run.wait) === null &&
     (run.state === S.Running ||
       run.state === S.Starting ||
       run.state === S.Verifying ||
