@@ -401,8 +401,13 @@ and the UI never reads it.
 - `pnpm --filter @10db/daemon generate:codex` unpacks the pinned tarball, verifying its checksum with the pin's own
   code, and runs `codex app-server generate-ts`.
 - It writes `apps/daemon/src/sessions/codex-generated/`: the three root unions, plus the response types 10db
-  reads. The roots don't reach the response types, so those are added as extra roots. That is about 430 of 761
-  files, roughly 240 KB **(call)**.
+  reads. The roots don't reach the response types, so those are added as extra roots. On Codex 0.167.0 that is
+  495 type files (268 KB) in `ts/`.
+- It also writes `schema/` (the generated JSON schema of each type the runtime validator reads, 644 KB in 22 files)
+  and `fixtures/` (payloads sampled from those schemas, 22 gzipped files, 35 KB in all, the largest 5.4 KB). A
+  fixture is a whole payload per alternative a schema offers, so the plain JSON came to about 5 MB (the largest
+  file 680 KB), over what a commit allows. It is gzipped, and the generator refuses to write a fixture over 250 KB
+  or any other file over 1 MB, naming the file, before it writes anything.
 - It also writes `STAMP` (the pinned version, plus a hash of the output).
 - The folder is checked in. `AGENTS.md`'s generated-files list names it. Prettier, ESLint and knip ignore it.
 

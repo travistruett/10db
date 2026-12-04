@@ -252,6 +252,26 @@ describe('when the base branch has no required checks', () => {
     expect(notice.body).toContain(shipped.prUrl ?? '');
   });
 
+  it('pins the merge to the head it read, and says nothing when GitHub refuses it because the branch moved', async () => {
+    h = createDeliveryHarness();
+    h.gh.noRequiredChecks = true;
+    h.gh.failNext.set(
+      'prMerge',
+      new GhError(
+        'failed',
+        'gh pr merge failed (exit 1): GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)',
+      ),
+    );
+    const shipped = await ship(await start('One', h.addTask('Alpha')));
+    const tip = h.git$('rev-parse', '--verify', `refs/heads/${shipped.branch ?? ''}`);
+    expect(merges()).toHaveLength(1);
+    expect(merges()[0]?.args).toMatchObject({ url: shipped.prUrl, headSha: tip });
+    expect(tip).toMatch(/^[0-9a-f]{40}$/);
+    expect(h.gh.merged).toEqual([]);
+    expect(shipped.notices).toEqual([]);
+    expect(h.cards()).toEqual([]);
+  });
+
   it('squash-merges at once when GitHub says the branch has no protection rules, with no card', async () => {
     h = createDeliveryHarness();
     h.gh.failNext.set(

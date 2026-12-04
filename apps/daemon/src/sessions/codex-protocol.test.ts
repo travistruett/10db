@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
 import type { InitializeResponse as GeneratedInitializeResponse } from './codex-generated/ts/InitializeResponse';
@@ -150,7 +151,8 @@ function schemaFile(type: string): z.ZodType {
 }
 
 function fixtureFile(type: string): unknown[] {
-  return FixtureFile.parse(readJson(join(GENERATED, 'fixtures', `${type}.json`)));
+  const gzipped = readFileSync(join(GENERATED, 'fixtures', `${type}.json.gz`));
+  return FixtureFile.parse(JSON.parse(gunzipSync(gzipped).toString('utf8')));
 }
 
 const ThreadItemTypes = z.object({
@@ -176,7 +178,7 @@ describe('the runtime Codex schemas', () => {
 
   it('has a fixture file for every row, and a row for every fixture file', () => {
     const fixtures = readdirSync(join(GENERATED, 'fixtures'))
-      .map((name) => name.replace(/\.json$/, ''))
+      .map((name) => name.replace(/\.json\.gz$/, ''))
       .sort();
     expect(fixtures).toEqual(ROWS.map((row) => row.type).sort());
   });
