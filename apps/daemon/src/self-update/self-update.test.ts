@@ -1,4 +1,4 @@
-import type { ProjectId, ShapeId } from '@10db/contracts';
+import { InboxState, type ProjectId, type ShapeId } from '@10db/contracts';
 import { createTestStore, getAppSetting, listInbox, seedProject, setAppSetting } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ManualClock } from '../clock';
@@ -366,6 +366,68 @@ describe('a build that fails', () => {
     expect(await update.tick()).toBe('failed-before');
     expect(world.calls).toEqual(['stage']);
     expect(cards()).toHaveLength(1);
+  });
+});
+
+describe('a failed update that a later install made moot', () => {
+  const LATER = 'c'.repeat(40);
+  const NEWER_STILL = 'd'.repeat(40);
+
+  beforeEach(() => {
+    world.stage = () =>
+      Promise.resolve({ ok: false, step: 'download', message: 'the download was cut off' });
+  });
+
+  /** The app on RUNNING sees main's head `head` fail to download: GitHub says only that head is ahead. */
+  async function failedFor(head: string): Promise<void> {
+    world.head = head;
+    await make({
+      isAhead: (_repo, base, ahead) => Promise.resolve(base === RUNNING && ahead === head),
+    }).tick();
+  }
+
+  /** A daemon started on LATER, after the app was installed past the commit the card is for. */
+  function startedOnLater(compare: (commit: string) => Promise<boolean>): SelfUpdate {
+    world.head = LATER;
+    return make({ runningCommit: LATER, isAhead: (_repo, base) => compare(base) });
+  }
+
+  it('closes the card on a later check once GitHub can say the running build is ahead, naming that build', async () => {
+    await failedFor(NEW);
+    expect(cards().map((card) => card.state)).toEqual([InboxState.Open]);
+
+    let asks = 0;
+    const update = startedOnLater(() => {
+      asks += 1;
+      return asks === 1 ? Promise.reject(new Error('offline')) : Promise.resolve(true);
+    });
+    await update.closeInstalled();
+    expect(cards().map((card) => card.state)).toEqual([InboxState.Open]);
+
+    expect(await update.tick()).toBe('current');
+    const [card, ...rest] = cards();
+    expect(rest).toEqual([]);
+    expect(card?.state).toBe(InboxState.Resolved);
+    expect(JSON.stringify(card?.detail)).toContain(`${LATER.slice(0, 12)} is installed`);
+  });
+
+  it('leaves a failure raised for a commit past the running build open, and asks GitHub about it once', async () => {
+    await failedFor(NEWER_STILL);
+    expect(cards().map((card) => card.state)).toEqual([InboxState.Open]);
+    let asks = 0;
+    const update = make({
+      runningCommit: LATER,
+      headOf: () => Promise.resolve(LATER),
+      isAhead: () => {
+        asks += 1;
+        return Promise.resolve(false);
+      },
+    });
+    await update.closeInstalled();
+    await update.tick();
+    await update.tick();
+    expect(cards().map((card) => card.state)).toEqual([InboxState.Open]);
+    expect(asks).toBe(1);
   });
 });
 
