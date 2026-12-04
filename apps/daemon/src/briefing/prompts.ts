@@ -782,12 +782,16 @@ function renderImplementationReport(r: ImplementationReport | null): string[] {
 
 function renderHandoff(h: HandoffDto): string {
   const c = h.content;
+  const files = c.orientation?.files ?? [];
   return [
     `Objective: ${c.objective.task}`,
     `Non-goals:\n${bullets(c.objective.nonGoals)}`,
     `Done:\n${bullets(c.progress.done)}`,
     `Not done:\n${bullets(c.progress.notDone)}`,
     `Next action: ${c.progress.nextAction}`,
+    ...(files.length === 0
+      ? []
+      : [`Read first:\n${bullets(files.map((f) => `${f.path}: ${f.why}`))}`]),
     `Changed files (from git): ${h.gitChangedFiles.join(', ') || '(none)'}`,
     `Commits (from git): ${h.gitCommits.join(', ') || '(none)'}`,
     `Uncommitted: ${c.codeState.uncommittedSummary || '(none)'}`,

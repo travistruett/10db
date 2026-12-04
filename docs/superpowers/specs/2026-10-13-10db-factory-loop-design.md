@@ -284,6 +284,10 @@ QUEUED ⇄ HELD (a queued run that has not run, set aside by the builder; built)
 5. At **40%** (about 400k tokens) without a handoff, the agent gets a firmer nudge. At the actual limit, Claude's compaction is
    allowed, logged as a deviation, and the context pack is re-injected afterwards.
 
+Built: while a project keeps the 30% and 40% pair, a lane on a 1M window runs a token band instead of steps 2
+and 5: it hands off at its next clean commit past 300k, is asked firmly at 380k, where it may keep its context
+once, and is stopped at 400k (`decisions/2026-11-30-lanes-on-a-1m-window-hand-off-at-a-checkpoint.md`).
+
 Handoff contents:
 
 | Part | Contents |
