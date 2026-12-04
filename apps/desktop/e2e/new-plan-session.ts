@@ -19,7 +19,7 @@ export async function startNewPlan(page: Page): Promise<void> {
     await page.keyboard.press('Meta+Shift+n');
     await expect(page).toHaveURL(/\/sessions\?fresh=/, { timeout: 2000 });
   }).toPass();
-  await expect(page.getByRole('complementary', { name: 'Plan' })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Plan Tasks' })).toBeVisible();
 }
 
 /** Sends a line from a session's composer. */

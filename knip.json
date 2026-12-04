@@ -33,7 +33,7 @@
       "ignore": ["fixtures/**"]
     }
   },
-  "ignore": ["spikes/**", "apps/daemon/src/sessions/codex-generated/**"],
+  "ignore": [".10db/**", "spikes/**", "apps/daemon/src/sessions/codex-generated/**"],
   "ignoreBinaries": [
     "codex",
     "lefthook",

@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { useNamedReach, useTasks } from '../../../daemon/queries';
 import { useShapeView } from '../../../daemon/shape-queries';
 import { MenuHint } from './menu-hint';
+import { PLAN_PANEL_NAME } from './plan-words';
 import { ExportButton } from './record/export-button';
 import { ProposedPane } from './proposed-pane';
 import { RoundAnnouncer } from './round-announcer';
@@ -49,12 +50,12 @@ export function PlanPanel({ shapeId, onWhy, onAskForChanges, full = false }: Pla
         onAskForChanges={onAskForChanges}
         expand={
           view === undefined || full ? null : (
-            <Tooltip label="Open the Plan full page, with its documents, decisions and reviews">
+            <Tooltip label="Open the full page, with its documents, decisions and reviews">
               <ActionIcon
                 variant="subtle"
                 color="gray"
                 size="input-xs"
-                aria-label="Open Plan Page"
+                aria-label={`Open ${PLAN_PANEL_NAME} Page`}
                 onClick={() => {
                   void navigate({
                     to: '/sessions/record/$shapeId',

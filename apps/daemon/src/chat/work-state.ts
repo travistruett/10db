@@ -15,6 +15,7 @@ import type { FolderHold } from '../folder-hold';
 import { GitError, type Git } from '../git';
 import { githubRepoOf, PrMergeable, PrState, type Gh, type GhCall } from '../github';
 import { blockingHolder, checkoutHolderWords } from './checkout-words';
+import { readLastChoice } from './last-choice';
 import { nextGitStep } from './next-git-step';
 import { touchedPaths } from './touched-paths';
 import { chatRoot } from './work-root';
@@ -217,6 +218,7 @@ export function createChatWorkStateReader(deps: ChatWorkStateDeps): ChatWorkStat
         next: step.next,
         refusal: step.refusal,
         holder,
+        lastChoice: readLastChoice(db, chat.projectId),
       };
     },
   };

@@ -107,7 +107,7 @@ export interface ChatTabProps {
   /** The ⌄ beside the title. */
   /** The title row's title, which is also the session switcher. */
   readonly switcherFor: (label: string) => ReactNode;
-  /** What the title row's ⋯ menu does besides renaming, Show Plan and Open in Terminal. */
+  /** What the title row's ⋯ menu does besides renaming, Show Plan Tasks and Open in Terminal. */
   readonly actions: Omit<
     SessionActions,
     'onRename' | 'onOpenInTerminal' | 'onTogglePlan' | 'planOpen'
@@ -207,7 +207,7 @@ export function ChatTab({
   const [uncopied, setUncopied] = useState<string | null>(null);
   const [lastCommand, setLastCommand] = useState<string | null>(null);
   const [modelRefusal, setModelRefusal] = useState<string | null>(null);
-  // A git step or Show Plan the daemon refused or that failed, until the builder dismisses it.
+  // A git step or Show Plan Tasks the daemon refused or that failed, until the builder dismisses it.
   const [gitError, setGitError] = useState<string | null>(null);
   const models = useChatModels(chat.projectId);
   const folder = useProjectFolder(chat.projectId);
@@ -301,7 +301,7 @@ export function ChatTab({
   const working = WORKING_STATES.has(conversation.state);
   const removed = project === undefined;
   // A session with a plan always has the toggle, since its plan can still be read; one without gets Show Plan
-  // unless its conversation is sealed, its project was removed or the daemon is out of reach.
+  // Tasks unless its conversation is sealed, its project was removed or the daemon is out of reach.
   const offersPlan =
     planId !== null ||
     (conversation.state !== 'sealed' && !removed && daemon.kind !== 'reconnecting');

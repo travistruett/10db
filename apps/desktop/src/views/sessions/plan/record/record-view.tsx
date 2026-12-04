@@ -24,6 +24,7 @@ import { DocumentsTab } from './documents-tab';
 import { EvidenceTab } from './evidence-tab';
 import { ExportButton } from './export-button';
 import { PlanPanel } from '../plan-panel';
+import { PLAN_PANEL_NAME } from '../plan-words';
 import { proposalTitle } from '../proposal-text';
 import { draftKey, sessionDrafts } from '../../session-drafts';
 import { QuestionsTab } from './questions-tab';
@@ -248,7 +249,7 @@ export function RecordView({
             </Tooltip>
             {/* The page's name and the session's title share one baseline. */}
             <Group gap={8} align="baseline" wrap="nowrap" style={{ minWidth: 0 }}>
-              <span>Plan</span>
+              <span>{PLAN_PANEL_NAME}</span>
               <Text component="span" fz={12} fw={400} c="dimmed" truncate="end">
                 {record.data?.title}
               </Text>

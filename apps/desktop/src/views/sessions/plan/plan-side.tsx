@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { px, storedWidth } from '../../../shell/stored-width';
 import { SurfaceDrawer } from '../../../shell/surface-drawer';
 import { PlanPanel } from './plan-panel';
+import { PLAN_PANEL_NAME, planToggleLabel } from './plan-words';
 import classes from './plan-side.module.css';
 
 /** The conversation keeps at least this much of the tab when the panel sits beside it. */
@@ -29,7 +30,7 @@ export function planBeside(width: number): boolean {
   return width === 0 || width >= CONVERSATION_MIN_PX + PANEL_MIN_PX;
 }
 
-const Side = { Plan: 'Plan', Changes: 'Changes' } as const;
+const Side = { Plan: PLAN_PANEL_NAME, Changes: 'Changes' } as const;
 type Side = (typeof Side)[keyof typeof Side];
 
 export interface PlanSideProps {
@@ -149,7 +150,7 @@ export function PlanSide({
           opened
           onClose={onClose}
           label={shown}
-          closeLabel="Close Plan"
+          closeLabel={planToggleLabel(true)}
           widthPx={DRAWER_PX}
         >
           <Box style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
