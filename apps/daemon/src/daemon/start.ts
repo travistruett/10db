@@ -305,6 +305,7 @@ import {
   copyIdForBatch,
   subscribeCopyQueue,
   subscribeKeptWorkLanding,
+  subscribeLandedLaneSweep,
   subscribePassSettles,
   subscribePrWatch,
   subscribeShipTrigger,
@@ -2112,7 +2113,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     identifyProcess: (pid) => processes.identify(pid),
     isRunning: (id) => runner?.isRunning(id) ?? false,
     load: loadGuard,
-    gateFacts: (input) => gateFacts({ db: state.db, git: delivery.git, clock }, input),
+    gateFacts: (input) =>
+      gateFacts(
+        {
+          db: state.db,
+          git: delivery.git,
+          clock,
+          holdOf: (id) => runner?.gateHoldOf(id) ?? null,
+        },
+        input,
+      ),
   });
   shipperRef = shipper;
   guardrailHoldAnswers = createGuardrailHoldAnswers(delivery, shipper);
@@ -2769,8 +2779,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       folderHold,
       clock,
     }),
-    carryOn: (chatId, text) => {
-      chat.carryOn(chatId, text);
+    carryOn: (chatId, text, shown) => {
+      chat.carryOn(chatId, text, shown);
     },
     log: logger.child({ component: 'chat-work' }),
     now: () => clock.now(),
@@ -2813,8 +2823,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       judge,
       composeServices: (project) => readComposeServices(git, project),
       readCommitted: (project, checkout) => readCommitted(git, project, checkout),
-      firstChange: (chatId) => {
-        chatWork.firstChange(chatId);
+      firstChange: (chatId, kind) => {
+        chatWork.firstChange(chatId, kind);
       },
     }),
   );
@@ -2940,7 +2950,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     onWorktreeMissing: (batch, path) => {
       flagWorktreeMissing(inbox, batch, path);
     },
-    awaitedHolders: () => claimWaits.awaitedHolders(),
+    awaitedHolders: () => new Set([...claimWaits.awaitedHolders(), ...createdRunner.gateAwaited()]),
     awaitedClaims: () => claimWaits.awaitedClaims(),
     held: () => admission.held(),
     advanceCopyQueue: () => {
@@ -3633,6 +3643,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // started task's saved work goes once its work lands.
   const unsubscribePassSettles = subscribePassSettles(bus, delivery);
   const unsubscribeKeptWork = subscribeKeptWorkLanding(bus, delivery);
+  // A finished lane run's branch goes; recovery queued the ones the stopped daemon left.
+  const unsubscribeLaneSweep = subscribeLandedLaneSweep(bus, delivery);
   resumePassSettles(delivery);
   // A close a restart cut short goes on from its last step, once recovery has swept what the stopped
   // daemon left: its scratch gate's worktree and process are its own from here.
@@ -5017,6 +5029,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       unsubscribeSignOffWaits();
       unsubscribeMergedPasses();
       unsubscribeKeptWork();
+      unsubscribeLaneSweep();
       unsubscribePrWatch();
       await prWatch.stop();
       await Promise.all([replyWatches.stop(), timerWatch.stop()]);

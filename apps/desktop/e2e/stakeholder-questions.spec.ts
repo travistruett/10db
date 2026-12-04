@@ -120,12 +120,17 @@ test('routes a question to someone outside Slack from its card, and the table sh
   const stayReachable = page.getByRole('switch', { name: 'Stay Reachable' });
   await expect(stayReachable).not.toBeChecked();
   await expect(page.getByRole('switch', { name: 'Open at Login' })).toHaveCount(0);
-  await expect(page.getByText('After a Restart or a Power Cut')).toBeVisible();
-  await stayReachable.click({ force: true });
+  // The heading, not the FileVault line under it, which says "after a restart" on a Mac with FileVault on.
+  await expect(page.getByRole('heading', { name: 'After a Restart or a Power Cut' })).toBeVisible();
+  // Mantine draws the switch's track over its input, so the click goes to the switch's own box, which holds
+  // both. A forced click on the input skips the wait for it to stop moving, and the cards above are still
+  // filling in, so it can land where the switch no longer is.
+  const stayReachableBox = stayReachable.locator('xpath=..');
+  await stayReachableBox.click();
   await expect(stayReachable).toBeChecked();
   await page.reload();
   await expect(stayReachable).toBeChecked();
-  await stayReachable.click({ force: true });
+  await stayReachableBox.click();
   await expect(stayReachable).not.toBeChecked();
   // Review Links shows as not connected. An http address off this Mac is refused before anything is sent or
   // stored: this daemon's token is the window's own, so a Connect that could succeed would call out and write

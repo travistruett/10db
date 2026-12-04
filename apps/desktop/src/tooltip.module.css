@@ -4,7 +4,7 @@
   --tooltip-bg: light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-4));
   --tooltip-color: var(--mantine-color-bright);
   border: 1px solid var(--mantine-color-default-border);
-  box-shadow: var(--mantine-shadow-sm);
+  box-shadow: var(--tendb-shadow-float);
   font-size: 13px;
   padding: 4px 9px;
   border-radius: 6px;

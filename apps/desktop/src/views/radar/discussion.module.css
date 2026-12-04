@@ -23,7 +23,7 @@
 
 /* The ask box takes the foot's width: the composer carries its own inset. */
 .ask {
-  margin: 0 calc(-1 * var(--surface-drawer-inset, 24px));
+  margin: 0 calc(-1 * var(--discussion-ask-bleed, var(--surface-drawer-inset, 24px)));
 }
 
 .handle {
@@ -42,4 +42,19 @@
 .handle[data-active],
 .handle:focus-visible {
   background: var(--mantine-primary-color-filled);
+}
+
+/* The report page's column: the thread takes the report's reading width and gutter, its own inset taken off the
+   gutter so the text lines up with the report's. */
+.column {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: calc(720px + 2 * var(--shell-content-padding-inline, 24px));
+  margin-inline: auto;
+  padding-inline: calc(var(--shell-content-padding-inline, 24px) - var(--mantine-spacing-md));
+  box-sizing: border-box;
 }

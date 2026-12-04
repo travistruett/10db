@@ -155,7 +155,8 @@ export function ReportRunning({
             <Stack gap={6} style={{ minWidth: 0 }}>
               <RunWorking run={run} />
               <Text size="xs" c="dimmed">
-                Usually a few minutes. You can leave: the Inbox tells you when it’s filed.
+                Usually a few minutes. Feel free to leave — we’ll let you know in the Inbox when
+                it’s ready.
               </Text>
             </Stack>
             {run.conversationId === null || onWatch === undefined ? null : (

@@ -35,12 +35,30 @@
   A Claude chat's count is unchanged.
 - The chat's instructions tell Codex to ask, with a one-line justification, in the builder's checkout, and to
   suggest Full access on its own branch.
+- **An approved escalation is not a full escape on Codex.** Codex 0.174 runs an approved `require_escalated`
+  command with the filesystem policy swapped to write access everywhere and only the profile's explicit deny
+  entries copied back (`FileSystemSandboxPolicy::for_approved_command`, `preserve_deny_read_restrictions_from`),
+  and with its managed network proxy and allowlist kept. 10db closes most reads through the `:minimal` base,
+  which that swap drops, so an approved command can read and write nearly anywhere the builder can. What stays
+  closed is what the profile names: the protected reads (10db's data, the agent config dirs, the Keychain), the
+  sandbox roots, the checkout's `.env` files and the setup and toolchain secrets. The approval response is
+  `{decision}` only, so 10db can't grant network in it, and Codex's per-host network approval runs only under
+  managed requirements, which 10db's install has none of. So the card gives the full-rights warning, names those
+  carve-outs and says the network stays on the allowlist, the chat's instructions tell Codex not to escalate to
+  reach the network, and the daemon log carries each request (conversation, request id, program, command length)
+  and the builder's answer, never the command's text. `test/codex.live.test.ts` runs an approved escalation and
+  asserts the widening (a write in the checkout, a read outside the deny list) and the three limits.
 
 ### Per provider
 
 - **Claude plan, Bedrock, API key:** unchanged (`decisions/2026-11-25-a-chat-asks-before-a-command-runs-outside-the-sandbox.md`).
 - **ChatGPT/Codex plan:** as above. The card's text names Codex. Network escalations and patch approvals are
   still declined; a follow-up covers each that turns out to be needed.
+  - **Parity gap:** a Claude chat's approved command leaves the sandbox entirely, with the builder's full rights; a
+    Codex chat's keeps the profile's named denies and its network allowlist, because Codex has no true escape while
+    10db's profile has deny entries. The feature runs on both and says what Codex lacks. Follow-up: ask openai/codex that an
+    approved escalation drop the managed proxy, or that per-host network approval work without managed
+    requirements (draft kept with the builder's notes, not yet filed).
 
 ## Why
 

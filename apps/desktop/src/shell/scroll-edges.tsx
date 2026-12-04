@@ -3,12 +3,14 @@ import { useReducedMotion } from '@mantine/hooks';
 import type { CSSProperties, ReactNode } from 'react';
 import { useHiddenEdges, type HiddenEdges } from './use-hidden-edges';
 
-/** How far a shadow reaches into the content, and how dark it is at the edge. */
-const SHADOW_DEPTH_PX = 10;
-const SHADOW = 'light-dark(rgba(0, 0, 0, 0.07), rgba(0, 0, 0, 0.28))';
+/** How far a shadow reaches into the content. */
+const SHADOW_DEPTH_PX = 4;
+
+/** The scroll edge's colour: the `edge` level's own shade, so a scrolling pane's edge is as faint as the frame's. */
+export const SCROLL_EDGE_SHADE = 'var(--tendb-shade-edge)';
 
 /**
- * A very light inner shadow on a pane's top and bottom edges, drawn only while content is hidden past that edge,
+ * A faint inner shadow on a pane's top and bottom edges, drawn only while content is hidden past that edge,
  * so a pane that scrolls says so and a pane at rest is flat. Lay it over a relatively positioned pane.
  */
 export function EdgeShadows({ edges }: { readonly edges: Pick<HiddenEdges, 'top' | 'bottom'> }) {
@@ -26,7 +28,7 @@ export function EdgeShadows({ edges }: { readonly edges: Pick<HiddenEdges, 'top'
         pointerEvents: 'none',
         opacity: shown ? 1 : 0,
         transition: still ? 'none' : 'opacity 150ms ease',
-        background: `linear-gradient(to ${side === 'top' ? 'bottom' : 'top'}, ${SHADOW}, transparent)`,
+        background: `linear-gradient(to ${side === 'top' ? 'bottom' : 'top'}, ${SCROLL_EDGE_SHADE}, transparent)`,
       }}
     />
   );
