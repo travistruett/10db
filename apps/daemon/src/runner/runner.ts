@@ -314,7 +314,6 @@ import {
   fileFlakyTests,
   flakeNote,
   gateNote,
-  LANE_BRANCH_DETAIL,
   laneBranchFor,
   laneBranchOf,
   landLaneWork,
@@ -1832,8 +1831,8 @@ export function createRunner(opts: RunnerOptions): Runner {
         : null;
     const blocker = builtNothingKind && review ? nothingBuiltBlocker(review.summary) : null;
     const options = oom?.options ?? batch?.options;
-    // Where a lane run's work went is added to the card by its take-out, once it has moved it.
-    const lane = laneBranchOf(row);
+    // Where a lane run's work went is added to the card by its take-out, once it has moved it: only
+    // then is it known whether there is a lane branch to name.
     opts.state.write((ctx) => {
       const cause = failureCauseLine(kind ?? null, blocked?.setup === true);
       flagFailedRun(ctx, row, {
@@ -1845,13 +1844,12 @@ export function createRunner(opts: RunnerOptions): Runner {
         ...(builtNothingKind ? { title: reason } : {}),
         ...(blocker === null ? {} : { recommendation: OutOfMovesChoice.Change }),
         ...(options ? { options } : {}),
-        ...(batch || oom || review || lane || blocked?.skipped.length
+        ...(batch || oom || review || blocked?.skipped.length
           ? {
               detail: {
                 ...batch?.detail,
                 ...oom?.detail,
                 ...(review ? { [REVIEW_CARD_DETAIL]: review } : {}),
-                ...(lane ? { [LANE_BRANCH_DETAIL]: lane.lane } : {}),
                 ...(blocked?.skipped.length ? { [SKIPPED_CALLS_DETAIL]: blocked.skipped } : {}),
               },
             }
@@ -7702,10 +7700,11 @@ export function createRunner(opts: RunnerOptions): Runner {
     });
     if (attempt > opts.limits.maxFixAttempts) {
       // A gate that reads git meets a lane run's work as uncommitted: its commits are not on HEAD. Said only
-      // when the gate's output points at git's state, since most failures are the code's.
+      // when the gate's output points at git's state, since most failures are the code's, and only of a run
+      // that has commits: one that committed nothing has no lane branch to name.
       const lane = laneBranchOf(row);
       const unlanded =
-        lane === null || !gateReadGitState(result.tail)
+        lane === null || commitShas.length === 0 || !gateReadGitState(result.tail)
           ? ''
           : `. Its commits are on ${lane.lane}, not ${lane.base}, until it lands, so a gate that checks git's state saw them as uncommitted`;
       fail(

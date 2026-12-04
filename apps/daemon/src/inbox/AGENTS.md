@@ -276,4 +276,5 @@
 - A lane park that keeps its claims because Your folder is off the base leaves one status card per project
   (`park-held-card.ts`, key `lane-park-off-base:<projectId>`, `holdOffBaseCard`): it names the held runs, grows and
   shrinks as parks settle (`settleOffBaseCard`), closes with the last run, and asks the builder after 15 minutes. A
-  `changed` or `git` hold goes on the run's failed card or a `lane-park:<taskId>` notice instead.
+  failed run's open failed card also says its files stayed; it gets no task notice. A `changed` or `git` hold goes
+  on the run's failed card or a `lane-park:<taskId>` notice instead. Either names the lane branch only if it exists.
