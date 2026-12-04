@@ -37,6 +37,8 @@ export const NOTICE_KEY = {
   baseUncommitted: 'base-uncommitted',
   /** The pull request waits for the builder to merge it. */
   merge: 'pull-request-merge',
+  /** The pull request was clean with every required check passed and auto-merge on, and 10db merged it because GitHub had not. */
+  autoMergeStalled: 'auto-merge-stalled',
   /** The shipping gate failed once, in tests the batch didn't change, and passed when run again. */
   gateRerun: 'gate-rerun',
   /** The shipping gate failed only in tests that passed when 10db ran just their files again. */
@@ -1063,6 +1065,26 @@ function ghWords(error: unknown): string {
   const words = detailOf(error);
   return words.length <= GH_WORDS_MAX ? words : `${words.slice(0, GH_WORDS_MAX - 1)}…`;
 }
+
+/**
+ * What delivery shows on a shipped batch's tasks when GitHub's auto-merge left a clean pull request
+ * open and 10db merged it. The refused notice keeps the head 10db tried, so it asks GitHub once per head.
+ */
+export const stalledAutoMergeNotices = {
+  merged: (prUrl: string, waitedMinutes: number): Notice => ({
+    key: NOTICE_KEY.autoMergeStalled,
+    tone: 'info',
+    line: 'Merged by 10db: GitHub’s auto-merge had not',
+    body: `Auto-merge was on, every required check had passed and GitHub reported the pull request clean, but it was still open ${String(waitedMinutes)} minutes after its last check finished. 10db squash-merged it: ${prUrl}`,
+  }),
+  refused: (prUrl: string, head: string, error: unknown): Notice => ({
+    key: NOTICE_KEY.autoMergeStalled,
+    tone: 'warning',
+    line: 'Pull request waits for you to merge it: auto-merge had not, and GitHub refused 10db’s merge',
+    body: `Auto-merge was on and every required check had passed, but the pull request stayed open, so 10db tried to merge it and GitHub refused:\n\n${ghWords(error)}\n\nThe pull request is open and waits for you to merge it: ${prUrl}`,
+    record: head,
+  }),
+};
 
 /** What delivery shows on a shipped batch's tasks when its pull request can't merge by itself. */
 export const mergeNotices = {
