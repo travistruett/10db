@@ -5476,7 +5476,14 @@ export function createRunner(opts: RunnerOptions): Runner {
       reason: string,
       editNudge: string = NUDGES[cause].edit,
     ): void => {
-      if (st.handoffRequested || st.outcome) return;
+      if (st.outcome) return;
+      // From an account's ask on, the percent rule's words tell the handoff and the band says no more,
+      // even when the band asked first: its keep would leave the session on the limited account.
+      if (cause === HandoffCause.Account && st.band) {
+        st.band.state = bandStep(st.band.state, { kind: 'account' }).next;
+        if (st.handoffRequested) st.handoffCause = HandoffCause.Account;
+      }
+      if (st.handoffRequested) return;
       // A pass task's session between turns is closed, not nudged: a nudge would be a turn nobody
       // wrote. Its next message starts a session where the project is then (Workbench spec §6.2).
       if (pass && !openPassTurn(db, task.id)) {
@@ -5486,9 +5493,6 @@ export function createRunner(opts: RunnerOptions): Runner {
         void handle.stop();
         return;
       }
-      // From an account's ask on, the percent rule's words tell the handoff and the band says no more.
-      if (cause === HandoffCause.Account && st.band)
-        st.band.state = bandStep(st.band.state, { kind: 'account' }).next;
       markAsked(cause, reason);
       handle.send(readOnly ? NUDGES[cause].readOnly : editNudge);
     };

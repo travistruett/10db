@@ -51,5 +51,6 @@
   nothing. A step that makes progress (`progressed`) clears the run's restart record with the attempts. Every place that
   reads a stop reason handles `stalled`: add a new reason to each, `leavesStateAlone` included.
 - `band.ts` holds every token-band rule, pure; add none elsewhere. A session picks band or percent
-  at its first reading; resume rebuilds from that and `keep_reason`. See `handoff-measures.ts`:
+  at its first reading; resume rebuilds from that and `keep_reason`. An account's handoff takes the
+  cause even when the band asked first, so `keep_context` is refused from then on. See `handoff-measures.ts`:
   `docs/architecture/db-storage.md`, "Handoff measures".

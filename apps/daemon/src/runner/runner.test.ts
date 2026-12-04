@@ -127,7 +127,7 @@ import {
 import { accountItemLabel, createLauncher } from '../environment';
 import { createEventBus } from '../events';
 import { createFolderHold } from '../folder-hold';
-import { recordBreak } from '../mcp';
+import { KEEP_NOT_OFFERED, recordBreak } from '../mcp';
 import { createQueueWaits, createScheduler } from '../scheduler';
 import { GATE_FILES_POLL_MS } from './gate-foreign-hold';
 import { insertPlannedWorkstream, planForStart, startTaskWithPlan } from '../team';
@@ -1400,6 +1400,49 @@ describe('runner', () => {
       ]);
       expect(sentTo(rows[1]?.id)).toEqual([HANDOFF_FIRM_NUDGE]);
       expect(keepAnswers().map((a) => a.kept)).toEqual([true, false]);
+    });
+
+    it('refuses a keep once the account asks for the handoff after the band did', async () => {
+      engine = await createTestEngine(
+        {
+          Alpha: [
+            [
+              at(38),
+              awaitNudge('keep_context'),
+              {
+                do: 'rate_limit',
+                status: 'allowed_warning',
+                resetsInSeconds: 3600,
+                utilization: 0.96,
+                limitType: 'five_hour',
+              },
+              keep('op-keep-001', 'a debugging thread'),
+              ...handOff('op-band-handoff'),
+            ],
+            finish,
+          ],
+        },
+        { handoffPct: 30, nudgePct: 40 },
+      );
+      const fallback = seedAccount(engine.store, {
+        kind: 'claude_subscription',
+        label: 'Second plan',
+      });
+      engine.state.write((ctx) =>
+        patchAccount(ctx, fallback.id, { expectedIdentity: 'second@example.com' }),
+      );
+      engine.state.write((ctx) =>
+        patchProject(ctx, engine.project.id, { fallbackAccountId: fallback.id }),
+      );
+      const { workstream } = engine.addTask('Alpha');
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+
+      expect(ws(workstream.id).state).toBe('DONE');
+      expect(keepAnswers()).toEqual([KEEP_NOT_OFFERED]);
+      const rows = listSessions(engine.store.db, workstream.id);
+      expect(rows.map((r) => r.keepReason)).toEqual([null, null]);
+      expect(rows.map((r) => r.accountId)).toEqual([engine.project.accountId, fallback.id]);
     });
   });
 
