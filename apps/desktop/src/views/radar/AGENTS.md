@@ -13,9 +13,13 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   A "For <project>" section leads it (one per project with any, three at most) with the release watches the daemon
   recommends from the project's manifests; from the panel one starts a draft and opens `/radar/topics/<id>?recommended=1`.
   From Home (`onIdea`) a recommendation or template instead fills the Check box with a ready question
-  (`topic-idea.ts`: `ideaQuestion`; the recommendation's pinned `version` gives "since 9.8.0", dropped when unknown; a
-  template's `question` is in `STARTER_CARDS`), sets the project picker to the idea's project and runs nothing. While
-  the box holds an idea its bar shows Customize… (the draft and editor above, prefilled) and a Watch weekly chip (a switch's off track vanishes on the composer);
+  (`topic-idea.ts`: `ideaQuestion`, worded against the pin, not its number, so a weekly topic's question stays true:
+  "What's changed in Mantine since the version ampsio pins (9.8.0 today), and does any of it matter?", the parenthesis dropped
+  when the version is unknown; a template's `question` is in `STARTER_CARDS`), sets the project picker to the idea's project and runs nothing. While
+  the box holds an idea its bar shows Customize… (the draft and editor above, prefilled; the editor then offers Back to Check, which
+  drops the draft and returns to Home with the box as it was, text, idea, Watch weekly and projects, kept in `idea-box.ts`
+  and given back only through that Back) and a Watch weekly toggle button (`aria-pressed`; a switch's off track vanishes on the
+  composer and a chip's check icon shifts the text, so on is the accent border and text colour at one width);
   with it on, Check saves the idea as a topic through the draft, Save and Run Now endpoints (`useStartWatch`: a
   template on a daily or monthly rhythm is moved to weekly; the chip's model and effort are set on the topic) and
   opens the first run's report; off, it runs a one-off check. Clearing the box drops the idea.
@@ -26,15 +30,21 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   one-off checks (a magnifier, a short age) and Show All. On hover a row's ⋯ (`radar-row-menu.tsx`) takes the place of
   its age or marks: Run Again and Check This Regularly for a check; Run Now, Pause or Resume and Delete Topic (Discard Draft)
   for a topic. Search adds `GET /radar/search` hits.
-- Home (`radar-home.tsx`): the Check box (`research-box.tsx` with `ProjectsField`, which starts on the rail's
-  project; a row picks one project, its tick adds more; the box is the chat's `Composer` (model chip on the left, Ideas and a labelled Check on the right; Enter and ⌘↵ send, no Attach); Ideas, the sparkles beside Check, opens New Topic)
-  and one line on what it does, then Reports. The title row says what waits ("2 reports to read"), not "Radar"
+- Home (`radar-home.tsx`): a row with the project picker (`ProjectsField`, which starts on the rail's
+  project; a row picks one project, its tick adds more) and the right-aligned "How Radar works" link, the only help, over the Check
+  box (`research-box.tsx`: the chat's `Composer` (model chip on the left, Ideas, a bordered button, and a light, bordered Check on the right,
+  the same height; Enter and ⌘↵ send, no Attach); Ideas opens New Topic), then Reports; the box and the list share one gutter. The title row says what waits ("2 reports to read"), not "Radar"
   (`report-lists.tsx`: one list, the newest 8 plus any still to read; a row leads with the brief's first sentence,
-  one to read is bright and marked New until opened, its open findings at the right from `finding-pills.tsx`).
+  one to read is bright and marked New until opened, its open findings at the right from `finding-pills.tsx`). Every state
+  marker is an `xs` Badge (New filled, Act orange, Try blue, the rest light), in a right column of one fixed width with a
+  slot for New, so the badges line up from row to row.
 - Report: `report-page.tsx` picks queued/running (`report-running.tsx`, with Watch It Work), failed
   (`report-failed.tsx`) or filed (`report-body.tsx`). The byline says what it checked and on which account; the brief
   sits in a raised Summary, with a plain line only when the account limited the run (`searchNote`); the run's facts
-  sit under the report. `report-items.ts` makes one list of the findings (Act, Try, Watch) and what the run
+  sit under the report. A running report (`report-running.tsx`) makes its Working card the one thing that moves: an accent border, a
+  dots `Loader`, "Working · 9 s" at body size on one line, and the step the agent is on now (`toolDoing` of the live tool call, else
+  the last tool call in the conversation's items, already read for Watch It Work); the skeleton cards stay still and dim.
+  `report-items.ts` makes one list of the findings (Act, Try, Watch) and what the run
   filtered out (the contract's `setAside`, shown as Filtered); `finding-list.tsx` draws it with filter chips, and
   `finding-drawer.tsx` opens one item at a time and steps through the list as shown (J and K, never under a dialog).
   A finding reads as `finding-body.tsx`'s document (what changed, where it touches, trade-offs side by side, the next step as a callout, sources
@@ -74,7 +84,12 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   discussion whose tab was closed still shows and takes questions; an archived one is started afresh. Run Again, Rename and Check This Regularly are in the report's ⋯.
 - A report's name is `runLabel` (`run.name`, then the topic's, then the input) in the rail, Home, the title and the
   task's Why This Exists; Rename (`rename-run-modal.tsx`) is in the rail ⋯ and the report ⋯.
-- The model chip (`radar-model-chip.tsx`) is the Sessions `ModelMenu` over the first picked project's `chat-models`, in the
-  Check box and a topic's Options; for All or several projects it reads the account their runs would use (the daemon's `run-target`). Make a Task in `finding-actions.tsx` is a split button
+- The model chip: a topic's Options uses `radar-model-chip.tsx`, the Sessions `ModelMenu` over the account the run resolves to
+  (the daemon's `run-target`). The Check box uses `check-model-chip.tsx`: one check is one run on one account, so with more than
+  one connected account it lists every account's models under the account's name (the resolved account first, its default marked),
+  and a pick carries its account (`accountId` on `POST /radar/runs`, or the topic's own `accountId` when Watch weekly saves it).
+  The run works in a scratch folder, so any account reads any project. With one account it is the plain chip. Make a Task in `finding-actions.tsx` is a split button
   whose menu offers Keep as Principle or Record a Decision only when the run proposed one, opening the dialog prefilled.
+- Panes that scroll (the report body, a finding's body and a discussion's thread in the `Splitter`) draw `shell/scroll-edges.tsx`'s
+  light inner shadow on the top or bottom edge only while content is hidden past it (`useHiddenEdges`); none at rest.
 - Settings › Radar is `views/settings/radar-section.tsx`.

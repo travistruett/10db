@@ -16,7 +16,11 @@ import {
  */
 export function radarAccountOf(db: DbReader, run: ResearchRunRow): AccountId | null {
   const topic = run.topicId === null ? null : getResearchTopic(db, run.topicId);
-  return chosenAccount(db, topic?.accountId ?? null, run.allProjects || run.projectIds.length > 1);
+  return chosenAccount(
+    db,
+    run.accountId ?? topic?.accountId ?? null,
+    run.allProjects || run.projectIds.length > 1,
+  );
 }
 
 function chosenAccount(db: DbReader, own: AccountId | null, several: boolean): AccountId | null {

@@ -1,3 +1,4 @@
+import { claimTemplateIdeaBox } from './idea-box';
 import {
   TopicState,
   type ProjectId,
@@ -68,6 +69,7 @@ function StartDraft({
       },
       {
         onSuccess: (draft) => {
+          claimTemplateIdeaBox(draft.id, starter);
           void navigate({
             to: '/radar/topics/$topicId',
             params: { topicId: draft.id },

@@ -1,5 +1,5 @@
 import { ResearchRunState, type ProjectViewDto, type ResearchRunDto } from '@10db/contracts';
-import { Box, Group, Text } from '@mantine/core';
+import { Badge, Box, Group, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { useTopicNames } from '../../daemon/radar-topic-queries';
 import { RaisedPanel } from '../../shell/raised-panel';
@@ -29,6 +29,12 @@ function plainLine(markdown: string): string {
       .replace(/(^|[\s(])[*_]([^*_\s][^*_]*?)[*_](?=[\s).,;:!?]|$)/g, '$1$2')
       .trim()
   );
+}
+
+/** A state badge's color: a run going is blue, one that failed red, the rest gray. */
+function stateColor(run: ResearchRunDto): string {
+  if (run.state === ResearchRunState.Running) return 'blue';
+  return run.state === ResearchRunState.Failed ? 'red' : 'gray';
 }
 
 function isFiled(run: ResearchRunDto): boolean {
@@ -93,17 +99,20 @@ export function HomeReports({
                 </Text>
               </Box>
               <Group gap={8} wrap="nowrap">
-                {fresh ? (
-                  <Text size="xs" c="var(--mantine-primary-color-filled)" fw={500}>
-                    New
-                  </Text>
-                ) : null}
+                {/* New has its own slot, so Act and Try start at one place whether or not it shows. */}
+                <Box w={fresh || ready ? 38 : 0} style={{ flex: 'none' }}>
+                  {fresh ? (
+                    <Badge size="xs" variant="filled" tt="none">
+                      New
+                    </Badge>
+                  ) : null}
+                </Box>
                 {ready ? (
                   <FindingPills act={run.openAct} tryCount={run.openTry} />
                 ) : (
-                  <Text size="xs" c="dimmed">
+                  <Badge size="xs" variant="light" color={stateColor(run)} tt="none">
                     {stateWords(run, now)}
-                  </Text>
+                  </Badge>
                 )}
               </Group>
             </Link>

@@ -1,7 +1,7 @@
 /* A report on Home: two lines, and what is open at the right. */
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) 172px;
   align-items: center;
   gap: 12px;
   padding: 10px 16px;
