@@ -133,7 +133,7 @@ import {
 import { recoverOnStartup, systemProcesses } from '../recovery';
 import { DEFAULT_RUNNER_LIMITS } from '../runner';
 import { createGit, type Git } from '../git';
-import { silentLogger } from '../log';
+import { silentLogger, type Logger } from '../log';
 import { ManualClock } from '../clock';
 import {
   createGateRunner,
@@ -144,6 +144,8 @@ import {
   type GateRunner,
   type GateSlots,
   type Hold,
+  HoldKind,
+  type HoldReason,
 } from '../verify';
 import type {
   BaseUpdate,
@@ -248,6 +250,27 @@ const curl = {
 };
 const shell = (command: string) => ({ do: 'tool' as const, toolName: 'Bash', input: { command } });
 
+const HELD_SINCE = new Date('2026-11-14T00:49:40.000Z');
+
+/** The holds a lane says it waits at, as the daemon's queue waits record them. */
+function heldWaits() {
+  const held: Record<string, HoldReason | undefined> = {};
+  const ended: string[] = [];
+  return {
+    held,
+    ended,
+    waits: {
+      held: (id: string, hold: HoldReason) => {
+        held[id] = hold;
+      },
+      endHeld: (id: string) => {
+        ended.push(id);
+        held[id] = undefined;
+      },
+    },
+  };
+}
+
 /**
  * A hold the test opens and closes, as the load guard and an update's drain do: it holds from the
  * start unless told otherwise. `asked` lists every wait on it, and `parked` those still waiting.
@@ -268,6 +291,7 @@ function fakeHold(holdingAtFirst = true) {
     },
     hold: {
       holding: () => holding,
+      reason: () => (holding ? { kind: HoldKind.Overload, since: HELD_SINCE } : null),
       untilClear: (signal?: AbortSignal) => {
         asked.push(signal);
         if (!holding) return Promise.resolve(true);
@@ -2211,7 +2235,13 @@ describe('runner', () => {
   describe('when the hold comes on after a lane went past it', () => {
     it('starts no session while the Mac is overloaded or after waiting for its turn to start, gives the turn back, says the lane is parked only meanwhile, then runs it as usual', async () => {
       const fake = fakeHold(false);
-      engine = await createTestEngine({ Alpha: [[turn]], Beta: [[turn]] }, {}, { hold: fake.hold });
+      const waits = heldWaits();
+      const logs = captureLogs();
+      engine = await createTestEngine(
+        { Alpha: [[turn]], Beta: [[turn]] },
+        {},
+        { hold: fake.hold, holdWaits: waits.waits, logger: logs.logger },
+      );
 
       // The hold is on when the lane launches.
       fake.begin();
@@ -2221,10 +2251,17 @@ describe('runner', () => {
       await waitFor(() => fake.asked.length > 0);
       await waitFor(() => fake.parked() === 1);
       expect(engine.runner.isParked(overloaded.id)).toBe(true);
+      // The lane says which hold it waits at and since when, and the log says it did not start.
+      expect(waits.held[overloaded.id]).toEqual({ kind: 'overload', since: HELD_SINCE });
+      expect(
+        logs.lines().find((line) => String(line['msg']).startsWith('session held, not started')),
+      ).toMatchObject({ workstreamId: overloaded.id, hold: 'overload' });
       expect(listSessions(engine.store.db, overloaded.id)).toEqual([]);
       expect(engine.adapter.prompts).toHaveLength(0);
       fake.release();
       await engine.runner.idle();
+      expect(waits.held[overloaded.id]).toBeUndefined();
+      expect(waits.ended).toContain(overloaded.id);
       expect(engine.runner.isParked(overloaded.id)).toBe(false);
       expect(ws(overloaded.id).state).toBe('DONE');
       expect(listSessions(engine.store.db, overloaded.id)).toHaveLength(1);
@@ -2247,20 +2284,29 @@ describe('runner', () => {
     });
 
     /** A task whose lane takes one of the given gate slots once its session ends. */
-    async function laneBehindGate(hold: Hold, slots: GateSlots) {
+    async function laneBehindGate(
+      hold: Hold,
+      slots: GateSlots,
+      extra: { holdWaits?: ReturnType<typeof heldWaits>['waits']; logger?: Logger } = {},
+    ) {
       const gate = limitGates(createGateRunner({ sandbox: null, logger: silentLogger }), {
         slots,
         clock: new ManualClock(),
         logger: silentLogger,
       });
-      engine = await createTestEngine({ Alpha: [[turn]] }, {}, { hold, gate });
+      engine = await createTestEngine({ Alpha: [[turn]] }, {}, { hold, gate, ...extra });
       return engine.addTask('Alpha').workstream;
     }
 
-    it('starts no gate after waiting for a slot, and keeps no slot while it is held', async () => {
+    it('starts no gate after waiting for a slot, keeps no slot while it is held, and logs it held, then started', async () => {
       const fake = fakeHold(false);
       const slots = createGateSlots(1);
-      const workstream = await laneBehindGate(fake.hold, slots);
+      const waits = heldWaits();
+      const logs = captureLogs();
+      const workstream = await laneBehindGate(fake.hold, slots, {
+        holdWaits: waits.waits,
+        logger: logs.logger,
+      });
       const anotherGate = await slots.acquire();
       engine.launch(workstream.id);
       await waitFor(() => slots.waiting === 1);
@@ -2270,9 +2316,23 @@ describe('runner', () => {
       expect(slots.busy).toBe(0);
       expect(gatesStarted()).toBe(0);
       expect(ws(workstream.id).state).toBe('VERIFYING');
+      // Held is not started: the log says the gate is held, and the lane says which hold.
+      const gateLines = () =>
+        logs.lines().filter((line) => /^gate (held|started)/.test(String(line['msg'])));
+      expect(gateLines().map((line) => line['msg'])).toEqual([
+        'gate held, not started: the Mac is overloaded',
+      ]);
+      expect(waits.held[workstream.id]).toEqual({ kind: 'overload', since: HELD_SINCE });
+      // The held run keeps its own note, apart from the log its gate writes once it runs.
+      const note = join(engine.dataDir, 'logs', 'gate', `${workstream.id}-1-held.log`);
+      expect(readFileSync(note, 'utf8')).toContain('held: the Mac is overloaded');
       fake.release();
       await engine.runner.idle();
       expect(gatesStarted()).toBe(1);
+      expect(gateLines().map((line) => line['msg'])).toEqual([
+        'gate held, not started: the Mac is overloaded',
+        'gate started',
+      ]);
       expect(ws(workstream.id).state).toBe('DONE');
     });
 

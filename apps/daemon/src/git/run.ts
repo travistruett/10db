@@ -139,6 +139,14 @@ export interface RunOptions {
    * a config read sees what a fetch or push in it would.
    */
   readonly login?: Readonly<Record<string, string>>;
+  /** Kills the call when it aborts; it then rejects with the signal's reason, not a `GitError`. */
+  readonly signal?: AbortSignal;
+}
+
+/** What an aborted call rejects with: the signal's reason, as an `Error`. */
+function abortReason(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason;
+  return reason instanceof Error ? reason : new Error('the git call was aborted');
 }
 
 /**
@@ -154,6 +162,10 @@ function runGitBytes(
   capBytes?: number,
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
+    if (opts.signal?.aborted === true) {
+      reject(abortReason(opts.signal));
+      return;
+    }
     const child = spawn(
       opts.bin,
       ['-C', repo, ...(opts.config ?? []), ...daemonGitArgs(), ...args],
@@ -176,6 +188,10 @@ function runGitBytes(
     const timer = setTimeout(() => {
       kill(`still running after ${String(timeoutMs / 1000)} s`);
     }, timeoutMs);
+    const onAbort = (): void => {
+      kill('aborted');
+    };
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
     child.stdout.on('data', (chunk: Buffer) => {
       if (capBytes !== undefined) {
         if (capped) return;
@@ -198,12 +214,15 @@ function runGitBytes(
     child.stdin.end(opts.input ?? '');
     child.on('error', (error) => {
       clearTimeout(timer);
+      opts.signal?.removeEventListener('abort', onAbort);
       reject(new GitError(args, error.message, null));
     });
     child.on('close', (code) => {
       clearTimeout(timer);
+      opts.signal?.removeEventListener('abort', onAbort);
       const stdout = Buffer.concat(out);
-      if (failure !== null) reject(new GitError(args, failure, code));
+      if (opts.signal?.aborted === true) reject(abortReason(opts.signal));
+      else if (failure !== null) reject(new GitError(args, failure, code));
       else if (capped || code === 0 || (code !== null && opts.answerExitCodes?.includes(code)))
         resolve(stdout);
       else reject(new GitError(args, `${stderr}\n${stdout.toString('utf8')}`, code));

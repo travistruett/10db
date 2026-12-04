@@ -1230,17 +1230,18 @@ export interface Git extends ChatGit {
    * The tracked files of HEAD and the files of its latest `maxCommits` commits, read from the object
    * store as `inspect` reads: unpinned, nothing written, no refusal reaches `onRefused`. Git runs no
    * program the repository configures: only plumbing and `log` with no external diff, no textconv
-   * and no signature check.
+   * and no signature check. When `signal` aborts, the git call running is killed and the read rejects
+   * with the signal's reason instead of answering a refusal.
    */
-  survey(path: string, maxCommits: number): Promise<RepoSurvey | RepoRefusal>;
+  survey(path: string, maxCommits: number, signal?: AbortSignal): Promise<RepoSurvey | RepoRefusal>;
   /**
    * The text of each of `paths` at HEAD of the repository at or above `path`, read as `survey` reads:
    * the object store only, unpinned, nothing written, no program the repository configures run. Only
    * a regular file of at most `options.maxBytes` that holds no NUL byte is answered; any other path is
    * left out, as is every path when git won't read the repository. A partial clone is not read at all
    * (a missing blob would be fetched, running its remote's programs), nor are files that together
-   * hold more than `options.maxTotalBytes`; `refused` says which. `options.signal` stops between
-   * batches.
+   * hold more than `options.maxTotalBytes`; `refused` says which. When `options.signal` aborts, the
+   * git call running is killed and the read rejects with the signal's reason.
    */
   surveyTexts(
     path: string,
@@ -5751,39 +5752,47 @@ export function createGit(opts: GitOptions = {}): Git {
         return refusalOf(error);
       }
     },
-    async survey(path, maxCommits) {
+    async survey(path, maxCommits, signal) {
       const site = observed(path);
+      const stop = signal === undefined ? {} : { signal };
       try {
-        const bare = (await git(site, ['rev-parse', '--is-bare-repository'])).trim() === 'true';
+        const bare =
+          (await git(site, ['rev-parse', '--is-bare-repository'], stop)).trim() === 'true';
         if (bare) return { refused: 'bare_repository', message: 'This is a bare repository.' };
         const at = observed(
-          realpathSync((await git(site, ['rev-parse', '--show-toplevel'])).trim()),
+          realpathSync((await git(site, ['rev-parse', '--show-toplevel'], stop)).trim()),
         );
         // An empty repository has no HEAD: it holds no file and has no history.
         const head = await git(at, ['rev-parse', '-q', '--verify', 'HEAD^{commit}'], {
           answerExitCodes: [1],
+          ...stop,
         });
         if (head.trim() === '') return { files: [], commits: [] };
-        const tree = await git(at, ['ls-tree', '-r', '-z', '--name-only', 'HEAD']);
-        const log = await git(at, [
-          'log',
-          '--no-show-signature',
-          // log.mailmap is on by default and reads .mailmap from the checkout.
-          '--no-mailmap',
-          `--max-count=${String(maxCommits)}`,
-          '--no-merges',
-          '--no-renames',
-          '--no-ext-diff',
-          '--no-textconv',
-          '--name-only',
-          '-z',
-          `--format=${SURVEY_COMMIT_MARK}`,
-          // Without `--`, a file named HEAD makes the revision ambiguous and git stats the checkout.
-          'HEAD',
-          '--',
-        ]);
+        const tree = await git(at, ['ls-tree', '-r', '-z', '--name-only', 'HEAD'], stop);
+        const log = await git(
+          at,
+          [
+            'log',
+            '--no-show-signature',
+            // log.mailmap is on by default and reads .mailmap from the checkout.
+            '--no-mailmap',
+            `--max-count=${String(maxCommits)}`,
+            '--no-merges',
+            '--no-renames',
+            '--no-ext-diff',
+            '--no-textconv',
+            '--name-only',
+            '-z',
+            `--format=${SURVEY_COMMIT_MARK}`,
+            // Without `--`, a file named HEAD makes the revision ambiguous and git stats the checkout.
+            'HEAD',
+            '--',
+          ],
+          stop,
+        );
         return { files: tree.split('\0').filter((f) => f !== ''), commits: parseSurveyLog(log) };
       } catch (error) {
+        if (signal?.aborted === true) throw error;
         return refusalOf(error);
       }
     },
@@ -5802,16 +5811,24 @@ export function createGit(opts: GitOptions = {}): Git {
       const noFetch = {
         env: { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none' },
         config: NO_TRANSPORT,
+        ...(signal === undefined ? {} : { signal }),
       };
       try {
         const at = observed(
-          realpathSync((await git(observed(path), ['rev-parse', '--show-toplevel'])).trim()),
+          realpathSync(
+            (
+              await git(observed(path), ['rev-parse', '--show-toplevel'], {
+                ...(signal === undefined ? {} : { signal }),
+              })
+            ).trim(),
+          ),
         );
         const partial = await partialClone(at);
         if (partial === 'unread') return none(UNREAD_CONFIG_REFUSAL);
         if (partial === 'partial') return none(PARTIAL_CLONE_REFUSAL);
         const head = await git(at, ['rev-parse', '-q', '--verify', 'HEAD^{commit}'], {
           answerExitCodes: [1],
+          ...(signal === undefined ? {} : { signal }),
         });
         if (head.trim() === '') return none(null);
         const blobs: { path: string; oid: string; bytes: number }[] = [];

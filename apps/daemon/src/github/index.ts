@@ -9,6 +9,7 @@ export {
   refusedForMovedHead,
   SIGN_IN_IN_SETTINGS,
   createSystemGhExec,
+  lastCheckFinishedAt,
   summariseChecks,
   type CheckRollupEntry,
   type CheckRollupItem,

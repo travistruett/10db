@@ -1,5 +1,6 @@
 import type { Clock, Timer } from '../clock';
 import type { Logger } from '../log';
+import { HoldKind, type HoldReason } from '../verify';
 
 /** The load average (one minute) and the number of cores it is measured against. */
 export interface LoadReading {
@@ -65,6 +66,8 @@ export interface LoadGuard {
    * `signal` aborts first. Shutdown (`stop`) releases every waiter with true.
    */
   untilClear(signal?: AbortSignal): Promise<boolean>;
+  /** The overload on now as a hold on new work: what a held lane says it waits for. */
+  reason(): HoldReason | null;
   /** The overload on now, with the load its latest sample read, or null. */
   episode(): OverloadEpisode | null;
   /** The overload that was on at any time since `since`, or null. */
@@ -252,6 +255,7 @@ export function createLoadGuard(opts: LoadGuardOptions): LoadGuard {
         signal?.addEventListener('abort', onAbort, { once: true });
       });
     },
+    reason: () => (current === null ? null : { kind: HoldKind.Overload, since: current.since }),
     episode: () =>
       current === null
         ? null
