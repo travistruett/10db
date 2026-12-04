@@ -62,7 +62,7 @@ const READ_FAMILY: ReadonlySet<string> = new Set(['Read', 'Grep', 'Glob', 'LS'])
  * Claude Code's own unsandboxed process (EnterWorktree runs `git worktree add`) or outlive the lane
  * (CronCreate, ScheduleWakeup, RemoteTrigger).
  */
-const CLASSIFIER_TOOLS: ReadonlySet<string> = new Set([
+export const CLASSIFIER_TOOLS: ReadonlySet<string> = new Set([
   'Read',
   'Glob',
   'Grep',
