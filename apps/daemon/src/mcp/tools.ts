@@ -234,6 +234,8 @@ export interface McpDeps {
   handoffCauseOf?(sessionId: SessionId): HandoffCause | null;
   /** A new commit, or a plan-first build step recording its plan. The runner decides if it is a checkpoint. */
   readonly checkpoint?: (sessionId: SessionId, kind: CheckpointKind) => void;
+  /** The session's handoff was recorded; a call the server refused, or a replay, records none. */
+  readonly handoffWritten?: (sessionId: SessionId) => void;
   /** keep_context's answer, from the runner; absent or with no live session, the refusal. */
   readonly keepContext?: (sessionId: SessionId, reason: string) => KeepAnswer | null;
   /**
@@ -2013,7 +2015,7 @@ export function createToolHandlers(
       ]);
       const commits = [...run.commits];
       const cause = deps.handoffCauseOf?.(sessionId) ?? null;
-      return deps.state.write((ctx) => {
+      const answer = deps.state.write((ctx) => {
         const handoff = insertHandoff(ctx, {
           workstreamId,
           sessionId,
@@ -2034,6 +2036,8 @@ export function createToolHandlers(
           ctx,
         );
       });
+      deps.handoffWritten?.(sessionId);
+      return answer;
     },
   };
 }

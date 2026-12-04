@@ -600,6 +600,7 @@ export async function createTestEngine(
       askedToMerge: (id) => live.get(id)?.askedToMerge(),
       handoffCauseOf: (id) => live.get(id)?.handoffCause() ?? null,
       checkpoint: (id, kind) => live.get(id)?.checkpoint(kind),
+      handoffWritten: (id) => live.get(id)?.handoffWritten(),
       keepContext: (id, reason) => live.get(id)?.keepContext(reason) ?? null,
       ...(runnerOverrides.migrationsBase ? { migrationsBase: runnerOverrides.migrationsBase } : {}),
       awayFor: (id) => live.get(id)?.away,

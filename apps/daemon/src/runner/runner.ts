@@ -95,7 +95,6 @@ import {
   BAND_MIN_WINDOW_TOKENS,
   CheckpointKind,
   learnsBand,
-  ToolCallKind,
   type KeepAnswer,
 } from '@10db/contracts';
 import {
@@ -463,7 +462,6 @@ import {
   skippedServersNote,
   splitProjectMcp,
   streamEventLogFields,
-  TENDB_MCP_SERVER,
   toolCallActivity,
   type LanePermissionMode,
   type AgentAdapter,
@@ -5053,6 +5051,12 @@ export function createRunner(opts: RunnerOptions): Runner {
           log.warn({ err: error }, 'a checkpoint could not be read');
         });
       },
+      handoffWritten: () => {
+        // A session whose handoff is recorded is asked nothing more by its band.
+        const band = rulingBand();
+        if (band)
+          takeBandStep(band, bandStep(band.state, { kind: 'write_handoff' }), 'wrote its handoff');
+      },
       keepContext: (reason) => keepContext(reason),
       // Codex's code mode answers a script text only, so the pictures a tool returned reach its model as a
       // message steered into the turn instead. The message carries 10db's own caption, never the tool's text:
@@ -5789,19 +5793,6 @@ export function createRunner(opts: RunnerOptions): Runner {
             }
             const { summary, tool } = toolCallActivity(event.call);
             noteActivity('tool', summary, tool);
-            // A session writing its handoff is asked nothing more by its band.
-            const band = rulingBand();
-            if (
-              band &&
-              event.call.kind === ToolCallKind.Mcp &&
-              event.call.server === TENDB_MCP_SERVER &&
-              event.call.tool === McpToolName.WriteHandoff
-            )
-              takeBandStep(
-                band,
-                bandStep(band.state, { kind: 'write_handoff' }),
-                'wrote its handoff',
-              );
             break;
           }
           case 'text_delta':

@@ -20,6 +20,8 @@ export interface LiveSession {
   handoffCause(): HandoffCause | null;
   /** The session committed, or recorded its plan: a place a banded session may hand off at. */
   checkpoint(kind: CheckpointKind): void;
+  /** The session's handoff was recorded, so its band asks nothing more. */
+  handoffWritten(): void;
   /** The answer to the session's keep_context. */
   keepContext(reason: string): KeepAnswer;
   /**

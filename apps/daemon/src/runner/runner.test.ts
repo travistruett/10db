@@ -1475,6 +1475,40 @@ describe('runner', () => {
       expect(rows.map((r) => r.keepReason)).toEqual([null, null]);
       expect(rows.map((r) => r.accountId)).toEqual([engine.project.accountId, fallback.id]);
     });
+
+    it('still stops a lane at the stop line after the server refused its write_handoff', async () => {
+      engine = await createTestEngine(
+        {
+          Alpha: [
+            [
+              at(31),
+              // An opId under 8 characters fails the tool's input schema, so no handoff is written.
+              { do: 'mcp', tool: 'write_handoff', args: handoffArgs('short', 'Keep going') },
+              at(40),
+              { do: 'await_signal', name: 'stop-reading' },
+              ...handOff('op-band-handoff'),
+            ],
+            finish,
+          ],
+        },
+        { handoffPct: 30, nudgePct: 40 },
+      );
+      const { workstream } = engine.addTask('Alpha');
+      engine.launch(workstream.id);
+      await waitFor(() => listSessions(engine.store.db, workstream.id)[0]?.contextPct === 40);
+      engine.adapter.signal('stop-reading');
+      await engine.runner.idle();
+
+      expect(ws(workstream.id).state).toBe('DONE');
+      expect(
+        engine.adapter.observations
+          .filter((o) => o.kind === 'mcp_result' && o.detail['tool'] === 'write_handoff')
+          .map((o) => o.detail['isError']),
+      ).toEqual([true, false]);
+      const rows = listSessions(engine.store.db, workstream.id);
+      expect(rows.map((r) => r.exitReason)).toEqual(['handoff', 'step_done']);
+      expect(sentTo(rows[0]?.id)).toEqual([HANDOFF_FIRM_NUDGE]);
+    });
   });
 
   // A resumed session carries its whole conversation, so it hands off where that conversation would:
