@@ -22,7 +22,7 @@ import {
   detailOf,
   LostChoice,
 } from './cards';
-import { readConflictResolve } from './conflict-resolve-state';
+import { readConflictResolve, writeConflictResolve } from './conflict-resolve-state';
 import {
   hideNotices,
   networkCall,
@@ -1393,6 +1393,13 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
       unmoved = `${held} but couldn't move the batch's base to it (${why(error)}), so this task's changes may still count ${origin}'s as its own.`;
     }
     if (merged.kind === 'up_to_date') return alone({ kind: 'up_to_date', note: unmoved });
+    // A resolve step's first merge of the base is what its branch is put back from if it fails and
+    // the pull request moves on (`conflict-resolve-end.ts`).
+    const resolve = readConflictResolve(db, batch.id);
+    if (resolve !== null && resolve.merge === null && !merged.fastForward)
+      ctx.state.write((w) => {
+        writeConflictResolve(w, batch.id, { ...resolve, merge: merged.head });
+      });
     const marked = merged.marked ?? [];
     if (marked.length > 0) {
       // The merge commit stands with git's markers in these files. The generated directories wait

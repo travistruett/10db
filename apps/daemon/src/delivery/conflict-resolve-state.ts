@@ -30,6 +30,11 @@ const Resolve = z.object({
   paths: z.array(z.string()),
   /** A card has said it failed, so no other is raised, also once the builder dismissed that one. */
   carded: z.boolean(),
+  /**
+   * 10db's merge of the base into the branch for the session; null before it is made, and once the
+   * branch was put back from under it.
+   */
+  merge: z.string().nullable(),
 });
 type Resolve = z.infer<typeof Resolve>;
 

@@ -2,7 +2,6 @@ import { join } from 'node:path';
 import {
   CiStopped,
   mintId,
-  UNFINISHED_BATCH_STATES,
   type BatchDto,
   type RequiredCheckJobDto,
   type RequiredChecksDto,
@@ -34,6 +33,8 @@ import {
   type CiFixJob,
   type CiFixOther,
 } from './ci-fix-text';
+import { endSupersededResolves } from './conflict-resolve-end';
+import { resolveStanding, ResolveStanding } from './conflict-resolve-state';
 import { ghCall, type DeliveryContext } from './context';
 import {
   ciFixesOf,
@@ -82,11 +83,13 @@ export async function startCiFix(input: {
   const root = getBatch(db, input.root.id);
   const { branch, prUrl, repo } = root;
   if (head === null || branch === null || prUrl === null || repo === null) return false;
+  // A session that failed resolving a conflict on an earlier commit gives up the branch first.
+  await ctx.git.operation(() => endSupersededResolves(ctx, root, head, signal));
   // A session resolving a conflict with the base is on the branch, and the head it was made for
   // takes no second fix batch: neither counts against the CI fixes, and both are waited for.
   const resolving = (reader: DbReader, of: BatchDto): boolean =>
     resolvesOf(reader, of).some(
-      (fix) => UNFINISHED_BATCH_STATES.includes(fix.state) || fix.ciFixHead === head,
+      (fix) => resolveStanding(reader, fix) === ResolveStanding.Running || fix.ciFixHead === head,
     );
   if (resolving(db, root)) return false;
   const action = ciFailureAction(

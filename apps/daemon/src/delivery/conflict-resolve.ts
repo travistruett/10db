@@ -22,7 +22,14 @@ import {
 import { insertPlannedWorkstream, planForStart } from '../team';
 import { oneLine, TITLE_MAX } from './ci-fix-text';
 import { fixesOf } from './ci-stop';
-import { writeConflictResolve, resolveRefusedAt, resolveTask } from './conflict-resolve-state';
+import {
+  readConflictResolve,
+  resolveRefusedAt,
+  resolveStanding,
+  ResolveStanding,
+  resolveTask,
+  writeConflictResolve,
+} from './conflict-resolve-state';
 import type { DeliveryContext } from './context';
 import { jobKey, JobQueue } from './jobs';
 import { cutWorktree } from './worktree-cut';
@@ -59,7 +66,12 @@ function standingInTheWay(db: DbReader, root: BatchDto, head: string): ResolveSt
       kind: 'refused',
       why: '10db could not set up a session to resolve it for this commit.',
     };
-  return fixes.some((fix) => UNFINISHED_BATCH_STATES.includes(fix.state)) ? { kind: 'wait' } : null;
+  // A resolve step whose session failed is not waited for, though its batch has not ended.
+  const busy = (fix: BatchDto): boolean =>
+    readConflictResolve(db, fix.id) !== null
+      ? resolveStanding(db, fix) === ResolveStanding.Running
+      : UNFINISHED_BATCH_STATES.includes(fix.state);
+  return fixes.some(busy) ? { kind: 'wait' } : null;
 }
 
 function description(input: {
@@ -157,7 +169,13 @@ export async function startConflictResolve(input: {
       ciFix: { of: now.id, head },
     });
     patchBatch(w, id, { branch });
-    writeConflictResolve(w, id, { rootId: now.id, head, paths: [...paths], carded: false });
+    writeConflictResolve(w, id, {
+      rootId: now.id,
+      head,
+      paths: [...paths],
+      carded: false,
+      merge: null,
+    });
     const planned = planForStart(w.tx, task.id);
     const implement = planned.steps.filter((step) => step.role === StepRole.Implement);
     const plan: StepPlanDto =

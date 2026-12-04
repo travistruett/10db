@@ -25,6 +25,13 @@
   ship fails, once, and it names the files and what was tried. Where no session can be made (a fix was
   already made for this head, the batch's kept worktree holds the branch, the copy can't be cut), the
   conflict card says why.
+- **A failed step, then a new head.** A failed resolve step never counts as running. While the pull
+  request stays at the head it was made for, it stays too, with its card and Retry. Once the head moves,
+  the next catch-up or CI fix ends it (`delivery/conflict-resolve-end.ts`): its batch is abandoned, its
+  cards close and its worktree goes, uncommitted files saved first. A branch that still holds 10db's
+  unpushed merge goes back to the step's head. That merge and every commit on it, the builder's too,
+  stay at `refs/10db/<worktree level>/superseded/<batch id>`. A checked-out branch, or a merge the pull
+  request holds, is left alone. A new conflict then gets a new resolve step.
 - **Providers.** A resolve step is an ordinary lane, so it works the same on a Claude plan, Claude through
   Bedrock or an API key, and a ChatGPT/Codex plan.
 

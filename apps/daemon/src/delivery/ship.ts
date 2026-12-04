@@ -85,6 +85,7 @@ import { committed, leftOut, members, replacementRefused, superseded } from './b
 import { settleBranch } from './branch-cleanup';
 import { copyIdForBatch } from './copy-id';
 import { startConflictResolve, type ResolveStart } from './conflict-resolve';
+import { endSupersededResolves } from './conflict-resolve-end';
 import {
   markResolveCarded,
   readConflictResolve,
@@ -2924,6 +2925,8 @@ export function createShipper(deps: ShipperDeps): Shipper {
           : !conflicting(status)
     )
       return;
+    // A session that failed on a commit the pull request has moved past no longer holds the branch.
+    if (status.headSha !== null) await endSupersededResolves(deps, batch, status.headSha, signal);
     if (cause === 'conflict') {
       // A session already made for this head says how the catch-up stands: nothing is merged again.
       const made = resolvesOf(db, batch).find((fix) => fix.ciFixHead === status.headSha);
@@ -3258,17 +3261,22 @@ export function createShipper(deps: ShipperDeps): Shipper {
   }
 
   /**
-   * True when `holder` is the worktree of a CI fix of this batch's pull request that is still running.
-   * Any other holder, such as a fix that failed and kept its worktree, lets go of the branch only when
-   * the builder removes it, so waiting for it would hide that the pull request conflicts.
+   * True when `holder` is the worktree of a CI fix or a resolve step of this batch's pull request
+   * that is still running. Any other holder, such as one that failed and kept its worktree, does not
+   * let go of the branch by itself, so waiting for it would hide that the pull request conflicts.
    */
   function heldByRunningFix(batch: BatchDto, holder: string): boolean {
     const where = comparablePath(holder);
+    // A resolve step's batch stays open after its session failed, so its run says whether it works.
+    const running = (fix: BatchDto): boolean =>
+      readConflictResolve(db, fix.id) !== null
+        ? resolveStanding(db, fix) === ResolveStanding.Running
+        : RUNNING_BATCH.includes(fix.state);
     return listBatches(db, { projectId: batch.projectId }).some(
       (other) =>
         other.ciFixOf === batch.id &&
         other.worktreePath !== null &&
-        RUNNING_BATCH.includes(other.state) &&
+        running(other) &&
         samePath(comparablePath(other.worktreePath), where),
     );
   }
