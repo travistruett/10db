@@ -880,6 +880,45 @@
       {
         "do": "turn_complete"
       }
+    ],
+    [
+      {
+        "do": "each_owed",
+        "steps": [
+          {
+            "do": "mcp",
+            "tool": "report_linear_post",
+            "args": {
+              "postId": "$post",
+              "body": "Update from 10db: the task moved forward.",
+              "status": {
+                "current": "Backlog",
+                "statuses": [
+                  { "name": "Backlog", "type": "backlog" },
+                  { "name": "In Progress", "type": "started" },
+                  { "name": "In Review", "type": "started" }
+                ]
+              }
+            }
+          },
+          {
+            "do": "tool",
+            "toolName": "$linear:save_comment",
+            "input": {
+              "issueId": "$comment.issueId",
+              "body": "$comment.body"
+            },
+            "result": "{\"id\":\"e2e-comment-1\"}"
+          },
+          {
+            "do": "say",
+            "text": "$post: e2e-comment-1"
+          }
+        ]
+      },
+      {
+        "do": "turn_complete"
+      }
     ]
   ],
   "Add the farewell": [
