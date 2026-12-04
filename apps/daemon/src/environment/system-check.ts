@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, type ExecException } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { SystemCheckDto, ToolName } from '@10db/contracts';
@@ -86,27 +86,53 @@ export type VersionProbe = (
   env: Readonly<Record<string, string>>,
 ) => Promise<string | null>;
 
-/** The first non-empty line of `<path> --version`, or null if the tool fails or times out. */
-export const probeVersion: VersionProbe = (path, env) =>
-  new Promise((resolve) => {
+/** What `<path> --version` gave: the first line it printed, or why there is none. */
+export type ProbeResult =
+  { readonly ok: true; readonly version: string } | { readonly ok: false; readonly reason: string };
+
+/** Runs `<path> --version` for up to `timeoutMs`; a failure says whether it timed out, exited or never started. */
+export function probeVersionResult(
+  path: string,
+  env: Readonly<Record<string, string>>,
+  timeoutMs: number = VERSION_PROBE_TIMEOUT_MS,
+): Promise<ProbeResult> {
+  return new Promise((resolve) => {
     execFile(
       path,
       ['--version'],
-      { timeout: VERSION_PROBE_TIMEOUT_MS, encoding: 'utf8', env: { ...env } },
+      { timeout: timeoutMs, encoding: 'utf8', env: { ...env } },
       (error, stdout) => {
         if (error) {
-          resolve(null);
+          resolve({ ok: false, reason: describeProbeFailure(error, timeoutMs) });
           return;
         }
+        const version = stdout
+          .split('\n')
+          .map((line) => line.trim())
+          .find((line) => line.length > 0);
         resolve(
-          stdout
-            .split('\n')
-            .map((line) => line.trim())
-            .find((line) => line.length > 0) ?? null,
+          version === undefined
+            ? { ok: false, reason: 'it printed nothing' }
+            : { ok: true, version },
         );
       },
     );
   });
+}
+
+function describeProbeFailure(error: ExecException, timeoutMs: number): string {
+  if (error.killed === true)
+    return `timed out after ${String(timeoutMs)} ms${error.signal ? ` (${error.signal})` : ''}`;
+  if (typeof error.code === 'number') return `exited with code ${String(error.code)}`;
+  if (error.signal) return `stopped by ${error.signal}`;
+  return `could not start: ${error.message}`;
+}
+
+/** The first non-empty line of `<path> --version`, or null if the tool fails or times out. */
+export const probeVersion: VersionProbe = async (path, env) => {
+  const result = await probeVersionResult(path, env);
+  return result.ok ? result.version : null;
+};
 
 const major = (version: string | null): number | null => {
   const match = /^(\d+)\.\d+\.\d+/.exec(version ?? '');

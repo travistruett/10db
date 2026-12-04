@@ -49,6 +49,7 @@ export {
   findDocker,
   markGhRequired,
   probeVersion,
+  probeVersionResult,
   REQUIRED_TOOLS,
   systemCheck,
   withAgentStatus,
