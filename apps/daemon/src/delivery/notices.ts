@@ -311,7 +311,7 @@ export const seedNotices = {
       key: NOTICE_KEY.scriptsSkipped,
       tone: 'warning',
       line: `${named} ${one ? "doesn't" : "don't"} work in this copy: ${failure} will fail`,
-      body: `${named} ${one ? 'needs' : 'need'} a build step after install (a native addon, a generated client, a downloaded program), and it hasn't run in this copy, so ${one ? 'it is' : 'they are'} unusable here. ${fails}, and so will the copy's gate.\n\nTo fix it, run ${rebuild} in the copy.`,
+      body: `${named} ${one ? 'needs' : 'need'} a build step after install (a native addon, a generated client, a downloaded program), and it hasn't run in this copy, so ${one ? 'it is' : 'they are'} unusable here. ${fails} will fail, and so will the copy's gate.\n\nTo fix it, run ${rebuild} in the copy.`,
     };
   },
 };

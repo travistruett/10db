@@ -373,7 +373,8 @@ describe('seeding a new copy', () => {
       const notice = h.only(batch.notices);
       expect(notice.line).toContain('prisma');
       expect(notice.line).not.toContain('esbuild');
-      expect(notice.body).toContain('pnpm run test');
+      expect(notice.line).toContain('pnpm run test will fail');
+      expect(notice.body).toContain('pnpm run test will fail');
       expect(notice.body).not.toContain('pnpm run build');
     });
 
