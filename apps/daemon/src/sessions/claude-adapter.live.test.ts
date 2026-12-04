@@ -211,10 +211,10 @@ describe.skipIf(!live)('Claude adapter, live', () => {
     }
     cleanup();
 
-    // A subscription run can report its rate limit before init, so `started` is the first event
-    // besides those limit readings.
+    // A subscription run can report its rate limit before init, and the session reads the plan's
+    // meter before the prompt, so `started` is the first event besides those readings.
     const types = events.map((e) => e.type);
-    expect(types.find((t) => t !== 'rate_limit')).toBe('started');
+    expect(types.find((t) => t !== 'rate_limit' && t !== 'plan_usage')).toBe('started');
     expect(types).toContain('context');
     expect(types).toContain('turn_complete');
     expect(types.filter((t) => t === 'ended')).toEqual(['ended']);

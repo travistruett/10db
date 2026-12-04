@@ -479,7 +479,7 @@ function resultText(content: unknown): string {
 const tail = (text: string): string => text.slice(-OUTPUT_TAIL_CHARS);
 
 /**
- * A Bash call's exit code from its tool result. Claude Code (pinned 2.1.302) answers a command that exits
+ * A Bash call's exit code from its tool result. Claude Code answers a command that exits
  * non-zero as an error result whose text starts with an "Exit code <n>" line; a result that is no error
  * ran to a zero exit. An error result without that line (an interrupt, a timeout) says no code.
  */
