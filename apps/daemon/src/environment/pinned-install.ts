@@ -29,9 +29,12 @@ const WRITABLE_BY_OTHERS = 0o022;
 export class PinnedToolError extends Error {
   override readonly name = 'PinnedToolError';
   readonly pin: PinnedRelease;
+  /** Why, without the tool's name: what a set-aside release records. */
+  readonly reason: string;
   constructor(pin: PinnedRelease, reason: string) {
     super(`${pin.label} ${pin.version} was refused: ${reason}`);
     this.pin = pin;
+    this.reason = reason;
   }
 }
 
@@ -286,15 +289,20 @@ export async function installPinned(
 }
 
 /**
- * Removes the copies of other releases of the same tool, once the pinned one is in place. Only the daemon
- * calls it, for its own data dir: a live test of a newer pin must not take the copy the running app runs.
+ * Removes the copies of other releases of the same tool, once the pinned one is in place, but for those
+ * in `alsoKeep`. Only the daemon calls it, for its own data dir: a live test of a newer pin must not take
+ * the copy the running app runs.
  */
-export async function prunePinned(dataDir: string, pin: PinnedRelease): Promise<void> {
+export async function prunePinned(
+  dataDir: string,
+  pin: PinnedRelease,
+  alsoKeep: readonly PinnedRelease[] = [],
+): Promise<void> {
   const root = pinnedToolsRoot(dataDir);
-  const keep = pinnedDir(dataDir, pin);
+  const keep = new Set([pin, ...alsoKeep].map((release) => pinnedDir(dataDir, release)));
   for (const name of await readdir(root)) {
     const path = join(root, name);
-    if (name.startsWith(`${pin.tool}-`) && path !== keep) await removePinned(path);
+    if (name.startsWith(`${pin.tool}-`) && !keep.has(path)) await removePinned(path);
   }
 }
 
