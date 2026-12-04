@@ -1154,6 +1154,10 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   // Back drops the draft and returns to Home with the box as it was: the idea's question and its toggle.
   await page.getByRole('button', { name: 'Back to Check' }).click();
   await expect(page).toHaveURL(/\/radar$/);
+  // The draft the idea made is gone from the panel.
+  await expect(
+    page.getByRole('navigation', { name: 'Radar panel' }).getByText('Mantine releases'),
+  ).toHaveCount(0);
   await expect(box).toHaveValue(
     "What's changed in Mantine since the version sessions-radar pins (9.8.0 today), and does any of it matter?",
   );
@@ -1176,7 +1180,7 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await page.getByRole('option').filter({ hasText: 'sessions-radar' }).click();
   await expect(field).toContainText('sessions-radar');
   await expect(field).not.toContainText('projects');
-  // The model chip is the Sessions one, over the project's account; it stays for All projects, whose run the daemon resolves to a first project and Settings › Radar's account.
+  // The model chip lists every connected account's models (with one account, the Sessions chip); it stays for All projects, whose run the daemon resolves to a first project and Settings › Radar's account.
   const chip = page
     .getByRole('region', { name: 'Check' })
     .getByRole('button', { name: 'Model and effort' });

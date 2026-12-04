@@ -1,7 +1,9 @@
 import type { ResearchRunDto } from '@10db/contracts';
 import { ConversationItemKind, ConversationState, ResearchRunState } from '@10db/contracts';
 import { Button, Group, Loader, Paper, Skeleton, Stack, Text, Tooltip } from '@mantine/core';
-import { IconEye } from '@tabler/icons-react';
+import { IconEye, IconPlayerPause } from '@tabler/icons-react';
+import dayjs from 'dayjs';
+import type { ReactNode } from 'react';
 import { toolDoing } from '../../conversation';
 import {
   useConversation,
@@ -61,19 +63,17 @@ function useLatestStep(run: ResearchRunDto): string {
  * the agent is on now.
  */
 function RunWorking({ run }: { readonly run: ResearchRunDto }) {
-  const conversation = useConversation(run.conversationId);
+  const conversation = useConversation(run.conversationId).data;
   const now = useNow(1_000);
   const step = useLatestStep(run);
-  const starting = conversation.data?.state === ConversationState.Starting;
-  const status = starting
-    ? 'Waking up the session…'
-    : `Working · ${sinceWords(now - Date.parse(run.startedAt))}`;
-  return (
+  if (conversation === undefined) return null;
+  // The loader and the live step show only while the session is starting or working.
+  const moving = (words: string) => (
     <Stack gap={2} style={{ minWidth: 0 }}>
       <Group gap="xs" wrap="nowrap">
         <Loader type="dots" size="sm" aria-hidden />
-        <Text size="md" fw={500} style={{ whiteSpace: 'nowrap' }} role="status">
-          {status}
+        <Text size="md" fw={500} style={{ whiteSpace: 'nowrap' }}>
+          {words}
         </Text>
       </Group>
       <Text size="sm" c="dimmed" lineClamp={1} aria-label="Latest step">
@@ -81,6 +81,42 @@ function RunWorking({ run }: { readonly run: ResearchRunDto }) {
       </Text>
     </Stack>
   );
+  const still = (words: string, icon?: ReactNode) => (
+    <Group gap="xs" wrap="nowrap">
+      {icon}
+      <Text size="md" fw={500} style={{ whiteSpace: 'nowrap' }}>
+        {words}
+      </Text>
+    </Group>
+  );
+  switch (conversation.state) {
+    case ConversationState.Starting:
+    case ConversationState.IdleCold:
+      return moving('Waking up the session…');
+    case ConversationState.Running:
+      return moving(`Working · ${sinceWords(now - Date.parse(run.startedAt))}`);
+    case ConversationState.WaitingCard:
+      return still('Waiting for your answer');
+    case ConversationState.Stopping:
+      return still('Stopping…');
+    case ConversationState.PausedAccount:
+      return still(
+        conversation.pausedUntil === null
+          ? 'Paused: the account’s monthly limit'
+          : `Paused: usage limit, resumes ${dayjs(conversation.pausedUntil).format('HH:mm')}`,
+        <IconPlayerPause
+          size={14}
+          stroke={1.5}
+          color="var(--mantine-color-orange-filled)"
+          aria-hidden="true"
+        />,
+      );
+    case ConversationState.IdleWarm:
+    case ConversationState.TakenOver:
+    case ConversationState.EndedError:
+    case ConversationState.Sealed:
+      return null;
+  }
 }
 
 /**

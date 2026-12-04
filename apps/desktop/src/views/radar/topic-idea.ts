@@ -6,6 +6,7 @@ import type {
 } from '@10db/contracts';
 import { useNavigate } from '@tanstack/react-router';
 import { useStartTopicDraft } from '../../daemon/radar-topic-queries';
+import { claimIdeaBox } from './idea-box';
 import { STARTER_CARDS } from './topic-templates';
 
 /**
@@ -60,6 +61,7 @@ export function useCustomizeIdea(): (idea: TopicIdea) => Promise<void> {
     const draft = await startDraft.mutateAsync(
       ideaDraftBody(idea, idea.project === null ? { all: true } : { ids: [idea.project] }),
     );
+    claimIdeaBox(draft.id);
     await navigate({
       to: '/radar/topics/$topicId',
       params: { topicId: draft.id },

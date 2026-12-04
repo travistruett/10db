@@ -1,4 +1,5 @@
 import {
+  AccountId,
   ResearchRunDto as RunDto,
   type ResearchProjects,
   type ResearchRunDto,
@@ -47,6 +48,7 @@ export function useRunAgain(run: ResearchRunDto, onStarted: (run: ResearchRunDto
             projects: projectsOfRun(run),
             model: run.model,
             effort: run.effort,
+            accountId: run.accountId === null ? null : AccountId.parse(run.accountId),
           },
           { onSuccess: onStarted },
         );

@@ -92,7 +92,7 @@ export function RadarHome({
             >
               <ActionIcon
                 variant="default"
-                size={30}
+                size={36}
                 aria-label="Ideas"
                 onClick={() => {
                   setCreating(true);

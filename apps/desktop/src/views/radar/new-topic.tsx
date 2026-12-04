@@ -20,7 +20,7 @@ import { ConfirmModal } from '../../shell/confirm-modal';
 import { ContentWidth } from '../../shell/content-width';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { TitleRow } from '../../shell/title-row';
-import { hasKeptIdeaBox, returnToIdeaBox } from './idea-box';
+import { dropIdeaBox, hasKeptIdeaBox, returnToIdeaBox } from './idea-box';
 import { PinnedBarPage } from './pinned-bar-page';
 import { useFoldRadarPanel } from './radar-panel-fold';
 import { RunOnceDrawer } from './run-once-drawer';
@@ -183,6 +183,7 @@ function Loaded({
               if (!ok || !form.check()) return;
               save.mutate(undefined, {
                 onSuccess: (saved) => {
+                  dropIdeaBox();
                   void navigate({
                     to: '/radar/topics/$topicId',
                     params: { topicId: saved.id },
@@ -217,7 +218,7 @@ function Loaded({
     >
       <TitleRow
         actions={
-          hasKeptIdeaBox() ? (
+          hasKeptIdeaBox(topic.id) ? (
             <Button
               variant="subtle"
               color="gray"
@@ -304,6 +305,7 @@ function Loaded({
           remove.mutate(undefined, {
             onSuccess: () => {
               setConfirming(false);
+              dropIdeaBox();
               void navigate({ to: '/radar' });
             },
           });

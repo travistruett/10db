@@ -223,7 +223,7 @@ export function createRadarRuns(deps: RadarRunsDeps): RadarRuns {
       throw new InvalidError('Add a project before asking Radar to check one.');
     const all = 'all' in spec.projects;
     const own = spec.accountId ?? null;
-    if (own !== null && findAccountRow(state.db, own) === undefined)
+    if (own !== null && findAccountRow(state.db, own)?.archived !== false)
       throw new InvalidError('That account is not connected. Pick another model.');
     const topic = spec.topicId === undefined ? null : getResearchTopic(state.db, spec.topicId);
     const { run, conversationId } = state.write((ctx) => {

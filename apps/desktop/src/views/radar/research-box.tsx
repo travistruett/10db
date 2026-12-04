@@ -7,7 +7,7 @@ import { Composer } from '../../conversation/composer';
 import { applyDraftChange, type Draft, type DraftChange } from '../../conversation/drafts';
 import { ProjectsField } from '../../shell/project-picker';
 import { projectsOf, type CheckedAgainst } from './check-against';
-import { keepIdeaBox } from './idea-box';
+import { dropIdeaBox, keepIdeaBox } from './idea-box';
 import { CheckModelChip, type CheckPick } from './check-model-chip';
 import { ideaDraftBody, ideaQuestion, useCustomizeIdea, type TopicIdea } from './topic-idea';
 import { useRunAccount } from './run-account';
@@ -67,6 +67,8 @@ export function ResearchBox({
   // One check is one run on one account: the chip lists every account's models, and a pick carries its account.
   const { projectId: modelProject, accountId } = useRunAccount(body, null);
   const [picked, setPick] = useState<CheckPick | null>(null);
+  // Only a model from another account than the resolved one moves the run (and a weekly topic) off it.
+  const otherAccount = picked !== null && picked.accountId !== accountId ? picked.accountId : null;
   const [failure, setFailure] = useState<string | null>(null);
   const draft: Draft = { text, mentions: [], pictures: [] };
   /** The question the idea wrote into the box, so an edit to it can be told from the idea's own words. */
@@ -92,14 +94,14 @@ export function ResearchBox({
               objective: sent.text.trim() === asked(idea) ? null : sent.text.trim(),
               model: picked?.model ?? null,
               effort: picked?.effort ?? null,
-              accountId: picked?.accountId ?? null,
+              accountId: otherAccount,
             })
           : await start.mutateAsync({
               text: sent.text.trim(),
               projects: body,
               ...(picked === null
                 ? {}
-                : { model: picked.model, effort: picked.effort, accountId: picked.accountId }),
+                : { model: picked.model, effort: picked.effort, accountId: otherAccount }),
             });
       onStarted(run);
     } catch (error) {
@@ -156,6 +158,7 @@ export function ResearchBox({
                     onClick={() => {
                       keepIdeaBox({ text, idea, checked });
                       customize(idea).catch((error: unknown) => {
+                        dropIdeaBox();
                         setFailure(error instanceof Error ? error.message : String(error));
                       });
                     }}
