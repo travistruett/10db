@@ -7,26 +7,34 @@
 
 In the project's own folder, a path is **known to be the run's** only when a finished edit call of one
 of the run's sessions named it (`SessionWrites.runEdits`, carried in memory from one session of the run
-to the next). The modification-time split runs first, as before. When it leaves uncommitted paths in
-the run's claims and none of them is known to be the run's (`noneKnownOwn` in `runner.ts`):
+to the next) and no commit of the run has taken it since: after a commit, a new change of the file may
+be anyone's until a later edit names it. The runner reads each commit's `commit.recorded` paths where
+the commit's finish arrives in the session's stream. The modification-time split runs first, as before.
+When it leaves uncommitted paths in the run's claims and none of them is known to be the run's
+(`noneKnownOwn` in `runner.ts`):
 
-- The first send-back uses no attempt and never fails the run, even at the retry limit. The session can
-  commit files its own commands wrote, or name another writer's with `leaveUncommitted`.
-- A second one is not sent (a round of only another writer's new edits is still sent, as before). The
-  run stays Verifying (`holdUncommitted`): its queue line and one Activity notice
-  (`uncommitted-held:<workstream>`) name the files and say what to do, and it keeps its claims. It reads
-  the folder every `GATE_FILES_POLL_MS` and verifies again once none of the held paths is left: each
-  committed, reverted, or written to again while no session could have written it, which sets it
-  aside as another writer's. Cancel cancels it; a restart leaves it Verifying.
+- The round uses no attempt and never fails the run, even at the retry limit. It is sent back while any
+  path has not been asked about: one the last send-back did not name, or one a commit took after it. The
+  session can commit files its own commands wrote, or name another writer's with `leaveUncommitted`.
+- A run gets `FREE_UNPROVEN_ROUNDS` (5) such send-backs, counted in memory, so a writer that keeps
+  adding files can't spend sessions without end. A round of only another writer's new edits is counted
+  and sent as before.
+- Once every path left was asked about, or the count is used up, no session is sent. The run stays
+  Verifying (`holdUncommitted`): its queue line and one Activity notice (`uncommitted-held:<workstream>`)
+  name the files and say what to do, and it keeps its claims. It reads the folder every
+  `GATE_FILES_POLL_MS` and verifies again once none of the held paths is left: each committed, reverted,
+  or written to again while no session could have written it, which sets it aside as another writer's.
+  Cancel cancels it; a restart leaves it Verifying.
 
 The waiting run has no session, so it counts as a held gate that owns nothing (`gateHold = []`): another
 run's held gate never waits on it, and reads its held files as unowned, so two runs can't wait on each
 other.
 
 When at least one path is known to be the run's, the round is charged and can fail the run, as before.
-A separate copy is unchanged: only the run writes there. A restart forgets the edits, so nothing is
-known to be the run's until a later edit names it: the run then waits rather than fails. Claude (plan,
-Bedrock or API key) and Codex sessions both report edit calls with their paths, so they behave alike.
+A separate copy is unchanged: only the run writes there. A restart forgets the edits and the count, so
+nothing is known to be the run's until a later edit names it: the run then waits rather than fails.
+Claude (plan, Bedrock or API key) and Codex sessions both report edit and commit-tool calls, so they
+behave alike.
 
 ## Why
 
@@ -50,9 +58,12 @@ Turned down:
 
 ## Limits
 
-- A run that leaves only files its own commands wrote (or a lockfile `install_dependencies` wrote)
-  uncommitted twice waits instead of failing. Nothing is lost, and the notice says what to do.
+- A run that is asked about files its own commands wrote (a formatter's output, a lockfile
+  `install_dependencies` wrote) and leaves them uncommitted again waits instead of failing. Nothing is
+  lost, and the notice says what to do.
 - A run with one of its own edits uncommitted beside another writer's file is charged for the round.
+- A file the run edited and then put back without committing it (`restore_committed`, or by hand)
+  still counts as the run's if another writer changes it later.
 - The waiting run keeps the folder, so other tasks that work there wait behind it. A fix task filed for
   its held files (by another run's gate) waits behind it too.
 - `parkLane` still commits a held file onto the lane when the run is cancelled.

@@ -55,6 +55,12 @@ export function withoutStartDirt(
 export const FREE_LEFT_ROUNDS = 5;
 
 /**
+ * How many send-backs of files no edit of the run named, none counting toward the retry limit, a run
+ * gets before it waits on them instead: a writer that keeps adding files can't spend sessions without end.
+ */
+export const FREE_UNPROVEN_ROUNDS = 5;
+
+/**
  * Whether a send-back of `paths` is another writer's new edits, which the step's retry limit does not
  * count: the session just sent back for `previous` committed or named every one of them, named some
  * as someone else's, and every path now is new. `leaves` counts every call by which a session of the

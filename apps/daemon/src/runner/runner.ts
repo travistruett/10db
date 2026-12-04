@@ -12,6 +12,7 @@ import {
   JudgeOutcome,
   Approval,
   McpToolName,
+  McpToolInputs,
   McpToolOutputs,
   AcceptanceVerdict,
   Delivery,
@@ -210,6 +211,8 @@ import {
   recordTaskStartDirt,
   taskHasRunASession,
   listToolOpResults,
+  latestEventSeq,
+  listWorkstreamCommitPaths,
   listPrecedents,
   listPrinciples,
   crossedLines,
@@ -335,10 +338,17 @@ import { claimedChanges as claimedChangesOf, yieldClaimsWhileWaiting } from './c
 import {
   anotherWritersRound,
   fileFingerprint,
+  FREE_UNPROVEN_ROUNDS,
   readStartDirt,
   withoutStartDirt,
 } from './start-dirt';
-import { createSessionWrites, splitByWriter, type SessionWrites } from './session-writes';
+import {
+  createSessionWrites,
+  isFinishedCommit,
+  splitByWriter,
+  takesPath,
+  type SessionWrites,
+} from './session-writes';
 import {
   answerUnattended,
   areaMatches,
@@ -1310,6 +1320,16 @@ interface Control {
   done: Promise<void>;
 }
 
+/** What a run's commits and its send-backs of uncommitted files have done, in memory. */
+interface UncommittedAsks {
+  /** The newest commit record read. */
+  commitSeq: number;
+  /** The files, or directories holding them, its commits took since its last send-back. */
+  readonly taken: string[];
+  /** Its send-backs that used no attempt because no path was known to be the run's. */
+  unproven: number;
+}
+
 /** Per-session mutable state, kept in one object so callbacks and the event loop share it. */
 interface SessionState {
   providerSessionId: string | null;
@@ -1519,6 +1539,8 @@ export function createRunner(opts: RunnerOptions): Runner {
   const active = new Map<WorkstreamId, Control>();
   /** When each run's latest session may have written a file, as this process saw it. Lost on a restart. */
   const sessionWrites = new Map<WorkstreamId, SessionWrites>();
+  /** In memory like `sessionWrites`: a restart starts each run's again. */
+  const uncommittedAsks = new Map<WorkstreamId, UncommittedAsks>();
   /** Shares each Claude plan's usage meter among the sessions running on it (the meter is one number per plan). */
   const planMeter = createPlanMeter<SessionId>();
   let idleWaiters: (() => void)[] = [];
@@ -4768,6 +4790,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       sessionWrites.get(id)?.runEdits,
     );
     sessionWrites.set(id, writes);
+    // A commit whose finish an earlier session never reported came before every edit of this one.
+    takeCommits(id, writes);
 
     const abort = new AbortController();
     const st: SessionState = {
@@ -5609,6 +5633,8 @@ export function createRunner(opts: RunnerOptions): Runner {
             log.debug(streamEventLogFields(event), 'session stream event');
             items?.recorder.record(event);
             writes.call(event.call);
+            // Here, in the stream's order, so an edit after the commit shows its file is the run's again.
+            if (isFinishedCommit(event.call)) takeCommits(id, writes);
             // A call is the live line's once, when first seen: a Codex command reports each piece of output.
             if (seenCalls.has(event.call.id)) break;
             seenCalls.add(event.call.id);
@@ -6247,13 +6273,33 @@ export function createRunner(opts: RunnerOptions): Runner {
     return !paths.some((path) => edits?.has(path) === true);
   }
 
+  function asksOf(id: WorkstreamId): UncommittedAsks {
+    const known = uncommittedAsks.get(id);
+    if (known !== undefined) return known;
+    // A commit recorded before this process watched the run took no edit it knows of.
+    const asks: UncommittedAsks = { commitSeq: latestEventSeq(db), taken: [], unproven: 0 };
+    uncommittedAsks.set(id, asks);
+    return asks;
+  }
+
+  /** Takes the paths of the run's commits recorded since the last call of this. */
+  function takeCommits(id: WorkstreamId, writes: SessionWrites): void {
+    const asks = asksOf(id);
+    for (const { seq, paths } of listWorkstreamCommitPaths(db, id, asks.commitSeq)) {
+      asks.commitSeq = seq;
+      const parsed = McpToolInputs.commit.shape.paths.safeParse(paths);
+      if (parsed.success) asks.taken.push(...writes.committed(parsed.data));
+    }
+  }
+
   /**
    * A write step that ends with changes in its claims uncommitted goes back to the same step, which
    * commits them. The gate tests what is committed, so it does not run on this attempt. A send-back of
    * only another writer's new edits (`anotherWritersRound`) does not count toward the retry limit,
    * and neither does one where no path is known to be the run's own (`noneKnownOwn`), which never
-   * fails the run: it is sent back once, in case a command of its own wrote them. Answers false,
-   * changing nothing, when such a run was already sent back: it waits instead (`holdUncommitted`).
+   * fails the run. Such a round is sent while the last send-back left a path unasked about, in case a
+   * command of the run's own wrote it, `FREE_UNPROVEN_ROUNDS` times a run at most. Answers false,
+   * changing nothing, for one past that: the run waits instead (`holdUncommitted`).
    */
   function sendBackUncommitted(
     id: WorkstreamId,
@@ -6274,7 +6320,13 @@ export function createRunner(opts: RunnerOptions): Runner {
       ).length,
     });
     const unproven = noneKnownOwn(row, paths);
-    if (unproven && !free && previous !== null) return false;
+    const asks = asksOf(id);
+    // A path the last send-back named, and no commit has taken since, was already asked about.
+    const allAsked =
+      previous !== null &&
+      paths.every((path) => previous.includes(path) && !takesPath(asks.taken, path));
+    const unprovenRound = unproven && !free;
+    if (unprovenRound && (allAsked || asks.unproven >= FREE_UNPROVEN_ROUNDS)) return false;
     const attempt = free || unproven ? row.attempt : row.attempt + 1;
     if (!unproven && attempt > opts.limits.maxFixAttempts) {
       fail(
@@ -6298,6 +6350,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       });
       clearLease(ctx, id);
     });
+    asks.taken.length = 0;
+    if (unprovenRound) asks.unproven += 1;
     return true;
   }
 

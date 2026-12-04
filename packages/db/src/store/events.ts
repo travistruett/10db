@@ -23,16 +23,35 @@ export function listWorkstreamCommitShas(db: DbReader, workstreamId: string): st
   return db
     .select({ data: schema.events.data })
     .from(schema.events)
-    .where(
-      and(
-        eq(schema.events.type, EventType.CommitRecorded),
-        eq(schema.events.entityType, 'workstream'),
-        eq(schema.events.entityId, workstreamId),
-      ),
-    )
+    .where(commitsRecordedBy(workstreamId))
     .orderBy(asc(schema.events.seq))
     .all()
     .flatMap(({ data }) => (typeof data['sha'] === 'string' ? [data['sha']] : []));
+}
+
+const commitsRecordedBy = (workstreamId: string) =>
+  and(
+    eq(schema.events.type, EventType.CommitRecorded),
+    eq(schema.events.entityType, 'workstream'),
+    eq(schema.events.entityId, workstreamId),
+  );
+
+/**
+ * What each commit a workstream made through the commit tool after event `afterSeq` was asked to
+ * take, oldest first: the `paths` of its `commit.recorded` event, as stored.
+ */
+export function listWorkstreamCommitPaths(
+  db: DbReader,
+  workstreamId: WorkstreamId,
+  afterSeq: number,
+): { seq: number; paths: Json | undefined }[] {
+  return db
+    .select({ seq: schema.events.seq, data: schema.events.data })
+    .from(schema.events)
+    .where(and(commitsRecordedBy(workstreamId), gt(schema.events.seq, afterSeq)))
+    .orderBy(asc(schema.events.seq))
+    .all()
+    .map(({ seq, data }) => ({ seq, paths: data['paths'] }));
 }
 
 /**
