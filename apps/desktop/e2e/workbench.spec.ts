@@ -844,7 +844,13 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await page
     .getByRole('textbox', { name: 'Start Command', exact: true })
     .fill('pnpm preview --port $PORT');
+  // A reload cancels a request still in flight, so the save has answered before it.
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PATCH' && /\/projects\/[^/]+$/.test(response.url()),
+  );
   await page.getByRole('button', { name: 'Save', exact: true }).click();
+  expect((await saved).ok()).toBe(true);
   await page.reload();
   await expect(page.getByRole('textbox', { name: 'Build Command', exact: true })).toHaveValue(
     'pnpm install && pnpm build',

@@ -22,6 +22,7 @@ export type EnvDaemonOptions = Pick<
   | 'tailscaleOff'
   | 'tailscaleCli'
   | 'disk'
+  | 'load'
   | 'catalogueSync'
   | 'pictures'
   | 'laneBrowser'
@@ -72,6 +73,8 @@ export function daemonOptionsFromEnv(env: DaemonEnv): EnvDaemonOptions {
       ? {}
       : { fetch: slackApiAt(env.TENDB_SLACK_API, outboundFetch) }),
     ...(env.TENDB_DISK === 'off' ? {} : { disk: {}, memory: {} }),
+    // The guard still samples, and reads an idle machine every time, so nothing is ever held for load.
+    ...(env.TENDB_LOAD === 'off' ? { load: { read: () => ({ load: 0, cores: 1 }) } } : {}),
     catalogueSync: env.TENDB_CATALOGUE !== 'off',
     pictures: { kind: 'pinned' },
     ...(env.TENDB_LANE_BROWSER === 'off' ? {} : { laneBrowser: { kind: 'pinned' } }),

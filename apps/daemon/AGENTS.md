@@ -48,6 +48,9 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
   `rmSync` in `src`. Each module's `AGENTS.md` has the rest.
 - `TENDB_DISK=off` keeps a daemon from reading free disk, so a runner's or container's low disk never holds its
   lanes (`DaemonOptions.disk` is off unless given; the entry point gives it otherwise). The e2e web server sets it.
+- `TENDB_LOAD=off` keeps a daemon from reading the load average (the load guard reads an idle machine instead),
+  so a busy CI runner or Mac never holds its lanes, gates and passes. The e2e web server sets it: a macOS runner
+  has 3 cores and stays above twice that for minutes, which held every lane started after the fifth minute.
 - `slack/` is the only module that calls Slack: `createSlackClient` takes an injected `fetch`, token reader and
   `Clock`, reads parse with zod, and a `SlackError` names the method and a code, never the token. A client belongs
   to one workspace (`stakeholders/slack-clients.ts` makes one per signed-in team). Reads are GETs and
