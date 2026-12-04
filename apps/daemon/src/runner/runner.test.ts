@@ -110,6 +110,7 @@ import { startWait } from './start-wait';
 import {
   BACKGROUND_DONE_NUDGE,
   BACKGROUND_DONE_NUDGE_READ_ONLY,
+  HANDOFF_FIRM_NUDGE,
   HANDOFF_NUDGE,
   HANDOFF_NUDGE_ACCOUNT,
   RESULT_NUDGE,
@@ -1266,6 +1267,131 @@ describe('runner', () => {
       expect(text).toContain('Read: /etc/hosts');
       expect(text).not.toContain(worktreeRoot);
     }
+  });
+
+  // A 30/40 project's lane on a 1M window runs its band in place of the percent rule.
+  describe('hands off inside a band on a 1M window', () => {
+    const at = (percentage: number) => ({
+      do: 'context' as const,
+      percentage,
+      maxTokens: 1_000_000,
+    });
+    const keep = (opId: string, reason: string) => ({
+      do: 'mcp' as const,
+      tool: 'keep_context',
+      args: { opId, reason },
+    });
+    const awaitNudge = (contains: string) => ({ do: 'await_message' as const, contains });
+    const handOff = (opId: string) => [
+      { do: 'mcp' as const, tool: 'write_handoff', args: handoffArgs(opId, 'Keep going') },
+      turn,
+    ];
+    const finish = [write('src/api/c.txt'), commit('op-band-099', ['src/api/c.txt']), turn];
+    const sentTo = (sessionId: string | undefined) =>
+      engine.adapter.sent.filter((m) => m.sessionId === sessionId).map((m) => m.text);
+    const keepAnswers = () =>
+      engine.adapter.observations
+        .filter((o) => o.kind === 'mcp_result' && o.detail['tool'] === 'keep_context')
+        .map((o) => McpToolOutputs.keep_context.parse(JSON.parse(String(o.detail['text']))));
+
+    it('waits for a clean commit past the soft line, keeps the context once at the firm line, and stops at the stop line', async () => {
+      engine = await createTestEngine(
+        {
+          Alpha: [
+            [
+              at(31),
+              write('src/api/a.txt'),
+              write('src/api/b.txt'),
+              commit('op-band-001', ['src/api/a.txt']),
+              commit('op-band-002', ['src/api/b.txt']),
+              awaitNudge('reached a checkpoint'),
+              turn,
+              awaitNudge('keep_context'),
+              keep('op-keep-001', 'a debugging thread'),
+              keep('op-keep-002', 'another reason'),
+              at(40),
+              awaitNudge('almost full'),
+              ...handOff('op-band-handoff'),
+            ],
+            finish,
+          ],
+        },
+        { handoffPct: 30, nudgePct: 40 },
+      );
+      const { workstream } = engine.addTask('Alpha');
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+
+      expect(ws(workstream.id).state).toBe('DONE');
+      const rows = listSessions(engine.store.db, workstream.id);
+      expect(rows.map((r) => r.exitReason)).toEqual(['handoff', 'step_done']);
+      expect(rows.map((r) => r.keepReason)).toEqual(['a debugging thread', null]);
+      expect(sentTo(rows[0]?.id)).toEqual([
+        expect.stringContaining('past 300k and you have reached a checkpoint'),
+        expect.stringMatching(/past 380k.*keep_context.*by 400k/),
+        HANDOFF_FIRM_NUDGE,
+      ]);
+      const [kept, refused] = keepAnswers();
+      expect(kept).toEqual({ kept: true, message: '10db: go on. You will hand off by 400k.' });
+      expect(refused?.kept).toBe(false);
+      expect(refused?.message).toContain('already kept');
+      // Nothing was asked of it at 310k or on the commit that left a file uncommitted.
+      const events = listEventsAfter(engine.store.db, 0, 1000);
+      const commits = events.flatMap((e, i) => (e.type === 'commit.recorded' ? [i] : []));
+      const asked = events.findIndex(
+        (e) => e.type === 'workstream.changed' && e.data['to'] === 'HANDING_OFF',
+      );
+      expect(asked).toBeGreaterThan(commits[1] ?? Number.POSITIVE_INFINITY);
+      expect(
+        transitions(workstream.id)
+          .filter((t) => t === 'RUNNING->HANDING_OFF' || t === 'HANDING_OFF->RUNNING')
+          .slice(0, 3),
+      ).toEqual(['RUNNING->HANDING_OFF', 'HANDING_OFF->RUNNING', 'RUNNING->HANDING_OFF']);
+    });
+
+    it('brings a kept conversation back kept after a crash, with no second keep, and still stops it at the stop line', async () => {
+      engine = await createTestEngine(
+        {
+          Alpha: [
+            [
+              at(38),
+              awaitNudge('keep_context'),
+              keep('op-keep-001', 'a half-built model'),
+              { do: 'crash', message: 'boom' },
+            ],
+            [
+              at(39),
+              { do: 'await_signal', name: 'first-reading' },
+              keep('op-keep-002', 'once more'),
+              at(40),
+              awaitNudge('almost full'),
+              ...handOff('op-band-handoff'),
+            ],
+            finish,
+          ],
+        },
+        { handoffPct: 30, nudgePct: 40 },
+      );
+      const { workstream } = engine.addTask('Alpha');
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+      expect(ws(workstream.id).state).toBe('QUEUED');
+      engine.launch(workstream.id);
+      await waitFor(() => listSessions(engine.store.db, workstream.id)[1]?.contextPct === 39);
+      engine.adapter.signal('first-reading');
+      await engine.runner.idle();
+
+      expect(ws(workstream.id).state).toBe('DONE');
+      const rows = listSessions(engine.store.db, workstream.id);
+      expect(engine.adapter.prompts[1]).toMatchObject({ resume: rows[0]?.providerSessionId });
+      expect(rows.map((r) => r.keepReason)).toEqual([
+        'a half-built model',
+        'a half-built model',
+        null,
+      ]);
+      expect(sentTo(rows[1]?.id)).toEqual([HANDOFF_FIRM_NUDGE]);
+      expect(keepAnswers().map((a) => a.kept)).toEqual([true, false]);
+    });
   });
 
   // A resumed session carries its whole conversation, so it hands off where that conversation would:
