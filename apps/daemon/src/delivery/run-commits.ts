@@ -1,4 +1,10 @@
-import { McpToolName, McpToolOutputs, type BatchId, type ProjectId } from '@10db/contracts';
+import {
+  McpToolName,
+  McpToolOutputs,
+  type BatchId,
+  type ProjectId,
+  type WorkstreamId,
+} from '@10db/contracts';
 import {
   getProject,
   listToolOpResults,
@@ -8,7 +14,7 @@ import {
 } from '@10db/db';
 import type { Git } from '../git';
 import { batchBaseRef } from './base-ref';
-import { laneBranchOf, type LaneBranch } from './lane-branch';
+import { laneBranchOf, laneTip, type LaneBranch } from './lane-branch';
 
 type DiffSince = Awaited<ReturnType<Git['diffSince']>>;
 
@@ -133,7 +139,10 @@ export async function filesOfRanges(
 export async function runCommits(
   deps: {
     readonly db: DbReader;
-    readonly git: Pick<Git, 'commitsSince' | 'branchTip' | 'mergeBase' | 'isAncestor'>;
+    readonly git: Pick<
+      Git,
+      'commitsSince' | 'branchTip' | 'keptRefs' | 'commitAt' | 'mergeBase' | 'isAncestor'
+    >;
   },
   row: WorkstreamRow,
   checkout: string,
@@ -141,7 +150,7 @@ export async function runCommits(
   head: string,
 ): Promise<RunCommits> {
   const lane = laneBranchOf(row);
-  if (lane !== null) return laneCommits(deps.git, checkout, lane);
+  if (lane !== null) return laneCommits(deps.git, checkout, lane, row.id);
   const all = await deps.git.commitsSince(checkout, base, head);
   if (
     checkout !== getProject(deps.db, row.projectId).repoPath &&
@@ -169,14 +178,16 @@ export async function runCommits(
 /**
  * A Your-folder run of a Commit Directly project commits on its own lane branch, which starts on the
  * base: its work is the branch's commits the base lacks, in one range. A landing adds one commit of
- * its own to the base, so the lane's commits stay its work after it lands.
+ * its own to the base, so the lane's commits stay its work after it lands, and after its branch is
+ * removed.
  */
 async function laneCommits(
-  git: Pick<Git, 'commitsSince' | 'branchTip'>,
+  git: Pick<Git, 'commitsSince' | 'branchTip' | 'keptRefs' | 'commitAt'>,
   checkout: string,
   lane: LaneBranch,
+  id: WorkstreamId,
 ): Promise<RunCommits> {
-  const tip = await git.branchTip(checkout, lane.lane);
+  const tip = await laneTip(git, checkout, lane, id);
   if (tip === null) return { commits: [], ranges: [] };
   const commits = await git.commitsSince(checkout, `refs/heads/${lane.base}`, tip);
   const [first] = commits;

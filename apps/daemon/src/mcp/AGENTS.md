@@ -45,7 +45,8 @@
   `decisions/2026-11-28-a-run-blocked-on-a-prerequisite-waits-as-a-queued-run-behind-a-dependency.md`): exactly one of
   the three names the prerequisite. A `branch` (`10db/lane/<id>`) or a `commit` on one is resolved to its owner task
   by `lane-owner.ts` (`resolveLaneOwner`: `findRunsByLaneBranch`, the earliest run, never the asker's own task; read-only
-  git for a commit), and an unresolved or already-landed one answers `waiting: false` with the reason
+  git for a commit, which also finds a deleted lane branch by its kept tip), and an unresolved or already-landed one
+  answers `waiting: false` with the reason
   (`decisions/2026-12-02-a-lane-waits-on-the-owner-of-unlanded-work-instead-of-filing-a-task-to-land-it.md`). One write adds the
   task's dependency, takes the prerequisite out of a parked column, raises one `waits-on:<task>:<prerequisite>` status card
   (`inbox/prerequisite-card.ts`, no workstream target, withdrawn when the run starts again or is cancelled)

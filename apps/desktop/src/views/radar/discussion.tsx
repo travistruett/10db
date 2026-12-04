@@ -1,12 +1,20 @@
 import {
   ConversationState,
   type ChatDto,
+  type AccountId,
   type ChatId,
+  type Effort,
   type ConversationItemDto,
   type ProjectId,
 } from '@10db/contracts';
 import { Anchor, Box, Group, Splitter, Text } from '@mantine/core';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import {
+  DockedAsk,
+  PermissionRequest,
+  pendingAsks,
+  useConversationCards,
+} from '../../conversation/permission-request';
 import { ConversationList, toolDoing, WorkingLine } from '../../conversation';
 import { Composer } from '../../conversation/composer';
 import { composerPhase } from '../../conversation/composer-phase';
@@ -19,7 +27,7 @@ import {
 } from '../../conversation/drafts';
 import { itemEntries } from '../../conversation/item-entries';
 import type { Streaming } from '../../conversation/working-line';
-import { useChat, useReadChat } from '../../daemon/chat-queries';
+import { useChat, usePatchChat, useReadChat } from '../../daemon/chat-queries';
 import {
   useConversation,
   useConversationItemsState,
@@ -32,6 +40,8 @@ import { px, storedWidth } from '../../shell/stored-width';
 import type { HiddenEdges } from '../../shell/use-hidden-edges';
 import { useOpenSessionNotice } from '../sessions/open-session';
 import { DockedModel } from './topic-conversation';
+import { DockedWorkChoice } from './docked-work-choice';
+import { RadarModelChip } from './radar-model-chip';
 import { visibleText, withSetup, type DiscussionAbout } from './discussion-setup';
 import classes from './discussion.module.css';
 
@@ -88,11 +98,19 @@ export function DiscussionSplit({
 }
 
 /** The discussion so far: a small header with a way into Sessions, then the conversation, the setup hidden. */
-export function DiscussionThread({ chat }: { readonly chat: ChatDto }) {
+export function DiscussionThread({
+  chat,
+  column = false,
+}: {
+  readonly chat: ChatDto;
+  /** The report page's content column: the header, messages and working line share the report's width. */
+  readonly column?: boolean;
+}) {
   const conversation = useConversation(chat.conversationId).data ?? chat.conversation;
   const { items } = useConversationItemsState(chat.conversationId);
   const live = useConversationLive(chat.conversationId);
-  const { open, notice } = useOpenSessionNotice();
+  const open = useConversationCards(chat.conversationId);
+  const { open: openSession, notice } = useOpenSessionNotice();
   const [edges, setEdges] = useState<HiddenEdges>({
     top: false,
     bottom: false,
@@ -113,7 +131,7 @@ export function DiscussionThread({ chat }: { readonly chat: ChatDto }) {
     label: caps.label,
     receipts: caps.receipts,
     working: false,
-    cards: [],
+    cards: open,
   });
   const last = [...live.values()].at(-1);
   const streaming: Streaming =
@@ -125,9 +143,9 @@ export function DiscussionThread({ chat }: { readonly chat: ChatDto }) {
           ? 'reasoning'
           : 'tool';
   const tool = last?.kind === 'tool_call' && last.call !== null ? toolDoing(last.call) : undefined;
-  return (
+  const body = (
     <Box className={classes['thread']} role="region" aria-label="Discussion">
-      <Group justify="space-between" px="md" pt={8} pb={4} wrap="nowrap">
+      <Group justify="space-between" px="md" h={36} wrap="nowrap">
         <Text size="xs" c="dimmed">
           Discussion
         </Text>
@@ -136,7 +154,7 @@ export function DiscussionThread({ chat }: { readonly chat: ChatDto }) {
           type="button"
           fz={12}
           onClick={() => {
-            open(chat.id);
+            openSession(chat.id);
           }}
         >
           Open in Sessions
@@ -164,6 +182,7 @@ export function DiscussionThread({ chat }: { readonly chat: ChatDto }) {
       />
     </Box>
   );
+  return column ? <Box className={classes['column']}>{body}</Box> : body;
 }
 
 const WORKING: ReadonlySet<string> = new Set([
@@ -181,9 +200,12 @@ export function DiscussionAsk({
   about,
   chat,
   start,
+  scope,
 }: {
   readonly about: DiscussionAbout;
   readonly chat: ChatDto | null;
+  /** The project the chat will start in, whose default account's models the box offers before the chat exists. */
+  readonly scope: { readonly projectId: ProjectId | null; readonly accountId: AccountId | null };
   /** Makes (or goes back to) the discussion's chat and answers its id. */
   readonly start: (project: ProjectId | null) => Promise<ChatId>;
 }) {
@@ -193,8 +215,20 @@ export function DiscussionAsk({
   const conversation =
     useConversation(chat?.conversationId ?? null).data ?? chat?.conversation ?? null;
   const { items } = useConversationItemsState(chat?.conversationId ?? null);
+  const open = useConversationCards(chat?.conversationId ?? null);
+  const asks = pendingAsks(open);
+  const input = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
+  const stopNow = (): void => {
+    if (chat !== null) stop.mutate(chat.conversationId);
+  };
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [error, setError] = useState<string | null>(null);
+  // The model and effort picked before the first question, applied to the chat once it exists.
+  const [pick, setPick] = useState<{
+    readonly model: string | null;
+    readonly effort: Effort | null;
+  } | null>(null);
+  const patch = usePatchChat();
   const working = conversation !== null && WORKING.has(conversation.state);
   const noun = about.kind;
   const asked = chat !== null && items.some((item) => item.kind === 'message');
@@ -209,6 +243,11 @@ export function DiscussionAsk({
   const onSend = async (sent: Draft): Promise<void> => {
     try {
       const target = chat ?? (await readChat(await start(null)));
+      // The pick stays until it has been applied, so a refused patch is tried again with the next send.
+      if (pick !== null) {
+        await patch.mutateAsync({ chatId: target.id, model: pick.model, effort: pick.effort });
+        setPick(null);
+      }
       await send.mutateAsync({
         conversationId: target.conversationId,
         text: asked ? sent.text : withSetup(about, sent.text),
@@ -222,38 +261,69 @@ export function DiscussionAsk({
   };
   return (
     <Box className={classes['ask']}>
-      <Composer
-        draft={draft}
-        onDraft={(change: DraftChange) => {
-          setError(null);
-          setDraft((now) => applyDraftChange(now, change));
-        }}
-        capabilities={{ images: [] }}
-        phase={
-          working ? phase : { ...phase, placeholder: asked ? 'Reply…' : `Ask about this ${noun}…` }
-        }
-        disabledReason={null}
-        error={error}
-        label={`Ask about this ${noun}`}
-        {...(chat === null ||
-        conversation === null ||
-        conversation.capabilities.modelSwitch === 'none'
-          ? {}
-          : {
-              modelControl: (
-                <DockedModel
-                  chat={chat}
-                  model={conversation.model}
-                  effort={conversation.effort}
-                  busy={working}
-                />
-              ),
-            })}
-        onSend={onSend}
-        onStop={() => {
-          if (chat !== null) stop.mutate(chat.conversationId);
-        }}
-      />
+      <PermissionRequest items={open} />
+      {chat === null ? null : (
+        <DockedWorkChoice
+          key={chat.id}
+          chat={chat}
+          agentLabel={conversation?.capabilities.label ?? 'The agent'}
+          sealed={conversation?.state === 'sealed'}
+          input={input}
+        />
+      )}
+      {asks.length > 0 ? (
+        <DockedAsk
+          items={open}
+          onStop={stopNow}
+          {...(conversation === null ? {} : { agentLabel: conversation.capabilities.label })}
+        />
+      ) : (
+        <Composer
+          inputRef={input}
+          draft={draft}
+          onDraft={(change: DraftChange) => {
+            setError(null);
+            setDraft((now) => applyDraftChange(now, change));
+          }}
+          capabilities={{ images: [] }}
+          phase={
+            working
+              ? phase
+              : { ...phase, placeholder: asked ? 'Reply…' : `Ask about this ${noun}…` }
+          }
+          disabledReason={null}
+          error={error}
+          label={`Ask about this ${noun}`}
+          {...(chat === null
+            ? {
+                modelControl: (
+                  <RadarModelChip
+                    projectId={scope.projectId}
+                    accountId={scope.accountId}
+                    model={pick?.model ?? null}
+                    effort={pick?.effort ?? null}
+                    onPick={(model, effort) => {
+                      setPick({ model, effort });
+                    }}
+                  />
+                ),
+              }
+            : conversation === null || conversation.capabilities.modelSwitch === 'none'
+              ? {}
+              : {
+                  modelControl: (
+                    <DockedModel
+                      chat={chat}
+                      model={conversation.model}
+                      effort={conversation.effort}
+                      busy={working}
+                    />
+                  ),
+                })}
+          onSend={onSend}
+          onStop={stopNow}
+        />
+      )}
     </Box>
   );
 }

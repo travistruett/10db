@@ -172,9 +172,12 @@ export function DockedAsk({
   items,
   onStop,
   onAnswered,
+  agentLabel,
 }: {
   readonly items: readonly InboxItemDto[];
   readonly onStop: () => void;
+  /** The conversation's agent, named in the card's line to say what to do instead. */
+  readonly agentLabel?: string;
   readonly onAnswered?: () => void;
 }) {
   const asks = pendingAsks(items);
@@ -193,6 +196,7 @@ export function DockedAsk({
         key={first.id}
         item={first}
         queued={asks.length - 1}
+        {...(agentLabel === undefined ? {} : { agentLabel })}
         {...(onAnswered === undefined ? {} : { onAnswered })}
       />
       <Group justify="flex-end">

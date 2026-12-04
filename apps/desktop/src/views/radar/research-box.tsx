@@ -169,7 +169,7 @@ export function ResearchBox({
                     or a chip (its check icon shifts the text): the accent border and text say it is on. */}
                   <Button
                     variant="default"
-                    size="compact-sm"
+                    size="sm"
                     aria-pressed={idea.watch}
                     style={
                       idea.watch

@@ -1,6 +1,11 @@
 import { findRunsByLaneBranch, getWorkstreamRow, type DbReader } from '@10db/db';
 import type { ProjectId, TaskId, WorkstreamId } from '@10db/contracts';
-import { checkoutOf, LANE_BRANCH_PREFIX } from '../delivery';
+import {
+  checkoutOf,
+  LANDED_LANE_REF_PREFIX,
+  landedLaneBranch,
+  LANE_BRANCH_PREFIX,
+} from '../delivery';
 import { GitError, type Git } from '../git';
 
 /** What names the work a lane needs: the lane branch that holds it, or a commit on that branch. */
@@ -60,10 +65,25 @@ export async function ownerNamedIn(
 }
 
 /**
+ * The lane branches whose history holds `commit`: the ones still there, then the removed ones, read
+ * from the tips kept for them.
+ */
+async function lanesHolding(git: Git, checkout: string, commit: string): Promise<string[]> {
+  const holding: string[] = [];
+  for (const lane of await git.localBranches(checkout, LANE_BRANCH_PREFIX))
+    if (await git.isAncestor(checkout, commit, lane.sha)) holding.push(lane.name);
+  for (const ref of await git.keptRefs(checkout, LANDED_LANE_REF_PREFIX, commit)) {
+    const branch = landedLaneBranch(ref);
+    if (branch !== null) holding.push(branch);
+  }
+  return holding;
+}
+
+/**
  * The task that owns work a lane names by its lane branch or by a commit on one, so the lane can wait on that
  * task without knowing its id. The lane's own task never owns it, and a commit that is already on the lane's
  * base has no owner to wait for. Reads only: it never writes a ref or a file. A commit is looked for on the
- * project's lane branches in the checkout the lane works in.
+ * project's lane branches, removed ones included, in the checkout the lane works in.
  */
 export async function resolveLaneOwner(
   deps: { readonly db: DbReader; readonly git: Git },
@@ -95,13 +115,9 @@ export async function resolveLaneOwner(
         kind: 'none',
         why: `${ref.commit} is already on ${run.branch}, so it has landed and there is nothing to wait for. Carry on.`,
       };
-    const lanes = await deps.git.localBranches(checkout, LANE_BRANCH_PREFIX);
-    const holders: LaneRun[] = [];
-    for (const lane of lanes) {
-      if (!(await deps.git.isAncestor(checkout, ref.commit, lane.sha))) continue;
-      const holder = ownerRunOfBranch(deps.db, run.projectId, lane.name, run.taskId);
-      if (holder !== undefined) holders.push(holder);
-    }
+    const holders = (await lanesHolding(deps.git, checkout, ref.commit)).flatMap(
+      (branch) => ownerRunOfBranch(deps.db, run.projectId, branch, run.taskId) ?? [],
+    );
     const [owner] = holders.sort(byAge);
     return owner === undefined
       ? {
