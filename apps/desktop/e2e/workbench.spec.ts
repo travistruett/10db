@@ -168,7 +168,7 @@ async function expectNoSideways(page: Page, width: number) {
  * names the shown page, and nothing scrolls sideways.
  */
 async function panelHeadFits(page: Page, width: number) {
-  await page.setViewportSize({ width, height: 900 });
+  await resizePage(page, width, 900);
   const head = framePanel(page).locator(':scope > [data-tauri-drag-region]');
   await expect(head).toContainText('UI Workbench');
   await expect(head.getByRole('button', { name: 'More actions', exact: true })).toHaveCount(0);
@@ -194,7 +194,7 @@ async function panelHeadFits(page: Page, width: number) {
  * on screen on the actions bar over the queue's strip, the content box stops a gutter short of the window's edge and nothing scrolls sideways.
  */
 async function headerFits(page: Page, width: number) {
-  await page.setViewportSize({ width, height: 900 });
+  await resizePage(page, width, 900);
   const title = page.getByRole('heading', { level: 1, name: /· 1 committed/ });
   await expect(title).toBeVisible();
   await expect(title).toHaveAttribute('title', /· 1 committed/);
@@ -231,12 +231,20 @@ async function headerFits(page: Page, width: number) {
  * the window's foot.
  */
 async function threadScrollsInside(page: Page, region: Locator, label: string, width: number) {
-  await page.setViewportSize({ width, height: 420 });
-  const scrolls = await page.evaluate(() => {
-    const root = document.documentElement;
-    return root.scrollHeight > root.clientHeight + 1 || root.scrollWidth > root.clientWidth + 1;
-  });
-  expect(scrolls, `the window scrolls at ${String(width)}x420`).toBe(false);
+  // The frame draws a width's band from a late `resize` listener: read the window only once it has.
+  await resizePage(page, width, 420);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const root = document.documentElement;
+          return (
+            root.scrollHeight > root.clientHeight + 1 || root.scrollWidth > root.clientWidth + 1
+          );
+        }),
+      { message: `the window scrolls at ${String(width)}x420` },
+    )
+    .toBe(false);
   // A thread read at its end stays at its end as the window shrinks, as a chat does.
   const messages = region.getByRole('group', { name: 'Messages' });
   await expect
@@ -244,13 +252,17 @@ async function threadScrollsInside(page: Page, region: Locator, label: string, w
       message: `the thread keeps its newest message in view at ${String(width)}x420`,
     })
     .toBeLessThanOrEqual(2);
-  const box = await region.getByRole('textbox', { name: `Message to ${label}` }).boundingBox();
-  expect(box, `the composer is drawn at ${String(width)}x420`).not.toBeNull();
-  if (box !== null)
-    expect(
-      box.y + box.height,
-      `the composer is on screen at ${String(width)}x420`,
-    ).toBeLessThanOrEqual(420);
+  const composer = region.getByRole('textbox', { name: `Message to ${label}` });
+  await expect(composer, `the composer is drawn at ${String(width)}x420`).toBeVisible();
+  await expect
+    .poll(
+      async () => {
+        const box = await composer.boundingBox();
+        return box === null ? null : box.y + box.height;
+      },
+      { message: `the composer is on screen at ${String(width)}x420` },
+    )
+    .toBeLessThanOrEqual(420);
   if (SHOTS !== undefined)
     await page.screenshot({ path: join(SHOTS, `e2e-workbench-thread-${String(width)}.png`) });
 }
@@ -426,7 +438,7 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
 
   // Two turns outgrow a short window: the thread scrolls inside the page, never the window.
   for (const width of [1280, 480]) await threadScrollsInside(page, settings, 'Settings', width);
-  await page.setViewportSize({ width: 1280, height: 900 });
+  await resizePage(page, 1280, 900);
   await inConversationColumn(settings, message, 'the Workbench at 1280');
 
   // Commit, on the page's bar: "Committing…", then green "Committed".
@@ -471,7 +483,7 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   for (const width of [900, 520, 420]) await headerFits(page, width);
   // At 900 the queue is the strip until the sheet opens, and it is drawn once in the sheet too. A page picked
   // there with the pointer closes the sheet and takes the cursor in its composer, not on its strip row.
-  await page.setViewportSize({ width: 900, height: 900 });
+  await resizePage(page, 900, 900);
   await page.keyboard.press('Meta+Backslash');
   await oneQueue(page, 900);
   await expect(framePanel(page).getByRole('list', { name: 'Open pages' })).toBeVisible();
@@ -481,7 +493,7 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   await expect(page.getByRole('textbox', { name: 'Message to People' })).toBeFocused();
   await oneQueue(page, 900);
   // A wide window always shows the panel: ⌘\ leaves it a column, so it can never be lost.
-  await page.setViewportSize({ width: 1280, height: 900 });
+  await resizePage(page, 1280, 900);
   await expect(framePanel(page)).toHaveAttribute('data-panel', 'column');
   await page.keyboard.press('Meta+Backslash');
   await expect(framePanel(page)).toHaveAttribute('data-panel', 'column');

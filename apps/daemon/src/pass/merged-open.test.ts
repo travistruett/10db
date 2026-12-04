@@ -142,8 +142,9 @@ const followOnCards = () =>
     i.title.includes('closed when its pull request merged'),
   );
 
-// Every test waits up to the follow-on deadline; the first waits twice more, on the settle.
-describe('a pull request that merges while its pass is open', { timeout: 120_000 }, () => {
+// The first test waits twice at the deadline (the notice, then the settle) after its setup, so the
+// suite's timeout is above both waits and a saturated run fails on a named wait, not on the clock.
+describe('a pull request that merges while its pass is open', { timeout: 180_000 }, () => {
   it('closes with no gate or push, and carries the unfinished page and later sign-offs to a stacked follow-on pass', async () => {
     const { deps } = await world(undefined, { pageCap: 6 });
     // As the daemon wires it: a carry-over that finished looks at its pass again. Without it the
@@ -178,7 +179,7 @@ describe('a pull request that merges while its pass is open', { timeout: 120_000
     await w.h.jobs.idle();
     await waitFor(
       () => getPass(w.h.store.db, w.opened.pass.id).state === PassState.Settled,
-      60_000,
+      FOLLOW_ON_DEADLINE_MS,
     );
     await w.h.jobs.idle();
     settles();
