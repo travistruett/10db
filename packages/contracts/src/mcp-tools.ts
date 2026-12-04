@@ -82,6 +82,7 @@ export const McpToolName = {
   ReportBlocked: 'report_blocked',
   ResizeTask: 'resize_task',
   WaitOnPrerequisite: 'wait_on_prerequisite',
+  KeepContext: 'keep_context',
 } as const;
 export type McpToolName = (typeof McpToolName)[keyof typeof McpToolName];
 
@@ -355,6 +356,14 @@ export const McpToolInputs = {
     summary: z.string().min(1),
   }),
   write_handoff: HandoffInput.extend({ opId: OpId }),
+  keep_context: z.object({
+    reason: z
+      .string()
+      .min(1)
+      .max(500)
+      .describe('Why the context you hold is worth more than a fresh session’s; 10db stores it.'),
+    opId: OpId,
+  }),
   report_blocked: z.object({ reason: z.string().min(1).max(2000) }),
   complete_step: z.object({
     opId: OpId,
@@ -583,6 +592,8 @@ export const McpToolOutputs = {
   }),
   record_evidence: z.object({ evidenceId: EvidenceId }),
   write_handoff: z.object({ handoffId: HandoffId, instruction: z.string() }),
+  /** `kept` is false when the call was refused; `message` says why, or how far the session may go. */
+  keep_context: z.object({ kept: z.boolean(), message: z.string() }),
   report_blocked: z.object({ ok: z.boolean(), message: z.string() }),
   complete_step: z.object({
     instruction: z.string(),
