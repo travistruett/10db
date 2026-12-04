@@ -6,7 +6,7 @@ import type { Git } from '../git';
 import type { Logger } from '../log';
 import { showNotice } from './context';
 import { checkInstall } from './install-health';
-import { installNotices, seedNotices, type UnbuiltWhy } from './notices';
+import { installNotices, seedNotices } from './notices';
 import { PNPM_LOCKFILE, type DependencyRefresh } from './worktree-dependencies';
 import { unbuiltAllowedPackages } from './worktree-scripts';
 
@@ -31,16 +31,11 @@ export function noticeUnbuilt(
   ctx: Pick<InstallContext, 'state' | 'logger'>,
   batchId: BatchId,
   path: string,
-  why: UnbuiltWhy,
 ): void {
   const unbuilt = unbuiltAllowedPackages(path);
   if (unbuilt.names.length === 0) return;
   try {
-    showNotice(
-      ctx.state,
-      batchId,
-      seedNotices.scriptsSkipped(unbuilt.names, why, unbuilt.legacyPnpmMajor),
-    );
+    showNotice(ctx.state, batchId, seedNotices.scriptsSkipped(unbuilt.names, unbuilt.scripts));
   } catch (error) {
     ctx.logger.warn({ batchId, err: error }, 'install scripts notice not written');
   }
@@ -93,8 +88,7 @@ export async function recordInstall(
     if (blob === null) deleteAppSetting(w, installedLockfileKey(batchId));
     else setAppSetting(w, installedLockfileKey(batchId), blob);
   });
-  if (outcome.kind === 'installed' && outcome.startedOver)
-    noticeUnbuilt(ctx, batchId, path, outcome.fromTemplate ? 'made_by_install' : 'started_over');
+  if (outcome.kind === 'installed' && outcome.startedOver) noticeUnbuilt(ctx, batchId, path);
   const repaired = repairedBy(outcome, path, goesOnAfterFailure);
   if (repaired !== null) noticeRepaired(ctx, batchId, repaired);
 }
