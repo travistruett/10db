@@ -1281,7 +1281,7 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   // docked over the box. Choosing resumes the turn by itself.
   const where = finding.getByRole('group', { name: 'Where this work happens' });
   await expect(where).toBeVisible({ timeout: 60_000 });
-  await where.getByRole('button', { name: /^Here/ }).click();
+  await where.getByRole('button', { name: /^Your checkout/ }).click();
   // What the agent then asks is answered in the discussion too: its question docks where the box was.
   const waiting = finding.getByRole('region', { name: 'Waiting for your answer' });
   await expect(waiting.getByText(/Remove “Keep the notes”/)).toBeVisible({ timeout: 60_000 });
