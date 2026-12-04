@@ -34,16 +34,21 @@ function laneBranchName(branch: string): string | null {
   return new RegExp(`^${LANE_BRANCH_PREFIX}[0-9a-f]{8}$`).test(bare) ? bare : null;
 }
 
+type LaneRun = ReturnType<typeof findRunsByLaneBranch>[number];
+
 /** The earliest run of the project on `branch`: the one that made its commits, whichever later run reused it. */
-function ownerOfBranch(
+function ownerRunOfBranch(
   db: DbReader,
   projectId: ProjectId,
   branch: string,
   except: TaskId,
-): TaskId | null {
-  return (
-    findRunsByLaneBranch(db, projectId, branch).find((run) => run.taskId !== except)?.taskId ?? null
-  );
+): LaneRun | undefined {
+  return findRunsByLaneBranch(db, projectId, branch).find((run) => run.taskId !== except);
+}
+
+/** Oldest first, in the order `findRunsByLaneBranch` gives the runs of one branch. */
+function byAge(a: LaneRun, b: LaneRun): number {
+  return a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
 }
 
 /** The task that owns the first lane branch a lane's words name, or null when they name none that has an owner. */
@@ -93,13 +98,13 @@ export async function resolveLaneOwner(
         kind: 'none',
         why: `${ref.branch} is not a lane branch (10db/lane/<id>), so no task owns it. Name the lane branch that holds the work, or a commit on it.`,
       };
-    const owner = ownerOfBranch(deps.db, run.projectId, name, run.taskId);
-    return owner === null
+    const owner = ownerRunOfBranch(deps.db, run.projectId, name, run.taskId);
+    return owner === undefined
       ? {
           kind: 'none',
           why: `No other task of this project has a run on ${name}, so there is no task to wait for. Say in your handoff what is missing.`,
         }
-      : { kind: 'task', taskId: owner };
+      : { kind: 'task', taskId: owner.taskId };
   }
   if (!COMMIT.test(ref.commit))
     return { kind: 'none', why: `${ref.commit} is not a commit id (7 to 64 hex digits).` };
@@ -110,15 +115,35 @@ export async function resolveLaneOwner(
         kind: 'none',
         why: `${ref.commit} is already on ${run.branch}, so it has landed and there is nothing to wait for. Carry on.`,
       };
+<<<<<<< 55c67347967fda47f5e36da24891f8ac09e2b885
     const [owner] = (await lanesHolding(deps.git, checkout, ref.commit)).flatMap(
       (branch) => ownerOfBranch(deps.db, run.projectId, branch, run.taskId) ?? [],
     );
+||||||| 2614ed0ca
+    const lanes = await deps.git.localBranches(checkout, LANE_BRANCH_PREFIX);
+    const holders: TaskId[] = [];
+    for (const lane of lanes) {
+      if (!(await deps.git.isAncestor(checkout, ref.commit, lane.sha))) continue;
+      const owner = ownerOfBranch(deps.db, run.projectId, lane.name, run.taskId);
+      if (owner !== null) holders.push(owner);
+    }
+    const [owner] = holders;
+=======
+    const lanes = await deps.git.localBranches(checkout, LANE_BRANCH_PREFIX);
+    const holders: LaneRun[] = [];
+    for (const lane of lanes) {
+      if (!(await deps.git.isAncestor(checkout, ref.commit, lane.sha))) continue;
+      const holder = ownerRunOfBranch(deps.db, run.projectId, lane.name, run.taskId);
+      if (holder !== undefined) holders.push(holder);
+    }
+    const [owner] = holders.sort(byAge);
+>>>>>>> 92baa78a6ca51bff51035b73620f8f661769f59d
     return owner === undefined
       ? {
           kind: 'none',
           why: `No other task's lane branch holds ${ref.commit}, so there is no task to wait for. Say in your handoff what is missing.`,
         }
-      : { kind: 'task', taskId: owner };
+      : { kind: 'task', taskId: owner.taskId };
   } catch (error) {
     if (error instanceof GitError)
       return {

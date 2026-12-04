@@ -160,6 +160,14 @@
           "type": "null"
         }
       ]
+    },
+    "askedFor": {
+      "default": "edit",
+      "type": "string",
+      "enum": [
+        "edit",
+        "command"
+      ]
     }
   },
   "required": [

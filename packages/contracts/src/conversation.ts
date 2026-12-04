@@ -123,6 +123,8 @@ export const ConversationItemBody = {
     mentions: z.array(z.string()).optional(),
     /** Set on the request that asks the agent for a task's brief, which no digest or brief repeats; `carry_on` marks the message that resumes a turn after the builder's choice. */
     purpose: z.enum(['brief', 'carry_on']).optional(),
+    /** What the builder reads in the thread in place of `text`, for a line 10db wrote to the agent. */
+    shown: z.string().optional(),
   }),
   agent_message: TextBody,
   reasoning: TextBody,
