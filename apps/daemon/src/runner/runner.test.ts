@@ -878,6 +878,37 @@ describe('runner', () => {
     });
   });
 
+  // Value: protects=a failed gate says a lane run's commits are on its branch only when it has some;
+  // fails_when=a run that committed nothing is told of commits on a branch that does not exist;
+  // why_new=an escaped bug in recovery and git (core); no_claim=which gate output points at git's state.
+  it.each([false, true])(
+    'names the lane branch of a gate that read git only when the run committed there (committed: %s)',
+    async (committed) => {
+      const steps = committed
+        ? [write('src/api/a.txt'), commit('op-gatelane-0001', ['src/api/a.txt']), turn]
+        : [turn];
+      engine = await createTestEngine(
+        { Alpha: [steps] },
+        { gateCommand: 'echo untracked files; exit 2' },
+      );
+      const { workstream } = engine.addTask('Alpha');
+      engine.state.write((ctx) => {
+        patchWorkstream(ctx, workstream.id, null, {
+          attempt: DEFAULT_RUNNER_LIMITS.maxFixAttempts,
+        });
+      });
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+      await engine.jobs.idle();
+
+      const failed = ws(workstream.id);
+      expect(failed).toMatchObject({ state: 'FAILED', failureKind: 'gate_failed' });
+      const lane = `10db/lane/${workstream.id.slice(-8)}`;
+      expect(getWorkstreamRow(engine.store.db, workstream.id).laneBranch).toBe(lane);
+      expect(failed.failureReason?.includes(`Its commits are on ${lane}`)).toBe(committed);
+    },
+  );
+
   it("names the file and recommends Allow on a blocked gate's card for a project added before readings", async () => {
     const blocked: GateResult = {
       exitCode: 101,

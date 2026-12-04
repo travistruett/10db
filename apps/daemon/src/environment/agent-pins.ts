@@ -5,7 +5,9 @@
  * the major version 10db runs. A later minor or patch release of the same major is adopted by the
  * daemon itself, checked against the registry's checksum (`agent-updates.ts`); a new major is adopted
  * only by changing a version and its checksum here. Renovate opens that change for majors only
- * (`renovate.json`); the two lines of each pin stay adjacent so its pattern finds both.
+ * (`renovate.json`); the two lines of each pin stay adjacent so its pattern finds both. A Claude Code
+ * change also brings its tool list to review (`TENDB_LIVE_CLAUDE=1 pnpm --filter @10db/daemon
+ * review:claude-tools`, `guard/reviewed-tools.ts`).
  */
 
 /** The Codex release the ChatGPT-plan checks and the app-server protocol 10db reads were verified on. */

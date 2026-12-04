@@ -300,8 +300,6 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
   let firstTurnSent = false;
   /** Set while the project-layer and guard-hook checks run. */
   let inGuardChecks = false;
-  /** Refused calls shown so far, so two refused calls of one script keep distinct ids. */
-  let refusals = 0;
   /** `stop` was called: the process is expected to end, and what it says no longer matters. */
   let stopRequested = false;
   /** The session is ending (a stop, or a failed turn that ends it), so notifications are no longer read. */
@@ -1188,7 +1186,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
           noteDenial(toolUseId, denial);
           // Codex reports no item for a call its hook refused: the thread shows the call from the hook's input.
           if (started)
-            for (const call of refusedToolCalls(refused, denial, clock.now().getTime(), refusals++))
+            for (const call of refusedToolCalls(refused, denial, clock.now().getTime()))
               events.push({ type: 'tool_call', call });
         },
       );
