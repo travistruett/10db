@@ -1206,7 +1206,7 @@ stays `builder`, `claude` becomes `agent`, and `note` becomes `system`.
 | `GET /conversations/:id/items?afterSeq=` | Pages of 200. |
 | `GET /conversations/:id/live` | In-flight items, with offsets. |
 | `POST /conversations/:id/messages` | Text, mentions and pictures. |
-| `POST /conversations/:id/send-now` | Sends the messages that waited through a restart. |
+| `POST /conversations/:id/send-now` | Sends the messages that waited when the session stopped. |
 | `POST /conversations/:id/stop` | Stop. |
 | `POST /conversations/:id/redo` | Stop and Redo. |
 | `POST /conversations/:id/takeover` | Open in Terminal. |

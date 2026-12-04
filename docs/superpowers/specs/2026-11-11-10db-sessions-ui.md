@@ -651,10 +651,11 @@ The composer says what ⌘↩ will do before Send (design spec §6.3), read from
 `default` button is **Stop**. Once there is text it reads **Stop and Redo**, which stops the turn and sends the text
 as the next one. Esc is Stop.
 
-**After a daemon restart** (design spec §6.4). Nothing spends tokens unattended, so messages that were queued, or
-pushed and never seen taken, wait in the transcript under one line: "These waited through a restart. Nothing was
-sent." with **Send Now** (`POST /conversations/:id/send-now`). A turn that was running shows its partial text,
-"Stopped here." The same line appears when an account was paused across a restart.
+**When a session stops with messages waiting** (design spec §6.4): a daemon restart, an end in error (a failed
+start included) or an end nobody asked for. Nothing spends tokens unattended, so messages that were queued, or pushed
+and never seen taken, wait in the transcript under one line: "The session stopped before these were sent." with
+**Send Now** (`POST /conversations/:id/send-now`). A turn that was running shows its partial text, "Stopped here."
+The same line appears when an account was paused across a restart.
 
 **Departure from T5.** Zed and Cursor queue by default and send at once on a double Enter. 10db injects by default:
 the Workbench already does it, both native adapters carry receipts, and a double Enter fights ⌘↩ and IME.
@@ -1058,7 +1059,7 @@ The mockups' frame (c) shows the inject composer with its read receipt, beside a
 | **Waking up** (`idle_cold` → `starting`) | The builder's message shows at once, and the working line says "Waking up the session…". When the resume fails, the next start is fresh from the digest, with the divider "Continued in a fresh session. Nothing is lost." |
 | **Context past 70%** | The same divider, at the end of the turn. |
 | **Usage limit** (`paused_account`) | The orange pause icon on the tab, and an orange working line: "Paused: usage limit, resumes 3:40". No card is raised. The composer still takes messages ("Sends when the limit resets"). A move to the fallback account shows as a dimmed notice: "Moved to your backup account. This continues in a fresh session." |
-| **After a daemon restart** | §7.8: the waiting messages sit under "These waited through a restart. Nothing was sent." with **Send Now**. A running turn's text shows, ending "Stopped here." |
+| **After a restart, error or failed start** | §7.8: the waiting messages sit under "The session stopped before these were sent." with **Send Now**. A running turn's text shows, ending "Stopped here." |
 | **Model refused** | A red `Alert` above the composer: the title "Not available on this account", the daemon's words, and **Choose Another Model**. The draft stays. |
 | **The agent is downloading** | The header's existing download line. The working line says "Waiting for Codex 0.167.0 to download", and the message sends once the copy is ready. |
 | **Daemon reconnecting** | The app's banner above the view. Transcripts stay readable, and Send is disabled with "Reconnecting… your message stays here." |
@@ -1151,7 +1152,7 @@ Buttons, menu items and names are Title Case; everything else is sentence case (
 | Your folder held | Your folder is in use by {holder}. · Wait for It · Send Reading Only · File as Tasks · Waits for Your folder: in use by {holder} · Send Now Reading Only · Stop · Also in use by {holder} · Commits wait until {pass}'s pull request merges |
 | Queue chip | Queued · Edit · Remove |
 | Read receipt | Waiting for {label} to read it · Held until you hand back |
-| After a restart | These waited through a restart. Nothing was sent. · Send Now |
+| After a stop with messages waiting | The session stopped before these were sent. · Send Now |
 | Partial reply | Stopped here. |
 | Working line | Working · {t} · Working · {t} · {verb} `{target}` · Thinking… · Writing… · Waking up the session… · Waiting for your answer · Waiting for {agent} {release} to download · Paused: usage limit, resumes {time} |
 | Task working line | {n} files changed so far · Show Log |

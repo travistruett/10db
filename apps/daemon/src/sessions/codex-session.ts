@@ -8,7 +8,7 @@ import { CODEX_VERIFIED_ON } from '../environment';
 import { checkAccount, missingAccountRefusal, modelMatches, noAccountWhy } from './account-check';
 import { secretFilesIn, YourMcpServer } from '../sandbox';
 import { createChannel } from './channel';
-import { CODEX_CLIENT_INFO, readSeenAccount, type CodexCall } from './codex-account-read';
+import { CODEX_INITIALIZE, readSeenAccount, type CodexCall } from './codex-account-read';
 import type { CodexAdapterOptions } from './codex-adapter';
 import {
   judgeHookCall,
@@ -1253,7 +1253,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
         );
     });
 
-    const init = await ask('initialize', { clientInfo: CODEX_CLIENT_INFO }, InitializeResponse);
+    const init = await ask('initialize', CODEX_INITIALIZE, InitializeResponse);
     rpc.notify('initialized');
     const version = versionOf(init.userAgent);
     if (version !== CODEX_VERIFIED_ON)
