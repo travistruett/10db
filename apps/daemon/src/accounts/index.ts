@@ -17,3 +17,4 @@ export { capStatus } from './cap';
 export { createAutoCeiling, isChecked, type AutoCeiling } from './auto-ceiling';
 export { ceilingLimit, limitShare, type LimitShareState } from './limit-share';
 export { createPlanMeter, weightedTokens } from './plan-meter';
+export { createAgentTrial } from './agent-trial';

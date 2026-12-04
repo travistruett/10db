@@ -168,6 +168,8 @@ import {
   StartTaskInput,
   ReleaseDependentsInput,
   SystemCheckDto,
+  AgentCopy,
+  AgentUpdatesInput,
   CodexFeaturesDto,
   TakeOutRequest,
   PassCloseRequest,
@@ -467,6 +469,7 @@ const STREAM_PATH = '/events/stream';
 const Cursor = z.coerce.number().int().min(0).catch(0);
 /** `recheck` is `1` or absent; anything else is a 400. */
 const SystemQuery = z.object({ recheck: z.literal('1').optional() });
+const AgentToolParam = z.object({ tool: AgentCopy.shape.tool });
 const Limit = z.coerce.number().int().min(1).max(1000).catch(500);
 /** How many judge calls to list: 1 to 100, and a larger number is read as 100. */
 const JudgeCallsQuery = z.object({
@@ -3458,6 +3461,22 @@ export function createApp(deps: ApiDeps) {
           SystemCheckDto.parse(
             await deps.services.systemCheck({ recheck: c.req.valid('query').recheck === '1' }),
           ),
+        ),
+    )
+    .put(
+      '/settings/agent-updates',
+      validator('json', (value): AgentUpdatesInput => AgentUpdatesInput.parse(value)),
+      async (c) =>
+        c.json(
+          SystemCheckDto.parse(await deps.services.setAgentUpdates(c.req.valid('json').enabled)),
+        ),
+    )
+    .post(
+      '/system/agents/:tool/fetch-again',
+      validator('param', (value): { tool: AgentCopy['tool'] } => AgentToolParam.parse(value)),
+      async (c) =>
+        c.json(
+          SystemCheckDto.parse(await deps.services.fetchAgentAgain(c.req.valid('param').tool)),
         ),
     )
     .get('/settings/codex-features', async (c) =>

@@ -257,6 +257,7 @@ import type {
   StepPlanDto,
   StartTaskInput,
   SystemCheckDto,
+  AgentCopy,
   CodexFeaturesDto,
   TaskDto,
   ClosedTaskDto,
@@ -1005,6 +1006,13 @@ export interface ApiServices extends PlanRecordServices {
   conversationFull(id: ConversationId, itemId: ConversationItemId): ConversationFullDto;
   /** The system check; `recheck` probes the tools and gh's login again instead of answering from the last probe. */
   systemCheck(options: { readonly recheck: boolean }): Promise<SystemCheckDto>;
+  /**
+   * Settings › Harnesses: stores whether newer Claude Code and Codex releases of the same major are
+   * adopted by themselves (null is the default, on), asks upstream again when on, and returns the check.
+   */
+  setAgentUpdates(enabled: boolean | null): Promise<SystemCheckDto>;
+  /** Fetch It Again: forgets a set-aside or refused copy of `tool`, fetches it afresh, and returns the check. */
+  fetchAgentAgain(tool: AgentCopy['tool']): Promise<SystemCheckDto>;
   /** Settings › Harness Settings: the features the pinned Codex lists, with 10db's own value where it sets one. */
   codexFeatures(): Promise<CodexFeaturesDto>;
   keepAwake(): KeepAwakeStatus;
