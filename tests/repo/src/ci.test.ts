@@ -11,6 +11,7 @@ import { readRepoFile, repoRoot } from './workspace';
 import {
   parseWorkflow,
   readWorkflow,
+  stepsOf,
   WorkflowShapeError,
   workflowCheckNames,
   workflowJobNames,
@@ -405,6 +406,36 @@ describe('CodeQL workflow', () => {
       .array(z.strictObject({ cron: z.string().min(1) }))
       .safeParse(parsed.on['schedule']);
     expect(schedule.success && schedule.data.length).toBe(1);
+  });
+});
+
+describe('macOS e2e workflow', () => {
+  it('runs the sharded e2e on pushes to main only, fails loudly, and is no required check', () => {
+    // WebKit on macOS differs from the Linux image's, so main runs it after each merge; a pull
+    // request never waits on it, and main-failures.yml reports its red runs.
+    const path = '.github/workflows/e2e-macos.yml';
+    const parsed = readWorkflow(path);
+    expect(Object.keys(parsed.on).sort()).toEqual(['push', 'workflow_dispatch']);
+    expect(parsed.on['push']).toEqual({ branches: ['main'] });
+    const jobs = Object.values(parsed.jobs);
+    expect(jobs.length).toBeGreaterThan(0);
+    for (const job of jobs) {
+      expect(job['runs-on']).toBe('macos-15');
+      expect(job['timeout-minutes']).toBeLessThanOrEqual(30);
+      expect(job).not.toHaveProperty('continue-on-error');
+      for (const step of stepsOf(job)) expect(step).not.toHaveProperty('continue-on-error');
+    }
+    const job = parsed.jobs['webkit-e2e'];
+    const shards = job?.strategy?.matrix?.shard ?? [];
+    expect(job?.strategy?.['fail-fast']).toBe(false);
+    expect(shards).toEqual(shards.map((_, index) => index + 1));
+    expect(shards.length).toBeGreaterThan(1);
+    expect(job?.env?.['GATE_STEPS']).toBe('e2e');
+    expect(job?.env?.['GATE_E2E_ARGS']).toBe(
+      '--shard=${{ matrix.shard }}/' + String(shards.length),
+    );
+    const required = [CI, PR_TITLE].flatMap((owner) => workflowCheckNames(owner));
+    expect(workflowCheckNames(path).filter((name) => required.includes(name))).toEqual([]);
   });
 });
 
