@@ -181,7 +181,7 @@ export function CopyProgress(props: CopyProgressProps) {
             ? COPY_STEPS[current]?.words(project.name, copy.dependencies)
             : copyWaitWords(wait, project.name)}
         </Text>
-        {usual === null ? null : (
+        {usual === null || wait !== null ? null : (
           <Text size="xs" c="dimmed">
             {usual}
           </Text>
