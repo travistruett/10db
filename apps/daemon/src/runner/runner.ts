@@ -466,7 +466,7 @@ import {
 } from '../team';
 import { addedStepWhy, noteStepsAdded } from './steps-added';
 import { gateFacts } from './gate-facts';
-import { waitForForeignFiles } from './gate-foreign-hold';
+import { GATE_FILES_POLL_MS, waitForForeignFiles } from './gate-foreign-hold';
 import { gateReadGitState } from './gate-git-state';
 import {
   fileTestValueFollowUps,
@@ -667,6 +667,7 @@ export interface RunnerOptions {
     gateFiles(id: WorkstreamId, input: GateFilesWait): void;
     gateFix(id: WorkstreamId, input: GateFixWait): void;
     gateCrash(id: WorkstreamId, input: GateCrashWait): void;
+    gateUncommitted(id: WorkstreamId, paths: readonly string[]): void;
     endGate(id: WorkstreamId): void;
   };
   /** Brings a batch's base as origin has it now into its branch before each of its gates. */
@@ -4746,7 +4747,12 @@ export function createRunner(opts: RunnerOptions): Runner {
       releaseStart();
       throw error;
     }
-    const writes = createSessionWrites(session.id, checkout);
+    const writes = createSessionWrites(
+      session.id,
+      checkout,
+      Date.now,
+      sessionWrites.get(id)?.runEdits,
+    );
     sessionWrites.set(id, writes);
 
     const abort = new AbortController();
@@ -6217,19 +6223,34 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
+   * Whether no path of `paths` is known to be the run's own work: the run is in the project's own
+   * folder, where others write too, and no finished edit of its sessions named any of them. After a
+   * restart nothing is known to be.
+   */
+  function noneKnownOwn(row: WorkstreamRow, paths: readonly string[]): boolean {
+    if (checkoutOf(db, row) !== getProject(db, row.projectId).repoPath) return false;
+    const edits = sessionWrites.get(row.id)?.runEdits;
+    return !paths.some((path) => edits?.has(path) === true);
+  }
+
+  /**
    * A write step that ends with changes in its claims uncommitted goes back to the same step, which
    * commits them. The gate tests what is committed, so it does not run on this attempt. A send-back of
-   * only another writer's new edits (`anotherWritersRound`) does not count toward the retry limit.
+   * only another writer's new edits (`anotherWritersRound`) does not count toward the retry limit,
+   * and neither does one where no path is known to be the run's own (`noneKnownOwn`), which never
+   * fails the run: it is sent back once, in case a command of its own wrote them. Answers false,
+   * changing nothing, when such a run was already sent back: it waits instead (`holdUncommitted`).
    */
   function sendBackUncommitted(
     id: WorkstreamId,
     ctl: Control,
     row: WorkstreamRow,
     paths: readonly string[],
-  ): void {
+  ): boolean {
+    const previous = row.nextAction.kind === 'verify' ? (row.nextAction.sentBack ?? null) : null;
     // Another writer's new edits in a shared checkout are no failed attempt of the step's.
     const free = anotherWritersRound({
-      previous: row.nextAction.kind === 'verify' ? (row.nextAction.sentBack ?? null) : null,
+      previous,
       paths,
       record: getTaskStartDirt(db, row.taskId),
       lastSession: listSessions(db, id).at(-1)?.id ?? null,
@@ -6238,8 +6259,10 @@ export function createRunner(opts: RunnerOptions): Runner {
           (McpToolOutputs.report_deviation.safeParse(result).data?.leftUncommitted.length ?? 0) > 0,
       ).length,
     });
-    const attempt = free ? row.attempt : row.attempt + 1;
-    if (attempt > opts.limits.maxFixAttempts) {
+    const unproven = noneKnownOwn(row, paths);
+    if (unproven && !free && previous !== null) return false;
+    const attempt = free || unproven ? row.attempt : row.attempt + 1;
+    if (!unproven && attempt > opts.limits.maxFixAttempts) {
       fail(
         id,
         ctl.fence,
@@ -6250,7 +6273,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         undefined,
         true,
       );
-      return;
+      return true;
     }
     opts.state.write((ctx) => {
       transitionWorkstream(ctx, id, {
@@ -6261,6 +6284,61 @@ export function createRunner(opts: RunnerOptions): Runner {
       });
       clearLease(ctx, id);
     });
+    return true;
+  }
+
+  /**
+   * Files uncommitted in the run's claims in the shared folder, none known to be its own, which its
+   * session was already sent back for. Another send-back would only spend a session on files that
+   * may not be its to commit, and a failure would charge it for another's work, so the run stays
+   * Verifying with no attempt used, says why, and waits until each of `paths` is committed,
+   * reverted or set aside as another writer's. Answers whether to verify again; false for a stop,
+   * which has been dealt with (a cancel) or leaves the run Verifying for recovery to run again.
+   */
+  async function holdUncommitted(
+    id: WorkstreamId,
+    ctl: Control,
+    row: WorkstreamRow,
+    paths: readonly string[],
+  ): Promise<boolean> {
+    const abort = new AbortController();
+    ctl.gateAbort = abort;
+    if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) abort.abort();
+    try {
+      opts.gateWaits?.gateUncommitted(id, paths);
+      opts.inbox.notice({
+        tier: CardTier.Notice,
+        projectId: row.projectId,
+        taskId: row.taskId,
+        key: `uncommitted-held:${id}`,
+        tone: 'warning',
+        line: `${getTask(db, row.taskId).title} waits on uncommitted files in Your Folder`,
+        body: [
+          'These files in its claims are uncommitted, and 10db can’t tell that this task wrote them: none of its edits named them. Another task, you, or a run that has ended may have left them.',
+          ...paths.slice(0, NOTICE_PATHS_LISTED),
+          ...(paths.length > NOTICE_PATHS_LISTED
+            ? [`and ${String(paths.length - NOTICE_PATHS_LISTED)} more`]
+            : []),
+          'The task loses no attempt for them. It goes on by itself once each is committed or reverted, or is written to again while the task waits, which shows it is another writer’s.',
+        ].join('\n'),
+      });
+      let settled = false;
+      while (!settled && (await pause(opts.clock, GATE_FILES_POLL_MS, abort.signal))) {
+        // A folder git can't read settles nothing.
+        const changed = await claimedChanges(row).catch(() => null);
+        if (changed === null || abort.signal.aborted) continue;
+        const left = new Set(withoutOthersWrites(row, changed));
+        settled = !paths.some((path) => left.has(path));
+      }
+      if (stopRequested(ctl) === 'cancelled') {
+        cancelNow(id, ctl.fence);
+        return false;
+      }
+      return settled && !leavesStateAlone(stopRequested(ctl));
+    } finally {
+      ctl.gateAbort = null;
+      opts.gateWaits?.endGate(id);
+    }
   }
 
   /**
@@ -6957,7 +7035,8 @@ export function createRunner(opts: RunnerOptions): Runner {
     }
     const uncommitted = withoutOthersWrites(row, changed);
     if (uncommitted.length > 0) {
-      sendBackUncommitted(id, ctl, row, uncommitted);
+      if (sendBackUncommitted(id, ctl, row, uncommitted)) return;
+      if (await holdUncommitted(id, ctl, row, uncommitted)) await verify(id, ctl, asked);
       return;
     }
     // A project with a pre-check (pull request delivery) has each step checked by it, and the ship

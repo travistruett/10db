@@ -67,6 +67,11 @@ export interface QueueWaits {
   gateFix(id: WorkstreamId, input: GateFixWait): void;
   /** The run's gate crashed, and runs again on a timer while another run hit the same crash. */
   gateCrash(id: WorkstreamId, input: GateCrashWait): void;
+  /**
+   * A verifying run's gate waits for files in the shared folder that are uncommitted in its claims
+   * and that none of its edits named, kept as `gateSlot`'s wait is.
+   */
+  gateUncommitted(id: WorkstreamId, paths: readonly string[]): void;
   /** The run's gate wait is over: its gate holds its turn and slot, or stopped waiting. */
   endGate(id: WorkstreamId): void;
   /**
@@ -140,6 +145,9 @@ export function createQueueWaits(deps: {
     },
     gateCrash(id, input) {
       recordGate(id, queueWait.gateCrash(input));
+    },
+    gateUncommitted(id, paths) {
+      recordGate(id, queueWait.gateUncommitted(paths));
     },
     endGate(id) {
       if (!gates.delete(id)) return;
@@ -413,6 +421,17 @@ export const queueWait = {
     endless: false,
     on: null,
   }),
+  /** Verifying, with uncommitted files in its claims, in the shared folder, that it may not have written. */
+  gateUncommitted: (paths: readonly string[]): FoundWait => {
+    const shown = paths.slice(0, GATE_FILES_SHOWN).join(', ');
+    const more = paths.length - GATE_FILES_SHOWN;
+    return {
+      kind: QueueWaitKind.Gate,
+      line: `for ${shown}${more > 0 ? ` and ${String(more)} more` : ''} to be committed or reverted in Your Folder before its gate runs`,
+      endless: false,
+      on: null,
+    };
+  },
   /** Queued behind the task it deadlocked with twice, until that task ends or frees what they fought over. */
   turn: (input: {
     readonly title: string;
