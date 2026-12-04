@@ -126,7 +126,19 @@ export async function writeUpdates(dataDir: string, updates: AgentUpdates): Prom
   }
 }
 
-/** The checksum npm records for a release's darwin-arm64 download, read over TLS from the registry. */
+/**
+ * The registry answered, and what it said can't be used: another version, or no sha512. Any other failure
+ * of the read (no network, a timeout, a document not published yet) says nothing about the release.
+ */
+export class RegistryDocumentError extends Error {
+  override readonly name = 'RegistryDocumentError';
+}
+
+/**
+ * The checksum npm records for a release's darwin-arm64 download, read over TLS from the registry. Throws a
+ * `RegistryDocumentError` for a document that was read and can't be used, and anything else when it
+ * could not be read.
+ */
 export type FetchIntegrity = (tool: AgentTool, version: string) => Promise<string>;
 
 const INTEGRITY_TIMEOUT_MS = 15_000;
@@ -146,10 +158,13 @@ export const fetchRegistryIntegrity: FetchIntegrity = async (tool, version) => {
   });
   if (!response.ok) throw new Error(`${doc.url} answered ${String(response.status)}`);
   const parsed = RegistryDoc.safeParse(await response.json());
-  if (!parsed.success) throw new Error(`${doc.url} is not a registry document 10db can read`);
+  if (!parsed.success)
+    throw new RegistryDocumentError(`${doc.url} is not a registry document 10db can read`);
   if (parsed.data.version !== doc.version)
-    throw new Error(`${doc.url} describes ${parsed.data.version}, not ${doc.version}`);
+    throw new RegistryDocumentError(
+      `${doc.url} describes ${parsed.data.version}, not ${doc.version}`,
+    );
   if (!SHA512_INTEGRITY.test(parsed.data.dist.integrity))
-    throw new Error(`${doc.url} records no sha512 checksum for its download`);
+    throw new RegistryDocumentError(`${doc.url} records no sha512 checksum for its download`);
   return parsed.data.dist.integrity;
 };

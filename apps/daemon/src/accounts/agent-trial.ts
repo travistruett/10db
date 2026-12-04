@@ -50,8 +50,11 @@ export function createAgentTrial(deps: AgentTrialDeps): AgentTrial {
         const refusal = checkAccount(launch.expect, seen);
         return refusal === null ? { ok: true } : { ok: false, reason: refusal.message };
       } catch (error) {
+        // The account could not be read at all, which a provider that can't be reached causes too: no
+        // verdict on the release, so it is tried again at the next poll.
         return {
           ok: false,
+          unreachable: true,
           reason: `it could not read account "${account.label}": ${messageOf(error)}`,
         };
       } finally {

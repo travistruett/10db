@@ -23,8 +23,8 @@
   install as a pinned copy (tarball checksum, unpacked file digests, read-only modes); run with `--version`, which
   must print that release; and tried on an account (`accounts/agent-trial.ts`): the first ready account whose
   harness runs this tool, the default first (Claude Code for a Claude plan, Bedrock or an API key; Codex for a
-  ChatGPT plan), probed with the candidate path, and refused on a probe that throws or an account check that
-  refuses. A Keychain that can't be read skips that account. With no ready account for the tool the trial
+  ChatGPT plan), probed with the candidate path, and refused when the account check refuses what the candidate
+  read. A Keychain that can't be read skips that account. With no ready account for the tool the trial
   passes, so a release adopts on `--version` alone; the account check still runs before every session.
 - **Running sessions finish on their copy.** Only new sessions take the adopted path. The session adapter keeps
   the adapter of every path it started a session on until the daemon stops.
@@ -32,8 +32,13 @@
   one rename, in the folder no lane can write) records per tool the adopted release and when, the copy before it
   (`fallback`) and a release set aside with its reason. Pruning keeps the running copy, the fallback and the pin's
   copy; a copy two adoptions back is removed, even while a long session still runs from it.
-- **A release that fails is set aside.** Any failed check records it as set aside with a plain reason and keeps
-  the copy that was running. If the adopted copy's first 3 sessions in this run all end in an error with none
+- **A release that fails is set aside.** A failed check records it as set aside with a plain reason and keeps
+  the copy that was running: a registry document that names another version or no sha512, a download whose
+  checksum differs or that can't be unpacked, `--version` failing or printing another release, or the account
+  check refusing. A check that could not be made is not a failed check: when the registry document or the
+  download can't be fetched (no network, a timeout, a document not published yet), or the account can't be
+  read, nothing is recorded, no card is raised, and the next poll tries the release again, with no limit on how
+  often. If the adopted copy's first 3 sessions in this run all end in an error with none
   ending well, 10db goes back to the fallback and sets the release aside as "kept crashing sessions". A set-aside
   release is not tried again until the builder presses Fetch It Again (Settings › Updates › Harnesses, or the
   agent's one Inbox card), or a later release comes out.
@@ -66,6 +71,9 @@ Turned down:
   parsing still work, and CI never runs it.
 - **Requiring a ready account to adopt.** A builder with no account of one harness would never move that tool;
   every session already runs the account check, and the crash rollback covers a copy that can't run.
+- **Setting a release aside after several polls that could not reach it.** A Mac offline for a day would raise
+  the card a dropped connection must not; a release that can never be reached costs one quiet try per poll, and
+  the copy that runs stays.
 - **Running a live session as the trial.** It bills the builder's account for every release.
 - **Persisting the crash watch across restarts.** A restart is rare between an adoption and its first sessions,
   and a watch that outlives a fix would roll back a good copy.

@@ -9,6 +9,7 @@ import {
   fetchRegistryIntegrity,
   NO_UPDATES,
   readUpdates,
+  RegistryDocumentError,
   UpdateDecision,
   writeUpdates,
   type FetchIntegrity,
@@ -18,6 +19,7 @@ import {
   downloadFile,
   ensurePinned,
   extractWithTar,
+  PinnedDownloadError,
   PinnedToolError,
   prunePinned,
   type InstallDeps,
@@ -58,12 +60,17 @@ export interface AgentStatus {
   readonly newerMajor: string | null;
   /** When the running release was adopted by itself; null while the pin runs. */
   readonly lastUpdatedAt: string | null;
-  /** A release that failed its checks or kept crashing sessions, and why; it is not tried again on its own. */
+  /** A release that failed a check or kept crashing sessions, and why; it is not tried again on its own. */
   readonly setAside: { readonly version: string; readonly reason: string } | null;
 }
 
-/** What 10db's account check made of a release before any session runs on it. */
-type TrialVerdict = { readonly ok: true } | { readonly ok: false; readonly reason: string };
+/**
+ * What 10db's account check made of a release before any session runs on it. `unreachable` marks a check
+ * that could not be made (the provider did not answer), which is no verdict on the release.
+ */
+type TrialVerdict =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: string; readonly unreachable?: true };
 /** Runs the account check on the copy at `path`, before new sessions use it. */
 export type AgentTrial = (tool: AgentTool, path: string) => Promise<TrialVerdict>;
 
@@ -316,7 +323,9 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
 
   /**
    * Fetches `version`, checks it against the registry's checksum, runs it and tries it on an account;
-   * only then do new sessions use it. Any failure sets the release aside and leaves the copy as it was.
+   * only then do new sessions use it. A failed check sets the release aside and leaves the copy as it
+   * was. A check that could not be made (the registry, the download or the account can't be reached)
+   * says nothing about the release: it is left for the next poll.
    */
   async function adopt(tool: AgentTool, version: string, trial: AgentTrial): Promise<void> {
     const previous = releaseOf(tool);
@@ -327,10 +336,11 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
       try {
         sha512 = await fetchIntegrity(tool, version);
       } catch (error) {
+        if (!(error instanceof RegistryDocumentError)) return;
         const unread = { ...agentRelease(tool, version, ''), label: pins[tool].label };
         throw new PinnedToolError(
           unread,
-          `the registry's checksum for its download can't be read: ${messageOf(error)}`,
+          `the registry's checksum for its download can't be used: ${error.message}`,
         );
       }
       const release = { ...agentRelease(tool, version, sha512), label: pins[tool].label };
@@ -339,12 +349,16 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
       if (!printed.includes(version))
         throw new PinnedToolError(release, `${path} reports "${printed}", which is not ${version}`);
       const verdict = await trial(tool, path);
+      // The verified copy stays in its folder, so the next poll only repeats the account check.
+      if (!verdict.ok && verdict.unreachable === true) return;
       if (!verdict.ok)
         throw new PinnedToolError(release, `the account check failed: ${verdict.reason}`);
       adopted = { release, path, printed };
     } catch (error) {
-      const reason = error instanceof PinnedToolError ? error.reason : messageOf(error);
-      await save(tool, { ...updatesOf(tool), setAside: { version, reason, at } });
+      // Only a refusal is a failed check; a download that did not arrive, or a folder that can't be
+      // written, is tried again.
+      if (!(error instanceof PinnedToolError) || error instanceof PinnedDownloadError) return;
+      await save(tool, { ...updatesOf(tool), setAside: { version, reason: error.reason, at } });
       await prunePinned(options.dataDir, previous, keptBeside(tool));
       return;
     }

@@ -117,6 +117,8 @@ interface AdoptingOptions {
   readonly pinVersion?: string;
   readonly integrity?: (version: string) => Promise<string>;
   readonly probe?: PinnedProbe;
+  /** Whether the download of `url` fails as a dropped connection does. */
+  readonly downloadFails?: (url: string) => boolean;
 }
 
 async function startAdopting(npm: Registry, opts: AdoptingOptions = {}) {
@@ -132,6 +134,7 @@ async function startAdopting(npm: Registry, opts: AdoptingOptions = {}) {
     install: {
       download: (url, to) => {
         downloads.push(url);
+        if (opts.downloadFails?.(url)) return Promise.reject(new TypeError('fetch failed'));
         const version =
           url === pin.tarballUrl ? pinVersion : /-(\d+\.\d+\.\d+)\.tgz$/.exec(url)?.[1];
         const tarball = version === undefined ? undefined : npm.tarballs.get(version);
@@ -247,6 +250,48 @@ describe('a newer Claude Code release of the same major', () => {
       expect(claude(tools)?.running).toBe('1.2.3');
       if (reason !== 'it reported another account') return;
       await tools.fetchAgain('claude');
+      await tools.settled();
+      expect(claude(tools)?.running).toBe('1.2.4');
+      expect(claude(tools)?.setAside).toBeNull();
+    },
+  );
+
+  it.each([
+    { unreachable: 'the registry document', down: { integrity: true } },
+    { unreachable: 'the download', down: { download: true } },
+    { unreachable: 'the account', down: { account: true } },
+  ])(
+    'is not set aside while $unreachable cannot be reached, and is adopted at the next poll that reaches it',
+    async ({ down }) => {
+      const npm = registry();
+      await npm.release('1.2.3');
+      await npm.release('1.2.4');
+      npm.latest = '1.2.4';
+      const offline = { integrity: false, download: false, account: false, ...down };
+      const { tools } = await startAdopting(npm, {
+        integrity: (version) =>
+          offline.integrity
+            ? Promise.reject(new TypeError('fetch failed'))
+            : tarballIntegrity(join(dir.path, `claude-${version}.tgz`)),
+        downloadFails: (url) => offline.download && url.includes('1.2.4'),
+      });
+      const trial: AgentTrial = () =>
+        Promise.resolve(
+          offline.account
+            ? { ok: false, unreachable: true, reason: 'it could not read account "Work"' }
+            : { ok: true },
+        );
+      await tools.connect({ autoUpdate: always, trial });
+      await tools.settled();
+      expect(claude(tools)?.running).toBe('1.2.3');
+      expect(claude(tools)?.state).toBe(AgentState.Ready);
+      expect(claude(tools)?.setAside).toBeNull();
+      expect(claude(tools)?.newerRelease).toBe('1.2.4');
+      expect(readUpdates(dataDir).claude?.setAside ?? null).toBeNull();
+      offline.integrity = false;
+      offline.download = false;
+      offline.account = false;
+      await tools.retry();
       await tools.settled();
       expect(claude(tools)?.running).toBe('1.2.4');
       expect(claude(tools)?.setAside).toBeNull();

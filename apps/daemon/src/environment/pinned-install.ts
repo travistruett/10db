@@ -38,6 +38,9 @@ export class PinnedToolError extends Error {
   }
 }
 
+/** The download itself could not be had: nothing was learned about the release, so trying again may work. */
+export class PinnedDownloadError extends PinnedToolError {}
+
 /** Writes the bytes at `url` to `to`. */
 export type Download = (url: string, to: string) => Promise<void>;
 /** Unpacks the kept part of the tarball `file` into `into`. */
@@ -248,7 +251,7 @@ export async function installPinned(
     try {
       await deps.download(pin.tarballUrl, tarball);
     } catch (error) {
-      throw new PinnedToolError(
+      throw new PinnedDownloadError(
         pin,
         `the download from ${pin.tarballUrl} failed: ${error instanceof Error ? error.message : String(error)}`,
       );
