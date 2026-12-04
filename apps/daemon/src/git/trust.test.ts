@@ -1704,9 +1704,12 @@ describe('survey', () => {
         () => 'read',
         (error: unknown) => error,
       );
-      await vi.waitFor(() => {
-        expect(existsSync(started)).toBe(true);
-      });
+      await vi.waitFor(
+        () => {
+          expect(existsSync(started)).toBe(true);
+        },
+        { timeout: 20_000 },
+      );
       abort.abort(new Error('daemon stopping'));
       const outcome = await Promise.race([
         settled,

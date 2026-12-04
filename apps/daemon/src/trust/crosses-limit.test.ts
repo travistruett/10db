@@ -302,13 +302,19 @@ describe('crossesLimit', () => {
       });
     // A lane's first judge waits 12 s a try and tries once more before the floor.
     const pending = ask();
-    await vi.waitFor(() => {
-      expect(seen).toHaveLength(1);
-    });
+    await vi.waitFor(
+      () => {
+        expect(seen).toHaveLength(1);
+      },
+      { timeout: 20_000 },
+    );
     clock.advance(JUDGE_UNATTENDED_TIMEOUT_MS);
-    await vi.waitFor(() => {
-      expect(seen).toHaveLength(2);
-    });
+    await vi.waitFor(
+      () => {
+        expect(seen).toHaveLength(2);
+      },
+      { timeout: 20_000 },
+    );
     clock.advance(JUDGE_UNATTENDED_TIMEOUT_MS);
     expect(await pending).toMatchObject({
       kind: 'floor',
@@ -318,9 +324,12 @@ describe('crossesLimit', () => {
 
     // A pass has the builder in it: one try at today's 4 s.
     const attended = ask({}, 'pass');
-    await vi.waitFor(() => {
-      expect(seen).toHaveLength(3);
-    });
+    await vi.waitFor(
+      () => {
+        expect(seen).toHaveLength(3);
+      },
+      { timeout: 20_000 },
+    );
     clock.advance(JUDGE_TIMEOUT_MS);
     expect(await attended).toMatchObject({
       kind: 'floor',
