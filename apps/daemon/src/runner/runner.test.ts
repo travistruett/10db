@@ -8535,6 +8535,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     });
     expect(waits.get(alpha.id)?.line).toContain('"Beta" to commit or revert src/ui/x.py');
     expect(listWorkstreams(engine.store.db, {})).toHaveLength(2);
+    expect([...engine.runner.gateAwaited()]).toEqual([beta.id]);
 
     engine.launch(beta.id);
     await waitFor(() => ws(beta.id).state === 'DONE' || undefined);

@@ -2,20 +2,25 @@ import type { DbReader, WorkstreamRow } from '@10db/db';
 import { pause, type Clock } from '../clock';
 import { GATE_FILES_POLL_MS } from '../delivery';
 import type { Git } from '../git';
-import { foreignOwner } from './gate-foreign-owner';
+import { foreignOwner, type GateHoldOf } from './gate-foreign-owner';
 
 export { GATE_FILES_POLL_MS };
 
 type HoldGit = Pick<Git, 'changedPaths' | 'lastCommitOf'>;
 
 /**
- * Waits until the files a gate failed on have been settled, or no run that can still write claims them
- * ('settled': the gate runs again), or `signal` aborts ('stopped'). A file that was uncommitted is settled
+ * Waits until the files a gate failed on have been settled, or no run that can still settle them claims
+ * them ('settled': the gate runs again), or `signal` aborts ('stopped'). A file that was uncommitted is settled
  * once it is committed or reverted. A file that was committed is settled only when it is committed again:
  * it is not uncommitted, so its not being uncommitted settles nothing. Every file must be settled.
  */
 export async function waitForForeignFiles(
-  deps: { readonly db: DbReader; readonly git: HoldGit; readonly clock: Clock },
+  deps: {
+    readonly db: DbReader;
+    readonly git: HoldGit;
+    readonly clock: Clock;
+    readonly holdOf: GateHoldOf;
+  },
   input: {
     readonly row: Pick<WorkstreamRow, 'projectId' | 'taskId'>;
     readonly checkout: string;
@@ -34,7 +39,7 @@ export async function waitForForeignFiles(
   }
   for (;;) {
     if (!(await pause(deps.clock, GATE_FILES_POLL_MS, input.signal))) return 'stopped';
-    if (foreignOwner(deps.db, input.row, input.paths) === null) return 'settled';
+    if (foreignOwner(deps.db, input.row, input.paths, deps.holdOf) === null) return 'settled';
     // A folder git can't read is not known to be unsettled: the gate runs again and says.
     const changed = await deps.git.changedPaths(input.checkout).catch(() => null);
     if (changed === null) return 'settled';

@@ -2112,7 +2112,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     identifyProcess: (pid) => processes.identify(pid),
     isRunning: (id) => runner?.isRunning(id) ?? false,
     load: loadGuard,
-    gateFacts: (input) => gateFacts({ db: state.db, git: delivery.git, clock }, input),
+    gateFacts: (input) =>
+      gateFacts(
+        {
+          db: state.db,
+          git: delivery.git,
+          clock,
+          holdOf: (id) => runner?.gateHoldOf(id) ?? null,
+        },
+        input,
+      ),
   });
   shipperRef = shipper;
   guardrailHoldAnswers = createGuardrailHoldAnswers(delivery, shipper);
@@ -2940,7 +2949,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     onWorktreeMissing: (batch, path) => {
       flagWorktreeMissing(inbox, batch, path);
     },
-    awaitedHolders: () => claimWaits.awaitedHolders(),
+    awaitedHolders: () => new Set([...claimWaits.awaitedHolders(), ...createdRunner.gateAwaited()]),
     awaitedClaims: () => claimWaits.awaitedClaims(),
     held: () => admission.held(),
     advanceCopyQueue: () => {
