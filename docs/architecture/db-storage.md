@@ -182,22 +182,31 @@ these stores. Add a line here when a migration adds or changes a store.
 ## Handoff measures
 
 - Handoff measures, migration 0132 (generated; checkpoint-aware handoffs spec §5, §10): what a lane spent and
-  where its context went, recorded so handoff rules can be compared later. No lane behaviour reads them yet.
+  where its context went, recorded so handoff rules can be compared later. Lane behaviour reads two of them,
+  `handoff_arm` and `keep_reason`.
   - `sessions` gains `calls` (one per own assistant message on Claude, one per turn on Codex; 0 default),
     `cache_write_tokens` (the part of `input_tokens` written to cache, so uncached input is
     `input_tokens - cache_write_tokens` on both providers; 0 default), `peak_context_tokens` (the largest context
     reading, written by the runner each time it rises; null until the first), `reorient_calls` (on a continuation,
     the calls before its first edit, commit or `complete_step` that was not refused, a Codex code-mode script's
-    included and a Claude subagent's not; null otherwise) and `keep_reason` (null; unused
-    until a later slice). `updateSessionUsage` writes them. The runner writes `reorient_calls` once, at the first
+    included and a Claude subagent's not; null otherwise) and `keep_reason` (why the conversation kept its context
+    past a firm nudge; null when it never did). `updateSessionUsage` writes the others and `setKeepReason`
+    `keep_reason`, which a resumed session copies to its own row as it starts, so a conversation keeps once. The
+    runner writes `reorient_calls` once, at the first
     call `isReorientAct` (`runner/handoff-measures.ts`) accepts: the session's `calls` then, less the call that made
     it. Usage must reach the runner before that call, so Claude reports it on each assistant message's first frame
     and `mapCodexNotification` on each `turn/started`, since a Codex turn's first token report can follow its first
     tool call. On each context reading `recordContextMeasures` writes the peak, the arm and the crossing rows in
     one write, only when one changed.
-  - `workstreams.handoff_arm` names the handoff rule a workstream ran under: `insertWorkstream` writes
-    `percentPairArm` of the project's pair (`percent:<handoff>/<nudge>`), and the runner writes `percent` when a
-    session's window is under `BAND_MIN_WINDOW_TOKENS` (800k).
+  - `workstreams.handoff_arm` names the handoff rule a workstream ran under: `insertWorkstream` writes `control`
+    when the project has tuned nothing (`learnsBand`), else `percentPairArm` of its pair
+    (`percent:<handoff>/<nudge>`). The runner writes `percent` when a session's window is under
+    `BAND_MIN_WINDOW_TOKENS` (800k), or when the arm names a band the session can't run.
+  - A session picks its path at its first context reading (`chooseBand`): it runs the band only when the arm names
+    one, the project still has tuned nothing, the window is at least 800k and the task is no Workbench pass
+    (`takesBand`); otherwise the percent rule runs as it always has. The band's state lives in memory. A resumed
+    session rebuilds it from its first reading and its `keep_reason` (`restoredBand`), so a session asked before the
+    restart waits for its next checkpoint again. An account-cause handoff runs the percent rule's nudges.
   - `handoffs.cause` is `context` or `account` (`HandoffCause` in `@10db/contracts`), null when nothing asked for
     the handoff.
   - `handoff_crossings` (`store/handoff-crossings.ts`), keyed by `(workstream_id, line)` with `created_at` only: the

@@ -41,7 +41,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"general","kind":"row","label":"Copy Into Each Task's Copy","description":"Ignored folders, such as node_modules, copied from this checkout."},
   {"section":"general","kind":"row","label":"Delivery"},
   {"section":"general","kind":"row","label":"Firm Reminder","description":"If a session hasn't handed off by this much memory, it is told again, firmly."},
-  {"section":"general","kind":"row","label":"Fresh Session","description":"When a session's memory is this full, it writes a handoff note and a fresh one carries on."},
+  {"section":"general","kind":"row","label":"Fresh Session","description":"When a session's memory is this full, it writes a handoff note and a fresh one carries on. At 30% with Firm Reminder at 40%, lanes with a 1M-token memory instead hand off at their next clean commit after 300k, and by 400k."},
   {"section":"general","kind":"row","label":"Gate Command"},
   {"section":"general","kind":"row","label":"Generated Paths","description":"Files and folders a command makes. A merge takes the base's copy of them."},
   {"section":"general","kind":"row","label":"Icon","description":"Shown on the project's tile in place of its initials. PNG, JPEG or WebP, up to 256 KB."},

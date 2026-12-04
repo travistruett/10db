@@ -6,7 +6,12 @@ import type { InterruptReceipt } from './types';
 const Json: z.ZodType = z.json();
 
 export const FakeStep = z.discriminatedUnion('do', [
-  z.object({ do: z.literal('context'), percentage: z.number().min(0).max(100) }),
+  /** A context reading: `percentage` of a window of `maxTokens`, 200,000 when the script names none. */
+  z.object({
+    do: z.literal('context'),
+    percentage: z.number().min(0).max(100),
+    maxTokens: z.int().positive().optional(),
+  }),
   z.object({ do: z.literal('activity'), summary: z.string() }),
   z.object({
     do: z.literal('tool'),
