@@ -15,7 +15,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -33,7 +34,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -51,7 +53,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -70,7 +73,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -89,7 +93,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -108,7 +113,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -127,7 +133,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -146,7 +153,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -165,7 +173,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -184,7 +193,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -203,7 +213,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -222,7 +233,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -241,7 +253,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -260,7 +273,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -279,7 +293,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -298,7 +313,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -317,7 +333,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -336,7 +353,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -354,7 +372,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -372,7 +391,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -390,7 +410,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -409,7 +430,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -428,7 +450,8 @@
       "clientId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -446,7 +469,8 @@
       "clientId": null
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -463,7 +487,8 @@
       "type": "hookPrompt"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -480,7 +505,8 @@
       "type": "hookPrompt"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -497,7 +523,8 @@
       "type": "hookPrompt"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -521,6 +548,27 @@
           "x"
         ]
       },
+      "moderation": {
+        "moderated": false,
+        "display": {
+          "mode": "show",
+          "trustedContacts": "check",
+          "version": 1,
+          "annotation": {
+            "kind": "wellbeingHelpline",
+            "subject": "answer"
+          }
+        },
+        "promptWellbeingResults": [
+          {
+            "inputItemId": "x",
+            "labels": [
+              "x"
+            ],
+            "scores": {}
+          }
+        ]
+      },
       "phase": "commentary",
       "questions": [
         {
@@ -532,7 +580,8 @@
       ]
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -556,6 +605,27 @@
           "x"
         ]
       },
+      "moderation": {
+        "moderated": false,
+        "display": {
+          "mode": "show",
+          "trustedContacts": "check",
+          "version": 1,
+          "annotation": {
+            "kind": "wellbeingHelpline",
+            "subject": "answer"
+          }
+        },
+        "promptWellbeingResults": [
+          {
+            "inputItemId": "x",
+            "labels": [
+              "x"
+            ],
+            "scores": {}
+          }
+        ]
+      },
       "phase": "commentary",
       "questions": [
         {
@@ -567,7 +637,8 @@
       ]
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -591,6 +662,27 @@
           "x"
         ]
       },
+      "moderation": {
+        "moderated": false,
+        "display": {
+          "mode": "show",
+          "trustedContacts": "check",
+          "version": 1,
+          "annotation": {
+            "kind": "wellbeingHelpline",
+            "subject": "answer"
+          }
+        },
+        "promptWellbeingResults": [
+          {
+            "inputItemId": "x",
+            "labels": [
+              "x"
+            ],
+            "scores": {}
+          }
+        ]
+      },
       "phase": "commentary",
       "questions": [
         {
@@ -602,7 +694,8 @@
       ]
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -626,6 +719,27 @@
           "x"
         ]
       },
+      "moderation": {
+        "moderated": false,
+        "display": {
+          "mode": "show",
+          "trustedContacts": "check",
+          "version": 1,
+          "annotation": {
+            "kind": "wellbeingHelpline",
+            "subject": "answer"
+          }
+        },
+        "promptWellbeingResults": [
+          {
+            "inputItemId": "x",
+            "labels": [
+              "x"
+            ],
+            "scores": {}
+          }
+        ]
+      },
       "phase": "commentary",
       "questions": [
         {
@@ -637,7 +751,8 @@
       ]
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -649,6 +764,27 @@
       "type": "agentMessage",
       "delivery": "async",
       "memoryCitation": null,
+      "moderation": {
+        "moderated": false,
+        "display": {
+          "mode": "show",
+          "trustedContacts": "check",
+          "version": 1,
+          "annotation": {
+            "kind": "wellbeingHelpline",
+            "subject": "answer"
+          }
+        },
+        "promptWellbeingResults": [
+          {
+            "inputItemId": "x",
+            "labels": [
+              "x"
+            ],
+            "scores": {}
+          }
+        ]
+      },
       "phase": "commentary",
       "questions": [
         {
@@ -660,7 +796,8 @@
       ]
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -682,6 +819,553 @@
         ],
         "threadIds": [
           "x"
+        ]
+      },
+      "moderation": {
+        "moderated": false,
+        "display": {
+          "mode": "show",
+          "trustedContacts": "skip",
+          "version": 1,
+          "annotation": {
+            "kind": "wellbeingHelpline",
+            "subject": "answer"
+          }
+        },
+        "promptWellbeingResults": [
+          {
+            "inputItemId": "x",
+            "labels": [
+              "x"
+            ],
+            "scores": {}
+          }
+        ]
+      },
+      "phase": "commentary",
+      "questions": [
+        {
+          "title": "x",
+          "options": [
+            "x"
+          ]
+        }
+      ]
+    },
+    "threadId": "x",
+    "turnId": "x",
+    "contentTokenCount": 0
+  },
+  {
+    "completedAtMs": 0,
+    "item": {
+      "completedAtMs": 0,
+      "startedAtMs": 0,
+      "id": "x",
+      "text": "x",
+      "type": "agentMessage",
+      "delivery": "async",
+      "memoryCitation": {
+        "entries": [
+          {
+            "lineEnd": 0,
+            "lineStart": 0,
+            "note": "x",
+            "path": "x"
+          }
+        ],
+        "threadIds": [
+          "x"
+        ]
+      },
+      "moderation": {
+        "moderated": false,
+        "display": {
+          "mode": "show",
+          "trustedContacts": "check",
+          "version": 1,
+          "annotation": {
+            "kind": "wellbeingHelpline",
+            "subject": "prompt"
+          }
+        },
+        "promptWellbeingResults": [
+          {
+            "inputItemId": "x",
+            "labels": [
+              "x"
+            ],
+            "scores": {}
+          }
+        ]
+      },
+      "phase": "commentary",
+      "questions": [
+        {
+          "title": "x",
+          "options": [
+            "x"
+          ]
+        }
+      ]
+    },
+    "threadId": "x",
+    "turnId": "x",
+    "contentTokenCount": 0
+  },
+  {
+    "completedAtMs": 0,
+    "item": {
+      "completedAtMs": 0,
+      "startedAtMs": 0,
+      "id": "x",
+      "text": "x",
+      "type": "agentMessage",
+      "delivery": "async",
+      "memoryCitation": {
+        "entries": [
+          {
+            "lineEnd": 0,
+            "lineStart": 0,
+            "note": "x",
+            "path": "x"
+          }
+        ],
+        "threadIds": [
+          "x"
+        ]
+      },
+      "moderation": {
+        "moderated": false,
+        "display": {
+          "mode": "show",
+          "trustedContacts": "check",
+          "version": 1,
+          "annotation": null
+        },
+        "promptWellbeingResults": [
+          {
+            "inputItemId": "x",
+            "labels": [
+              "x"
+            ],
+            "scores": {}
+          }
+        ]
+      },
+      "phase": "commentary",
+      "questions": [
+        {
+          "title": "x",
+          "options": [
+            "x"
+          ]
+        }
+      ]
+    },
+    "threadId": "x",
+    "turnId": "x",
+    "contentTokenCount": 0
+  },
+  {
+    "completedAtMs": 0,
+    "item": {
+      "completedAtMs": 0,
+      "startedAtMs": 0,
+      "id": "x",
+      "text": "x",
+      "type": "agentMessage",
+      "delivery": "async",
+      "memoryCitation": {
+        "entries": [
+          {
+            "lineEnd": 0,
+            "lineStart": 0,
+            "note": "x",
+            "path": "x"
+          }
+        ],
+        "threadIds": [
+          "x"
+        ]
+      },
+      "moderation": {
+        "moderated": false,
+        "display": {
+          "mode": "hide",
+          "replacement": {
+            "kind": "wellbeingPromptHelpline"
+          },
+          "version": 1
+        },
+        "promptWellbeingResults": [
+          {
+            "inputItemId": "x",
+            "labels": [
+              "x"
+            ],
+            "scores": {}
+          }
+        ]
+      },
+      "phase": "commentary",
+      "questions": [
+        {
+          "title": "x",
+          "options": [
+            "x"
+          ]
+        }
+      ]
+    },
+    "threadId": "x",
+    "turnId": "x",
+    "contentTokenCount": 0
+  },
+  {
+    "completedAtMs": 0,
+    "item": {
+      "completedAtMs": 0,
+      "startedAtMs": 0,
+      "id": "x",
+      "text": "x",
+      "type": "agentMessage",
+      "delivery": "async",
+      "memoryCitation": {
+        "entries": [
+          {
+            "lineEnd": 0,
+            "lineStart": 0,
+            "note": "x",
+            "path": "x"
+          }
+        ],
+        "threadIds": [
+          "x"
+        ]
+      },
+      "moderation": {
+        "moderated": false,
+        "display": {
+          "mode": "block",
+          "reason": {
+            "kind": "protection",
+            "protectionType": "x"
+          },
+          "version": 1
+        },
+        "promptWellbeingResults": [
+          {
+            "inputItemId": "x",
+            "labels": [
+              "x"
+            ],
+            "scores": {}
+          }
+        ]
+      },
+      "phase": "commentary",
+      "questions": [
+        {
+          "title": "x",
+          "options": [
+            "x"
+          ]
+        }
+      ]
+    },
+    "threadId": "x",
+    "turnId": "x",
+    "contentTokenCount": 0
+  },
+  {
+    "completedAtMs": 0,
+    "item": {
+      "completedAtMs": 0,
+      "startedAtMs": 0,
+      "id": "x",
+      "text": "x",
+      "type": "agentMessage",
+      "delivery": "async",
+      "memoryCitation": {
+        "entries": [
+          {
+            "lineEnd": 0,
+            "lineStart": 0,
+            "note": "x",
+            "path": "x"
+          }
+        ],
+        "threadIds": [
+          "x"
+        ]
+      },
+      "moderation": {
+        "moderated": false,
+        "display": {
+          "mode": "block",
+          "reason": {
+            "kind": "cyber",
+            "trustedAccess": false
+          },
+          "version": 1
+        },
+        "promptWellbeingResults": [
+          {
+            "inputItemId": "x",
+            "labels": [
+              "x"
+            ],
+            "scores": {}
+          }
+        ]
+      },
+      "phase": "commentary",
+      "questions": [
+        {
+          "title": "x",
+          "options": [
+            "x"
+          ]
+        }
+      ]
+    },
+    "threadId": "x",
+    "turnId": "x",
+    "contentTokenCount": 0
+  },
+  {
+    "completedAtMs": 0,
+    "item": {
+      "completedAtMs": 0,
+      "startedAtMs": 0,
+      "id": "x",
+      "text": "x",
+      "type": "agentMessage",
+      "delivery": "async",
+      "memoryCitation": {
+        "entries": [
+          {
+            "lineEnd": 0,
+            "lineStart": 0,
+            "note": "x",
+            "path": "x"
+          }
+        ],
+        "threadIds": [
+          "x"
+        ]
+      },
+      "moderation": {
+        "moderated": false,
+        "display": {
+          "mode": "block",
+          "reason": {
+            "kind": "cyber",
+            "trustedAccess": null
+          },
+          "version": 1
+        },
+        "promptWellbeingResults": [
+          {
+            "inputItemId": "x",
+            "labels": [
+              "x"
+            ],
+            "scores": {}
+          }
+        ]
+      },
+      "phase": "commentary",
+      "questions": [
+        {
+          "title": "x",
+          "options": [
+            "x"
+          ]
+        }
+      ]
+    },
+    "threadId": "x",
+    "turnId": "x",
+    "contentTokenCount": 0
+  },
+  {
+    "completedAtMs": 0,
+    "item": {
+      "completedAtMs": 0,
+      "startedAtMs": 0,
+      "id": "x",
+      "text": "x",
+      "type": "agentMessage",
+      "delivery": "async",
+      "memoryCitation": {
+        "entries": [
+          {
+            "lineEnd": 0,
+            "lineStart": 0,
+            "note": "x",
+            "path": "x"
+          }
+        ],
+        "threadIds": [
+          "x"
+        ]
+      },
+      "moderation": {
+        "moderated": false,
+        "display": null,
+        "promptWellbeingResults": [
+          {
+            "inputItemId": "x",
+            "labels": [
+              "x"
+            ],
+            "scores": {}
+          }
+        ]
+      },
+      "phase": "commentary",
+      "questions": [
+        {
+          "title": "x",
+          "options": [
+            "x"
+          ]
+        }
+      ]
+    },
+    "threadId": "x",
+    "turnId": "x",
+    "contentTokenCount": 0
+  },
+  {
+    "completedAtMs": 0,
+    "item": {
+      "completedAtMs": 0,
+      "startedAtMs": 0,
+      "id": "x",
+      "text": "x",
+      "type": "agentMessage",
+      "delivery": "async",
+      "memoryCitation": {
+        "entries": [
+          {
+            "lineEnd": 0,
+            "lineStart": 0,
+            "note": "x",
+            "path": "x"
+          }
+        ],
+        "threadIds": [
+          "x"
+        ]
+      },
+      "moderation": {
+        "moderated": false,
+        "display": {
+          "mode": "show",
+          "trustedContacts": "check",
+          "version": 1,
+          "annotation": {
+            "kind": "wellbeingHelpline",
+            "subject": "answer"
+          }
+        },
+        "promptWellbeingResults": null
+      },
+      "phase": "commentary",
+      "questions": [
+        {
+          "title": "x",
+          "options": [
+            "x"
+          ]
+        }
+      ]
+    },
+    "threadId": "x",
+    "turnId": "x",
+    "contentTokenCount": 0
+  },
+  {
+    "completedAtMs": 0,
+    "item": {
+      "completedAtMs": 0,
+      "startedAtMs": 0,
+      "id": "x",
+      "text": "x",
+      "type": "agentMessage",
+      "delivery": "async",
+      "memoryCitation": {
+        "entries": [
+          {
+            "lineEnd": 0,
+            "lineStart": 0,
+            "note": "x",
+            "path": "x"
+          }
+        ],
+        "threadIds": [
+          "x"
+        ]
+      },
+      "moderation": null,
+      "phase": "commentary",
+      "questions": [
+        {
+          "title": "x",
+          "options": [
+            "x"
+          ]
+        }
+      ]
+    },
+    "threadId": "x",
+    "turnId": "x",
+    "contentTokenCount": 0
+  },
+  {
+    "completedAtMs": 0,
+    "item": {
+      "completedAtMs": 0,
+      "startedAtMs": 0,
+      "id": "x",
+      "text": "x",
+      "type": "agentMessage",
+      "delivery": "async",
+      "memoryCitation": {
+        "entries": [
+          {
+            "lineEnd": 0,
+            "lineStart": 0,
+            "note": "x",
+            "path": "x"
+          }
+        ],
+        "threadIds": [
+          "x"
+        ]
+      },
+      "moderation": {
+        "moderated": false,
+        "display": {
+          "mode": "show",
+          "trustedContacts": "check",
+          "version": 1,
+          "annotation": {
+            "kind": "wellbeingHelpline",
+            "subject": "answer"
+          }
+        },
+        "promptWellbeingResults": [
+          {
+            "inputItemId": "x",
+            "labels": [
+              "x"
+            ],
+            "scores": {}
+          }
         ]
       },
       "phase": "partial_answer",
@@ -695,7 +1379,8 @@
       ]
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -717,6 +1402,27 @@
         ],
         "threadIds": [
           "x"
+        ]
+      },
+      "moderation": {
+        "moderated": false,
+        "display": {
+          "mode": "show",
+          "trustedContacts": "check",
+          "version": 1,
+          "annotation": {
+            "kind": "wellbeingHelpline",
+            "subject": "answer"
+          }
+        },
+        "promptWellbeingResults": [
+          {
+            "inputItemId": "x",
+            "labels": [
+              "x"
+            ],
+            "scores": {}
+          }
         ]
       },
       "phase": "final_answer",
@@ -730,7 +1436,8 @@
       ]
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -752,6 +1459,27 @@
         ],
         "threadIds": [
           "x"
+        ]
+      },
+      "moderation": {
+        "moderated": false,
+        "display": {
+          "mode": "show",
+          "trustedContacts": "check",
+          "version": 1,
+          "annotation": {
+            "kind": "wellbeingHelpline",
+            "subject": "answer"
+          }
+        },
+        "promptWellbeingResults": [
+          {
+            "inputItemId": "x",
+            "labels": [
+              "x"
+            ],
+            "scores": {}
+          }
         ]
       },
       "phase": null,
@@ -765,7 +1493,8 @@
       ]
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -787,6 +1516,27 @@
         ],
         "threadIds": [
           "x"
+        ]
+      },
+      "moderation": {
+        "moderated": false,
+        "display": {
+          "mode": "show",
+          "trustedContacts": "check",
+          "version": 1,
+          "annotation": {
+            "kind": "wellbeingHelpline",
+            "subject": "answer"
+          }
+        },
+        "promptWellbeingResults": [
+          {
+            "inputItemId": "x",
+            "labels": [
+              "x"
+            ],
+            "scores": {}
+          }
         ]
       },
       "phase": "commentary",
@@ -798,7 +1548,8 @@
       ]
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -822,11 +1573,33 @@
           "x"
         ]
       },
+      "moderation": {
+        "moderated": false,
+        "display": {
+          "mode": "show",
+          "trustedContacts": "check",
+          "version": 1,
+          "annotation": {
+            "kind": "wellbeingHelpline",
+            "subject": "answer"
+          }
+        },
+        "promptWellbeingResults": [
+          {
+            "inputItemId": "x",
+            "labels": [
+              "x"
+            ],
+            "scores": {}
+          }
+        ]
+      },
       "phase": "commentary",
       "questions": null
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -840,7 +1613,8 @@
       "namespace": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -854,7 +1628,8 @@
       "namespace": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -868,7 +1643,8 @@
       "namespace": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -887,7 +1663,8 @@
       "namespace": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -907,7 +1684,8 @@
       "namespace": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -927,7 +1705,8 @@
       "namespace": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -947,7 +1726,8 @@
       "namespace": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -967,7 +1747,8 @@
       "namespace": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -987,7 +1768,8 @@
       "namespace": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1007,7 +1789,8 @@
       "namespace": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1027,7 +1810,8 @@
       "namespace": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1047,7 +1831,8 @@
       "namespace": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1067,7 +1852,8 @@
       "namespace": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1087,7 +1873,8 @@
       "namespace": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1098,15 +1885,36 @@
       "name": "x",
       "output": [
         {
-          "audio_url": "x",
-          "type": "input_audio"
+          "type": "input_audio",
+          "audio_url": "x"
         }
       ],
       "type": "functionCallOutput",
       "namespace": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
+  },
+  {
+    "completedAtMs": 0,
+    "item": {
+      "completedAtMs": 0,
+      "startedAtMs": 0,
+      "id": "x",
+      "name": "x",
+      "output": [
+        {
+          "type": "input_audio",
+          "file_id": "x"
+        }
+      ],
+      "type": "functionCallOutput",
+      "namespace": "x"
+    },
+    "threadId": "x",
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1125,7 +1933,8 @@
       "namespace": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1139,7 +1948,8 @@
       "namespace": null
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1151,7 +1961,8 @@
       "type": "plan"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1163,7 +1974,8 @@
       "type": "plan"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1175,7 +1987,8 @@
       "type": "plan"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1186,7 +1999,8 @@
       "type": "reasoning"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1197,7 +2011,8 @@
       "type": "reasoning"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1208,7 +2023,8 @@
       "type": "reasoning"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1236,7 +2052,8 @@
       "scriptPath": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1264,7 +2081,8 @@
       "scriptPath": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1292,7 +2110,8 @@
       "scriptPath": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1319,7 +2138,8 @@
       "scriptPath": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1346,7 +2166,8 @@
       "scriptPath": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1374,7 +2195,8 @@
       "scriptPath": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1402,7 +2224,8 @@
       "scriptPath": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1430,7 +2253,8 @@
       "scriptPath": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1456,7 +2280,8 @@
       "scriptPath": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1484,7 +2309,8 @@
       "scriptPath": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1512,7 +2338,8 @@
       "scriptPath": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1540,7 +2367,8 @@
       "scriptPath": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1568,7 +2396,8 @@
       "scriptPath": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1596,7 +2425,8 @@
       "scriptPath": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1624,7 +2454,8 @@
       "scriptPath": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1652,7 +2483,8 @@
       "scriptPath": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1680,7 +2512,8 @@
       "scriptPath": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1708,7 +2541,8 @@
       "scriptPath": null
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1729,7 +2563,8 @@
       "type": "fileChange"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1750,7 +2585,8 @@
       "type": "fileChange"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1771,7 +2607,8 @@
       "type": "fileChange"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1792,7 +2629,8 @@
       "type": "fileChange"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1814,7 +2652,8 @@
       "type": "fileChange"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1836,7 +2675,8 @@
       "type": "fileChange"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1857,7 +2697,8 @@
       "type": "fileChange"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1878,7 +2719,8 @@
       "type": "fileChange"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1899,7 +2741,8 @@
       "type": "fileChange"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1920,6 +2763,7 @@
         "resourceUri": "x"
       },
       "durationMs": 0,
+      "environmentId": "x",
       "error": {
         "message": "x"
       },
@@ -1937,7 +2781,8 @@
       }
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1958,6 +2803,7 @@
         "resourceUri": "x"
       },
       "durationMs": 0,
+      "environmentId": "x",
       "error": {
         "message": "x"
       },
@@ -1975,7 +2821,8 @@
       }
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -1996,6 +2843,7 @@
         "resourceUri": "x"
       },
       "durationMs": 0,
+      "environmentId": "x",
       "error": {
         "message": "x"
       },
@@ -2013,7 +2861,8 @@
       }
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2034,6 +2883,7 @@
         "resourceUri": "x"
       },
       "durationMs": 0,
+      "environmentId": "x",
       "error": {
         "message": "x"
       },
@@ -2051,7 +2901,8 @@
       }
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2072,6 +2923,7 @@
         "resourceUri": "x"
       },
       "durationMs": 0,
+      "environmentId": "x",
       "error": {
         "message": "x"
       },
@@ -2089,7 +2941,8 @@
       }
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2110,6 +2963,7 @@
         "resourceUri": "x"
       },
       "durationMs": 0,
+      "environmentId": "x",
       "error": {
         "message": "x"
       },
@@ -2127,7 +2981,8 @@
       }
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2148,6 +3003,7 @@
         "resourceUri": "x"
       },
       "durationMs": 0,
+      "environmentId": "x",
       "error": {
         "message": "x"
       },
@@ -2165,7 +3021,8 @@
       }
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2186,6 +3043,7 @@
         "resourceUri": "x"
       },
       "durationMs": 0,
+      "environmentId": "x",
       "error": {
         "message": "x"
       },
@@ -2203,7 +3061,8 @@
       }
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2224,6 +3083,7 @@
         "resourceUri": null
       },
       "durationMs": 0,
+      "environmentId": "x",
       "error": {
         "message": "x"
       },
@@ -2241,7 +3101,8 @@
       }
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2256,6 +3117,7 @@
       "type": "mcpToolCall",
       "appContext": null,
       "durationMs": 0,
+      "environmentId": "x",
       "error": {
         "message": "x"
       },
@@ -2273,7 +3135,8 @@
       }
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2294,6 +3157,7 @@
         "resourceUri": "x"
       },
       "durationMs": null,
+      "environmentId": "x",
       "error": {
         "message": "x"
       },
@@ -2311,7 +3175,8 @@
       }
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2332,6 +3197,47 @@
         "resourceUri": "x"
       },
       "durationMs": 0,
+      "environmentId": null,
+      "error": {
+        "message": "x"
+      },
+      "mcpAppResourceUri": "x",
+      "mcpAppUi": {
+        "preferredModelDisplayMode": "inline",
+        "resourceUri": "x"
+      },
+      "pluginId": "x",
+      "readOnlyHint": false,
+      "result": {
+        "content": [
+          null
+        ]
+      }
+    },
+    "threadId": "x",
+    "turnId": "x",
+    "contentTokenCount": 0
+  },
+  {
+    "completedAtMs": 0,
+    "item": {
+      "completedAtMs": 0,
+      "startedAtMs": 0,
+      "arguments": null,
+      "id": "x",
+      "server": "x",
+      "status": "inProgress",
+      "tool": "x",
+      "type": "mcpToolCall",
+      "appContext": {
+        "connectorId": "x",
+        "actionName": "x",
+        "appName": "x",
+        "linkId": "x",
+        "resourceUri": "x"
+      },
+      "durationMs": 0,
+      "environmentId": "x",
       "error": null,
       "mcpAppResourceUri": "x",
       "mcpAppUi": {
@@ -2347,7 +3253,8 @@
       }
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2368,6 +3275,7 @@
         "resourceUri": "x"
       },
       "durationMs": 0,
+      "environmentId": "x",
       "error": {
         "message": "x"
       },
@@ -2385,7 +3293,8 @@
       }
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2406,6 +3315,7 @@
         "resourceUri": "x"
       },
       "durationMs": 0,
+      "environmentId": "x",
       "error": {
         "message": "x"
       },
@@ -2423,7 +3333,8 @@
       }
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2444,6 +3355,7 @@
         "resourceUri": "x"
       },
       "durationMs": 0,
+      "environmentId": "x",
       "error": {
         "message": "x"
       },
@@ -2458,7 +3370,8 @@
       }
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2479,6 +3392,7 @@
         "resourceUri": "x"
       },
       "durationMs": 0,
+      "environmentId": "x",
       "error": {
         "message": "x"
       },
@@ -2496,7 +3410,8 @@
       }
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2517,6 +3432,7 @@
         "resourceUri": "x"
       },
       "durationMs": 0,
+      "environmentId": "x",
       "error": {
         "message": "x"
       },
@@ -2534,7 +3450,8 @@
       }
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2555,6 +3472,7 @@
         "resourceUri": "x"
       },
       "durationMs": 0,
+      "environmentId": "x",
       "error": {
         "message": "x"
       },
@@ -2568,7 +3486,8 @@
       "result": null
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2591,7 +3510,8 @@
       "success": false
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2614,7 +3534,8 @@
       "success": false
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2637,7 +3558,8 @@
       "success": false
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2660,7 +3582,8 @@
       "success": false
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2683,7 +3606,8 @@
       "success": false
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2706,7 +3630,8 @@
       "success": false
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2729,7 +3654,8 @@
       "success": false
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2747,7 +3673,8 @@
       "success": false
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2770,7 +3697,8 @@
       "success": false
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2793,7 +3721,8 @@
       "success": false
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2816,7 +3745,8 @@
       "success": null
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2837,7 +3767,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2858,7 +3789,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2879,7 +3811,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2900,7 +3833,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2921,7 +3855,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2942,7 +3877,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2963,7 +3899,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -2984,7 +3921,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3005,7 +3943,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3026,7 +3965,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3047,7 +3987,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3068,7 +4009,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3089,7 +4031,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3110,7 +4053,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3131,7 +4075,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3152,7 +4097,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3173,7 +4119,8 @@
       "reasoningEffort": null
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3189,7 +4136,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3205,7 +4153,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3221,7 +4170,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3237,7 +4187,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3253,7 +4204,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3269,7 +4221,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3285,7 +4238,8 @@
       "reasoningEffort": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3301,7 +4255,8 @@
       "reasoningEffort": null
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3323,7 +4278,8 @@
       ]
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3345,7 +4301,8 @@
       ]
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3367,7 +4324,8 @@
       ]
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3387,7 +4345,8 @@
       ]
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3409,7 +4368,8 @@
       ]
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3428,7 +4388,8 @@
       ]
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3447,7 +4408,8 @@
       ]
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3467,7 +4429,8 @@
       ]
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3487,7 +4450,8 @@
       ]
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3507,7 +4471,8 @@
       ]
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3525,7 +4490,8 @@
       ]
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3541,7 +4507,8 @@
       ]
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3561,7 +4528,8 @@
       "results": null
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3573,7 +4541,8 @@
       "type": "imageView"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3585,7 +4554,8 @@
       "type": "imageView"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3597,7 +4567,8 @@
       "type": "imageView"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3609,7 +4580,8 @@
       "type": "sleep"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3621,7 +4593,8 @@
       "type": "sleep"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3633,7 +4606,8 @@
       "type": "sleep"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3655,7 +4629,8 @@
       "fileId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3677,7 +4652,8 @@
       "fileId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3699,7 +4675,8 @@
       "fileId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3721,7 +4698,8 @@
       "fileId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3739,7 +4717,8 @@
       "fileId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3761,7 +4740,8 @@
       "fileId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3783,7 +4763,8 @@
       "fileId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3805,7 +4786,8 @@
       "fileId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3827,7 +4809,8 @@
       "fileId": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3849,7 +4832,8 @@
       "result": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3871,7 +4855,8 @@
       "result": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3889,7 +4874,8 @@
       "result": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3911,7 +4897,8 @@
       "result": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3933,7 +4920,8 @@
       "result": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3955,7 +4943,8 @@
       "result": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3977,7 +4966,8 @@
       "result": "x"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -3989,7 +4979,8 @@
       "type": "enteredReviewMode"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -4001,7 +4992,8 @@
       "type": "enteredReviewMode"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -4013,7 +5005,8 @@
       "type": "enteredReviewMode"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -4025,7 +5018,8 @@
       "type": "exitedReviewMode"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -4037,7 +5031,8 @@
       "type": "exitedReviewMode"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -4049,7 +5044,8 @@
       "type": "exitedReviewMode"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -4060,7 +5056,8 @@
       "type": "contextCompaction"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -4071,7 +5068,8 @@
       "type": "contextCompaction"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
   },
   {
     "completedAtMs": 0,
@@ -4082,6 +5080,26 @@
       "type": "contextCompaction"
     },
     "threadId": "x",
-    "turnId": "x"
+    "turnId": "x",
+    "contentTokenCount": 0
+  },
+  {
+    "completedAtMs": 0,
+    "item": {
+      "completedAtMs": 0,
+      "startedAtMs": 0,
+      "content": [
+        {
+          "text": "x",
+          "type": "text"
+        }
+      ],
+      "id": "x",
+      "type": "userMessage",
+      "clientId": "x"
+    },
+    "threadId": "x",
+    "turnId": "x",
+    "contentTokenCount": null
   }
 ]

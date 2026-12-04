@@ -5477,6 +5477,27 @@
                   "x"
                 ]
               },
+              "moderation": {
+                "moderated": false,
+                "display": {
+                  "mode": "show",
+                  "trustedContacts": "check",
+                  "version": 1,
+                  "annotation": {
+                    "kind": "wellbeingHelpline",
+                    "subject": "answer"
+                  }
+                },
+                "promptWellbeingResults": [
+                  {
+                    "inputItemId": "x",
+                    "labels": [
+                      "x"
+                    ],
+                    "scores": {}
+                  }
+                ]
+              },
               "phase": "commentary",
               "questions": [
                 {
@@ -5593,6 +5614,27 @@
                 ],
                 "threadIds": [
                   "x"
+                ]
+              },
+              "moderation": {
+                "moderated": false,
+                "display": {
+                  "mode": "show",
+                  "trustedContacts": "check",
+                  "version": 1,
+                  "annotation": {
+                    "kind": "wellbeingHelpline",
+                    "subject": "answer"
+                  }
+                },
+                "promptWellbeingResults": [
+                  {
+                    "inputItemId": "x",
+                    "labels": [
+                      "x"
+                    ],
+                    "scores": {}
+                  }
                 ]
               },
               "phase": "commentary",
@@ -5713,6 +5755,27 @@
                   "x"
                 ]
               },
+              "moderation": {
+                "moderated": false,
+                "display": {
+                  "mode": "show",
+                  "trustedContacts": "check",
+                  "version": 1,
+                  "annotation": {
+                    "kind": "wellbeingHelpline",
+                    "subject": "answer"
+                  }
+                },
+                "promptWellbeingResults": [
+                  {
+                    "inputItemId": "x",
+                    "labels": [
+                      "x"
+                    ],
+                    "scores": {}
+                  }
+                ]
+              },
               "phase": "commentary",
               "questions": [
                 {
@@ -5831,6 +5894,27 @@
                   "x"
                 ]
               },
+              "moderation": {
+                "moderated": false,
+                "display": {
+                  "mode": "show",
+                  "trustedContacts": "check",
+                  "version": 1,
+                  "annotation": {
+                    "kind": "wellbeingHelpline",
+                    "subject": "answer"
+                  }
+                },
+                "promptWellbeingResults": [
+                  {
+                    "inputItemId": "x",
+                    "labels": [
+                      "x"
+                    ],
+                    "scores": {}
+                  }
+                ]
+              },
               "phase": "commentary",
               "questions": [
                 {
@@ -5937,6 +6021,27 @@
               "type": "agentMessage",
               "delivery": "async",
               "memoryCitation": null,
+              "moderation": {
+                "moderated": false,
+                "display": {
+                  "mode": "show",
+                  "trustedContacts": "check",
+                  "version": 1,
+                  "annotation": {
+                    "kind": "wellbeingHelpline",
+                    "subject": "answer"
+                  }
+                },
+                "promptWellbeingResults": [
+                  {
+                    "inputItemId": "x",
+                    "labels": [
+                      "x"
+                    ],
+                    "scores": {}
+                  }
+                ]
+              },
               "phase": "commentary",
               "questions": [
                 {
@@ -6053,6 +6158,1373 @@
                 ],
                 "threadIds": [
                   "x"
+                ]
+              },
+              "moderation": {
+                "moderated": false,
+                "display": {
+                  "mode": "show",
+                  "trustedContacts": "skip",
+                  "version": 1,
+                  "annotation": {
+                    "kind": "wellbeingHelpline",
+                    "subject": "answer"
+                  }
+                },
+                "promptWellbeingResults": [
+                  {
+                    "inputItemId": "x",
+                    "labels": [
+                      "x"
+                    ],
+                    "scores": {}
+                  }
+                ]
+              },
+              "phase": "commentary",
+              "questions": [
+                {
+                  "title": "x",
+                  "options": [
+                    "x"
+                  ]
+                }
+              ]
+            }
+          ],
+          "status": "completed",
+          "completedAt": 0,
+          "durationMs": 0,
+          "error": {
+            "message": "x",
+            "additionalDetails": "x",
+            "codexErrorInfo": "contextWindowExceeded",
+            "misalignment": {
+              "detailedExplanation": "x",
+              "errorType": "x",
+              "reviewTarget": "x",
+              "steer": {
+                "message": "x"
+              }
+            }
+          },
+          "rootTurnId": "x",
+          "startedAt": 0
+        }
+      ],
+      "updatedAt": 0,
+      "agentNickname": "x",
+      "agentRole": "x",
+      "forkedFromId": "x",
+      "gitInfo": {
+        "branch": "x",
+        "originUrl": "x",
+        "sha": "x"
+      },
+      "model": "x",
+      "name": "x",
+      "originator": "x",
+      "parentThreadId": "x",
+      "path": "x",
+      "reasoningEffort": "x",
+      "recencyAt": 0,
+      "section": {
+        "id": "x",
+        "name": "x",
+        "appearance": {
+          "color": "x",
+          "icon": "x"
+        }
+      },
+      "sectionEnteredAt": 0,
+      "threadSource": "x"
+    },
+    "collaborationMode": {
+      "mode": "plan",
+      "settings": {
+        "model": "x",
+        "developer_instructions": "x",
+        "reasoning_effort": "x"
+      }
+    },
+    "itemsBackwardsCursor": "x",
+    "reasoningEffort": "x",
+    "serviceTier": "x",
+    "turnsBackwardsCursor": "x"
+  },
+  {
+    "approvalPolicy": "untrusted",
+    "approvalsReviewer": "user",
+    "cwd": "x",
+    "model": "x",
+    "modelProvider": "x",
+    "sandbox": {
+      "type": "dangerFullAccess"
+    },
+    "thread": {
+      "cliVersion": "x",
+      "createdAt": 0,
+      "cwd": "x",
+      "ephemeral": false,
+      "id": "x",
+      "modelProvider": "x",
+      "preview": "x",
+      "projectId": "x",
+      "sessionId": "x",
+      "source": "cli",
+      "status": {
+        "type": "notLoaded"
+      },
+      "turns": [
+        {
+          "id": "x",
+          "items": [
+            {
+              "completedAtMs": 0,
+              "startedAtMs": 0,
+              "id": "x",
+              "text": "x",
+              "type": "agentMessage",
+              "delivery": "async",
+              "memoryCitation": {
+                "entries": [
+                  {
+                    "lineEnd": 0,
+                    "lineStart": 0,
+                    "note": "x",
+                    "path": "x"
+                  }
+                ],
+                "threadIds": [
+                  "x"
+                ]
+              },
+              "moderation": {
+                "moderated": false,
+                "display": {
+                  "mode": "show",
+                  "trustedContacts": "check",
+                  "version": 1,
+                  "annotation": {
+                    "kind": "wellbeingHelpline",
+                    "subject": "prompt"
+                  }
+                },
+                "promptWellbeingResults": [
+                  {
+                    "inputItemId": "x",
+                    "labels": [
+                      "x"
+                    ],
+                    "scores": {}
+                  }
+                ]
+              },
+              "phase": "commentary",
+              "questions": [
+                {
+                  "title": "x",
+                  "options": [
+                    "x"
+                  ]
+                }
+              ]
+            }
+          ],
+          "status": "completed",
+          "completedAt": 0,
+          "durationMs": 0,
+          "error": {
+            "message": "x",
+            "additionalDetails": "x",
+            "codexErrorInfo": "contextWindowExceeded",
+            "misalignment": {
+              "detailedExplanation": "x",
+              "errorType": "x",
+              "reviewTarget": "x",
+              "steer": {
+                "message": "x"
+              }
+            }
+          },
+          "rootTurnId": "x",
+          "startedAt": 0
+        }
+      ],
+      "updatedAt": 0,
+      "agentNickname": "x",
+      "agentRole": "x",
+      "forkedFromId": "x",
+      "gitInfo": {
+        "branch": "x",
+        "originUrl": "x",
+        "sha": "x"
+      },
+      "model": "x",
+      "name": "x",
+      "originator": "x",
+      "parentThreadId": "x",
+      "path": "x",
+      "reasoningEffort": "x",
+      "recencyAt": 0,
+      "section": {
+        "id": "x",
+        "name": "x",
+        "appearance": {
+          "color": "x",
+          "icon": "x"
+        }
+      },
+      "sectionEnteredAt": 0,
+      "threadSource": "x"
+    },
+    "collaborationMode": {
+      "mode": "plan",
+      "settings": {
+        "model": "x",
+        "developer_instructions": "x",
+        "reasoning_effort": "x"
+      }
+    },
+    "itemsBackwardsCursor": "x",
+    "reasoningEffort": "x",
+    "serviceTier": "x",
+    "turnsBackwardsCursor": "x"
+  },
+  {
+    "approvalPolicy": "untrusted",
+    "approvalsReviewer": "user",
+    "cwd": "x",
+    "model": "x",
+    "modelProvider": "x",
+    "sandbox": {
+      "type": "dangerFullAccess"
+    },
+    "thread": {
+      "cliVersion": "x",
+      "createdAt": 0,
+      "cwd": "x",
+      "ephemeral": false,
+      "id": "x",
+      "modelProvider": "x",
+      "preview": "x",
+      "projectId": "x",
+      "sessionId": "x",
+      "source": "cli",
+      "status": {
+        "type": "notLoaded"
+      },
+      "turns": [
+        {
+          "id": "x",
+          "items": [
+            {
+              "completedAtMs": 0,
+              "startedAtMs": 0,
+              "id": "x",
+              "text": "x",
+              "type": "agentMessage",
+              "delivery": "async",
+              "memoryCitation": {
+                "entries": [
+                  {
+                    "lineEnd": 0,
+                    "lineStart": 0,
+                    "note": "x",
+                    "path": "x"
+                  }
+                ],
+                "threadIds": [
+                  "x"
+                ]
+              },
+              "moderation": {
+                "moderated": false,
+                "display": {
+                  "mode": "show",
+                  "trustedContacts": "check",
+                  "version": 1,
+                  "annotation": null
+                },
+                "promptWellbeingResults": [
+                  {
+                    "inputItemId": "x",
+                    "labels": [
+                      "x"
+                    ],
+                    "scores": {}
+                  }
+                ]
+              },
+              "phase": "commentary",
+              "questions": [
+                {
+                  "title": "x",
+                  "options": [
+                    "x"
+                  ]
+                }
+              ]
+            }
+          ],
+          "status": "completed",
+          "completedAt": 0,
+          "durationMs": 0,
+          "error": {
+            "message": "x",
+            "additionalDetails": "x",
+            "codexErrorInfo": "contextWindowExceeded",
+            "misalignment": {
+              "detailedExplanation": "x",
+              "errorType": "x",
+              "reviewTarget": "x",
+              "steer": {
+                "message": "x"
+              }
+            }
+          },
+          "rootTurnId": "x",
+          "startedAt": 0
+        }
+      ],
+      "updatedAt": 0,
+      "agentNickname": "x",
+      "agentRole": "x",
+      "forkedFromId": "x",
+      "gitInfo": {
+        "branch": "x",
+        "originUrl": "x",
+        "sha": "x"
+      },
+      "model": "x",
+      "name": "x",
+      "originator": "x",
+      "parentThreadId": "x",
+      "path": "x",
+      "reasoningEffort": "x",
+      "recencyAt": 0,
+      "section": {
+        "id": "x",
+        "name": "x",
+        "appearance": {
+          "color": "x",
+          "icon": "x"
+        }
+      },
+      "sectionEnteredAt": 0,
+      "threadSource": "x"
+    },
+    "collaborationMode": {
+      "mode": "plan",
+      "settings": {
+        "model": "x",
+        "developer_instructions": "x",
+        "reasoning_effort": "x"
+      }
+    },
+    "itemsBackwardsCursor": "x",
+    "reasoningEffort": "x",
+    "serviceTier": "x",
+    "turnsBackwardsCursor": "x"
+  },
+  {
+    "approvalPolicy": "untrusted",
+    "approvalsReviewer": "user",
+    "cwd": "x",
+    "model": "x",
+    "modelProvider": "x",
+    "sandbox": {
+      "type": "dangerFullAccess"
+    },
+    "thread": {
+      "cliVersion": "x",
+      "createdAt": 0,
+      "cwd": "x",
+      "ephemeral": false,
+      "id": "x",
+      "modelProvider": "x",
+      "preview": "x",
+      "projectId": "x",
+      "sessionId": "x",
+      "source": "cli",
+      "status": {
+        "type": "notLoaded"
+      },
+      "turns": [
+        {
+          "id": "x",
+          "items": [
+            {
+              "completedAtMs": 0,
+              "startedAtMs": 0,
+              "id": "x",
+              "text": "x",
+              "type": "agentMessage",
+              "delivery": "async",
+              "memoryCitation": {
+                "entries": [
+                  {
+                    "lineEnd": 0,
+                    "lineStart": 0,
+                    "note": "x",
+                    "path": "x"
+                  }
+                ],
+                "threadIds": [
+                  "x"
+                ]
+              },
+              "moderation": {
+                "moderated": false,
+                "display": {
+                  "mode": "hide",
+                  "replacement": {
+                    "kind": "wellbeingPromptHelpline"
+                  },
+                  "version": 1
+                },
+                "promptWellbeingResults": [
+                  {
+                    "inputItemId": "x",
+                    "labels": [
+                      "x"
+                    ],
+                    "scores": {}
+                  }
+                ]
+              },
+              "phase": "commentary",
+              "questions": [
+                {
+                  "title": "x",
+                  "options": [
+                    "x"
+                  ]
+                }
+              ]
+            }
+          ],
+          "status": "completed",
+          "completedAt": 0,
+          "durationMs": 0,
+          "error": {
+            "message": "x",
+            "additionalDetails": "x",
+            "codexErrorInfo": "contextWindowExceeded",
+            "misalignment": {
+              "detailedExplanation": "x",
+              "errorType": "x",
+              "reviewTarget": "x",
+              "steer": {
+                "message": "x"
+              }
+            }
+          },
+          "rootTurnId": "x",
+          "startedAt": 0
+        }
+      ],
+      "updatedAt": 0,
+      "agentNickname": "x",
+      "agentRole": "x",
+      "forkedFromId": "x",
+      "gitInfo": {
+        "branch": "x",
+        "originUrl": "x",
+        "sha": "x"
+      },
+      "model": "x",
+      "name": "x",
+      "originator": "x",
+      "parentThreadId": "x",
+      "path": "x",
+      "reasoningEffort": "x",
+      "recencyAt": 0,
+      "section": {
+        "id": "x",
+        "name": "x",
+        "appearance": {
+          "color": "x",
+          "icon": "x"
+        }
+      },
+      "sectionEnteredAt": 0,
+      "threadSource": "x"
+    },
+    "collaborationMode": {
+      "mode": "plan",
+      "settings": {
+        "model": "x",
+        "developer_instructions": "x",
+        "reasoning_effort": "x"
+      }
+    },
+    "itemsBackwardsCursor": "x",
+    "reasoningEffort": "x",
+    "serviceTier": "x",
+    "turnsBackwardsCursor": "x"
+  },
+  {
+    "approvalPolicy": "untrusted",
+    "approvalsReviewer": "user",
+    "cwd": "x",
+    "model": "x",
+    "modelProvider": "x",
+    "sandbox": {
+      "type": "dangerFullAccess"
+    },
+    "thread": {
+      "cliVersion": "x",
+      "createdAt": 0,
+      "cwd": "x",
+      "ephemeral": false,
+      "id": "x",
+      "modelProvider": "x",
+      "preview": "x",
+      "projectId": "x",
+      "sessionId": "x",
+      "source": "cli",
+      "status": {
+        "type": "notLoaded"
+      },
+      "turns": [
+        {
+          "id": "x",
+          "items": [
+            {
+              "completedAtMs": 0,
+              "startedAtMs": 0,
+              "id": "x",
+              "text": "x",
+              "type": "agentMessage",
+              "delivery": "async",
+              "memoryCitation": {
+                "entries": [
+                  {
+                    "lineEnd": 0,
+                    "lineStart": 0,
+                    "note": "x",
+                    "path": "x"
+                  }
+                ],
+                "threadIds": [
+                  "x"
+                ]
+              },
+              "moderation": {
+                "moderated": false,
+                "display": {
+                  "mode": "block",
+                  "reason": {
+                    "kind": "protection",
+                    "protectionType": "x"
+                  },
+                  "version": 1
+                },
+                "promptWellbeingResults": [
+                  {
+                    "inputItemId": "x",
+                    "labels": [
+                      "x"
+                    ],
+                    "scores": {}
+                  }
+                ]
+              },
+              "phase": "commentary",
+              "questions": [
+                {
+                  "title": "x",
+                  "options": [
+                    "x"
+                  ]
+                }
+              ]
+            }
+          ],
+          "status": "completed",
+          "completedAt": 0,
+          "durationMs": 0,
+          "error": {
+            "message": "x",
+            "additionalDetails": "x",
+            "codexErrorInfo": "contextWindowExceeded",
+            "misalignment": {
+              "detailedExplanation": "x",
+              "errorType": "x",
+              "reviewTarget": "x",
+              "steer": {
+                "message": "x"
+              }
+            }
+          },
+          "rootTurnId": "x",
+          "startedAt": 0
+        }
+      ],
+      "updatedAt": 0,
+      "agentNickname": "x",
+      "agentRole": "x",
+      "forkedFromId": "x",
+      "gitInfo": {
+        "branch": "x",
+        "originUrl": "x",
+        "sha": "x"
+      },
+      "model": "x",
+      "name": "x",
+      "originator": "x",
+      "parentThreadId": "x",
+      "path": "x",
+      "reasoningEffort": "x",
+      "recencyAt": 0,
+      "section": {
+        "id": "x",
+        "name": "x",
+        "appearance": {
+          "color": "x",
+          "icon": "x"
+        }
+      },
+      "sectionEnteredAt": 0,
+      "threadSource": "x"
+    },
+    "collaborationMode": {
+      "mode": "plan",
+      "settings": {
+        "model": "x",
+        "developer_instructions": "x",
+        "reasoning_effort": "x"
+      }
+    },
+    "itemsBackwardsCursor": "x",
+    "reasoningEffort": "x",
+    "serviceTier": "x",
+    "turnsBackwardsCursor": "x"
+  },
+  {
+    "approvalPolicy": "untrusted",
+    "approvalsReviewer": "user",
+    "cwd": "x",
+    "model": "x",
+    "modelProvider": "x",
+    "sandbox": {
+      "type": "dangerFullAccess"
+    },
+    "thread": {
+      "cliVersion": "x",
+      "createdAt": 0,
+      "cwd": "x",
+      "ephemeral": false,
+      "id": "x",
+      "modelProvider": "x",
+      "preview": "x",
+      "projectId": "x",
+      "sessionId": "x",
+      "source": "cli",
+      "status": {
+        "type": "notLoaded"
+      },
+      "turns": [
+        {
+          "id": "x",
+          "items": [
+            {
+              "completedAtMs": 0,
+              "startedAtMs": 0,
+              "id": "x",
+              "text": "x",
+              "type": "agentMessage",
+              "delivery": "async",
+              "memoryCitation": {
+                "entries": [
+                  {
+                    "lineEnd": 0,
+                    "lineStart": 0,
+                    "note": "x",
+                    "path": "x"
+                  }
+                ],
+                "threadIds": [
+                  "x"
+                ]
+              },
+              "moderation": {
+                "moderated": false,
+                "display": {
+                  "mode": "block",
+                  "reason": {
+                    "kind": "cyber",
+                    "trustedAccess": false
+                  },
+                  "version": 1
+                },
+                "promptWellbeingResults": [
+                  {
+                    "inputItemId": "x",
+                    "labels": [
+                      "x"
+                    ],
+                    "scores": {}
+                  }
+                ]
+              },
+              "phase": "commentary",
+              "questions": [
+                {
+                  "title": "x",
+                  "options": [
+                    "x"
+                  ]
+                }
+              ]
+            }
+          ],
+          "status": "completed",
+          "completedAt": 0,
+          "durationMs": 0,
+          "error": {
+            "message": "x",
+            "additionalDetails": "x",
+            "codexErrorInfo": "contextWindowExceeded",
+            "misalignment": {
+              "detailedExplanation": "x",
+              "errorType": "x",
+              "reviewTarget": "x",
+              "steer": {
+                "message": "x"
+              }
+            }
+          },
+          "rootTurnId": "x",
+          "startedAt": 0
+        }
+      ],
+      "updatedAt": 0,
+      "agentNickname": "x",
+      "agentRole": "x",
+      "forkedFromId": "x",
+      "gitInfo": {
+        "branch": "x",
+        "originUrl": "x",
+        "sha": "x"
+      },
+      "model": "x",
+      "name": "x",
+      "originator": "x",
+      "parentThreadId": "x",
+      "path": "x",
+      "reasoningEffort": "x",
+      "recencyAt": 0,
+      "section": {
+        "id": "x",
+        "name": "x",
+        "appearance": {
+          "color": "x",
+          "icon": "x"
+        }
+      },
+      "sectionEnteredAt": 0,
+      "threadSource": "x"
+    },
+    "collaborationMode": {
+      "mode": "plan",
+      "settings": {
+        "model": "x",
+        "developer_instructions": "x",
+        "reasoning_effort": "x"
+      }
+    },
+    "itemsBackwardsCursor": "x",
+    "reasoningEffort": "x",
+    "serviceTier": "x",
+    "turnsBackwardsCursor": "x"
+  },
+  {
+    "approvalPolicy": "untrusted",
+    "approvalsReviewer": "user",
+    "cwd": "x",
+    "model": "x",
+    "modelProvider": "x",
+    "sandbox": {
+      "type": "dangerFullAccess"
+    },
+    "thread": {
+      "cliVersion": "x",
+      "createdAt": 0,
+      "cwd": "x",
+      "ephemeral": false,
+      "id": "x",
+      "modelProvider": "x",
+      "preview": "x",
+      "projectId": "x",
+      "sessionId": "x",
+      "source": "cli",
+      "status": {
+        "type": "notLoaded"
+      },
+      "turns": [
+        {
+          "id": "x",
+          "items": [
+            {
+              "completedAtMs": 0,
+              "startedAtMs": 0,
+              "id": "x",
+              "text": "x",
+              "type": "agentMessage",
+              "delivery": "async",
+              "memoryCitation": {
+                "entries": [
+                  {
+                    "lineEnd": 0,
+                    "lineStart": 0,
+                    "note": "x",
+                    "path": "x"
+                  }
+                ],
+                "threadIds": [
+                  "x"
+                ]
+              },
+              "moderation": {
+                "moderated": false,
+                "display": {
+                  "mode": "block",
+                  "reason": {
+                    "kind": "cyber",
+                    "trustedAccess": null
+                  },
+                  "version": 1
+                },
+                "promptWellbeingResults": [
+                  {
+                    "inputItemId": "x",
+                    "labels": [
+                      "x"
+                    ],
+                    "scores": {}
+                  }
+                ]
+              },
+              "phase": "commentary",
+              "questions": [
+                {
+                  "title": "x",
+                  "options": [
+                    "x"
+                  ]
+                }
+              ]
+            }
+          ],
+          "status": "completed",
+          "completedAt": 0,
+          "durationMs": 0,
+          "error": {
+            "message": "x",
+            "additionalDetails": "x",
+            "codexErrorInfo": "contextWindowExceeded",
+            "misalignment": {
+              "detailedExplanation": "x",
+              "errorType": "x",
+              "reviewTarget": "x",
+              "steer": {
+                "message": "x"
+              }
+            }
+          },
+          "rootTurnId": "x",
+          "startedAt": 0
+        }
+      ],
+      "updatedAt": 0,
+      "agentNickname": "x",
+      "agentRole": "x",
+      "forkedFromId": "x",
+      "gitInfo": {
+        "branch": "x",
+        "originUrl": "x",
+        "sha": "x"
+      },
+      "model": "x",
+      "name": "x",
+      "originator": "x",
+      "parentThreadId": "x",
+      "path": "x",
+      "reasoningEffort": "x",
+      "recencyAt": 0,
+      "section": {
+        "id": "x",
+        "name": "x",
+        "appearance": {
+          "color": "x",
+          "icon": "x"
+        }
+      },
+      "sectionEnteredAt": 0,
+      "threadSource": "x"
+    },
+    "collaborationMode": {
+      "mode": "plan",
+      "settings": {
+        "model": "x",
+        "developer_instructions": "x",
+        "reasoning_effort": "x"
+      }
+    },
+    "itemsBackwardsCursor": "x",
+    "reasoningEffort": "x",
+    "serviceTier": "x",
+    "turnsBackwardsCursor": "x"
+  },
+  {
+    "approvalPolicy": "untrusted",
+    "approvalsReviewer": "user",
+    "cwd": "x",
+    "model": "x",
+    "modelProvider": "x",
+    "sandbox": {
+      "type": "dangerFullAccess"
+    },
+    "thread": {
+      "cliVersion": "x",
+      "createdAt": 0,
+      "cwd": "x",
+      "ephemeral": false,
+      "id": "x",
+      "modelProvider": "x",
+      "preview": "x",
+      "projectId": "x",
+      "sessionId": "x",
+      "source": "cli",
+      "status": {
+        "type": "notLoaded"
+      },
+      "turns": [
+        {
+          "id": "x",
+          "items": [
+            {
+              "completedAtMs": 0,
+              "startedAtMs": 0,
+              "id": "x",
+              "text": "x",
+              "type": "agentMessage",
+              "delivery": "async",
+              "memoryCitation": {
+                "entries": [
+                  {
+                    "lineEnd": 0,
+                    "lineStart": 0,
+                    "note": "x",
+                    "path": "x"
+                  }
+                ],
+                "threadIds": [
+                  "x"
+                ]
+              },
+              "moderation": {
+                "moderated": false,
+                "display": null,
+                "promptWellbeingResults": [
+                  {
+                    "inputItemId": "x",
+                    "labels": [
+                      "x"
+                    ],
+                    "scores": {}
+                  }
+                ]
+              },
+              "phase": "commentary",
+              "questions": [
+                {
+                  "title": "x",
+                  "options": [
+                    "x"
+                  ]
+                }
+              ]
+            }
+          ],
+          "status": "completed",
+          "completedAt": 0,
+          "durationMs": 0,
+          "error": {
+            "message": "x",
+            "additionalDetails": "x",
+            "codexErrorInfo": "contextWindowExceeded",
+            "misalignment": {
+              "detailedExplanation": "x",
+              "errorType": "x",
+              "reviewTarget": "x",
+              "steer": {
+                "message": "x"
+              }
+            }
+          },
+          "rootTurnId": "x",
+          "startedAt": 0
+        }
+      ],
+      "updatedAt": 0,
+      "agentNickname": "x",
+      "agentRole": "x",
+      "forkedFromId": "x",
+      "gitInfo": {
+        "branch": "x",
+        "originUrl": "x",
+        "sha": "x"
+      },
+      "model": "x",
+      "name": "x",
+      "originator": "x",
+      "parentThreadId": "x",
+      "path": "x",
+      "reasoningEffort": "x",
+      "recencyAt": 0,
+      "section": {
+        "id": "x",
+        "name": "x",
+        "appearance": {
+          "color": "x",
+          "icon": "x"
+        }
+      },
+      "sectionEnteredAt": 0,
+      "threadSource": "x"
+    },
+    "collaborationMode": {
+      "mode": "plan",
+      "settings": {
+        "model": "x",
+        "developer_instructions": "x",
+        "reasoning_effort": "x"
+      }
+    },
+    "itemsBackwardsCursor": "x",
+    "reasoningEffort": "x",
+    "serviceTier": "x",
+    "turnsBackwardsCursor": "x"
+  },
+  {
+    "approvalPolicy": "untrusted",
+    "approvalsReviewer": "user",
+    "cwd": "x",
+    "model": "x",
+    "modelProvider": "x",
+    "sandbox": {
+      "type": "dangerFullAccess"
+    },
+    "thread": {
+      "cliVersion": "x",
+      "createdAt": 0,
+      "cwd": "x",
+      "ephemeral": false,
+      "id": "x",
+      "modelProvider": "x",
+      "preview": "x",
+      "projectId": "x",
+      "sessionId": "x",
+      "source": "cli",
+      "status": {
+        "type": "notLoaded"
+      },
+      "turns": [
+        {
+          "id": "x",
+          "items": [
+            {
+              "completedAtMs": 0,
+              "startedAtMs": 0,
+              "id": "x",
+              "text": "x",
+              "type": "agentMessage",
+              "delivery": "async",
+              "memoryCitation": {
+                "entries": [
+                  {
+                    "lineEnd": 0,
+                    "lineStart": 0,
+                    "note": "x",
+                    "path": "x"
+                  }
+                ],
+                "threadIds": [
+                  "x"
+                ]
+              },
+              "moderation": {
+                "moderated": false,
+                "display": {
+                  "mode": "show",
+                  "trustedContacts": "check",
+                  "version": 1,
+                  "annotation": {
+                    "kind": "wellbeingHelpline",
+                    "subject": "answer"
+                  }
+                },
+                "promptWellbeingResults": null
+              },
+              "phase": "commentary",
+              "questions": [
+                {
+                  "title": "x",
+                  "options": [
+                    "x"
+                  ]
+                }
+              ]
+            }
+          ],
+          "status": "completed",
+          "completedAt": 0,
+          "durationMs": 0,
+          "error": {
+            "message": "x",
+            "additionalDetails": "x",
+            "codexErrorInfo": "contextWindowExceeded",
+            "misalignment": {
+              "detailedExplanation": "x",
+              "errorType": "x",
+              "reviewTarget": "x",
+              "steer": {
+                "message": "x"
+              }
+            }
+          },
+          "rootTurnId": "x",
+          "startedAt": 0
+        }
+      ],
+      "updatedAt": 0,
+      "agentNickname": "x",
+      "agentRole": "x",
+      "forkedFromId": "x",
+      "gitInfo": {
+        "branch": "x",
+        "originUrl": "x",
+        "sha": "x"
+      },
+      "model": "x",
+      "name": "x",
+      "originator": "x",
+      "parentThreadId": "x",
+      "path": "x",
+      "reasoningEffort": "x",
+      "recencyAt": 0,
+      "section": {
+        "id": "x",
+        "name": "x",
+        "appearance": {
+          "color": "x",
+          "icon": "x"
+        }
+      },
+      "sectionEnteredAt": 0,
+      "threadSource": "x"
+    },
+    "collaborationMode": {
+      "mode": "plan",
+      "settings": {
+        "model": "x",
+        "developer_instructions": "x",
+        "reasoning_effort": "x"
+      }
+    },
+    "itemsBackwardsCursor": "x",
+    "reasoningEffort": "x",
+    "serviceTier": "x",
+    "turnsBackwardsCursor": "x"
+  },
+  {
+    "approvalPolicy": "untrusted",
+    "approvalsReviewer": "user",
+    "cwd": "x",
+    "model": "x",
+    "modelProvider": "x",
+    "sandbox": {
+      "type": "dangerFullAccess"
+    },
+    "thread": {
+      "cliVersion": "x",
+      "createdAt": 0,
+      "cwd": "x",
+      "ephemeral": false,
+      "id": "x",
+      "modelProvider": "x",
+      "preview": "x",
+      "projectId": "x",
+      "sessionId": "x",
+      "source": "cli",
+      "status": {
+        "type": "notLoaded"
+      },
+      "turns": [
+        {
+          "id": "x",
+          "items": [
+            {
+              "completedAtMs": 0,
+              "startedAtMs": 0,
+              "id": "x",
+              "text": "x",
+              "type": "agentMessage",
+              "delivery": "async",
+              "memoryCitation": {
+                "entries": [
+                  {
+                    "lineEnd": 0,
+                    "lineStart": 0,
+                    "note": "x",
+                    "path": "x"
+                  }
+                ],
+                "threadIds": [
+                  "x"
+                ]
+              },
+              "moderation": null,
+              "phase": "commentary",
+              "questions": [
+                {
+                  "title": "x",
+                  "options": [
+                    "x"
+                  ]
+                }
+              ]
+            }
+          ],
+          "status": "completed",
+          "completedAt": 0,
+          "durationMs": 0,
+          "error": {
+            "message": "x",
+            "additionalDetails": "x",
+            "codexErrorInfo": "contextWindowExceeded",
+            "misalignment": {
+              "detailedExplanation": "x",
+              "errorType": "x",
+              "reviewTarget": "x",
+              "steer": {
+                "message": "x"
+              }
+            }
+          },
+          "rootTurnId": "x",
+          "startedAt": 0
+        }
+      ],
+      "updatedAt": 0,
+      "agentNickname": "x",
+      "agentRole": "x",
+      "forkedFromId": "x",
+      "gitInfo": {
+        "branch": "x",
+        "originUrl": "x",
+        "sha": "x"
+      },
+      "model": "x",
+      "name": "x",
+      "originator": "x",
+      "parentThreadId": "x",
+      "path": "x",
+      "reasoningEffort": "x",
+      "recencyAt": 0,
+      "section": {
+        "id": "x",
+        "name": "x",
+        "appearance": {
+          "color": "x",
+          "icon": "x"
+        }
+      },
+      "sectionEnteredAt": 0,
+      "threadSource": "x"
+    },
+    "collaborationMode": {
+      "mode": "plan",
+      "settings": {
+        "model": "x",
+        "developer_instructions": "x",
+        "reasoning_effort": "x"
+      }
+    },
+    "itemsBackwardsCursor": "x",
+    "reasoningEffort": "x",
+    "serviceTier": "x",
+    "turnsBackwardsCursor": "x"
+  },
+  {
+    "approvalPolicy": "untrusted",
+    "approvalsReviewer": "user",
+    "cwd": "x",
+    "model": "x",
+    "modelProvider": "x",
+    "sandbox": {
+      "type": "dangerFullAccess"
+    },
+    "thread": {
+      "cliVersion": "x",
+      "createdAt": 0,
+      "cwd": "x",
+      "ephemeral": false,
+      "id": "x",
+      "modelProvider": "x",
+      "preview": "x",
+      "projectId": "x",
+      "sessionId": "x",
+      "source": "cli",
+      "status": {
+        "type": "notLoaded"
+      },
+      "turns": [
+        {
+          "id": "x",
+          "items": [
+            {
+              "completedAtMs": 0,
+              "startedAtMs": 0,
+              "id": "x",
+              "text": "x",
+              "type": "agentMessage",
+              "delivery": "async",
+              "memoryCitation": {
+                "entries": [
+                  {
+                    "lineEnd": 0,
+                    "lineStart": 0,
+                    "note": "x",
+                    "path": "x"
+                  }
+                ],
+                "threadIds": [
+                  "x"
+                ]
+              },
+              "moderation": {
+                "moderated": false,
+                "display": {
+                  "mode": "show",
+                  "trustedContacts": "check",
+                  "version": 1,
+                  "annotation": {
+                    "kind": "wellbeingHelpline",
+                    "subject": "answer"
+                  }
+                },
+                "promptWellbeingResults": [
+                  {
+                    "inputItemId": "x",
+                    "labels": [
+                      "x"
+                    ],
+                    "scores": {}
+                  }
                 ]
               },
               "phase": "partial_answer",
@@ -6173,6 +7645,27 @@
                   "x"
                 ]
               },
+              "moderation": {
+                "moderated": false,
+                "display": {
+                  "mode": "show",
+                  "trustedContacts": "check",
+                  "version": 1,
+                  "annotation": {
+                    "kind": "wellbeingHelpline",
+                    "subject": "answer"
+                  }
+                },
+                "promptWellbeingResults": [
+                  {
+                    "inputItemId": "x",
+                    "labels": [
+                      "x"
+                    ],
+                    "scores": {}
+                  }
+                ]
+              },
               "phase": "final_answer",
               "questions": [
                 {
@@ -6289,6 +7782,27 @@
                 ],
                 "threadIds": [
                   "x"
+                ]
+              },
+              "moderation": {
+                "moderated": false,
+                "display": {
+                  "mode": "show",
+                  "trustedContacts": "check",
+                  "version": 1,
+                  "annotation": {
+                    "kind": "wellbeingHelpline",
+                    "subject": "answer"
+                  }
+                },
+                "promptWellbeingResults": [
+                  {
+                    "inputItemId": "x",
+                    "labels": [
+                      "x"
+                    ],
+                    "scores": {}
+                  }
                 ]
               },
               "phase": null,
@@ -6409,6 +7923,27 @@
                   "x"
                 ]
               },
+              "moderation": {
+                "moderated": false,
+                "display": {
+                  "mode": "show",
+                  "trustedContacts": "check",
+                  "version": 1,
+                  "annotation": {
+                    "kind": "wellbeingHelpline",
+                    "subject": "answer"
+                  }
+                },
+                "promptWellbeingResults": [
+                  {
+                    "inputItemId": "x",
+                    "labels": [
+                      "x"
+                    ],
+                    "scores": {}
+                  }
+                ]
+              },
               "phase": "commentary",
               "questions": [
                 {
@@ -6523,6 +8058,27 @@
                 ],
                 "threadIds": [
                   "x"
+                ]
+              },
+              "moderation": {
+                "moderated": false,
+                "display": {
+                  "mode": "show",
+                  "trustedContacts": "check",
+                  "version": 1,
+                  "annotation": {
+                    "kind": "wellbeingHelpline",
+                    "subject": "answer"
+                  }
+                },
+                "promptWellbeingResults": [
+                  {
+                    "inputItemId": "x",
+                    "labels": [
+                      "x"
+                    ],
+                    "scores": {}
+                  }
                 ]
               },
               "phase": "commentary",
@@ -8046,8 +9602,110 @@
               "name": "x",
               "output": [
                 {
-                  "audio_url": "x",
-                  "type": "input_audio"
+                  "type": "input_audio",
+                  "audio_url": "x"
+                }
+              ],
+              "type": "functionCallOutput",
+              "namespace": "x"
+            }
+          ],
+          "status": "completed",
+          "completedAt": 0,
+          "durationMs": 0,
+          "error": {
+            "message": "x",
+            "additionalDetails": "x",
+            "codexErrorInfo": "contextWindowExceeded",
+            "misalignment": {
+              "detailedExplanation": "x",
+              "errorType": "x",
+              "reviewTarget": "x",
+              "steer": {
+                "message": "x"
+              }
+            }
+          },
+          "rootTurnId": "x",
+          "startedAt": 0
+        }
+      ],
+      "updatedAt": 0,
+      "agentNickname": "x",
+      "agentRole": "x",
+      "forkedFromId": "x",
+      "gitInfo": {
+        "branch": "x",
+        "originUrl": "x",
+        "sha": "x"
+      },
+      "model": "x",
+      "name": "x",
+      "originator": "x",
+      "parentThreadId": "x",
+      "path": "x",
+      "reasoningEffort": "x",
+      "recencyAt": 0,
+      "section": {
+        "id": "x",
+        "name": "x",
+        "appearance": {
+          "color": "x",
+          "icon": "x"
+        }
+      },
+      "sectionEnteredAt": 0,
+      "threadSource": "x"
+    },
+    "collaborationMode": {
+      "mode": "plan",
+      "settings": {
+        "model": "x",
+        "developer_instructions": "x",
+        "reasoning_effort": "x"
+      }
+    },
+    "itemsBackwardsCursor": "x",
+    "reasoningEffort": "x",
+    "serviceTier": "x",
+    "turnsBackwardsCursor": "x"
+  },
+  {
+    "approvalPolicy": "untrusted",
+    "approvalsReviewer": "user",
+    "cwd": "x",
+    "model": "x",
+    "modelProvider": "x",
+    "sandbox": {
+      "type": "dangerFullAccess"
+    },
+    "thread": {
+      "cliVersion": "x",
+      "createdAt": 0,
+      "cwd": "x",
+      "ephemeral": false,
+      "id": "x",
+      "modelProvider": "x",
+      "preview": "x",
+      "projectId": "x",
+      "sessionId": "x",
+      "source": "cli",
+      "status": {
+        "type": "notLoaded"
+      },
+      "turns": [
+        {
+          "id": "x",
+          "items": [
+            {
+              "completedAtMs": 0,
+              "startedAtMs": 0,
+              "id": "x",
+              "name": "x",
+              "output": [
+                {
+                  "type": "input_audio",
+                  "file_id": "x"
                 }
               ],
               "type": "functionCallOutput",
@@ -11856,6 +13514,7 @@
                 "resourceUri": "x"
               },
               "durationMs": 0,
+              "environmentId": "x",
               "error": {
                 "message": "x"
               },
@@ -11977,6 +13636,7 @@
                 "resourceUri": "x"
               },
               "durationMs": 0,
+              "environmentId": "x",
               "error": {
                 "message": "x"
               },
@@ -12098,6 +13758,7 @@
                 "resourceUri": "x"
               },
               "durationMs": 0,
+              "environmentId": "x",
               "error": {
                 "message": "x"
               },
@@ -12219,6 +13880,7 @@
                 "resourceUri": "x"
               },
               "durationMs": 0,
+              "environmentId": "x",
               "error": {
                 "message": "x"
               },
@@ -12340,6 +14002,7 @@
                 "resourceUri": "x"
               },
               "durationMs": 0,
+              "environmentId": "x",
               "error": {
                 "message": "x"
               },
@@ -12461,6 +14124,7 @@
                 "resourceUri": "x"
               },
               "durationMs": 0,
+              "environmentId": "x",
               "error": {
                 "message": "x"
               },
@@ -12582,6 +14246,7 @@
                 "resourceUri": "x"
               },
               "durationMs": 0,
+              "environmentId": "x",
               "error": {
                 "message": "x"
               },
@@ -12703,6 +14368,7 @@
                 "resourceUri": "x"
               },
               "durationMs": 0,
+              "environmentId": "x",
               "error": {
                 "message": "x"
               },
@@ -12824,6 +14490,7 @@
                 "resourceUri": null
               },
               "durationMs": 0,
+              "environmentId": "x",
               "error": {
                 "message": "x"
               },
@@ -12939,6 +14606,7 @@
               "type": "mcpToolCall",
               "appContext": null,
               "durationMs": 0,
+              "environmentId": "x",
               "error": {
                 "message": "x"
               },
@@ -13060,6 +14728,7 @@
                 "resourceUri": "x"
               },
               "durationMs": null,
+              "environmentId": "x",
               "error": {
                 "message": "x"
               },
@@ -13181,6 +14850,129 @@
                 "resourceUri": "x"
               },
               "durationMs": 0,
+              "environmentId": null,
+              "error": {
+                "message": "x"
+              },
+              "mcpAppResourceUri": "x",
+              "mcpAppUi": {
+                "preferredModelDisplayMode": "inline",
+                "resourceUri": "x"
+              },
+              "pluginId": "x",
+              "readOnlyHint": false,
+              "result": {
+                "content": [
+                  null
+                ]
+              }
+            }
+          ],
+          "status": "completed",
+          "completedAt": 0,
+          "durationMs": 0,
+          "error": {
+            "message": "x",
+            "additionalDetails": "x",
+            "codexErrorInfo": "contextWindowExceeded",
+            "misalignment": {
+              "detailedExplanation": "x",
+              "errorType": "x",
+              "reviewTarget": "x",
+              "steer": {
+                "message": "x"
+              }
+            }
+          },
+          "rootTurnId": "x",
+          "startedAt": 0
+        }
+      ],
+      "updatedAt": 0,
+      "agentNickname": "x",
+      "agentRole": "x",
+      "forkedFromId": "x",
+      "gitInfo": {
+        "branch": "x",
+        "originUrl": "x",
+        "sha": "x"
+      },
+      "model": "x",
+      "name": "x",
+      "originator": "x",
+      "parentThreadId": "x",
+      "path": "x",
+      "reasoningEffort": "x",
+      "recencyAt": 0,
+      "section": {
+        "id": "x",
+        "name": "x",
+        "appearance": {
+          "color": "x",
+          "icon": "x"
+        }
+      },
+      "sectionEnteredAt": 0,
+      "threadSource": "x"
+    },
+    "collaborationMode": {
+      "mode": "plan",
+      "settings": {
+        "model": "x",
+        "developer_instructions": "x",
+        "reasoning_effort": "x"
+      }
+    },
+    "itemsBackwardsCursor": "x",
+    "reasoningEffort": "x",
+    "serviceTier": "x",
+    "turnsBackwardsCursor": "x"
+  },
+  {
+    "approvalPolicy": "untrusted",
+    "approvalsReviewer": "user",
+    "cwd": "x",
+    "model": "x",
+    "modelProvider": "x",
+    "sandbox": {
+      "type": "dangerFullAccess"
+    },
+    "thread": {
+      "cliVersion": "x",
+      "createdAt": 0,
+      "cwd": "x",
+      "ephemeral": false,
+      "id": "x",
+      "modelProvider": "x",
+      "preview": "x",
+      "projectId": "x",
+      "sessionId": "x",
+      "source": "cli",
+      "status": {
+        "type": "notLoaded"
+      },
+      "turns": [
+        {
+          "id": "x",
+          "items": [
+            {
+              "completedAtMs": 0,
+              "startedAtMs": 0,
+              "arguments": null,
+              "id": "x",
+              "server": "x",
+              "status": "inProgress",
+              "tool": "x",
+              "type": "mcpToolCall",
+              "appContext": {
+                "connectorId": "x",
+                "actionName": "x",
+                "appName": "x",
+                "linkId": "x",
+                "resourceUri": "x"
+              },
+              "durationMs": 0,
+              "environmentId": "x",
               "error": null,
               "mcpAppResourceUri": "x",
               "mcpAppUi": {
@@ -13300,6 +15092,7 @@
                 "resourceUri": "x"
               },
               "durationMs": 0,
+              "environmentId": "x",
               "error": {
                 "message": "x"
               },
@@ -13421,6 +15214,7 @@
                 "resourceUri": "x"
               },
               "durationMs": 0,
+              "environmentId": "x",
               "error": {
                 "message": "x"
               },
@@ -13542,6 +15336,7 @@
                 "resourceUri": "x"
               },
               "durationMs": 0,
+              "environmentId": "x",
               "error": {
                 "message": "x"
               },
@@ -13660,6 +15455,7 @@
                 "resourceUri": "x"
               },
               "durationMs": 0,
+              "environmentId": "x",
               "error": {
                 "message": "x"
               },
@@ -13781,6 +15577,7 @@
                 "resourceUri": "x"
               },
               "durationMs": 0,
+              "environmentId": "x",
               "error": {
                 "message": "x"
               },
@@ -13902,6 +15699,7 @@
                 "resourceUri": "x"
               },
               "durationMs": 0,
+              "environmentId": "x",
               "error": {
                 "message": "x"
               },
@@ -22984,6 +24782,309 @@
           "error": {
             "message": "x",
             "additionalDetails": "x",
+            "codexErrorInfo": "apiKeySpendLimitExceeded",
+            "misalignment": {
+              "detailedExplanation": "x",
+              "errorType": "x",
+              "reviewTarget": "x",
+              "steer": {
+                "message": "x"
+              }
+            }
+          },
+          "rootTurnId": "x",
+          "startedAt": 0
+        }
+      ],
+      "updatedAt": 0,
+      "agentNickname": "x",
+      "agentRole": "x",
+      "forkedFromId": "x",
+      "gitInfo": {
+        "branch": "x",
+        "originUrl": "x",
+        "sha": "x"
+      },
+      "model": "x",
+      "name": "x",
+      "originator": "x",
+      "parentThreadId": "x",
+      "path": "x",
+      "reasoningEffort": "x",
+      "recencyAt": 0,
+      "section": {
+        "id": "x",
+        "name": "x",
+        "appearance": {
+          "color": "x",
+          "icon": "x"
+        }
+      },
+      "sectionEnteredAt": 0,
+      "threadSource": "x"
+    },
+    "collaborationMode": {
+      "mode": "plan",
+      "settings": {
+        "model": "x",
+        "developer_instructions": "x",
+        "reasoning_effort": "x"
+      }
+    },
+    "itemsBackwardsCursor": "x",
+    "reasoningEffort": "x",
+    "serviceTier": "x",
+    "turnsBackwardsCursor": "x"
+  },
+  {
+    "approvalPolicy": "untrusted",
+    "approvalsReviewer": "user",
+    "cwd": "x",
+    "model": "x",
+    "modelProvider": "x",
+    "sandbox": {
+      "type": "dangerFullAccess"
+    },
+    "thread": {
+      "cliVersion": "x",
+      "createdAt": 0,
+      "cwd": "x",
+      "ephemeral": false,
+      "id": "x",
+      "modelProvider": "x",
+      "preview": "x",
+      "projectId": "x",
+      "sessionId": "x",
+      "source": "cli",
+      "status": {
+        "type": "notLoaded"
+      },
+      "turns": [
+        {
+          "id": "x",
+          "items": [
+            {
+              "completedAtMs": 0,
+              "startedAtMs": 0,
+              "content": [
+                {
+                  "text": "x",
+                  "type": "text"
+                }
+              ],
+              "id": "x",
+              "type": "userMessage",
+              "clientId": "x"
+            }
+          ],
+          "status": "completed",
+          "completedAt": 0,
+          "durationMs": 0,
+          "error": {
+            "message": "x",
+            "additionalDetails": "x",
+            "codexErrorInfo": "projectSpendLimitExceeded",
+            "misalignment": {
+              "detailedExplanation": "x",
+              "errorType": "x",
+              "reviewTarget": "x",
+              "steer": {
+                "message": "x"
+              }
+            }
+          },
+          "rootTurnId": "x",
+          "startedAt": 0
+        }
+      ],
+      "updatedAt": 0,
+      "agentNickname": "x",
+      "agentRole": "x",
+      "forkedFromId": "x",
+      "gitInfo": {
+        "branch": "x",
+        "originUrl": "x",
+        "sha": "x"
+      },
+      "model": "x",
+      "name": "x",
+      "originator": "x",
+      "parentThreadId": "x",
+      "path": "x",
+      "reasoningEffort": "x",
+      "recencyAt": 0,
+      "section": {
+        "id": "x",
+        "name": "x",
+        "appearance": {
+          "color": "x",
+          "icon": "x"
+        }
+      },
+      "sectionEnteredAt": 0,
+      "threadSource": "x"
+    },
+    "collaborationMode": {
+      "mode": "plan",
+      "settings": {
+        "model": "x",
+        "developer_instructions": "x",
+        "reasoning_effort": "x"
+      }
+    },
+    "itemsBackwardsCursor": "x",
+    "reasoningEffort": "x",
+    "serviceTier": "x",
+    "turnsBackwardsCursor": "x"
+  },
+  {
+    "approvalPolicy": "untrusted",
+    "approvalsReviewer": "user",
+    "cwd": "x",
+    "model": "x",
+    "modelProvider": "x",
+    "sandbox": {
+      "type": "dangerFullAccess"
+    },
+    "thread": {
+      "cliVersion": "x",
+      "createdAt": 0,
+      "cwd": "x",
+      "ephemeral": false,
+      "id": "x",
+      "modelProvider": "x",
+      "preview": "x",
+      "projectId": "x",
+      "sessionId": "x",
+      "source": "cli",
+      "status": {
+        "type": "notLoaded"
+      },
+      "turns": [
+        {
+          "id": "x",
+          "items": [
+            {
+              "completedAtMs": 0,
+              "startedAtMs": 0,
+              "content": [
+                {
+                  "text": "x",
+                  "type": "text"
+                }
+              ],
+              "id": "x",
+              "type": "userMessage",
+              "clientId": "x"
+            }
+          ],
+          "status": "completed",
+          "completedAt": 0,
+          "durationMs": 0,
+          "error": {
+            "message": "x",
+            "additionalDetails": "x",
+            "codexErrorInfo": "organizationSpendLimitExceeded",
+            "misalignment": {
+              "detailedExplanation": "x",
+              "errorType": "x",
+              "reviewTarget": "x",
+              "steer": {
+                "message": "x"
+              }
+            }
+          },
+          "rootTurnId": "x",
+          "startedAt": 0
+        }
+      ],
+      "updatedAt": 0,
+      "agentNickname": "x",
+      "agentRole": "x",
+      "forkedFromId": "x",
+      "gitInfo": {
+        "branch": "x",
+        "originUrl": "x",
+        "sha": "x"
+      },
+      "model": "x",
+      "name": "x",
+      "originator": "x",
+      "parentThreadId": "x",
+      "path": "x",
+      "reasoningEffort": "x",
+      "recencyAt": 0,
+      "section": {
+        "id": "x",
+        "name": "x",
+        "appearance": {
+          "color": "x",
+          "icon": "x"
+        }
+      },
+      "sectionEnteredAt": 0,
+      "threadSource": "x"
+    },
+    "collaborationMode": {
+      "mode": "plan",
+      "settings": {
+        "model": "x",
+        "developer_instructions": "x",
+        "reasoning_effort": "x"
+      }
+    },
+    "itemsBackwardsCursor": "x",
+    "reasoningEffort": "x",
+    "serviceTier": "x",
+    "turnsBackwardsCursor": "x"
+  },
+  {
+    "approvalPolicy": "untrusted",
+    "approvalsReviewer": "user",
+    "cwd": "x",
+    "model": "x",
+    "modelProvider": "x",
+    "sandbox": {
+      "type": "dangerFullAccess"
+    },
+    "thread": {
+      "cliVersion": "x",
+      "createdAt": 0,
+      "cwd": "x",
+      "ephemeral": false,
+      "id": "x",
+      "modelProvider": "x",
+      "preview": "x",
+      "projectId": "x",
+      "sessionId": "x",
+      "source": "cli",
+      "status": {
+        "type": "notLoaded"
+      },
+      "turns": [
+        {
+          "id": "x",
+          "items": [
+            {
+              "completedAtMs": 0,
+              "startedAtMs": 0,
+              "content": [
+                {
+                  "text": "x",
+                  "type": "text"
+                }
+              ],
+              "id": "x",
+              "type": "userMessage",
+              "clientId": "x"
+            }
+          ],
+          "status": "completed",
+          "completedAt": 0,
+          "durationMs": 0,
+          "error": {
+            "message": "x",
+            "additionalDetails": "x",
             "codexErrorInfo": "rateLimitExceeded",
             "misalignment": {
               "detailedExplanation": "x",
@@ -23490,6 +25591,107 @@
             "message": "x",
             "additionalDetails": "x",
             "codexErrorInfo": "cyberPolicy",
+            "misalignment": {
+              "detailedExplanation": "x",
+              "errorType": "x",
+              "reviewTarget": "x",
+              "steer": {
+                "message": "x"
+              }
+            }
+          },
+          "rootTurnId": "x",
+          "startedAt": 0
+        }
+      ],
+      "updatedAt": 0,
+      "agentNickname": "x",
+      "agentRole": "x",
+      "forkedFromId": "x",
+      "gitInfo": {
+        "branch": "x",
+        "originUrl": "x",
+        "sha": "x"
+      },
+      "model": "x",
+      "name": "x",
+      "originator": "x",
+      "parentThreadId": "x",
+      "path": "x",
+      "reasoningEffort": "x",
+      "recencyAt": 0,
+      "section": {
+        "id": "x",
+        "name": "x",
+        "appearance": {
+          "color": "x",
+          "icon": "x"
+        }
+      },
+      "sectionEnteredAt": 0,
+      "threadSource": "x"
+    },
+    "collaborationMode": {
+      "mode": "plan",
+      "settings": {
+        "model": "x",
+        "developer_instructions": "x",
+        "reasoning_effort": "x"
+      }
+    },
+    "itemsBackwardsCursor": "x",
+    "reasoningEffort": "x",
+    "serviceTier": "x",
+    "turnsBackwardsCursor": "x"
+  },
+  {
+    "approvalPolicy": "untrusted",
+    "approvalsReviewer": "user",
+    "cwd": "x",
+    "model": "x",
+    "modelProvider": "x",
+    "sandbox": {
+      "type": "dangerFullAccess"
+    },
+    "thread": {
+      "cliVersion": "x",
+      "createdAt": 0,
+      "cwd": "x",
+      "ephemeral": false,
+      "id": "x",
+      "modelProvider": "x",
+      "preview": "x",
+      "projectId": "x",
+      "sessionId": "x",
+      "source": "cli",
+      "status": {
+        "type": "notLoaded"
+      },
+      "turns": [
+        {
+          "id": "x",
+          "items": [
+            {
+              "completedAtMs": 0,
+              "startedAtMs": 0,
+              "content": [
+                {
+                  "text": "x",
+                  "type": "text"
+                }
+              ],
+              "id": "x",
+              "type": "userMessage",
+              "clientId": "x"
+            }
+          ],
+          "status": "completed",
+          "completedAt": 0,
+          "durationMs": 0,
+          "error": {
+            "message": "x",
+            "additionalDetails": "x",
+            "codexErrorInfo": "bioPolicy",
             "misalignment": {
               "detailedExplanation": "x",
               "errorType": "x",
@@ -24298,6 +26500,107 @@
             "message": "x",
             "additionalDetails": "x",
             "codexErrorInfo": "other",
+            "misalignment": {
+              "detailedExplanation": "x",
+              "errorType": "x",
+              "reviewTarget": "x",
+              "steer": {
+                "message": "x"
+              }
+            }
+          },
+          "rootTurnId": "x",
+          "startedAt": 0
+        }
+      ],
+      "updatedAt": 0,
+      "agentNickname": "x",
+      "agentRole": "x",
+      "forkedFromId": "x",
+      "gitInfo": {
+        "branch": "x",
+        "originUrl": "x",
+        "sha": "x"
+      },
+      "model": "x",
+      "name": "x",
+      "originator": "x",
+      "parentThreadId": "x",
+      "path": "x",
+      "reasoningEffort": "x",
+      "recencyAt": 0,
+      "section": {
+        "id": "x",
+        "name": "x",
+        "appearance": {
+          "color": "x",
+          "icon": "x"
+        }
+      },
+      "sectionEnteredAt": 0,
+      "threadSource": "x"
+    },
+    "collaborationMode": {
+      "mode": "plan",
+      "settings": {
+        "model": "x",
+        "developer_instructions": "x",
+        "reasoning_effort": "x"
+      }
+    },
+    "itemsBackwardsCursor": "x",
+    "reasoningEffort": "x",
+    "serviceTier": "x",
+    "turnsBackwardsCursor": "x"
+  },
+  {
+    "approvalPolicy": "untrusted",
+    "approvalsReviewer": "user",
+    "cwd": "x",
+    "model": "x",
+    "modelProvider": "x",
+    "sandbox": {
+      "type": "dangerFullAccess"
+    },
+    "thread": {
+      "cliVersion": "x",
+      "createdAt": 0,
+      "cwd": "x",
+      "ephemeral": false,
+      "id": "x",
+      "modelProvider": "x",
+      "preview": "x",
+      "projectId": "x",
+      "sessionId": "x",
+      "source": "cli",
+      "status": {
+        "type": "notLoaded"
+      },
+      "turns": [
+        {
+          "id": "x",
+          "items": [
+            {
+              "completedAtMs": 0,
+              "startedAtMs": 0,
+              "content": [
+                {
+                  "text": "x",
+                  "type": "text"
+                }
+              ],
+              "id": "x",
+              "type": "userMessage",
+              "clientId": "x"
+            }
+          ],
+          "status": "completed",
+          "completedAt": 0,
+          "durationMs": 0,
+          "error": {
+            "message": "x",
+            "additionalDetails": "x",
+            "codexErrorInfo": "inferenceHookDenied",
             "misalignment": {
               "detailedExplanation": "x",
               "errorType": "x",
