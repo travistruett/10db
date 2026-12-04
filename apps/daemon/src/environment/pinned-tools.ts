@@ -11,6 +11,7 @@ import {
   prunePinned,
   type InstallDeps,
 } from './pinned-install';
+import type { ProbeResult } from './system-check';
 
 /** How often upstream is asked for its newest release: well inside the day the builder is promised. */
 export const RELEASE_CHECK_MS = 6 * 60 * 60_000;
@@ -53,7 +54,19 @@ export type FetchLatest = (url: string) => Promise<string>;
 export type PinnedProbe = (
   path: string,
   env: Readonly<Record<string, string>>,
-) => Promise<string | null>;
+  timeoutMs: number,
+) => Promise<ProbeResult>;
+
+/**
+ * The waits of the `--version` attempts, in order. A big binary's first run after an update or under load
+ * can be slow (the system scans it), so the second attempt waits far longer than the first.
+ */
+export const PROBE_TIMEOUTS_MS: readonly number[] = [5_000, 30_000];
+/** How soon a copy refused only because it would not run is probed again, until it runs. */
+export const PROBE_RECHECK_MS = 3 * 60_000;
+
+/** A copy that failed its checksum is refused for good; one that merely would not run may run on the next try. */
+class ProbeFailedError extends PinnedToolError {}
 
 const LatestDocument = z.object({ version: z.string() });
 
@@ -111,6 +124,10 @@ export interface PinnedToolsOptions {
   readonly probe: PinnedProbe;
   readonly fetchLatest?: FetchLatest;
   readonly releaseCheckMs?: number;
+  /** The wait of each `--version` attempt; a copy is refused when the last one fails. */
+  readonly probeTimeoutsMs?: readonly number[];
+  /** How soon a copy refused for not running is probed again. */
+  readonly probeRecheckMs?: number;
 }
 
 export interface RunningAgentTools extends AgentTools {
@@ -154,9 +171,7 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
     try {
       const path =
         override ?? (await ensurePinned(options.dataDir, pin, install, { replaceRefused }));
-      const version = await options.probe(path, { PATH: '/usr/bin:/bin', ...AUTOUPDATE_OFF });
-      if (version === null)
-        throw new PinnedToolError(pin, `${path} does not run: --version failed`);
+      const version = await probeWithRetry(path, pin);
       if (override === undefined && !version.includes(pin.version))
         throw new PinnedToolError(pin, `${path} reports "${version}", which is not ${pin.version}`);
       // Only the daemon's own verified copy lets an older release go.
@@ -173,7 +188,37 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
         version: null,
         problem: refusal.message,
       });
+      if (refusal instanceof ProbeFailedError) scheduleRecheck(tool);
     }
+  }
+
+  /** The version the copy printed; each attempt waits longer, and the last failure's reason is what the refusal says. */
+  async function probeWithRetry(path: string, pin: AgentPin): Promise<string> {
+    let reason = 'no attempt was made';
+    for (const timeoutMs of options.probeTimeoutsMs ?? PROBE_TIMEOUTS_MS) {
+      const result = await options.probe(
+        path,
+        { PATH: '/usr/bin:/bin', ...AUTOUPDATE_OFF },
+        timeoutMs,
+      );
+      if (result.ok) return result.version;
+      reason = result.reason;
+    }
+    throw new ProbeFailedError(pin, `${path} does not run: --version failed: ${reason}`);
+  }
+
+  // A copy refused for not running is looked at again on its own, so a slow first run does not hold
+  // every lane back until the builder presses Recheck.
+  const rechecks = new Map<AgentTool, NodeJS.Timeout>();
+  let stopped = false;
+  function scheduleRecheck(tool: AgentTool): void {
+    if (stopped || rechecks.has(tool)) return;
+    const timer = setTimeout(() => {
+      rechecks.delete(tool);
+      if (state.get(tool)?.state === AgentState.Refused) void prepare(tool);
+    }, options.probeRecheckMs ?? PROBE_RECHECK_MS);
+    timer.unref();
+    rechecks.set(tool, timer);
   }
 
   // One fetch or check per tool at a time: a second would race the first for the same folder.
@@ -243,7 +288,10 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
       await working;
     },
     stop: () => {
+      stopped = true;
       clearInterval(timer);
+      for (const pending of rechecks.values()) clearTimeout(pending);
+      rechecks.clear();
     },
   };
 }
