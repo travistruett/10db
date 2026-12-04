@@ -7487,10 +7487,11 @@ export function createRunner(opts: RunnerOptions): Runner {
     });
     if (attempt > opts.limits.maxFixAttempts) {
       // A gate that reads git meets a lane run's work as uncommitted: its commits are not on HEAD. Said only
-      // when the gate's output points at git's state, since most failures are the code's.
+      // when the gate's output points at git's state, since most failures are the code's, and only of a run
+      // that has commits: one that committed nothing has no lane branch to name.
       const lane = laneBranchOf(row);
       const unlanded =
-        lane === null || !gateReadGitState(result.tail)
+        lane === null || commitShas.length === 0 || !gateReadGitState(result.tail)
           ? ''
           : `. Its commits are on ${lane.lane}, not ${lane.base}, until it lands, so a gate that checks git's state saw them as uncommitted`;
       fail(
