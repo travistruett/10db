@@ -68,8 +68,9 @@ export function systemCards(
     if (tool.required && tool.path === null && !agents.some((agent) => agent.tool === tool.name))
       cards.push({ kind: SystemCardKind.MissingTool, key: `tool:${tool.name}`, tool: tool.name });
   }
+  // One card per agent: its copy was refused, or a newer release was set aside for the last good copy.
   for (const agent of agents) {
-    if (agent.state === AgentCopyState.Refused)
+    if (agent.state === AgentCopyState.Refused || agent.setAside !== null)
       cards.push({ kind: SystemCardKind.RefusedCopy, key: `copy:${agent.tool}`, agent });
   }
   if (check.loginEnv.warning)

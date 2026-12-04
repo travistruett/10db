@@ -4,6 +4,8 @@
 - **Amends:** `decisions/2026-11-07-renovate-keeps-the-verified-codex-current.md` (the pin moves to
   `environment/agent-pins.ts`, carries a checksum, and covers Claude Code too; the daemon no longer runs the
   builder's own Codex)
+- **Superseded by:** `decisions/2026-12-04-10db-updates-its-agent-clis-within-a-major-by-registry-checksum.md`
+  (in part: a minor or patch release is now adopted by itself, by the registry's checksum)
 
 ## Decision
 

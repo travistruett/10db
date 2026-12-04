@@ -367,6 +367,7 @@ import {
   RepoMcpServersDto,
   SetRepoMcpVerdict,
   SystemCheckDto,
+  AgentUpdatesInput,
 } from './system';
 import { AgentCapabilitiesDto } from './agent-capabilities';
 import { WatchpointHitsDto } from './watchpoint-hit';
@@ -546,6 +547,7 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'inbox-card-context-dto': InboxCardContextDto,
   'inbox-item-dto': InboxItemDto,
   'system-check-dto': SystemCheckDto,
+  'agent-updates-input': AgentUpdatesInput,
   'watchpoint-hits-dto': WatchpointHitsDto,
   'eval-markers-dto': EvalMarkersDto,
   'eval-live-preview-dto': EvalLivePreviewDto,
