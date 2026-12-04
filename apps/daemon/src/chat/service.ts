@@ -82,6 +82,7 @@ import { refuseArchived } from '../projects';
 import type { FolderHold, ServeResult } from '../folder-hold';
 import type { Logger } from '../log';
 import { chatFolder } from './hooks';
+import { forgetAskedFor } from './last-choice';
 import type { ChatWorkService } from './work-service';
 import { chatWorkCardKey } from './work-card';
 
@@ -210,10 +211,10 @@ export interface ChatService {
     folder?: FolderWhileHeld,
   ): Promise<ConversationItemRow>;
   /**
-   * The line that resumes a session after the builder chose where it works, as a system line in the thread, and
-   * the turn it asks for: held behind the checkout when this session works there and a Board task has it.
+   * The line that resumes a session after the builder chose where it works, as a system line in the thread (the
+   * builder reads `shown`, the agent `text`), and the turn it asks for: held behind the checkout when this session works there and a Board task has it.
    */
-  carryOn(chatId: ChatId, text: string): void;
+  carryOn(chatId: ChatId, text: string, shown: string): void;
   /** The message stored queued and the chat touched, with no turn asked for: what a Redo posts. */
   post(conversationId: ConversationId, input: ChatMessageInput): ConversationItemRow;
   /** Seals a chat a daemon stop left half-handed to a task: its session ends. */
@@ -503,6 +504,7 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
             setChatWork(ctx, id, chat.workPlace, { place: chat.workPlace, worktreePath: null });
           }
           archiveChat(ctx, id, ctx.now);
+          forgetAskedFor(ctx, id);
         });
         // A chat in the builder's terminal gives the folder back and its files go.
         await takeover?.ended(id);
@@ -588,9 +590,9 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
 
     post: (conversationId, input) => post(conversationId, input),
 
-    carryOn(chatId, text) {
+    carryOn(chatId, text, shown) {
       const chat = getChat(state.db, chatId);
-      post(chat.conversationId, { text, mentions: [], pictures: [] }, 'carry_on');
+      post(chat.conversationId, { text, mentions: [], pictures: [] }, 'carry_on', shown);
       dispatch(getChat(state.db, chatId), chat.conversationId, FolderWhileHeld.Wait);
     },
 
@@ -675,6 +677,7 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
     conversationId: ConversationId,
     input: ChatMessageInput,
     purpose?: 'carry_on',
+    shown?: string,
   ): ConversationItemRow {
     const chat = chatOfConversation(state.db, conversationId);
     if (chat === null) throw new ConflictError('This conversation is no chat’s');
@@ -699,6 +702,7 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
               text: body,
               ...(input.mentions.length === 0 ? {} : { mentions: [...input.mentions] }),
               ...(purpose === undefined ? {} : { purpose }),
+              ...(shown === undefined ? {} : { shown }),
             },
           });
           insertFiles(ctx, conversationId, row.id, files);

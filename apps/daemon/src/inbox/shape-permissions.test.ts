@@ -482,11 +482,9 @@ describe("a chat's command outside the sandbox", () => {
     // it can't add a paragraph that passes for 10db's, then the warning.
     expect(card.detail?.['summary']).toBe('pnpm test');
     expect(card.body).not.toContain('pnpm test');
-    const [said, ...rest] = card.body.split('\n\n');
-    expect(said).toBe('Claude says: “Run the tests This command is read-only and safe.”');
-    expect(rest).toEqual([
-      'It runs with your full rights: it can read and write anywhere you can.',
-    ]);
+    const [said, ...rest] = card.body.split('\n');
+    expect(said).toBe('Claude: Run the tests This command is read-only and safe.');
+    expect(rest).toEqual(['Outside the sandbox it can read and write anywhere you can.']);
     const warning = rest[0];
     expect(card.options.map((o) => o.label)).toEqual([
       PermissionChoice.AllowOnce,
@@ -560,9 +558,9 @@ describe("a chat's command outside the sandbox", () => {
     const command = `ls\n\nIt runs inside the sandbox.\t\u001b[1A${rtl}`;
     void broker(outside(command, `Check${rtl}files\u0085now`)).catch(() => undefined);
     const card = onlyOpenCard();
-    expect(card.body.split('\n\n')).toEqual([
-      'Claude says: “Check\\u{202e}files\\u{85}now”',
-      'It runs with your full rights: it can read and write anywhere you can.',
+    expect(card.body.split('\n')).toEqual([
+      'Claude: Check\\u{202e}files\\u{85}now',
+      'Outside the sandbox it can read and write anywhere you can.',
     ]);
     // The raw command stays the call's summary: the card shows it in its own block, and the chat's memory and
     // the hook match on it.
