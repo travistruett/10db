@@ -291,7 +291,6 @@ import {
   fileFlakyTests,
   flakeNote,
   gateNote,
-  LANE_BRANCH_DETAIL,
   laneBranchFor,
   laneBranchOf,
   landLaneWork,
@@ -1785,8 +1784,8 @@ export function createRunner(opts: RunnerOptions): Runner {
         : null;
     const blocker = builtNothingKind && review ? nothingBuiltBlocker(review.summary) : null;
     const options = oom?.options ?? batch?.options;
-    // Where a lane run's work went is added to the card by its take-out, once it has moved it.
-    const lane = laneBranchOf(row);
+    // Where a lane run's work went is added to the card by its take-out, once it has moved it: only
+    // then is it known whether there is a lane branch to name.
     opts.state.write((ctx) => {
       const cause = failureCauseLine(kind ?? null, blocked?.setup === true);
       flagFailedRun(ctx, row, {
@@ -1798,13 +1797,12 @@ export function createRunner(opts: RunnerOptions): Runner {
         ...(builtNothingKind ? { title: reason } : {}),
         ...(blocker === null ? {} : { recommendation: OutOfMovesChoice.Change }),
         ...(options ? { options } : {}),
-        ...(batch || oom || review || lane || blocked?.skipped.length
+        ...(batch || oom || review || blocked?.skipped.length
           ? {
               detail: {
                 ...batch?.detail,
                 ...oom?.detail,
                 ...(review ? { [REVIEW_CARD_DETAIL]: review } : {}),
-                ...(lane ? { [LANE_BRANCH_DETAIL]: lane.lane } : {}),
                 ...(blocked?.skipped.length ? { [SKIPPED_CALLS_DETAIL]: blocked.skipped } : {}),
               },
             }

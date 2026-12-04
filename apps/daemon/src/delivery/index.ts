@@ -1,6 +1,6 @@
 export { finished as taskFinished, unfinishedDependencies } from './deps';
 export { batchBranchName, LANE_BRANCH_PREFIX } from './branch-name';
-export { LANE_BRANCH_DETAIL, laneBranchFor, laneBranchOf, type LaneBranch } from './lane-branch';
+export { laneBranchFor, laneBranchOf, type LaneBranch } from './lane-branch';
 export { otherTasksRuns, pathsLanesCommitted } from './lane-committed';
 export { folderOwners } from './folder-owners';
 export { landedRunOf, landLaneWork } from './lane-landing';
