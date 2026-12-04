@@ -58,14 +58,14 @@ export function claudeRow(input: ClaudeRowInput): ClaudeRow {
   if (claude.path === null && copy?.state === 'fetching')
     return {
       mark: 'pending',
-      detail: `Downloading Claude Code ${copy.pinned}, the release 10db runs, and checking it against its recorded checksum…`,
+      detail: `Downloading Claude Code ${copy.running}, the release 10db runs, and checking it against its recorded checksum…`,
       runsAs: null,
       canAddLogin: false,
     };
   if (claude.path === null && copy?.state === 'refused')
     return {
       mark: 'bad',
-      detail: `${copy.problem ?? `Claude Code ${copy.pinned} was refused.`} Recheck removes this copy and downloads a fresh one, checked against the same recorded checksum.`,
+      detail: `${copy.problem ?? `Claude Code ${copy.running} was refused.`} Recheck removes this copy and downloads a fresh one, checked against the same recorded checksum.`,
       runsAs: null,
       canAddLogin: false,
     };

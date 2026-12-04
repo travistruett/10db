@@ -1,9 +1,10 @@
 import { execFile, type ExecException } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { SystemCheckDto, ToolName } from '@10db/contracts';
+import { SystemCheckDto, ToolName, type AgentUpdatesDto } from '@10db/contracts';
 import { firstExecutable, installCandidates } from '../git';
 import { CODEX_VERIFIED_ON } from './agent-pins';
+import { majorOf } from './agent-updates';
 import { ACCOUNT_NAMES_VERIFIED_ON } from './launch';
 import type { LoginEnv } from './login-env';
 import type { AgentStatus } from './pinned-tools';
@@ -37,6 +38,7 @@ export function markGhRequired(check: SystemCheckDto, needed: boolean): SystemCh
 export function withAgentStatus(
   check: SystemCheckDto,
   statuses: readonly AgentStatus[],
+  agentUpdates: AgentUpdatesDto,
 ): SystemCheckDto {
   const of = (name: ToolName) => statuses.find((s) => s.tool === name);
   const tools = check.tools.map((tool) => {
@@ -56,10 +58,15 @@ export function withAgentStatus(
       tool: s.tool,
       label: s.label,
       pinned: s.pinned,
+      running: s.running,
       state: s.state,
       problem: s.problem,
       newerRelease: s.newerRelease,
+      newerMajor: s.newerMajor,
+      lastUpdatedAt: s.lastUpdatedAt,
+      setAside: s.setAside,
     })),
+    agentUpdates,
   };
 }
 
@@ -147,11 +154,14 @@ function claudeCodeWarning(version: string | null): string | null {
   return `Claude Code ${version ?? ''} is a newer major version than ${ACCOUNT_NAMES_VERIFIED_ON}, the version 10db's account checks were verified on. Sessions that report unexpected credentials are refused until the live check is rerun on it.`;
 }
 
-/** Any Codex version but the verified one may have changed the app-server messages 10db reads. */
+/**
+ * A Codex of another major than the verified one may have changed the app-server messages 10db reads. A
+ * later release of the same major is one 10db adopted by itself after its checks, so it goes unremarked.
+ */
 function codexWarning(version: string | null): string | null {
   const installed = /\d+\.\d+\.\d+/.exec(version ?? '')?.[0];
-  if (installed === undefined || installed === CODEX_VERIFIED_ON) return null;
-  return `Codex ${installed} is not ${CODEX_VERIFIED_ON}, the version 10db's ChatGPT-plan checks were verified on. Sessions that fail a start check are refused until the live check is rerun on it.`;
+  if (installed === undefined || majorOf(installed) === majorOf(CODEX_VERIFIED_ON)) return null;
+  return `Codex ${installed} is not a ${CODEX_VERIFIED_ON.split('.')[0] ?? ''}.x release like ${CODEX_VERIFIED_ON}, the version 10db's ChatGPT-plan checks were verified on. Sessions that fail a start check are refused until the live check is rerun on it.`;
 }
 
 /** Asks gh who is signed in: the login, null when signed out, a throw when it can't tell. */

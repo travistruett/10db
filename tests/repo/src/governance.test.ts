@@ -590,8 +590,10 @@ describe('community files', () => {
       }
       interface Rule {
         matchPackageNames?: string[];
+        matchUpdateTypes?: string[];
         groupName?: string;
         prBodyNotes?: string[];
+        enabled?: boolean;
       }
       const renovate = JSON.parse(readRepoFile('renovate.json')) as {
         customManagers?: Manager[];
@@ -635,6 +637,16 @@ describe('community files', () => {
         (r) => r.groupName === 'all non-major dependencies',
       );
       expect(catchAll?.matchPackageNames).toContain(`!${dep}`);
+      // 10db adopts minor and patch releases by itself, so only a major opens a PR: a later rule turns
+      // the others off, since Renovate's later rules override earlier ones.
+      const ownAt = renovate.packageRules.findIndex((r) => r.matchPackageNames?.includes(dep));
+      const offAt = renovate.packageRules.findIndex(
+        (r) =>
+          r.matchPackageNames?.includes(dep) === true &&
+          r.enabled === false &&
+          r.matchUpdateTypes?.join() === 'minor,patch',
+      );
+      expect(offAt).toBeGreaterThan(ownAt);
     },
   );
 

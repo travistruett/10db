@@ -26,19 +26,41 @@ export const AgentCopyState = { Fetching: 'fetching', Ready: 'ready', Refused: '
 export type AgentCopyState = (typeof AgentCopyState)[keyof typeof AgentCopyState];
 
 /**
- * One agent CLI as 10db runs it: the copy it fetched at the release it is verified on. A copy that is
- * fetching can't start a session yet; a refused one failed its checksum or its download, and `problem` says why.
- * `newerRelease` is upstream's newest release when it is later than `pinned`.
+ * One agent CLI as 10db runs it. `pinned` is the reviewed release in the repository; `running` is the
+ * one new sessions use, which is a later release of the same major once 10db has adopted it by itself
+ * (`lastUpdatedAt` says when). A copy that is fetching can't start a session yet; a refused one failed
+ * its checksum or its download, and `problem` says why. `newerRelease` is upstream's newest release of
+ * the same major when it is later than `running`; `newerMajor` is a new major, which only a reviewed
+ * 10db update brings. `setAside` is a release that failed its checks or kept crashing sessions.
  */
 export const AgentCopy = z.object({
   tool: z.enum([ToolName.Claude, ToolName.Codex]),
   label: z.string(),
   pinned: z.string(),
+  running: z.string(),
   state: z.enum(AgentCopyState),
   problem: z.string().nullable(),
   newerRelease: z.string().nullable(),
+  newerMajor: z.string().nullable(),
+  lastUpdatedAt: z.string().nullable(),
+  setAside: z.object({ version: z.string(), reason: z.string() }).nullable(),
 });
 export type AgentCopy = z.infer<typeof AgentCopy>;
+
+/** Whether 10db adopts newer Claude Code and Codex releases of the same major by itself. */
+export const AgentUpdatesDto = z.object({
+  enabled: z.boolean(),
+  /** True while the builder has made no choice, so `enabled` is the default. */
+  isDefault: z.boolean(),
+});
+export type AgentUpdatesDto = z.infer<typeof AgentUpdatesDto>;
+
+/** `PUT /settings/agent-updates`: on, off, or null to go back to the default. */
+export const AgentUpdatesInput = z.object({ enabled: z.boolean().nullable() });
+export type AgentUpdatesInput = z.infer<typeof AgentUpdatesInput>;
+
+/** The switch's label in Settings; cards and messages name it exactly. */
+export const AGENT_UPDATE_SWITCH = 'Update Claude Code and Codex by itself';
 
 /**
  * An Artificial Analysis sync that failed and no later sync has cleared. Routing keeps the last good
@@ -63,6 +85,8 @@ export const SystemCheckDto = z.object({
   tools: z.array(ToolCheck),
   /** The pinned copies of Claude Code and Codex 10db runs; absent where none are managed (tests, fake sessions). */
   agents: z.array(AgentCopy).optional(),
+  /** The builder's switch for adopting newer releases of the agents; present whenever `agents` is. */
+  agentUpdates: AgentUpdatesDto.optional(),
   benchmarkSync: BenchmarkSyncWarning.nullable().default(null),
 });
 export type SystemCheckDto = z.infer<typeof SystemCheckDto>;

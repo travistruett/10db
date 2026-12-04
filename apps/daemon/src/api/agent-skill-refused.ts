@@ -129,6 +129,9 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /settings/self-update/install-now',
   'PUT /settings/self-update',
   'PUT /settings/self-update/wait',
+  // Changes which Claude Code and Codex release new sessions run on.
+  'PUT /settings/agent-updates',
+  'POST /system/agents/:tool/fetch-again',
   // Moves where the project's open tasks work: the builder's Move Open Tasks.
   'POST /projects/:projectId/placement',
   // Starts work that runs commands: passes, previews, sign-ins, live evals and sweeps.

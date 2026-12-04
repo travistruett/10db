@@ -56,6 +56,7 @@ export {
   type ResolvedTools,
 } from './system-check';
 export { AgentTool, CODEX_VERIFIED_ON, type PinnedRelease } from './agent-pins';
+export { agentUpdateSetting, setAgentUpdateChoice } from './agent-update-setting';
 export {
   downloadFile,
   ensurePinned,
@@ -66,9 +67,11 @@ export {
 export {
   AUTOUPDATE_OFF,
   AgentState,
+  CopyVerdict,
   ensureAgent,
   startPinnedTools,
   type AgentTools,
+  type AgentTrial,
   type RunningAgentTools,
 } from './pinned-tools';
 export { SECRET_VARIABLES } from './secret-variables';
