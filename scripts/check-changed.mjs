@@ -80,6 +80,9 @@ const READ_BY_REPO_TESTS = [
   /^(apps|packages)\/(.*\/)?(utils|helpers|misc|common)\.tsx?$/,
   // agent-docs.test.ts's 'draws the Inbox's card buttons through CardActions'.
   /^apps\/desktop\/src\/views\/inbox\/[^/]+\.tsx$/,
+  // claude-tools-reviewed.test.ts reads the pin, the reviewed version and the listing.
+  /^apps\/daemon\/src\/environment\/agent-pins\.ts$/,
+  /^apps\/daemon\/src\/guard\/reviewed-tools(\.ts|\.listing\.json)$/,
 ];
 
 /**

@@ -1,7 +1,6 @@
 export { finished as taskFinished, unfinishedDependencies } from './deps';
 export { batchBranchName, LANE_BRANCH_PREFIX } from './branch-name';
 export {
-  LANE_BRANCH_DETAIL,
   LANDED_LANE_REF_PREFIX,
   landedLaneBranch,
   laneBranchFor,
