@@ -171,8 +171,11 @@ function raiseChoiceCard(
   project: ProjectDto,
   branch: string | null,
   kind: FirstChangeKind,
+  /** Rewrites an open card that says another thing. */
+  refresh = false,
 ): void {
   flagCard(ctx, {
+    ...(refresh ? { refresh: true } : {}),
     projectId: chat.projectId,
     workstreamId: null,
     tier: CardTier.Ask,
@@ -490,7 +493,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
               : FirstChangeKind.Command;
           if (merged !== before) {
             recordAskedFor(ctx, chatId, merged);
-            raiseChoiceCard(ctx, chat, project, branch, merged);
+            raiseChoiceCard(ctx, chat, project, branch, merged, true);
           }
           return WorkPlace.Choosing;
         }
