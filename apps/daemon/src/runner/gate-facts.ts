@@ -21,7 +21,7 @@ import {
 } from '../delivery';
 import type { Git } from '../git';
 import { namedGateFiles } from './gate-foreign-failure';
-import { foreignOwner } from './gate-foreign-owner';
+import { foreignOwner, type GateHoldOf } from './gate-foreign-owner';
 import { infraPeers, type InfraPeers } from './gate-infra-peers';
 
 /** The most of a failing step's log read for the files it names. */
@@ -49,7 +49,12 @@ async function readCapped(step: GateStepFailure): Promise<string> {
  * Anything git or the database cannot say reads as "no one passed, no one owns": the run's own failure.
  */
 export async function gateFacts(
-  deps: { readonly db: DbReader; readonly git: FactsGit; readonly clock: Clock },
+  deps: {
+    readonly db: DbReader;
+    readonly git: FactsGit;
+    readonly clock: Clock;
+    readonly holdOf: GateHoldOf;
+  },
   input: GateFactsInput,
 ): Promise<GateFacts> {
   const { db, git } = deps;
@@ -84,7 +89,7 @@ export async function gateFacts(
   for (const path of foreign) {
     named.push({
       path,
-      owner: input.scope === 'folder' ? foreignOwner(db, input.row, [path]) : null,
+      owner: input.scope === 'folder' ? foreignOwner(db, input.row, [path], deps.holdOf) : null,
       writerPassed: input.scope === 'folder' && (await writer(path)),
     });
   }

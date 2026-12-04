@@ -8675,24 +8675,27 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
   const gateEvidence = (id: Parameters<typeof ws>[0]) =>
     listEvidence(engine.store.db, id).filter((e) => e.kind === 'gate');
 
-  async function startBothLanes(alphaFile: string) {
+  const settlesInSession = [
+    [
+      write('src/ui/x.py', 'DIRTY'),
+      { do: 'await_signal' as const, name: 'beta-settles' },
+      write('src/ui/x.py', 'clean'),
+      commit('op-held-beta', ['src/ui/x.py']),
+      turn,
+    ],
+  ];
+
+  async function startBothLanes(alphaFile: string, betaSessions = settlesInSession, git?: Git) {
     // The engine's state store is made with the engine, and the runner reads the waits through this.
     const held: { waits?: ReturnType<typeof createQueueWaits> } = {};
     engine = await createTestEngine(
       {
         Alpha: [[write(alphaFile), commit('op-held-alpha', [alphaFile]), turn]],
-        Beta: [
-          [
-            write('src/ui/x.py', 'DIRTY'),
-            { do: 'await_signal', name: 'beta-settles' },
-            write('src/ui/x.py', 'clean'),
-            commit('op-held-beta', ['src/ui/x.py']),
-            turn,
-          ],
-        ],
+        Beta: betaSessions,
       },
       { delivery: 'local', gateCommand: 'true', changedCheckCommand: folderCheck },
       {
+        ...(git ? { git } : {}),
         gateWaits: {
           gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
           gateTurn: (id) => held.waits?.gateTurn(id),
@@ -8729,6 +8732,107 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     });
     expect(gateEvidence(alpha.id).map((e) => e.exitCode)).toEqual([0]);
     expect(ws(alpha.id).attempt).toBe(0);
+  });
+
+  // Value: protects=a held run waits for an owner that ended its turn with the files uncommitted;
+  // fails_when=the hold ends once the owner leaves a writing state, so the gate reruns on the same
+  // files; why_new=escaped bug (held shared-folder gate); no_claim=a ship gate's hold.
+  it('keeps holding when its owner ends its turn with the files uncommitted, until the owner commits them', async () => {
+    const real = createGit();
+    let reads = 0;
+    const git: Git = {
+      ...real,
+      changedPaths: (...args) => {
+        reads += 1;
+        return real.changedPaths(...args);
+      },
+    };
+    const { alpha, beta, waits } = await startBothLanes(
+      'src/api/a.txt',
+      [
+        [write('src/ui/x.py', 'DIRTY'), { do: 'await_signal', name: 'beta-settles' }, turn],
+        [write('src/ui/x.py', 'clean'), commit('op-held-beta', ['src/ui/x.py']), turn],
+      ],
+      git,
+    );
+    await waitFor(() => waits.get(alpha.id)?.kind === 'gate' || undefined);
+
+    engine.adapter.signal('beta-settles');
+    await waitFor(
+      () => (ws(beta.id).state === 'QUEUED' && !engine.runner.isRunning(beta.id)) || undefined,
+    );
+    expect(ws(beta.id).nextAction.kind).toBe('uncommitted');
+    // Only the hold reads the folder now: three reads are its polls with the owner queued.
+    const before = reads;
+    await waitFor(() => {
+      engine.clock.advance(GATE_FILES_POLL_MS);
+      return reads >= before + 3 || undefined;
+    });
+    expect(waits.get(alpha.id)?.line).toContain('"Beta" to commit or revert src/ui/x.py');
+    expect(listWorkstreams(engine.store.db, {})).toHaveLength(2);
+    expect([...engine.runner.gateAwaited()]).toEqual([beta.id]);
+
+    engine.launch(beta.id);
+    await waitFor(() => ws(beta.id).state === 'DONE' || undefined);
+    await waitFor(() => {
+      engine.clock.advance(GATE_FILES_POLL_MS);
+      return ws(alpha.id).state === 'DONE' || undefined;
+    });
+    expect(gateEvidence(alpha.id).map((e) => e.exitCode)).toEqual([0]);
+    expect(ws(alpha.id).attempt).toBe(0);
+  });
+
+  // Value: protects=of two verifying runs whose gates blame each other, only one holds on the other;
+  // fails_when=a gate-held run counts as an owner, so both wait for ever; why_new=recovery (gate hold
+  // deadlock); no_claim=two gates that read their facts at the same instant.
+  it('never makes a run wait on an owner whose own gate is held', async () => {
+    // The first gate run (Alpha's) blames Beta's file, and every later one Alpha's.
+    const blameEachOther = [
+      `if mkdir .git/blamed 2>/dev/null; then echo 'src/ui/x.py:1:1: E501'; exit 1; fi`,
+      `echo 'src/api/a.txt:1:1: E501'`,
+      'exit 1',
+    ].join('; ');
+    const held: { waits?: ReturnType<typeof createQueueWaits> } = {};
+    engine = await createTestEngine(
+      {
+        Alpha: [[write('src/api/a.txt'), commit('op-mutual-alpha', ['src/api/a.txt']), turn]],
+        Beta: [
+          [
+            write('src/ui/x.py', 'DIRTY'),
+            { do: 'await_signal', name: 'beta-ends' },
+            commit('op-mutual-beta', ['src/ui/x.py']),
+            turn,
+          ],
+        ],
+      },
+      { delivery: 'local', gateCommand: 'true', changedCheckCommand: blameEachOther },
+      {
+        gateWaits: {
+          gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
+          gateTurn: (id) => held.waits?.gateTurn(id),
+          gateFiles: (id, input) => held.waits?.gateFiles(id, input),
+          gateFix: (id, input) => held.waits?.gateFix(id, input),
+          gateCrash: (id, input) => held.waits?.gateCrash(id, input),
+          endGate: (id) => held.waits?.endGate(id),
+        },
+      },
+    );
+    const waits = createQueueWaits({ state: engine.state, clock: engine.clock });
+    held.waits = waits;
+    const beta = engine.addTask('Beta', ['ui']).workstream;
+    const alpha = engine.addTask('Alpha', ['api']).workstream;
+    engine.launch(beta.id);
+    await waitFor(() => existsSync(join(engine.repoPath, 'src/ui/x.py')) || undefined);
+    engine.launch(alpha.id);
+    await waitFor(() => waits.get(alpha.id)?.kind === 'gate' || undefined);
+
+    engine.adapter.signal('beta-ends');
+    // Beta's gate names Alpha's file, and Alpha's gate is held: Beta waits for a fix task instead.
+    await waitFor(() => waits.get(beta.id)?.kind === 'gate' || undefined);
+    expect(waits.get(beta.id)?.line).toContain('fix task');
+    expect(ws(beta.id)).toMatchObject({ state: 'VERIFYING', attempt: 0 });
+    await engine.runner.cancel(alpha.id);
+    await engine.runner.cancel(beta.id);
   });
 
   it('still sends the run back when the failure names a file it committed itself', async () => {
