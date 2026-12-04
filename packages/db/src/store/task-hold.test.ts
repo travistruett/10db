@@ -295,6 +295,43 @@ describe('removeTaskFromBoard', () => {
   });
 });
 
+describe('a closed pull request', () => {
+  it('says Close Task on the blocked task, and closing it takes the task off Blocked', () => {
+    const { projectId, task, ws } = seedQueued('Refiled elsewhere');
+    const { id } = store.write((ctx) =>
+      insertBatch(ctx, { projectId, title: 'b', baseBranch: 'main' }),
+    ).value;
+    store.db
+      .update(schema.workstreams)
+      .set({ batchId: id })
+      .where(eq(schema.workstreams.id, ws.id))
+      .run();
+    walk(ws.id, [S.Starting, S.Running, S.Verifying, S.Done]);
+    store.db
+      .update(schema.batches)
+      .set({
+        state: BatchState.Shipped,
+        prUrl: 'https://github.com/o/r/pull/1248',
+        prState: PullRequestState.Closed,
+      })
+      .where(eq(schema.batches.id, id))
+      .run();
+    store.db
+      .update(schema.tasks)
+      .set({ status: TaskStatus.Done })
+      .where(eq(schema.tasks.id, task.id))
+      .run();
+
+    expect(getTask(store.db, task.id).blocked).toEqual({
+      why: 'Its pull request was closed without merging',
+      next: expect.stringContaining('Close Task') as string,
+    });
+    const closed = store.write((ctx) => closeTask(ctx, task.id)).value;
+    expect(closed.boardStatus).not.toBe(BoardStatus.Blocked);
+    expect(closed.blocked).toBeUndefined();
+  });
+});
+
 describe('closeTask releasing dependents', () => {
   it("removes exactly the closed task's edges and tells each dependent", () => {
     const { projectId, task: e } = seedQueued('E');
