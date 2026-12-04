@@ -104,8 +104,10 @@ test('the window draws the Board and Plan for a session, and the conversation sh
   page,
   request,
 }) => {
-  // Two replies, each within its wait, plus the picture reads and the page's own setup.
-  test.setTimeout(2 * CAPTURE_REPLY_WAIT_MS + 60_000);
+  // Two replies, each within its wait, plus the picture reads and the page's own setup. The sum is
+  // kept above the config's two minutes, so a saturated run that uses both waits still fails on a
+  // wait, naming the reason, and not on the test's own timeout.
+  test.setTimeout(2 * CAPTURE_REPLY_WAIT_MS + 120_000);
   const projectId = await createProject(request, 'see-screen');
   const task = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
     headers: auth,
