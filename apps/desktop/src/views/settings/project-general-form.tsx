@@ -443,7 +443,7 @@ export function ProjectGeneralForm({
         ) : null}
         <SettingRow
           label="Fresh Session"
-          description="When a session's memory is this full, it writes a handoff note and a fresh one carries on."
+          description="When a session's memory is this full, it writes a handoff note and a fresh one carries on. At 30% with Firm Reminder at 40%, lanes with a 1M-token memory instead hand off at their next clean commit after 300k, and by 400k."
         >
           <NumberInput
             aria-label="Fresh Session"

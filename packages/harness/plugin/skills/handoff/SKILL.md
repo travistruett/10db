@@ -21,6 +21,10 @@ step.
    - **validation:** checks you ran, their results and any environment problems;
    - **continuity:** blockers, pending questions, background jobs, and anything the next
      session must know that isn't in the code.
+
+   You may add a seventh, optional part, **orientation:** up to 12 repo-relative paths the next
+   session should read first, as `files`, each with a `path` and a line on `why`.
+
 3. Be specific: name files, functions and commands. "Continue the work" is not a next
    action; "Add the 409 case to `answerInbox` in `src/api/app.ts` and its test" is.
 4. After the handoff is recorded, end your turn. 10db starts the next session when it
