@@ -1,4 +1,4 @@
-import type { Hold } from '../verify';
+import { HoldKind, type Hold } from '../verify';
 
 /**
  * The drain of a waiting update: from the moment it begins, nothing new starts (a lane's next
@@ -42,6 +42,7 @@ export function createDrain(): Drain {
       return since;
     },
     holding: () => since !== null,
+    reason: () => (since === null ? null : { kind: HoldKind.Update, since }),
     parked: () => waiting.size,
     begin(at) {
       since ??= at;
@@ -75,18 +76,47 @@ export function createDrain(): Drain {
   };
 }
 
+/** Holds waited for together: each call counts as parked at the hold it waits in now. */
+export interface HeldTogether extends Hold {
+  /** How many callers wait in `untilClear` now, at whichever hold. */
+  parked(): number;
+  /** How many of them wait at `hold`: a hold counts its own waiters too, so a sum must not repeat them. */
+  parkedAt(hold: Hold): number;
+}
+
 /**
  * Waits for each hold in turn, and again from the first when one began holding while another was
- * waited for, so work starts only at a moment when none of them holds.
+ * waited for, so work starts only at a moment when none of them holds. `onHeld` hears each hold
+ * the call waits at, so a lane can say which one it waits for now.
  */
-export function holdBoth(holds: readonly Hold[]): Hold {
+export function holdBoth(holds: readonly Hold[]): HeldTogether {
   const holding = (): boolean => holds.some((hold) => hold.holding());
+  const at = new Map<Hold, number>();
+  const count = (hold: Hold, by: number): void => {
+    at.set(hold, (at.get(hold) ?? 0) + by);
+  };
   return {
     holding,
-    async untilClear(signal) {
+    reason: () => {
+      for (const hold of holds) {
+        const reason = hold.holding() ? (hold.reason?.() ?? null) : null;
+        if (reason !== null) return reason;
+      }
+      return null;
+    },
+    parked: () => [...at.values()].reduce((sum, n) => sum + n, 0),
+    parkedAt: (hold) => at.get(hold) ?? 0,
+    async untilClear(signal, onHeld) {
       for (;;) {
         for (const hold of holds) {
-          if (!(await hold.untilClear(signal))) return false;
+          const reason = hold.holding() ? (hold.reason?.() ?? null) : null;
+          if (reason !== null) onHeld?.(reason);
+          count(hold, 1);
+          try {
+            if (!(await hold.untilClear(signal))) return false;
+          } finally {
+            count(hold, -1);
+          }
         }
         if (!holding()) return true;
       }
