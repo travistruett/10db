@@ -21,8 +21,8 @@ export interface ForeignOwner {
 }
 
 /**
- * What the run's held gate waits on: the files other tasks are to settle, empty when it waits on something
- * else (a fix task, a crash's timer). Null while its gate is not held.
+ * What the run's held gate waits on: the files other tasks have yet to settle, empty when it waits on
+ * something else (a fix task, a crash's timer). Null while its gate is not held.
  */
 export type GateHoldOf = (id: WorkstreamId) => readonly string[] | null;
 
@@ -52,7 +52,8 @@ export function foreignOwner(
   foreign: readonly string[],
   holdOf: GateHoldOf,
 ): ForeignOwner | null {
-  const owner = settlingRun(db, row.projectId, foreign, holdOf, new Set([row.taskId]));
+  const claimers = claimersOf(db, row.projectId, foreign);
+  const owner = settlingRuns(db, row.projectId, claimers, holdOf, new Set([row.taskId]))[0];
   if (owner === undefined) return null;
   return {
     taskId: owner.taskId,
@@ -61,27 +62,36 @@ export function foreignOwner(
   };
 }
 
-/** The first run that claims one of the paths and can settle it without any of the `waiting` tasks. */
-function settlingRun(
+/** The runs that claim one of the paths. A run in a batch's worktree edits other files, so none of these. */
+function claimersOf(
   db: DbReader,
   projectId: WorkstreamRow['projectId'],
   paths: readonly string[],
+): WorkstreamId[] {
+  return [...new Set(folderOwners(db, projectId, paths).values())].filter((id) => id !== null);
+}
+
+/** Those of the claimers that can settle their files without any of the `waiting` tasks. */
+function settlingRuns(
+  db: DbReader,
+  projectId: WorkstreamRow['projectId'],
+  claimers: readonly WorkstreamId[],
   holdOf: GateHoldOf,
   waiting: ReadonlySet<TaskId>,
-): WorkstreamPlace | undefined {
-  // A run in a batch's worktree edits other files: only those in the project's own folder have an owner.
-  const owners = new Set(folderOwners(db, projectId, paths).values());
+): WorkstreamPlace[] {
   return listWorkstreamPlaces(db, {
     projectId,
+    ids: claimers,
     states: [...WRITING, WorkstreamState.Verifying, WorkstreamState.Queued],
-  }).find((w) => !waiting.has(w.taskId) && owners.has(w.id) && canSettle(db, w, holdOf, waiting));
+  }).filter((w) => !waiting.has(w.taskId) && canSettle(db, w, holdOf, waiting));
 }
 
 /**
  * Whether the run can still commit or revert its files while the `waiting` tasks wait: it writes, it runs
- * its own gate, or it is queued to go back to them. A run whose gate is held can only when some further run
- * can settle what it waits on, and a queued one only when its launch needs no claim that a waiting task or
- * a held run keeps. Anything else would hold both for ever.
+ * its own gate, or it is queued to go back to them. A run whose gate is held on files can only when every
+ * run that claims one of them can settle it without this one or a waiting task: one such file is enough to
+ * hold it for as long as they wait. A file nobody claims depends on no one. A queued run can only when its
+ * launch needs no claim that a waiting task or a held run keeps. Anything else would hold both for ever.
  */
 function canSettle(
   db: DbReader,
@@ -91,8 +101,11 @@ function canSettle(
 ): boolean {
   const hold = holdOf(run.id);
   if (hold !== null) {
+    // A hold on a fix task or a crash's timer names no file.
+    if (hold.length === 0) return false;
     const further = new Set([...waiting, run.taskId]);
-    return settlingRun(db, run.projectId, hold, holdOf, further) !== undefined;
+    const claimers = claimersOf(db, run.projectId, hold);
+    return settlingRuns(db, run.projectId, claimers, holdOf, further).length === claimers.length;
   }
   if (run.state !== WorkstreamState.Queued) return true;
   if (!SENT_BACK.includes(getWorkstreamRow(db, run.id).nextAction.kind)) return false;

@@ -1262,8 +1262,8 @@ interface Control {
   /** Set while the run's gate is held off, not running: ends the hold so the gate runs again now. */
   releaseHold: (() => void) | null;
   /**
-   * While the gate is held, the files it waits for other tasks to settle: empty for a hold on a fix task
-   * or a crash. Null while it is not held. In memory: a restart runs the gate again and reads afresh.
+   * While the gate is held, the files it still waits for other tasks to settle: empty for a hold on a fix
+   * task or a crash. Null while it is not held. In memory: a restart runs the gate again and reads afresh.
    */
   gateHold: readonly string[] | null;
   /**
@@ -7651,9 +7651,11 @@ export function createRunner(opts: RunnerOptions): Runner {
     // The builder's Run Gate Again ends a crash's wait like an abort that is not a stop: a stop still wins.
     const release = { requested: false };
     // Read and recorded with no await between: of two runs whose gates blame each other, the second sees
-    // the first held on it and reads its own gate again instead of holding.
+    // the first held on it and reads its own gate again instead of holding. Every file needs an owner
+    // still, as for the blame itself: one whose owner now waits on this run would hold both.
     const stale =
-      blame.kind === 'foreign' && foreignOwner(db, row, blame.paths, runner.gateHoldOf) === null;
+      blame.kind === 'foreign' &&
+      blame.paths.some((path) => foreignOwner(db, row, [path], runner.gateHoldOf) === null);
     ctl.gateHold = blame.kind === 'foreign' ? blame.paths : [];
     try {
       let outcome: 'settled' | 'stopped';
@@ -7688,7 +7690,15 @@ export function createRunner(opts: RunnerOptions): Runner {
           );
           outcome = await waitForForeignFiles(
             { db, git: opts.git, clock: opts.clock, holdOf: runner.gateHoldOf },
-            { row, checkout, paths: blame.paths, signal: abort.signal },
+            {
+              row,
+              checkout,
+              paths: blame.paths,
+              signal: abort.signal,
+              waitsOn: (unsettled) => {
+                ctl.gateHold = unsettled;
+              },
+            },
           );
           break;
         }
