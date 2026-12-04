@@ -1,6 +1,37 @@
-import { Delivery, type ProjectId, type TaskId, type WorkstreamId } from '@10db/contracts';
+import { Delivery, WorkstreamId, type ProjectId, type TaskId } from '@10db/contracts';
 import { getProject, getTask, passHoldingTask, type DbReader } from '@10db/db';
+import type { Git } from '../git';
 import { laneBranchName } from './branch-name';
+
+/**
+ * Where the tip of a removed lane branch is kept, one ref per run: it is what the run's commits are
+ * read from once the branch is gone, and it keeps them from git's gc.
+ */
+export const LANDED_LANE_REF_PREFIX = 'refs/10db/landed/';
+
+export function landedLaneRef(id: WorkstreamId): string {
+  return `${LANDED_LANE_REF_PREFIX}${id}`;
+}
+
+/** The lane branch whose tip `ref` keeps, or null for a ref that keeps none. */
+export function landedLaneBranch(ref: string): string | null {
+  if (!ref.startsWith(LANDED_LANE_REF_PREFIX)) return null;
+  const id = WorkstreamId.safeParse(ref.slice(LANDED_LANE_REF_PREFIX.length));
+  return id.success ? laneBranchName(id.data) : null;
+}
+
+/** The commit a run's lane work ends at: its branch's tip, or the kept one; null when neither is there. */
+export async function laneTip(
+  git: Pick<Git, 'branchTip' | 'keptRefs' | 'commitAt'>,
+  checkout: string,
+  lane: LaneBranch,
+  id: WorkstreamId,
+): Promise<string | null> {
+  const tip = await git.branchTip(checkout, lane.lane);
+  if (tip !== null) return tip;
+  const ref = landedLaneRef(id);
+  return (await git.keptRefs(checkout, ref)).includes(ref) ? git.commitAt(checkout, ref) : null;
+}
 
 /** What choosing a run's lane branch reads of its workstream row. */
 export interface LaneRun {

@@ -473,7 +473,7 @@ An agent's turn is mostly tool calls. They are **one-line rows** that open on de
 - **`status`** shows on the icon:
   - `running`: a blue 8 px dot in the icon's place
   - `done`: the kind's icon, dimmed
-  - `failed`: the icon in red, and the meta in red
+  - `failed`: the row stays dimmed, with a quiet "failed" in the meta (a command's "exit 1"); red is for what the builder must act on. An opened row draws no second line that repeats the row's path or pattern, and no empty output box
   - `denied`, by `deniedBy` (design spec §5.2):
     - `builder`: dimmed, "You denied this"
     - `10db`: dimmed, "10db stopped this: {reason}", when the guard refused it (a coordination rule, such as "Your
@@ -490,7 +490,7 @@ An agent's turn is mostly tool calls. They are **one-line rows** that open on de
 | Kind | Collapsed row | Opened |
 | --- | --- | --- |
 | `read`, `search` | grouped (below) | the list, one call per line: `path` (with `range`), or `pattern` with `matchCount` |
-| `command` | `$ {command}` · "9 s", or "exit 1 · 9 s" in red from `exitCode` | `outputTail`, mono on `bg_0` with a 1 px `bg_2` border, at most 320 px tall, kept at its tail while it streams. When `outputBytes` is larger: "Showing the last 4 KB of 212 KB · Show All Output". **A failed command opens by itself** to its last 8 lines **(call)**. |
+| `command` | `$ {command}` · "9 s", or "exit 1 · 9 s" from `exitCode` | `outputTail`, mono on `bg_0` with a 1 px `bg_2` border, at most 320 px tall, kept at its tail while it streams. When `outputBytes` is larger: "Showing the last 4 KB of 212 KB · Show All Output". **A failed command opens by itself** to its last 8 lines **(call)**. |
 | `edit` | `pencil` "Edited `{path}`" · "+{addedLines} −{removedLines}"; "Created", "Deleted" or "Moved … to {movePath}" by `change`. Consecutive edits fold (below). | **A peek shows** under a lone edit, or under the last edit of a folded group: the first hunk, at most 8 lines **(call)**. Show Full Diff lists every hunk. When `truncated`: "Cut at 1,500 changed lines · Open Full Patch". |
 | `mcp` | `plug` "{server} · {tool}" and `argumentsPreview` on one line | `argumentsPreview` and `resultTail`, or `error` in red |
 | the chat's builder tools | a **task row** (below) | not expandable |

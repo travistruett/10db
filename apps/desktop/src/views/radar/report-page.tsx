@@ -10,6 +10,7 @@ import {
 import {
   ActionIcon,
   Alert,
+  Box,
   Button,
   Container,
   Group,
@@ -116,11 +117,15 @@ function Gone() {
 function ReportAsk({ run, chat }: { readonly run: ResearchRunDto; readonly chat: ChatDto | null }) {
   const discuss = useDiscussReport(run.id);
   return (
-    <DiscussionAsk
-      about={{ kind: 'report', id: run.id }}
-      chat={chat}
-      start={async (project) => (await discuss.mutateAsync(project)).chatId}
-    />
+    // The bar already insets the box to the report's column; the composer's own inset is all it bleeds.
+    <Box style={{ '--discussion-ask-bleed': '16px' }}>
+      <DiscussionAsk
+        about={{ kind: 'report', id: run.id }}
+        chat={chat}
+        scope={{ projectId: run.projectIds[0] ?? null, accountId: null }}
+        start={async (project) => (await discuss.mutateAsync(project)).chatId}
+      />
+    </Box>
   );
 }
 
@@ -197,7 +202,7 @@ function LoadedReport({
       {...(filed
         ? {
             bar: <ReportAsk run={run} chat={chat} />,
-            ...(chat === null ? {} : { thread: <DiscussionThread chat={chat} /> }),
+            ...(chat === null ? {} : { thread: <DiscussionThread chat={chat} column /> }),
           }
         : {})}
     >

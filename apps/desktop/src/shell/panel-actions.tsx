@@ -26,9 +26,11 @@ export function PanelActions({
       justify="space-between"
       wrap="nowrap"
       gap="xs"
-      pb="sm"
+      // The space under the controls matches the panel's above them.
+      pt={6}
+      pb={14}
       mb="xs"
-      mih={38}
+      mih={CONTROL + 20}
       style={{ borderBottom: '1px solid var(--mantine-color-default-border)' }}
     >
       {create}
