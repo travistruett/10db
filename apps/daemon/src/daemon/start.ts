@@ -4753,6 +4753,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       },
       awayFor: (id) => live.get(id)?.away,
       handoffCauseOf: (id) => live.get(id)?.handoffCause() ?? null,
+      checkpoint: (id, kind) => live.get(id)?.checkpoint(kind),
+      keepContext: (id, reason) => live.get(id)?.keepContext(reason) ?? null,
       claimWaits,
       handOverClaim: (handover) => handOverEdits({ state, git }, handover),
       ownsFolderWork: (id, claims) => ownsFolderWork({ state, git }, id, claims),

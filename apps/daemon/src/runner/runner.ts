@@ -377,6 +377,7 @@ import {
 import type { Judge } from '../judge';
 import type { Logger } from '../log';
 import {
+  KEEP_NOT_OFFERED,
   mintSessionToken,
   parkedClaims,
   queuedBehind,
@@ -4978,6 +4979,10 @@ export function createRunner(opts: RunnerOptions): Runner {
         }, YIELD_HANDOFF_MS);
       },
       handoffCause: () => (st.handoffRequested ? st.handoffCause : null),
+      checkpoint: () => {
+        // A session with no band has no checkpoint.
+      },
+      keepContext: () => KEEP_NOT_OFFERED,
       // Codex's code mode answers a script text only, so the pictures a tool returned reach its model as a
       // message steered into the turn instead. The message carries 10db's own caption, never the tool's text:
       // that text can hold what a page or file says, and it already reaches the model as the tool's result.
