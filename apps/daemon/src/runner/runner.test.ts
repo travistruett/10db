@@ -1,4 +1,12 @@
-import { createDeliveryJobs, jobKey, JobQueue, workstreamChanges } from '../delivery';
+import {
+  createDeliveryJobs,
+  jobKey,
+  JobQueue,
+  subscribeLandedLaneSweep,
+  sweepLandedLaneBranches,
+  taskChangedFiles,
+  workstreamChanges,
+} from '../delivery';
 import { execFileSync } from 'node:child_process';
 import {
   cpSync,
@@ -97,6 +105,7 @@ import {
   setPlaybook,
   setAppSetting,
   setBatchNotice,
+  setTaskKeptWork,
   setWorkstreamNotice,
   transitionBatch,
   transitionWorkstream,
@@ -3836,8 +3845,11 @@ describe('a step that ends with changes in its claims', () => {
   // checkpoint commit lands on the base, or its files stay in the folder for the next lane's gate;
   // why_new=escaped bug: two blocked Ampsio lanes left checkpoint commits on build, failing every later gate;
   // no_claim=a take-out or landing a crash cut short.
-  it("a blocked run's commit never reaches the base: its work moves to its lane branch, and a retry lands it once", async () => {
+  it("a blocked run's commit never reaches the base: its work moves to its lane branch, and a retry lands it once, after which the branch goes", async () => {
+    // The script of a lane that asks about one of the commits, written once the commit is known.
+    const asking: FakeScriptBook['Alpha'] = [];
     engine = await createTestEngine({
+      Beta: asking,
       Alpha: [
         [
           write('src/api/a.txt'),
@@ -3880,10 +3892,22 @@ describe('a step that ends with changes in its claims', () => {
     const start = repoGit('rev-parse', 'HEAD');
     const { task, workstream } = engine.addTask('Alpha');
     const lane = `10db/lane/${workstream.id.slice(-8)}`;
+    const laneRefs = (): string =>
+      repoGit('for-each-ref', '--format=%(refname)', `refs/heads/${lane}`);
+    const sweeper = {
+      state: engine.state,
+      git: createGit(),
+      jobs: engine.jobs,
+      logger: silentLogger,
+    };
+    subscribeLandedLaneSweep(engine.bus, sweeper);
     engine.launch(workstream.id);
     await engine.runner.idle();
     await engine.jobs.idle();
     expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'blocked' });
+    // A failed run's branch holds its work, so no sweep takes it.
+    await sweepLandedLaneBranches(sweeper, engine.project.id);
+    expect(laneRefs()).toBe(`refs/heads/${lane}`);
     // The base never had the run's commit, and Your folder no longer holds its file.
     expect(repoGit('rev-parse', 'HEAD')).toBe(start);
     expect(inFolder('src/api/a.txt')).toBe(false);
@@ -3931,6 +3955,48 @@ describe('a step that ends with changes in its claims', () => {
     expect(repoGit('show', 'HEAD:src/api/b.txt')).toBe(repoGit('show', `${second}:src/api/b.txt`));
     expect(repoGit('status', '--porcelain')).toBe('?? src/api/.env.local');
     expect(gateEvidence(workstream.id).map((e) => e.commitShas)).toEqual([[own, second]]);
+
+    // Landed and done: the branch is gone, and the run's commits are still read without it.
+    expect(laneRefs()).toBe('');
+    const reading = { db: engine.store.db, git: createGit() };
+    const changes = await workstreamChanges(reading, workstream.id);
+    expect(changes.commits).toEqual([own, second]);
+    expect(changes.files.map((f) => f.path)).toEqual(['src/api/a.txt', 'src/api/b.txt']);
+    expect(await taskChangedFiles(reading, task.id)).toEqual(
+      expect.arrayContaining(['src/api/a.txt', 'src/api/b.txt']),
+    );
+    // Another lane that names one of its commits still finds the task that made it.
+    asking.push([
+      {
+        do: 'mcp',
+        tool: 'wait_on_prerequisite',
+        args: { opId: 'op-wait-removed', commit: own, why: 'That commit has the files' },
+      },
+      turn,
+    ]);
+    const asker = engine.addTask('Beta').workstream.id;
+    engine.launch(asker);
+    await engine.runner.idle();
+    await engine.jobs.idle();
+    const answers = listToolOpResults(engine.store.db, asker, McpToolName.WaitOnPrerequisite).map(
+      (result) => McpToolOutputs.wait_on_prerequisite.parse(result).message,
+    );
+    expect(answers).toEqual([
+      `${task.title} has already landed, so nothing is left to wait for. Carry on.`,
+    ]);
+
+    // A branch left from before stays while its task has saved work, and goes once that is dropped.
+    repoGit('branch', lane, second);
+    engine.state.write((ctx) => {
+      setTaskKeptWork(ctx, task.id, { keptSha: second, keptBaseSha: start, claims: [] });
+    });
+    await sweepLandedLaneBranches(sweeper, engine.project.id);
+    expect(laneRefs()).toBe(`refs/heads/${lane}`);
+    engine.state.write((ctx) => {
+      setTaskKeptWork(ctx, task.id, null);
+    });
+    await sweepLandedLaneBranches(sweeper, engine.project.id);
+    expect(laneRefs()).toBe('');
   });
 
   // Value: protects=a failed run's take-out keeps only its own work in a shared folder; fails_when=it

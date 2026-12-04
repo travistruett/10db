@@ -1,6 +1,13 @@
 export { finished as taskFinished, unfinishedDependencies } from './deps';
 export { batchBranchName, LANE_BRANCH_PREFIX } from './branch-name';
-export { LANE_BRANCH_DETAIL, laneBranchFor, laneBranchOf, type LaneBranch } from './lane-branch';
+export {
+  LANE_BRANCH_DETAIL,
+  LANDED_LANE_REF_PREFIX,
+  landedLaneBranch,
+  laneBranchFor,
+  laneBranchOf,
+  type LaneBranch,
+} from './lane-branch';
 export { otherTasksRuns, pathsLanesCommitted } from './lane-committed';
 export { folderOwners } from './folder-owners';
 export { landedRunOf, landLaneWork } from './lane-landing';
@@ -164,7 +171,11 @@ export {
 export { runSecondReviews, secondReviewRequested, shipAnywayOffered } from './second-review';
 export { createStartCardAnswers } from './start-card';
 export { createLostMigrationsAnswers } from './lost-migrations';
-export { removeMergedBranches } from './branch-sweep';
+export {
+  removeMergedBranches,
+  subscribeLandedLaneSweep,
+  sweepLandedLaneBranches,
+} from './branch-sweep';
 export { closeGoneMergedWorktreeCards, createHandMadeFolderLook } from './hand-made-worktrees';
 export { undoHandMadeRemoval } from './hand-made-undo';
 export {
