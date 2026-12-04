@@ -84,6 +84,16 @@ import { BATCH_CARD_DETAIL, type KeptRevert } from './batch-card';
 import { committed, leftOut, members, replacementRefused, superseded } from './batch-members';
 import { settleBranch } from './branch-cleanup';
 import { copyIdForBatch } from './copy-id';
+import { startConflictResolve, type ResolveStart } from './conflict-resolve';
+import {
+  markResolveCarded,
+  readConflictResolve,
+  resolveAttempt,
+  resolveFailure,
+  resolveStanding,
+  ResolveStanding,
+} from './conflict-resolve-state';
+import { resolvesOf } from './ci-stop';
 import { createCopyLanding } from './copy-landing';
 import { retireCopy } from './copy-retire';
 import { copyLandingCards, withdrawWaitCards } from './copy-landing-cards';
@@ -204,6 +214,12 @@ const LEFT_OUT_SUBJECT = 'revert: leave out ';
 const MERGE_RETRY_MS = 10 * 60_000;
 
 /** Batch states whose work runs, and ends by itself: its worktree goes when it does. */
+/** A conflict the catch-up leaves for a session: the pull request's head and the files. */
+interface ResolveWanted {
+  readonly head: string;
+  readonly paths: readonly string[];
+}
+
 const RUNNING_BATCH: readonly BatchState[] = [
   BatchState.Cutting,
   BatchState.Open,
@@ -605,7 +621,18 @@ export function createShipper(deps: ShipperDeps): Shipper {
     if (copy !== null) withdrawWaitCards(deps, batch.projectId, batch.id);
     deps.logger.warn({ batchId: batch.id, failure, title: reason }, 'batch not shipped');
     // A later ship of the batch that succeeds makes the card stale.
-    if (card) raise(deps.inbox, batch.projectId, card);
+    if (!card) return;
+    // A resolve step's card says first which files it was to resolve and what it tried.
+    const attempt = resolveAttempt(db, batch.id);
+    raise(
+      deps.inbox,
+      batch.projectId,
+      attempt === null ? card : { ...card, body: `${attempt}\n\n${card.body}` },
+    );
+    if (attempt !== null)
+      deps.state.write((w) => {
+        markResolveCarded(w, batch.id);
+      });
   }
 
   /**
@@ -1966,6 +1993,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
       // first: one that merged or closed meanwhile, or a fix that wrote nothing, ends the batch with
       // nothing pushed.
       let fixPr: PullRequest | null = null;
+      const resolve = readConflictResolve(db, batchId);
       if (batch.ciFixHead !== null) {
         step = 'gh pr view';
         const status = await deps.gh.prStatus({ repo, ref: branch }, ghCall(deps, signal));
@@ -1977,11 +2005,15 @@ export function createShipper(deps: ShipperDeps): Shipper {
           status.state === PrState.Open &&
           (await deps.gh.prInMergeQueue({ repo, url: status.url }, ghCall(deps, signal)));
         step = 'checking the fix for commits';
-        const own =
-          status.state === PrState.Open && !queued
-            ? await deps.git.ownCommitsSince(checkout, batch.ciFixHead, `refs/heads/${branch}`)
-            : [];
-        if (status.state !== PrState.Open || queued || own.length === 0) {
+        // A resolve step's work is the merge itself, which is no commit of its own: it wrote nothing
+        // only when no run of it finished or the branch still stands at the head it was made for.
+        const wrote = async (head: string): Promise<boolean> =>
+          resolve === null
+            ? (await deps.git.ownCommitsSince(checkout, head, `refs/heads/${branch}`)).length > 0
+            : members(db, batchId).some((m) => m.state === WorkstreamState.Done) &&
+              (await deps.git.branchTip(checkout, branch)) !== head;
+        const empty = status.state === PrState.Open && !queued && !(await wrote(batch.ciFixHead));
+        if (status.state !== PrState.Open || queued || empty) {
           let reason = `its pull request is ${status.state.toLowerCase()}`;
           if (queued)
             reason = 'its pull request is in the merge queue, where a push would remove it';
@@ -2017,7 +2049,41 @@ export function createShipper(deps: ShipperDeps): Shipper {
       if (check !== null) {
         const name: ShipCheckName = check.kind === 'precheck' ? 'pre-check' : 'gate';
         step = `the ${name}`;
-        if (!(await runShipCheck(batch, project, checkout, check, signal))) return;
+        // A resolve step is never pushed without its base: the push would resolve nothing.
+        const needsBase = resolve === null ? undefined : () => Promise.resolve(true);
+        if (!(await runShipCheck(batch, project, checkout, check, signal, needsBase))) return;
+      } else if (resolve !== null) {
+        // No gate brings the base in here, and a resolve step is never pushed without it, nor with
+        // the markers its session left.
+        step = 'merging the base';
+        const brought = await deps.baseUpdates.gate(batchId, signal, () =>
+          deps.baseUpdates.beforeGate(batchId, signal, { inSession: true, raisesUncarried: true }),
+        );
+        if (brought === null || brought.kind === 'aborted') return;
+        if (brought.kind === 'conflicted') {
+          sendToMerge(batch, brought);
+          return;
+        }
+        if (brought.kind === 'uncarried') {
+          fail(batch, shipCards.migrationsLost(batch, brought));
+          return;
+        }
+        if (brought.kind === 'install_broken') {
+          fail(
+            batch,
+            shipCards.installBroken(
+              batch,
+              brought.note,
+              brought.noPnpm === true,
+              brought.noNode === true,
+            ),
+          );
+          return;
+        }
+        if (brought.kind === 'not_merged') {
+          fail(batch, shipCards.baseConflict(batch, brought.held?.paths ?? [], brought.note));
+          return;
+        }
       } else {
         // No gate brings the base in here, but a lane's launch may have, and lost a migration.
         const standing = await deps.baseUpdates.beforeGate(batchId, signal, {
@@ -2091,6 +2157,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
       });
       deps.logger.info({ batchId, branch, prUrl }, 'batch shipped');
       resolveShipCards(db, deps.inbox, getBatch(db, batchId));
+      if (resolve !== null) sayResolved(resolve.rootId, resolve.paths);
       // A CI fix pushes to a pull request its root already asked about.
       if (fixPr === null && batch.ciFixOf === null)
         shadowOwnership(batch, project.repoPath, head, hold.hits?.length ?? null);
@@ -2818,7 +2885,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
     batchId: BatchId,
     signal: AbortSignal,
     cause: CatchUpCause,
-  ): Promise<void> {
+  ): Promise<ResolveWanted | undefined> {
     // A function, so a check after an await is not narrowed away by the one before it.
     const stopped = (): boolean => signal.aborted;
     const batch = getBatch(db, batchId);
@@ -2858,6 +2925,12 @@ export function createShipper(deps: ShipperDeps): Shipper {
     )
       return;
     if (cause === 'conflict') {
+      // A session already made for this head says how the catch-up stands: nothing is merged again.
+      const made = resolvesOf(db, batch).find((fix) => fix.ciFixHead === status.headSha);
+      if (made !== undefined) {
+        followResolve(batch, made);
+        return;
+      }
       const startedAt = deps.clock.now().getTime();
       const last = lastCatchUp.get(batchId);
       // Once per head until the retry time: a failure that raised its card is not tried every round.
@@ -2895,7 +2968,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
         if (heldByRunningFix(batch, holder)) {
           if (cause !== 'conflict') return;
           lastCatchUp.delete(batchId);
-          showNotice(deps.state, batchId, updateNotices.waiting(getBatch(db, batchId)));
+          showWaiting(batchId);
           return;
         }
         stop({
@@ -3016,9 +3089,23 @@ export function createShipper(deps: ShipperDeps): Shipper {
       const brought = update as BaseUpdate | null;
       if (brought === null || brought.kind === 'aborted' || stopped()) return;
       if (brought.kind === 'not_merged') {
-        if (brought.held?.reason === 'conflict')
-          stop({ kind: 'conflict', paths: brought.held.paths });
-        else stop({ kind: 'other', why: brought.note });
+        if (brought.held?.reason !== 'conflict') {
+          stop({ kind: 'other', why: brought.note });
+          return;
+        }
+        const paths = brought.held.paths;
+        // A session resolves it, once this job has let go of the branch. The batch's kept worktree
+        // never does, so no session could be given the branch.
+        if (cause === 'conflict' && head !== null && !kept) return { head, paths };
+        stop({
+          kind: 'conflict',
+          paths,
+          ...(kept
+            ? {
+                reasons: `10db started no session to resolve them: this work's own worktree at ${path} was kept and holds the branch.`,
+              }
+            : {}),
+        });
         return;
       }
       if (brought.kind === 'install_broken') {
@@ -3130,6 +3217,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
       if (pushed) unpushedHead.delete(batchId);
       else if (before !== null) await rewind(batchId, main, branch, before, wrote, keptAt);
     }
+    return undefined;
   }
 
   /**
@@ -3194,12 +3282,104 @@ export function createShipper(deps: ShipperDeps): Shipper {
     catchingUp.add(batchId);
     deps.jobs.run(jobKey(batch, JobQueue.Ship), async (signal) => {
       try {
-        await deps.git.operation(() => catchUpSteps(batchId, signal, cause));
+        await deps.git.operation(async () => {
+          const wanted = await catchUpSteps(batchId, signal, cause);
+          if (wanted !== undefined && !signal.aborted) await resolveConflict(batchId, wanted);
+        });
       } finally {
         catchingUp.delete(batchId);
       }
     });
     return true;
+  }
+
+  /** Says the catch-up waits for what holds the branch: a session resolving it, or a CI fix. */
+  function showWaiting(batchId: BatchId): void {
+    const batch = getBatch(db, batchId);
+    const resolving = resolvesOf(db, batch).some(
+      (fix) => resolveStanding(db, fix) === ResolveStanding.Running,
+    );
+    showNotice(
+      deps.state,
+      batchId,
+      resolving ? updateNotices.resolving(batch) : updateNotices.waiting(batch),
+    );
+  }
+
+  /** Raises the catch-up's one card for a conflict; the notices that say the same go. */
+  function cardConflict(batchId: BatchId, stop: CatchUpStop): void {
+    const batch = getBatch(db, batchId);
+    raise(deps.inbox, batch.projectId, prCards.catchUpStopped(batch, stop));
+    hideNotices(deps.state, batchId, [NOTICE_KEY.baseConflict, NOTICE_KEY.merge]);
+    mergeAgain.add(batchId);
+    deps.logger.warn(
+      { batchId, prUrl: batch.prUrl, stop: stop.kind },
+      'pull request not caught up',
+    );
+  }
+
+  /**
+   * What the catch-up does once a session was made for the pull request's head: while it works, the
+   * tasks say so; once it has failed, the one card, unless its own run or ship raised one already.
+   */
+  function followResolve(batch: BatchDto, fix: BatchDto): void {
+    const standing = resolveStanding(db, fix);
+    const resolve = readConflictResolve(db, fix.id);
+    if (standing === ResolveStanding.Shipped || resolve === null) return;
+    if (standing === ResolveStanding.Running) {
+      hideNotices(deps.state, batch.id, [NOTICE_KEY.merge]);
+      showNotice(deps.state, batch.id, updateNotices.resolving(getBatch(db, batch.id)));
+      mergeAgain.add(batch.id);
+      return;
+    }
+    if (resolve.carded) {
+      hideNotices(deps.state, batch.id, [NOTICE_KEY.baseConflict]);
+      return;
+    }
+    cardConflict(batch.id, {
+      kind: 'resolve',
+      paths: resolve.paths,
+      why: resolveFailure(db, fix),
+    });
+    deps.state.write((w) => {
+      markResolveCarded(w, fix.id);
+    });
+  }
+
+  /** Starts the session that resolves the conflict, or says on a card why none could be. */
+  async function resolveConflict(batchId: BatchId, wanted: ResolveWanted): Promise<void> {
+    let start: ResolveStart;
+    try {
+      start = await startConflictResolve({ ctx: deps, root: getBatch(db, batchId), ...wanted });
+    } catch (error) {
+      start = { kind: 'refused', why: `10db could not start a session: ${detailOf(error)}` };
+    }
+    switch (start.kind) {
+      case 'started':
+        hideNotices(deps.state, batchId, [NOTICE_KEY.merge]);
+        showNotice(deps.state, batchId, updateNotices.resolving(getBatch(db, batchId)));
+        withdraw(deps.state, deps.inbox, getBatch(db, batchId).projectId, [
+          prCardKey.catchUp(batchId),
+        ]);
+        mergeAgain.add(batchId);
+        return;
+      case 'wait':
+        lastCatchUp.delete(batchId);
+        showWaiting(batchId);
+        return;
+      case 'refused':
+        cardConflict(batchId, { kind: 'conflict', paths: wanted.paths, reasons: start.why });
+        return;
+    }
+  }
+
+  /** A session resolved the conflict and its work is on the pull request: its tasks say so. */
+  function sayResolved(rootId: BatchId, paths: readonly string[]): void {
+    const root = getBatch(db, rootId);
+    hideNotices(deps.state, rootId, [NOTICE_KEY.baseConflict]);
+    showNotice(deps.state, rootId, updateNotices.resolved(root, paths));
+    withdraw(deps.state, deps.inbox, root.projectId, [prCardKey.catchUp(rootId)]);
+    mergeAgain.add(rootId);
   }
 
   const catchUp = (batchId: BatchId): void => {

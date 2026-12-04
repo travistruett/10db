@@ -22,6 +22,7 @@ import {
   detailOf,
   LostChoice,
 } from './cards';
+import { readConflictResolve } from './conflict-resolve-state';
 import {
   hideNotices,
   networkCall,
@@ -1857,11 +1858,16 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
     async atLaunch(batchId, signal) {
       const batch = getBatch(db, batchId);
       // The builder's own checkout is never merged into, and a CI fix batch's branch is the pull
-      // request's, which stays at the head CI failed on.
-      if (batch.worktreePath === null || batch.ciFixOf !== null)
+      // request's, which stays at the head CI failed on. A resolve step is the exception: merging
+      // the base, its conflicts left as markers for the session, is what it was made for.
+      const resolve = readConflictResolve(db, batchId) !== null;
+      if (batch.worktreePath === null || (batch.ciFixOf !== null && !resolve))
         return { kind: 'up_to_date', note: null };
       const update = await baseUpdates.gate(batchId, signal, () =>
-        baseUpdates.beforeGate(batchId, signal, { atLaunch: true }),
+        baseUpdates.beforeGate(batchId, signal, {
+          atLaunch: true,
+          ...(resolve ? { inSession: true } : {}),
+        }),
       );
       return update ?? { kind: 'aborted' };
     },

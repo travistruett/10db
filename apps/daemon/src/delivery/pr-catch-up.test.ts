@@ -2,11 +2,19 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BatchDto } from '@10db/contracts';
-import { getBatch, patchBatch, patchProject } from '@10db/db';
+import {
+  getBatch,
+  getTask,
+  listBatches,
+  listWorkstreams,
+  patchBatch,
+  patchProject,
+} from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { commitIn, committed, pathOf, shipped } from '../../test/delivery-worlds';
 import { GhError, PrMergeable } from '../github';
+import { createBaseUpdates } from './index';
 import { NOTICE_KEY } from './notices';
 
 // Each case builds a real repository, a worktree, a push and a teammate's push.
@@ -1162,7 +1170,67 @@ describe('a shipped pull request that conflicts with its base', () => {
     expect(h.cards()).toEqual([]);
   });
 
-  it('raises one card naming the files when 10db cannot settle the conflict and pushes nothing, then merges it after a restart once the builder settles it, when GitHub had refused the merge', async () => {
+  it("has a session resolve a conflict between two lanes' edits of one export list, pushes what it resolved, arms the merge and raises no card", async () => {
+    const path = 'src/delivery/index.ts';
+    const list = (names: readonly string[]): string =>
+      `export {\n${names.map((name) => `  ${name},\n`).join('')}} from './lanes';\n`;
+    h.commit(path, list(['LANE_BRANCH_DETAIL', 'laneBranchOf']));
+    h.git$('push', '-q', 'origin', 'main');
+    const batch = await shippedWith(
+      path,
+      list(['LANE_BRANCH_DETAIL', 'LANDED_LANE_REF_PREFIX', 'landedLaneBranch', 'laneBranchOf']),
+    );
+    // The other lane merged first, and removed an export this one kept.
+    const teammate = h.teammatePush('main', path, list(['laneBranchOf']));
+    const before = tipOnOrigin(batch.branch);
+    const url = conflicts(batch);
+
+    await catchUp(batch);
+
+    expect(h.cards()).toEqual([]);
+    expect(tipOnOrigin(batch.branch)).toBe(before);
+    const fixes = (): BatchDto[] =>
+      listBatches(h.store.db, { projectId: h.project.id }).filter((b) => b.ciFixOf === batch.id);
+    const resolve = h.only(fixes());
+    expect(resolve).toMatchObject({ state: 'OPEN', branch: batch.branch, autoMerge: true });
+    const run = h.only(listWorkstreams(h.store.db, { batchId: resolve.id }));
+    expect(run.nextAction).toMatchObject({ kind: 'merge', base: 'origin/main', paths: [path] });
+    expect(run.steps.map((s) => s.role)).toEqual(['implement']);
+    const task = getTask(h.store.db, run.taskId);
+    expect(task.description).toContain(url);
+    expect(task.description).toContain(path);
+    await catchUp(batch);
+    expect(fixes()).toHaveLength(1);
+
+    // The session: its launch merges main with git's markers in, and it commits both sides' intent.
+    const launched = await createBaseUpdates(h.ctx).atLaunch(
+      resolve.id,
+      new AbortController().signal,
+    );
+    expect(launched).toMatchObject({ kind: 'conflicted', paths: [path] });
+    const resolution = list(['LANDED_LANE_REF_PREFIX', 'landedLaneBranch', 'laneBranchOf']);
+    await commitIn(h, getBatch(h.store.db, resolve.id), path, resolution);
+    h.settle(run.id, 'DONE');
+    const asked = h.gh.calls.length;
+    h.shipper.checkBatch(resolve.id);
+    await h.jobs.idle();
+
+    expect(getBatch(h.store.db, resolve.id).state).toBe('SHIPPED');
+    const tip = tipOnOrigin(batch.branch);
+    expect(h.origin$('show', `${tip}:${path}`)).toBe(resolution.trim());
+    // Throws unless main's commit is in what was pushed.
+    h.origin$('merge-base', '--is-ancestor', teammate, tip);
+    expect(h.gh.calls.slice(asked)).toContainEqual({
+      method: 'prAutoMerge',
+      args: { repo: 'acme/widgets', url },
+    });
+    expect(h.cards()).toEqual([]);
+    expect(getBatch(h.store.db, batch.id).notices.map((n) => n.key)).toEqual([
+      'pull-request-update',
+    ]);
+  });
+
+  it('raises one card naming the files and what was tried only once the resolving session has failed, pushes nothing, then merges it after a restart once the builder settles it, when GitHub had refused the merge', async () => {
     h.gh.noRequiredChecks = true;
     h.gh.failNext.set(
       'prMerge',
@@ -1176,12 +1244,22 @@ describe('a shipped pull request that conflicts with its base', () => {
     const before = tipOnOrigin(batch.branch);
     const url = conflicts(batch);
 
+    await catchUp(batch);
+    expect(h.cards()).toEqual([]);
+    const [resolve] = listBatches(h.store.db, { projectId: h.project.id }).filter(
+      (b) => b.ciFixOf === batch.id,
+    );
+    h.settle(
+      h.only(listWorkstreams(h.store.db, { batchId: resolve?.id ?? batch.id })).id,
+      'FAILED',
+    );
+
     const stopped = await catchUp(batch);
 
     expect(tipOnOrigin(batch.branch)).toBe(before);
     const card = h.only(h.cards());
     expect(card.title).toContain('conflicts with main');
-    expect(card.body).toContain("10db couldn't settle them itself");
+    expect(card.body).toContain('What 10db tried');
     expect(card.body).toContain('README.md');
     expect(card.body).toContain('Update branch');
     // The card is the one thing said: neither of the two notices stands.
@@ -1192,7 +1270,7 @@ describe('a shipped pull request that conflicts with its base', () => {
     await catchUp(stopped);
     expect(h.cards()).toHaveLength(1);
     expect(
-      h.logs.lines().filter((l) => l['msg'] === 'base not merged before the gate'),
+      listBatches(h.store.db, { projectId: h.project.id }).filter((b) => b.ciFixOf === batch.id),
     ).toHaveLength(1);
 
     // The daemon restarts; the builder resolves the conflict on GitHub, as the card says.
