@@ -97,6 +97,15 @@ export interface PullRequestStatus {
    * whose runs never started from a base that has no CI.
    */
   readonly blockedOnChecks: boolean;
+  /** GitHub's `mergeStateStatus` is CLEAN: nothing it knows of stands in the way of merging. */
+  readonly mergeClean: boolean;
+  /**
+   * Whether auto-merge is on for the pull request, as GitHub reports its auto-merge request; null
+   * when gh gave no answer, which is never read as on.
+   */
+  readonly autoMergeOn: boolean | null;
+  /** When the last check on the head finished, in epoch milliseconds; null when no check says. */
+  readonly checksFinishedAt: number | null;
   /** Whether the pull request is a draft; null when gh gives none. */
   readonly isDraft: boolean | null;
   /** The branch it targets; null when gh gives none. */
@@ -270,10 +279,26 @@ export interface Gh {
     call: GhCall,
   ): Promise<void>;
   /**
-   * Squash-merges the pull request now, for one with nothing to wait for. Throws a GhError when
-   * GitHub refuses, with its reason, such as a conflict or a branch rule.
+   * Squash-merges the pull request now, for one with nothing to wait for, and only if its branch is
+   * still at `headSha`, the commit the caller read and checked. Throws a GhError when GitHub refuses,
+   * with its reason, such as a conflict or a branch rule; `refusedForMovedHead` tells the refusal for a
+   * branch that moved from the others.
    */
-  prMerge(input: { readonly repo: string; readonly url: string }, call: GhCall): Promise<void>;
+  prMerge(
+    input: { readonly repo: string; readonly url: string; readonly headSha: string },
+    call: GhCall,
+  ): Promise<void>;
+}
+
+/**
+ * GitHub's answer to a merge pinned with `--match-head-commit` when the branch is no longer at that
+ * commit: `Head branch was modified. Review and try the merge again.`
+ */
+const HEAD_MOVED = /head branch was modified|head (?:commit|sha) (?:did not|didn't) match/i;
+
+/** Whether the error is GitHub refusing a merge because the branch moved off the commit it was pinned to. */
+export function refusedForMovedHead(error: unknown): boolean {
+  return error instanceof GhError && HEAD_MOVED.test(error.message);
 }
 
 interface GhOutput {
@@ -495,12 +520,14 @@ const CheckRunItem = z.object({
   status: z.string(),
   conclusion: z.string().nullish(),
   detailsUrl: z.string().nullish(),
+  completedAt: z.string().nullish(),
 });
 const StatusContextItem = z.object({
   __typename: z.literal('StatusContext'),
   context: z.string(),
   state: z.string(),
   targetUrl: z.string().nullish(),
+  startedAt: z.string().nullish(),
 });
 const CheckRollupItem = z.discriminatedUnion('__typename', [CheckRunItem, StatusContextItem]);
 export type CheckRollupItem = z.infer<typeof CheckRollupItem>;
@@ -556,7 +583,33 @@ const PrStatusView = z.object({
   reviewDecision: z.string().nullish(),
   isDraft: z.boolean().nullish().transform(nullIfAbsent),
   baseRefName: z.string().nullish().transform(nullIfAbsent),
+  /**
+   * GitHub's auto-merge request: an object while auto-merge is on, null while it is off. A read
+   * without the field (an older gh) leaves it unknown, which never counts as on.
+   */
+  autoMergeRequest: z
+    .unknown()
+    .transform((request): boolean | null => (request === undefined ? null : request !== null)),
 });
+
+/**
+ * When the last of the rollup's checks finished, in epoch milliseconds: a check run's `completedAt`,
+ * or a commit status's `startedAt`. Null when no entry says (no checks, or none with a readable time).
+ */
+export function lastCheckFinishedAt(rollup: readonly CheckRollupEntry[]): number | null {
+  let latest: number | null = null;
+  for (const item of rollup) {
+    const at =
+      item.__typename === 'CheckRun'
+        ? item.completedAt
+        : item.__typename === 'StatusContext'
+          ? item.startedAt
+          : null;
+    const ms = at === null || at === undefined ? Number.NaN : Date.parse(at);
+    if (!Number.isNaN(ms) && (latest === null || ms > latest)) latest = ms;
+  }
+  return latest;
+}
 
 /** Review decisions that make a BLOCKED pull request wait for a person, not for a check. */
 const REVIEW_PENDING = new Set(['REVIEW_REQUIRED', 'CHANGES_REQUESTED']);
@@ -834,7 +887,7 @@ export function createGh(exec: GhExec): Gh {
         '-R',
         repo,
         '--json',
-        'url,state,statusCheckRollup,headRefOid,mergeStateStatus,mergeable,reviewDecision,isDraft,baseRefName',
+        'url,state,statusCheckRollup,headRefOid,mergeStateStatus,mergeable,reviewDecision,isDraft,baseRefName,autoMergeRequest',
       ];
       const out = await exec(args, call);
       if (out.exitCode !== 0 && (NO_PR.test(out.stderr) || PR_NOT_FOUND.test(out.stderr)))
@@ -849,6 +902,9 @@ export function createGh(exec: GhExec): Gh {
         blockedOnChecks:
           view.mergeStateStatus === 'BLOCKED' && !REVIEW_PENDING.has(view.reviewDecision ?? ''),
         mergeable: view.mergeable,
+        mergeClean: view.mergeStateStatus === 'CLEAN',
+        autoMergeOn: view.autoMergeRequest,
+        checksFinishedAt: lastCheckFinishedAt(view.statusCheckRollup ?? []),
         isDraft: view.isDraft,
         baseRef: view.baseRefName,
         ...summariseChecks(view.statusCheckRollup ?? []),
@@ -970,8 +1026,8 @@ export function createGh(exec: GhExec): Gh {
       if (out.exitCode === 0 || AUTO_MERGE_NOT_ENABLED.test(out.stderr)) return;
       throw failure(args, out);
     },
-    async prMerge({ repo, url }, call) {
-      await ok(['pr', 'merge', url, '-R', repo, '--squash'], call);
+    async prMerge({ repo, url, headSha }, call) {
+      await ok(['pr', 'merge', url, '-R', repo, '--squash', '--match-head-commit', headSha], call);
     },
     async prReady({ repo, url }, call) {
       await ok(['pr', 'ready', url, '-R', repo], call);

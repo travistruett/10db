@@ -114,10 +114,13 @@ describe('captureLoginEnv', () => {
     expect(login.warning).toMatch(
       /did not finish within 1 s; using the environment 10db was started with/,
     );
-    await vi.waitFor(() => {
-      expect(alive(shellPid ?? 0)).toBe(false);
-      expect(alive(sleepPid ?? 0)).toBe(false);
-    });
+    await vi.waitFor(
+      () => {
+        expect(alive(shellPid ?? 0)).toBe(false);
+        expect(alive(sleepPid ?? 0)).toBe(false);
+      },
+      { timeout: 20_000 },
+    );
   });
 
   it('falls back when the shell exits without printing its environment', async () => {

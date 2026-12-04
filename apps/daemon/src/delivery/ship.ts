@@ -63,9 +63,12 @@ import { pause as waitFor, type Clock } from '../clock';
 import { comparablePath, GitNetworkError, GitNetworkFailure, samePath } from '../git';
 import { gateNote as overloadNote, type LoadGuard } from '../load';
 import {
+  GhError,
+  GhFailure,
   MergeBlocked,
   PrMergeable,
   PrState,
+  refusedForMovedHead,
   type PullRequest,
   type PullRequestStatus,
   type RequiredChecks,
@@ -159,6 +162,7 @@ import { jobKey, JobQueue } from './jobs';
 import { shipCheck, type LocalCheck } from './local-check';
 import {
   gateNotices,
+  keptRunNotices,
   leftOutNotices,
   mergeNotices,
   migrationNotices,
@@ -418,8 +422,11 @@ export async function runGate(
     'gate',
     `batch-${batch.id}-${String(deps.clock.now().getTime())}.log`,
   );
-  deps.logger.info({ batchId: batch.id, command: gateCommand, logPath }, 'gate started');
   const result = await deps.gate.run({
+    // Logged when the process begins: a gate held for load, or waiting for a slot, has not started.
+    onStarted: () => {
+      deps.logger.info({ batchId: batch.id, command: gateCommand, logPath }, 'gate started');
+    },
     project,
     command: gateCommand,
     copyId: copyIdForBatch(deps.state.db, batch.id),
@@ -1486,7 +1493,10 @@ export function createShipper(deps: ShipperDeps): Shipper {
     signal: AbortSignal,
   ): Promise<void> {
     let required: RequiredChecks;
+    let head: string;
     try {
+      // The head is read before the checks, so the merge never lands a commit the checks did not see.
+      head = await openHeadOf(batch, repo, prUrl, signal);
       required = await deps.gh.prRequiredChecks({ repo, url: prUrl }, ghCall(deps, signal));
     } catch (error) {
       if (signal.aborted) throw error;
@@ -1502,7 +1512,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
     );
     switch (required.state) {
       case 'passing':
-        await mergeNow(batch, repo, prUrl, signal);
+        await mergeNow(batch, repo, prUrl, signal, head);
         return;
       case 'none':
         tellMerge(batch, mergeNotices.preCheckOnly(batch, prUrl));
@@ -1515,22 +1525,60 @@ export function createShipper(deps: ShipperDeps): Shipper {
   }
 
   /**
+   * The commit the open pull request's branch is at on GitHub, for a merge to pin; the batch's own
+   * branch tip when GitHub names none.
+   */
+  async function openHeadOf(
+    batch: BatchDto,
+    repo: string,
+    prUrl: string,
+    signal: AbortSignal,
+  ): Promise<string> {
+    const status = await deps.gh.prStatus({ repo, ref: prUrl }, ghCall(deps, signal));
+    if (status?.state !== PrState.Open)
+      throw new GhError(GhFailure.Failed, `${prUrl} is not open, so it is not merged`);
+    const head =
+      status.headSha ??
+      (batch.branch === null
+        ? null
+        : await deps.git.branchTip(getProject(db, batch.projectId).repoPath, batch.branch));
+    if (head === null)
+      throw new GhError(
+        GhFailure.Failed,
+        `GitHub named no head commit for ${prUrl}, so there is nothing to pin a merge to`,
+      );
+    return head;
+  }
+
+  /**
    * GitHub said the pull request has nothing to wait for (its base has no required checks), so
    * auto-merge has no use: squash-merge it now, as auto-merge would have. The pull request watch
    * reads the merge next, which is what puts its tasks in Done. A refusal is a notice on its tasks.
+   * The merge is pinned to `checkedHead`, the commit whose checks were read (read here when the
+   * caller read none), so GitHub refuses it if the branch moved since. That refusal is no failure:
+   * the next round reads the new head and decides again.
    */
   async function mergeNow(
     batch: BatchDto,
     repo: string,
     prUrl: string,
     signal: AbortSignal,
+    checkedHead?: string,
   ): Promise<void> {
     try {
-      await deps.gh.prMerge({ repo, url: prUrl }, ghCall(deps, signal));
+      const headSha = checkedHead ?? (await openHeadOf(batch, repo, prUrl, signal));
+      await deps.gh.prMerge({ repo, url: prUrl, headSha }, ghCall(deps, signal));
       tellMerge(batch, null);
-      deps.logger.info({ batchId: batch.id, repo, prUrl }, 'pull request merged at once');
+      deps.logger.info({ batchId: batch.id, repo, prUrl, headSha }, 'pull request merged at once');
     } catch (error) {
       if (signal.aborted) throw error;
+      if (refusedForMovedHead(error)) {
+        deps.logger.info(
+          { batchId: batch.id, prUrl },
+          'pull request moved before it merged; the next round reads its new head',
+        );
+        return;
+      }
       deps.logger.warn(
         { batchId: batch.id, prUrl, err: error instanceof Error ? error.message : String(error) },
         'pull request not merged at once',
@@ -2061,8 +2109,51 @@ export function createShipper(deps: ShipperDeps): Shipper {
   }
 
   function checkBatch(batchId: BatchId): void {
+    considerShipping(batchId, true);
+  }
+
+  /**
+   * A batch whose every run was cancelled ships nothing: the builder stopped the work, so what the
+   * runs left is theirs to go on from or give up. The batch stays open with a notice saying where it
+   * is, unless the runs left nothing, which closes it as any batch with no commits. A fix batch, a
+   * pass's batch and a separate copy keep their own endings.
+   */
+  async function keepCancelledWork(batchId: BatchId, signal: AbortSignal): Promise<void> {
+    const batch = getBatch(db, batchId);
+    if (signal.aborted || batch.state !== BatchState.Open) return;
+    const { branch, baseSha, worktreePath } = batch;
+    const checkout = worktreePath ?? getProject(db, batch.projectId).repoPath;
+    // Anything git can't read here (a worktree gone, the folder on another branch) is the ship's to
+    // find and say, as it always was.
+    const kept = await (async () => {
+      if (branch === null || baseSha === null) return null;
+      if (worktreePath === null && (await deps.git.currentBranch(checkout)) !== branch) return null;
+      return {
+        paths: await deps.git.changedPaths(checkout),
+        commits: (await deps.git.commitsSince(checkout, baseSha, `refs/heads/${branch}`)).length,
+      };
+    })().catch((): null => null);
+    if (kept !== null && (kept.paths.length > 0 || kept.commits > 0)) {
+      const notice = keptRunNotices.kept(batch, {
+        where: worktreePath ?? 'your folder',
+        ...kept,
+      });
+      deps.state.write((w) => {
+        if (getBatch(w.tx, batchId).state === BatchState.Open) setBatchNotice(w, batchId, notice);
+      });
+      deps.logger.info(
+        { batchId, paths: kept.paths.length, commits: kept.commits },
+        'every run of the batch was cancelled; its work is kept and the batch is not shipped',
+      );
+      return;
+    }
+    considerShipping(batchId, false);
+  }
+
+  function considerShipping(batchId: BatchId, keepCancelled: boolean): void {
     // The batch stays open; the check that follows the drain ships it.
     if (deps.holdShips?.()) return;
+    const found = { cancelled: false };
     const moved = deps.state.write((w) => {
       const batch = getBatch(w.tx, batchId);
       if (batch.state !== BatchState.Open) return false;
@@ -2084,6 +2175,16 @@ export function createShipper(deps: ShipperDeps): Shipper {
       // The builder chose to ship without a left-out run, and its commits are gone: it holds nothing up.
       const held = current.filter((m) => !leftOut(m)).map((m) => m.state);
       if (shipReadiness(held) !== ShipReadiness.Ready) return false;
+      if (
+        keepCancelled &&
+        held.length > 0 &&
+        held.every((state) => state === WorkstreamState.Cancelled) &&
+        batch.ciFixHead === null &&
+        !isLocalCopy(w.tx, batchId)
+      ) {
+        found.cancelled = true;
+        return false;
+      }
       transitionBatch(w, batchId, {
         to: BatchState.Shipping,
         reason: 'every workstream is done or cancelled',
@@ -2091,6 +2192,10 @@ export function createShipper(deps: ShipperDeps): Shipper {
       return true;
     });
     if (moved) resume(batchId);
+    else if (found.cancelled)
+      deps.jobs.run(jobKey(getBatch(db, batchId), JobQueue.Ship), (signal) =>
+        deps.git.operation(() => keepCancelledWork(batchId, signal)),
+      );
   }
 
   /** The refusal while a member still runs, waits or is queued; null once every member settled or failed. */

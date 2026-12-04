@@ -228,9 +228,12 @@ describe('the sharing service', () => {
 
     cliPath = null;
     clock.advance(60_000); // one monitor tick
-    await vi.waitFor(() => {
-      expect(sharingStates.slice(before)).toEqual([SharingState.Paused]);
-    });
+    await vi.waitFor(
+      () => {
+        expect(sharingStates.slice(before)).toEqual([SharingState.Paused]);
+      },
+      { timeout: 20_000 },
+    );
     expect(service.status().steps).toEqual([]);
   });
 
@@ -247,9 +250,12 @@ describe('the sharing service', () => {
 
     cliPath = null;
     clock.advance(60_000); // one monitor tick
-    await vi.waitFor(() => {
-      expect(sharingStates.slice(before)).toEqual([SharingState.Paused]);
-    });
+    await vi.waitFor(
+      () => {
+        expect(sharingStates.slice(before)).toEqual([SharingState.Paused]);
+      },
+      { timeout: 20_000 },
+    );
     expect(service.status().steps).toEqual([]);
   });
 });

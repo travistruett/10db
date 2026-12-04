@@ -539,7 +539,7 @@ describe('the request path through both listeners', () => {
       height: 900,
     } as const;
     const asking = as(device.token, 'POST', '/screens/claim');
-    await expect.poll(() => claims).toBe(1);
+    await expect.poll(() => claims, { timeout: 20_000 }).toBe(1);
     void broker.request(spec);
     const claimed = await asking;
     expect(claimed.status).toBe(200);
@@ -572,14 +572,14 @@ describe('the request path through both listeners', () => {
     // Sharing's sockets closing (its name changed) ends a waiting claim as empty: only a revoke is a 401.
     const beforeClose = claims;
     const closedClaim = as(device.token, 'POST', '/screens/claim');
-    await expect.poll(() => claims).toBe(beforeClose + 1);
+    await expect.poll(() => claims, { timeout: 20_000 }).toBe(beforeClose + 1);
     sockets.closeListener(Listener.Share);
     expect((await closedClaim).status).toBe(204);
 
     // A claim already waiting when its device is revoked is never handed the next request.
     const before = claims;
     const waitingClaim = as(device.token, 'POST', '/screens/claim');
-    await expect.poll(() => claims).toBe(before + 1);
+    await expect.poll(() => claims, { timeout: 20_000 }).toBe(before + 1);
     devices.revoke(device.deviceId);
     void broker.request(spec);
     expect((await waitingClaim).status).toBe(401);

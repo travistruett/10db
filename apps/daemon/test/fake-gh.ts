@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import {
   GhError,
+  lastCheckFinishedAt,
   PrMergeable,
   PrState,
   summariseChecks,
@@ -97,6 +98,8 @@ export class FakeGh implements Gh {
       headSha: string | null;
       mergeBlocked: MergeBlocked | null;
       blockedOnChecks: boolean;
+      mergeClean: boolean;
+      autoMergeOn: boolean | null;
       inMergeQueue: boolean;
       mergeable: PrMergeable;
       body: string;
@@ -181,6 +184,9 @@ export class FakeGh implements Gh {
               headSha: found.headSha,
               mergeBlocked: found.mergeBlocked,
               blockedOnChecks: found.blockedOnChecks,
+              mergeClean: found.mergeClean,
+              autoMergeOn: found.autoMergeOn,
+              checksFinishedAt: lastCheckFinishedAt(found.rollup),
               mergeable: found.mergeable,
               ...summariseChecks(found.rollup),
             }
@@ -318,10 +324,20 @@ export class FakeGh implements Gh {
     });
   }
 
-  prMerge(input: { readonly repo: string; readonly url: string }): Promise<void> {
+  prMerge(input: {
+    readonly repo: string;
+    readonly url: string;
+    readonly headSha: string;
+  }): Promise<void> {
     return this.call('prMerge', input, () => {
       const found = this.byRef.get(input.url);
       if (!found) throw new Error(`no PR ${input.url}`);
+      // As GitHub does for a merge pinned with --match-head-commit.
+      if (found.headSha !== null && found.headSha !== input.headSha)
+        throw new GhError(
+          'failed',
+          'gh pr merge failed (exit 1): GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)',
+        );
       found.pr.state = PrState.Merged;
       this.merged.push(input.url);
     });
@@ -364,6 +380,16 @@ export class FakeGh implements Gh {
     const found = this.byRef.get(url);
     if (!found) throw new Error(`no PR ${url}`);
     found.blockedOnChecks = blocked;
+  }
+
+  /** Whether GitHub reports the PR's merge state as CLEAN from now on; a new PR is not. */
+  setMergeClean(url: string, clean: boolean): void {
+    this.found(url).mergeClean = clean;
+  }
+
+  /** Whether GitHub has auto-merge on for the PR from now on; a new PR has it off. */
+  setAutoMergeOn(url: string, on: boolean): void {
+    this.found(url).autoMergeOn = on;
   }
 
   /** Whether the PR waits in its base's merge queue from now on; a new PR does not. */
@@ -421,6 +447,8 @@ export class FakeGh implements Gh {
       headSha: null,
       mergeBlocked: null,
       blockedOnChecks: false,
+      mergeClean: false,
+      autoMergeOn: false,
       inMergeQueue: false,
       mergeable: PrMergeable.Mergeable,
       body,

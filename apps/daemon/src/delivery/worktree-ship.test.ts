@@ -277,6 +277,48 @@ describe('shipping a worktree batch', () => {
     expect(existsSync(join(wt, 'src', 'api', 'stray.txt'))).toBe(true);
     expect(onOrigin(h, batch.branch)).toBeNull();
   });
+
+  it("does not ship a batch whose only run was cancelled: its edits stay in the worktree, the tasks' notice says where, and starting the task again goes on from them", async () => {
+    const { batch, ws } = await opened(h);
+    const wt = pathOf(batch);
+    const stray = join(wt, 'src', 'api', 'half-done.txt');
+    mkdirSync(dirname(stray), { recursive: true });
+    writeFileSync(stray, 'edited when the run was cancelled\n');
+
+    h.settle(ws.id, 'CANCELLED');
+    h.shipper.checkBatch(batch.id);
+    await h.jobs.idle();
+
+    expect(getBatch(h.store.db, batch.id)).toMatchObject({ state: 'OPEN', worktreePath: wt });
+    expect(h.cards()).toEqual([]);
+    expect(existsSync(stray)).toBe(true);
+    const notice = getBatch(h.store.db, batch.id).notices.find((n) => n.key === 'cancelled-kept');
+    expect(notice?.body).toContain(wt);
+    expect(notice?.body).toContain('src/api/half-done.txt');
+    expect(notice?.body).toContain('Starting the task again goes on from them');
+
+    // Starting the task again joins the batch, so the new run finds the edits where they were.
+    h.starter.startTask(ws.taskId);
+    await h.jobs.idle();
+    const runs = listWorkstreams(h.store.db, { batchId: batch.id });
+    expect(runs.map((run) => run.taskId)).toEqual([ws.taskId, ws.taskId]);
+    expect(listWorkstreams(h.store.db, {})).toHaveLength(2);
+    expect(getBatch(h.store.db, batch.id)).toMatchObject({ state: 'OPEN', worktreePath: wt });
+    expect(getBatch(h.store.db, batch.id).notices.map((n) => n.key)).not.toContain(
+      'cancelled-kept',
+    );
+    expect(existsSync(stray)).toBe(true);
+  });
+
+  it('closes a batch whose only run was cancelled when it left nothing behind', async () => {
+    const { batch, ws } = await opened(h);
+    h.settle(ws.id, 'CANCELLED');
+    h.shipper.checkBatch(batch.id);
+    await h.jobs.idle();
+    expect(getBatch(h.store.db, batch.id)).toMatchObject({ state: 'CLOSED', worktreePath: null });
+    expect(h.cards()).toEqual([]);
+    expect(h.gh.prCreates()).toEqual([]);
+  });
 });
 
 describe("the base, brought into a worktree batch's branch before the shipping gate", () => {

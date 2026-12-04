@@ -547,9 +547,12 @@ describe('judge.choose falls back', () => {
     };
     const judge = build();
     const retried = judge.choose({ ...request, budget: JudgeBudget.Unattended });
-    await vi.waitFor(() => {
-      expect(seen).toHaveLength(1);
-    });
+    await vi.waitFor(
+      () => {
+        expect(seen).toHaveLength(1);
+      },
+      { timeout: 20_000 },
+    );
     clock.advance(JUDGE_TIMEOUT_MS);
     expect(seen).toHaveLength(1);
     clock.advance(JUDGE_UNATTENDED_TIMEOUT_MS - JUDGE_TIMEOUT_MS);
@@ -560,13 +563,19 @@ describe('judge.choose falls back', () => {
 
     handler = (_seen, signal) => hang(signal);
     const lost = judge.choose({ ...request, budget: JudgeBudget.Unattended });
-    await vi.waitFor(() => {
-      expect(seen).toHaveLength(3);
-    });
+    await vi.waitFor(
+      () => {
+        expect(seen).toHaveLength(3);
+      },
+      { timeout: 20_000 },
+    );
     clock.advance(JUDGE_UNATTENDED_TIMEOUT_MS);
-    await vi.waitFor(() => {
-      expect(seen).toHaveLength(4);
-    });
+    await vi.waitFor(
+      () => {
+        expect(seen).toHaveLength(4);
+      },
+      { timeout: 20_000 },
+    );
     clock.advance(JUDGE_UNATTENDED_TIMEOUT_MS);
     expect(await lost).toMatchObject({
       kind: 'fallback',

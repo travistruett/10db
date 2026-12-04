@@ -95,6 +95,8 @@ import {
   writeStamp,
 } from './allowed-writes';
 import { filesUnderBounded as filesUnder } from './dir-files';
+import { clearEventStallCard, raiseEventStallCard } from './event-stall-card';
+import { createFileEventProbe } from './file-event-probe';
 import { LEFT_BY_MAX_PATHS, leftBy, stringLeaves, type EndedRun } from './left-by';
 import { accountedAt, passWrites, type PassLane } from './pass-writes';
 import {
@@ -141,6 +143,8 @@ const STRAY_WAIT_MS = 3 * 60_000;
  */
 const TURN_END_SLACK_MS = 5_000;
 const BULK_LISTED = 20;
+/** A write this long before the last event heard before a stall may still have been one the stall hid. */
+const STALL_CATCH_UP_SLACK_MS = 5_000;
 /** A stamped card's last line names the version it shows; what the card says about the write is above it. */
 /** A stray card's body without the block that explains the file, which follows the card's own lines. */
 const beforeExplanation = (body: string): string => body.split('\n\nWhat it is: ')[0] ?? body;
@@ -271,6 +275,11 @@ export function createWatcher(deps: {
   readonly batchMs?: number;
   /** How long an ordinary write outside every claim waits before it is carded; `STRAY_WAIT_MS` unless given. */
   readonly strayWaitMs?: number;
+  /**
+   * A folder of the daemon's own where a probe file is written and watched while any checkout is, to notice
+   * the system no longer delivering file events (`createFileEventProbe`). Without it nothing is probed.
+   */
+  readonly probeDir?: string;
 }): Watcher {
   const db = deps.state.db;
   const watch = deps.watch ?? systemWatch;
@@ -2037,6 +2046,55 @@ export function createWatcher(deps: {
       );
     }) ?? (() => undefined);
 
+  /** Closes every project's stall card: events arrive again, or nothing is watched for them to matter. */
+  function clearStallCards(): void {
+    for (const project of listActiveProjects(db))
+      clearEventStallCard({ state: deps.state, inbox: deps.inbox }, project.id);
+  }
+
+  /**
+   * After a stall, queues every file git reports changed that was written since events were last heard, so a
+   * write made while none were delivered is judged as a batch would have. A deletion has no write time and is
+   * left to the step's end, which reads git's changes whole.
+   */
+  async function catchUpAfterStall(lastHeard: Date): Promise<void> {
+    const since = lastHeard.getTime() - STALL_CATCH_UP_SLACK_MS;
+    for (const root of [...watched.keys()]) {
+      try {
+        for (const rel of await deps.git.changedPaths(root)) {
+          if (stopped || !watched.has(root)) break;
+          let wrote: number;
+          try {
+            wrote = lstatSync(join(root, rel)).mtimeMs;
+          } catch {
+            continue;
+          }
+          if (wrote >= since) enqueue(root, rel);
+        }
+      } catch (error) {
+        deps.logger.warn({ root, err: String(error) }, 'could not re-check a copy after a stall');
+      }
+    }
+  }
+
+  const probe =
+    deps.probeDir === undefined
+      ? null
+      : createFileEventProbe({
+          dir: deps.probeDir,
+          watch,
+          clock: deps.clock,
+          logger: deps.logger,
+          onStalled: (lastHeard) => {
+            for (const projectId of new Set([...watched.values()].map((w) => w.projectId)))
+              raiseEventStallCard({ inbox: deps.inbox }, { projectId, lastHeard });
+          },
+          onHeard: (stalledSince) => {
+            clearStallCards();
+            if (stalledSince !== null) void catchUpAfterStall(stalledSince);
+          },
+        });
+
   return {
     sync() {
       if (stopped) return;
@@ -2076,6 +2134,12 @@ export function createWatcher(deps: {
         } catch (error) {
           deps.logger.warn({ projectId, root, err: String(error) }, 'could not watch the checkout');
         }
+      }
+      if (probe === null) return;
+      if (watched.size > 0) probe.start();
+      else {
+        probe.stop();
+        clearStallCards();
       }
     },
 
@@ -2174,6 +2238,7 @@ export function createWatcher(deps: {
     stop() {
       stopped = true;
       unsubscribe();
+      probe?.stop();
       timer?.cancel();
       timer = null;
       for (const strayTimer of strayTimers.values()) strayTimer.cancel();
