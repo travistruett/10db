@@ -1,6 +1,7 @@
-import { WorkPlace, type ChatWork, type ChatWorkStateDto } from '@10db/contracts';
-import { Box, Button, Group, Text } from '@mantine/core';
+import { FirstChangeKind, WorkPlace, type ChatWork, type ChatWorkStateDto } from '@10db/contracts';
+import { Box, Button, Code, Group, Text } from '@mantine/core';
 import { OWNS_ESCAPE_ATTRIBUTE } from '../../conversation/escape';
+import { WAITING_BORDER, WaitingDot } from '../../conversation/waiting-mark';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 // Sessions spec §3: the bar above the composer that asks where a session's work happens, the first time it
@@ -9,7 +10,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 export interface WorkBarProps {
   /** The agent's name, `capabilities.label`. */
   readonly agentLabel: string;
-  /** The branch the builder's checkout is on, for "Here, on …"; null while it is not known. */
+  /** The branch the builder's checkout is on, said under the question; null while it is not known. */
   readonly branch: string | null;
   /** The session's work state, once read; the bar is drawn without it. */
   readonly state: ChatWorkStateDto | undefined;
@@ -60,11 +61,13 @@ export function WorkBar({
   const bar = useRef<HTMLDivElement | null>(null);
   // Whether the bar itself, not one of its buttons, holds focus: only then is Enter the bar's.
   const [focused, setFocused] = useState(false);
-  const last = state?.lastChoice ?? null;
-  // The filled button is the offered answer; with no earlier answer, a new branch is.
-  const offered = last ?? WorkPlace.Branch;
-  const hereWords = branch === null ? 'Here' : `Here, on ${branch}`;
-  const branchWords = 'On a New Branch';
+  // A command outside the sandbox cannot run on a branch, so it is the checkout's alone: no earlier answer is offered.
+  const command = state?.askedFor === FirstChangeKind.Command;
+  const last = command ? null : (state?.lastChoice ?? null);
+  // The filled button is the offered answer; with no earlier answer, a new branch is, unless only the checkout can run it.
+  const offered = command ? WorkPlace.Here : (last ?? WorkPlace.Branch);
+  const hereWords = 'Your checkout';
+  const branchWords = 'A new branch';
   useEffect(() => {
     const active = document.activeElement;
     // Typing is words in a field; an empty composer, which a tab opens focused, does not keep the bar away.
@@ -115,14 +118,30 @@ export function WorkBar({
       style={{
         background: 'var(--mantine-color-default)',
         borderRadius: 12,
-        boxShadow: 'inset 3px 0 0 var(--mantine-color-blue-filled)',
+        border: WAITING_BORDER,
         outline: 'none',
       }}
     >
       <Text size="sm">
-        <b>{agentLabel} is about to start changing files.</b> Where should this work happen?
+        <WaitingDot />
+        <b>
+          {command
+            ? `${agentLabel} wants to run a command outside its sandbox.`
+            : `${agentLabel} is about to start changing files.`}
+        </b>{' '}
+        Where should this work happen?
       </Text>
-      {uncommitted === 0 ? null : (
+      {branch === null ? null : (
+        <Text size="xs" c="dimmed">
+          Your checkout is on <Code>{branch}</Code>.
+        </Text>
+      )}
+      {command ? (
+        <Text size="xs" c="dimmed">
+          A new branch can’t run a command outside its sandbox, so this one needs your checkout.
+        </Text>
+      ) : null}
+      {uncommitted === 0 || command ? null : (
         <Text size="xs" c="dimmed">
           A new branch starts from your last commit. Your {files(uncommitted)} stay in your
           checkout.
@@ -145,7 +164,8 @@ export function WorkBar({
       )}
       {last === null ? null : (
         <Text size="xs" c="dimmed">
-          You chose {last === WorkPlace.Here ? 'Here' : branchWords} last time in this project.
+          You chose {(last === WorkPlace.Here ? hereWords : branchWords).toLowerCase()} last time in
+          this project.
           {focused ? ' Press Enter to choose it again.' : ''}
         </Text>
       )}

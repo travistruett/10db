@@ -5,6 +5,11 @@
 
 ## Decision
 
+- **Exception: a command outside the sandbox.** When the question was raised by a command outside the sandbox
+  (`ChatWorkStateDto.askedFor` is `command`, an app setting per chat), a branch session can't run it, so the bar
+  fills Your checkout whatever the last answer was, says a new branch can't run it, and offers no last-answer line
+  or Enter. An edit among the asks makes it the question of an edit again.
+
 - The question is still asked in every session. The bar offers the builder's last answer in that project as its
   default: that button is the filled one, and Enter takes it while the bar itself has focus. Enter does nothing
   from one of the bar's buttons, with Shift, on a held key, or before the project has an answer.

@@ -36,6 +36,10 @@ export const ChatWork = z.object({
 });
 export type ChatWork = z.infer<typeof ChatWork>;
 
+/** What made a session ask where its work happens: an edit, or a command that runs outside the sandbox. */
+export const FirstChangeKind = { Edit: 'edit', Command: 'command' } as const;
+export type FirstChangeKind = ValueOf<typeof FirstChangeKind>;
+
 /** The two places the builder can answer a first change with. */
 export const ChosenPlace = z.enum([WorkPlace.Here, WorkPlace.Branch]);
 export type ChosenPlace = z.infer<typeof ChosenPlace>;
@@ -86,6 +90,11 @@ export const ChatWorkStateDto = z.object({
    * default. Null before the first answer, and from a daemon that remembers none.
    */
   lastChoice: ChosenPlace.nullable().default(null),
+  /**
+   * What made the session ask, while it asks. A command outside the sandbox cannot run on a branch, so the
+   * bar offers the checkout for it. An edit from a daemon that records none.
+   */
+  askedFor: z.enum(FirstChangeKind).default(FirstChangeKind.Edit),
 });
 export type ChatWorkStateDto = z.infer<typeof ChatWorkStateDto>;
 

@@ -43,6 +43,7 @@ export function itemDtoOf(
         text: body.text,
         mentions: body.mentions ?? [],
         ...(body.purpose === undefined ? {} : { purpose: body.purpose }),
+        ...(body.shown === undefined ? {} : { shown: body.shown }),
         ...(extras.files.length === 0 ? {} : { files: extras.files }),
       });
     }
