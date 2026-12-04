@@ -23,7 +23,7 @@ import {
   captureLoginEnv,
   loginConfigDirOf,
   pinnedToolsRoot,
-  probeVersion,
+  probeVersionResult,
   startPinnedTools,
   systemCheck,
   keychainServiceFor,
@@ -134,7 +134,7 @@ const agents: RunningAgentTools | null = env.TENDB_FAKE_SCRIPTS
   ? null
   : startPinnedTools({
       dataDir,
-      probe: probeVersion,
+      probe: probeVersionResult,
       ...(env.TENDB_CLAUDE_PATH ? { overrides: { claude: env.TENDB_CLAUDE_PATH } } : {}),
     });
 
