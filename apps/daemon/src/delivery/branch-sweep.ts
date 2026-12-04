@@ -3,24 +3,33 @@ import {
   BRANCH_PREFIX,
   BatchState,
   Delivery,
+  EventType,
   PassState,
   PullRequestState,
+  WorkstreamId,
+  WorkstreamState,
   type BatchId,
   type ProjectDto,
   type ProjectId,
 } from '@10db/contracts';
 import {
+  findRunsByLaneBranch,
   getPass,
   getProject,
+  getTaskKeptWork,
+  getWorkstreamRow,
   hasAnsweredByFoldKey,
   listBatches,
   listActiveProjects,
 } from '@10db/db';
+import type { EventBus } from '../events';
 import { PrState } from '../github';
 import { removeBranch, settleBranch } from './branch-cleanup';
 import { batchBranchName, LANE_BRANCH_PREFIX } from './branch-name';
 import { branchCardKey, branchCards, detailOf, type CardCommit } from './cards';
 import { ghCall, networkCall, post, raise, withdraw, type DeliveryContext } from './context';
+import { jobKey, JobQueue } from './jobs';
+import { landedLaneRef } from './lane-branch';
 import { ghDown } from './pr-watch';
 
 /**
@@ -161,6 +170,81 @@ export async function settleAbandonedBranches(ctx: DeliveryContext): Promise<voi
       );
     }
   }
+}
+
+type LaneSweepContext = Pick<DeliveryContext, 'state' | 'git' | 'logger'>;
+
+/**
+ * Deletes each Commit Directly lane branch nothing needs: every run pinned to it is Done, so its
+ * work has landed or it had none to land, and no run's task has saved work. The branch of a run in
+ * any other state may hold the only copy of its work, and stays, as does one no run names or one
+ * git has checked out. The tip is kept at the run's landed ref before the branch goes, so the run's
+ * commits are still read. With `only`, that project alone. It never rejects.
+ */
+export async function sweepLandedLaneBranches(
+  ctx: LaneSweepContext,
+  only?: ProjectId,
+): Promise<void> {
+  const { db } = ctx.state;
+  for (const project of listActiveProjects(db)) {
+    if ((only !== undefined && project.id !== only) || !existsSync(project.repoPath)) continue;
+    try {
+      const repo = project.repoPath;
+      for (const { name } of await ctx.git.localBranches(repo, LANE_BRANCH_PREFIX)) {
+        const runs = findRunsByLaneBranch(db, project.id, name);
+        const finished = runs.every(
+          (run) =>
+            getWorkstreamRow(db, run.id).state === WorkstreamState.Done &&
+            getTaskKeptWork(db, run.taskId) === null,
+        );
+        if (runs.length === 0 || !finished) continue;
+        // `removeBranch` asks about the branch's tip first, then about its remote-tracking ref's,
+        // which holds something else if it is asked about, and stays.
+        const seen: { tip: string | null } = { tip: null };
+        const removal = await removeBranch(ctx.git, repo, name, async (sha) => {
+          if (seen.tip !== null) return false;
+          seen.tip = sha;
+          for (const run of runs) await ctx.git.keepRef(repo, landedLaneRef(run.id), sha);
+          return true;
+        });
+        if (removal.kind === 'removed')
+          ctx.logger.info(
+            { projectId: project.id, branch: name, tip: seen.tip },
+            'landed lane branch deleted',
+          );
+      }
+    } catch (error) {
+      ctx.logger.warn(
+        { projectId: project.id, err: detailOf(error) },
+        'landed lane branches not swept',
+      );
+    }
+  }
+}
+
+/** Queues `sweepLandedLaneBranches` for one project behind its Your-folder git work. */
+export function queueLandedLaneSweep(
+  ctx: LaneSweepContext & Pick<DeliveryContext, 'jobs'>,
+  projectId: ProjectId,
+): void {
+  ctx.jobs.run(jobKey({ projectId, worktreePath: null }, JobQueue.Cut), () =>
+    sweepLandedLaneBranches(ctx, projectId),
+  );
+}
+
+/** Sweeps a project's lane branches when one of its lane runs is Done. */
+export function subscribeLandedLaneSweep(
+  bus: EventBus,
+  ctx: LaneSweepContext & Pick<DeliveryContext, 'jobs'>,
+): () => void {
+  return bus.subscribe((event) => {
+    if (event.type !== EventType.WorkstreamChanged) return;
+    if (event.data['to'] !== WorkstreamState.Done) return;
+    const id = WorkstreamId.safeParse(event.entityId);
+    if (!id.success) return;
+    const run = getWorkstreamRow(ctx.state.db, id.data);
+    if (run.laneBranch !== null) queueLandedLaneSweep(ctx, run.projectId);
+  });
 }
 
 /** The local `10db/` branches of `project` that no batch names. */

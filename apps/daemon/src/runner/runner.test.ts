@@ -7,7 +7,6 @@ import {
   taskChangedFiles,
   workstreamChanges,
 } from '../delivery';
-import { resolveLaneOwner } from '../mcp/lane-owner';
 import { execFileSync } from 'node:child_process';
 import {
   cpSync,
@@ -3847,7 +3846,10 @@ describe('a step that ends with changes in its claims', () => {
   // why_new=escaped bug: two blocked Ampsio lanes left checkpoint commits on build, failing every later gate;
   // no_claim=a take-out or landing a crash cut short.
   it("a blocked run's commit never reaches the base: its work moves to its lane branch, and a retry lands it once, after which the branch goes", async () => {
+    // The script of a lane that asks about one of the commits, written once the commit is known.
+    const asking: FakeScriptBook['Alpha'] = [];
     engine = await createTestEngine({
+      Beta: asking,
       Alpha: [
         [
           write('src/api/a.txt'),
@@ -3963,11 +3965,25 @@ describe('a step that ends with changes in its claims', () => {
     expect(await taskChangedFiles(reading, task.id)).toEqual(
       expect.arrayContaining(['src/api/a.txt', 'src/api/b.txt']),
     );
+    // Another lane that names one of its commits still finds the task that made it.
+    asking.push([
+      {
+        do: 'mcp',
+        tool: 'wait_on_prerequisite',
+        args: { opId: 'op-wait-removed', commit: own, why: 'That commit has the files' },
+      },
+      turn,
+    ]);
     const asker = engine.addTask('Beta').workstream.id;
-    expect(await resolveLaneOwner(reading, asker, { commit: own })).toEqual({
-      kind: 'task',
-      taskId: task.id,
-    });
+    engine.launch(asker);
+    await engine.runner.idle();
+    await engine.jobs.idle();
+    const answers = listToolOpResults(engine.store.db, asker, McpToolName.WaitOnPrerequisite).map(
+      (result) => McpToolOutputs.wait_on_prerequisite.parse(result).message,
+    );
+    expect(answers).toEqual([
+      `${task.title} has already landed, so nothing is left to wait for. Carry on.`,
+    ]);
 
     // A branch left from before stays while its task has saved work, and goes once that is dropped.
     repoGit('branch', lane, second);
