@@ -94,6 +94,7 @@ export { SandboxedMcpServer, type StdioMcpServer } from './mcp-sandbox';
 export type { SandboxRuntime } from './srt-launch';
 export {
   createLaneSandbox,
+  LANE_DISALLOWED_TOOLS,
   type LaneSandbox,
   type LaneSandboxSpec,
   type LaneSession,

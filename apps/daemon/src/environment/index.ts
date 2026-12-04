@@ -55,8 +55,17 @@ export {
   type GhLoginProbe,
   type ResolvedTools,
 } from './system-check';
-export { AgentTool, CODEX_VERIFIED_ON, type PinnedRelease } from './agent-pins';
+export {
+  AGENT_PINS,
+  AgentTool,
+  agentRelease,
+  CLAUDE_CODE_VERIFIED_ON,
+  CODEX_VERIFIED_ON,
+  type AgentPin,
+  type PinnedRelease,
+} from './agent-pins';
 export { agentUpdateSetting, setAgentUpdateChoice } from './agent-update-setting';
+export { fetchRegistryIntegrity } from './agent-updates';
 export {
   downloadFile,
   ensurePinned,
@@ -69,6 +78,7 @@ export {
   AgentState,
   CopyVerdict,
   ensureAgent,
+  ensureRelease,
   startPinnedTools,
   type AgentTools,
   type AgentTrial,

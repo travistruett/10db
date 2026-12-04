@@ -89,7 +89,7 @@ function withAppPort(
  * Tools a lane never needs: 10db makes its worktrees, and nothing a lane starts may outlive it. The
  * PreToolUse hook asks about them too, in case a later Claude Code names a new one.
  */
-const LANE_DISALLOWED_TOOLS: readonly string[] = [
+export const LANE_DISALLOWED_TOOLS: readonly string[] = [
   'EnterWorktree',
   'ExitWorktree',
   'CronCreate',
