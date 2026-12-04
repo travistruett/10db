@@ -2,7 +2,7 @@ import { ActionIcon, Box, Button, Group, Menu, Tooltip } from '@mantine/core';
 import { IconDots, IconPlus } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 
-/** The bar's controls are the ⋯'s height, so the bar's two ends line up. */
+/** The bar's controls are the ⋯'s height, so the bar's two ends line up; the bar's padding makes the space under it match the panel's above it. */
 const CONTROL = 30;
 
 /**
@@ -26,9 +26,10 @@ export function PanelActions({
       justify="space-between"
       wrap="nowrap"
       gap="xs"
-      pb="sm"
+      pt={6}
+      pb={14}
       mb="xs"
-      mih={38}
+      mih={CONTROL + 20}
       style={{ borderBottom: '1px solid var(--mantine-color-default-border)' }}
     >
       {create}

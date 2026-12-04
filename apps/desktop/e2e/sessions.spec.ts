@@ -1253,17 +1253,24 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await expect(ask).toBeVisible();
   const thread = finding.getByRole('region', { name: 'Discussion' });
   await expect(thread).toHaveCount(0);
-  await ask.fill('Does this reach our code?');
+  await ask.fill('Edit from the discussion');
   await ask.press('Enter');
-  await expect(thread.getByText('Does this reach our code?')).toBeVisible({ timeout: 60_000 });
+  await expect(thread.getByText('Edit from the discussion')).toBeVisible({ timeout: 60_000 });
   await expect(thread.getByRole('article')).toHaveCount(2, { timeout: 60_000 });
+  // The agent's first change asks where the work happens, in the discussion itself: the same bar Sessions draws,
+  // docked over the box. Choosing resumes the turn by itself.
+  const where = finding.getByRole('group', { name: 'Where this work happens' });
+  await expect(where).toBeVisible({ timeout: 60_000 });
+  await where.getByRole('button', { name: /^Here/ }).click();
+  await expect(thread.getByText('Wrote the discussion notes.')).toBeVisible({ timeout: 60_000 });
+  await expect(where).toHaveCount(0);
   await expect(finding.getByText("Let's talk about this Radar finding")).toHaveCount(0);
   await expect(
     finding.getByRole('heading', { name: "Drop the lane profile's disallowed list" }),
   ).toBeVisible();
   await finding.getByRole('button', { name: 'Close Finding' }).click();
   await actRow.click();
-  await expect(thread.getByText('Does this reach our code?')).toBeVisible();
+  await expect(thread.getByText('Edit from the discussion')).toBeVisible();
   const open = (await (
     await request.get(`${daemonUrl}/chats?open=1`, { headers: auth })
   ).json()) as {

@@ -13,6 +13,7 @@ import {
 import { useAccounts } from '../../daemon/account-queries';
 import { useAccountsChatModels } from '../../daemon/chat-queries';
 import { useModels } from '../../daemon/model-queries';
+import { MENU_FITS_WINDOW } from '../../conversation/model-menu';
 import { RadarModelChip } from './radar-model-chip';
 
 /** The model, effort and account a check is launched on; null is the resolved account's default. */
@@ -80,8 +81,6 @@ export function CheckModelChip({
   const inUse = pick?.model ?? own?.default ?? null;
   const efforts = effortsOf(inUse, known);
   const runs = effortRun(inUse, pick?.effort ?? null, known);
-  const several = groups.length > 1;
-  const ownLabel = own?.account.label ?? '';
   const choose = (value: string): void => {
     setOpened(false);
     const [acct, model] = value.split(SEP);
@@ -108,6 +107,7 @@ export function CheckModelChip({
       opened={opened}
       onChange={setOpened}
       position="top-start"
+      middlewares={MENU_FITS_WINDOW}
       width={260}
       withinPortal
       closeOnItemClick={false}
@@ -121,7 +121,6 @@ export function CheckModelChip({
           rightSection={<IconChevronDown size={12} stroke={1.5} />}
         >
           {chipLabel(inUse, pick?.effort ?? null, known)}
-          {several ? ` · ${ownLabel}` : ''}
         </Button>
       </Menu.Target>
       <Menu.Dropdown>

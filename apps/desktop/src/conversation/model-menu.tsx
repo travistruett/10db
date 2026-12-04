@@ -34,6 +34,28 @@ export interface ModelMenuProps {
 }
 
 /**
+ * Where a model menu opens: above its chip, flipped below or shifted when the window has no room, and no taller
+ * than the room it has, scrolling inside.
+ */
+export const MENU_FITS_WINDOW = {
+  flip: true,
+  shift: true,
+  size: {
+    padding: 8,
+    apply({
+      availableHeight,
+      elements,
+    }: {
+      readonly availableHeight: number;
+      readonly elements: { readonly floating: HTMLElement };
+    }) {
+      elements.floating.style.maxHeight = `${String(Math.max(160, availableHeight))}px`;
+      elements.floating.style.overflowY = 'auto';
+    },
+  },
+} as const;
+
+/**
  * The model and effort a conversation's next turn runs on, as one chip in the composer: a menu of the
  * account's models, an Effort submenu listing what the model in use offers, and More models, searchable.
  */
@@ -89,6 +111,7 @@ export function ModelMenu({
             opened={opened && !off}
             onChange={setOpened}
             position="top-start"
+            middlewares={MENU_FITS_WINDOW}
             width={240}
             withinPortal
             closeOnItemClick={false}

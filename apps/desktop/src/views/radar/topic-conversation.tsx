@@ -32,6 +32,7 @@ import {
 } from '../../daemon/conversation-queries';
 import { useDaemonStatus } from '../../daemon/provider';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
+import { DockedWorkChoice } from './docked-work-choice';
 import { draftKey, useSessionDraft } from '../sessions/session-drafts';
 
 /** What a docked conversation says about itself, and which setup message it hides. */
@@ -64,7 +65,7 @@ export const TOPIC_COPY: DockedCopy = {
       </Text>
     </Box>
   ),
-  modelChip: false,
+  modelChip: true,
 };
 
 /** The Sessions model chip for a docked chat: a change takes effect between turns. */
@@ -206,8 +207,9 @@ export function TopicConversation({
               The session stopped. Send a message to start it again.
             </Alert>
           ) : null}
+          <DockedWorkChoice chat={chat} agentLabel={caps.label} />
           {asks.length > 0 ? (
-            <DockedAsk items={open} onStop={stopNow} />
+            <DockedAsk items={open} onStop={stopNow} agentLabel={caps.label} />
           ) : (
             <Composer
               draft={draft}
