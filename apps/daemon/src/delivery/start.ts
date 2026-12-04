@@ -53,6 +53,7 @@ import {
   passHoldingTask,
   patchTask,
   placeTaskByRule,
+  clearBatchNotice,
   setBatchNotice,
   transitionBatch,
   transitionWorkstream,
@@ -66,6 +67,7 @@ import {
   retryWorkstream,
 } from '../team';
 import { batchBranchName } from './branch-name';
+import { planCancelledKept } from './cancelled-kept';
 import { forTasks, startCards, wrongBranchCard, type CardText, type StartRequest } from './cards';
 import { withdrawWaitCards } from './copy-landing-cards';
 import { resetCopyJournal } from './copy-reset';
@@ -78,6 +80,7 @@ import { groupByDependency } from './grouping';
 import { jobKey, JobQueue } from './jobs';
 import { landingHold, planLandings, shippedLandingNotice } from './landing-join';
 import { keptRevertOf } from './left-out-settle';
+import { NOTICE_KEY } from './notices';
 import { batchPlacement, placementWords, refuseCrossPlacementDependency } from './placement';
 import { forgetSecondReview } from './second-review';
 import { resolveStartCards } from './stale-cards';
@@ -656,9 +659,15 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         forTasks(card, taskIds, input.title ? { title: input.title } : {}),
       );
     });
-    // A task of a landing whose batch is open joins it (Shape spec §10.4), where that batch works.
-    const landings = planLandings(db, tasks, ending);
+    // A task whose run was cancelled in a copy that kept its work starts again in that copy.
+    const kept = planCancelledKept(db, tasks, apart ?? ending);
     const joinedMode = new Map<TaskId, WorkspaceMode>();
+    const keptSteps = kept.joins.map(({ batch, tasks: again }): StartStep => {
+      for (const task of again) joinedMode.set(task.id, WorkspaceMode.Worktree);
+      return prepareJoinWorktree(project, batch, again);
+    });
+    // A task of a landing whose batch is open joins it (Shape spec §10.4), where that batch works.
+    const landings = planLandings(db, kept.rest, ending);
     const joinSteps = landings.joins.map(({ batch, tasks: joining }): StartStep => {
       const mode = batchPlacement(batch);
       for (const task of joining) joinedMode.set(task.id, mode);
@@ -698,6 +707,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     const sameStart: SameStart = { tasks: new Set(tasks.map((t) => t.id)), batches: new Set() };
     return {
       steps: [
+        ...keptSteps,
         ...joinSteps,
         ...goalJoinSteps,
         ...(inFolder.length > 0
@@ -799,7 +809,10 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     );
     if (existing)
       return {
-        write: () => existing,
+        write: (w) => {
+          clearBatchNotice(w, existing.id, NOTICE_KEY.cancelledKept);
+          return existing;
+        },
         launch: (batch) => {
           queueJoin(batch, tasks, plans, inBatch, false);
         },
@@ -914,6 +927,8 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     );
     return {
       write: (w) => {
+        // The new run goes on from what a cancelled one left, so that notice has done its work.
+        clearBatchNotice(w, batch.id, NOTICE_KEY.cancelledKept);
         if (!waiting) return batch;
         transitionBatch(w, batch.id, { to: BatchState.Failed, reason: 'a fix task joined' });
         resetCopyJournal(w, batch.id);

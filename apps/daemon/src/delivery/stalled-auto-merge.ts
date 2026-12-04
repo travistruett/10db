@@ -1,7 +1,13 @@
 import type { BatchDto, BatchId } from '@10db/contracts';
 import { getBatch, setBatchNotice } from '@10db/db';
 import type { Clock } from '../clock';
-import { PrMergeable, PrState, type PullRequestStatus, type RequiredChecks } from '../github';
+import {
+  PrMergeable,
+  PrState,
+  refusedForMovedHead,
+  type PullRequestStatus,
+  type RequiredChecks,
+} from '../github';
 import { detailOf } from './cards';
 import { ghCall, type DeliveryContext } from './context';
 import { NOTICE_KEY, stalledAutoMergeNotices } from './notices';
@@ -93,18 +99,28 @@ export function createStalledAutoMerge(input: {
       readySince.set(root.id, { head: read.headSha, at: first });
       const since = read.checksFinishedAt ?? first;
       if (nowMs - since < afterMs) return;
+      // The merge is pinned to the head whose checks were read; with none named there is nothing to pin.
+      const headSha = read.headSha;
+      if (headSha === null) return;
       const now = getBatch(ctx.state.db, root.id);
-      if (refusedHead(now) === (read.headSha ?? '')) return;
+      if (refusedHead(now) === headSha) return;
       const prUrl = root.prUrl;
       try {
-        await ctx.gh.prMerge({ repo, url: prUrl }, ghCall(ctx, signal));
+        await ctx.gh.prMerge({ repo, url: prUrl, headSha }, ghCall(ctx, signal));
       } catch (error) {
         if (signal.aborted || isDown(error)) throw error;
+        if (refusedForMovedHead(error)) {
+          logger.info(
+            { batchId: root.id, prUrl },
+            'pull request moved before it merged; the next round reads its new head',
+          );
+          return;
+        }
         logger.warn(
           { batchId: root.id, prUrl, err: detailOf(error) },
           'stalled pull request not merged',
         );
-        const notice = stalledAutoMergeNotices.refused(prUrl, read.headSha ?? '', error);
+        const notice = stalledAutoMergeNotices.refused(prUrl, headSha, error);
         ctx.state.write((write) => {
           setBatchNotice(write, root.id, notice);
         });

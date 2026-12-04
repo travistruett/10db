@@ -3,7 +3,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { ConflictError, InvalidError, type ConversationId } from '@10db/contracts';
 import type { Git, NetworkCall } from '../git';
-import { githubRepoOf, type Gh } from '../github';
+import { githubRepoOf, refusedForMovedHead, type Gh } from '../github';
 import { isTenDbBranch } from './git-names';
 
 // The git a chat changes, as the agent's tools and the title row's buttons both do it: one body each, so a commit
@@ -15,7 +15,7 @@ export interface GitStepsDeps {
     Git,
     'commitInFolder' | 'push' | 'head' | 'remoteTrackingCommit' | 'pinnedPushUrl'
   >;
-  readonly gh: Pick<Gh, 'prCreate' | 'prMerge' | 'prBranches'>;
+  readonly gh: Pick<Gh, 'prCreate' | 'prMerge' | 'prBranches' | 'prStatus'>;
   /** A folder of the chat's own, where a pull request's body is written for the call. */
   readonly filesDir: (conversationId: ConversationId) => string;
   /** The checkout's secret files as a sandboxed session sees them (absolute): a commit never takes one. */
@@ -126,7 +126,21 @@ export function gitSteps(deps: GitStepsDeps) {
         throw new ConflictError(
           `Pull request #${String(number)} merges into ${branches.base}, which is 10db's own; 10db merges into those, not a chat.`,
         );
-      await deps.gh.prMerge({ repo: slug, url }, deps.net());
+      // The merge is pinned to the head read here, so a push that lands after this read is not merged.
+      const status = await deps.gh.prStatus({ repo: slug, ref: url }, deps.net());
+      if (status?.headSha == null)
+        throw new InvalidError(
+          `GitHub named no head commit for pull request #${String(number)}, so 10db cannot pin a merge to it`,
+        );
+      try {
+        await deps.gh.prMerge({ repo: slug, url, headSha: status.headSha }, deps.net());
+      } catch (error) {
+        if (refusedForMovedHead(error))
+          throw new ConflictError(
+            `Pull request #${String(number)} changed while it was being merged, so nothing was merged. Look at it again and merge it once you have.`,
+          );
+        throw error;
+      }
       return url;
     },
   };
