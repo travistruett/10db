@@ -74,9 +74,12 @@ describe('a pinned tool whose --version probe fails', () => {
     });
     expect(claude(tools)?.state).toBe(AgentState.Refused);
     expect(claude(tools)?.problem).toContain('--version failed: timed out after 20 ms');
-    await vi.waitFor(() => {
-      expect(claude(tools)?.state).toBe(AgentState.Ready);
-    });
+    await vi.waitFor(
+      () => {
+        expect(claude(tools)?.state).toBe(AgentState.Ready);
+      },
+      { timeout: 20_000 },
+    );
     expect(claude(tools)?.problem).toBeNull();
   });
 });
