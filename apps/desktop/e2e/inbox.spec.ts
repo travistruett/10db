@@ -331,7 +331,15 @@ test('a builder card opens with its four lines and plain buttons, on the desktop
     await expect(buttons).not.toContainText('send_back');
     await expect(buttons).not.toContainText('accept');
   }
+  // At the phone's width the list is a closed sheet, so no row shows whether or not the answer landed, and the
+  // page closing cancels a request still in flight, which leaves the card open for the spec's teardown to be
+  // refused: the daemon has answered before the test ends.
+  const answered = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' && /\/inbox\/[^/]+\/answer$/.test(response.url()),
+  );
   await page.getByRole('button', { name: /^Looks Done/ }).click();
+  expect((await answered).ok()).toBe(true);
   await expect(rowsOf(page).filter({ hasText: title })).toHaveCount(0);
 });
 
