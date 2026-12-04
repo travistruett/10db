@@ -51,12 +51,7 @@ export type ParkReason = (typeof ParkReason)[keyof typeof ParkReason];
 /** What parking a run's work came to. */
 export type ParkOutcome =
   /** The work is on the lane branch and its files are back to the base's version. */
-  | {
-      readonly kind: 'kept';
-      readonly keptSha: string;
-      readonly keptBaseSha: string;
-      readonly secrets: readonly string[];
-    }
+  | { readonly kind: 'kept'; readonly keptSha: string; readonly keptBaseSha: string }
   /** The run committed nothing and left nothing in the folder. */
   | { readonly kind: 'nothing' }
   /** The base already holds the run's work: its landing was made before the run stopped. */
@@ -152,9 +147,13 @@ async function parkWhenFree(
         extra: [],
       };
     });
-    outcome = done.outcome;
     paths = done.paths;
-    outcome = settle(ctx, row, lane, owed, outcome, done.extra, done.unowned ?? []);
+    // A run can stop having committed nothing, so a held park names the lane branch only if it is there.
+    const checkout = getProject(db, row.projectId).repoPath;
+    const onLane =
+      done.outcome.kind === 'held' &&
+      (await ctx.git.branchTip(checkout, lane.lane).catch(() => null)) !== null;
+    outcome = settle(ctx, row, lane, owed, done, onLane);
     return outcome;
   } finally {
     ctx.folderHold.releaseGit(token);
@@ -278,6 +277,10 @@ async function park(ctx: ParkContext, row: WorkstreamRow, lane: LaneBranch): Pro
     extra.push(
       `These look like another lane’s work and were left in Your folder: ${set.left.join(', ')}.`,
     );
+  if (set.secrets.length > 0)
+    extra.push(
+      `These are secret files 10db never commits, and were left in Your folder: ${set.secrets.join(', ')}.`,
+    );
   if (set.paths.length === 0 && before.ranges.length === 0)
     return { outcome: { kind: 'nothing' }, paths: 0, extra, unowned: set.unowned };
 
@@ -301,12 +304,7 @@ async function park(ctx: ParkContext, row: WorkstreamRow, lane: LaneBranch): Pro
   const outcome: ParkOutcome =
     pending.length > 0
       ? { kind: 'held', cause: 'changed', detail: pending.join(', ') }
-      : {
-          kind: 'kept',
-          keptSha: saved.keptSha,
-          keptBaseSha: saved.keptBaseSha,
-          secrets: set.secrets,
-        };
+      : { kind: 'kept', keptSha: saved.keptSha, keptBaseSha: saved.keptBaseSha };
   return { outcome, paths: set.paths.length, extra, unowned: set.unowned };
 }
 
@@ -423,34 +421,34 @@ export async function recordKeptWork(
   return written ? { keptBaseSha, extra } : null;
 }
 
-/** What the failed card or the task notice says of the run's work once its park ended. */
+/**
+ * What the failed card or the task notice says of the run's work once its park ended. `onLane` is
+ * whether a held run's lane branch exists.
+ */
 function noteFor(
   reason: ParkReason,
   lane: LaneBranch,
   outcome: ParkOutcome,
   extra: readonly string[],
+  onLane: boolean,
 ): string {
   const waits =
     'Tasks that share its areas wait until the run is started again or its task is cancelled.';
   const more = extra.length === 0 ? '' : ` ${extra.join(' ')}`;
+  const committed = onLane ? `; what it committed is on branch ${lane.lane}` : '';
   switch (outcome.kind) {
-    case 'kept': {
-      const secrets =
-        outcome.secrets.length === 0
-          ? ''
-          : ` These are secret files 10db never commits, and were left in Your folder: ${outcome.secrets.join(', ')}.`;
-      return `Nothing of this run reached ${lane.base}. Its work is on branch ${lane.lane}, and its files in Your folder are back to ${lane.base}; its next start puts the work back.${secrets}${more}`;
-    }
+    case 'kept':
+      return `Nothing of this run reached ${lane.base}. Its work is on branch ${lane.lane}, and its files in Your folder are back to ${lane.base}; its next start puts the work back.${more}`;
     case 'nothing':
       return `Nothing of this run reached ${lane.base}, and it left no work to keep.${more}`;
     case 'landed':
       return `This run’s work had already landed on ${lane.base} before it stopped: ${lane.base} holds what branch ${lane.lane} does, so nothing was taken out of Your folder.`;
     case 'held':
       return outcome.cause === 'off_base'
-        ? `Your folder is on ${outcome.detail}, not ${lane.base}, so the run’s files were left where they are; what it committed is on branch ${lane.lane}. ${waits}`
+        ? `Your folder is on ${outcome.detail}, not ${lane.base}, so the run’s files were left where they are${committed}. ${waits}`
         : outcome.cause === 'changed'
-          ? `These files changed while 10db moved them, so they are still in Your folder: ${outcome.detail}. The rest of the run’s work is on branch ${lane.lane}. ${waits}`
-          : `The run’s work could not be taken out of Your folder (${outcome.detail}), so its files are still there; what it committed is on branch ${lane.lane}. ${waits}`;
+          ? `These files changed while 10db moved them, so they are still in Your folder: ${outcome.detail}.${onLane ? ` The rest of the run’s work is on branch ${lane.lane}.` : ''} ${waits}${more}`
+          : `The run’s work could not be taken out of Your folder (${outcome.detail}), so its files are still there${committed}. ${waits}`;
     case 'not_owed':
       return `The run’s ${reason} park was not needed.`;
   }
@@ -514,10 +512,10 @@ function settle(
   parked: WorkstreamRow,
   lane: LaneBranch,
   owed: (row: WorkstreamRow) => OwedPark | null,
-  outcome: ParkOutcome,
-  extra: readonly string[],
-  unowned: readonly string[],
+  done: Parked,
+  onLane: boolean,
 ): ParkOutcome {
+  const { outcome, extra, unowned = [] } = done;
   let result = outcome;
   ctx.state.write((w) => {
     const row = getWorkstreamRow(w.tx, parked.id);
@@ -545,6 +543,9 @@ function settle(
         branch: outcome.detail,
         base: lane.base,
       });
+      // The project's card speaks for the wait; the failed card still says where the files are.
+      if (row.state === WorkstreamState.Failed)
+        noteOnFailedCard(w, row, noteFor(owes.reason, lane, outcome, extra, onLane));
       return;
     }
     settleOffBaseCard(w, { projectId: row.projectId, taskId: row.taskId });
@@ -555,7 +556,7 @@ function settle(
       owes.reason !== ParkReason.Cancelled
     )
       return;
-    const note = noteFor(owes.reason, lane, outcome, extra);
+    const note = noteFor(owes.reason, lane, outcome, extra, onLane);
     if (row.state === WorkstreamState.Failed && noteOnFailedCard(w, row, note)) return;
     postNotice(w, {
       projectId: row.projectId,
