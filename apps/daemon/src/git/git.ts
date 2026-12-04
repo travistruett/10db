@@ -316,6 +316,9 @@ type CommitsReverted =
 /** Where `mergedCommit` keeps the commits it makes reachable. */
 const KEPT_REF_PREFIX = 'refs/10db/';
 
+/** A commit id, whole or abbreviated. */
+const COMMIT_ID_PREFIX = /^[0-9a-f]{7,64}$/i;
+
 /** Where `keepReview` keeps a review link's commits. */
 const REVIEW_REF_PREFIX = 'refs/10db/review/';
 
@@ -910,8 +913,11 @@ export interface Git extends ChatGit {
   keepNote(repo: string, ref: string, text: string): Promise<void>;
   /** The text `keepNote` kept at `ref`; null when the ref is gone or names no blob. */
   keptNote(repo: string, ref: string): Promise<string | null>;
-  /** The refs under `prefix`, itself under `refs/10db/`, by full name and sorted. */
-  keptRefs(repo: string, prefix: string): Promise<string[]>;
+  /**
+   * The refs under `prefix`, itself under `refs/10db/`, by full name and sorted. With `holding`, a
+   * commit id, only those whose history holds that commit; an id that names no commit throws.
+   */
+  keptRefs(repo: string, prefix: string, holding?: string): Promise<string[]>;
   /** Deletes `ref`, under `refs/10db/`, whatever it names; one already gone is no error. */
   deleteKeptRef(repo: string, ref: string): Promise<void>;
   /**
@@ -5388,13 +5394,14 @@ export function createGit(opts: GitOptions = {}): Git {
       if ((await git(c, ['cat-file', '-t', ref]).catch(() => '')).trim() !== 'blob') return null;
       return git(c, ['cat-file', 'blob', ref]);
     },
-    async keptRefs(repo, prefix) {
+    async keptRefs(repo, prefix, holding) {
       if (!prefix.startsWith(KEPT_REF_PREFIX))
         throw new InvalidError(`${prefix} is not under ${KEPT_REF_PREFIX}`);
-      return (await git(await pinned(repo), ['for-each-ref', '--format=%(refname)', prefix]))
-        .split('\n')
-        .filter(Boolean)
-        .sort();
+      if (holding !== undefined && !COMMIT_ID_PREFIX.test(holding))
+        throw new InvalidError(`${holding} is not a commit id`);
+      const only = holding === undefined ? [] : [`--contains=${holding}`];
+      const args = ['for-each-ref', '--format=%(refname)', ...only, prefix];
+      return (await git(await pinned(repo), args)).split('\n').filter(Boolean).sort();
     },
     async deleteKeptRef(repo, ref) {
       if (!ref.startsWith(KEPT_REF_PREFIX))
