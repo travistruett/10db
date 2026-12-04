@@ -146,7 +146,7 @@ function sourceOf(tool: AgentTool): AdapterSource {
   if (status?.state === AgentState.Refused)
     return {
       ready: false,
-      message: `${status.problem ?? `${status.label} ${status.pinned} was refused`}. No session runs on it; Recheck in the setup check or the system alert removes the copy under ${pinnedToolsRoot(dataDir)} and fetches it again.`,
+      message: `${status.problem ?? `${status.label} ${status.running} was refused`}. No session runs on it; Fetch It Again in Settings › Updates or the Inbox removes the copy under ${pinnedToolsRoot(dataDir)} and fetches it again.`,
     };
   return {
     ready: false,

@@ -29,3 +29,12 @@
   `leftoverLabel`, reported once in one Activity notice (app setting `keychain.leftoversReported`), and never
   deleted. Archiving an account removes its secret after the row is archived; a Keychain failure there only warns.
 - The Slack bot token is kept per workspace under Keychain account `slackBotAccount(teamId)` (`slack-bot:<teamId>`), written and read back by `PUT /slack/token` after `auth.test`; the signed-in workspaces are the `slack.workspaces` app setting and a project's binding is `slack.<projectId>` (`stakeholders/slack-workspaces.ts`). At startup `cleanUpSlackSignIns` deletes the old single `slack-bot` item and every Slack contact whose team is not signed in.
+- Agent CLI copies: `agent-pins.ts` is the reviewed pin, the floor and the major gate; keep its `*_VERIFIED_ON` and
+  `*_SHA512` lines in their shape, which Renovate's regex rewrites. `agent-updates.ts` holds the pure rules
+  (`decideUpdate`, `effectiveRelease`), `tools/adopted.json` and the registry integrity read; `pinned-tools.ts`
+  adopts a later release of the pin's major in its release poll, only after `connect()` (from `daemon/start.ts`,
+  with the switch in `agent-update-setting.ts` and the account trial in `accounts/agent-trial.ts`), and only while
+  the running copy is ready, under the tool's one-at-a-time lock. A failed check or 3 crashed first sessions set the
+  release aside and keep or restore the fallback; `fetchAgain` clears it. Pruning keeps the running copy, the
+  fallback and the pin. `environment/` never imports `sessions/`: `pinned-adapter.ts` reports a session's end as
+  `{ crashed }` (`decisions/2026-12-04-10db-updates-its-agent-clis-within-a-major-by-registry-checksum.md`).
