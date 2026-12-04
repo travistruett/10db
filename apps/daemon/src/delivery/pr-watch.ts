@@ -36,6 +36,7 @@ import {
   PrState,
   type PullRequestStatus,
   type RequiredChecks,
+  type WatchedPullRequest,
 } from '../github';
 import { prCardKey, prCards, detailOf } from './cards';
 import { classifyCiFailures } from './ci-failure-class';
@@ -203,6 +204,9 @@ function groupByPullRequest(batches: readonly BatchDto[]): PullRequestGroup[] {
     return root ? [{ root, members }] : [];
   });
 }
+
+const repoOf = (group: PullRequestGroup): string | null =>
+  group.members.find((batch) => batch.repo !== null)?.repo ?? null;
 
 /** The groups in watch order, starting after the one holding `after` while it is still watched. */
 function startingAfter(
@@ -1445,6 +1449,31 @@ export function createPrWatch(input: {
       await endFixesOfEndedPullRequests(ctx, endFixes, signal);
   }
 
+  /**
+   * Reads a round's pull requests: those of one repository in one query, made when the round reaches
+   * the first of them. Throws as the query did, or with the error GitHub answered about this one.
+   */
+  function readByRepository(groups: readonly PullRequestGroup[], signal: AbortSignal) {
+    const urls = new Map<string, string[]>();
+    for (const group of groups) {
+      const repo = repoOf(group);
+      const url = group.root.prUrl;
+      if (repo !== null && url !== null) urls.set(repo, [...(urls.get(repo) ?? []), url]);
+    }
+    const reads = new Map<string, Promise<ReadonlyMap<string, WatchedPullRequest>>>();
+    return async (repo: string, url: string) => {
+      const read =
+        reads.get(repo) ??
+        ctx.gh.watchPullRequests({ repo, urls: urls.get(repo) ?? [] }, ghCall(ctx, signal));
+      reads.set(repo, read);
+      const found = (await read).get(url);
+      if (found === undefined)
+        throw new GhError(GhFailure.Failed, `the read of ${repo} left out ${url}`);
+      if ('error' in found) throw found.error;
+      return found;
+    };
+  }
+
   async function readAll(signal: AbortSignal): Promise<void> {
     const recheck = recheckDue;
     recheckDue = false;
@@ -1461,15 +1490,17 @@ export function createPrWatch(input: {
     let ended: { readonly error: unknown; readonly at: BatchId } | null = null;
     let failed: { readonly error: unknown } | null = null;
     let answered = false;
+    const readPullRequest = readByRepository(groups, signal);
     // One pull request is read once, whoever shares it: a root batch and its fix batches.
-    for (const { root, members } of groups) {
+    for (const group of groups) {
+      const { root, members } = group;
       if (signal.aborted) return;
       if (ended !== null) {
         for (const batch of members)
           unanswered.push({ batch, next: unknown(batch, detailOf(ended.error)) });
         continue;
       }
-      const repo = members.find((batch) => batch.repo !== null)?.repo ?? null;
+      const repo = repoOf(group);
       if (repo === null || root.prUrl === null) {
         ctx.state.write((write) => {
           for (const batch of members)
@@ -1482,19 +1513,20 @@ export function createPrWatch(input: {
         });
         continue;
       }
-      let read: PullRequestStatus | null;
+      let found: Extract<WatchedPullRequest, { readonly status: unknown }>;
       try {
-        read = await ctx.gh.prStatus({ repo, ref: root.prUrl }, ghCall(ctx, signal));
+        found = await readPullRequest(repo, root.prUrl);
       } catch (error) {
         // Stopped: record nothing, the next daemon asks again.
         if (controller.signal.aborted) return;
-        logger.warn({ batchId: root.id, err: detailOf(error) }, 'gh pr view failed');
+        logger.warn({ batchId: root.id, err: detailOf(error) }, 'could not read a pull request');
         if (ghDown(error)) ended = { error, at: root.id };
         else failed ??= { error };
         for (const batch of members)
           unanswered.push({ batch, next: unknown(batch, detailOf(error)) });
         continue;
       }
+      const read = found.status;
       answered = true;
       // A pass's pull request, while the pass holds its tasks or in a local project, is read for
       // merged and closed only: nothing below runs for it.
@@ -1508,33 +1540,13 @@ export function createPrWatch(input: {
           queuePassSettle(ctx, passId, settleClosedPass);
         continue;
       }
-      // The checks GitHub requires of an open pull request's base. A read that fails leaves what the
-      // root holds: the status read above is still true.
-      let required: RequiredChecks | null = null;
-      if (read?.state === PrState.Open) {
-        try {
-          required = await ctx.gh.prRequiredChecks({ repo, url: root.prUrl }, ghCall(ctx, signal));
-        } catch (error) {
-          if (controller.signal.aborted) return;
-          logger.warn({ batchId: root.id, err: detailOf(error) }, 'gh pr checks failed');
-          if (ghDown(error)) ended = { error, at: root.id };
-        }
-      }
       // Whether the open pull request waits in its base's merge queue (null: unread, or not open). A
       // push to its branch takes it out of the queue, so while it is queued or unread nothing below
       // pushes to it, starts a watchdog or reruns a check for it.
-      let queue: boolean | null = null;
-      if (read?.state === PrState.Open) {
-        try {
-          queue = await ctx.gh.prInMergeQueue({ repo, url: root.prUrl }, ghCall(ctx, signal));
-        } catch (error) {
-          if (controller.signal.aborted) return;
-          logger.warn({ batchId: root.id, err: detailOf(error) }, 'gh api graphql failed');
-          if (ghDown(error)) ended = { error, at: root.id };
-        }
-      }
-      // A pull request the queue removed reads as a failed required check.
-      required = followQueue(root, read, required, queue);
+      const queue = found.queued;
+      // The checks GitHub requires of an open pull request's base; null (not open, or unread) leaves
+      // what the root holds. A pull request the queue removed reads as a failed required check.
+      const required = followQueue(root, read, found.required, queue);
       noteFlaky(root, read, required);
       // The failing checks 10db ran again once and waits on: no fix, and no card names them yet.
       let held: ReadonlySet<string> = new Set();

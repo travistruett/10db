@@ -607,7 +607,7 @@ describe('gh unavailable', () => {
     expect(h.cards()).toEqual([]);
   });
 
-  it('keeps shipping while prStatus fails', async () => {
+  it('keeps shipping while the pull request read fails', async () => {
     setup();
     const offline: Gh = {
       authStatus: () => h.gh.authStatus(),
@@ -631,9 +631,9 @@ describe('gh unavailable', () => {
       closePullRequest: (input) => h.gh.closePullRequest(input),
       prEditBase: (input) => h.gh.prEditBase(input),
       prEditBody: (input) => h.gh.prEditBody(input),
-      watchPullRequests: (input) => h.gh.watchPullRequests(input),
+      prStatus: (input) => h.gh.prStatus(input),
       rateLimits: () => h.gh.rateLimits(),
-      prStatus: () => Promise.reject(new GhError('failed', 'HTTP 502')),
+      watchPullRequests: () => Promise.reject(new GhError('failed', 'HTTP 502')),
     };
     const w = watcher({ ...h.ctx, gh: offline });
     subscribePrWatch(h.bus, w);
@@ -717,9 +717,9 @@ describe('restart and stop', () => {
       closePullRequest: (input) => h.gh.closePullRequest(input),
       prEditBase: (input) => h.gh.prEditBase(input),
       prEditBody: (input) => h.gh.prEditBody(input),
-      watchPullRequests: (input) => h.gh.watchPullRequests(input),
+      prStatus: (input) => h.gh.prStatus(input),
       rateLimits: () => h.gh.rateLimits(),
-      prStatus: (_input, call) =>
+      watchPullRequests: (_input, call) =>
         new Promise((_resolve, reject) => {
           entered = true;
           call.signal?.addEventListener('abort', () => {
