@@ -1,10 +1,5 @@
-import {
-  RESEARCH_INPUT_MAX,
-  type Effort,
-  type ProjectViewDto,
-  type ResearchRunDto,
-} from '@10db/contracts';
-import { Anchor, Box, Button, Chip, Group, Text, Tooltip } from '@mantine/core';
+import { RESEARCH_INPUT_MAX, type ProjectViewDto, type ResearchRunDto } from '@10db/contracts';
+import { Anchor, Box, Button, Group, Text, Tooltip } from '@mantine/core';
 import { useState, type ReactNode, type RefObject } from 'react';
 import { useStartResearchRun } from '../../daemon/radar-queries';
 import { useStartWatch } from '../../daemon/radar-topic-queries';
@@ -12,7 +7,8 @@ import { Composer } from '../../conversation/composer';
 import { applyDraftChange, type Draft, type DraftChange } from '../../conversation/drafts';
 import { ProjectsField } from '../../shell/project-picker';
 import { projectsOf, type CheckedAgainst } from './check-against';
-import { RadarModelChip } from './radar-model-chip';
+import { dropIdeaBox, keepIdeaBox } from './idea-box';
+import { CheckModelChip, type CheckPick } from './check-model-chip';
 import { ideaDraftBody, ideaQuestion, useCustomizeIdea, type TopicIdea } from './topic-idea';
 import { useRunAccount } from './run-account';
 
@@ -44,6 +40,7 @@ export function ResearchBox({
   secondary,
   idea,
   onIdea,
+  aside,
 }: {
   readonly projects: readonly ProjectViewDto[];
   readonly text: string;
@@ -57,6 +54,8 @@ export function ResearchBox({
   /** An Ideas pick the box holds: Watch weekly and Customize… show while there is one. */
   readonly idea: TopicIdea | null;
   readonly onIdea: (idea: TopicIdea) => void;
+  /** The right end of the row above the box (the guide link). */
+  readonly aside?: ReactNode;
 }) {
   const start = useStartResearchRun();
   const startWatch = useStartWatch();
@@ -65,14 +64,11 @@ export function ResearchBox({
   const tooLong = length > RESEARCH_INPUT_MAX;
   const body = projectsOf(checked, projects);
   const canStart = length > 0 && !tooLong && body !== null;
-  // Models belong to an account, so a pick is kept only for the account it was made under.
+  // One check is one run on one account: the chip lists every account's models, and a pick carries its account.
   const { projectId: modelProject, accountId } = useRunAccount(body, null);
-  const [pick, setPick] = useState<{
-    readonly accountId: string;
-    readonly model: string | null;
-    readonly effort: Effort | null;
-  } | null>(null);
-  const picked = pick !== null && pick.accountId === accountId ? pick : null;
+  const [picked, setPick] = useState<CheckPick | null>(null);
+  // Only a model from another account than the resolved one moves the run (and a weekly topic) off it.
+  const otherAccount = picked !== null && picked.accountId !== accountId ? picked.accountId : null;
   const [failure, setFailure] = useState<string | null>(null);
   const draft: Draft = { text, mentions: [], pictures: [] };
   /** The question the idea wrote into the box, so an edit to it can be told from the idea's own words. */
@@ -98,11 +94,14 @@ export function ResearchBox({
               objective: sent.text.trim() === asked(idea) ? null : sent.text.trim(),
               model: picked?.model ?? null,
               effort: picked?.effort ?? null,
+              accountId: otherAccount,
             })
           : await start.mutateAsync({
               text: sent.text.trim(),
               projects: body,
-              ...(picked === null ? {} : { model: picked.model, effort: picked.effort }),
+              ...(picked === null
+                ? {}
+                : { model: picked.model, effort: picked.effort, accountId: otherAccount }),
             });
       onStarted(run);
     } catch (error) {
@@ -114,95 +113,112 @@ export function ResearchBox({
   const reason = tooLong ? TOO_LONG : body === null ? 'Pick a project to check against.' : null;
   return (
     <Box component="section" aria-label="Check">
-      <Box px="md" pb={4}>
+      <Group justify="space-between" wrap="nowrap" pb={8}>
         <ProjectsField
           projects={projects}
           value={checked}
           onChange={onChecked}
           ariaLabel="Project to check against"
         />
-      </Box>
-      <Composer
-        draft={draft}
-        onDraft={(change: DraftChange) => {
-          setFailure(null);
-          onText(applyDraftChange(draft, change).text);
-        }}
-        error={failure}
-        capabilities={{ images: [] }}
-        phase={PHASE}
-        disabledReason={reason}
-        label="What to research"
-        inputRef={fieldRef}
-        onSend={submit}
-        onStop={() => undefined}
-        modelControl={
-          <RadarModelChip
-            projectId={modelProject}
-            accountId={accountId}
-            model={picked?.model ?? null}
-            effort={picked?.effort ?? null}
-            onPick={(model, effort) => {
-              if (accountId !== null) setPick({ accountId, model, effort });
-            }}
-          />
-        }
-        actions={
-          <>
-            {idea === null ? null : (
-              <Group gap="sm" wrap="nowrap">
-                <Anchor
-                  component="button"
-                  type="button"
+        {aside}
+      </Group>
+      {/* The composer insets its own card by the gutter; the box and the reports below share one edge. */}
+      <Box mx="calc(var(--mantine-spacing-md) * -1)">
+        <Composer
+          draft={draft}
+          onDraft={(change: DraftChange) => {
+            setFailure(null);
+            onText(applyDraftChange(draft, change).text);
+          }}
+          error={failure}
+          capabilities={{ images: [] }}
+          phase={PHASE}
+          disabledReason={reason}
+          label="What to research"
+          inputRef={fieldRef}
+          onSend={submit}
+          onStop={() => undefined}
+          modelControl={
+            <CheckModelChip
+              projectId={modelProject}
+              accountId={accountId}
+              pick={picked}
+              onPick={setPick}
+            />
+          }
+          actions={
+            <>
+              {idea === null ? null : (
+                <Group gap="sm" wrap="nowrap">
+                  <Anchor
+                    component="button"
+                    type="button"
+                    size="sm"
+                    c="dimmed"
+                    onClick={() => {
+                      keepIdeaBox({ text, idea, checked });
+                      customize(idea).catch((error: unknown) => {
+                        dropIdeaBox();
+                        setFailure(error instanceof Error ? error.message : String(error));
+                      });
+                    }}
+                  >
+                    Customize…
+                  </Anchor>
+                  {/* A toggle button, not a switch (its off track is the composer's own colour and reads as a dot)
+                    or a chip (its check icon shifts the text): the accent border and text say it is on. */}
+                  <Button
+                    variant="default"
+                    size="compact-sm"
+                    aria-pressed={idea.watch}
+                    style={
+                      idea.watch
+                        ? {
+                            borderColor: 'var(--mantine-primary-color-filled)',
+                            color: 'var(--mantine-primary-color-filled)',
+                          }
+                        : {}
+                    }
+                    onClick={() => {
+                      onIdea({ ...idea, watch: !idea.watch });
+                    }}
+                  >
+                    Watch weekly
+                  </Button>
+                </Group>
+              )}
+              {secondary}
+              <Tooltip label="⌘↵" openDelay={500}>
+                <Button
+                  variant="light"
                   size="sm"
-                  c="dimmed"
+                  style={{
+                    border: `1px solid ${canStart ? 'var(--mantine-primary-color-filled)' : 'var(--mantine-color-default-border)'}`,
+                  }}
+                  disabled={!canStart}
+                  loading={start.isPending || startWatch.isPending}
                   onClick={() => {
-                    customize(idea).catch((error: unknown) => {
-                      setFailure(error instanceof Error ? error.message : String(error));
+                    // As the composer sends: the words leave the input and come back if the run is refused.
+                    onText('');
+                    submit(draft).catch(() => {
+                      onText(draft.text);
                     });
                   }}
                 >
-                  Customize…
-                </Anchor>
-                {/* A chip, not a switch: a switch's off track is the composer's own colour and reads as a dot. */}
-                <Chip
-                  size="sm"
-                  variant="outline"
-                  checked={idea.watch}
-                  onChange={(checked) => {
-                    onIdea({ ...idea, watch: checked });
-                  }}
-                >
-                  Watch weekly
-                </Chip>
-              </Group>
-            )}
-            {secondary}
-            <Tooltip label="⌘↵" openDelay={500}>
-              <Button
-                disabled={!canStart}
-                loading={start.isPending || startWatch.isPending}
-                onClick={() => {
-                  // As the composer sends: the words leave the input and come back if the run is refused.
-                  onText('');
-                  submit(draft).catch(() => {
-                    onText(draft.text);
-                  });
-                }}
-              >
-                Check
-              </Button>
-            </Tooltip>
-          </>
-        }
-        notes={
-          length > COUNT_FROM && !tooLong ? (
-            <Text size="xs" c="dimmed" aria-live="polite">
-              {`${length.toLocaleString('en-US')} of ${RESEARCH_INPUT_MAX.toLocaleString('en-US')} characters`}
-            </Text>
-          ) : null
-        }
-      />
+                  Check
+                </Button>
+              </Tooltip>
+            </>
+          }
+          notes={
+            length > COUNT_FROM && !tooLong ? (
+              <Text size="xs" c="dimmed" aria-live="polite">
+                {`${length.toLocaleString('en-US')} of ${RESEARCH_INPUT_MAX.toLocaleString('en-US')} characters`}
+              </Text>
+            ) : null
+          }
+        />
+      </Box>
     </Box>
   );
 }

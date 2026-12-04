@@ -14,13 +14,6 @@
   overflow: hidden;
 }
 
-.scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 12px var(--surface-drawer-inset, 24px) 12px;
-}
-
 .thread {
   flex: 1;
   min-height: 0;

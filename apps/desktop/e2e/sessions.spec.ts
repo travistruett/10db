@@ -1170,20 +1170,34 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await newTopic.getByRole('button', { name: /^Mantine releases/ }).click();
   await expect(newTopic).toHaveCount(0);
   await expect(box).toHaveValue(
-    'What changed in Mantine since 9.8.0 that matters to sessions-radar?',
+    "What's changed in Mantine since the version sessions-radar pins (9.8.0 today), and does any of it matter?",
   );
-  await expect(page.getByRole('checkbox', { name: 'Watch weekly' })).not.toBeChecked();
+  await expect(page.getByRole('button', { name: 'Watch weekly' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
   await page.getByRole('button', { name: 'Customize…' }).click();
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(
     'Mantine releases',
     { timeout: 60_000 },
   );
-  await page.getByRole('button', { name: 'Discard Draft' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Discard Draft' }).click();
+  // Back drops the draft and returns to Home with the box as it was: the idea's question and its toggle.
+  await page.getByRole('button', { name: 'Back to Check' }).click();
   await expect(page).toHaveURL(/\/radar$/);
+  // The draft the idea made is gone from the panel.
+  await expect(
+    page.getByRole('navigation', { name: 'Radar panel' }).getByText('Mantine releases'),
+  ).toHaveCount(0);
+  await expect(box).toHaveValue(
+    "What's changed in Mantine since the version sessions-radar pins (9.8.0 today), and does any of it matter?",
+  );
+  await expect(page.getByRole('button', { name: 'Watch weekly' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
   // Clearing the box drops the idea and its toggle.
   await box.fill('');
-  await expect(page.getByRole('checkbox', { name: 'Watch weekly' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Watch weekly' })).toHaveCount(0);
   await expect(page.getByText('Nothing to read yet')).toHaveCount(0);
   // The project field starts on the rail's project. A press on a row picks only that row, so picking another
   // project never quietly checks two; a row's tick adds it to the others.
@@ -1196,7 +1210,7 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await page.getByRole('option').filter({ hasText: 'sessions-radar' }).click();
   await expect(field).toContainText('sessions-radar');
   await expect(field).not.toContainText('projects');
-  // The model chip is the Sessions one, over the project's account; it stays for All projects, whose run the daemon resolves to a first project and Settings › Radar's account.
+  // The model chip lists every connected account's models (with one account, the Sessions chip); it stays for All projects, whose run the daemon resolves to a first project and Settings › Radar's account.
   const chip = page
     .getByRole('region', { name: 'Check' })
     .getByRole('button', { name: 'Model and effort' });
@@ -1567,8 +1581,11 @@ test('Radar: a question in Check files a report, its finding becomes a task that
     .getByRole('dialog', { name: 'New Topic' })
     .getByRole('button', { name: /^Mantine releases/ })
     .click();
-  await page.getByText('Watch weekly', { exact: true }).click();
-  await expect(page.getByRole('checkbox', { name: 'Watch weekly' })).toBeChecked();
+  await page.getByRole('button', { name: 'Watch weekly' }).click();
+  await expect(page.getByRole('button', { name: 'Watch weekly' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await page
     .getByRole('region', { name: 'Check' })
     .getByRole('button', { name: 'Check', exact: true })

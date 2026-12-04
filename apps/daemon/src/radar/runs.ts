@@ -10,6 +10,7 @@ import {
   ResearchSearchMode,
   ResearchTrigger,
   TellMe,
+  type AccountId,
   type ConversationId,
   type Effort,
   type FileReportInput,
@@ -24,6 +25,7 @@ import {
 import {
   addResearchRunTokens,
   failResearchRun,
+  findAccountRow,
   fileResearchReport,
   getProject,
   getRadarSettings,
@@ -82,6 +84,8 @@ export interface RunStart {
   /** The model and effort the run asks for; a topic's run takes its topic's, null is the account's default. */
   readonly model?: string | null;
   readonly effort?: Effort | null;
+  /** The account the run is billed to, when the builder picked one; an unknown account is refused. */
+  readonly accountId?: AccountId | null;
 }
 
 export interface RadarRuns {
@@ -218,6 +222,9 @@ export function createRadarRuns(deps: RadarRunsDeps): RadarRuns {
     if (first === undefined)
       throw new InvalidError('Add a project before asking Radar to check one.');
     const all = 'all' in spec.projects;
+    const own = spec.accountId ?? null;
+    if (own !== null && findAccountRow(state.db, own)?.archived !== false)
+      throw new InvalidError('That account is not connected. Pick another model.');
     const topic = spec.topicId === undefined ? null : getResearchTopic(state.db, spec.topicId);
     const { run, conversationId } = state.write((ctx) => {
       const row = insertResearchRun(ctx, {
@@ -230,6 +237,7 @@ export function createRadarRuns(deps: RadarRunsDeps): RadarRuns {
         searchMode: ResearchSearchMode.None,
         model: spec.model !== undefined ? spec.model : (topic?.model ?? null),
         effort: spec.effort !== undefined ? spec.effort : (topic?.effort ?? null),
+        accountId: spec.accountId ?? null,
       });
       const conv = insertConversation(ctx, {
         projectId: first.id,
@@ -277,6 +285,7 @@ export function createRadarRuns(deps: RadarRunsDeps): RadarRuns {
         projects: body.projects,
         ...(body.model === undefined ? {} : { model: body.model }),
         ...(body.effort === undefined ? {} : { effort: body.effort }),
+        ...(body.accountId === undefined ? {} : { accountId: body.accountId }),
       }),
 
     begin,

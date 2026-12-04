@@ -59,3 +59,6 @@
   seeds `CommandExecutionRequestApprovalResponse`. Whether Codex's hook runs before the approval, which
   `allow_chat`'s memory relies on, is checked by the manual row in `test/chat-write-codex.live.test.ts`; if it
   does not, the same command asks every time, which is safe.
+- **`granular` is experimental in Codex:** app-server accepts it only from a client that declares
+  `experimentalApi` at `initialize` (`CODEX_INITIALIZE`), and Codex may change experimental surface without notice.
+  The `codex.live.test.ts` row that starts a chat that can escalate is the check on each Codex bump.
