@@ -2845,6 +2845,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     jobs: deliveryJobs,
     gate,
     gateWaits: queueWaits,
+    holdWaits: queueWaits,
     crashes: gateCrashes,
     baseUpdates,
     migrationsBase,
@@ -4276,6 +4277,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       0,
       midSessionWork(state.db, deliveryJobs, shape, { waitingOnCard: false }) -
         updateDrain.parked() -
+        // A lane held for load before the drain began waits at the load guard, not the drain: it has
+        // begun nothing either, and counting it would let one overloaded Mac freeze the whole update.
+        (startHold.parked() - startHold.parkedAt(updateDrain)) -
         installHold.parked(),
     );
     return {

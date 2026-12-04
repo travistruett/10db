@@ -146,12 +146,27 @@ export function createGateSlots(initialLimit: number): GateSlots {
   };
 }
 
+/** What holds new work back, for a lane to say it is held. */
+export const HoldKind = { Overload: 'overload', Update: 'update' } as const;
+export type HoldKind = (typeof HoldKind)[keyof typeof HoldKind];
+
+/** Which hold is on and since when. */
+export interface HoldReason {
+  readonly kind: HoldKind;
+  readonly since: Date;
+}
+
 /** Holds new work back: the load guard is one, while the Mac is overloaded. */
 export interface Hold {
   /** Whether it holds now: `untilClear` can't say without waiting. */
   holding(): boolean;
-  /** Resolves true once work may start, and false when `signal` aborts first. */
-  untilClear(signal?: AbortSignal): Promise<boolean>;
+  /**
+   * Resolves true once work may start, and false when `signal` aborts first. `onHeld` is told each
+   * hold the caller is made to wait for, so a caller held by two in turn can say which one now.
+   */
+  untilClear(signal?: AbortSignal, onHeld?: (reason: HoldReason) => void): Promise<boolean>;
+  /** The hold that is on now, or null when none is or this one can't say which it is. */
+  reason?(): HoldReason | null;
 }
 
 export interface LimitGatesOptions {
