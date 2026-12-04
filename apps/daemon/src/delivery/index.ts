@@ -159,7 +159,7 @@ export { baseVerdictOf, gatedBaseOf, judgeGateFailure, recordBaseVerdict } from 
 export { createBaseRedResume } from './base-red-resume';
 export { GateFailureClass } from './gate-failure-class';
 export { createWorktreeCardAnswers } from './worktree-card';
-export { resolveBranchReadyCards } from './branch-ready';
+export { resolveBranchReadyCards, resumeRestoredBatch } from './branch-ready';
 export {
   resolveCoveredFindingCards,
   resolveFinishedFailedCards,

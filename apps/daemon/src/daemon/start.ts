@@ -278,6 +278,7 @@ import {
   flagWorktreeMissing,
   flagWrongBranch,
   resolveBranchReadyCards,
+  resumeRestoredBatch,
   moveRetiredLandings,
   createPassCopyRuns,
   openPass,
@@ -2945,6 +2946,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     onBranchReady: (batch) => {
       resolveBranchReadyCards({ db, git, inbox }, batch).catch((error: unknown) => {
         logger.warn({ err: error, batchId: batch.id }, 'could not close a wrong-branch card');
+      });
+    },
+    onBranchRestored: (batch) => {
+      resumeRestoredBatch({ db, git, inbox, shipper, logger }, batch).catch((error: unknown) => {
+        logger.warn(
+          { err: error, batchId: batch.id },
+          'could not retry a batch back on its branch',
+        );
       });
     },
     onWorktreeMissing: (batch, path) => {

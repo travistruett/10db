@@ -105,7 +105,10 @@ function notShippedReason(batch: Batch): BlockedReason {
   const retry = 'then Retry from the task, or Abandon its batch';
   switch (batch.failure) {
     case BatchFailure.WrongBranch:
-      return { why, next: `Switch the folder back to ${batch.branch ?? 'its branch'}, ${retry}` };
+      return {
+        why,
+        next: `Switch the folder back to ${batch.branch ?? 'its branch'} and it resumes by itself; if it stays, Retry from the task, or Abandon its batch`,
+      };
     case BatchFailure.DirtyCheckout:
       return { why, next: `Commit or discard the changes, ${retry}` };
     case BatchFailure.InterruptedLanding:

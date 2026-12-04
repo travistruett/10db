@@ -29,6 +29,7 @@ import {
   createBatchStarter,
   createKeptWorkGate,
   recoverBatches,
+  resumeRestoredBatch,
   type DeliveryJobs,
 } from './index';
 
@@ -214,7 +215,7 @@ describe('recoverBatches', () => {
     expect(getAppSetting(h.store.db, cuttingTasksKey(cutting.id))).toBeUndefined();
   });
 
-  it('fails an unfinished batch whose branch is not checked out, and launches nothing in it', async () => {
+  it('fails an unfinished batch off its branch, launches nothing in it, and retries it once the branch is back', async () => {
     h = createDeliveryHarness({}, { trigger: false });
     const batch = await openBatch();
     h.git$('switch', '-q', 'main');
@@ -228,6 +229,7 @@ describe('recoverBatches', () => {
       `failed: checkout is on main, the work's branch is ${batch.branch ?? ''}`,
     );
     const launched: string[] = [];
+    const resumed: Promise<void>[] = [];
     const scheduler = createScheduler({
       folderHold: h.ctx.folderHold,
       keptWork: createKeptWorkGate(h.ctx),
@@ -248,11 +250,47 @@ describe('recoverBatches', () => {
       accounts: { blocked: () => null, isPaused: () => false, prepare: () => undefined },
       branches: h.git,
       onWrongBranch: () => undefined,
+      onBranchRestored: (restored) => {
+        resumed.push(
+          resumeRestoredBatch(
+            {
+              db: h.store.db,
+              git: h.git,
+              inbox: h.inbox,
+              shipper: h.shipper,
+              logger: silentLogger,
+            },
+            restored,
+          ),
+        );
+      },
       onWorktreeMissing: () => undefined,
     });
     expect(await scheduler.tick()).toBe(0);
     await scheduler.idle();
     expect(launched).toEqual([]);
+    expect(resumed).toEqual([]);
+
+    h.git$('switch', '-q', batch.branch ?? '');
+    await scheduler.tick();
+    await Promise.all(resumed);
+    expect(getBatch(h.store.db, batch.id)).toMatchObject({ state: 'OPEN', failure: null });
+    expect(h.cards()).toEqual([]);
+
+    // One return is one retry: a batch that fails again with the branch checked out waits.
+    const failAgain = () =>
+      h.state.write((c) =>
+        transitionBatch(c, batch.id, { to: 'FAILED', patch: { failure: 'wrong_branch' } }),
+      );
+    failAgain();
+    await scheduler.tick();
+    expect(resumed).toHaveLength(1);
+    h.git$('switch', '-q', 'main');
+    await scheduler.tick();
+    h.git$('switch', '-q', batch.branch ?? '');
+    await scheduler.tick();
+    await Promise.all(resumed);
+    expect(resumed).toHaveLength(2);
   });
 
   it('finishes a batch left in SHIPPING at any step with one PR and the same pushed SHA', async () => {
