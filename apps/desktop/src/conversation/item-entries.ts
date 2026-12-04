@@ -171,7 +171,7 @@ export function itemEntry(
         ? {
             kind: 'divider',
             id,
-            text: 'These waited through a restart. Nothing was sent.',
+            text: 'The session stopped before these were sent.',
             action: { label: 'Send Now', onClick: opts.sendNow },
           }
         : null;

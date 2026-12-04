@@ -3,7 +3,7 @@ import type { SupportedAccountKind } from '@10db/contracts';
 import { z } from 'zod';
 import { systemClock, type Clock } from '../clock';
 import type { Logger } from '../log';
-import { CODEX_CLIENT_INFO, type CodexCall } from './codex-account-read';
+import { CODEX_INITIALIZE, type CodexCall } from './codex-account-read';
 import { PORT_IN_USE } from './codex-connect';
 import {
   codexChildHome,
@@ -143,7 +143,7 @@ export async function openCodexHome(
     }, startMs);
   });
   const start = (async () => {
-    await rpc.call('initialize', { clientInfo: CODEX_CLIENT_INFO }, InitializeResponse);
+    await rpc.call('initialize', CODEX_INITIALIZE, InitializeResponse);
     rpc.notify('initialized');
     return rpc.call(
       'thread/start',

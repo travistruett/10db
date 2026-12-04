@@ -1,6 +1,7 @@
 import { knownEfforts } from '@10db/contracts';
 import type { z } from 'zod';
 import type { SeenAccount } from './account-check';
+import type { InitializeParams } from './codex-generated/ts/InitializeParams';
 import { AccountReadResponse, ModelListResponse, RateLimitsReadResponse } from './codex-protocol';
 import { AccountProbeError } from './types';
 
@@ -8,7 +9,17 @@ import { AccountProbeError } from './types';
 export type CodexCall = <T>(method: string, params: unknown, schema: z.ZodType<T>) => Promise<T>;
 
 /** Who 10db tells `codex app-server` it is. */
-export const CODEX_CLIENT_INFO = { name: '10db', title: '10db', version: '1' } as const;
+const CODEX_CLIENT_INFO = { name: '10db', title: '10db', version: '1' } as const;
+
+/**
+ * The `initialize` params of every app-server 10db starts. Codex accepts the granular approval policy a
+ * chat that can escalate sends only from a client that declares `experimentalApi`, and the thread
+ * read-back's `activePermissionProfile` is an experimental field too.
+ */
+export const CODEX_INITIALIZE = {
+  clientInfo: CODEX_CLIENT_INFO,
+  capabilities: { experimentalApi: true, requestAttestation: false },
+} as const satisfies InitializeParams;
 
 const NOTHING: SeenAccount = {
   email: undefined,

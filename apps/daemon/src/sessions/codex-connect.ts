@@ -2,7 +2,7 @@ import { isSignInUrl } from '@10db/contracts';
 import { z } from 'zod';
 import { systemClock, type Clock } from '../clock';
 import type { Logger } from '../log';
-import { CODEX_CLIENT_INFO } from './codex-account-read';
+import { CODEX_INITIALIZE } from './codex-account-read';
 import { InitializeResponse } from './codex-protocol';
 import { stopLoginProcess } from './login-stop';
 import {
@@ -141,7 +141,7 @@ export async function startCodexLogin(
     }, START_MS);
   });
   const start = (async () => {
-    await rpc.call('initialize', { clientInfo: CODEX_CLIENT_INFO }, InitializeResponse);
+    await rpc.call('initialize', CODEX_INITIALIZE, InitializeResponse);
     rpc.notify('initialized');
     return rpc.call('account/login/start', { type: 'chatgpt' }, LoginStartResponse);
   })();
