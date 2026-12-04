@@ -91,6 +91,11 @@ import {
   Urgency,
   HandoffArm,
   HandoffCause,
+  BAND_ARMS,
+  BAND_MIN_WINDOW_TOKENS,
+  CheckpointKind,
+  learnsBand,
+  type KeepAnswer,
 } from '@10db/contracts';
 import {
   approvedLines,
@@ -149,6 +154,7 @@ import {
   retryLimitSourceOf,
   insertPassTurn,
   insertSession,
+  setKeepReason,
   setSessionLimitShare,
   insertSource,
   ensureTaskConversation,
@@ -221,6 +227,10 @@ import {
 import {
   BACKGROUND_DONE_NUDGE,
   BACKGROUND_DONE_NUDGE_READ_ONLY,
+  BAND_KEPT_BEFORE,
+  bandFirmNudge,
+  bandKeptAnswer,
+  bandSoftNudge,
   briefedFromHandoff,
   buildContextPack,
   buildSessionPrompt,
@@ -250,7 +260,19 @@ import {
 } from '../linear';
 import { linksForSession, placeAttachments } from '../attachments';
 import { handoffStands, nextUnaskedRun, workLeftIn, type UnaskedRun } from './handoff-rule';
-import { BAND_MIN_WINDOW_TOKENS, isReorientAct, linesNewlyCrossed } from './handoff-measures';
+import {
+  BandAction,
+  bandLine,
+  bandLines,
+  BandState,
+  bandStep,
+  isBandArm,
+  restoredBand,
+  takesBand,
+  type BandLines,
+  type BandStep,
+} from './band';
+import { isReorientAct, linesNewlyCrossed } from './handoff-measures';
 import {
   ceilingLimit,
   createPlanMeter,
@@ -377,6 +399,7 @@ import {
 import type { Judge } from '../judge';
 import type { Logger } from '../log';
 import {
+  KEEP_NOT_OFFERED,
   mintSessionToken,
   parkedClaims,
   queuedBehind,
@@ -1309,8 +1332,17 @@ interface Control {
   done: Promise<void>;
 }
 
+/** The band a session runs. `kept` is whether its conversation has kept its context once. */
+interface SessionBand {
+  readonly lines: BandLines;
+  state: BandState;
+  kept: boolean;
+}
+
 /** Per-session mutable state, kept in one object so callbacks and the event loop share it. */
 interface SessionState {
+  /** Chosen at the first context reading; null before it, and on the percent path. */
+  band: SessionBand | null;
   providerSessionId: string | null;
   handoffRequested: boolean;
   /**
@@ -4731,6 +4763,8 @@ export function createRunner(opts: RunnerOptions): Runner {
           ...(action !== row.nextAction ? { nextAction: action } : {}),
         });
         recordEvalSnapshot(ctx, id, evalSnapshot);
+        // A resumed conversation that kept its context once is not offered the choice again.
+        if (typeof resumed?.keepReason === 'string') setKeepReason(ctx, s.id, resumed.keepReason);
         // The message the session starts from starts the page's turn, unless one is open.
         if (pass)
           startTurn(ctx, {
@@ -4769,6 +4803,7 @@ export function createRunner(opts: RunnerOptions): Runner {
 
     const abort = new AbortController();
     const st: SessionState = {
+      band: null,
       providerSessionId: resumeId,
       handoffRequested: false,
       handoffAskedByTool: false,
@@ -4816,17 +4851,34 @@ export function createRunner(opts: RunnerOptions): Runner {
       });
     };
     /**
-     * Records what a context reading measures, apart from the handoff it may ask for: the session's
-     * peak, the percent arm for a window too small for a band, and each line the workstream first
-     * crosses with what it had spent by then. Written only when one of them changed.
+     * Picks, at the session's first reading, whether it runs its workstream's band. True when the arm
+     * names a band this session can't run, so the workstream is marked percent.
      */
-    const recordContextMeasures = (reading: {
-      readonly totalTokens: number;
-      readonly maxTokens: number;
-    }): void => {
+    const chooseBand = (maxTokens: number): boolean => {
+      const arm = getWorkstreamRow(db, id).handoffArm;
+      if (!isBandArm(arm)) return false;
+      if (!takesBand({ learns: learnsBand(project), maxTokens, pass: pass !== null })) return true;
+      const baselineTokens =
+        st.briefingBaselinePct === null ? null : (st.briefingBaselinePct / 100) * maxTokens;
+      st.band = {
+        lines: bandLines(BAND_ARMS[arm], baselineTokens),
+        state: BandState.Below,
+        kept: getSession(db, session.id).keepReason !== null,
+      };
+      return false;
+    };
+    /**
+     * Records what a context reading measures, apart from the handoff it may ask for: the session's
+     * peak, the percent arm for a workstream whose session runs no band, and each line the workstream
+     * first crosses with what it had spent by then. Written only when one of them changed.
+     */
+    const recordContextMeasures = (
+      reading: { readonly totalTokens: number; readonly maxTokens: number },
+      leftBand: boolean,
+    ): void => {
       const peakRose = st.peakContextTokens === null || reading.totalTokens > st.peakContextTokens;
-      const markArm =
-        !st.armMarked && reading.maxTokens > 0 && reading.maxTokens < BAND_MIN_WINDOW_TOKENS;
+      const smallWindow = reading.maxTokens > 0 && reading.maxTokens < BAND_MIN_WINDOW_TOKENS;
+      const markArm = !st.armMarked && (leftBand || smallWindow);
       const lines = linesNewlyCrossed(reading.totalTokens, st.crossed);
       if (!peakRose && !markArm && lines.length === 0) return;
       const peak = peakRose ? reading.totalTokens : st.peakContextTokens;
@@ -4994,7 +5046,25 @@ export function createRunner(opts: RunnerOptions): Runner {
           });
         }, YIELD_HANDOFF_MS);
       },
-      handoffCause: () => (st.handoffRequested ? st.handoffCause : null),
+      handoffCause: () => {
+        if (st.handoffRequested) return st.handoffCause;
+        // A session that kept its context and hands off early is still handing off for its context.
+        return st.band?.kept === true ? HandoffCause.Context : null;
+      },
+      checkpoint: (kind) => {
+        // A session with no band has no checkpoint.
+        if (!rulingBand()) return;
+        void reachCheckpoint(kind).catch((error: unknown) => {
+          log.warn({ err: error }, 'a checkpoint could not be read');
+        });
+      },
+      handoffWritten: () => {
+        // A session whose handoff is recorded is asked nothing more by its band.
+        const band = rulingBand();
+        if (band)
+          takeBandStep(band, bandStep(band.state, { kind: 'write_handoff' }), 'wrote its handoff');
+      },
+      keepContext: (reason) => keepContext(reason),
       // Codex's code mode answers a script text only, so the pictures a tool returned reach its model as a
       // message steered into the turn instead. The message carries 10db's own caption, never the tool's text:
       // that text can hold what a page or file says, and it already reaches the model as the tool's result.
@@ -5410,9 +5480,32 @@ export function createRunner(opts: RunnerOptions): Runner {
     };
     /** Whether the thread has been told this fresh session began. */
     let noticed = false;
-    /** Asks the session to hand off, once: its context filled, or its account neared its usage limit. */
-    const requestHandoff = (cause: HandoffCause, reason: string): void => {
-      if (st.handoffRequested || st.outcome) return;
+    /** Marks the session asked to hand off, and its workstream as handing off. */
+    const markAsked = (cause: HandoffCause, reason: string): void => {
+      st.handoffRequested = true;
+      st.handoffCause = cause;
+      opts.state.write((ctx) => {
+        if (getWorkstreamRow(ctx.tx, id).state === S.Running)
+          transitionWorkstream(ctx, id, { to: S.HandingOff, fence: ctl.fence, reason });
+      });
+    };
+    /**
+     * Asks the session to hand off, once: its context filled, or its account neared its usage limit.
+     * `editNudge` is what a session that edits is told.
+     */
+    const requestHandoff = (
+      cause: HandoffCause,
+      reason: string,
+      editNudge: string = NUDGES[cause].edit,
+    ): void => {
+      if (st.outcome) return;
+      // From an account's ask on, the percent rule's words tell the handoff and the band says no more,
+      // even when the band asked first: its keep would leave the session on the limited account.
+      if (cause === HandoffCause.Account && st.band) {
+        st.band.state = bandStep(st.band.state, { kind: 'account' }).next;
+        if (st.handoffRequested) st.handoffCause = HandoffCause.Account;
+      }
+      if (st.handoffRequested) return;
       // A pass task's session between turns is closed, not nudged: a nudge would be a turn nobody
       // wrote. Its next message starts a session where the project is then (Workbench spec §6.2).
       if (pass && !openPassTurn(db, task.id)) {
@@ -5422,15 +5515,97 @@ export function createRunner(opts: RunnerOptions): Runner {
         void handle.stop();
         return;
       }
-      st.handoffRequested = true;
-      st.handoffCause = cause;
-      opts.state.write((ctx) => {
-        if (getWorkstreamRow(ctx.tx, id).state === S.Running)
-          transitionWorkstream(ctx, id, { to: S.HandingOff, fence: ctl.fence, reason });
-      });
-      handle.send(readOnly ? NUDGES[cause].readOnly : NUDGES[cause].edit);
+      markAsked(cause, reason);
+      handle.send(readOnly ? NUDGES[cause].readOnly : editNudge);
     };
     ctl.requestHandoff = requestHandoff;
+
+    /** The band while it decides the session's handoff: an account's handoff runs without it. */
+    const rulingBand = (): SessionBand | null =>
+      st.handoffCause === HandoffCause.Account ? null : st.band;
+    /** Asks for the handoff now, whether or not the session was asked before, in `nudge`'s words. */
+    const askNow = (reason: string, nudge: string): void => {
+      if (!st.handoffRequested) markAsked(HandoffCause.Context, reason);
+      st.firmSent = true;
+      handle.send(nudge);
+    };
+    /**
+     * Moves the band to the step's state and does what the step asks. `why` is the reason of the
+     * handoff asked for, or the session's own for keeping its context.
+     */
+    const takeBandStep = (band: SessionBand, step: BandStep, why: string): void => {
+      if (st.outcome) return;
+      band.state = step.next;
+      switch (step.action) {
+        case BandAction.SoftNudge:
+          requestHandoff(HandoffCause.Context, why, bandSoftNudge(band.lines));
+          return;
+        case BandAction.FirmNudge:
+          askNow(why, bandFirmNudge(band.lines));
+          return;
+        case BandAction.StopNudge:
+          askNow(why, HANDOFF_FIRM_NUDGE);
+          return;
+        case BandAction.Keep:
+          opts.state.write((ctx) => {
+            setKeepReason(ctx, session.id, why);
+            if (getWorkstreamRow(ctx.tx, id).state === S.HandingOff)
+              transitionWorkstream(ctx, id, {
+                to: S.Running,
+                fence: ctl.fence,
+                reason: 'kept its context',
+              });
+          });
+          st.handoffRequested = false;
+          st.firmSent = false;
+          band.kept = true;
+          return;
+        case BandAction.RefuseKeep:
+        case BandAction.None:
+          return;
+      }
+    };
+    /**
+     * A commit is a checkpoint only when it left nothing of the session's uncommitted. Reading that
+     * takes a while, so the session is looked at again as it is once git answers.
+     */
+    const reachCheckpoint = async (kind: CheckpointKind): Promise<void> => {
+      if (
+        kind === CheckpointKind.Commit &&
+        (await claimedChanges(getWorkstreamRow(db, id))).length > 0
+      )
+        return;
+      const band = rulingBand();
+      if (!band || !opts.live.get(session.id)) return;
+      takeBandStep(band, bandStep(band.state, { kind: 'checkpoint' }), `${kind} checkpoint`);
+    };
+    const keepContext = (reason: string): KeepAnswer => {
+      const band = rulingBand();
+      if (!band || st.outcome) return KEEP_NOT_OFFERED;
+      const keptBefore = getSession(db, session.id).keepReason !== null;
+      const step = bandStep(band.state, { kind: 'keep', keptBefore });
+      if (step.action !== BandAction.Keep) return keptBefore ? BAND_KEPT_BEFORE : KEEP_NOT_OFFERED;
+      takeBandStep(band, step, reason);
+      return bandKeptAnswer(band.lines);
+    };
+    /**
+     * The firm nudge owed to a turn that ended with its handoff unwritten, or null when none is. A
+     * band owes one only where its own rule says so.
+     */
+    const turnEndNudge = (): (() => void) | null => {
+      if (!st.handoffRequested || st.firmSent) return null;
+      const band = rulingBand();
+      if (!band)
+        return () => {
+          st.firmSent = true;
+          handle.send(NUDGES[st.handoffCause].firm);
+        };
+      const step = bandStep(band.state, { kind: 'turn_end' });
+      if (step.action !== BandAction.FirmNudge) return null;
+      return () => {
+        takeBandStep(band, step, 'turn ended with no handoff');
+      };
+    };
 
     /** Ids of the tool calls the live line has named, so each is named once; the newest are kept. */
     const seenCalls = new Set<string>();
@@ -5643,6 +5818,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             // also checks the run's fence, so a repeat checks it with a read: a session a newer
             // lease fenced off is noticed on its next reading, changed or not.
             let changed = st.contextPct !== event.percentage;
+            const first = st.contextPct === null;
             if (!changed && getWorkstreamRow(db, id).fence !== ctl.fence)
               throw new StaleFenceError(id);
             st.contextPct = event.percentage;
@@ -5665,17 +5841,32 @@ export function createRunner(opts: RunnerOptions): Runner {
                   data: { workstreamId: id, percentage: event.percentage },
                 });
               });
-            // Only a briefing can start near the line, so only a conversation that began from one has
-            // its working room measured from the baseline; a resumed session hands off where the
-            // conversation it continues would.
-            const { handoffAt, nudgeAt } = handoffLines(project, st.briefingBaselinePct);
-            if (!st.handoffRequested && event.percentage >= handoffAt) {
-              requestHandoff('context', `context at ${String(event.percentage)}%`);
-            } else if (st.handoffRequested && !st.firmSent && event.percentage >= nudgeAt) {
-              st.firmSent = true;
-              handle.send(NUDGES[st.handoffCause].firm);
+            // The first reading says how large the window is, so it settles how the session is told.
+            const leftBand = first && chooseBand(event.maxTokens);
+            const band = rulingBand();
+            if (band) {
+              const line = bandLine(band.lines, event.totalTokens);
+              takeBandStep(
+                band,
+                // A resumed session's first reading restores its band from where it stands.
+                first
+                  ? restoredBand(line, band.kept)
+                  : bandStep(band.state, { kind: 'reading', line }),
+                `context at ${String(event.percentage)}%`,
+              );
+            } else {
+              // Only a briefing can start near the line, so only a conversation that began from one
+              // has its working room measured from the baseline; a resumed session hands off where
+              // the conversation it continues would.
+              const { handoffAt, nudgeAt } = handoffLines(project, st.briefingBaselinePct);
+              if (!st.handoffRequested && event.percentage >= handoffAt) {
+                requestHandoff('context', `context at ${String(event.percentage)}%`);
+              } else if (st.handoffRequested && !st.firmSent && event.percentage >= nudgeAt) {
+                st.firmSent = true;
+                handle.send(NUDGES[st.handoffCause].firm);
+              }
             }
-            recordContextMeasures(event);
+            recordContextMeasures(event, leftBand);
             break;
           }
           case 'usage':
@@ -5866,6 +6057,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               break;
             }
             const resumed = ctl.skipResumes.get(row.stepIndex) ?? 0;
+            const owedNudge = turnEndNudge();
             if (
               turnSkips !== null &&
               turnSkips.last !== null &&
@@ -5886,9 +6078,8 @@ export function createRunner(opts: RunnerOptions): Runner {
               ctl.unaskedHandoffs = unasked?.run ?? null;
               st.outcome = { kind: 'handoff', handoffId: recorded.id };
               await handle.stop();
-            } else if (st.handoffRequested && !st.firmSent) {
-              st.firmSent = true;
-              handle.send(NUDGES[st.handoffCause].firm);
+            } else if (owedNudge) {
+              owedNudge();
             } else if (
               st.backgroundTasks.length > 0 &&
               !(readOnly

@@ -35,6 +35,12 @@
   from 2.1.304 behind a gateway, so a lane says it outright), except for a model with no tool search, Foundry, the
   experimental betas off, or a variable the builder set; where it is off everything loads. Codex ignores
   `_meta` and loads every tool.
+- `keep_context { reason, opId }` is a deferred lane tool; only the band's firm nudge names it. The runner
+  answers (`McpDeps.keepContext`); a refusal is an answer (`kept: false`), never an error. `commit` (a new
+  commit, outside a pass) and a plan-first build step's `complete_step` tell the runner through
+  `McpDeps.checkpoint`; whether that is a checkpoint is the runner's call, so no git read lives here.
+  `write_handoff` tells it through `McpDeps.handoffWritten` once the row is written, never for a call the
+  server refused or a replay, so a refused call leaves the band nudging.
 - `resize_task { rigor, why, opId }` (`mcp/tools.ts`, `setAgentRigor` in `packages/db`): a plan or build session sets its own task's rigor (source `agent`, reason `why`) and the next step boundary re-plans. Refusals are results (`resized: false`, `message`), never errors: any other step, a Workbench page (`task.passId`), a rigor the builder pinned (`rigorSource` builder), and a rigor below the kinds' minimum (`refuseRigorBelowKinds`). A success is recorded under its `opId` in the same write as the rigor, so a replay answers the first result and raises nothing; the notice (`postNotice` in that same write, key `resize:<taskId>`, info, on the task, no card and no answer) is posted with it, so a replay posts none and a crash loses neither; a later resize posts another notice, and Activity groups repeats.
 
 - `wait_on_prerequisite { taskId | branch | commit, why, opId }` (`mcp/tools.ts`, `addPrerequisite` in `packages/db`;
