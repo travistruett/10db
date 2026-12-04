@@ -6560,8 +6560,9 @@ export function createRunner(opts: RunnerOptions): Runner {
       cancelNow(id, ctl.fence);
       return;
     }
-    // Shutdown stopped it, or a stop cut the acceptance check short: record nothing, and the step ends again.
-    if (acceptance === ACCEPTANCE_STOPPED || (loop && leavesStateAlone(stopRequested(ctl)))) return;
+    // Shutdown stopped it during the reads (the safety net's included), or a stop cut the acceptance check
+    // short: record nothing, and the step ends again.
+    if (acceptance === ACCEPTANCE_STOPPED || leavesStateAlone(stopRequested(ctl))) return;
     const landing = opts.state.write((ctx): 'land' | null => {
       recordEvalCoverage(ctx, id, evalCoverage);
       // Planned again first: a rigor changed while the session ran decides whether a step follows, and a

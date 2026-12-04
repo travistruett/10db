@@ -7670,6 +7670,38 @@ describe('without a gate command', () => {
     neverDone(workstream.id, task.id);
   });
 
+  it('a shutdown while the safety net reads the diff adds no review and moves nothing, so the step ends again at the next start', async () => {
+    // The read fails as the daemon stops: an unreadable change is what would add a review.
+    const git = createGit();
+    let reads = 0;
+    engine = await createTestEngine(
+      { Alpha: [implement('op-nogate-0061')] },
+      { gateCommand: null },
+      {
+        git: {
+          ...git,
+          diffSince: () => {
+            reads += 1;
+            void engine.runner.stopAll('shutdown');
+            return Promise.reject(new Error('git was stopped'));
+          },
+        },
+      },
+    );
+    const { task, workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'quick' });
+    const stepsBefore = ws(workstream.id).steps;
+    await runToWait(workstream.id);
+    expect(reads).toBeGreaterThan(0);
+    expect(ws(workstream.id)).toMatchObject({
+      state: 'VERIFYING',
+      nextAction: { kind: 'verify' },
+      stepIndex: 0,
+    });
+    expect(ws(workstream.id).steps.map((s) => s.role)).toEqual(stepsBefore.map((s) => s.role));
+    expect(checkCards()).toEqual([]);
+    neverDone(workstream.id, task.id);
+  });
+
   describe('answering the check', () => {
     const note = 'Rename the badge prop';
     const answerCheck = (choice: string, withNote?: string) => {
