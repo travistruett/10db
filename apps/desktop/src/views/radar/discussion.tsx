@@ -8,7 +8,13 @@ import {
   type ProjectId,
 } from '@10db/contracts';
 import { Anchor, Box, Group, Splitter, Text } from '@mantine/core';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import {
+  DockedAsk,
+  PermissionRequest,
+  pendingAsks,
+  useConversationCards,
+} from '../../conversation/permission-request';
 import { ConversationList, toolDoing, WorkingLine } from '../../conversation';
 import { Composer } from '../../conversation/composer';
 import { composerPhase } from '../../conversation/composer-phase';
@@ -103,7 +109,8 @@ export function DiscussionThread({
   const conversation = useConversation(chat.conversationId).data ?? chat.conversation;
   const { items } = useConversationItemsState(chat.conversationId);
   const live = useConversationLive(chat.conversationId);
-  const { open, notice } = useOpenSessionNotice();
+  const open = useConversationCards(chat.conversationId);
+  const { open: openSession, notice } = useOpenSessionNotice();
   const [edges, setEdges] = useState<HiddenEdges>({
     top: false,
     bottom: false,
@@ -124,7 +131,7 @@ export function DiscussionThread({
     label: caps.label,
     receipts: caps.receipts,
     working: false,
-    cards: [],
+    cards: open,
   });
   const last = [...live.values()].at(-1);
   const streaming: Streaming =
@@ -147,7 +154,7 @@ export function DiscussionThread({
           type="button"
           fz={12}
           onClick={() => {
-            open(chat.id);
+            openSession(chat.id);
           }}
         >
           Open in Sessions
@@ -208,6 +215,12 @@ export function DiscussionAsk({
   const conversation =
     useConversation(chat?.conversationId ?? null).data ?? chat?.conversation ?? null;
   const { items } = useConversationItemsState(chat?.conversationId ?? null);
+  const open = useConversationCards(chat?.conversationId ?? null);
+  const asks = pendingAsks(open);
+  const input = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
+  const stopNow = (): void => {
+    if (chat !== null) stop.mutate(chat.conversationId);
+  };
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [error, setError] = useState<string | null>(null);
   // The model and effort picked before the first question, applied to the chat once it exists.
@@ -230,8 +243,11 @@ export function DiscussionAsk({
   const onSend = async (sent: Draft): Promise<void> => {
     try {
       const target = chat ?? (await readChat(await start(null)));
-      if (chat === null && pick !== null)
+      // The pick stays until it has been applied, so a refused patch is tried again with the next send.
+      if (pick !== null) {
         await patch.mutateAsync({ chatId: target.id, model: pick.model, effort: pick.effort });
+        setPick(null);
+      }
       await send.mutateAsync({
         conversationId: target.conversationId,
         text: asked ? sent.text : withSetup(about, sent.text),
@@ -245,56 +261,69 @@ export function DiscussionAsk({
   };
   return (
     <Box className={classes['ask']}>
+      <PermissionRequest items={open} />
       {chat === null ? null : (
         <DockedWorkChoice
+          key={chat.id}
           chat={chat}
           agentLabel={conversation?.capabilities.label ?? 'The agent'}
+          sealed={conversation?.state === 'sealed'}
+          input={input}
         />
       )}
-      <Composer
-        draft={draft}
-        onDraft={(change: DraftChange) => {
-          setError(null);
-          setDraft((now) => applyDraftChange(now, change));
-        }}
-        capabilities={{ images: [] }}
-        phase={
-          working ? phase : { ...phase, placeholder: asked ? 'Reply…' : `Ask about this ${noun}…` }
-        }
-        disabledReason={null}
-        error={error}
-        label={`Ask about this ${noun}`}
-        {...(chat === null
-          ? {
-              modelControl: (
-                <RadarModelChip
-                  projectId={scope.projectId}
-                  accountId={scope.accountId}
-                  model={pick?.model ?? null}
-                  effort={pick?.effort ?? null}
-                  onPick={(model, effort) => {
-                    setPick({ model, effort });
-                  }}
-                />
-              ),
-            }
-          : conversation === null || conversation.capabilities.modelSwitch === 'none'
-            ? {}
-            : {
+      {asks.length > 0 ? (
+        <DockedAsk
+          items={open}
+          onStop={stopNow}
+          {...(conversation === null ? {} : { agentLabel: conversation.capabilities.label })}
+        />
+      ) : (
+        <Composer
+          inputRef={input}
+          draft={draft}
+          onDraft={(change: DraftChange) => {
+            setError(null);
+            setDraft((now) => applyDraftChange(now, change));
+          }}
+          capabilities={{ images: [] }}
+          phase={
+            working
+              ? phase
+              : { ...phase, placeholder: asked ? 'Reply…' : `Ask about this ${noun}…` }
+          }
+          disabledReason={null}
+          error={error}
+          label={`Ask about this ${noun}`}
+          {...(chat === null
+            ? {
                 modelControl: (
-                  <DockedModel
-                    chat={chat}
-                    model={conversation.model}
-                    effort={conversation.effort}
-                    busy={working}
+                  <RadarModelChip
+                    projectId={scope.projectId}
+                    accountId={scope.accountId}
+                    model={pick?.model ?? null}
+                    effort={pick?.effort ?? null}
+                    onPick={(model, effort) => {
+                      setPick({ model, effort });
+                    }}
                   />
                 ),
-              })}
-        onSend={onSend}
-        onStop={() => {
-          if (chat !== null) stop.mutate(chat.conversationId);
-        }}
-      />
+              }
+            : conversation === null || conversation.capabilities.modelSwitch === 'none'
+              ? {}
+              : {
+                  modelControl: (
+                    <DockedModel
+                      chat={chat}
+                      model={conversation.model}
+                      effort={conversation.effort}
+                      busy={working}
+                    />
+                  ),
+                })}
+          onSend={onSend}
+          onStop={stopNow}
+        />
+      )}
     </Box>
   );
 }

@@ -1112,6 +1112,8 @@
     ],
     [
       { "do": "consume" },
+      { "do": "mcp", "tool": "list_tasks", "args": {} },
+      { "do": "mcp", "tool": "remove_task", "args": { "taskId": "$task:Keep the notes" } },
       { "do": "edit", "path": "discussion-notes.md", "text": "# Discussion notes\n\n- written\n" },
       { "do": "say", "text": "Wrote the discussion notes." },
       { "do": "turn_complete" }

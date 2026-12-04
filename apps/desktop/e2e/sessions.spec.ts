@@ -1146,6 +1146,12 @@ test('Radar: a question in Check files a report, its finding becomes a task that
       }),
     },
   );
+  // The builder's own task, which the discussion's agent asks to remove once it may work: the judge's card.
+  const kept = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
+    headers: auth,
+    data: { title: 'Keep the notes', acceptanceCriteria: ['It stays'], areas: ['repo'] },
+  });
+  expect(kept.ok()).toBe(true);
   await claudeIsInstalled(page);
   await page.addInitScript((id) => {
     window.localStorage.setItem('tendb.project', JSON.stringify(id));
@@ -1217,6 +1223,20 @@ test('Radar: a question in Check files a report, its finding becomes a task that
     .getByRole('region', { name: 'Check' })
     .getByRole('button', { name: 'Model and effort' });
   await expect(chip).toBeVisible();
+  // Effort and More Models open beside the menu, not under it, and each takes a pick; the menu opens below the chip.
+  await chip.click();
+  await page.getByRole('menuitem', { name: /^Effort/ }).hover();
+  await page.getByRole('menuitemradio', { name: 'High', exact: true }).click();
+  await expect(chip).toContainText('High');
+  await chip.click();
+  await page.getByRole('menuitem', { name: /^More Models/ }).hover();
+  await page
+    .getByRole('menuitemradio', { name: /^Claude/ })
+    .last()
+    .click();
+  await chip.click();
+  await page.getByRole('menuitem', { name: /^Effort/ }).hover();
+  await page.getByRole('menuitemradio', { name: 'Automatic' }).click();
   await field.click();
   await page.getByRole('option').filter({ hasText: 'All projects' }).click();
   await expect(chip).toBeVisible();
@@ -1262,6 +1282,10 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   const where = finding.getByRole('group', { name: 'Where this work happens' });
   await expect(where).toBeVisible({ timeout: 60_000 });
   await where.getByRole('button', { name: /^Here/ }).click();
+  // What the agent then asks is answered in the discussion too: its question docks where the box was.
+  const waiting = finding.getByRole('region', { name: 'Waiting for your answer' });
+  await expect(waiting.getByText(/Remove “Keep the notes”/)).toBeVisible({ timeout: 60_000 });
+  await waiting.getByRole('button', { name: /^No/ }).click();
   await expect(thread.getByText('Wrote the discussion notes.')).toBeVisible({ timeout: 60_000 });
   await expect(where).toHaveCount(0);
   await expect(finding.getByText("Let's talk about this Radar finding")).toHaveCount(0);

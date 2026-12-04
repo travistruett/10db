@@ -52,7 +52,7 @@ favors legibility and calm over decoration.
 - **Board depth:** depth comes from tone, not lines, and every tone is a Selenized background. A column
   with cards is a recessed tray (`--tendb-color-column`) under a header band of its own tone, with a soft
   `bg_1` edge; an empty column or rail is an unfilled dashed slot. Cards are raised (level 1 of the
-  Elevation below: the card tone, `--tendb-color-card`, and the `xs` shadow) with no outline of their own. The pair swaps between schemes, because Selenized
+  Elevation below: the card tone, `--tendb-color-card`, and the `lift` shadow) with no outline of their own. The pair swaps between schemes, because Selenized
   dark lightens from `bg_0` and Selenized light darkens: in dark the tray is `bg_0` and the card `bg_1`, in
   light the tray is `bg_1` and the card `bg_0`. The cards sit 20 px in from every side of the tray. The
   list draws no scrollbar; an end of it fades into the tray while cards are hidden past it, as the board's
@@ -64,10 +64,10 @@ favors legibility and calm over decoration.
   - **1, raised:** a self-contained thing the builder scans as a unit: a Board card, Factory's glance tiles,
     its Needs you panel and its project cards, and every page-level table or chart (Knowledge's lists, the
     Plan record's tables, each Settings table, Factory's Metrics tables). It takes the card tone
-    (`--tendb-color-card`: `bg_1` in dark, `bg_0` in light) and the `xs` shadow (`--tendb-elevation-raised`),
+    (`--tendb-color-card`: `bg_1` in dark, `bg_0` in light) and the `lift` shadow (`--tendb-elevation-raised`),
     and no border besides; a Board card's border is its state color, and a filter tile (Evals' four counts) that is
     selected takes a border in its own color.
-  - **2, overlay:** what floats above the page. Menus, popovers, hover cards and select lists take the `md`
+  - **2, overlay:** what floats above the page. Menus, popovers, hover cards, tooltips and a card in flight take the `float`
     shadow (`Popover`'s default in `theme.ts`, which they all render through); a drawer and the sidebar sheet
     cast the sheet's own shadow (see Surfaces), and a modal Mantine's.
   - **One raised layer.** Nothing raised sits inside something raised: a table inside a drawer, a modal or a
@@ -75,6 +75,12 @@ favors legibility and calm over decoration.
   - **Depth means "a thing", never decoration.** The panel tone (`--tendb-color-panel`, `bg_1` in both
     schemes) is not a level: it sets a block inside the content apart without raising it (the composer, a
     diff, an opened Plan row).
+  - **Shadows are a scale of three, set once** in `theme.ts` (`Elevation`; `--tendb-shadow-edge|lift|float` and
+    `theme.shadows`): `edge` is the content pane's inner shade, the subtlest (the frame's edge, a scroll edge);
+    `lift` a small step up (raised things, sticky bars, docked cards); `float` what floats (menus, popovers,
+    modals, a dragged card). A new shadow uses one of them. Not elevations, and left as they are: focus and
+    state rings, an outlined badge's `0 0 0 2px`, a state bar drawn as an inset shadow, a hairline drawn as a
+    shadow, and the sheets' directional shadow (see Surfaces).
   - **Set once.** The two tokens live in `theme.ts` (`elevationVariables`), and level 1 is
     `<Paper variant="raised">` (`paper.module.css`). A page's table or chart sits in `RaisedPanel`
     (`shell/raised-panel.tsx`), flush with the table drawn transparent (`DataTable`'s

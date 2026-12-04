@@ -106,7 +106,7 @@ export function CheckModelChip({
     <Menu
       opened={opened}
       onChange={setOpened}
-      position="top-start"
+      position="bottom-start"
       middlewares={MENU_FITS_WINDOW}
       width={260}
       withinPortal

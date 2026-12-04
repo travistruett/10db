@@ -2,7 +2,7 @@ import { ActionIcon, Box, Button, Group, Menu, Tooltip } from '@mantine/core';
 import { IconDots, IconPlus } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 
-/** The bar's controls are the ⋯'s height, so the bar's two ends line up; the bar's padding makes the space under it match the panel's above it. */
+/** The bar's controls are the ⋯'s height, so the bar's two ends line up. */
 const CONTROL = 30;
 
 /**
@@ -26,6 +26,7 @@ export function PanelActions({
       justify="space-between"
       wrap="nowrap"
       gap="xs"
+      // The space under the controls matches the panel's above them.
       pt={6}
       pb={14}
       mb="xs"

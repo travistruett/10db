@@ -71,7 +71,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   `run-session-drawer.tsx`, read only, every step unfolded.
 - Archive (`useArchiveRun`) is in a one-off check's rail ⋯ and its report's ⋯; an archived report, still readable by URL, shows a dim "Archived" in its byline and Unarchive in its ⋯. The daemon leaves archived runs out of the runs list, so the rail and Home drop it on the run event; opening it from the rail stays on the report.
 - A finding or a report is discussed where it is read (`discussion.tsx`): an "Ask about this finding…" box (the
-  chat's `Composer`, dictation and the model chip, no Attach; before the first question the chip is the pre-pick `RadarModelChip` over the project's default account, applied to the chat with the same between-turns switch `DockedModel` uses before the question is sent) in the finding drawer's foot over Not
+  chat's `Composer`, dictation and the model chip, no Attach; before the first question the chip is the pre-pick `RadarModelChip` over the project's default account, applied to the chat before the question is sent with the switch `DockedModel` uses, and kept until it has been applied) in the finding drawer's foot over Not
   Now and Make a Task, and under a filed report in `PinnedBarPage`'s bar. The first question makes the chat
   (`POST /radar/findings/:id/discuss` or `/radar/runs/:id/discuss`, which starts no turn) and sends the question with
   the setup in front of it (`discussion-setup.ts`: `withSetup`; the thread's `visibleText` shows only the builder's
@@ -82,9 +82,11 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   The finding drawer's body is `fill` (its split scrolls, not the body). A report's discussion chat is
   `ResearchRunDto.discussionChatId`, a finding's is `chatId`; both are read by id (`GET /chats/:chatId`), so a
   discussion whose tab was closed still shows and takes questions; an archived one is started afresh. Run Again, Rename and Check This Regularly are in the report's ⋯.
-- A discussion (and the topic conversation) asks where the work happens in place: while its chat's work state is
+- A discussion (and the topic conversation) docks what its chat waits on in place, as Sessions does: the question cards
+  (`PermissionRequest`) and, in the composer's place, the first permission ask (`DockedAsk`), so a refusal that becomes
+  an approval card, a question or a judge's hold is answered there. It also asks where the work happens: while its chat's work state is
   choosing, `docked-work-choice.tsx` docks Sessions' `WorkBar` over the composer, wired as `chat-tab.tsx` wires it
-  (`POST /chats/:id/work`), and the turn resumes by itself once the builder picks. On the report page the thread, its
+  (`POST /chats/:id/work`; Esc hides it by `barHidden`, keyed by `askedAt`), and the turn resumes by itself once the builder picks. On the report page the thread, its
   header (a 36 px band, text centred), messages and working line share the report's reading column
   (`DiscussionThread`'s `column`). Every docked composer offers model and effort; the Workbench page composer talks to a
   pass's task session, not a chat, and keeps none.
@@ -92,7 +94,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   task's Why This Exists; Rename (`rename-run-modal.tsx`) is in the rail ⋯ and the report ⋯.
 - The model chip: a topic's Options uses `radar-model-chip.tsx`, the Sessions `ModelMenu` over the account the run resolves to
   (the daemon's `run-target`). The Check box uses `check-model-chip.tsx`: one check is one run on one account, so with more than
-  one connected account it lists every account's models under the account's name (the chip itself says only the model; the menu flips, shifts and scrolls to fit the window, `MENU_FITS_WINDOW`) (the resolved account first, its default marked),
+  one connected account it lists every account's models under the account's name (the resolved account first, its default marked; the chip itself says only the model, and the menu opens below it and flips or shifts to fit the window, `MENU_FITS_WINDOW`),
   and a pick carries its account (`accountId` on `POST /radar/runs`, or the topic's own `accountId` when Watch weekly saves it).
   The run works in a scratch folder, so any account reads any project. With one account it is the plain chip. Make a Task in `finding-actions.tsx` is a split button
   whose menu offers Keep as Principle or Record a Decision only when the run proposed one, opening the dialog prefilled.

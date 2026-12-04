@@ -1,0 +1,4 @@
+/* A card in flight floats above the board: the `float` level over the card's own `lift`. */
+.dragged > * {
+  box-shadow: var(--tendb-shadow-float);
+}

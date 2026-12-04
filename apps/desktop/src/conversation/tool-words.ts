@@ -2,7 +2,7 @@ import type { LimitName, ToolCallView } from '@10db/contracts';
 import type { ToolEntry } from './entry';
 
 // The words of a tool row (sessions UI spec §7.3 and §14), one pure table per kind. A row draws
-// `verb`, `target` in mono and `meta` dimmed ; `name` is the whole row as a
+// `verb`, `target` in mono and `meta` dimmed; `name` is the whole row as a
 // screen reader says it.
 
 /** The Tabler icon a row draws, by name. */

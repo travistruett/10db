@@ -99,7 +99,7 @@ export function RightsizingChart({
               px="sm"
               py="xs"
               withBorder
-              shadow="sm"
+              shadow="float"
               style={{
                 background: 'var(--mantine-color-default)',
                 borderColor: 'var(--mantine-color-default-border)',
