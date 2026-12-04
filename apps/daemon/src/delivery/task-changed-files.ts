@@ -2,7 +2,7 @@ import type { TaskId } from '@10db/contracts';
 import { latestWorkstreamOf, type DbReader } from '@10db/db';
 import type { Git } from '../git';
 import { checkoutOf } from './checkout';
-import { laneBranchOf } from './lane-branch';
+import { laneBranchOf, laneTip } from './lane-branch';
 import { filesOfRanges, ownChangedPaths, runCommits } from './run-commits';
 
 /**
@@ -16,6 +16,8 @@ export async function taskChangedFiles(
       Git,
       | 'head'
       | 'branchTip'
+      | 'keptRefs'
+      | 'commitAt'
       | 'commitsSince'
       | 'mergeBase'
       | 'isAncestor'
@@ -32,7 +34,7 @@ export async function taskChangedFiles(
     // A run on a lane branch commits there, not on the checkout's head.
     const lane = laneBranchOf(row);
     const head =
-      (lane === null ? null : await deps.git.branchTip(checkout, lane.lane)) ??
+      (lane === null ? null : await laneTip(deps.git, checkout, lane, row.id)) ??
       (await deps.git.head(checkout));
     const [own, run] = await Promise.all([
       ownChangedPaths(deps, row, checkout, row.baseHead),

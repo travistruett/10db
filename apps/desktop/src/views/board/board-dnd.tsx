@@ -24,6 +24,7 @@ import { Box, VisuallyHidden } from '@mantine/core';
 import { useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ATTACH_KEY_ATTRIBUTE } from '../../attach';
+import styles from './board-dnd.module.css';
 import { columnKeyId, type LayoutColumn } from './board-layout';
 import { dragRefusal, dropTarget, type DropTarget } from './drop-rules';
 
@@ -270,7 +271,9 @@ export function BoardDnd({
       })}
       {/* Portaled to the body, so neither a column nor its scroll area clips the card in flight. */}
       {createPortal(
-        <DragOverlay>{dragging ? renderCard(dragging) : null}</DragOverlay>,
+        <DragOverlay {...(styles['dragged'] === undefined ? {} : { className: styles['dragged'] })}>
+          {dragging ? renderCard(dragging) : null}
+        </DragOverlay>,
         document.body,
       )}
     </DndContext>

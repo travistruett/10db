@@ -776,7 +776,7 @@ export function ChatTab({
                   </>
                 ) : asks.length > 0 ? (
                   <>
-                    <DockedAsk items={open} onStop={stopNow} />
+                    <DockedAsk items={open} onStop={stopNow} agentLabel={caps.label} />
                     <Box px="md">{strip}</Box>
                   </>
                 ) : (
