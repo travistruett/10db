@@ -32,6 +32,17 @@ the count takes off every lane held at either hold. The limits stand as they wer
 holds a drain for at most `DRAIN_LIMIT_MS` (10 minutes) before the install goes over it, a running gate for at
 most `DRAIN_HOLD_CAP_MS` (30 minutes) before the drain is let go, and a held lane or gate not at all.
 
+## Why
+
+On 2026-11-14 the load guard and a waiting update held two lanes for about 100 minutes. One lane showed
+VERIFYING and the log said `gate started` for a gate that had no process; the other showed RUNNING with no
+session after a handoff. Nothing said either was held, and the held gate's log was overwritten by the next run,
+so the only trace was the daemon log. The update waited for the Mac to calm down because the drain counted the
+load-held lane as mid-session, and while it waited it held every other lane too: sustained load elsewhere froze
+the factory with no limit. Counting held lanes as parked breaks that loop without changing the limits on work
+that really runs. Showing the hold where the lane is shown, and logging what happened rather than what was
+asked for, lets the builder tell a held lane from a stuck one.
+
 ## Provider parity
 
 Nothing here reads a provider: holds, waits and logs are the daemon's, the same for a Claude, Bedrock, API key or

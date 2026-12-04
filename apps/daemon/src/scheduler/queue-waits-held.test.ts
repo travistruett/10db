@@ -14,7 +14,7 @@ describe('a run under way that is held', () => {
   it('says the overload, then the update, from when it first waited, and is cleared when the hold ends', async () => {
     engine = await createTestEngine({});
     const waits = createQueueWaits({ state: engine.state, clock: engine.clock });
-    const id = mintId('Workstream') as WorkstreamId;
+    const id: WorkstreamId = mintId('Workstream');
     const first = engine.clock.now().toISOString();
 
     waits.held(id, { kind: HoldKind.Overload, since: new Date('2026-11-14T00:49:40.000Z') });

@@ -1,4 +1,4 @@
-import { HoldKind, type Hold } from '../verify';
+import { HoldKind, type Hold, type HoldReason } from '../verify';
 
 /**
  * The drain of a waiting update: from the moment it begins, nothing new starts (a lane's next
@@ -78,6 +78,8 @@ export function createDrain(): Drain {
 
 /** Holds waited for together: each call counts as parked at the hold it waits in now. */
 export interface HeldTogether extends Hold {
+  /** The first of the holds that holds now, or null when none does. */
+  reason(): HoldReason | null;
   /** How many callers wait in `untilClear` now, at whichever hold. */
   parked(): number;
   /** How many of them wait at `hold`: a hold counts its own waiters too, so a sum must not repeat them. */
