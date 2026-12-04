@@ -9,6 +9,13 @@ import { getTask } from './tasks';
 import type { WriteContext } from './store';
 import { getWorkstream, latestWorkstreamOf, transitionWorkstream } from './workstreams';
 
+/** Who held a run, as the state change records it and the task's Blocked reason says it. */
+export const HoldReason = {
+  Builder: 'held by the builder',
+  Agent: 'held by an agent',
+} as const;
+export type HoldReason = (typeof HoldReason)[keyof typeof HoldReason];
+
 /**
  * Sets a started task aside before it runs: its QUEUED run becomes HELD, so it leaves the queue and
  * takes no lane, and its batch, branch and worktree stay as they are. It gives up a place Run Next
@@ -16,7 +23,11 @@ import { getWorkstream, latestWorkstreamOf, transitionWorkstream } from './works
  * session, a recovery or a send-back behind it) is refused, naming the way to stop it. Holding a
  * held task answers it again and emits nothing.
  */
-export function holdTask(ctx: WriteContext, taskId: TaskId): WorkstreamDto {
+export function holdTask(
+  ctx: WriteContext,
+  taskId: TaskId,
+  reason: HoldReason = HoldReason.Builder,
+): WorkstreamDto {
   const task = getTask(ctx.tx, taskId);
   const run = latestWorkstreamOf(ctx.tx, taskId);
   if (!run || isTerminal(run.state))
@@ -35,7 +46,7 @@ export function holdTask(ctx: WriteContext, taskId: TaskId): WorkstreamDto {
     to: WorkstreamState.Held,
     fence: null,
     patch: { runNextAt: null },
-    reason: 'held by the builder',
+    reason,
   });
 }
 

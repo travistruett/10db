@@ -1128,6 +1128,16 @@ export type TaskConfig = z.output<typeof TaskInput>;
 export const NewTaskInput = TaskInput.extend({ areas: z.array(Name).default(() => []) });
 export type NewTaskInput = z.input<typeof NewTaskInput>;
 
+/** Why a task in the Blocked column is there, and what moves it. */
+export const BlockedReason = z.object({
+  why: z.string().min(1),
+  /** The action that moves the task, or that it moves by itself. */
+  next: z.string().min(1),
+  /** When it moves by itself; absent when it needs an action or the time is not known. */
+  until: Timestamp.optional(),
+});
+export type BlockedReason = z.infer<typeof BlockedReason>;
+
 export const TaskDto = z.object({
   id: TaskId,
   projectId: ProjectId,
@@ -1192,6 +1202,8 @@ export const TaskDto = z.object({
   boardColumnId: BoardColumnId.nullable(),
   dependsOn: z.array(TaskId),
   boardStatus: z.enum(BoardStatus),
+  /** Set only while `boardStatus` is Blocked. */
+  blocked: BlockedReason.optional(),
   workstreamId: WorkstreamId.nullable(),
   /** The goal the task belongs to; absent or null for a task on its own. */
   goalId: GoalId.nullable().optional(),

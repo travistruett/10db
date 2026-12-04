@@ -21,7 +21,7 @@ import * as schema from '../schema';
 import { insertBatch } from './batches';
 import { insertBoardColumn } from './board-columns';
 import { countLanes, getWorkstream, insertWorkstream, transitionWorkstream } from './workstreams';
-import { holdTask, resumeTask } from './holds';
+import { HoldReason, holdTask, resumeTask } from './holds';
 import { insertSession } from './sessions';
 import type { Store } from './store';
 import {
@@ -84,6 +84,22 @@ describe('holdTask', () => {
         data: { from: S.Queued, to: S.Held, reason: 'held by the builder' },
       }),
     ]);
+  });
+
+  it('says on the task who held it and that Start moves it, in a list too', () => {
+    const { projectId, task, ws } = seedQueued();
+    store.write((ctx) => holdTask(ctx, task.id));
+    const blocked = { why: 'Held by the builder', next: 'Start it from its card' };
+    expect(getTask(store.db, task.id).blocked).toEqual(blocked);
+    expect(listTasks(store.db, projectId)[0]?.blocked).toEqual(blocked);
+
+    store.write((ctx) => resumeTask(ctx, task.id));
+    expect(getTask(store.db, task.id).blocked).toBeUndefined();
+    store.write((ctx) => holdTask(ctx, task.id, HoldReason.Agent));
+    expect(getTask(store.db, task.id).blocked?.why).toBe('Held by an agent');
+    // A hold that left no reason on record still says it is held.
+    store.db.delete(schema.events).where(eq(schema.events.entityId, ws.id)).run();
+    expect(getTask(store.db, task.id).blocked?.why).toBe('Held; no reason was recorded');
   });
 
   it('leaves the queue and takes no lane', () => {
