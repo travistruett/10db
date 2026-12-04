@@ -30,6 +30,7 @@ import {
   type DbReader,
   type Placement,
   type TaskSizingState,
+  type WriteContext,
 } from '@10db/db';
 import type { Clock } from '../clock';
 import type { EventBus, StateStore } from '../events';
@@ -297,8 +298,20 @@ export function createSizingService(deps: SizingDeps): SizingService {
       ),
     ]);
 
-    // A stop cuts the calls short: nothing is written, so the debt stays and the next start asks again.
-    if (stopped) return;
+    const answers = [rigorAnswer, ...kindAnswers];
+    /** Answers that came back but that nothing applied: their calls end as stopped, not as acts. */
+    const unapplied = (ctx: WriteContext): void => {
+      for (const answer of answers)
+        if (answer?.kind === 'answered')
+          recordJudgeOutcome(ctx, answer.callId, JudgeOutcome.Stopped);
+    };
+
+    // A stop cuts the calls short: the debt stays and the next start asks again, so the answers that came
+    // back first are not applied and must not be counted as acts beside the ones that start asks for.
+    if (stopped) {
+      deps.state.write(unapplied);
+      return;
+    }
 
     deps.state.write((ctx) => {
       const now = readTaskSizing(ctx.tx, job.taskId);
@@ -310,9 +323,7 @@ export function createSizingService(deps: SizingDeps): SizingService {
         sizingFingerprint(now) !== job.fingerprint ||
         pinsOf(now) !== pinsOf(asked)
       ) {
-        for (const answer of [rigorAnswer, ...kindAnswers])
-          if (answer?.kind === 'answered')
-            recordJudgeOutcome(ctx, answer.callId, JudgeOutcome.Stopped);
+        unapplied(ctx);
         clearSizingOwed(ctx, job.taskId, job.fingerprint);
         return;
       }
