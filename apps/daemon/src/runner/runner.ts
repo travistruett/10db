@@ -466,14 +466,8 @@ import {
 } from '../team';
 import { addedStepWhy, noteStepsAdded } from './steps-added';
 import { gateFacts } from './gate-facts';
-<<<<<<< e6832c03ee743771ed6e373c6c621fb32af2cf29
 import { GATE_FILES_POLL_MS, waitForForeignFiles } from './gate-foreign-hold';
-||||||| 92baa78a6
-import { waitForForeignFiles } from './gate-foreign-hold';
-=======
-import { waitForForeignFiles } from './gate-foreign-hold';
 import { foreignOwner, type GateHoldOf } from './gate-foreign-owner';
->>>>>>> 99a7a6bcf3ceaf46b6d8258f9195bacac8c3bbf2
 import { gateReadGitState } from './gate-git-state';
 import {
   fileTestValueFollowUps,
@@ -1270,7 +1264,8 @@ interface Control {
   releaseHold: (() => void) | null;
   /**
    * While the gate is held, the files it still waits for other tasks to settle: empty for a hold on a fix
-   * task or a crash. Null while it is not held. In memory: a restart runs the gate again and reads afresh.
+   * task, a crash, or uncommitted files in the run's own claims. Null while it is not held. In memory: a
+   * restart runs the gate again and reads afresh.
    */
   gateHold: readonly string[] | null;
   /**
@@ -6323,6 +6318,8 @@ export function createRunner(opts: RunnerOptions): Runner {
     const abort = new AbortController();
     ctl.gateAbort = abort;
     if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) abort.abort();
+    // A held gate with no session settles nothing, so no other held gate may wait on this run.
+    ctl.gateHold = [];
     try {
       opts.gateWaits?.gateUncommitted(id, paths);
       opts.inbox.notice({
@@ -6356,6 +6353,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       return settled && !leavesStateAlone(stopRequested(ctl));
     } finally {
       ctl.gateAbort = null;
+      ctl.gateHold = null;
       opts.gateWaits?.endGate(id);
     }
   }

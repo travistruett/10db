@@ -8699,6 +8699,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
           gateFiles: (id, input) => held.waits?.gateFiles(id, input),
           gateFix: (id, input) => held.waits?.gateFix(id, input),
           gateCrash: (id, input) => held.waits?.gateCrash(id, input),
+          gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
           endGate: (id) => held.waits?.endGate(id),
         },
       },
