@@ -63,9 +63,12 @@ import { pause as waitFor, type Clock } from '../clock';
 import { comparablePath, GitNetworkError, GitNetworkFailure, samePath } from '../git';
 import { gateNote as overloadNote, type LoadGuard } from '../load';
 import {
+  GhError,
+  GhFailure,
   MergeBlocked,
   PrMergeable,
   PrState,
+  refusedForMovedHead,
   type PullRequest,
   type PullRequestStatus,
   type RequiredChecks,
@@ -1490,7 +1493,10 @@ export function createShipper(deps: ShipperDeps): Shipper {
     signal: AbortSignal,
   ): Promise<void> {
     let required: RequiredChecks;
+    let head: string;
     try {
+      // The head is read before the checks, so the merge never lands a commit the checks did not see.
+      head = await openHeadOf(batch, repo, prUrl, signal);
       required = await deps.gh.prRequiredChecks({ repo, url: prUrl }, ghCall(deps, signal));
     } catch (error) {
       if (signal.aborted) throw error;
@@ -1506,7 +1512,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
     );
     switch (required.state) {
       case 'passing':
-        await mergeNow(batch, repo, prUrl, signal);
+        await mergeNow(batch, repo, prUrl, signal, head);
         return;
       case 'none':
         tellMerge(batch, mergeNotices.preCheckOnly(batch, prUrl));
@@ -1519,22 +1525,60 @@ export function createShipper(deps: ShipperDeps): Shipper {
   }
 
   /**
+   * The commit the open pull request's branch is at on GitHub, for a merge to pin; the batch's own
+   * branch tip when GitHub names none.
+   */
+  async function openHeadOf(
+    batch: BatchDto,
+    repo: string,
+    prUrl: string,
+    signal: AbortSignal,
+  ): Promise<string> {
+    const status = await deps.gh.prStatus({ repo, ref: prUrl }, ghCall(deps, signal));
+    if (status?.state !== PrState.Open)
+      throw new GhError(GhFailure.Failed, `${prUrl} is not open, so it is not merged`);
+    const head =
+      status.headSha ??
+      (batch.branch === null
+        ? null
+        : await deps.git.branchTip(getProject(db, batch.projectId).repoPath, batch.branch));
+    if (head === null)
+      throw new GhError(
+        GhFailure.Failed,
+        `GitHub named no head commit for ${prUrl}, so there is nothing to pin a merge to`,
+      );
+    return head;
+  }
+
+  /**
    * GitHub said the pull request has nothing to wait for (its base has no required checks), so
    * auto-merge has no use: squash-merge it now, as auto-merge would have. The pull request watch
    * reads the merge next, which is what puts its tasks in Done. A refusal is a notice on its tasks.
+   * The merge is pinned to `checkedHead`, the commit whose checks were read (read here when the
+   * caller read none), so GitHub refuses it if the branch moved since. That refusal is no failure:
+   * the next round reads the new head and decides again.
    */
   async function mergeNow(
     batch: BatchDto,
     repo: string,
     prUrl: string,
     signal: AbortSignal,
+    checkedHead?: string,
   ): Promise<void> {
     try {
-      await deps.gh.prMerge({ repo, url: prUrl }, ghCall(deps, signal));
+      const headSha = checkedHead ?? (await openHeadOf(batch, repo, prUrl, signal));
+      await deps.gh.prMerge({ repo, url: prUrl, headSha }, ghCall(deps, signal));
       tellMerge(batch, null);
-      deps.logger.info({ batchId: batch.id, repo, prUrl }, 'pull request merged at once');
+      deps.logger.info({ batchId: batch.id, repo, prUrl, headSha }, 'pull request merged at once');
     } catch (error) {
       if (signal.aborted) throw error;
+      if (refusedForMovedHead(error)) {
+        deps.logger.info(
+          { batchId: batch.id, prUrl },
+          'pull request moved before it merged; the next round reads its new head',
+        );
+        return;
+      }
       deps.logger.warn(
         { batchId: batch.id, prUrl, err: error instanceof Error ? error.message : String(error) },
         'pull request not merged at once',

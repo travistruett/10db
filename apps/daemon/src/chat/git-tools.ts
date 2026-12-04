@@ -34,7 +34,7 @@ export interface ChatGitToolsDeps {
     | 'remoteTrackingCommit'
     | 'pinnedPushUrl'
   >;
-  readonly gh: Pick<Gh, 'prCreate' | 'prMerge' | 'prBranches'>;
+  readonly gh: Pick<Gh, 'prCreate' | 'prMerge' | 'prBranches' | 'prStatus'>;
   /** A folder of the chat's own, where a pull request's body is written for the call. */
   readonly filesDir: (conversationId: ConversationId) => string;
   readonly folderHold: FolderHold;
