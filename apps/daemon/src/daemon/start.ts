@@ -2246,6 +2246,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           logger,
           clock,
           watch: opts.watch ?? systemWatch,
+          probeDir: join(opts.dataDir, 'file-event-probe'),
         });
   const sharingSettings = createSharingSettings(state);
   const keepAwake = createKeepAwake({
