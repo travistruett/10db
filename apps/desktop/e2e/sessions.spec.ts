@@ -621,7 +621,7 @@ test('a chat goes to the builder’s terminal and back: the banner, a held messa
   }
 });
 
-test('New Plan: a dropped file and a message fill the panel, a pinned row survives a round, Accept writes the Board, Remove Draft Goal takes it back, and a plain session grows a plan by Show Plan or by proposing', async ({
+test('New Plan: a dropped file and a message fill the panel, a pinned row survives a round, Accept writes the Board, Remove Draft Goal takes it back, and a plain session grows a plan by Show Plan Tasks or by proposing', async ({
   page,
   request,
 }) => {
@@ -646,18 +646,18 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // ⌘⇧N from the Board opens a new session with its Plan open in the rail's project, then the title's switcher's
-  // New Session opens that same fresh tab with the Plan off, and its Plan toggle opens it before the first message:
-  // each has the Plan panel open and empty.
+  // New Session opens that same fresh tab with the Plan off, and its Plan Tasks toggle opens it before the first
+  // message: each has the panel open and empty.
   await page.goto('/board');
   await expect(page.getByRole('button', { name: /^Project: sessions-plan/ })).toBeVisible();
   await page.keyboard.press('Meta+Shift+n');
   await expect(page).toHaveURL(/\/sessions\?fresh=/);
-  const panel = page.getByRole('complementary', { name: 'Plan' });
+  const panel = page.getByRole('complementary', { name: 'Plan Tasks' });
   await expect(panel.getByText('Talk it through, or drop a document.')).toBeVisible();
   await page.getByRole('button', { name: 'Switch session' }).click();
   await page.getByRole('menuitem', { name: 'New Session' }).click();
   await expect(page.getByRole('button', { name: 'Switch session' })).toContainText('New Session');
-  await page.getByRole('button', { name: 'Plan', exact: true, pressed: false }).click();
+  await page.getByRole('button', { name: 'Plan Tasks', exact: true, pressed: false }).click();
   await expect(panel.getByText('Talk it through, or drop a document.')).toBeVisible();
 
   // A dropped file and a first message make the session; the reply names the file and Heard so far echoes.
@@ -793,6 +793,10 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(
     dialog.getByRole('status').filter({ hasText: /start now|wait for a lane/ }),
   ).toBeVisible();
+  // Before confirming, Accept says where the new tasks will work and how they land, from the project's settings.
+  await expect(dialog.getByRole('status', { name: 'Where this work runs' })).toHaveText(
+    'These tasks run in Your Folder, one at a time, and land as commits on the branch you have out.',
+  );
   // The mock-up's sandboxed frame runs no script, so a scan can't reach into it.
   await expectAccessible(page, 'accept', ['iframe']);
   await dialog.getByRole('button', { name: 'Accept', exact: true }).click();
@@ -942,21 +946,22 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
 
   await page.keyboard.press('Escape');
 
-  // Under the side-by-side width the panel is a drawer, which Close Plan closes and the strip's Plan reopens.
+  // Under the side-by-side width the panel is a drawer, which Close Plan Tasks closes and the strip's toggle
+  // reopens.
   await page.setViewportSize({ width: 760, height: 900 });
-  const drawer = page.getByRole('dialog', { name: 'Plan' });
+  const drawer = page.getByRole('dialog', { name: 'Plan Tasks' });
   await expect(drawer).toBeVisible();
   await expectAccessible(page, 'the plan as a drawer', ['iframe']);
-  await drawer.getByRole('button', { name: 'Close Plan' }).first().click();
+  await drawer.getByRole('button', { name: 'Close Plan Tasks' }).first().click();
   await expect(drawer).toBeHidden();
-  await page.getByRole('button', { name: 'Plan', exact: true }).click();
+  await page.getByRole('button', { name: 'Plan Tasks', exact: true }).click();
   await expect(drawer).toBeVisible();
 
   // A reload reopens the session with its panel open.
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.reload();
   await expect(
-    page.getByRole('complementary', { name: 'Plan' }).getByText('Board polish'),
+    page.getByRole('complementary', { name: 'Plan Tasks' }).getByText('Board polish'),
   ).toBeVisible();
 
   // A draft linked to a Linear issue: Accept puts the issue's id on its card, and the same issue stated again
@@ -973,7 +978,7 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
         ).json(),
       )
       .filter((t) => t.external?.id === 'AMP-1').length;
-  const planPanel = page.getByRole('complementary', { name: 'Plan' });
+  const planPanel = page.getByRole('complementary', { name: 'Plan Tasks' });
   await sendLine(page, 'import AMP-1 from linear');
   const planRows = planPanel.getByRole('list', { name: 'Plan rows' });
   await expect(planRows.getByText('Show the Linear id on a card')).toBeVisible();
@@ -1002,7 +1007,7 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(planPanel.getByText('Already on the Board')).toBeVisible();
   expect(await amp()).toBe(1);
 
-  // A plain session has no plan until Show Plan or a proposal makes one. ⌘T opens a fresh tab in the project.
+  // A plain session has no plan until Show Plan Tasks or a proposal makes one. ⌘T opens a fresh tab in the project.
   // Archive returns once the screen has left the session; where it falls depends on what earlier specs left open.
   const archive = async (): Promise<void> => {
     const was = page.url();
@@ -1048,17 +1053,18 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(page.getByText('Noted 1 thing.', { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/sessions\?chat=/);
   expect(await plan()).toBeNull();
-  await expect(page.getByRole('complementary', { name: 'Plan' })).toHaveCount(0);
+  await expect(page.getByRole('complementary', { name: 'Plan Tasks' })).toHaveCount(0);
 
-  // Show Plan opens the empty panel; a file dropped on the warm session is read from the folder opened at start.
-  await page.getByRole('button', { name: 'Plan', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Plan', exact: true })).toHaveAttribute(
+  // Show Plan Tasks opens the empty panel; a file dropped on the warm session is read from the folder opened at
+  // start.
+  await page.getByRole('button', { name: 'Plan Tasks', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Plan Tasks', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
-  const plain = page.getByRole('complementary', { name: 'Plan' });
+  const plain = page.getByRole('complementary', { name: 'Plan Tasks' });
   await expect(plain.getByText('Talk it through, or drop a document.')).toBeVisible();
-  await expectAccessible(page, 'a plain session with Show Plan just pressed');
+  await expectAccessible(page, 'a plain session with Show Plan Tasks just pressed');
   await page.locator('input[type=file]').setInputFiles({
     name: 'notes.md',
     mimeType: 'text/markdown',
@@ -1073,9 +1079,9 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(plain.getByText('Board polish')).toBeVisible();
   await expect(plain.locator('[data-mark="new"]')).toHaveCount(0);
 
-  // The builder closed the panel: a round that lands leaves it closed, and the menu offers Show Plan.
+  // The builder closed the panel: a round that lands leaves it closed, and the menu offers Show Plan Tasks.
   await page.getByRole('button', { name: 'More session actions' }).click();
-  await page.getByRole('menuitem', { name: 'Close Plan' }).click();
+  await page.getByRole('menuitem', { name: 'Close Plan Tasks' }).click();
   await expect(plain).toHaveCount(0);
   // With the Plan closed the Sessions panel is back, and the session's row says its Plan waits for Accept.
   await expect(page.locator('[role="option"][data-state="plan_waiting"]')).toHaveCount(1);
@@ -1083,15 +1089,15 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(page.getByText('Here is the plan.', { exact: true })).toHaveCount(2);
   await expect(plain).toHaveCount(0);
   await page.getByRole('button', { name: 'More session actions' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Show Plan' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Show Plan Tasks' })).toBeVisible();
   await page.keyboard.press('Escape');
   await archive();
 
-  // A first message that proposes starts the plan with no Show Plan.
+  // A first message that proposes starts the plan with no Show Plan Tasks.
   await newTab();
   await sendLine(page, 'propose it');
   await expect(
-    page.getByRole('complementary', { name: 'Plan' }).getByText('Board polish'),
+    page.getByRole('complementary', { name: 'Plan Tasks' }).getByText('Board polish'),
   ).toBeVisible();
   await archive();
 });

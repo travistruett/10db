@@ -20,8 +20,9 @@ export const RECORD_TABS: readonly {
   readonly label: string;
   readonly count: (record: PlanRecordDto) => number;
 }[] = [
-  // The Plan itself, its rows as the panel shows them; the record's tabs follow.
-  { tab: RecordTab.Plan, label: 'Plan', count: () => 0 },
+  // The Plan itself, its rows as the panel shows them; the record's tabs follow. The page carries the
+  // panel's name, so the tab says what these rows are.
+  { tab: RecordTab.Plan, label: 'Proposed Tasks', count: () => 0 },
   { tab: RecordTab.Documents, label: 'Documents', count: (r) => r.documents.length },
   { tab: RecordTab.Decisions, label: 'Decisions', count: (r) => r.counts.decisions },
   { tab: RecordTab.Evidence, label: 'Sources', count: (r) => r.counts.evidence },

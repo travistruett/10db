@@ -13,8 +13,10 @@ import { Anchor, Button, Checkbox, Group, Radio, ScrollArea, Stack, Text } from 
 import { IconAlertTriangle } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
+import { useProjects } from '../../../daemon/queries';
 import { useStartCounts, type ConvertShapeResult } from '../../../daemon/shape-queries';
 import { FormModal } from '../../../shell/form-modal';
+import { TasksMade, WhereWorkRuns } from '../../../shell/where-work-runs';
 import { destination, proposalTitle } from './proposal-text';
 import { isConverted } from './proposed-groups';
 import { convertWarnings, rowReview } from './review-lines';
@@ -44,6 +46,15 @@ export function startCountsLine(counts: ShapeStartCountsDto): string {
   ]
     .filter((part) => part !== null)
     .join('; ');
+}
+
+/** How many new tasks Accept makes from these rows: each task row, and each goal's tasks. */
+function tasksMadeBy(rows: readonly ShapeProposalDto[]): number {
+  return rows.reduce(
+    (count, row) =>
+      count + (row.kind === 'task' ? 1 : row.kind === 'goal' ? row.body.tasks.length : 0),
+    0,
+  );
 }
 
 /** A row's open review notes, counted as its row in the panel counts them. */
@@ -142,6 +153,8 @@ export function ConvertModal({
   const chosen = rows.filter((r) =>
     cutting && r.kind === 'goal' ? marks.get(r.id) === MilestoneMark.Needed : !unticked.has(r.id),
   );
+  const project = useProjects().data?.find((p) => p.id === view.shape.projectId);
+  const making = tasksMadeBy(chosen);
   const counts = useStartCounts(
     view.shape.id,
     chosen.map((r) => r.id),
@@ -270,6 +283,13 @@ export function ConvertModal({
       }
     >
       <Stack gap="md">
+        {/* Before the builder confirms: where the new tasks will work and how they land. */}
+        {project === undefined || making === 0 || after !== null ? null : (
+          <WhereWorkRuns
+            project={project}
+            tasks={making === 1 ? TasksMade.One : TasksMade.Several}
+          />
+        )}
         {/* Said only when Accept and Start would not start everything at once. */}
         {counts === undefined ||
         (counts.forLane + counts.forOthers === 0 && counts.stay.length === 0) ? null : (
