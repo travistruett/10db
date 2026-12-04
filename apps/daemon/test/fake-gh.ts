@@ -318,10 +318,20 @@ export class FakeGh implements Gh {
     });
   }
 
-  prMerge(input: { readonly repo: string; readonly url: string }): Promise<void> {
+  prMerge(input: {
+    readonly repo: string;
+    readonly url: string;
+    readonly headSha: string;
+  }): Promise<void> {
     return this.call('prMerge', input, () => {
       const found = this.byRef.get(input.url);
       if (!found) throw new Error(`no PR ${input.url}`);
+      // As GitHub does for a merge pinned with --match-head-commit.
+      if (found.headSha !== null && found.headSha !== input.headSha)
+        throw new GhError(
+          'failed',
+          'gh pr merge failed (exit 1): GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)',
+        );
       found.pr.state = PrState.Merged;
       this.merged.push(input.url);
     });
