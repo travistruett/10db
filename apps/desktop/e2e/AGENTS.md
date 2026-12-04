@@ -62,6 +62,13 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   order with one worker. A flow that adds minutes folds into one that exists. The specs also run in WebKit on
   macOS after each push to main (`.github/workflows/e2e-macos.yml`, two shards, not required on pull requests); a
   failure there shows in the "Workflows are failing on main" issue.
+- **The e2e daemon never holds work for the machine.** `playwright.config.ts` starts it with `TENDB_LOAD=off` and
+  `TENDB_DISK=off`: with the real load average, a 3-core macOS runner (or a Mac running other lanes) counts as
+  overloaded five minutes in, and every lane, gate and pass started after that waits until the test times out.
+- **A scripted chat line has a script for every session it can open.** The fake counts a `Chat:` line's sessions
+  across the whole run, and one past its last script ends in error. The Linear reporter opens one session per
+  pickup, and each update is due on its own millisecond, so a task's updates take anywhere from one session to
+  one each: `Chat: Report the pending Linear updates.` holds as many scripts as the linked task has updates.
 - **A spec imports `test` from `./routed-test`**, never from `@playwright/test`. Its page drops its routes when the
   test ends (the app polls `/system`, and a route callback still running then fails the test or the next one), and
   its `request` retries a reset connection on every method (`retrying-request.ts`).

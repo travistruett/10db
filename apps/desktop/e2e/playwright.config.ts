@@ -65,6 +65,9 @@ export default defineConfig({
         TENDB_TAILSCALE_CLI: resolve(DESKTOP_DIR, 'e2e/fake-tailscale.mjs'),
         // The container has little free disk; the test daemon must not hold lanes for it.
         TENDB_DISK: 'off',
+        // Nor for the machine's load: a CI runner, or a Mac running other lanes, sits above twice its cores
+        // for minutes, and the load guard would then start no lane, gate or pass for the rest of the run.
+        TENDB_LOAD: 'off',
         TENDB_DATA_DIR: E2E_DATA,
         // Its pass copies, and the apps run in them, stay beside the data dir in the run's own folder (the daemon
         // refuses a root inside it), never under the builder's ~/.10db/worktrees.
