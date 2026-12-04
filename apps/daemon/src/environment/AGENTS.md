@@ -34,10 +34,13 @@
   (`decideUpdate`, `effectiveRelease`), `tools/adopted.json` and the registry integrity read; `pinned-tools.ts`
   adopts a later release of the pin's major in its release poll, only after `connect()` (from `daemon/start.ts`,
   with the switch in `agent-update-setting.ts` and the account trial in `accounts/agent-trial.ts`), and only while
-  the running copy is ready, under the tool's one-at-a-time lock. A failed check or 3 crashed first sessions set the
-  release aside and keep or restore the fallback; `fetchAgain` clears it. A check that could not be made is not a
-  failed check: a registry document that can't be fetched (anything but `RegistryDocumentError`), a download that
-  did not arrive (`PinnedDownloadError`) and an `unreachable` trial verdict record nothing, and the next poll tries
-  the release again. Pruning keeps the running copy, the
-  fallback and the pin. `environment/` never imports `sessions/`: `pinned-adapter.ts` reports a session's end as
-  `{ crashed }` (`decisions/2026-12-04-10db-updates-its-agent-clis-within-a-major-by-registry-checksum.md`).
+  the running copy is ready, under the tool's one-at-a-time lock. A failed check, or 3 crashed sessions before one
+  is proved, sets the release aside and keeps or restores the fallback; `fetchAgain` clears it. A check that could
+  not be made is not a failed check: a registry document that can't be fetched (anything but
+  `RegistryDocumentError`), a download that did not arrive (`PinnedDownloadError`) and an `unreachable` trial
+  verdict record nothing, and the next poll tries the release again. Pruning keeps the running copy, the fallback
+  and the pin. `environment/` never imports `sessions/`: `sessions/pinned-adapter.ts` reports each session's end as
+  a `CopyVerdict` (a finished turn or a completed session proves the copy; an error, or a refusal before the
+  prompt, is a crash; the rest is neutral), and the crash count and `proven` live on `adopted` in `adopted.json`,
+  so a restart keeps them. Every write of that file goes through `save`'s one-at-a-time chain
+  (`decisions/2026-12-04-10db-updates-its-agent-clis-within-a-major-by-registry-checksum.md`).

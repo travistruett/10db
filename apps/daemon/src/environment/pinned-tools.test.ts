@@ -8,6 +8,8 @@ import { readUpdates } from './agent-updates';
 import { extractWithTar, pinnedToolsRoot, removePinned, tarballIntegrity } from './pinned-install';
 import {
   AgentState,
+  CopyVerdict,
+  CRASHED_SESSIONS,
   CRASHES_BEFORE_ROLLBACK,
   startPinnedTools,
   type AgentTrial,
@@ -332,38 +334,50 @@ describe('a newer Claude Code release of the same major', () => {
     expect(claude(bumped.tools)?.path).toContain('claude-1.2.5-darwin-arm64');
   });
 
-  it('is rolled back to the copy before it when its first sessions all end in an error', async () => {
+  it('is rolled back to the copy before it when it crashes its first sessions, across a restart', async () => {
     const npm = registry();
     await npm.release('1.2.3');
     await npm.release('1.2.4');
     npm.latest = '1.2.4';
+    const first = await startAdopting(npm);
+    await first.tools.connect({ autoUpdate: always, trial: passes });
+    await first.tools.settled();
+    const adopted = claude(first.tools)?.path ?? '';
+    first.tools.sessionEnded('claude', adopted, CopyVerdict.Crashed);
+    // A stopped or rate-limited session says nothing about the copy, so it does not end the watch.
+    first.tools.sessionEnded('claude', adopted, CopyVerdict.Neutral);
+    await first.tools.settled();
+    first.tools.stop();
     const { tools } = await startAdopting(npm);
-    await tools.connect({ autoUpdate: always, trial: passes });
-    await tools.settled();
-    const adopted = claude(tools)?.path ?? '';
-    for (let i = 0; i < CRASHES_BEFORE_ROLLBACK; i += 1)
-      tools.sessionEnded('claude', adopted, { crashed: true });
+    expect(claude(tools)?.path).toBe(adopted);
+    for (let i = 1; i < CRASHES_BEFORE_ROLLBACK; i += 1)
+      tools.sessionEnded('claude', adopted, CopyVerdict.Crashed);
     await tools.settled();
     expect(claude(tools)?.running).toBe('1.2.3');
     expect(claude(tools)?.path).toContain('claude-1.2.3-darwin-arm64');
-    expect(claude(tools)?.setAside).toEqual({ version: '1.2.4', reason: 'kept crashing sessions' });
+    expect(claude(tools)?.setAside).toEqual({ version: '1.2.4', reason: CRASHED_SESSIONS });
     expect(readUpdates(dataDir).claude?.adopted ?? null).toBeNull();
   });
 
-  it('is kept once one of its sessions ends some other way', async () => {
+  it('is kept, across a restart, once one of its sessions goes well', async () => {
     const npm = registry();
     await npm.release('1.2.3');
     await npm.release('1.2.4');
     npm.latest = '1.2.4';
+    const first = await startAdopting(npm);
+    await first.tools.connect({ autoUpdate: always, trial: passes });
+    await first.tools.settled();
+    const adopted = claude(first.tools)?.path ?? '';
+    first.tools.sessionEnded('claude', adopted, CopyVerdict.Crashed);
+    first.tools.sessionEnded('claude', adopted, CopyVerdict.Proved);
+    await first.tools.settled();
+    first.tools.stop();
     const { tools } = await startAdopting(npm);
-    await tools.connect({ autoUpdate: always, trial: passes });
-    await tools.settled();
-    const adopted = claude(tools)?.path ?? '';
-    tools.sessionEnded('claude', adopted, { crashed: false });
     for (let i = 0; i < CRASHES_BEFORE_ROLLBACK; i += 1)
-      tools.sessionEnded('claude', adopted, { crashed: true });
+      tools.sessionEnded('claude', adopted, CopyVerdict.Crashed);
     await tools.settled();
     expect(claude(tools)?.running).toBe('1.2.4');
+    expect(claude(tools)?.setAside).toBeNull();
   });
 });
 

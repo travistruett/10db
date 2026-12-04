@@ -7,6 +7,7 @@ import {
   decideUpdate,
   effectiveRelease,
   fetchRegistryIntegrity,
+  isNewerRelease,
   NO_UPDATES,
   readUpdates,
   RegistryDocumentError,
@@ -31,10 +32,19 @@ export const RELEASE_CHECK_MS = 6 * 60 * 60_000;
 const LATEST_TIMEOUT_MS = 15_000;
 /** Claude Code's own updater must never replace what a lane runs; this is the switch it documents. */
 export const AUTOUPDATE_OFF = { DISABLE_AUTOUPDATER: '1' } as const;
-/** An adopted release whose first this-many sessions all end in an error is set aside for the copy before it. */
+/** An adopted release that crashes this many sessions before one goes well is set aside for the copy before it. */
 export const CRASHES_BEFORE_ROLLBACK = 3;
-/** The reason a release that crashed its first sessions is set aside with. */
-export const CRASHED_SESSIONS = 'kept crashing sessions';
+/** The reason a release that crashed its first sessions is set aside with; it reads after "because". */
+export const CRASHED_SESSIONS = 'it kept crashing sessions';
+
+/**
+ * What a session's end says about the copy it ran on. `proved`: a turn finished, or the session completed.
+ * `crashed`: it ended in an error, or failed to start before its prompt was handed over (a copy that can't
+ * start a session ends that way). `neutral`: it says nothing about the copy (stopped, rate limited, refused
+ * for a cause the agent named after the prompt).
+ */
+export const CopyVerdict = { Proved: 'proved', Crashed: 'crashed', Neutral: 'neutral' } as const;
+export type CopyVerdict = (typeof CopyVerdict)[keyof typeof CopyVerdict];
 
 export const AgentState = { Fetching: 'fetching', Ready: 'ready', Refused: 'refused' } as const;
 export type AgentState = (typeof AgentState)[keyof typeof AgentState];
@@ -167,10 +177,11 @@ export interface RunningAgentTools extends AgentTools {
   /** Resolves once every copy has been fetched or refused, and every release check and adoption is done. */
   settled(): Promise<void>;
   /**
-   * A session that ran on `path` has ended. When the first sessions on a release adopted by itself all
-   * crash, it is set aside and the copy before it runs again.
+   * A session that ran on `path` has ended, and `end` is what that says about the copy. A release adopted
+   * by itself that crashes `CRASHES_BEFORE_ROLLBACK` sessions before one goes well is set aside, and the
+   * copy before it runs again; the count and the session that went well are kept across restarts.
    */
-  sessionEnded(tool: AgentTool, path: string, end: { readonly crashed: boolean }): void;
+  sessionEnded(tool: AgentTool, path: string, end: CopyVerdict): void;
   stop(): void;
 }
 
@@ -209,9 +220,14 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
     if (current) state.set(tool, { ...current, ...next });
   };
 
-  const save = async (tool: AgentTool, next: ToolUpdates): Promise<void> => {
+  // One write at a time, each of the whole state as it is then: two tools adopting at once would
+  // otherwise race their renames, and the last to land could leave out the other's record.
+  let writing: Promise<void> = Promise.resolve();
+  const save = (tool: AgentTool, next: ToolUpdates): Promise<void> => {
     updates[tool] = next;
-    await writeUpdates(options.dataDir, updates);
+    const write = writing.then(() => writeUpdates(options.dataDir, updates));
+    writing = write.catch(() => undefined);
+    return write;
   };
 
   /** The copies a tool keeps: the one running, the one to go back to, and the reviewed pin's. */
@@ -291,6 +307,13 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
     return next;
   }
 
+  /** Runs `work` under the tool's lock once the work holding it now is done, rather than in its place. */
+  async function afterInFlight(tool: AgentTool, work: () => Promise<void>): Promise<void> {
+    for (let held = inFlight.get(tool); held; held = inFlight.get(tool))
+      await held.catch(() => undefined);
+    await exclusive(tool, work);
+  }
+
   function prepare(tool: AgentTool, replaceRefused = false): Promise<void> {
     const running = inFlight.get(tool);
     if (running) return running;
@@ -317,9 +340,6 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
       latest: latest.get(tool) ?? null,
       setAside: updatesOf(tool).setAside?.version ?? null,
     });
-
-  // The sessions of a release adopted by itself, counted until one ends some other way than a crash.
-  const watched = new Map<AgentTool, { readonly path: string; crashes: number }>();
 
   /**
    * Fetches `version`, checks it against the registry's checksum, runs it and tries it on an account;
@@ -363,7 +383,7 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
       return;
     }
     await save(tool, {
-      adopted: { version, sha512: adopted.release.sha512, at },
+      adopted: { version, sha512: adopted.release.sha512, at, proven: false, crashes: 0 },
       fallback: { version: previous.version, sha512: previous.sha512 },
       setAside: null,
     });
@@ -374,7 +394,6 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
       version: adopted.printed,
       problem: null,
     });
-    watched.set(tool, { path: adopted.path, crashes: 0 });
     await prunePinned(options.dataDir, adopted.release, keptBeside(tool));
   }
 
@@ -406,16 +425,21 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
     );
   }
 
-  /** Goes back to the copy before a release that crashed its first sessions, and sets that release aside. */
-  async function rollBack(tool: AgentTool): Promise<void> {
+  /**
+   * Goes back to the copy before `version`, a release that crashed its first sessions, and sets it aside.
+   * Once `version` is no longer the adopted release (an earlier call went back already), it does nothing.
+   */
+  async function rollBack(tool: AgentTool, version: string): Promise<void> {
     const { adopted, fallback } = updatesOf(tool);
-    if (adopted === null) return;
+    if (adopted?.version !== version) return;
     const at = new Date().toISOString();
-    // Back to the pin, unless the copy before was itself adopted by itself.
+    // Back to the pin, unless the copy before was itself adopted by itself. That copy is taken as proven:
+    // sessions ran on it until the newer one came, and a second rollback would set it aside in place of
+    // the release that crashed, which the next poll would then fetch again.
     const back =
       fallback === null || effectiveRelease(pins[tool], fallback) === pins[tool]
         ? null
-        : { ...fallback, at };
+        : { ...fallback, at, proven: true, crashes: 0 };
     await save(tool, {
       adopted: back,
       fallback: null,
@@ -454,18 +478,22 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
         const pin = pins[tool];
         const decision = decisionOf(tool);
         const { adopted, setAside } = updatesOf(tool);
+        const running = releaseOf(tool).version;
         return [
           {
             tool,
             label: pin.label,
             pinned: pin.version,
-            running: releaseOf(tool).version,
+            running,
             ...current,
             newerRelease: decision.kind === UpdateDecision.Adopt ? decision.version : null,
             newerMajor: decision.kind === UpdateDecision.NewerMajor ? decision.version : null,
             lastUpdatedAt: isAdopted(tool) ? (adopted?.at ?? null) : null,
+            // A release a reviewed pin has since reached or passed is no longer worth a note or a card.
             setAside:
-              setAside === null ? null : { version: setAside.version, reason: setAside.reason },
+              setAside === null || !isNewerRelease(setAside.version, running)
+                ? null
+                : { version: setAside.version, reason: setAside.reason },
           },
         ];
       }),
@@ -480,19 +508,29 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
       await retry();
     },
     sessionEnded: (tool, path, end) => {
-      const watch = watched.get(tool);
-      if (watch?.path !== path) return;
-      if (!end.crashed) {
-        watched.delete(tool);
+      const current = updatesOf(tool);
+      const { adopted } = current;
+      // Only the copy adopted by itself and running now is watched, until a session on it goes well.
+      if (
+        end === CopyVerdict.Neutral ||
+        options.overrides?.[tool] !== undefined ||
+        !isAdopted(tool) ||
+        adopted === null ||
+        adopted.proven ||
+        state.get(tool)?.path !== path
+      )
         return;
-      }
-      watch.crashes += 1;
-      if (watch.crashes < CRASHES_BEFORE_ROLLBACK) return;
-      watched.delete(tool);
-      working = Promise.all([
-        working,
-        exclusive(tool, () => rollBack(tool)).catch(() => undefined),
-      ]);
+      const next =
+        end === CopyVerdict.Proved
+          ? { ...adopted, proven: true }
+          : { ...adopted, crashes: adopted.crashes + 1 };
+      const { version } = adopted;
+      const recorded = save(tool, { ...current, adopted: next }).then(() =>
+        next.crashes >= CRASHES_BEFORE_ROLLBACK && !next.proven
+          ? afterInFlight(tool, () => rollBack(tool, version))
+          : undefined,
+      );
+      working = Promise.all([working, recorded.catch(() => undefined)]);
     },
     settled: async () => {
       // Work started while waiting (an adoption after a release check) is waited for too.

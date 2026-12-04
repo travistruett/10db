@@ -29,7 +29,8 @@
 - **Running sessions finish on their copy.** Only new sessions take the adopted path. The session adapter keeps
   the adapter of every path it started a session on until the daemon stops.
 - **The last good copy is the fallback.** `<data dir>/tools/adopted.json` (written through a temporary file and
-  one rename, in the folder no lane can write) records per tool the adopted release and when, the copy before it
+  one rename, in the folder no lane can write) records per tool the adopted release, when, how many of its
+  sessions crashed and whether one proved it, the copy before it
   (`fallback`) and a release set aside with its reason. Pruning keeps the running copy, the fallback and the pin's
   copy; a copy two adoptions back is removed, even while a long session still runs from it.
 - **A release that fails is set aside.** A failed check records it as set aside with a plain reason and keeps
@@ -38,10 +39,20 @@
   check refusing. A check that could not be made is not a failed check: when the registry document or the
   download can't be fetched (no network, a timeout, a document not published yet), or the account can't be
   read, nothing is recorded, no card is raised, and the next poll tries the release again, with no limit on how
-  often. If the adopted copy's first 3 sessions in this run all end in an error with none
-  ending well, 10db goes back to the fallback and sets the release aside as "kept crashing sessions". A set-aside
-  release is not tried again until the builder presses Fetch It Again (Settings › Updates › Harnesses, or the
-  agent's one Inbox card), or a later release comes out.
+  often.
+- **A release that keeps crashing sessions is rolled back.** Each session on the adopted copy reports what its
+  end says about the copy. It is _proved_ by a turn that finished (not one that ended in an error) or by a
+  completed session. It _crashed_ when it ended in an error with no finished turn, or when it was refused before
+  any prompt was handed over: a sandbox refusal, a billing refusal or an account refusal before the prompt is
+  what a copy that can't start a session produces (Codex's start steps after the account read, or a Claude Code
+  that dies before naming its account). A stop, a rate limit, a model refusal and a refusal after the prompt
+  say nothing about the copy and are not counted. When 3 sessions crash before one is proved, 10db goes back to
+  the fallback and sets the release aside with the reason "it kept crashing sessions"; once one is proved, the
+  release is kept for good. The count and the proof are kept in `adopted.json`, so a restart between crashes
+  (10db's own update, a reboot) does not reset them. A copy rolled back to that was itself adopted is taken as
+  proved, since sessions ran on it until the newer release came. A set-aside release is not tried again until
+  the builder presses Fetch It Again (Settings › Updates › Harnesses, or the agent's one Inbox card), or a later
+  release comes out; once a reviewed pin reaches it, it is no longer shown.
 - **A new major only shows.** It is not adopted. Settings says "<Tool> <version> is out; it comes with a reviewed
   10db update", and Renovate opens the pin's PR for it (minor and patch updates of both packages are turned off in
   `renovate.json`). Its live test runs before that PR merges, as before.
@@ -75,7 +86,11 @@ Turned down:
   the card a dropped connection must not; a release that can never be reached costs one quiet try per poll, and
   the copy that runs stays.
 - **Running a live session as the trial.** It bills the builder's account for every release.
-- **Persisting the crash watch across restarts.** A restart is rare between an adoption and its first sessions,
-  and a watch that outlives a fix would roll back a good copy.
+- **Counting only sessions that end in an error.** A release that can't start a session ends its sessions as a
+  refusal before the prompt (Codex) or a billing refusal with no account read (Claude Code), so it would never
+  be rolled back and every later session would be refused on it.
+- **Telling a crash from a start refusal the builder's settings caused.** From outside they look the same. A
+  project whose settings fail the billing check just after an adoption can roll back a good release after 3
+  refused starts; the cost is small, since the last good copy runs and Fetch It Again brings the release back.
 - **Moving the reviewed tool list with each adoption.** The list is what a person reviewed; follow-up
   "Reviewed tool list follows adopted Claude Code releases" decides how it should move.

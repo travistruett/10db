@@ -18,7 +18,7 @@ const triple = (version: string): [number, number, number] | null => {
 };
 
 /** Whether `candidate` is a later release than `base`. A pre-release, or anything unreadable, is not. */
-function isNewerRelease(candidate: string, base: string): boolean {
+export function isNewerRelease(candidate: string, base: string): boolean {
   const a = triple(candidate);
   const b = triple(base);
   if (a === null || b === null) return false;
@@ -82,8 +82,17 @@ export function effectiveRelease(
 const Release = z.object({ version: z.string(), sha512: z.string() });
 
 const ToolUpdates = z.object({
-  /** The release adopted by itself and when; null runs the pin. */
-  adopted: Release.extend({ at: z.string() }).nullable().default(null),
+  /**
+   * The release adopted by itself and when; null runs the pin. Until a session on it goes well (`proven`),
+   * the sessions it crashed are counted, so a restart does not forget them.
+   */
+  adopted: Release.extend({
+    at: z.string(),
+    proven: z.boolean().default(false),
+    crashes: z.number().int().min(0).default(0),
+  })
+    .nullable()
+    .default(null),
   /** The copy that ran before the adopted one, kept to go back to. */
   fallback: Release.nullable().default(null),
   /** A release that failed its checks or kept crashing sessions, and why. */

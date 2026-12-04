@@ -18,7 +18,7 @@ function refusedCopyText(agent: AgentCopy): { readonly title: string; readonly b
   const reason = agent.setAside?.reason ?? 'it failed a check';
   return {
     title: `${agent.label} ${version} was set aside`,
-    body: `10db set it aside because ${reason}. Sessions run on ${agent.label} ${agent.running}, the last good copy. Fetch It Again downloads ${version} and checks it once more.`,
+    body: `10db set it aside: ${reason}. Sessions run on ${agent.label} ${agent.running}, the last good copy. Fetch It Again downloads ${version} and checks it once more.`,
   };
 }
 

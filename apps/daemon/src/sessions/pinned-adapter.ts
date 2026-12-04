@@ -1,3 +1,4 @@
+import { CopyVerdict } from '../environment';
 import { createUnavailableAdapter } from './unavailable-adapter';
 import {
   SessionEndReason,
@@ -11,16 +12,46 @@ export type AdapterSource =
   | { readonly ready: true; readonly path: string }
   | { readonly ready: false; readonly message: string };
 
-/** Told when a session that ran on `path` ends, and whether it crashed. */
-export type SessionEndListener = (path: string, end: { readonly crashed: boolean }) => void;
+/** Told when a session that ran on `path` ends, and what its end says about that copy. */
+export type SessionEndListener = (path: string, end: CopyVerdict) => void;
 
-/** The session's events as they come, telling `onEnd` how it ended. */
+type Ended = Extract<SessionEvent, { readonly type: 'ended' }>;
+
+/**
+ * What a session's end says about its copy. A turn that finished proves the copy runs, whatever ends the
+ * session later. Before that, an error is a crash, and so is a refusal before any prompt was handed over:
+ * a copy that can't start a session (Codex's start steps, a Claude Code that dies before naming its
+ * account) ends that way. A refusal after the prompt, a stop or a rate limit is about the account or the
+ * builder, not the copy.
+ */
+function verdictOf(end: Ended, turnFinished: boolean): CopyVerdict {
+  if (turnFinished) return CopyVerdict.Proved;
+  switch (end.reason) {
+    case SessionEndReason.Completed:
+      return CopyVerdict.Proved;
+    case SessionEndReason.Error:
+      return CopyVerdict.Crashed;
+    case SessionEndReason.SandboxRefused:
+    case SessionEndReason.BillingRefused:
+    case SessionEndReason.AccountRefused:
+      return end.noPrompt === true ? CopyVerdict.Crashed : CopyVerdict.Neutral;
+    case SessionEndReason.Stopped:
+    case SessionEndReason.RateLimited:
+    case SessionEndReason.ModelRefused:
+      return CopyVerdict.Neutral;
+  }
+}
+
+/** The session's events as they come, telling `onEnd` what its end says about the copy. */
 async function* watchingEnd(
   events: AsyncIterable<SessionEvent>,
-  onEnd: (reason: SessionEndReason) => void,
+  onEnd: (verdict: CopyVerdict) => void,
 ): AsyncIterable<SessionEvent> {
+  // A turn whose result is an error does not count: a copy whose every model call fails never finishes one.
+  let turnFinished = false;
   for await (const event of events) {
-    if (event.type === 'ended') onEnd(event.reason);
+    if (event.type === 'turn_complete' && event.result !== 'error') turnFinished = true;
+    if (event.type === 'ended') onEnd(verdictOf(event, turnFinished));
     yield event;
   }
 }
@@ -55,8 +86,8 @@ export function createPinnedAdapter(
     const handle = adapter.open(spec);
     if (path === null) return handle;
     return {
-      events: watchingEnd(handle.events, (reason) => {
-        onSessionEnd(path, { crashed: reason === SessionEndReason.Error });
+      events: watchingEnd(handle.events, (verdict) => {
+        onSessionEnd(path, verdict);
       }),
       send: (text, images, uuid, options) => {
         handle.send(text, images, uuid, options);

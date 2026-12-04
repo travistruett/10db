@@ -67,6 +67,7 @@ export {
 export {
   AUTOUPDATE_OFF,
   AgentState,
+  CopyVerdict,
   ensureAgent,
   startPinnedTools,
   type AgentTools,

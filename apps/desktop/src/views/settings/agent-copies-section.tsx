@@ -24,7 +24,7 @@ function stateNote(agent: AgentCopy): string | null {
 
 /** What happens to a newer release: adopted by itself within the major, or brought by a reviewed 10db update. */
 function releaseNote(agent: AgentCopy, autoUpdate: boolean): string | null {
-  if (agent.newerRelease !== null && agent.setAside?.version !== agent.newerRelease)
+  if (agent.newerRelease !== null)
     return autoUpdate
       ? `${agent.label} ${agent.newerRelease} is out; 10db checks it and uses it for new sessions.`
       : `${agent.label} ${agent.newerRelease} is out; turn on "${AGENT_UPDATE_SWITCH}" to use it.`;
@@ -37,6 +37,19 @@ function releaseNote(agent: AgentCopy, autoUpdate: boolean): string | null {
 function setAsideNote(agent: AgentCopy): string | null {
   if (agent.setAside === null) return null;
   return `${agent.label} ${agent.setAside.version} was set aside: ${agent.setAside.reason}. Sessions run on ${agent.running}.`;
+}
+
+/**
+ * Where the copy stands against upstream. A release that is out wins; a row with a refused copy or a
+ * set-aside release is never shown as up to date beside its note.
+ */
+function versionBadge(agent: AgentCopy): { readonly label: string; readonly color: string } {
+  const latest = agent.newerRelease ?? agent.newerMajor;
+  if (latest !== null) return { label: `Latest: ${latest}`, color: 'gray' };
+  if (agent.state === AgentCopyState.Refused) return { label: 'Refused', color: 'red' };
+  if (agent.setAside !== null)
+    return { label: `Set Aside: ${agent.setAside.version}`, color: 'yellow' };
+  return { label: 'Up to Date', color: 'teal' };
 }
 
 function VersionBadge({ label, color }: { readonly label: string; readonly color: string }) {
@@ -106,7 +119,6 @@ export function AgentCopiesSection() {
           </SettingRow>
         )}
         {agents.map((agent) => {
-          const latest = agent.newerRelease ?? agent.newerMajor;
           const updated =
             agent.lastUpdatedAt === null
               ? null
@@ -132,11 +144,7 @@ export function AgentCopiesSection() {
                   <Text size="sm" ff="monospace" lh={1}>
                     {agent.running}
                   </Text>
-                  {latest === null ? (
-                    <VersionBadge label="Up to Date" color="teal" />
-                  ) : (
-                    <VersionBadge label={`Latest: ${latest}`} color="gray" />
-                  )}
+                  <VersionBadge {...versionBadge(agent)} />
                 </Group>
               </Group>
               {notes.length === 0 ? null : (
