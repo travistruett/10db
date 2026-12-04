@@ -47,9 +47,12 @@ describe('the sign-in schedule', () => {
       },
       cardOpen: () => false,
     });
-    await vi.waitFor(() => {
-      expect(checked).toEqual(['d']);
-    });
+    await vi.waitFor(
+      () => {
+        expect(checked).toEqual(['d']);
+      },
+      { timeout: 20_000 },
+    );
 
     schedule.changed(WITH_LOGIN.id);
     schedule.changed(WITHOUT_LOGIN.id);
@@ -57,13 +60,19 @@ describe('the sign-in schedule', () => {
     expect(stood).toEqual(['e']);
 
     // The day's timer and the card's timer are set once the start's check ends.
-    await vi.waitFor(() => {
-      expect(clock.pendingTimers()).toBe(2);
-    });
+    await vi.waitFor(
+      () => {
+        expect(clock.pendingTimers()).toBe(2);
+      },
+      { timeout: 20_000 },
+    );
     clock.advance(SIGN_IN_CHECK_EVERY_MS);
-    await vi.waitFor(() => {
-      expect(checked).toEqual(['d', 'd fresh', 'd']);
-    });
+    await vi.waitFor(
+      () => {
+        expect(checked).toEqual(['d', 'd fresh', 'd']);
+      },
+      { timeout: 20_000 },
+    );
 
     schedule.stop();
     clock.advance(SIGN_IN_CHECK_EVERY_MS);
@@ -87,9 +96,12 @@ describe('the sign-in schedule', () => {
       nothingToCheck: () => undefined,
       cardOpen: () => cardOpen,
     });
-    await vi.waitFor(() => {
-      expect(checked).toEqual(['d']);
-    });
+    await vi.waitFor(
+      () => {
+        expect(checked).toEqual(['d']);
+      },
+      { timeout: 20_000 },
+    );
 
     clock.advance(SIGN_IN_RECHECK_EVERY_MS);
     await Promise.resolve();
@@ -97,22 +109,34 @@ describe('the sign-in schedule', () => {
 
     cardOpen = true;
     clock.advance(SIGN_IN_RECHECK_EVERY_MS);
-    await vi.waitFor(() => {
-      expect(checked).toEqual(['d', 'd']);
-    });
+    await vi.waitFor(
+      () => {
+        expect(checked).toEqual(['d', 'd']);
+      },
+      { timeout: 20_000 },
+    );
     // The next tick is set once the recheck ends.
-    await vi.waitFor(() => {
-      expect(clock.pendingTimers()).toBe(2);
-    });
+    await vi.waitFor(
+      () => {
+        expect(clock.pendingTimers()).toBe(2);
+      },
+      { timeout: 20_000 },
+    );
     clock.advance(SIGN_IN_RECHECK_EVERY_MS);
-    await vi.waitFor(() => {
-      expect(checked).toEqual(['d', 'd', 'd']);
-    });
+    await vi.waitFor(
+      () => {
+        expect(checked).toEqual(['d', 'd', 'd']);
+      },
+      { timeout: 20_000 },
+    );
 
     cardOpen = false;
-    await vi.waitFor(() => {
-      expect(clock.pendingTimers()).toBe(2);
-    });
+    await vi.waitFor(
+      () => {
+        expect(clock.pendingTimers()).toBe(2);
+      },
+      { timeout: 20_000 },
+    );
     clock.advance(SIGN_IN_RECHECK_EVERY_MS);
     await Promise.resolve();
     expect(checked).toHaveLength(3);

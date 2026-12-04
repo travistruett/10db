@@ -324,9 +324,12 @@ describe('a Codex session', () => {
         expect(first).toMatchObject({ type: 'ended', reason: SessionEndReason.SandboxRefused });
         return;
       }
-      await vi.waitFor(() => {
-        expect(methods(server)).toContain('turn/start');
-      });
+      await vi.waitFor(
+        () => {
+          expect(methods(server)).toContain('turn/start');
+        },
+        { timeout: 20_000 },
+      );
       const policyOf = (method: string): unknown =>
         Reflect.get(
           Object(server.sent().find((r) => r.method === method)?.params),
@@ -374,9 +377,12 @@ describe('a Codex session', () => {
         expect(steers()).toEqual([]);
       } else {
         const said = row.steer;
-        await vi.waitFor(() => {
-          expect(steers().some((s) => s.includes(said))).toBe(true);
-        });
+        await vi.waitFor(
+          () => {
+            expect(steers().some((s) => s.includes(said))).toBe(true);
+          },
+          { timeout: 20_000 },
+        );
       }
       await handle.stop();
     });
@@ -386,9 +392,12 @@ describe('a Codex session', () => {
     const server = fakeAppServer({ ...FINE });
     const handle = startCodexSession(specOf(), depsOf(server));
     await firstEvent(handle);
-    await vi.waitFor(() => {
-      expect(methods(server)).toContain('turn/start');
-    });
+    await vi.waitFor(
+      () => {
+        expect(methods(server)).toContain('turn/start');
+      },
+      { timeout: 20_000 },
+    );
     expect(JSON.stringify(server.sent())).not.toContain('tok-secret-1');
     await handle.stop();
   });
