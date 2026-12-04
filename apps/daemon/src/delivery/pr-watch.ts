@@ -32,6 +32,7 @@ import {
   GhError,
   GhFailure,
   MergeBlocked,
+  type GithubBudget,
   PrMergeable,
   PrState,
   type PullRequestStatus,
@@ -277,6 +278,11 @@ export function createPrWatch(input: {
   readonly clock: Clock;
   readonly intervalMs?: number;
   /**
+   * The account's GitHub limits, read after each round: near them, rounds come further apart (a poke
+   * still reads at once). Without it every round is an interval after the last.
+   */
+  readonly budget?: GithubBudget;
+  /**
    * Runs at the end of every round, also one that read nothing: the work that follows what the round
    * learned, such as deleting the branch of a pull request that merged. A rejection is logged.
    */
@@ -303,7 +309,7 @@ export function createPrWatch(input: {
    */
   readonly stalledAutoMergeMs?: number;
 }): PrWatch {
-  const { ctx, clock, afterRound, ciFix, endFixes, landing } = input;
+  const { ctx, clock, budget, afterRound, ciFix, endFixes, landing } = input;
   const stalledAutoMerge = createStalledAutoMerge({
     ctx,
     clock,
@@ -1729,10 +1735,13 @@ export function createPrWatch(input: {
 
   function arm(): void {
     if (stopped) return;
-    timer = clock.setTimeout(() => {
-      timer = null;
-      begin();
-    }, intervalMs);
+    timer = clock.setTimeout(
+      () => {
+        timer = null;
+        begin();
+      },
+      budget?.every(intervalMs, clock.now().getTime()) ?? intervalMs,
+    );
   }
 
   function begin(): void {
@@ -1756,6 +1765,8 @@ export function createPrWatch(input: {
       } catch (error) {
         logger.error({ err: detailOf(error) }, 'after-round work failed');
       }
+      if (!controller.signal.aborted)
+        await budget?.refresh(() => ctx.gh.rateLimits(ghCall(ctx, controller.signal)));
       current = null;
       if (again) {
         again = false;

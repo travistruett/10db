@@ -10,6 +10,7 @@ import {
   withoutGitRepoEnv,
   XCODE_SELECTORS,
 } from '../git';
+import { createConditionalGet } from './conditional-get';
 import { RateResource, type RateReading } from './rate-backoff';
 import { WATCH_PAGE, watchAnswer, watchedFields, watchQuery } from './watch-query';
 
@@ -326,7 +327,7 @@ export function refusedForMovedHead(error: unknown): boolean {
   return error instanceof GhError && HEAD_MOVED.test(error.message);
 }
 
-interface GhOutput {
+export interface GhOutput {
   readonly exitCode: number;
   readonly stdout: string;
   readonly stderr: string;
@@ -927,6 +928,12 @@ export function createGh(run: GhExec): Gh {
     if (out.exitCode !== 0) throw failure(args, out);
     return out.stdout;
   }
+  const get = createConditionalGet(exec);
+  async function unchangedOrNew(path: string, call: GhCall): Promise<string> {
+    const out = await get({ path }, call);
+    if (out.exitCode !== 0) throw failure(['api', path], out);
+    return out.stdout;
+  }
   return {
     async authStatus(call) {
       if (signedIn) return;
@@ -1124,15 +1131,20 @@ export function createGh(run: GhExec): Gh {
       return notes.some((note) => NOT_ACQUIRED.test(note.message ?? ''));
     },
     async baseFailingChecks({ repo, branch }, call) {
-      const listArgs = [
-        'api',
-        `repos/${repo}/commits?sha=${encodeURIComponent(branch)}&per_page=${String(BASE_COMMITS_READ)}`,
-      ];
-      const commits = parseOutput(BranchCommitsView, listArgs, await ok(listArgs, call));
+      const listPath = `repos/${repo}/commits?sha=${encodeURIComponent(branch)}&per_page=${String(BASE_COMMITS_READ)}`;
+      const commits = parseOutput(
+        BranchCommitsView,
+        ['api', listPath],
+        await unchangedOrNew(listPath, call),
+      );
       const decided = new Map<string, boolean>();
       for (const { sha } of commits) {
-        const args = ['api', `repos/${repo}/commits/${sha}/check-runs?per_page=100`];
-        const runs = parseOutput(CommitCheckRunsView, args, await ok(args, call));
+        const path = `repos/${repo}/commits/${sha}/check-runs?per_page=100`;
+        const runs = parseOutput(
+          CommitCheckRunsView,
+          ['api', path],
+          await unchangedOrNew(path, call),
+        );
         for (const run of runs.check_runs) {
           if (decided.has(run.name) || run.status !== 'completed' || run.conclusion === null)
             continue;

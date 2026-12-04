@@ -31,6 +31,8 @@ export {
   type Backoff,
   type RateReading,
 } from './rate-backoff';
+export { createGithubBudget, type GithubBudget } from './rate-budget';
+export { createConditionalGet, type ConditionalGet, type RestRead } from './conditional-get';
 export { createGithubLogin, type GhLoginSpawn } from './login';
 export { spawnGhLogin } from './spawn-login';
 export { githubRepoOf } from './repo-name';

@@ -8,13 +8,20 @@ export const StatusKind = {
   UpdateHold: 'update_hold',
   /** An account's queued work waits for its model list. */
   ModelListWait: 'model_list_wait',
+  /** The GitHub account is near its rate limit, so background reads are slowed or paused. */
+  GithubLimit: 'github_limit',
 } as const;
 export type StatusKind = (typeof StatusKind)[keyof typeof StatusKind];
 
 export const StatusLine = z.object({
   /** Names the hold, so a hold that continues is one line. */
   key: z.string().min(1),
-  kind: z.enum([StatusKind.AdmissionHold, StatusKind.UpdateHold, StatusKind.ModelListWait]),
+  kind: z.enum([
+    StatusKind.AdmissionHold,
+    StatusKind.UpdateHold,
+    StatusKind.ModelListWait,
+    StatusKind.GithubLimit,
+  ]),
   /** A few words naming the cause, for the rail, where the sentence does not fit. */
   label: z.string().min(1),
   /** The one sentence: the popover's heading. */
