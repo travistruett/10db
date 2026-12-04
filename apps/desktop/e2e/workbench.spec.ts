@@ -265,6 +265,9 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   page,
   request,
 }) => {
+  // The whole pass, from its opening through every width and scheme the scans resize to, can run
+  // past the default two minutes on CI's WebKit, and then fails on the clock, with no assertion.
+  test.setTimeout(240_000);
   const projectId = await createProject(
     request,
     'workbench',
