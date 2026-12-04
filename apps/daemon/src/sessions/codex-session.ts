@@ -42,6 +42,7 @@ import {
   rateLimitEvents,
 } from './codex-mapping';
 import { CODEX_COMMANDS, codexCommandOf, type CodexCommandCall } from './codex-commands';
+import { maskedProse } from '../pictures';
 import { answerCommandApproval, type EscalationAnswer } from './codex-escalation';
 import {
   BUILDER_REVIEWS,
@@ -1114,9 +1115,9 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     }
   };
 
-  /** A command or reason as the log keeps it: one line, cut short. */
+  /** A command or reason as the log keeps it: addresses, query strings and secrets masked, one line, cut short. */
   const logged = (text: string | null | undefined): string =>
-    (text ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    maskedProse((text ?? '').replace(/\s+/g, ' ').trim()).slice(0, 200);
 
   /**
    * Answers one request to run a blocked command outside the sandbox. A decline with a reason is steered
@@ -1132,6 +1133,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     escalations.set(id, { turnId: request.data.turnId, stop });
     const asked = {
       chatId: spec.conversationId,
+      requestId: id,
       command: logged(request.data.command),
       justification: logged(request.data.reason),
     };

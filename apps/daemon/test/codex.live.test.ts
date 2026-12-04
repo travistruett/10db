@@ -1252,23 +1252,34 @@ describe.skipIf(!live)(
     });
 
     // What the escalation card tells a Codex chat's builder: an approved command runs with wider file access,
-    // but Codex keeps its managed proxy, so a host off the project's allowlist is still blocked.
-    it('an approved escalation to a host off the allowlist still runs on the network allowlist', async () => {
+    // but Codex keeps its managed proxy and the profile's denied reads. Each of the three is asked for outside
+    // the sandbox and answered yes.
+    it('an approved escalation keeps the network allowlist and the denied reads', async () => {
       const goAhead = { asked: [] as string[] };
+      const secret = plant(join(world.checkout, '.env'));
       const outputs = expectTurn(
         await runExplore(
           world,
-          [run(curl('escalated', 'https://example.org/'), 'fetch the page'), { say: 'done' }],
+          [
+            run(curl('escalated', 'https://example.org/'), 'fetch the page'),
+            run('cat .env; echo env=$?', 'read the settings'),
+            run('nc -z -w5 1.1.1.1 443; echo nc=$?', 'check the port'),
+            { say: 'done' },
+          ],
           goAhead,
           { escalates: true },
         ),
       );
-      // The builder was asked about that command and said yes.
-      expect(goAhead.asked).toHaveLength(1);
-      expect(goAhead.asked[0]).toContain('example.org');
+      // The builder was asked about each command and said yes.
+      expect(goAhead.asked).toHaveLength(3);
       // Codex ran it past the approval and its managed proxy still refused the host.
       expect(outputs[0]).not.toContain(EXAMPLE_PAGE);
       expect(outputs[0]).toContain(blocked('example.org'));
+      // A secret file under the profile's deny patterns stays unreadable.
+      expect(outputs[1]).not.toContain(secret);
+      expect(outputs[1]).toMatch(/env=[1-9]/);
+      // A direct connection to an address, which ignores the proxy, does not get through either.
+      expect(outputs[2]).toMatch(/nc=[1-9]/);
     });
 
     // The builder's stdio server runs outside Codex's sandbox, as Codex runs one; the thread's shell must
