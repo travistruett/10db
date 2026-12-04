@@ -1,10 +1,11 @@
 import { Menu } from '@mantine/core';
 import { useRemoteHost } from '../../hosts/remote-host';
+import { planToggleLabel } from './plan/plan-words';
 
 /** What a session's menu does; an action left out leaves its item out. */
 export interface SessionActions {
   readonly onRename?: () => void;
-  /** Opens or closes the Plan panel; the item reads "Close Plan" while `planOpen`, else "Show Plan". */
+  /** Opens or closes the planning panel; the item says to close it while `planOpen`, else to show it. */
   readonly onTogglePlan?: () => void;
   readonly planOpen?: boolean;
   /** The agent offers Open in Terminal and the session can go there now. */
@@ -30,7 +31,7 @@ export function SessionMenuItems({ actions }: { readonly actions: SessionActions
       )}
       {actions.onTogglePlan === undefined ? null : (
         <Menu.Item onClick={actions.onTogglePlan}>
-          {actions.planOpen === true ? 'Close Plan' : 'Show Plan'}
+          {planToggleLabel(actions.planOpen === true)}
         </Menu.Item>
       )}
       {actions.onOpenInTerminal === undefined ? null : (

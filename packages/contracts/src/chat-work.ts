@@ -36,8 +36,12 @@ export const ChatWork = z.object({
 });
 export type ChatWork = z.infer<typeof ChatWork>;
 
+/** The two places the builder can answer a first change with. */
+export const ChosenPlace = z.enum([WorkPlace.Here, WorkPlace.Branch]);
+export type ChosenPlace = z.infer<typeof ChosenPlace>;
+
 /** `POST /chats/:chatId/work`: where the builder wants the work. */
-export const ChatWorkChoice = z.strictObject({ place: z.enum(['here', 'branch']) });
+export const ChatWorkChoice = z.strictObject({ place: ChosenPlace });
 export type ChatWorkChoice = z.infer<typeof ChatWorkChoice>;
 
 /** The next git step the title row offers. */
@@ -77,6 +81,11 @@ export const ChatWorkStateDto = z.object({
   refusal: z.string().nullable(),
   /** The bar's dim line, such as a Board task changing files on a branch. */
   holder: z.string().nullable(),
+  /**
+   * The builder's last answer to the first-change question in this project, which the bar offers as the
+   * default. Null before the first answer, and from a daemon that remembers none.
+   */
+  lastChoice: ChosenPlace.nullable().default(null),
 });
 export type ChatWorkStateDto = z.infer<typeof ChatWorkStateDto>;
 

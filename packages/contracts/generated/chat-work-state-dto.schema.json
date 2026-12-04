@@ -145,6 +145,21 @@
         "string",
         "null"
       ]
+    },
+    "lastChoice": {
+      "default": null,
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "here",
+            "branch"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [

@@ -13,6 +13,7 @@ import { useChatModels, useCreateChat } from '../../daemon/chat-queries';
 import { useUploadShapeFile } from '../../daemon/shape-queries';
 import { dropNotes } from './plan/drop-notes';
 import { PlanSide } from './plan/plan-side';
+import { PLAN_PANEL_NAME, planToggleLabel } from './plan/plan-words';
 import { planChoice, usePlanOpen } from './plan/plan-choice';
 import type { FreshTab as FreshTabState } from './fresh-tabs';
 import { draftKey, sessionDrafts, useSessionDraft, type SendRequest } from './session-drafts';
@@ -157,7 +158,7 @@ export function FreshTab({
       <Container size={ContentWidth.Reading} px="md" pt="12vh" pb="xl">
         {tab.plan ? (
           <Text size="sm" c="dimmed" mb="md">
-            {`Plan in ${name}: talk it through, or drop a document. The plan fills in beside the conversation.`}
+            {`${PLAN_PANEL_NAME} in ${name}: talk it through, or drop a document. The tasks fill in beside the conversation, and nothing reaches the Board until you accept them.`}
           </Text>
         ) : null}
         <Group gap="sm" mb="sm" wrap="wrap">
@@ -176,7 +177,7 @@ export function FreshTab({
               if (next !== undefined) onProject(next.id);
             }}
           />
-          <Tooltip label={tab.plan ? 'Close Plan' : 'Show Plan'}>
+          <Tooltip label={planToggleLabel(tab.plan)}>
             <Button
               variant={tab.plan ? 'light' : 'default'}
               size="xs"
@@ -187,7 +188,7 @@ export function FreshTab({
                 onPlan(!tab.plan);
               }}
             >
-              Plan
+              {PLAN_PANEL_NAME}
             </Button>
           </Tooltip>
         </Group>

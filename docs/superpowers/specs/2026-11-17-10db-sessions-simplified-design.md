@@ -152,6 +152,25 @@ start after the move it adds: "You moved here before your last change. Redo it h
 
 The conversation shows a line: "Moved to a new branch, `<branch>`, from `<base>`."
 
+### 1.5 The three paths, told apart by what you do
+
+There is no mode toggle and no Shift+Tab. A session works out which of these you want, as Claude Code does:
+
+1. **Talking.** A new session starts reading (§1.1) and changes nothing.
+2. **A quick change.** Its first file change asks Here or On a New Branch (§1.2). The bar offers your last answer in
+   that project (§3), so the same answer again is one Enter.
+3. **Planning tasks.** The **Plan Tasks** button opens the panel that turns the conversation into Board tasks, and
+   ⋯ → Make a Board Task does it for one. The button and the panel say Tasks because "Plan" alone reads as
+   think-before-editing to a Claude Code user.
+
+Both ways to the Board say, before you confirm, where the tasks will run and how they land, read from the project's
+settings (Where Tasks Work and Delivery): "These tasks run in separate copies of your project and land as pull
+requests." or "This task runs in Your Folder and lands as a commit on the branch you have out." Accept Plan says it
+above the list, and New Task above its fields. It is the project's default: a task's own placement rules can still
+give it a separate copy, and its page says so then.
+
+Both providers behave the same: this is the UI and one per-project preference.
+
 ## 2. States and interruptions
 
 `chats.work_place` is one of `null` (reading), `choosing`, `here`, `moving` or `branch`. Every change to it is a
@@ -205,8 +224,15 @@ badge, ⌘J and the needs-you mirror read it as they read any open card, and it 
     `FolderHoldChanged` live.
 - **Keys:**
   - 1 and 2 choose.
+  - Enter takes your last answer in this project, while the bar itself has focus. It does nothing from one of the
+    bar's buttons, with Shift, on a held key, or before the project has an answer.
   - The bar takes focus when it appears, unless you're typing.
   - Esc hides it (§2).
+- **Your last answer is the default.** The daemon keeps it per project. Its button is the filled one in place of On
+  a New Branch, and a dim line says "You chose Here last time in this project." (or On a New Branch), adding "Press
+  Enter to choose it again." while the bar has focus. Only an answer you give, on the bar or its Inbox card, is
+  remembered, not a Here that 10db records itself (Open in Terminal, a git step, a failed move). The Inbox card's
+  options keep their order.
 - **Shown once per session.** The choice lives on the chat's row.
 
 ## 4. How it works

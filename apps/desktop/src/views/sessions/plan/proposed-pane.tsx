@@ -35,6 +35,7 @@ import type { RowAction, RowHandlers } from './proposal-row';
 import { FOLDED_AT_FIRST, ProposedList } from './proposed-list';
 import { groupProposals, roundChanges, type SectionKey } from './proposed-groups';
 import { rowReview } from './review-lines';
+import { PLAN_PANEL_NAME } from './plan-words';
 import { SummaryLine } from './summary-line';
 import {
   RemoveDraftGoalModal,
@@ -254,7 +255,7 @@ export function ProposedPane({
   return (
     <Box
       component="section"
-      aria-label="Plan"
+      aria-label={PLAN_PANEL_NAME}
       h="100%"
       style={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0 }}
     >
@@ -273,7 +274,7 @@ export function ProposedPane({
         <Group justify="space-between" wrap="nowrap">
           {titled ? (
             <Text fz={18} fw={600} c="bright">
-              Plan
+              {PLAN_PANEL_NAME}
             </Text>
           ) : summaryHere && summary !== null ? (
             summary

@@ -113,7 +113,7 @@ export class ChatArchiveWarning extends ConflictError {
 export const CHAT_ARCHIVED = 'This session is archived.';
 /** What a send is refused with while Do It hands the chat's work to a task in a separate copy. */
 export const HANDING_OFF = 'This chat is handing its work to a task';
-/** What Show Plan is refused with on a chat whose work moved to a task. */
+/** What Show Plan Tasks is refused with on a chat whose work moved to a task. */
 export const SEALED_NO_PLAN = 'This session’s work moved to a task, so it has no Plan.';
 /** What archive is refused with while the task a chat was handed to is unfinished. */
 export const HANDED_TASK_RUNNING = 'The task this session was handed to is still running';

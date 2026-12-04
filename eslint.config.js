@@ -58,6 +58,8 @@ export default defineConfig(
     // Git-ignored dev state: the dev daemon's data and local scratch, and wrangler's local bundles.
     '.dev/**',
     '**/.wrangler/**',
+    // 10db's per-checkout folder: the builder's read-only attachments to a task, outside the repo's code.
+    '.10db/**',
     // Other checkouts of this repo, each linted on its own branch.
     '.claude/worktrees/**',
   ]),

@@ -33,6 +33,7 @@ import type { FolderHold } from '../folder-hold';
 import { BY_ANSWER, CardTier, decidedByBuilder, flagCard, withdrawCard } from '../inbox';
 import type { Logger } from '../log';
 
+import { rememberChoice } from './last-choice';
 import { chatWorkCardKey, CHAT_WORK_CARD_DETAIL } from './work-card';
 import type { ChatWorkStateReader } from './work-state';
 import { enterHere, takeHereForGitTool } from './work-takes-checkout';
@@ -201,6 +202,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       }
       const applied = state.write((ctx) => {
         if (!setChatWork(ctx, chatId, WorkPlace.Choosing, { place: WorkPlace.Here })) return false;
+        rememberChoice(ctx, chat.projectId, WorkPlace.Here);
         const card = findOpenByFoldKey(ctx.tx, chat.projectId, chatWorkCardKey(chatId));
         if (card !== undefined) withdrawCard(ctx, card.id);
         return true;
@@ -239,6 +241,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
               })
             )
               return false;
+            rememberChoice(ctx, chat.projectId, WorkPlace.Branch);
             const card = findOpenByFoldKey(ctx.tx, chat.projectId, chatWorkCardKey(chatId));
             if (card !== undefined) withdrawCard(ctx, card.id);
             return true;

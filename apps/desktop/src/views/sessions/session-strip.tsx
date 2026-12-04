@@ -1,6 +1,7 @@
 import { Group, Loader, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconLayoutSidebarRight } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
+import { PLAN_PANEL_NAME, planToggleLabel } from './plan/plan-words';
 import classes from './session-strip.module.css';
 
 export interface StripChanges {
@@ -17,7 +18,7 @@ export interface StripChanges {
 export interface StripPlan {
   readonly open: boolean;
   readonly onToggle: () => void;
-  /** While Show Plan is being made. */
+  /** While the session's plan is being made. */
   readonly pending?: boolean;
 }
 
@@ -58,11 +59,11 @@ export function SessionStrip({
       </Tooltip>
       {context}
       {plan === undefined ? null : (
-        <Tooltip label={plan.open ? 'Close Plan' : 'Show Plan'}>
+        <Tooltip label={planToggleLabel(plan.open)}>
           <UnstyledButton
             className={classes['toggle']}
             aria-pressed={plan.open}
-            aria-label="Plan"
+            aria-label={PLAN_PANEL_NAME}
             disabled={plan.pending === true}
             onClick={plan.onToggle}
           >
@@ -71,7 +72,7 @@ export function SessionStrip({
             ) : (
               <IconLayoutSidebarRight size={12} stroke={1.5} />
             )}
-            Plan
+            {PLAN_PANEL_NAME}
           </UnstyledButton>
         </Tooltip>
       )}

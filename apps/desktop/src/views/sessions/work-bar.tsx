@@ -1,7 +1,7 @@
 import { WorkPlace, type ChatWork, type ChatWorkStateDto } from '@10db/contracts';
 import { Box, Button, Group, Text } from '@mantine/core';
 import { OWNS_ESCAPE_ATTRIBUTE } from '../../conversation/escape';
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 // Sessions spec §3: the bar above the composer that asks where a session's work happens, the first time it
 // goes to change files.
@@ -44,8 +44,8 @@ export function settledWords(work: ChatWork): string {
 }
 
 /**
- * The question and its two answers. 1 and 2 choose, Esc hides the bar, and it takes focus when it appears
- * unless the builder is typing in the composer.
+ * The question and its two answers. 1 and 2 choose, Enter takes the project's last answer once there is one,
+ * Esc hides the bar, and it takes focus when it appears unless the builder is typing in the composer.
  */
 export function WorkBar({
   agentLabel,
@@ -58,6 +58,13 @@ export function WorkBar({
   error,
 }: WorkBarProps): ReactNode {
   const bar = useRef<HTMLDivElement | null>(null);
+  // Whether the bar itself, not one of its buttons, holds focus: only then is Enter the bar's.
+  const [focused, setFocused] = useState(false);
+  const last = state?.lastChoice ?? null;
+  // The filled button is the offered answer; with no earlier answer, a new branch is.
+  const offered = last ?? WorkPlace.Branch;
+  const hereWords = branch === null ? 'Here' : `Here, on ${branch}`;
+  const branchWords = 'On a New Branch';
   useEffect(() => {
     const active = document.activeElement;
     // Typing is words in a field; an empty composer, which a tab opens focused, does not keep the bar away.
@@ -71,7 +78,12 @@ export function WorkBar({
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     // A choice on its way is not asked twice.
     if (event.key === '1' || event.key === '2') {
-      if (!pending) onChoose(event.key === '1' ? 'here' : 'branch');
+      if (!pending) onChoose(event.key === '1' ? WorkPlace.Here : WorkPlace.Branch);
+    } else if (event.key === 'Enter') {
+      // A focused button's Enter is its own click, and a held key is the one that sent the message.
+      if (last === null || event.target !== event.currentTarget) return;
+      if (event.shiftKey || event.repeat) return;
+      if (!pending) onChoose(last);
     } else if (event.key === 'Escape') onHide();
     else return;
     event.preventDefault();
@@ -81,7 +93,7 @@ export function WorkBar({
   const holder = state?.holder ?? null;
   const refusal = error ?? state?.refusal ?? null;
   return (
-    // The bar answers 1, 2 and Esc while it has focus; its buttons are the pointer's way.
+    // The bar answers 1, 2, Enter and Esc while it has focus; its buttons are the pointer's way.
     <Box
       ref={bar}
       role="group"
@@ -90,6 +102,12 @@ export function WorkBar({
       // Esc hides the bar; the turn's Stop must not hear it too.
       {...{ [OWNS_ESCAPE_ATTRIBUTE]: '' }}
       onKeyDown={onKeyDown}
+      onFocus={(event) => {
+        setFocused(event.target === event.currentTarget);
+      }}
+      onBlur={() => {
+        setFocused(false);
+      }}
       mx="md"
       mb="xs"
       px={12}
@@ -125,25 +143,32 @@ export function WorkBar({
           {settledWords(settled)}
         </Text>
       )}
+      {last === null ? null : (
+        <Text size="xs" c="dimmed">
+          You chose {last === WorkPlace.Here ? 'Here' : branchWords} last time in this project.
+          {focused ? ' Press Enter to choose it again.' : ''}
+        </Text>
+      )}
       <Group gap="xs" mt={8}>
         <Button
           size="xs"
-          variant="default"
+          variant={offered === WorkPlace.Here ? 'filled' : 'default'}
           disabled={pending}
           onClick={() => {
-            onChoose('here');
+            onChoose(WorkPlace.Here);
           }}
         >
-          {branch === null ? 'Here' : `Here, on ${branch}`}
+          {hereWords}
         </Button>
         <Button
           size="xs"
+          variant={offered === WorkPlace.Branch ? 'filled' : 'default'}
           disabled={pending}
           onClick={() => {
-            onChoose('branch');
+            onChoose(WorkPlace.Branch);
           }}
         >
-          On a New Branch
+          {branchWords}
         </Button>
       </Group>
     </Box>

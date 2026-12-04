@@ -10,6 +10,7 @@ import { IconPaperclip } from '@tabler/icons-react';
 import { useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
 import { AttachTarget, FileChip } from '../../attach';
 import { useCreateTask } from '../../daemon/queries';
+import { TasksMade, WhereWorkRuns } from '../../shell/where-work-runs';
 import { useAttachWithNotice } from './task-attach';
 import { criteriaLines } from './areas-text';
 import { LabelWithHelp } from './field-help';
@@ -117,6 +118,7 @@ export function NewTaskForm({
   return (
     <form id={formId} onSubmit={submit} noValidate>
       <Stack>
+        <WhereWorkRuns project={project} tasks={TasksMade.One} />
         <TitleField value={title} onChange={setTitle} />
         <WhyField value={why} onChange={setWhy} />
         <Textarea
