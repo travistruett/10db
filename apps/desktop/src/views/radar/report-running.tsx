@@ -1,24 +1,24 @@
 import type { ResearchRunDto } from '@10db/contracts';
-import { ResearchRunState } from '@10db/contracts';
-import { Box, Button, Group, Paper, Skeleton, Stack, Text, Tooltip } from '@mantine/core';
+import { ConversationItemKind, ConversationState, ResearchRunState } from '@10db/contracts';
+import { Button, Group, Loader, Paper, Skeleton, Stack, Text, Tooltip } from '@mantine/core';
 import { IconEye } from '@tabler/icons-react';
-import { toolDoing, WorkingLine } from '../../conversation';
-import { ConversationItemKind } from '@10db/contracts';
+import { toolDoing } from '../../conversation';
 import {
   useConversation,
   useConversationItems,
   useConversationLive,
 } from '../../daemon/conversation-queries';
 import { SKELETON_ON_PANEL } from '../../shell/page-loading';
+import { useNow } from '../../shell/relative';
 import { WhatYouAsked } from './what-you-asked';
 
 /**
- * Three card shapes mark where the findings will go. They stand still: a run takes minutes and the working line
- * above is its motion, so a pulsing ghost beneath would be a second animation competing with it.
+ * Three card shapes mark where the findings will go. They stand still and sit back: a run takes minutes and the
+ * working card above is its motion, so a pulsing or bright ghost beneath would compete with it.
  */
 function FindingShapes() {
   return (
-    <Stack gap="md" className={SKELETON_ON_PANEL} aria-hidden>
+    <Stack gap="md" className={SKELETON_ON_PANEL} opacity={0.45} aria-hidden>
       {[0, 1, 2].map((index) => (
         <Paper key={index} variant="raised" radius="md" p="md">
           <Stack gap="xs">
@@ -32,43 +32,54 @@ function FindingShapes() {
   );
 }
 
-/** How many tool steps the run has taken, in quiet words; the working line beside it holds the one clock. */
-function RunProgress({ run }: { readonly run: ResearchRunDto }) {
-  const steps = useConversationItems(run.conversationId).filter(
-    (item) => item.kind === ConversationItemKind.ToolCall,
-  ).length;
-  const words = `· ${String(steps)} ${steps === 1 ? 'step' : 'steps'}`;
-  return (
-    <Text size="sm" c="dimmed" style={{ flex: 'none' }} aria-label="Run progress">
-      {words}
-    </Text>
-  );
+/** "9 s" under a minute, then whole minutes. */
+function sinceWords(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  return seconds < 60
+    ? `${String(seconds)} s`
+    : `${String(Math.max(1, Math.round(seconds / 60)))} min`;
 }
 
-/** The working line over the run's session: a clock and the tool it is using now. */
-function RunWorking({ run }: { readonly run: ResearchRunDto }) {
-  const conversation = useConversation(run.conversationId);
+/** The step the agent is on, in the words Watch It Work's list uses ("Reading a.ts…"), or what it is streaming. */
+function useLatestStep(run: ResearchRunDto): string {
+  const items = useConversationItems(run.conversationId);
   const live = useConversationLive(run.conversationId);
   const last = [...live.values()].at(-1);
-  const streaming =
-    last === undefined
-      ? null
-      : last.kind === 'agent_message'
-        ? 'text'
-        : last.kind === 'reasoning'
-          ? 'reasoning'
-          : 'tool';
-  const tool = last?.kind === 'tool_call' && last.call !== null ? toolDoing(last.call) : undefined;
-  return conversation.data === undefined ? null : (
-    <Box mx={-16}>
-      <WorkingLine
-        conversation={conversation.data}
-        streaming={streaming}
-        startedAt={run.startedAt}
-        extra={<RunProgress run={run} />}
-        {...(tool === undefined ? {} : { tool })}
-      />
-    </Box>
+  if (last?.kind === 'reasoning') return 'Thinking…';
+  if (last?.kind === 'agent_message') return 'Writing…';
+  const call =
+    last?.kind === 'tool_call' && last.call !== null
+      ? last.call
+      : items.findLast((item) => item.kind === ConversationItemKind.ToolCall)?.call;
+  if (call === undefined) return 'Getting started…';
+  const doing = toolDoing(call);
+  return `${doing.charAt(0).toUpperCase()}${doing.slice(1)}…`;
+}
+
+/**
+ * The card's status and its live step: a moving loader, one line "Working · 9 s" that never splits, and the step
+ * the agent is on now.
+ */
+function RunWorking({ run }: { readonly run: ResearchRunDto }) {
+  const conversation = useConversation(run.conversationId);
+  const now = useNow(1_000);
+  const step = useLatestStep(run);
+  const starting = conversation.data?.state === ConversationState.Starting;
+  const status = starting
+    ? 'Waking up the session…'
+    : `Working · ${sinceWords(now - Date.parse(run.startedAt))}`;
+  return (
+    <Stack gap={2} style={{ minWidth: 0 }}>
+      <Group gap="xs" wrap="nowrap">
+        <Loader type="dots" size="sm" aria-hidden />
+        <Text size="md" fw={500} style={{ whiteSpace: 'nowrap' }} role="status">
+          {status}
+        </Text>
+      </Group>
+      <Text size="sm" c="dimmed" lineClamp={1} aria-label="Latest step">
+        {step}
+      </Text>
+    </Stack>
   );
 }
 
@@ -97,9 +108,15 @@ export function ReportRunning({
             'Waiting: 10db’s own work is at today’s ceiling. It starts by itself when there’s room.'}
         </Text>
       ) : (
-        <Paper variant="raised" radius="md" px="md" py="sm">
+        <Paper
+          variant="raised"
+          radius="md"
+          px="md"
+          py="sm"
+          bd="1px solid var(--mantine-primary-color-filled)"
+        >
           <Group justify="space-between" wrap="nowrap" gap="md">
-            <Stack gap={0} style={{ minWidth: 0 }}>
+            <Stack gap={6} style={{ minWidth: 0 }}>
               <RunWorking run={run} />
               <Text size="xs" c="dimmed">
                 Usually a few minutes. You can leave: the Inbox tells you when it’s filed.

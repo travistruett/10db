@@ -7,6 +7,7 @@ import {
   type TopicStarterId,
 } from '@10db/contracts';
 import { Badge, Button, Container, Group, Stack, Stepper, Text } from '@mantine/core';
+import { IconArrowLeft } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import {
@@ -19,6 +20,7 @@ import { ConfirmModal } from '../../shell/confirm-modal';
 import { ContentWidth } from '../../shell/content-width';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { TitleRow } from '../../shell/title-row';
+import { hasKeptIdeaBox, returnToIdeaBox } from './idea-box';
 import { PinnedBarPage } from './pinned-bar-page';
 import { useFoldRadarPanel } from './radar-panel-fold';
 import { RunOnceDrawer } from './run-once-drawer';
@@ -214,6 +216,28 @@ function Loaded({
       }}
     >
       <TitleRow
+        actions={
+          hasKeptIdeaBox() ? (
+            <Button
+              variant="subtle"
+              color="gray"
+              size="sm"
+              leftSection={<IconArrowLeft size={14} stroke={1.5} />}
+              loading={remove.isPending}
+              onClick={() => {
+                // Back drops the draft the idea made and returns to Home with the box as it was.
+                remove.mutate(undefined, {
+                  onSuccess: () => {
+                    returnToIdeaBox();
+                    void navigate({ to: '/radar' });
+                  },
+                });
+              }}
+            >
+              Back to Check
+            </Button>
+          ) : null
+        }
         title={name === '' ? 'New Topic' : name}
         meta={
           <Badge size="sm" variant="light" color="gray" tt="none">

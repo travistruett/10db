@@ -12,7 +12,7 @@ import {
   type ConversationArticle,
   type ConversationRow,
 } from './conversation-rows';
-import { useHiddenEdges } from '../shell/use-hidden-edges';
+import { useHiddenEdges, type HiddenEdges } from '../shell/use-hidden-edges';
 import type { ConversationEntry } from './entry';
 import { ConversationEntryView } from './entry-view';
 import { RowStateProvider } from './row-state';
@@ -45,6 +45,8 @@ export interface ConversationListProps {
   readonly busy?: boolean;
   /** Every step shows in place, never folded under "Worked · N Steps": a read-only log of the work. */
   readonly unfolded?: boolean;
+  /** Which ends of the list have content scrolled out of view, as it changes (a pane draws edge shadows from it). */
+  readonly onEdges?: (edges: HiddenEdges) => void;
 }
 
 /** The entry ids a row draws. */
@@ -89,6 +91,7 @@ export function ConversationList({
   agentLabel,
   busy = false,
   unfolded = false,
+  onEdges,
 }: ConversationListProps) {
   const rows = conversationRows(entries);
   const articles = conversationArticles(unfolded ? rows : collapseWork(rows));
@@ -109,6 +112,7 @@ export function ConversationList({
         onAllow={onAllow}
         agentLabel={agentLabel}
         busy={busy}
+        onEdges={onEdges}
       />
     </RowStateProvider>
   );
@@ -126,6 +130,7 @@ interface WindowedArticlesProps {
   readonly onAllow: ((call: ToolCallView) => void) | undefined;
   readonly agentLabel: string;
   readonly busy: boolean;
+  readonly onEdges: ((edges: HiddenEdges) => void) | undefined;
 }
 
 function WindowedArticles({
@@ -138,6 +143,7 @@ function WindowedArticles({
   onAllow,
   agentLabel,
   busy,
+  onEdges,
 }: WindowedArticlesProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const [aboveTail, setAboveTail] = useState(false);
@@ -221,6 +227,10 @@ function WindowedArticles({
   const hidden = useHiddenEdges();
   const viewportRef = useMergedRef(viewport, hidden.ref);
   const reportScrolled = useListScrolled();
+  const { top, bottom, left, right } = hidden.edges;
+  useEffect(() => {
+    onEdges?.({ top, bottom, left, right });
+  }, [onEdges, top, bottom, left, right]);
   useEffect(() => {
     reportScrolled?.(hidden.edges.top);
   }, [reportScrolled, hidden.edges.top]);
