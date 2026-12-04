@@ -134,3 +134,4 @@ jsdom has no layout, so a component that draws into the frame or measures itself
 - `RaisedPanel` (`raised-panel.tsx`) is the page-level surface of level 1 (DESIGN.md, Elevation): a
   `<Paper variant="raised">`, flush and clipped for a table drawn transparent inside it, `padded` for a chart.
   The variant itself is drawn by `paper.module.css` from `theme.ts`'s two elevation tokens.
+- `scroll-edges.tsx`: `ScrollPane` (a pane that scrolls its own content) and `EdgeShadows`, a very light inner shadow on the top or bottom edge shown only while content is hidden past it (`useHiddenEdges`); a pane that scrolls inside another component (a conversation list) passes its edges up and draws `EdgeShadows` itself. `EdgeFade` is the stronger fade a column list uses.

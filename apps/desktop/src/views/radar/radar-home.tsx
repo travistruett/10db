@@ -1,5 +1,5 @@
 import type { ProjectId, ProjectViewDto, ResearchRunDto, ResearchTopicDto } from '@10db/contracts';
-import { ActionIcon, Alert, Container, Stack, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Alert, Container, Stack, Tooltip } from '@mantine/core';
 import { IconSparkles } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
@@ -13,6 +13,7 @@ import { RADAR_GUIDE, RadarGuide } from './radar-guide';
 import { HomeReports, homeReports } from './report-lists';
 import { ResearchBox } from './research-box';
 import { NewTopicModal } from './new-topic-modal';
+import { dropIdeaBox, keptIdeaBox } from './idea-box';
 import { ideaQuestion, type TopicIdea } from './topic-idea';
 import { isReadyToRead } from './run-words';
 import { useSeenReports } from './seen-reports';
@@ -49,17 +50,20 @@ export function RadarHome({
   const navigate = useNavigate();
   const guide = usePageGuide(RADAR_GUIDE);
   const seen = useSeenReports();
-  const [text, setText] = useState('');
+  // Coming back from the editor's Back, the box is as it was left.
+  const [back] = useState(keptIdeaBox);
+  const [text, setText] = useState(back?.text ?? '');
   const [creating, setCreating] = useState(false);
   // An Ideas pick fills the box and waits there; clearing the box drops it.
-  const [idea, setIdea] = useState<TopicIdea | null>(null);
+  const [idea, setIdea] = useState<TopicIdea | null>(back?.idea ?? null);
   // Until the builder picks, the box's project follows the rail's.
-  const [picked, setChecked] = useState<CheckedAgainst | null>(null);
+  const [picked, setChecked] = useState<CheckedAgainst | null>(back?.checked ?? null);
   const checked = picked ?? startingChecked(railProject);
   const field = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);
   // The page opens with the cursor in the box.
   useEffect(() => {
     field.current?.focus();
+    dropIdeaBox();
   }, []);
   const all = runs.data ?? [];
   const loaded = runs.data !== undefined && topics !== undefined;
@@ -67,47 +71,41 @@ export function RadarHome({
     <Container size={ContentWidth.Page} w="100%">
       <TitleRow title={loaded ? homeTitle(homeReports(all)) : null} />
       <Stack gap={32} pt="xs">
-        <Stack gap={8}>
-          <ResearchBox
-            projects={projects}
-            text={text}
-            onText={(next) => {
-              setText(next);
-              if (next.trim() === '') setIdea(null);
-            }}
-            idea={idea}
-            onIdea={setIdea}
-            checked={checked}
-            onChecked={setChecked}
-            fieldRef={field}
-            secondary={
-              <Tooltip
-                label="Ideas: templates and recommendations for what to watch, or help drafting a topic"
-                position="left"
-                openDelay={300}
+        <ResearchBox
+          projects={projects}
+          text={text}
+          onText={(next) => {
+            setText(next);
+            if (next.trim() === '') setIdea(null);
+          }}
+          idea={idea}
+          onIdea={setIdea}
+          checked={checked}
+          onChecked={setChecked}
+          fieldRef={field}
+          aside={<GuideLink onOpen={guide.opener.onOpen}>{RADAR_GUIDE}</GuideLink>}
+          secondary={
+            <Tooltip
+              label="Ideas: templates and recommendations for what to watch, or help drafting a topic"
+              position="left"
+              openDelay={300}
+            >
+              <ActionIcon
+                variant="default"
+                size={36}
+                aria-label="Ideas"
+                onClick={() => {
+                  setCreating(true);
+                }}
               >
-                <ActionIcon
-                  variant="subtle"
-                  color="gray"
-                  size="lg"
-                  aria-label="Ideas"
-                  onClick={() => {
-                    setCreating(true);
-                  }}
-                >
-                  <IconSparkles size={18} stroke={1.5} />
-                </ActionIcon>
-              </Tooltip>
-            }
-            onStarted={(run) => {
-              void navigate({ to: '/radar/runs/$runId', params: { runId: run.id } });
-            }}
-          />
-          <Text fz={13} c="dimmed" px={4}>
-            Radar checks it against the project’s code, goals and open tasks, then files a report.{' '}
-            <GuideLink onOpen={guide.opener.onOpen}>{RADAR_GUIDE}</GuideLink>
-          </Text>
-        </Stack>
+                <IconSparkles size={18} stroke={1.5} />
+              </ActionIcon>
+            </Tooltip>
+          }
+          onStarted={(run) => {
+            void navigate({ to: '/radar/runs/$runId', params: { runId: run.id } });
+          }}
+        />
         {runs.error !== null ? (
           <Alert color="red" title="Couldn't load Radar">
             {runs.error.message}

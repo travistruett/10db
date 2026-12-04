@@ -12,7 +12,13 @@ import {
   type ConversationId,
   type ProjectId,
 } from '@10db/contracts';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { z } from 'zod';
 import { readJson, refuse, type DaemonClient } from './client';
 import { conversationKeys } from './conversation-queries';
@@ -133,6 +139,31 @@ export function useChatModels(projectId: ProjectId | null, accountId: AccountId 
             ChatModelsDto,
           ),
     enabled: projectId !== null,
+  });
+}
+
+/** What a chat in the project may run on under each account, in the order given; one entry per account. */
+export function useAccountsChatModels(
+  projectId: ProjectId | null,
+  accountIds: readonly AccountId[],
+) {
+  const { client } = useDaemon();
+  return useQueries({
+    queries: accountIds.map((accountId) => ({
+      queryKey:
+        projectId === null ? ['chat-models', 'none'] : chatKeys.models(projectId, accountId),
+      queryFn: async () =>
+        projectId === null
+          ? Promise.reject(new Error('No project'))
+          : readJson(
+              await client.projects[':projectId']['chat-models'].$get({
+                param: { projectId },
+                query: { account: accountId },
+              }),
+              ChatModelsDto,
+            ),
+      enabled: projectId !== null,
+    })),
   });
 }
 

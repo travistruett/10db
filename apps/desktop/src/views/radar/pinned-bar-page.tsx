@@ -2,6 +2,7 @@ import { Box, CloseButton, Container, Text } from '@mantine/core';
 import { useElementSize } from '@mantine/hooks';
 import type { ReactNode } from 'react';
 import { ContentWidth } from '../../shell/content-width';
+import { ScrollPane } from '../../shell/scroll-edges';
 import { SurfaceDrawer } from '../../shell/surface-drawer';
 import { DiscussionSplit } from './discussion';
 
@@ -42,19 +43,11 @@ export function PinnedBarPage({
   const { ref, width } = useElementSize();
   const docked = width >= DOCK_FROM_PX;
   const page = (
-    <Box
-      style={{
-        flex: 1,
-        minHeight: 0,
-        overflowY: 'auto',
-        padding:
-          'var(--shell-content-padding-block, 20px) var(--shell-content-padding-inline, 24px)',
-      }}
-    >
+    <ScrollPane padding="var(--shell-content-padding-block, 20px) var(--shell-content-padding-inline, 24px)">
       <Container size={ContentWidth.Reading} w="100%" p={0}>
         {children}
       </Container>
-    </Box>
+    </ScrollPane>
   );
   return (
     <Box ref={ref} style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', ...BLEED }}>

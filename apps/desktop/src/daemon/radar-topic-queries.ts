@@ -202,12 +202,15 @@ export function useStartWatch() {
       objective,
       model,
       effort,
+      accountId = null,
     }: {
       readonly draft: StartTopicDraftBody;
       /** The builder's own words when they changed the idea's question; null keeps the topic's objective. */
       readonly objective: string | null;
       readonly model: string | null;
       readonly effort: Effort | null;
+      /** The account the builder picked a model under; null leaves the topic on the one its projects resolve to. */
+      readonly accountId?: AccountId | null;
     }) => {
       const made = await readJson(
         await client.radar.topics.draft.$post({ json: draft }),
@@ -222,6 +225,7 @@ export function useStartWatch() {
         ...(everyDay ? { rhythm: { every: TopicEvery.Weekly, weekday: 1, time: '09:00' } } : {}),
         ...(model === null ? {} : { model }),
         ...(effort === null ? {} : { effort }),
+        ...(accountId === null ? {} : { accountId }),
       };
       if (Object.keys(patch).length > 0)
         await readJson(

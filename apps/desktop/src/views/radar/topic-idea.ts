@@ -6,6 +6,7 @@ import type {
 } from '@10db/contracts';
 import { useNavigate } from '@tanstack/react-router';
 import { useStartTopicDraft } from '../../daemon/radar-topic-queries';
+import { claimIdeaBox } from './idea-box';
 import { STARTER_CARDS } from './topic-templates';
 
 /**
@@ -24,7 +25,9 @@ export type TopicIdea = (
 export function ideaQuestion(idea: TopicIdea, project: string): string {
   if (idea.kind === 'template') return STARTER_CARDS[idea.starter].question(project);
   const { displayName, version } = idea.recommendation;
-  return `What changed in ${displayName}${version === null ? '' : ` since ${version}`} that matters to ${project}?`;
+  // Worded against the pin, not its number, so a weekly topic's question stays true after the next bump.
+  const pin = version === null ? '' : ` (${version} today)`;
+  return `What's changed in ${displayName} since the version ${project} pins${pin}, and does any of it matter?`;
 }
 
 /** The body of the draft an idea starts, over the projects the box checks. */
@@ -58,6 +61,7 @@ export function useCustomizeIdea(): (idea: TopicIdea) => Promise<void> {
     const draft = await startDraft.mutateAsync(
       ideaDraftBody(idea, idea.project === null ? { all: true } : { ids: [idea.project] }),
     );
+    claimIdeaBox(draft.id);
     await navigate({
       to: '/radar/topics/$topicId',
       params: { topicId: draft.id },
