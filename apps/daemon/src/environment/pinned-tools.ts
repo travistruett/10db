@@ -24,8 +24,6 @@ import {
 } from './pinned-install';
 import type { ProbeResult } from './system-check';
 
-export { isNewerRelease } from './agent-updates';
-
 /** How often upstream is asked for its newest release: well inside the day the builder is promised. */
 export const RELEASE_CHECK_MS = 6 * 60 * 60_000;
 const LATEST_TIMEOUT_MS = 15_000;
@@ -65,7 +63,7 @@ export interface AgentStatus {
 }
 
 /** What 10db's account check made of a release before any session runs on it. */
-export type TrialVerdict = { readonly ok: true } | { readonly ok: false; readonly reason: string };
+type TrialVerdict = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 /** Runs the account check on the copy at `path`, before new sessions use it. */
 export type AgentTrial = (tool: AgentTool, path: string) => Promise<TrialVerdict>;
 

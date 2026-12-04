@@ -18,7 +18,7 @@ const triple = (version: string): [number, number, number] | null => {
 };
 
 /** Whether `candidate` is a later release than `base`. A pre-release, or anything unreadable, is not. */
-export function isNewerRelease(candidate: string, base: string): boolean {
+function isNewerRelease(candidate: string, base: string): boolean {
   const a = triple(candidate);
   const b = triple(base);
   if (a === null || b === null) return false;

@@ -72,7 +72,6 @@ export {
   type AgentTools,
   type AgentTrial,
   type RunningAgentTools,
-  type TrialVerdict,
 } from './pinned-tools';
 export { SECRET_VARIABLES } from './secret-variables';
 export {
