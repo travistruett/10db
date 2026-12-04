@@ -11,7 +11,7 @@
 // the lockfile, the gate script, CI), it runs the full gate: it never narrows what it cannot place.
 //
 // --precheck is the pre-check 10db runs in place of the gate when the pull request's base has
-// required checks on GitHub (`make precheck`): format and lint of the changed files, typecheck of the
+// required checks on GitHub (`make precheck`): format and lint (one ESLint per package) of the changed files, typecheck of the
 // changed packages and every package depending on one, drift of the changed packages, knip (whole
 // repo, a few seconds) and, for a change outside the packages or to a file they read, the repo rule
 // tests (all of tests/repo, about a minute), with no other tests, Rust checks or e2e. A change only
@@ -571,6 +571,9 @@ async function main() {
   const formatTargets = plan.format.filter((f) => present.has(f));
   const lintable = (/** @type {string} */ f) => /\.(ts|tsx|js|mjs|cjs)$/.test(f);
   // The pre-check lints the changed files only; the changed-packages check lints whole packages.
+  // lint-workspaces.mjs runs one ESLint per package, one after another: typed linting holds a
+  // TypeScript program for every package a process lints, so one process over several packages
+  // runs out of memory.
   const lintTargets = precheck
     ? readable.filter(lintable)
     : [...plan.changed, ...plan.outside.filter((f) => lintable(f) && present.has(f))];
@@ -585,8 +588,8 @@ async function main() {
   if (lintTargets.length > 0)
     together.push({
       name: 'lint',
-      command: 'pnpm',
-      args: ['exec', 'eslint', '--max-warnings=0', '--no-warn-ignored', ...lintTargets],
+      command: process.execPath,
+      args: ['scripts/lint-workspaces.mjs', '--no-warn-ignored', '--', ...lintTargets],
     });
   if (plan.typecheck.length > 0)
     together.push({
