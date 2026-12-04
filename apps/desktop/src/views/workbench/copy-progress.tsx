@@ -1,14 +1,22 @@
-import { PassCopyState, PassCopyStep, type PassDto, type ProjectViewDto } from '@10db/contracts';
+import {
+  PassCopyState,
+  PassCopyStep,
+  type PassDto,
+  type ProjectViewDto,
+  type QueueWait,
+} from '@10db/contracts';
 import { Button, Group, Paper, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { withoutTerminalCodes } from '../../conversation';
 import { useNow } from '../../shell/relative';
-import { COPY_STEPS, elapsedWords, stepIndexOf, usualWords } from './copy-state';
+import { COPY_STEPS, copyWaitWords, elapsedWords, stepIndexOf, usualWords } from './copy-state';
 import { StepState, StepsBar, type Step } from './steps-bar';
 
 export interface CopyProgressProps {
   readonly project: ProjectViewDto;
   readonly pass: PassDto;
+  /** What holds the copy back in 10db's queue (`PassViewDto.copyWait`); null while nothing does. */
+  readonly wait: QueueWait | null;
   /** Try Again, and the start after Allow Localhost is on: the copy goes on from where it stopped. */
   readonly onRetry: () => Promise<unknown>;
   /** Allow Localhost on for the project (`PATCH /projects/:id`). */
@@ -21,14 +29,19 @@ export interface CopyProgressProps {
 const isOwnSentence = (step: PassCopyStep | null): boolean =>
   step === PassCopyStep.Cut || step === PassCopyStep.Install;
 
-/** When each state of the copy was first drawn, so the running one can say how long it has run. */
-function useStateSince(state: PassCopyState, now: number) {
+/**
+ * When each state of the copy was first drawn, or last stopped waiting in the queue, so the running one
+ * says how long it has worked, never how long it waited.
+ */
+function useStateSince(state: PassCopyState, waiting: boolean, now: number) {
   const [seen, setSeen] = useState<{
     state: PassCopyState;
+    waiting: boolean;
     at: number;
     went: ReadonlySet<PassCopyState>;
-  }>({ state, at: now, went: new Set([state]) });
-  if (seen.state !== state) setSeen({ state, at: now, went: new Set(seen.went).add(state) });
+  }>({ state, waiting, at: now, went: new Set([state]) });
+  if (seen.state !== state || seen.waiting !== waiting)
+    setSeen({ state, waiting, at: now, went: new Set(seen.went).add(state) });
   return seen;
 }
 
@@ -38,10 +51,10 @@ function useStateSince(state: PassCopyState, now: number) {
  * Never a command.
  */
 export function CopyProgress(props: CopyProgressProps) {
-  const { project, pass, onRetry, onAllowLocalhost, onDiscard } = props;
+  const { project, pass, wait, onRetry, onAllowLocalhost, onDiscard } = props;
   const { copy } = pass;
   const now = useNow(1000);
-  const { at: since, went } = useStateSince(copy.state, now);
+  const { at: since, went } = useStateSince(copy.state, wait !== null, now);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const run = async (job: () => Promise<unknown>) => {
@@ -130,7 +143,10 @@ export function CopyProgress(props: CopyProgressProps) {
     );
   }
   const current = stepIndexOf(copy.state);
-  const elapsed = elapsedWords(now - since);
+  // A step the queue holds says how long it has waited, not how long it has run.
+  const waited = wait === null ? null : elapsedWords(now - Date.parse(wait.since));
+  const elapsed =
+    wait === null ? elapsedWords(now - since) : waited === null ? 'waiting' : `waiting ${waited}`;
   const usual = usualWords(copy, project.name, now);
   // A copy shows the setup and the put-back only when it reaches them; the rest always, then Ready.
   const shown = COPY_STEPS.filter(
@@ -144,7 +160,14 @@ export function CopyProgress(props: CopyProgressProps) {
     ...shown.map((step, n) => ({
       key: step.state,
       label: step.label,
-      state: n < at ? StepState.Done : n === at ? StepState.Running : StepState.Todo,
+      state:
+        n < at
+          ? StepState.Done
+          : n === at
+            ? wait === null
+              ? StepState.Running
+              : StepState.Waiting
+            : StepState.Todo,
       detail: n === at ? elapsed : null,
     })),
     { key: 'ready', label: 'Ready', state: StepState.Todo },
@@ -154,7 +177,9 @@ export function CopyProgress(props: CopyProgressProps) {
       <Stack gap="sm">
         <StepsBar steps={steps} label="Starting the pass" />
         <Text size="sm" role="status">
-          {COPY_STEPS[current]?.words(project.name, copy.dependencies)}
+          {wait === null
+            ? COPY_STEPS[current]?.words(project.name, copy.dependencies)
+            : copyWaitWords(wait, project.name)}
         </Text>
         {usual === null ? null : (
           <Text size="xs" c="dimmed">
