@@ -849,6 +849,12 @@ describe('git guard in an agent worktree beside the checkout', TABLE, () => {
       ['restore a tracked file deleted from disk', 'git restore b.ts', 'allow'],
       ['restore an untracked path', 'git restore gone.ts', 'ask'],
       ['stash list', 'git stash list', 'allow'],
+      // A redirect to nowhere or a file-descriptor copy is the shell's, not a pathspec.
+      ['restore, stderr to stdout', 'git restore a.ts 2>&1', 'allow'],
+      ['checkout, stdout to /dev/null', 'git checkout -- a.ts >/dev/null', 'allow'],
+      ['restore, spaced /dev/null', 'git restore a.ts 2> /dev/null', 'allow'],
+      ['restore, both to /dev/null', 'git restore a.ts &>/dev/null', 'allow'],
+      ['restore, redirect first', 'git restore 2>&1 a.ts', 'allow'],
     ]);
     expect
       .soft(inAgent('git restore c.ts', join(agent, 'src')), 'from a subdirectory')
@@ -915,6 +921,13 @@ describe('git guard in an agent worktree beside the checkout', TABLE, () => {
       ['a wrapper', 'command git restore a.ts', 'ask'],
       ['another command first', 'true && git restore a.ts', 'ask'],
       ['a substitution anywhere', 'git restore a.ts "$(true)"', 'ask'],
+      // A redirect that writes a file, or reads one in, still asks.
+      ['a redirect into the tree', 'git restore a.ts > b.ts', 'ask'],
+      ['an appending redirect into the tree', 'git checkout -- a.ts >>b.ts', 'ask'],
+      ['stderr into a file', 'git restore a.ts 2>err.log', 'ask'],
+      ['both streams into a file', 'git restore a.ts >&b.ts', 'ask'],
+      ['a here-string', 'git restore a.ts <<< x', 'ask'],
+      ['a redirect to a /dev/null lookalike', 'git restore a.ts >/dev/nullx', 'ask'],
       // Any git option before the verb, config above all, can point git elsewhere.
       ['-c core.worktree', 'git -c core.worktree=CHECKOUT checkout -- a.ts', 'ask'],
       ['-c include.path', 'git -c include.path=/tmp/x.cfg restore a.ts', 'ask'],
