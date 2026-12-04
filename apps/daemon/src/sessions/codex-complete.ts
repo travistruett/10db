@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { systemClock } from '../clock';
 import { checkAccount, modelMatches } from './account-check';
 import type { CodexAdapterOptions } from './codex-adapter';
-import { CODEX_CLIENT_INFO, readSeenAccount } from './codex-account-read';
+import { CODEX_INITIALIZE, readSeenAccount } from './codex-account-read';
 import { openGuardSocket, type GuardSocket } from './codex-guard';
 import {
   codexChildHome,
@@ -205,7 +205,7 @@ export async function completeWithCodex(
       }
     };
 
-    await ask('initialize', { clientInfo: CODEX_CLIENT_INFO }, InitializeResponse);
+    await ask('initialize', CODEX_INITIALIZE, InitializeResponse);
     proc.notify('initialized');
     const refusal = checkAccount(
       spec.account,
