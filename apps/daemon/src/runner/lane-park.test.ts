@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ClaimKind, WorkstreamState, type WorkstreamId } from '@10db/contracts';
 import {
@@ -17,6 +17,7 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { SecretHandling, type Git } from '../git';
+import { flagFailedRun } from '../inbox';
 import { createParkSweep } from '../scheduler';
 import { parkLane, ParkReason, type OwedPark } from './lane-park';
 import { sweepStrandedLanes } from './lane-stranded';
@@ -30,9 +31,10 @@ type Crash = 'after_commit' | 'after_record' | 'edit_before_restore' | null;
 
 /**
  * A failed lane run in the project's own folder: one file committed on its lane and one left uncommitted,
- * both in its area, and a file in another area that a running task's claim owns.
+ * both in its area, and a file in another area that a running task's claim owns. Without `commit`, the
+ * run committed nothing and has no lane branch.
  */
-async function world(crash: { at: Crash }) {
+async function world(crash: { at: Crash }, { commit } = { commit: true }) {
   h = createDeliveryHarness(
     {},
     {
@@ -92,20 +94,30 @@ async function world(crash: { at: Crash }) {
   mkdirSync(join(h.repo, 'loose'), { recursive: true });
   writeFileSync(join(h.repo, 'loose/.env.local'), 'API_KEY=park-secret\n');
   // The run's commit, made on its lane while the folder stays on the base, as the commit tool does.
-  await h.git.commitOnBranch({
-    repo: h.repo,
-    branch: lane,
-    checkedOut: 'main',
-    startAt: base,
-    paths: ['src/api/committed.ts'],
-    message: 'The run’s commit',
-    opId: 'op-park-0001',
-    secrets: SecretHandling.LeaveOut,
-  });
+  if (commit)
+    await h.git.commitOnBranch({
+      repo: h.repo,
+      branch: lane,
+      checkedOut: 'main',
+      startAt: base,
+      paths: ['src/api/committed.ts'],
+      message: 'The run’s commit',
+      opId: 'op-park-0001',
+      secrets: SecretHandling.LeaveOut,
+    });
   h.state.write((ctx) => {
     transitionWorkstream(ctx, failed, { to: WorkstreamState.Failed, fence: null });
   });
   return { failed, other, lane, base };
+}
+
+/** Raises the run's failed card, as the runner does before the run's work is taken out. */
+function raiseFailedCard(id: WorkstreamId): () => string {
+  const row = getWorkstreamRow(h.store.db, id);
+  h.state.write((ctx) => {
+    flagFailedRun(ctx, row, { body: 'The run failed.' });
+  });
+  return () => findOpenByFoldKey(h.store.db, h.project.id, `failed:${row.taskId}`)?.body ?? '';
 }
 
 const owedFailed =
@@ -180,6 +192,39 @@ describe('parking a lane run in Your folder', () => {
     h.git$('checkout', '-q', 'main');
     expect(await park()).toMatchObject({ kind: 'kept' });
     expect(findOpenByFoldKey(h.store.db, h.project.id, key)).toBeUndefined();
+  });
+
+  // Value: protects=a failed run's card matches what its take-out did; fails_when=the card names a
+  // lane branch that does not exist, or does not say the files stayed in Your folder; why_new=an
+  // escaped bug in recovery and git (core); no_claim=the rest of the card's wording.
+  it.each([true, false])(
+    'says on the failed card that the files stayed off the base, naming a lane only if it exists (committed: %s)',
+    async (commit) => {
+      const { failed, lane } = await world({ at: null }, { commit });
+      const body = raiseFailedCard(failed);
+      h.git$('checkout', '-q', '-b', 'elsewhere');
+
+      await parkLane(h.ctx, failed, owedFailed(failed), new AbortController().signal);
+
+      expect(body()).toContain('left where they are');
+      expect(body().includes(lane)).toBe(commit);
+    },
+  );
+
+  // Value: protects=a secret a take-out leaves in Your folder is named even when there is nothing to
+  // keep; fails_when=the failed card says only that no work was left; why_new=an escaped bug in
+  // recovery and git (core); no_claim=the rest of the card's wording.
+  it('names on the failed card a secret left in Your folder by a run with nothing else to keep', async () => {
+    const { failed, lane } = await world({ at: null }, { commit: false });
+    for (const file of ['committed', 'uncommitted']) rmSync(join(h.repo, `src/api/${file}.ts`));
+    writeFileSync(join(h.repo, 'src/api/.env.local'), 'API_KEY=park-secret\n');
+    const body = raiseFailedCard(failed);
+
+    const parked = await parkLane(h.ctx, failed, owedFailed(failed), new AbortController().signal);
+
+    expect(parked).toEqual({ kind: 'nothing' });
+    expect(body()).toContain('left in Your folder: src/api/.env.local');
+    expect(body()).not.toContain(lane);
   });
 
   // Value: protects=the off-base card drops a run that stops owing a park without one settling;
