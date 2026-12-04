@@ -27,7 +27,9 @@ import {
   useSendConversationMessage,
   useStopConversation,
 } from '../../daemon/conversation-queries';
+import { EdgeShadows, ScrollPane } from '../../shell/scroll-edges';
 import { px, storedWidth } from '../../shell/stored-width';
+import type { HiddenEdges } from '../../shell/use-hidden-edges';
 import { useOpenSessionNotice } from '../sessions/open-session';
 import { DockedModel } from './topic-conversation';
 import { visibleText, withSetup, type DiscussionAbout } from './discussion-setup';
@@ -72,7 +74,11 @@ export function DiscussionSplit({
       }}
     >
       <Splitter.Pane defaultSize={55} min={px(ITEM_PANE_MIN_PX)} className={classes['pane']}>
-        {bare ? item : <Box className={classes['scroll']}>{item}</Box>}
+        {bare ? (
+          item
+        ) : (
+          <ScrollPane padding="12px var(--surface-drawer-inset, 24px) 12px">{item}</ScrollPane>
+        )}
       </Splitter.Pane>
       <Splitter.Pane defaultSize={45} min={px(THREAD_PANE_MIN_PX)} className={classes['pane']}>
         {thread}
@@ -87,6 +93,12 @@ export function DiscussionThread({ chat }: { readonly chat: ChatDto }) {
   const { items } = useConversationItemsState(chat.conversationId);
   const live = useConversationLive(chat.conversationId);
   const { open, notice } = useOpenSessionNotice();
+  const [edges, setEdges] = useState<HiddenEdges>({
+    top: false,
+    bottom: false,
+    left: false,
+    right: false,
+  });
   const caps = conversation.capabilities;
   const shown: ConversationItemDto[] = [];
   for (const item of items) {
@@ -131,12 +143,19 @@ export function DiscussionThread({ chat }: { readonly chat: ChatDto }) {
         </Anchor>
       </Group>
       {notice}
-      <ConversationList
-        entries={entries}
-        highlight={null}
-        agentLabel={caps.label}
-        busy={streaming !== null}
-      />
+      <Box
+        pos="relative"
+        style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
+      >
+        <ConversationList
+          entries={entries}
+          highlight={null}
+          agentLabel={caps.label}
+          busy={streaming !== null}
+          onEdges={setEdges}
+        />
+        <EdgeShadows edges={edges} />
+      </Box>
       <WorkingLine
         conversation={conversation}
         streaming={streaming}

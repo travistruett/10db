@@ -151,6 +151,8 @@ export interface NewResearchRun {
   /** The model and effort the run launches on; null or left out is the account's default. */
   readonly model?: string | null;
   readonly effort?: Effort | null;
+  /** The account the run is billed to, when the builder chose one; null or left out is resolved at launch. */
+  readonly accountId?: AccountId | null;
 }
 
 /** A run, Queued. */
@@ -166,7 +168,7 @@ export function insertResearchRun(w: WriteContext, input: NewResearchRun): Resea
       targetScope: input.target.scope,
       targetProjectId:
         input.target.scope === KnowledgeScope.Project ? input.target.projectId : null,
-      accountId: null,
+      accountId: input.accountId ?? null,
       model: input.model ?? null,
       effort: input.effort ?? null,
       topicId: input.topicId ?? null,

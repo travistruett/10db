@@ -7,6 +7,8 @@
   and the report rules as the first message), `judge-call.ts` its PreToolUse (reads and web as a Plan session's
   are judged; everything else refused), `launch.ts` the launch: the run's own model and effort, else a chat's default for the account (`conversationRun`), `search-mode.ts` the pure account to
   web table.
+- A one-off check may name its account (`StartResearchRunBody.accountId`, stored on the run at start): it is billed there, ahead of
+  the topic's and Settings › Radar's choice (`radarAccountOf`), and an account that does not exist is refused with an `InvalidError`.
 - The first line of a run's first message is `radarStarterLine(input)` (`Radar run: <first 60 characters>`); the
   fake adapter's script book keys on it.
 - `file_report` is `RadarSessionTools.fileReport`, served by `mcp/server.ts` to a Radar conversation only. A
