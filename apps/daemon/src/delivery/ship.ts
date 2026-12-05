@@ -443,13 +443,9 @@ export async function runGate(
   const gateCommand = command ?? shipCheck(project)?.command;
   // The caller skips the gate step for a project without a gate.
   if (gateCommand === undefined) throw new InvalidError('This project has no gate command to run');
-  // Read once: this run's own record raises what a later read answers if it times out.
-  const timeoutMs = gateTimeoutFor(
-    deps.state.db,
-    project.id,
-    gateCommand,
-    deps.limits.gateTimeoutMs,
-  );
+  // The deadline the run was started with, the floor until it starts. Kept from there: this run's
+  // own record raises what a later read answers if it times out.
+  let timeoutMs = deps.limits.gateTimeoutMs;
   let recording: Promise<void> = Promise.resolve();
   const logPath = join(
     deps.dataDir,
@@ -466,7 +462,10 @@ export async function runGate(
     command: gateCommand,
     copyId: copyIdForBatch(deps.state.db, batch.id),
     logPath,
-    timeoutMs,
+    timeoutMs: () => {
+      timeoutMs = gateTimeoutFor(deps.state.db, project.id, gateCommand, deps.limits.gateTimeoutMs);
+      return timeoutMs;
+    },
     env: deps.sessionEnv(project),
     // The batch spans tasks, so only the project's own hosts and read paths open.
     rules: listPermissionRules(deps.state.db, project.id, null),

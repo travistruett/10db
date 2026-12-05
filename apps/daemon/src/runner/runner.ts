@@ -7394,6 +7394,8 @@ export function createRunner(opts: RunnerOptions): Runner {
     };
     const logPath = join(gateLogDir(opts.dataDir), `${id}-${String(run)}.log`);
     const heldNote = heldGateLogPath(gateLogDir(opts.dataDir), id, run);
+    // The deadline the full command was last started with; the floor until it starts.
+    let timeoutMs = opts.limits.gateTimeoutMs;
     const request: GateRequest = {
       beforeStart: async () => {
         opts.gateWaits?.endGate(id);
@@ -7420,7 +7422,10 @@ export function createRunner(opts: RunnerOptions): Runner {
       command: gateCommand,
       copyId,
       logPath,
-      timeoutMs: gateTimeoutFor(db, project.id, gateCommand, opts.limits.gateTimeoutMs),
+      timeoutMs: () => {
+        timeoutMs = gateTimeoutFor(db, project.id, gateCommand, opts.limits.gateTimeoutMs);
+        return timeoutMs;
+      },
       // The project env: the login shell without billing switches, and never the account's credentials.
       // A lane run's gate is also told its lane branch and base, so a project's check can scope itself
       // to the run's own commits in a folder other lanes share.
@@ -7520,6 +7525,8 @@ export function createRunner(opts: RunnerOptions): Runner {
           const again: GateRequest = {
             ...request,
             command,
+            // The first run's deadline, which stays the one recorded for the full command.
+            timeoutMs,
             logPath: join(gateLogDir(opts.dataDir), `${id}-${String(run)}-rerun.log`),
             // The tree is the one the first run tested: no base update, no second gate-started event.
             beforeStart: () => {
@@ -7570,7 +7577,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             durationMs: fullRun.durationMs,
             aborted: result.aborted,
             timedOut: fullRun.timedOut,
-            timeoutMs: request.timeoutMs,
+            timeoutMs,
           },
         });
     });

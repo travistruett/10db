@@ -11,6 +11,8 @@ the **first** such run, within the cap.
 - Later timeouts do not raise it again.
 - A run that fails some other way leaves it standing.
 - A pass ends it, and its duration counts in the median as any pass does.
+- The deadline is read when the run may start (after any hold, its gate slot and its base update), not when
+  it was asked for: a run queued behind the one that timed out is the next run and gets the room.
 
 Both writers of `gate.finished` (the lane's gate and the ship gate) record `timedOut` and `timeoutMs`, the
 deadline that run had. An event without them says nothing of a timeout. No schema change.

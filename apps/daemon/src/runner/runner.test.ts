@@ -26,6 +26,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   ConflictError,
+  EventType,
   EvidenceKind,
   ExternalKind,
   InboxAnswerRefused,
@@ -2555,6 +2556,8 @@ describe('runner', () => {
       return engine.addTask('Alpha').workstream;
     }
 
+    // Also: the lane asked for its gate before the same command timed out elsewhere, and starts after
+    // it, so it gets the raised deadline.
     it('starts no gate after waiting for a slot, keeps no slot while it is held, and logs it held, then started', async () => {
       const fake = fakeHold(false);
       const slots = createGateSlots(1);
@@ -2567,6 +2570,23 @@ describe('runner', () => {
       const anotherGate = await slots.acquire();
       engine.launch(workstream.id);
       await waitFor(() => slots.waiting === 1);
+      const { id: projectId, gateCommand } = engine.project;
+      engine.state.write((w) => {
+        w.emit({
+          type: EventType.GateFinished,
+          entityType: 'batch',
+          entityId: mintId('Batch'),
+          data: {
+            projectId,
+            command: gateCommand,
+            exitCode: 124,
+            durationMs: 32_000,
+            aborted: false,
+            timedOut: true,
+            timeoutMs: 32_000,
+          },
+        });
+      });
       fake.begin();
       anotherGate?.release();
       await waitFor(() => fake.parked() === 1);
@@ -2591,6 +2611,10 @@ describe('runner', () => {
         'gate started',
       ]);
       expect(ws(workstream.id).state).toBe('DONE');
+      const ran = listEventsAfter(engine.store.db, 0, 1000).find(
+        (e) => e.entityId === workstream.id && e.type === EventType.GateFinished,
+      );
+      expect(ran?.data).toMatchObject({ timeoutMs: 48_000 });
     });
 
     it('leaves a lane held at its gate verifying at shutdown, for recovery to run the gate', async () => {

@@ -3,11 +3,13 @@ import { join } from 'node:path';
 import {
   Answerer,
   ConflictError,
+  EventType,
   EvidenceKind,
   GUARDRAIL_DIFF_DETAIL,
   GuardrailDiffDetail,
   InboxAnswerRefused,
   InboxKind,
+  mintId,
   WatchpointLoudness,
   WatchpointReadVerdict,
   type BatchDto,
@@ -453,6 +455,8 @@ describe('shipping', () => {
     name: string;
     gate?: string;
     gateTimeoutMs?: number;
+    /** The command times out elsewhere, at this deadline, while the ship's gate still waits. */
+    timedOutWhileWaitingMs?: number;
     arrange?: (x: DeliveryHarness, batch: BatchDto) => void;
     failure: string;
     title: string;
@@ -484,6 +488,15 @@ describe('shipping', () => {
       nextTimeoutMs: 450,
     },
     {
+      name: 'a gate that times out, having waited while the same command timed out',
+      gate: 'sleep 5',
+      gateTimeoutMs: 300,
+      timedOutWhileWaitingMs: 400,
+      failure: 'gate_timed_out',
+      title: 'the gate timed out after 0.6 s',
+      nextTimeoutMs: 600,
+    },
+    {
       name: 'a rejected push',
       arrange: (x, batch) => {
         x.teammatePush(batch.branch ?? '', 'src/api/theirs.txt');
@@ -500,10 +513,35 @@ describe('shipping', () => {
       title: 'gh pr create failed',
     },
   ])('fails on $name with a card, and opens no PR', async (row) => {
-    h = createDeliveryHarness(
-      row.gate ? { gateCommand: row.gate } : {},
-      row.gateTimeoutMs ? { gateTimeoutMs: row.gateTimeoutMs } : {},
-    );
+    const waitedMs = row.timedOutWhileWaitingMs;
+    h = createDeliveryHarness(row.gate ? { gateCommand: row.gate } : {}, {
+      ...(row.gateTimeoutMs ? { gateTimeoutMs: row.gateTimeoutMs } : {}),
+      ...(waitedMs === undefined
+        ? {}
+        : {
+            shipGate: (gate) => ({
+              run: (request) => {
+                h.state.write((w) => {
+                  w.emit({
+                    type: EventType.GateFinished,
+                    entityType: 'batch',
+                    entityId: mintId('Batch'),
+                    data: {
+                      projectId: h.project.id,
+                      command: request.command,
+                      exitCode: 124,
+                      durationMs: waitedMs,
+                      aborted: false,
+                      timedOut: true,
+                      timeoutMs: waitedMs,
+                    },
+                  });
+                });
+                return gate.run(request);
+              },
+            }),
+          }),
+    });
     const { batch } = await openBatch('Greetings', 'Alpha');
     h.commit('src/api/alpha.txt');
     const before = onOrigin(h, batch.branch);
