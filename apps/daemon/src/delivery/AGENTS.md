@@ -24,6 +24,7 @@
 - A `Card` needs `tier`, `urgency` and `closesWhen` (`decisions/2026-11-17-every-card-has-a-tier.md`); a notice
   goes through `post` or `postIn`.
 - `createPr` copies commits' `Test-budget:` lines into its body (`testBudgetLines`, `pr-text.ts`), else `autoTestBudgetLine` (`test-budget-reason.ts`) writes one from value cards (`decisions/2026-11-25-a-pull-request-over-its-test-budget-says-why-from-its-value-cards.md`).
+- The body's "Measurements" section lists each criterion that asks for a measurement with the values, method and place a session recorded, or why none (`pr-measurements.ts`, `pr-text.ts`). It covers the root batch's and its fixes' runs, and `addRecordsTo` refreshes it, adding it back when its markers are gone.
 - A check red on the base too waits, not fixes (`ci-failure-class.ts`, `decisions/2026-11-24-a-red-base-is-one-fix-not-a-fix-per-pull-request.md`); one the change failed reruns once first (`ci-rerun.ts`, `decisions/2026-11-25-a-failed-required-check-is-rerun-once-before-a-fix.md`).
 - Work rejected at its last review round is reviewed again before offering Ship Anyway (`second-review.ts`).
 - Guardrail and watchpoint holds (`guardrail-hold.ts`, `guardrail-hold-card.ts`, `watchpoint-hold.ts`;

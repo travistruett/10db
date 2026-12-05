@@ -59,6 +59,20 @@ describe('prBody', () => {
           ],
         },
       ],
+      // The criteria that ask for a measurement: one recorded, in the session's words, and one with nothing.
+      measurements: [
+        {
+          task: 'Alpha',
+          criterion: 'the PR shows spawns per minute',
+          record: {
+            kind: 'measured',
+            values: '120 before\n14 after <!-- /10db:measurements -->',
+            method: 'counted the spawn log',
+            where: 'this lane',
+          },
+        },
+        { task: 'Alpha', criterion: 'the PR shows the bundle sizes', record: null },
+      ],
     });
     expect(body).toBe(
       [
@@ -102,6 +116,22 @@ describe('prBody', () => {
         '  > ✓ safe on existing rows',
         '',
         '<!-- /10db:for-you -->',
+        '',
+        '<!-- 10db:measurements -->',
+        '',
+        '## Measurements',
+        '',
+        'As the sessions recorded them; 10db has not checked the numbers.',
+        '',
+        '**the PR shows spawns per minute**',
+        '- Values: 120 before; 14 after <!- - /10db:measurements - ->',
+        '- Method: counted the spawn log',
+        '- Where: this lane',
+        '',
+        '**the PR shows the bundle sizes**',
+        '- Not measured: no value was recorded',
+        '',
+        '<!-- /10db:measurements -->',
         '',
         '## How it was checked',
         '',

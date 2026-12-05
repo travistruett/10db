@@ -82,6 +82,8 @@
   unless this attempt's build report records it (`measurementOf`): a `Measurement: <criterion>` line, then `Values`
   (with a digit), `Method` and `Where`. `Not measured: <reason>` is not met with that reason. Either takes the
   ordinary unproven path below. The judge log records the judge's own answer (`measurements: null`).
+- The build, Review and QA briefings give that record's shape for such criteria (`briefing/prompts.ts`
+  `measurementSection`), and the pull request shows what was recorded (`delivery/pr-measurements.ts`).
 
 ## Criteria no lane can prove before the merge
 
