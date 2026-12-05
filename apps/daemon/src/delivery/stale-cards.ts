@@ -4,7 +4,6 @@ import {
   BatchState,
   InboxKind,
   InboxState,
-  isFailedRunTitle,
   NotFoundError,
   PullRequestState,
   TaskStatus,
@@ -17,12 +16,16 @@ import {
 import {
   findTaskCarryingCriteria,
   getBatch,
+  getInboxItem,
   getTask,
   getWorkstreamRow,
   listInbox,
+  listOpenByFoldKeyPrefix,
   type DbReader,
 } from '@10db/db';
 import {
+  FAILED_CARD_KEY_PREFIX,
+  failedCardTaskId,
   REPEAT_FINDINGS_DETAIL,
   RepeatFindingsDetail,
   resolveStaleCards,
@@ -69,12 +72,18 @@ function overBecause(batch: BatchDto): string | null {
 }
 
 /**
- * Closes every open card that waits on a batch (a failed run's) once the batch is over: its pull request
- * merged, or it was closed or abandoned. Returns how many it closed.
+ * Closes every open card that waits on a batch (a failed run's, a wrong-branch one, a not-shipped one) once
+ * the batch is over: its pull request merged, or it was closed or abandoned. A failed batch is not over, so
+ * its not-shipped card stays. Returns how many it closed.
  */
 export function resolveOverBatchCards(db: DbReader, inbox: InboxService): number {
   return resolveStaleCards(db, inbox, null, (when) => {
-    if (when.event !== 'batch_over') return null;
+    if (
+      when.event !== 'batch_over' &&
+      when.event !== 'branch_ready' &&
+      when.event !== 'batch_shipped'
+    )
+      return null;
     try {
       return overBecause(getBatch(db, when.batchId));
     } catch (error) {
@@ -196,27 +205,35 @@ export function resolveCoveredFindingCards(
 }
 
 /**
- * Closes the open failed-run card of every task a later run finished. `markDone` withdraws it when the
- * run ends; this catches a card raised after that or left by an earlier daemon. Returns how many it closed.
+ * Closes the open failure card of every task that is done or closed. `markDone` withdraws it when the
+ * run ends; this catches a card raised after that, left by an earlier daemon, or outlived by a task closed
+ * without a run finishing. Returns how many it closed.
  */
 export function resolveFinishedFailedCards(
   db: DbReader,
   inbox: Pick<InboxService, 'resolve'>,
 ): number {
   let closed = 0;
-  for (const item of listInbox(db, { states: [InboxState.Open] })) {
-    if (item.kind !== InboxKind.Flag || !isFailedRunTitle(item.title)) continue;
-    const finished = item.targets.some((t) => {
-      try {
-        const { taskId } = getWorkstreamRow(db, t.workstreamId);
-        return getTask(db, taskId).status === TaskStatus.Done;
-      } catch (error) {
-        if (error instanceof NotFoundError) return false;
-        throw error;
-      }
-    });
-    if (!finished) continue;
-    inbox.resolve(item.id, 'A later run of the task finished');
+  for (const item of listOpenByFoldKeyPrefix(db, FAILED_CARD_KEY_PREFIX)) {
+    const taskId = failedCardTaskId(item.foldKey);
+    if (taskId === null) continue;
+    let status: TaskStatus;
+    try {
+      status = getTask(db, taskId).status;
+    } catch (error) {
+      if (error instanceof NotFoundError) continue;
+      throw error;
+    }
+    switch (status) {
+      case TaskStatus.Open:
+        continue;
+      case TaskStatus.Done:
+        inbox.resolve(item.id, 'A later run of the task finished');
+        break;
+      case TaskStatus.Cancelled:
+        inbox.resolve(item.id, 'The task was closed');
+        break;
+    }
     closed += 1;
   }
   return closed;
@@ -256,8 +273,9 @@ export function resolveRerunFailedCards(
   inbox: Pick<InboxService, 'resolve'>,
 ): number {
   let closed = 0;
-  for (const item of listInbox(db, { states: [InboxState.Open] })) {
-    if (item.kind !== InboxKind.Flag || !isFailedRunTitle(item.title)) continue;
+  for (const { id, foldKey } of listOpenByFoldKeyPrefix(db, FAILED_CARD_KEY_PREFIX)) {
+    if (failedCardTaskId(foldKey) === null) continue;
+    const item = getInboxItem(db, id);
     const newer = item.targets.some((t) => {
       try {
         const run = getWorkstreamRow(db, t.workstreamId);

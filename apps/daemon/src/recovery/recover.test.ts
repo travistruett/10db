@@ -185,7 +185,7 @@ function onReviewStep() {
     insertHandoff(ctx, {
       workstreamId: id,
       sessionId: implementer.id,
-      cause: null,
+      cause: 'unasked',
       content: {
         objective: { task: 'scripted', acceptanceCriteria: [], nonGoals: [] },
         progress: { done: [], notDone: [], nextAction: 'Commit the file' },

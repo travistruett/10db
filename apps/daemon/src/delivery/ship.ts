@@ -432,6 +432,9 @@ export type ShipGateDeps = Pick<
 /** What a push of a batch's branch needs. */
 export type ShipPushDeps = Pick<ShipperDeps, 'git' | 'logger' | 'clock' | 'limits' | 'networkEnv'>;
 
+/** A shipping gate's result, with the deadline the run had. */
+export type ShipGateResult = GateResult & { readonly timeoutMs: number };
+
 /**
  * Runs the check before the push (the pre-check or the gate) on the batch branch, recording its
  * process group for recovery. `beforeStart` runs once it holds its gate slot; a false answer stops
@@ -445,10 +448,13 @@ export async function runGate(
   beforeStart: () => Promise<boolean>,
   /** Run this instead of the project's check: the rerun of a failed check's failing test files. */
   command?: string,
-): Promise<GateResult | null> {
+): Promise<ShipGateResult | null> {
   const gateCommand = command ?? shipCheck(project)?.command;
   // The caller skips the gate step for a project without a gate.
   if (gateCommand === undefined) throw new InvalidError('This project has no gate command to run');
+  // The deadline the run was started with, the floor until it starts. Kept from there: this run's
+  // own record raises what a later read answers if it times out.
+  let timeoutMs = deps.limits.gateTimeoutMs;
   let recording: Promise<void> = Promise.resolve();
   const logPath = join(
     deps.dataDir,
@@ -458,23 +464,41 @@ export async function runGate(
   );
   const queueBegan = deps.clock.now().getTime();
   let queuedMs: number | null = null;
+  let judged: { head: string | null; tree: string | null } | null = null;
   const result = await deps.gate.run({
     // Logged when the process begins: a gate held for load, or waiting for a slot, has not started.
     onStarted: () => {
-      queuedMs = deps.clock.now().getTime() - queueBegan;
+      // Clamped: a wall clock stepped back must not record a negative wait.
+      queuedMs = Math.max(0, deps.clock.now().getTime() - queueBegan);
       deps.logger.info({ batchId: batch.id, command: gateCommand, logPath }, 'gate started');
     },
     project,
     command: gateCommand,
     copyId: copyIdForBatch(deps.state.db, batch.id),
     logPath,
-    timeoutMs: gateTimeoutFor(deps.state.db, project.id, gateCommand, deps.limits.gateTimeoutMs),
+    timeoutMs: () => {
+      timeoutMs = gateTimeoutFor(deps.state.db, project.id, gateCommand, deps.limits.gateTimeoutMs);
+      return timeoutMs;
+    },
     env: deps.sessionEnv(project),
     // The batch spans tasks, so only the project's own hosts and read paths open.
     rules: listPermissionRules(deps.state.db, project.id, null),
     checkouts: allCheckouts(deps.state.db),
     signal,
-    beforeStart,
+    beforeStart: async () => {
+      if (!(await beforeStart())) return false;
+      // What the full check judges is what the checkout holds as the gate starts; a rerun of failing
+      // files is not the check, so it leaves the record alone.
+      if (command === undefined) {
+        const head = await deps.git.head(project.repoPath).catch(() => null);
+        judged = {
+          head,
+          tree:
+            head === null ? null : await deps.git.treeOf(project.repoPath, head).catch(() => null),
+        };
+      }
+      return true;
+    },
     onWaiting: (ahead) => {
       deps.logger.info(
         { batchId: batch.id, ahead },
@@ -500,28 +524,13 @@ export async function runGate(
     },
     'gate finished',
   );
-  // What the full check judged: the checkout's HEAD and its tree, read after it ran. A rerun of failing
-  // files is not the check, so it leaves the record alone.
-  const judged =
-    result.aborted || command !== undefined
-      ? null
-      : await (async () => {
-          const head = await deps.git.head(project.repoPath).catch(() => null);
-          return {
-            head,
-            tree:
-              head === null
-                ? null
-                : await deps.git.treeOf(project.repoPath, head).catch(() => null),
-          };
-        })();
   deps.state.write((w) => {
     patchBatch(w, batch.id, {
       gatePid: null,
       gatePidStart: null,
       ...(result.aborted ? {} : { gateExitCode: result.exitCode, gateLogPath: result.logPath }),
     });
-    if (judged !== null)
+    if (judged !== null && !result.aborted)
       recordShipCheck(w, batch.id, {
         head: judged.head,
         baseTip: null,
@@ -533,7 +542,8 @@ export async function runGate(
         flaky: [],
         quarantined: [],
       });
-    // The record a later gate's timeout reads: how long this command takes in this project.
+    // The record a later gate's timeout reads: how long this command takes in this project, and
+    // whether it ran past its deadline.
     if (!result.aborted)
       w.emit({
         type: EventType.GateFinished,
@@ -545,6 +555,8 @@ export async function runGate(
           exitCode: result.exitCode,
           durationMs: result.durationMs,
           aborted: false,
+          timedOut: result.timedOut,
+          timeoutMs,
         },
       });
   });
@@ -558,7 +570,7 @@ export async function runGate(
     command: gateCommand,
     hosts: result.blockedHosts,
   });
-  return result;
+  return { ...result, timeoutMs };
 }
 
 /** Waits `ms` on the injected clock; a shutdown (the signal) ends the wait early. */
@@ -1713,7 +1725,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
     // Once the gate holds its slot and no other gate of the batch runs, so no other gate's
     // merge changes the tree under it.
     const gateOnce = async (): Promise<{
-      gate: GateResult;
+      gate: ShipGateResult;
       note: string | null;
       /** When the gate got to start, after any wait for a slot or for the Mac to calm down. */
       startedAt: Date;
@@ -1786,7 +1798,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
         batch,
         shipCards.gateTimedOut(
           batch,
-          gateTimeoutFor(deps.state.db, project.id, check.command, deps.limits.gateTimeoutMs),
+          first.gate.timeoutMs,
           first.gate.logPath,
           cardNote(first),
           name,
@@ -1856,7 +1868,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
               batch,
               shipCards.gateTimedOut(
                 batch,
-                gateTimeoutFor(deps.state.db, project.id, check.command, deps.limits.gateTimeoutMs),
+                next.gate.timeoutMs,
                 next.gate.logPath,
                 cardNote(next),
                 name,
@@ -1969,12 +1981,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
                 batch,
                 shipCards.gateTimedOut(
                   batch,
-                  gateTimeoutFor(
-                    deps.state.db,
-                    project.id,
-                    check.command,
-                    deps.limits.gateTimeoutMs,
-                  ),
+                  second.gate.timeoutMs,
                   second.gate.logPath,
                   cardNote(second),
                   name,

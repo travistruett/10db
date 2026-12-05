@@ -50,6 +50,7 @@
   stop that outlasts its deadline (`STALL_STOP_DEADLINE_MS`, on the injected clock) answers `stop_hung` and writes
   nothing. A step that makes progress (`progressed`) clears the run's restart record with the attempts. Every place that
   reads a stop reason handles `stalled`: add a new reason to each, `leavesStateAlone` included.
-- `band.ts` holds all token-band rules; the first reading picks band or percent. Measures:
+- `band.ts` holds all token-band rules. Resume and handoff rules:
+  `decisions/2026-11-30-lanes-on-a-1m-window-hand-off-at-a-checkpoint.md`. Measures:
   `docs/architecture/db-storage.md`.
 - A lane check's evidence `detail`: lane tip, base tip, `tree: null`.

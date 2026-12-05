@@ -67,8 +67,8 @@ only process that writes the database.
   Medians of 20 on 250,000 synthetic events with 888 notices, before and after, in ms: first page 3.06 and 0.63,
   `ruleStats` 20.6 and 0.91; with 10,497 notices `ruleStats` is 24.6 and 15.3, since it reads every notice, not
   only the window's.
-- `passingGateDurations` (`src/store/gate-history.ts`) reads a project's recent passing gate runs newest first
-  through the partial index `events_gate_finished_idx` (`events(seq) WHERE type = 'gate.finished'`, migration 0156,
+- `passingGateDurations` (`src/store/gate-history.ts`) reads a project's recent passing gate runs newest first,
+  and `timedOutGateDeadline` the first timeout since the last pass, both through the partial index `events_gate_finished_idx` (`events(seq) WHERE type = 'gate.finished'`, migration 0156,
   `decisions/2026-12-03-a-gates-timeout-history-reads-through-a-partial-index.md`), and only through the literal
   term `isFinishedGate`. It is partial for the same reason as `events_notice_idx`: no ANALYZE runs, so a full
   index on `type` could draw by-entity readers off `events_entity_idx`.
@@ -92,3 +92,4 @@ only process that writes the database.
 - `workstreams.loop` is stamped once by `insertWorkstream` from `projectLoop`; nothing else writes it, so a run keeps how it finishes when the loop is turned off. `followUpChainOf` (`store/follow-up-chain.ts`) is the one walk of a task's follow-up chain; a reader that needs the chain calls it rather than walking `follow_up_of_task_id` or `skip_follow_ups` itself. The QA checklist and unproven follow-up stores emit nothing (`docs/architecture/db-storage.md`, Finishing with no human gate). A task filed from an acceptance check (a Send Back, a sweep or Spend More fix) is linked to its source in `acceptance_follow_ups`, written by `insertAcceptanceFollowUp` in the write that files it; `isAcceptanceFollowUpOf` reads the row, never the task's wording. `fixRoundOf` counts `unproven_follow_ups` along the whole follow-up chain. `workstreamDoneAt` is when a run first became Done (its first state change event), the landing time the loop reads.
 - `ClaimKind.Folder` (`FOLDER_CLAIM` in `store/claims.ts`) is the project-wide turn in Your Folder: scoped to the
   project, owning no path, so code that indexes claims by area or hazard skips it (`checkClaimedNames`).
+- `handoffs.cause` is a `HandoffCause` (`packages/contracts/src/handoff.ts`) on every row written since it became required; older rows keep null. The daemon's live session answers it when `write_handoff` runs (`handoffCause()` in `runner.ts`): `context`, `band`, `account`, `park`, `conflict`, `compaction`, else `unasked`. There is no `restart` cause: a restart writes no handoff row, and a give-way (`YIELD_STOP`) restart that does record one is `unasked`. `sessions.reorient_calls` and `reorient_ms` are a continuation's calls (Codex: tool calls the runner counted, not turns) and milliseconds (from the session state being built) to its first edit, commit or `complete_step`.

@@ -1275,11 +1275,16 @@ interface AtLimit {
   readonly parent: TaskDto | null;
 }
 
+/** The causes 10db itself asks a session to hand off for. */
+type AskCause =
+  typeof HandoffCause.Context | typeof HandoffCause.Band | typeof HandoffCause.Account;
+
 /** What a session is told when asked to hand off, by why it is asked. */
 const NUDGES: Readonly<
-  Record<HandoffCause, { readonly edit: string; readonly readOnly: string; readonly firm: string }>
+  Record<AskCause, { readonly edit: string; readonly readOnly: string; readonly firm: string }>
 > = {
   context: { edit: HANDOFF_NUDGE, readOnly: HANDOFF_NUDGE_READ_ONLY, firm: HANDOFF_FIRM_NUDGE },
+  band: { edit: HANDOFF_NUDGE, readOnly: HANDOFF_NUDGE_READ_ONLY, firm: HANDOFF_FIRM_NUDGE },
   account: {
     edit: HANDOFF_NUDGE_ACCOUNT,
     readOnly: HANDOFF_NUDGE_ACCOUNT_READ_ONLY,
@@ -1305,7 +1310,7 @@ interface Control {
   stopReason: StopReason | null;
   handle: SessionHandle | null;
   /** Set while a session runs: asks it to hand off once. */
-  requestHandoff: ((cause: HandoffCause, reason: string) => void) | null;
+  requestHandoff: ((cause: AskCause, reason: string) => void) | null;
   /** Set while the gate runs; aborting it kills the gate's process group. */
   gateAbort: AbortController | null;
   /** Set while the run's gate is held off, not running: ends the hold so the gate runs again now. */
@@ -1386,8 +1391,10 @@ interface SessionState {
    * drain parked). Unlike `handoffRequested`, it sends no nudge and leaves the lane running.
    */
   handoffAskedByTool: boolean;
+  /** The conversation was compacted under the session, so a handoff it writes comes of that. */
+  compacted: boolean;
   /** Why the session was asked to hand off, so a firm nudge uses the same words. */
-  handoffCause: HandoffCause;
+  handoffCause: AskCause;
   /**
    * The first context reading of the conversation's briefing, which its handoff margin is measured
    * from: inherited by a resumed session, taken at the first reading of a briefed session that has
@@ -1448,6 +1455,10 @@ interface SessionState {
   continuation: boolean;
   /** The continuation's re-orientation calls are written. */
   reorientWritten: boolean;
+  /** When the session started, in the clock's milliseconds, which its re-orientation time runs from. */
+  startedMs: number;
+  /** The session's own tool calls so far: Codex counts its turns as model calls, so this is its count. */
+  toolCalls: number;
   /** The workstream's arm reads percent, which a window too small for a band is marked with. */
   armMarked: boolean;
 }
@@ -4866,6 +4877,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       providerSessionId: resumeId,
       handoffRequested: false,
       handoffAskedByTool: false,
+      compacted: false,
       handoffCause: HandoffCause.Context,
       briefingBaselinePct: inheritedBaselinePct,
       awaitingBriefingBaseline: briefed && inheritedBaselinePct === null,
@@ -4892,6 +4904,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       crossed: new Set(crossedLines(db, id)),
       continuation: briefed && resumeId === null,
       reorientWritten: false,
+      startedMs: opts.clock.now().getTime(),
+      toolCalls: 0,
       armMarked: getWorkstreamRow(db, id).handoffArm === HandoffArm.Percent,
     };
     const log = opts.logger.child({ workstreamId: id, sessionId: session.id });
@@ -5114,8 +5128,12 @@ export function createRunner(opts: RunnerOptions): Runner {
       },
       handoffCause: () => {
         if (st.handoffRequested) return st.handoffCause;
+        if (ctl.mergeAsked) return HandoffCause.Conflict;
+        if (st.handoffAskedByTool) return HandoffCause.Park;
+        if (st.compacted) return HandoffCause.Compaction;
         // A session that kept its context and hands off early is still handing off for its context.
-        return st.band?.kept === true ? HandoffCause.Context : null;
+        if (st.band?.kept === true) return HandoffCause.Context;
+        return HandoffCause.Unasked;
       },
       checkpoint: (kind) => {
         // A session with no band has no checkpoint.
@@ -5553,7 +5571,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     /** Whether the thread has been told this fresh session began. */
     let noticed = false;
     /** Marks the session asked to hand off, and its workstream as handing off. */
-    const markAsked = (cause: HandoffCause, reason: string): void => {
+    const markAsked = (cause: AskCause, reason: string): void => {
       st.handoffRequested = true;
       st.handoffCause = cause;
       opts.state.write((ctx) => {
@@ -5566,7 +5584,7 @@ export function createRunner(opts: RunnerOptions): Runner {
      * `editNudge` is what a session that edits is told.
      */
     const requestHandoff = (
-      cause: HandoffCause,
+      cause: AskCause,
       reason: string,
       editNudge: string = NUDGES[cause].edit,
     ): void => {
@@ -5597,7 +5615,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       st.handoffCause === HandoffCause.Account ? null : st.band;
     /** Asks for the handoff now, whether or not the session was asked before, in `nudge`'s words. */
     const askNow = (reason: string, nudge: string): void => {
-      if (!st.handoffRequested) markAsked(HandoffCause.Context, reason);
+      if (!st.handoffRequested) markAsked(HandoffCause.Band, reason);
       st.firmSent = true;
       handle.send(nudge);
     };
@@ -5610,7 +5628,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       band.state = step.next;
       switch (step.action) {
         case BandAction.SoftNudge:
-          requestHandoff(HandoffCause.Context, why, bandSoftNudge(band.lines));
+          requestHandoff(HandoffCause.Band, why, bandSoftNudge(band.lines));
           return;
         case BandAction.FirmNudge:
           askNow(why, bandFirmNudge(band.lines));
@@ -5865,12 +5883,20 @@ export function createRunner(opts: RunnerOptions): Runner {
             }
             // A continuation's calls before its first edit, commit or recorded step re-oriented it; the
             // call that made this one is not counted.
-            if (st.continuation && !st.reorientWritten && isReorientAct(event.call, capability)) {
-              st.reorientWritten = true;
-              const reorientCalls = Math.max(0, (st.usage?.calls ?? 1) - 1);
-              opts.state.write((ctx) => {
-                updateSessionUsage(ctx, session.id, { reorientCalls });
-              });
+            if (st.continuation && !st.reorientWritten) {
+              if (isReorientAct(event.call, capability)) {
+                st.reorientWritten = true;
+                const reorientCalls =
+                  provider === Provider.Codex
+                    ? st.toolCalls
+                    : Math.max(0, (st.usage?.calls ?? 1) - 1);
+                const reorientMs = Math.max(0, opts.clock.now().getTime() - st.startedMs);
+                opts.state.write((ctx) => {
+                  updateSessionUsage(ctx, session.id, { reorientCalls, reorientMs });
+                });
+              } else if (event.call.parentId === null || !capability.subagents) {
+                st.toolCalls += 1;
+              }
             }
             const { summary, tool } = toolCallActivity(event.call);
             noteActivity('tool', summary, tool);
@@ -5981,6 +6007,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             break;
           }
           case 'compacted': {
+            st.compacted = true;
             const pack = buildContextPack(db, getWorkstream(db, id));
             opts.state.write((ctx) => {
               const sourceId = insertSource(ctx, 'daemon', { sessionId: session.id });
@@ -7386,12 +7413,11 @@ export function createRunner(opts: RunnerOptions): Runner {
     // Set once the gate holds its slot and starts; only a started gate records gate.finished.
     let gateStarted = false;
     // How long the check waited for its turn, a slot and a hold before its process began; null when it
-    // never began. The base line a lane's check stood on is read before it starts.
+    // never began. The base line a lane's check stood on is read as the gate is about to start.
     const queueBegan = opts.clock.now().getTime();
     let queuedMs: number | null = null;
     const gateLane = laneBranchOf(row);
-    const baseTipBefore =
-      gateLane === null ? null : await opts.git.branchTip(checkout, gateLane.base);
+    let baseTipBefore: string | null = null;
     // Set when the hold came on while the gate waited for its batch's turn or a slot.
     let heldAgain = false;
     // A function, so the check after the gate is not narrowed to the value it had before it.
@@ -7402,10 +7428,15 @@ export function createRunner(opts: RunnerOptions): Runner {
     };
     const logPath = join(gateLogDir(opts.dataDir), `${id}-${String(run)}.log`);
     const heldNote = heldGateLogPath(gateLogDir(opts.dataDir), id, run);
+    // The deadline the full command was last started with; the floor until it starts.
+    let timeoutMs = opts.limits.gateTimeoutMs;
     const request: GateRequest = {
       beforeStart: async () => {
         opts.gateWaits?.endGate(id);
         if (!clearToStart()) return false;
+        // Read once the gate holds its turn and slot: a base that moved while it waited is the one it stands on.
+        baseTipBefore =
+          gateLane === null ? null : await opts.git.branchTip(checkout, gateLane.base);
         if (batchId === null) return true;
         // A task's gate has a session to send when the base's conflicts need one.
         const update = await opts.baseUpdates.beforeGate(batchId, gateAbort.signal, {
@@ -7428,7 +7459,10 @@ export function createRunner(opts: RunnerOptions): Runner {
       command: gateCommand,
       copyId,
       logPath,
-      timeoutMs: gateTimeoutFor(db, project.id, gateCommand, opts.limits.gateTimeoutMs),
+      timeoutMs: () => {
+        timeoutMs = gateTimeoutFor(db, project.id, gateCommand, opts.limits.gateTimeoutMs);
+        return timeoutMs;
+      },
       // The project env: the login shell without billing switches, and never the account's credentials.
       // A lane run's gate is also told its lane branch and base, so a project's check can scope itself
       // to the run's own commits in a folder other lanes share.
@@ -7446,7 +7480,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       },
       onStarted: () => {
         gateStarted = true;
-        queuedMs = opts.clock.now().getTime() - queueBegan;
+        // Clamped: a wall clock stepped back must not record a negative wait.
+        queuedMs = Math.max(0, opts.clock.now().getTime() - queueBegan);
         opts.logger.info({ workstreamId: id, command: gateCommand, logPath }, 'gate started');
         opts.state.write((ctx) => {
           ctx.emit({
@@ -7529,6 +7564,8 @@ export function createRunner(opts: RunnerOptions): Runner {
           const again: GateRequest = {
             ...request,
             command,
+            // The first run's deadline, which stays the one recorded for the full command.
+            timeoutMs,
             logPath: join(gateLogDir(opts.dataDir), `${id}-${String(run)}-rerun.log`),
             // The tree is the one the first run tested: no base update, no second gate-started event.
             beforeStart: () => {
@@ -7578,6 +7615,8 @@ export function createRunner(opts: RunnerOptions): Runner {
             exitCode: fullRun.exitCode,
             durationMs: fullRun.durationMs,
             aborted: result.aborted,
+            timedOut: fullRun.timedOut,
+            timeoutMs,
           },
         });
     });
@@ -7644,7 +7683,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       // What the full check judged: a lane's check reads the folder's files on top of the base, so it
       // names the lane's work tip and the base's tip and no tree; any other check names HEAD's tree.
       detail: {
-        head: gateLane === null ? head : (own.ranges.at(-1)?.head ?? own.head),
+        head: gateLane === null ? head : (own.ranges.at(-1)?.head ?? null),
         baseTip: baseTipBefore,
         tree: gateLane === null ? await opts.git.treeOf(checkout, head).catch(() => null) : null,
         durationMs: fullRun.durationMs,

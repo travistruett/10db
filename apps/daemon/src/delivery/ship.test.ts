@@ -3,11 +3,13 @@ import { join } from 'node:path';
 import {
   Answerer,
   ConflictError,
+  EventType,
   EvidenceKind,
   GUARDRAIL_DIFF_DETAIL,
   GuardrailDiffDetail,
   InboxAnswerRefused,
   InboxKind,
+  mintId,
   WatchpointLoudness,
   WatchpointReadVerdict,
   type BatchDto,
@@ -51,6 +53,7 @@ import {
   type InboxService,
 } from '../inbox';
 import { listNetworkHosts } from '../permissions';
+import { gateTimeoutFor } from '../verify';
 import { guardrailHoldKey } from './guardrail-hold';
 import { createGuardrailHoldAnswers, guardrailHoldCardKey } from './guardrail-hold-card';
 import { createWatchpointHoldAnswers } from './watchpoint-hold';
@@ -452,9 +455,13 @@ describe('shipping', () => {
     name: string;
     gate?: string;
     gateTimeoutMs?: number;
+    /** The command times out elsewhere, at this deadline, while the ship's gate still waits. */
+    timedOutWhileWaitingMs?: number;
     arrange?: (x: DeliveryHarness, batch: BatchDto) => void;
     failure: string;
     title: string;
+    /** The deadline the same command gets next. */
+    nextTimeoutMs?: number;
   }>([
     {
       name: 'a dirty checkout',
@@ -478,6 +485,16 @@ describe('shipping', () => {
       gateTimeoutMs: 300,
       failure: 'gate_timed_out',
       title: 'the gate timed out after 0.3 s',
+      nextTimeoutMs: 450,
+    },
+    {
+      name: 'a gate that times out, having waited while the same command timed out',
+      gate: 'sleep 5',
+      gateTimeoutMs: 300,
+      timedOutWhileWaitingMs: 400,
+      failure: 'gate_timed_out',
+      title: 'the gate timed out after 0.6 s',
+      nextTimeoutMs: 600,
     },
     {
       name: 'a rejected push',
@@ -496,10 +513,35 @@ describe('shipping', () => {
       title: 'gh pr create failed',
     },
   ])('fails on $name with a card, and opens no PR', async (row) => {
-    h = createDeliveryHarness(
-      row.gate ? { gateCommand: row.gate } : {},
-      row.gateTimeoutMs ? { gateTimeoutMs: row.gateTimeoutMs } : {},
-    );
+    const waitedMs = row.timedOutWhileWaitingMs;
+    h = createDeliveryHarness(row.gate ? { gateCommand: row.gate } : {}, {
+      ...(row.gateTimeoutMs ? { gateTimeoutMs: row.gateTimeoutMs } : {}),
+      ...(waitedMs === undefined
+        ? {}
+        : {
+            shipGate: (gate) => ({
+              run: (request) => {
+                h.state.write((w) => {
+                  w.emit({
+                    type: EventType.GateFinished,
+                    entityType: 'batch',
+                    entityId: mintId('Batch'),
+                    data: {
+                      projectId: h.project.id,
+                      command: request.command,
+                      exitCode: 124,
+                      durationMs: waitedMs,
+                      aborted: false,
+                      timedOut: true,
+                      timeoutMs: waitedMs,
+                    },
+                  });
+                });
+                return gate.run(request);
+              },
+            }),
+          }),
+    });
     const { batch } = await openBatch('Greetings', 'Alpha');
     h.commit('src/api/alpha.txt');
     const before = onOrigin(h, batch.branch);
@@ -507,6 +549,8 @@ describe('shipping', () => {
     const ended = await finishAll(batch);
     expect(ended).toMatchObject({ state: 'FAILED', failure: row.failure });
     expect(h.only(h.cards()).title).toContain(row.title);
+    if (row.nextTimeoutMs !== undefined)
+      expect(gateTimeoutFor(h.state.db, h.project.id, row.gate ?? '', 300)).toBe(row.nextTimeoutMs);
     expect(h.gh.prCreates()).toEqual([]);
     expect(batchLines(batch.id).at(-1)).toMatchObject({
       msg: 'batch not shipped',

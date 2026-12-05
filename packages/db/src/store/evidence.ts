@@ -2,7 +2,7 @@ import {
   type AcceptanceDetail,
   type WatchpointDetail,
   type EvalCoverageDetail,
-  type GateCheckDetail,
+  GateCheckDetail,
   EventType,
   EvidenceKind,
   mintId,
@@ -95,7 +95,8 @@ export function insertEvidence(ctx: WriteContext, input: NewEvidence): EvidenceD
     input.kind === EvidenceKind.EvalCoverage
       ? { ...input, ...stamp }
       : input.kind === EvidenceKind.Gate
-        ? { ...input, ...stamp, detail: input.detail ?? null }
+        ? // A detail that does not parse is dropped: a stored row that fails the contract would make every read of the run's evidence throw.
+          { ...input, ...stamp, detail: GateCheckDetail.safeParse(input.detail).data ?? null }
         : { ...input, ...stamp, detail: null };
   ctx.tx
     .insert(schema.evidence)
