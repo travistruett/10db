@@ -1,6 +1,8 @@
 import {
   AreaRole,
   CANNOT_SET_UP_COPY_TOOL,
+  COPY_ID_VARIABLE,
+  COPY_NAME_VARIABLE,
   PROJECT_COMMAND_MAX_CHARS,
   Rigor,
   SAVE_COPY_SETUP_TOOL,
@@ -77,12 +79,12 @@ export function copySetupTask(brief: CopySetupBrief): TaskInput | null {
   const paragraphs = [
     `${project.name}'s app needs more than its web server to show its pages. This folder is a copy of the project cut for one pass of work. Work out how to start the app in a copy like this one, on its own port, and hand the commands over.`,
     `Read what the repository says about running itself: its compose files, the Makefile, the dev, migrate and seed scripts in package.json, AGENTS.md and .env.example.`,
-    `Your commands run with PORT=${String(port)} and TENDB_APP_URL=http://127.0.0.1:${String(port)} set, and with TENDB_COPY_ID set to this copy's id. A command you save names $PORT and $TENDB_COPY_ID, never a number or a fixed name.`,
+    `Your commands run with PORT=${String(port)} and TENDB_APP_URL=http://127.0.0.1:${String(port)} set, with ${COPY_ID_VARIABLE} set to this copy's id and ${COPY_NAME_VARIABLE} to its readable name. A command you save names $PORT and the copy's variables, never a number or a fixed name. Use $${COPY_NAME_VARIABLE} for what a person sees (a compose project, a database, a volume; where a database name takes no dashes, write them as underscores) and $${COPY_ID_VARIABLE} where a fixed 12-character hex token is needed.`,
     [
       'Try, in this order, and stop at the first that works:',
       `1. The web package in this copy against the builder's own running stack, ${stackAddress(project.appUrl)} Point the frontend at it by its own environment variable names when it reads its backend from env; when it calls its own origin for API paths (such as /api), run the web server on $PORT behind a small proxy that sends those paths to the builder's address and everything else to the web server. This needs no Docker: it only sends requests to an address, so don't list or start containers for it. No data is made.`,
-      "2. A database of this copy's own on the builder's running database server, when the repository has targets that read TENDB_COPY_ID (in its Makefile or scripts).",
-      "3. A stack of this copy's own, only under its own compose project name (`-p <name>-$TENDB_COPY_ID`), with no fixed host port, no container_name and no volume shared with the builder's stack.",
+      `2. A database of this copy's own on the builder's running database server, when the repository has targets that read ${COPY_NAME_VARIABLE} or ${COPY_ID_VARIABLE} (in its Makefile or scripts).`,
+      `3. A stack of this copy's own, only under its own compose project name (\`-p "$${COPY_NAME_VARIABLE}"\`), with no fixed host port, no container_name and no volume shared with the builder's stack.`,
     ].join('\n'),
     `The app command must start the app if it is not running, serve it on $PORT, return once it is up, and print its address as its last line: the origin alone, http://127.0.0.1:$PORT, with no path. It must be safe to run again. The teardown command must remove everything the app command made for this copy (containers, databases, volumes) and be safe to run twice.${project.copyTeardownCommand === null ? '' : " The builder already set a teardown command for this project; use it and don't replace it."}`,
     `Your commands run in a sandbox: one call cannot signal a process an earlier call started. So have the app command start its server in the background (trap '' HUP; ... &, in the command's own process group, never setsid or nohup), with a watchdog that exits when a file in ${COPY_RUN_FOLDER_PREFIX}$TENDB_COPY_ID at the copy's root is gone, and have the teardown remove that folder. Keep every file the commands make for their own use in that folder.`,
@@ -101,7 +103,7 @@ export function copySetupTask(brief: CopySetupBrief): TaskInput | null {
     const copyLogin = project.copyDevLoginCommand;
     paragraphs.push(
       [
-        `${project.name} has a dev login, the command that signs 10db's picture browser in. In a copy, 10db runs ${copyLogin === null ? 'it' : 'the copy dev login saved for this project, the second below,'} from the copy's root with TENDB_APP_URL and TENDB_COPY_ID set, as your commands are, and opens the address it prints:`,
+        `${project.name} has a dev login, the command that signs 10db's picture browser in. In a copy, 10db runs ${copyLogin === null ? 'it' : 'the copy dev login saved for this project, the second below,'} from the copy's root with TENDB_APP_URL, ${COPY_ID_VARIABLE} and ${COPY_NAME_VARIABLE} set, as your commands are, and opens the address it prints:`,
         project.devLoginCommand,
         ...(copyLogin === null ? [] : [copyLogin]),
         `In a copy it must sign in to this copy's own app: its last line an address on $TENDB_APP_URL, with a session the copy's backend knows, made in the copy's own database when the copy has one. Run it and check both, for example by opening its address with curl and a cookie jar and then loading a page with that jar. If it doesn't, write a copy dev login that does: the same account and the same steps, pointed at this copy's own app and data. It runs only in copies; the project's own dev login stays as it is. Run it with exit 0 and hand it over as copyDevLoginCommand; 10db signs a browser in with it at the copy before saving it.`,

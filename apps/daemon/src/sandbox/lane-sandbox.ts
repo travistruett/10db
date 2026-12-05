@@ -5,7 +5,14 @@ import { Provider, type CopyId, type PermissionRuleDto, type ProjectDto } from '
 import type { Clock } from '../clock';
 import { foldPathCase } from '../guard';
 import { besideTheWays } from './beside-the-way';
-import { prepareCommandEnv, withAppEnv, withCopyId, withoutTempDirPaths } from './command-env';
+import {
+  noCopyName,
+  prepareCommandEnv,
+  withAppEnv,
+  withCopyId,
+  withoutTempDirPaths,
+  type CopyNameOf,
+} from './command-env';
 import { coreBudgetEnv, CoreBudgetVariable, projectCeilings, type CoreBudget } from './core-budget';
 import { dockerAccess, dockerEnvNames } from './docker-access';
 import { deniedEnvNames } from './env-allowlist';
@@ -342,6 +349,8 @@ export interface LaneSandboxDeps extends Omit<ProjectAccessDeps, 'tmpRoot'> {
    * (`coreBudgetEnv`); with none, no budget is set.
    */
   readonly coreBudget?: () => CoreBudget;
+  /** The readable name of a session's copy, set beside its id; none by default. */
+  readonly copyName?: CopyNameOf;
   /**
    * Where the daemon makes lane copies. The file tools refuse (no card) a path under it that is not
    * in the session's own copy.
@@ -585,6 +594,7 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
           withCopyId(
             { ...prepareCommandEnv(tmpDir, deps.home, input.env), ...budget },
             input.copyId ?? null,
+            deps.copyName ?? noCopyName,
           ),
           input.appPort ?? null,
         );
@@ -775,6 +785,7 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
           runtime: deps.runtime,
           env: input.env,
           copyId: input.copyId ?? null,
+          copyName: deps.copyName ?? noCopyName,
           checkouts: input.checkouts,
           servers: input.mcpServers,
           ...(deps.log === undefined ? {} : { log: deps.log }),
@@ -805,6 +816,7 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
                 ...shimmedPath,
               },
               input.copyId ?? null,
+              deps.copyName ?? noCopyName,
             ),
             input.appPort ?? null,
           ),
@@ -1015,6 +1027,7 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
           runtime: deps.runtime,
           env: input.env,
           copyId: input.copyId ?? null,
+          copyName: deps.copyName ?? noCopyName,
           checkouts: input.checkouts,
           servers: input.projectStdio,
           ...(deps.log === undefined ? {} : { log: deps.log }),

@@ -12,7 +12,8 @@ import {
 } from '@10db/contracts';
 import { eq, ne } from 'drizzle-orm';
 import * as schema from '../schema';
-import { listUnfinishedBatches } from './batches';
+import { getBatchRow, listUnfinishedBatches } from './batches';
+import { takeCopyName } from './copy-names';
 import type { DbReader, WriteContext } from './store';
 
 /** The first 12 hex digits of the SHA-256 of the batch id (node:crypto, so it lives in db, not contracts). */
@@ -20,8 +21,11 @@ export function copyIdOf(batchId: BatchId): CopyId {
   return CopyId.parse(createHash('sha256').update(batchId).digest('hex').slice(0, 12));
 }
 
-/** The journal row is read back through zod: its waits and steps are text in the database. */
-function toLocalCopy(row: typeof schema.localCopies.$inferSelect): LocalCopyDto {
+/**
+ * The journal row is read back through zod: its waits and steps are text in the database. The DTO
+ * carries no name; `getCopyName` reads it.
+ */
+function toLocalCopy(row: Omit<typeof schema.localCopies.$inferSelect, 'copyName'>): LocalCopyDto {
   return LocalCopyDto.parse(row);
 }
 
@@ -56,9 +60,18 @@ export function insertLocalCopy(
     teardownSha: null,
     updatedAt: w.now,
   });
+  const batch = getBatchRow(w.tx, row.batchId);
   w.tx
     .insert(schema.localCopies)
-    .values({ ...copy, waitDetail: [...copy.waitDetail] })
+    .values({
+      ...copy,
+      waitDetail: [...copy.waitDetail],
+      copyName: takeCopyName(w, {
+        projectId: batch.projectId,
+        title: batch.title,
+        copyId: copy.copyId,
+      }),
+    })
     .run();
   emitCopy(w, copy);
   return copy;

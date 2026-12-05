@@ -1,6 +1,7 @@
 import {
   AcceptanceVerdict,
   COPY_ID_VARIABLE,
+  COPY_NAME_VARIABLE,
   EvidenceKind,
   findingNotes,
   JudgeKind,
@@ -642,7 +643,7 @@ const PICTURES_RULE =
  * Told to a session in its own checkout whose project's dev stack runs from the builder's folder: the judge
  * reads a generator run in those containers as writing outside the checkout, and a throwaway one as routine.
  */
-const GENERATORS_RULE = `The project's shared dev containers hold the builder's files, not your checkout's, so a generator (migrations, an API client) run in them misses your changes and writes the builder's folder. A project target that runs in your own copy's stack (the one named by ${COPY_ID_VARIABLE}) is fine to use. Otherwise generate in a throwaway container from the project's image: docker run --rm --network none, your checkout's folders mounted where compose mounts them, dependency volumes mounted read-only (:ro), no .env and no --env-file, and --skip-checks where the tool would reach a database. Commit what it writes; never hand-edit generated files. Before generating a migration, take the project's migrations hazard with request_claim if it has one.`;
+const GENERATORS_RULE = `The project's shared dev containers hold the builder's files, not your checkout's, so a generator (migrations, an API client) run in them misses your changes and writes the builder's folder. A project target that runs in your own copy's stack (one named by ${COPY_ID_VARIABLE} or ${COPY_NAME_VARIABLE}) is fine to use. Otherwise generate in a throwaway container from the project's image: docker run --rm --network none, your checkout's folders mounted where compose mounts them, dependency volumes mounted read-only (:ro), no .env and no --env-file, and --skip-checks where the tool would reach a database. Commit what it writes; never hand-edit generated files. Before generating a migration, take the project's migrations hazard with request_claim if it has one.`;
 
 function readOnlyRules(role: StepRole): string[] {
   return [

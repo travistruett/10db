@@ -8,10 +8,12 @@ import { BlockedRun, blockedHostsNote, createBlockedHostFilter } from './blocked
 import { createSecretScrubber } from './secret-scrub';
 import {
   DOCKER_REFUSAL,
+  noCopyName,
   SandboxProfileError,
   SandboxTempDirError,
   withAppEnv,
   withCopyId,
+  type CopyNameOf,
   type CoreBudget,
   type GateContainerWork,
   type GateRun,
@@ -127,6 +129,8 @@ export interface GateRunnerOptions {
    */
   readonly sandbox: GateSandbox | null;
   readonly logger: Logger;
+  /** The readable name an unsandboxed gate of a copy is told; a sandbox reads its own. */
+  readonly copyName?: CopyNameOf;
 }
 
 const TAIL_BYTES = 4096;
@@ -145,7 +149,7 @@ interface Spawnable {
   readonly cwd: string;
 }
 
-function unsandboxed(request: GateRequest): Spawnable {
+function unsandboxed(request: GateRequest, copyName: CopyNameOf): Spawnable {
   return {
     file: '/bin/sh',
     args: ['-c', request.command],
@@ -154,6 +158,7 @@ function unsandboxed(request: GateRequest): Spawnable {
         ? request.env
         : withAppEnv(request.env, { port: request.appPort }),
       request.copyId ?? null,
+      copyName,
     ),
     cwd: request.project.repoPath,
   };
@@ -374,7 +379,8 @@ export function createGateRunner(options: GateRunnerOptions): GateRunner {
           aborted: true,
         };
       request.onStarted?.();
-      if (options.sandbox === null) return runGroup(unsandboxed(request), request, null);
+      if (options.sandbox === null)
+        return runGroup(unsandboxed(request, options.copyName ?? noCopyName), request, null);
       let sandboxed: GateRun;
       try {
         sandboxed = await options.sandbox.forRun({

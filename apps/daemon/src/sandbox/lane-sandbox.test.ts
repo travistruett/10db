@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { CopyId, mintId, Provider } from '@10db/contracts';
+import { CopyId, CopyName, mintId, Provider } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   createTempRepo,
@@ -71,10 +71,12 @@ function sandbox(
     laneWritableRoots?: readonly string[];
     codexLaneTempRoot?: string;
     containerWork?: LaneSandboxDeps['containerWork'];
+    copyName?: LaneSandboxDeps['copyName'];
   } = {},
 ): LaneSandbox {
   return createLaneSandbox({
     ...(overrides.containerWork === undefined ? {} : { containerWork: overrides.containerWork }),
+    ...(overrides.copyName === undefined ? {} : { copyName: overrides.copyName }),
     home,
     dataDir,
     loginConfigDir: overrides.loginConfigDir ?? null,
@@ -816,10 +818,15 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
     expect(existsSync(join(session.tmpDir, 'cache'))).toBe(false);
   });
 
-  it("puts the journal's copy id in every command of a resumed session and gate, and no other", async () => {
+  it("puts the journal's copy id and name in every command of a resumed session and gate, and no other", async () => {
     const copyId = CopyId.parse('0123456789ab');
     const other = 'ffffffffffff';
+    const name = CopyName.parse('amps-10db-e2e-repair-0123');
+    const otherName = 'amps-10db-another-task-ffff';
+    const copyName = (id: CopyId) => (id === copyId ? name : null);
+    const ambient = { TENDB_COPY_ID: other, TENDB_COPY_NAME: otherName };
     const gates = createGateSandbox({
+      copyName,
       home,
       dataDir,
       loginConfigDir: null,
@@ -832,13 +839,13 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
       runtime: FAKE_SRT,
       log: { warn: () => undefined },
     });
-    const session = await sandbox().forSession(
+    const session = await sandbox({ copyName }).forSession(
       input({
         copyId,
         resumeProviderSessionId: 'resumed',
-        env: { PATH: '/usr/bin:/bin', HOME: home, TENDB_COPY_ID: other },
+        env: { PATH: '/usr/bin:/bin', HOME: home, ...ambient },
         mcpServers: {
-          probe: { command: '/usr/bin/true', args: [], env: { TENDB_COPY_ID: other }, hosts: [] },
+          probe: { command: '/usr/bin/true', args: [], env: ambient, hosts: [] },
         },
       }),
     );
@@ -852,26 +859,32 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
     });
     const bare = await gates.forRun({
       project: { repoPath: repo.path, sandboxLoopback: false },
-      env: { PATH: '/usr/bin:/bin', HOME: home, TENDB_COPY_ID: other },
+      env: { PATH: '/usr/bin:/bin', HOME: home, ...ambient },
       rules: [],
       checkouts: [repo.path],
       command: 'true',
       copyId: null,
     });
     try {
-      const exported = `export TENDB_COPY_ID='${copyId}'`;
-      expect(readFileSync(session.spec.env['CLAUDE_ENV_FILE'] ?? '', 'utf8')).toContain(exported);
-      expect(session.spec.shellEnv['TENDB_COPY_ID']).toBe(copyId);
+      const exported = [`export TENDB_COPY_ID='${copyId}'`, `export TENDB_COPY_NAME='${name}'`];
+      const sessionEnv = readFileSync(session.spec.env['CLAUDE_ENV_FILE'] ?? '', 'utf8');
+      for (const line of exported) expect(sessionEnv).toContain(line);
+      expect(session.spec.shellEnv).toMatchObject({
+        TENDB_COPY_ID: copyId,
+        TENDB_COPY_NAME: name,
+      });
       const inner = session.mcpServers['probe']?.launch().args.at(-1) ?? '';
       const serverEnvFile = /'\. "\$0" && exec "\$@"' '([^']+)'/.exec(inner)?.[1] ?? '';
       const serverEnv = readFileSync(serverEnvFile, 'utf8');
-      expect(serverEnv).toContain(exported);
+      for (const line of exported) expect(serverEnv).toContain(line);
       expect(serverEnv).not.toContain(other);
-      expect(gate.commandEnv['TENDB_COPY_ID']).toBe(copyId);
+      expect(serverEnv).not.toContain(otherName);
+      expect(gate.commandEnv).toMatchObject({ TENDB_COPY_ID: copyId, TENDB_COPY_NAME: name });
       expect(bare.commandEnv).not.toHaveProperty('TENDB_COPY_ID');
-      expect(session.spec.settings.credentials.envVars.map((entry) => entry.name)).not.toContain(
-        'TENDB_COPY_ID',
-      );
+      expect(bare.commandEnv).not.toHaveProperty('TENDB_COPY_NAME');
+      const hidden = session.spec.settings.credentials.envVars.map((entry) => entry.name);
+      expect(hidden).not.toContain('TENDB_COPY_ID');
+      expect(hidden).not.toContain('TENDB_COPY_NAME');
     } finally {
       await session.dispose();
       await gate.dispose();

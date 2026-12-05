@@ -1,6 +1,6 @@
 import type { CopyId } from '@10db/contracts';
 import type { Clock } from '../clock';
-import { prepareCommandEnv, withCopyId } from './command-env';
+import { noCopyName, prepareCommandEnv, withCopyId, type CopyNameOf } from './command-env';
 import { shellAssignments } from './env-file';
 import {
   createRefusalLog,
@@ -118,6 +118,8 @@ export interface McpSandboxInput {
   readonly servers: Readonly<Record<string, StdioMcpServer>>;
   /** The copy the session's batch runs in: every server's env carries it, whatever its own `env` says. */
   readonly copyId?: CopyId | null;
+  /** That copy's readable name, set beside its id; none by default. */
+  readonly copyName?: CopyNameOf;
   /** Told, with the server's name and the host, each time srt's proxy refuses a host. */
   readonly log?: RefusalLog;
   /** Paces the reading of each server's refusal log. */
@@ -177,6 +179,7 @@ function sandboxOne(
       ...server.env,
     },
     input.copyId ?? null,
+    input.copyName ?? noCopyName,
   );
   const envFile = createSealedFile(
     filesRoot,

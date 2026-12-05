@@ -1,6 +1,8 @@
 import { lstatSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import {
+  COPY_ID_VARIABLE,
+  COPY_NAME_VARIABLE,
   EventType,
   TaskStatus,
   StepRole,
@@ -137,18 +139,21 @@ const LANE_OVER: readonly WorkstreamState[] = [
   WorkstreamState.TakenOver,
 ];
 
-/** The build tools whose targets read the copy's id from the environment. */
+/** The build tools whose targets read the copy's variables from the environment. */
 const TARGET_RUNNERS = /^(make|npm|pnpm|yarn|just|task)\b/;
 
+/** A command that reads the copy's id or its readable name. */
+const NAMES_THE_COPY = new RegExp(`\\b(${COPY_ID_VARIABLE}|${COPY_NAME_VARIABLE})\\b`);
+
 /**
- * A command that undoes what the app command made: one that names the copy's id and says it takes something
- * down, or a make, npm, pnpm, yarn, just or task target whose name says it takes down a copy (`copy-teardown`,
- * `copy:down`), which reads the id from env. A plain `make down` is the builder's own stack's target and is never
- * replayed: 10db runs a teardown again after the session and at Discard, unjudged.
+ * A command that undoes what the app command made: one that names the copy's id or name and says it takes
+ * something down, or a make, npm, pnpm, yarn, just or task target whose name says it takes down a copy
+ * (`copy-teardown`, `copy:down`), which reads them from env. A plain `make down` is the builder's own stack's
+ * target and is never replayed: 10db runs a teardown again after the session and at Discard, unjudged.
  */
 export function looksLikeTeardown(command: string): boolean {
   if (
-    /\bTENDB_COPY_ID\b/.test(command) &&
+    NAMES_THE_COPY.test(command) &&
     /\b(down|teardown|destroy|clean|rm|stop|drop|remove)\b/i.test(command)
   )
     return true;
