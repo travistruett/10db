@@ -81,7 +81,7 @@ describe('Add Page', () => {
 
     const joined = await join({ pages: ['billing'], taskIds: [home.id] });
 
-    const pages = passView(w.h.store.db, w.opened.pass.id).pages;
+    const pages = passView(w.h.store.db, w.opened.pass.id, () => undefined).pages;
     const billing = pages.find((p) => p.title === 'Billing: UI work');
     expect(pages.map((p) => p.title)).toEqual([
       'Settings: UI work',
@@ -189,7 +189,7 @@ describe('Add Page', () => {
     expect(existsSync(inRepo(w.copy, 'src/home/page.tsx'))).toBe(false);
     expect(getTaskKeptWork(w.h.store.db, home.id)?.keptSha).toBe(kept);
     expect(getTask(w.h.store.db, home.id).passId ?? null).toBeNull();
-    expect(passView(w.h.store.db, w.opened.pass.id).pages).toHaveLength(2);
+    expect(passView(w.h.store.db, w.opened.pass.id, () => undefined).pages).toHaveLength(2);
   });
 });
 
