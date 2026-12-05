@@ -173,7 +173,7 @@ describe('lanePermissions and the toolchain listings', () => {
     expect(literal[join(tool, '.mise.backend.toml')]).toBe('read');
   });
 
-  it("denies every version's etc and builtin npmrc by glob, so a later version's stay closed", () => {
+  it("denies every version's etc, what lies in it and its builtin npmrc by glob, so a later version's stay closed", () => {
     const installs = join(home, '.local', 'share', 'mise', 'installs');
     mkdirSync(join(installs, 'node'), { recursive: true });
     const entries = filesystem(
@@ -184,6 +184,7 @@ describe('lanePermissions and the toolchain listings', () => {
     expect(entries).toMatchObject({
       [installs]: 'read',
       [`${installs}/*/*/[Ee][Tt][Cc]`]: 'deny',
+      [`${installs}/*/*/[Ee][Tt][Cc]/*`]: 'deny',
       [`${installs}/*/*/[Ll][Ii][Bb]/[Nn][Oo][Dd][Ee]_[Mm][Oo][Dd][Uu][Ll][Ee][Ss]/[Nn][Pp][Mm]/[Nn][Pp][Mm][Rr][Cc]`]:
         'deny',
     });

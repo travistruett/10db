@@ -39,8 +39,8 @@ function entriesOf(dir: string): Dirent[] {
  * dir stays listable with its unread entries denied, a deeper dir that holds no read is denied whole,
  * and a link is skipped, since Codex would apply its entry to the target, which its own entries judge.
  * What appears under the dir after the session starts is readable to Codex, where the Claude profile
- * opens only what its read patterns match; the deny globs (`LaneSandboxSpec.secretPatterns`) are meant
- * to keep a later version's `etc` and npmrcs closed, which no live run has confirmed yet.
+ * opens only what its read patterns match; the deny globs (`LaneSandboxSpec.secretPatterns`) keep a
+ * later version's npmrcs closed (live-checked), and what lies in its `etc` by `<glob>/*`.
  */
 function listedDirEntries(
   dir: string,
@@ -61,10 +61,10 @@ function listedDirEntries(
 }
 
 /**
- * A secret pattern as Codex's deny glob. Codex's binary holds a Seatbelt regex form for a deny glob,
- * which would match a path made after the session starts too; no live run has confirmed it, nor that
- * Codex takes a class. Each letter of the names after the last `*` becomes a class of both cases
- * (`[Ee][Tt][Cc]`), since the file system folds case; the base stays as written.
+ * A secret pattern as Codex's deny glob. Codex takes a class in a deny glob and matches it against a
+ * path made after the session starts (live-checked). Each letter of the names after the last `*`
+ * becomes a class of both cases (`[Ee][Tt][Cc]`), since the file system folds case; the base stays as
+ * written.
  */
 function caseFoldedGlob(entry: string): string {
   const segments = entry.split('/');
@@ -76,6 +76,17 @@ function caseFoldedGlob(entry: string): string {
         : segment.replace(/[A-Za-z]/g, (char) => `[${char.toUpperCase()}${char.toLowerCase()}]`),
     )
     .join('/');
+}
+
+/**
+ * The deny globs for a secret pattern: the pattern itself and what lies in a dir it matches. Codex
+ * anchors a deny glob, so a glob that names a dir closes only that path and not what lies under it
+ * (live-checked); `<glob>/*` closes each entry in it. The `/*` form awaits its live run. For a file the
+ * second glob matches nothing.
+ */
+function secretGlobs(entry: string): string[] {
+  const glob = caseFoldedGlob(entry);
+  return [glob, `${glob}/*`];
 }
 
 function isRealDirectory(path: string): boolean {
@@ -167,8 +178,9 @@ function filesystemOf(sandbox: LaneSandboxSpec): Record<string, Access> {
     grant(agentsDir, 'write');
   for (const path of denyRead) if (path !== '/') grant(path, 'deny');
   // A toolchain version installed after the session starts lies under a listed dir's `read`; these
-  // are meant to keep its `etc` and npmrcs closed.
-  for (const entry of sandbox.secretPatterns) put(caseFoldedGlob(entry), 'deny');
+  // keep its npmrcs closed (live-checked) and its `etc` with what lies in it, by `<glob>/*`.
+  for (const entry of sandbox.secretPatterns)
+    for (const glob of secretGlobs(entry)) put(glob, 'deny');
   const listed = new Set(
     allowRead.flatMap((pattern) => {
       const dir = listingDir(pattern);
