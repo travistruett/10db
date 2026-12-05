@@ -159,6 +159,10 @@ describe('a criterion that asks for a measurement', () => {
       'before/after timings show the scan is faster',
       'the pull request records the bundle sizes',
       'the import finishes in under 5 seconds',
+      'the PR states the spawn count before and after',
+      'the PR shows the bundle size before and after',
+      'the PR includes a before and after measurement',
+      'the number of spawns before and after',
     ])
       expect(asksForMeasurement(criterion), criterion).toBe(true);
     for (const criterion of [
@@ -167,6 +171,8 @@ describe('a criterion that asks for a measurement', () => {
       'a token expires 7 days after signup',
       'the PR shows a screenshot before and after',
       'the pull request checks pass',
+      'the PR includes a test for the rate limit',
+      'the rate limit is the same before and after',
     ])
       expect(asksForMeasurement(criterion), criterion).toBe(false);
   });

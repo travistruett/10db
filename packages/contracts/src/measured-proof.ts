@@ -8,6 +8,8 @@ import { DeferredProof, deferredProof } from './deferred-proof';
  */
 
 const QUANTITY = String.raw`(?:measurements|numbers|timings|latency|counts|sizes|durations|rates)`;
+/** Singular quantities, read only beside a before/after, where "the rate limit" or "a count" alone are not. */
+const ONE_QUANTITY = String.raw`(?:${QUANTITY}|measurement|number|timing|count|size|duration|rate)`;
 const BEFORE_AFTER = String.raw`before\s*(?:\/|and|&|vs\.?|versus)\s*after`;
 const PER_UNIT = String.raw`per\s+(?:second|minute|hour|day|run|build|session|task)`;
 const WRITTEN_IN = String.raw`(?:pull\s+request|pr|handoff)(?:'s)?(?:\s+(?:body|description|notes?))?`;
@@ -23,10 +25,14 @@ const MEASUREMENT: readonly RegExp[] = [
   new RegExp(String.raw`\b${PER_UNIT}\b[^.;]{0,40}\b${BEFORE_AFTER}\b`, 'i'),
   new RegExp(String.raw`\b${BEFORE_AFTER}\b[^.;]{0,40}\b${PER_UNIT}\b`, 'i'),
   new RegExp(
-    String.raw`\b${BEFORE_AFTER}\s+(?:(?:live|real|production|measured)\s+)?${QUANTITY}\b`,
+    String.raw`\b${BEFORE_AFTER}\s+(?:(?:live|real|production|measured)\s+)?${ONE_QUANTITY}\b`,
     'i',
   ),
-  new RegExp(String.raw`\b${QUANTITY}\s+(?:(?:taken|made|from)\s+)?${BEFORE_AFTER}\b`, 'i'),
+  // "The spawn count before and after", "the number of spawns before and after".
+  new RegExp(
+    String.raw`\b${ONE_QUANTITY}(?:\s+of(?:\s+[\w-]+){1,3})?\s+(?:(?:taken|made|from)\s+)?${BEFORE_AFTER}\b`,
+    'i',
+  ),
   // "The after is at most a quarter of the before", "after is under 50% of the baseline".
   /\bafter\b[^.;]{0,60}(?:\b(?:half|quarter|third|tenth)\b|\d+(?:\.\d+)?\s*(?:%|percent\b|x\b|×|times\b))[^.;]{0,20}?\b(?:before|baseline)\b/i,
   new RegExp(
