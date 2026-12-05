@@ -108,8 +108,14 @@ describe('stale failure and batch cards', () => {
     resolveRerunFailedCards(state.db, inbox);
     resolveOverBatchCards(state.db, inbox);
 
-    expect(getInboxItem(state.db, cancelled.id).state).toBe(InboxState.Resolved);
-    expect(getInboxItem(state.db, branch.id).state).toBe(InboxState.Resolved);
+    expect(getInboxItem(state.db, cancelled.id)).toMatchObject({
+      state: InboxState.Resolved,
+      detail: { resolution: { by: '10db', reason: 'The task was closed' } },
+    });
+    expect(getInboxItem(state.db, branch.id)).toMatchObject({
+      state: InboxState.Resolved,
+      detail: { resolution: { by: '10db', reason: '"Lost" is gone' } },
+    });
     expect(getInboxItem(state.db, control.id).state).toBe(InboxState.Open);
   });
 });

@@ -27,9 +27,9 @@ import { CardTier, decidedByBuilder } from './card-tier';
 import { CAUSE_SYMPTOMS, causeSymptomsOf, withCauseOptions, withHoldingUp } from './cause-detail';
 import { flagCard, withdrawCard } from './service';
 
-/** A task has one failed card: a later run's failure folds into it. */
 /** The fold key prefix of every failure card. */
 export const FAILED_CARD_KEY_PREFIX = 'failed:';
+/** A task has one failed card: a later run's failure folds into it. */
 const failedCardKey = (taskId: TaskId): string => `${FAILED_CARD_KEY_PREFIX}${taskId}`;
 
 /** The task a failure card's fold key names, or null for any other card. */

@@ -224,11 +224,16 @@ export function resolveFinishedFailedCards(
       if (error instanceof NotFoundError) continue;
       throw error;
     }
-    if (status === TaskStatus.Open) continue;
-    inbox.resolve(
-      item.id,
-      status === TaskStatus.Done ? 'A later run of the task finished' : 'The task was closed',
-    );
+    switch (status) {
+      case TaskStatus.Open:
+        continue;
+      case TaskStatus.Done:
+        inbox.resolve(item.id, 'A later run of the task finished');
+        break;
+      case TaskStatus.Cancelled:
+        inbox.resolve(item.id, 'The task was closed');
+        break;
+    }
     closed += 1;
   }
   return closed;
