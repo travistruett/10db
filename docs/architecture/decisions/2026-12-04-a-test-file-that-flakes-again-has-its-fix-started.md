@@ -10,6 +10,14 @@
   Board's Start does (`startOnItsOwn` in `apps/daemon/src/daemon/start.ts`), so the lane limits and holds are the
   ordinary ones. A task anywhere else only gets the flake added: it is where the builder or an earlier flake put it. A
   board with no columns has no Icebox, so nothing moves.
+- The daily ceiling applies: 10db filed and started the task by itself, so its run is `selfStarted`, counted in
+  `selfStartedToday`, and left Queued at the ceiling with the Money card
+  (`decisions/2026-11-28-10dbs-own-work-has-a-daily-ceiling.md`,
+  `decisions/2026-12-01-the-daily-ceiling-counts-only-runs-10db-started-by-itself.md`). The start passes
+  `selfStarted` through `services.startTask` or `startBatch` to the batch starter, which holds the mark in memory
+  until the task's run is written (for a join of an open batch, after the join's checks) and forgets it when that start
+  is refused. A copy moved to Your folder keeps its run's mark. The builder's or an agent's own start of the same task
+  is never marked.
 - One check is one flake of a file, however many of its tests failed. The task's description heads each later one with
   the count so far, and names the task whose check flaked.
 - A shipping gate's flake queues the start behind the ship's own job, since nothing starts in Your folder while its

@@ -4303,12 +4303,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   });
   startFollowUps();
   /** Starts a task 10db made for its own reasons, as the Board's Start does; a refusal leaves it on the Board. */
-  const startOnItsOwn = (taskId: TaskId, what: string): void => {
+  const startOnItsOwn = (
+    taskId: TaskId,
+    what: string,
+    opts: { readonly selfStarted?: boolean } = {},
+  ): void => {
     try {
       const task = getTask(db, taskId);
       if (getProject(db, task.projectId).delivery === Delivery.PullRequest)
-        services.startBatch(task.projectId, { title: task.title, taskIds: [taskId] });
-      else services.startTask(taskId);
+        services.startBatch(task.projectId, { title: task.title, taskIds: [taskId] }, opts);
+      else services.startTask(taskId, undefined, opts);
     } catch (error) {
       // The task stays on the board, where the builder can start it.
       logger.warn(
@@ -4321,7 +4325,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     startOnItsOwn(taskId, 'sign-in setup task');
   };
   startFlakyFix = (taskId) => {
-    startOnItsOwn(taskId, 'fix for a flaky test file');
+    // 10db filed and started it by itself, so its run counts toward, and waits at, the daily ceiling.
+    startOnItsOwn(taskId, 'fix for a flaky test file', { selfStarted: true });
   };
   // A prerequisite held on a card only the builder answers starts once it is answered; a card answered
   // while the daemon was down is found when it starts.

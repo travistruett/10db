@@ -13,6 +13,7 @@ import {
   clearWorktreePath,
   getAppSetting,
   getBatch,
+  getWorkstreamRow,
   insertBatch,
   insertWorkstream,
   listBatches,
@@ -177,11 +178,13 @@ describe('cutting a branch', () => {
     // A teammate's commit lands on origin/main after this clone last fetched, so only a fetch sees it.
     const upstream = h.teammatePush('main', 'src/api/upstream.txt');
 
+    // 10db's own start: its runs are selfStarted, and so held at the daily ceiling.
     const request = h.only(
-      h.starter.startBatch(h.project.id, {
-        title: 'Greetings',
-        taskIds: [alpha.id, beta.id],
-      }),
+      h.starter.startBatch(
+        h.project.id,
+        { title: 'Greetings', taskIds: [alpha.id, beta.id] },
+        { selfStarted: true },
+      ),
     );
     expect(request.state).toBe('CUTTING');
     await h.jobs.idle();
@@ -205,19 +208,20 @@ describe('cutting a branch', () => {
     expect(h.ticks.count).toBe(1);
     expect(h.cards()).toEqual([]);
 
-    // A task started while the batch is open joins it.
-    expect(h.starter.startTask(gamma.id).id).toBe(batch.id);
+    // A task started while the batch is open joins it; 10db's own start keeps its mark past the join.
+    expect(h.starter.startTask(gamma.id, { selfStarted: true }).id).toBe(batch.id);
     await h.jobs.idle();
     expect(tasksIn(batch)).toContain(gamma.id);
     expect(h.ticks.count).toBe(2);
 
-    // A batchId that is not the unfinished batch is refused; the one that is joins it.
+    // A batchId that is not the unfinished batch is refused; the one that is joins it. A refused own
+    // start leaves no mark for the builder's start after it.
     expect(() =>
-      h.starter.startBatch(h.project.id, {
-        title: 'Fix',
-        taskIds: [delta.id],
-        batchId: mintId('Batch'),
-      }),
+      h.starter.startBatch(
+        h.project.id,
+        { title: 'Fix', taskIds: [delta.id], batchId: mintId('Batch') },
+        { selfStarted: true },
+      ),
     ).toThrow(ConflictError);
     const open = getBatch(h.store.db, batch.id);
     expect(
@@ -225,6 +229,17 @@ describe('cutting a branch', () => {
     ).toEqual([open]);
     await h.jobs.idle();
     expect(tasksIn(batch)).toContain(delta.id);
+    expect(
+      listWorkstreams(h.store.db, { batchId: batch.id }).map((w) => [
+        w.taskId,
+        getWorkstreamRow(h.store.db, w.id).selfStarted,
+      ]),
+    ).toEqual([
+      [alpha.id, true],
+      [beta.id, true],
+      [gamma.id, true],
+      [delta.id, false],
+    ]);
 
     // A failed batch reopens with a fix task.
     h.state.write((c) =>

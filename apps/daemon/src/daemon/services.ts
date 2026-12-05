@@ -902,7 +902,7 @@ export function createServices(deps: {
         holdTask(ctx, taskId, byAgent ? HoldReason.Agent : HoldReason.Builder),
       ),
     settleSizing: (taskIds) => deps.sizing.settled(taskIds, deps.sizingWaitMs),
-    startTask(taskId, input) {
+    startTask(taskId, input, opts) {
       refuseArchived(db, getTask(db, taskId).projectId);
       // A held task already has its run, and its batch and worktree if it has them: it only queues again.
       const held = latestWorkstreamOf(db, taskId);
@@ -953,8 +953,8 @@ export function createServices(deps: {
         task.workspaceMode === WorkspaceMode.Worktree;
       const started: TaskStarted =
         project.delivery === Delivery.PullRequest || inCopy
-          ? { kind: 'batch', batch: deps.starter.startTask(taskId) }
-          : { kind: 'workstream', workstream: startTaskWithPlan(deps.state, taskId) };
+          ? { kind: 'batch', batch: deps.starter.startTask(taskId, opts) }
+          : { kind: 'workstream', workstream: startTaskWithPlan(deps.state, taskId, opts) };
       // The batch it left no longer waits on the attempt it started over from.
       if (left) deps.shipper.checkBatch(left);
       // The failed run is left behind by the new one; its card's Retry would be refused.
@@ -967,9 +967,9 @@ export function createServices(deps: {
       deps.scheduler.requestTick();
       return result;
     },
-    startBatch(projectId, input) {
+    startBatch(projectId, input, opts) {
       refuseArchived(db, projectId);
-      return deps.starter.startBatch(projectId, input);
+      return deps.starter.startBatch(projectId, input, opts);
     },
     // The store lists oldest first; the API answers newest first.
     listBatchWindow(projectId, reach) {
