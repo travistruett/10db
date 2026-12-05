@@ -1349,6 +1349,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   let startFollowUps = (): void => undefined;
   // Starts the task Set Up Sign-In made, once the services that start tasks exist.
   let startSignInSetup: (taskId: TaskId) => void = () => undefined;
+  // Starts the task of a test file that flaked again, once those services exist.
+  let startFlakyFix: (taskId: TaskId) => void = () => undefined;
 
   // A claim deadlock card's answer makes a task yield its claim, or cancels it as the Board does.
   const answerDeadlockCard = createClaimDeadlockAnswers({
@@ -2148,6 +2150,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const shipper = createShipper({
     ...delivery,
     crashes: gateCrashes,
+    startFlakyFix: (taskId) => {
+      startFlakyFix(taskId);
+    },
     gate: shipGate,
     holdShips: () => updateDrain.draining,
     baseUpdates,
@@ -2890,6 +2895,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     precedents: precedents.events,
     gitTools: { git: gitBin, gh: ghBin },
     awaitBeforePicture: (task, signal) => pictures?.awaitBefore(task, signal) ?? Promise.resolve(),
+    startFlakyFix: (taskId) => {
+      startFlakyFix(taskId);
+    },
     protectedPaths: guarded,
     laneSandbox,
     gateSandbox: sandboxes?.gate ?? null,
@@ -4306,12 +4314,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   });
   startFollowUps();
   /** Starts a task 10db made for its own reasons, as the Board's Start does; a refusal leaves it on the Board. */
-  const startOnItsOwn = (taskId: TaskId, what: string): void => {
+  const startOnItsOwn = (
+    taskId: TaskId,
+    what: string,
+    opts: { readonly selfStarted?: boolean } = {},
+  ): void => {
     try {
       const task = getTask(db, taskId);
       if (getProject(db, task.projectId).delivery === Delivery.PullRequest)
-        services.startBatch(task.projectId, { title: task.title, taskIds: [taskId] });
-      else services.startTask(taskId);
+        services.startBatch(task.projectId, { title: task.title, taskIds: [taskId] }, opts);
+      else services.startTask(taskId, undefined, opts);
     } catch (error) {
       // The task stays on the board, where the builder can start it.
       logger.warn(
@@ -4322,6 +4334,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   };
   startSignInSetup = (taskId) => {
     startOnItsOwn(taskId, 'sign-in setup task');
+  };
+  startFlakyFix = (taskId) => {
+    // 10db filed and started it by itself, so its run counts toward, and waits at, the daily ceiling.
+    startOnItsOwn(taskId, 'fix for a flaky test file', { selfStarted: true });
   };
   // A prerequisite held on a card only the builder answers starts once it is answered; a card answered
   // while the daemon was down is found when it starts.
