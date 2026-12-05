@@ -197,7 +197,7 @@ import {
   speedProviderFor,
   type CatalogueSync,
 } from '../catalogue';
-import { linearLinkOf, linkableTask, worksFromLinear } from '../linear';
+import { linearLinkOf, linkableTask, tasksWithoutLinearLink, worksFromLinear } from '../linear';
 import { dropPair } from '../mcp';
 import { placementAfterEdit, proposePlacement } from '../placement';
 import { chooseTaskAreas, type SizingService } from '../sizing';
@@ -862,19 +862,22 @@ export function createServices(deps: {
       const kept = windowTaskIds(listTaskWindowPlaces(db, projectId), reach);
       // The card's paperclip: how many files and links a task carries, counted in the query.
       const carried = countTaskAttachments(db, projectId);
-      const tasks = listTasks(db, projectId)
+      const all = listTasks(db, projectId);
+      const tasks = all
         .filter((t) => kept.has(t.id))
         .map((t) => {
           const attachmentCount = carried.get(t.id);
           return attachmentCount === undefined ? t : { ...t, attachmentCount };
         });
       if (!worksFromLinear(db, projectId)) return tasks;
-      // The Board marks a live task that reports to no Linear issue, its own or its source's.
+      // The Board marks a live task that reports to no Linear issue, its own or its source's. A source may be
+      // outside the window, so the whole list is what the chains are read from.
+      const unlinked = tasksWithoutLinearLink(db, projectId, all);
       return tasks.map((t) =>
         t.status !== TaskStatus.Done &&
         t.status !== TaskStatus.Cancelled &&
         t.external == null &&
-        linearLinkOf(db, t.id) === null
+        unlinked.has(t.id)
           ? { ...t, linearUnlinked: true as const }
           : t,
       );
