@@ -8,7 +8,6 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import { maskedProse, realAccountProblem } from '../pictures';
-import { APP_TRY_LIMIT } from './brief';
 import type { RanCommand } from './session-calls';
 
 // The two MCP tools of the setup session's lane. 10db, not the model, decides what is saved: a command is
@@ -35,6 +34,28 @@ export interface HandedSetup {
   readonly copyDevLoginCommand: string | null;
 }
 
+/** The app and teardown commands the project already saved for its copies. */
+export interface SavedCommands {
+  readonly appCommand: string;
+  readonly teardownCommand: string;
+}
+
+/**
+ * Whether the handed app and teardown are, both unchanged, the pair the project saved, in a setup that is
+ * only about the sign-in: they need no run of the session's own, because 10db's check starts the app itself
+ * before it saves anything. One of them changed, and each is held to the session having run it.
+ */
+function handsSavedPair(
+  input: { readonly appCommand: string; readonly teardownCommand: string },
+  saved: SavedCommands | null,
+): boolean {
+  return (
+    saved !== null &&
+    input.appCommand.trim() === saved.appCommand.trim() &&
+    input.teardownCommand.trim() === saved.teardownCommand.trim()
+  );
+}
+
 /**
  * Takes the handed commands, or says why not: each must be a Bash command of the session that ran and
  * exited 0, the app command's latest run after the teardown's latest run of any outcome. A handed copy dev
@@ -43,6 +64,7 @@ export interface HandedSetup {
 export function takeHandOver(
   ran: readonly RanCommand[],
   input: SaveCopySetupInput,
+  saved: SavedCommands | null = null,
 ):
   | { readonly ok: true; readonly handed: HandedSetup }
   | { readonly ok: false; readonly refusal: string } {
@@ -57,6 +79,7 @@ export function takeHandOver(
     const real = realAccountProblem(copyDevLoginCommand);
     if (real !== null) return { ok: false, refusal: `Not saved. ${real}` };
   }
+  const savedPair = handsSavedPair({ appCommand, teardownCommand }, saved);
   const unrun = (
     [
       ['appCommand', appCommand],
@@ -66,14 +89,17 @@ export function takeHandOver(
         : [['copyDevLoginCommand', copyDevLoginCommand] as const]),
     ] as const
   )
-    .filter(([, command]) => lastCleanRun(ran, command) < 0)
+    .filter(
+      ([name, command]) =>
+        !(savedPair && name !== 'copyDevLoginCommand') && lastCleanRun(ran, command) < 0,
+    )
     .map(([name]) => name);
   if (unrun.length > 0)
     return {
       ok: false,
       refusal: `Not saved. ${unrun.join(' and ')} must be exactly a Bash command you ran in this session that exited 0. Run it as you will hand it over, then call ${SAVE_COPY_SETUP_TOOL} again.`,
     };
-  if (lastCleanRun(ran, appCommand) < lastRun(ran, teardownCommand))
+  if (!savedPair && lastCleanRun(ran, appCommand) < lastRun(ran, teardownCommand))
     return {
       ok: false,
       refusal: `Not saved. The teardown ran after the app command's latest clean run. Run the app command again after the teardown, then call ${SAVE_COPY_SETUP_TOOL} again.`,
@@ -115,58 +141,12 @@ export function cannotWords(
   };
 }
 
-/** Programs that look at an app or the machine and start nothing. */
-const PROBES: ReadonlySet<string> = new Set([
-  'curl',
-  'wget',
-  'nc',
-  'lsof',
-  'echo',
-  'printf',
-  'env',
-  'test',
-  '[',
-  'cat',
-  'ls',
-  'grep',
-  'rg',
-  'head',
-  'tail',
-  'ps',
-  'sleep',
-  'true',
-  'which',
-  'jq',
-  'open',
-]);
-
-/**
- * Whether a command is a try of the app command: it names the port or the app address it was given and its
- * program is one that starts something, not a probe.
- */
-export function ranTheApp(command: string): boolean {
-  if (!/\$\{?PORT\b|\bPORT=|\bTENDB_APP_URL\b/.test(command)) return false;
-  const program = programOf(command);
-  return program !== null && !PROBES.has(program);
-}
-
-/**
- * How many different app commands the session tried. Running the same command again (the brief's
- * app, teardown, app again, or a check that it is safe to repeat) is not a new try.
- */
-export function appTries(ran: readonly RanCommand[]): number {
-  return new Set(ran.filter((r) => ranTheApp(r.command)).map((r) => r.command.trim())).size;
-}
-
-/** Whether the session has used up its tries of the app command. */
-export function outOfTries(ran: readonly RanCommand[]): boolean {
-  return appTries(ran) > APP_TRY_LIMIT;
-}
-
 /** What the tools hand to the setup that runs the session. */
 export interface SetupHandOver {
   /** The session's recorded Bash calls. */
   commands(taskId: TaskId): readonly RanCommand[];
+  /** The project's saved app and teardown, when this setup is only for the copy's sign-in; else null. */
+  signInOnly(taskId: TaskId): SavedCommands | null;
   /** Ends the session with commands to check; false when no session of that task is running. */
   save(taskId: TaskId, handed: HandedSetup): boolean;
   /** Ends the session with its words. */
@@ -191,7 +171,7 @@ export function saveCopySetupTool(
     description: SAVE_COPY_SETUP_DESCRIPTION,
     schema: SaveCopySetupInput,
     run(input) {
-      const taken = takeHandOver(handOver.commands(taskId), input);
+      const taken = takeHandOver(handOver.commands(taskId), input, handOver.signInOnly(taskId));
       if (!taken.ok) return taken.refusal;
       if (!handOver.save(taskId, taken.handed))
         return 'The setup this session was part of has ended, so nothing was taken.';
