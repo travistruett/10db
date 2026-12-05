@@ -10,6 +10,9 @@ export const NIGHT_ENDS_HOUR = 8;
 export const NIGHT_STARTS_HOUR = 19;
 const NIGHT_HOURS = 13;
 const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+/** The longest window a report replays minute by minute; the 21-day baseline fits well inside. */
+const MAX_WINDOW_DAYS = 92;
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -57,5 +60,7 @@ export function resolveWindow(query: NightReportQuery, now: Date): ReportWindow 
     return { since: evening, until };
   }
   if (since >= until) throw new InvalidError('since must be before until');
+  if (until.getTime() - since.getTime() > MAX_WINDOW_DAYS * DAY_MS)
+    throw new InvalidError(`a report covers at most ${String(MAX_WINDOW_DAYS)} days`);
   return { since, until };
 }
