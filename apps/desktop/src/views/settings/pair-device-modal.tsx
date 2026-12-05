@@ -1,6 +1,5 @@
-import { Button, Group, Image, Modal, Skeleton, Stack, Text } from '@mantine/core';
+import { Button, Group, Modal, QRCode, Skeleton, Stack, Text } from '@mantine/core';
 import { useEffect, useRef, useState } from 'react';
-import QRCode from 'qrcode';
 import { DeviceChange, DeviceChangedData, EventType } from '@10db/contracts';
 import { useDevices, usePairingCode } from '../../daemon/device-queries';
 import { subscribeToEvents } from '../../daemon/events';
@@ -70,7 +69,6 @@ function PairBody({ onClose }: { readonly onClose: () => void }) {
   const code = usePairingCode();
   const devices = useDevices();
   const now = useNow(1000);
-  const [picture, setPicture] = useState<string | null>(null);
   // The devices there when it opened, when the list had loaded: any other that appears is the pairing this
   // dialog waits for. With no list yet, the pairing event alone says so.
   const [before] = useState<ReadonlySet<string> | null>(() =>
@@ -90,20 +88,8 @@ function PairBody({ onClose }: { readonly onClose: () => void }) {
   );
   const { mutate } = code;
 
-  const draw = (url: string): void => {
-    QRCode.toDataURL(url, { margin: 1, width: QR_SIZE, errorCorrectionLevel: 'M' }).then(
-      setPicture,
-      () => {
-        setPicture(null);
-      },
-    );
-  };
   const make = (): void => {
-    mutate(undefined, {
-      onSuccess: (made) => {
-        draw(made.url);
-      },
-    });
+    mutate(undefined);
   };
   const started = useRef(false);
   useEffect(() => {
@@ -156,19 +142,15 @@ function PairBody({ onClose }: { readonly onClose: () => void }) {
               open the link it holds and type the code.
             </Text>
           </Stack>
-          {picture === null ? null : (
-            <Image
-              src={picture}
-              w={QR_SIZE}
-              h={QR_SIZE}
-              alt="QR code that opens the pairing page on this Mac"
-              style={{
-                imageRendering: 'pixelated',
-                borderRadius: 8,
-                opacity: expired ? 0.25 : 1,
-              }}
-            />
-          )}
+          <QRCode
+            value={code.data.url}
+            size={QR_SIZE}
+            // Pure black on white, not the theme's softened pair: a camera reads full contrast most reliably.
+            color="#000"
+            bg="#fff"
+            aria-label="QR code that opens the pairing page on this Mac"
+            style={{ borderRadius: 8, opacity: expired ? 0.25 : 1 }}
+          />
           <Text
             ff="monospace"
             c="bright"

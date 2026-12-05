@@ -9,7 +9,7 @@ import {
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
-import { homedir, tmpdir } from 'node:os';
+import { availableParallelism, homedir, loadavg, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serve, upgradeWebSocket, type WebSocketServerLike } from '@hono/node-server';
 import {
@@ -590,6 +590,7 @@ import {
 import { resolveSandboxRuntime, resolveServedAppDir } from '../paths';
 import {
   claimSandboxRoots,
+  coreShare,
   createGateSandbox,
   createLaneSandbox,
   createLedgerSweep,
@@ -603,6 +604,7 @@ import {
   systemProcessTable,
   tmutilExclusion,
   type BackupExclusion,
+  type CoreBudget,
   type LaneProcessSetup,
   type LedgerSweep,
   type SandboxRuntime,
@@ -642,6 +644,7 @@ import {
   codexHomes,
   connectorProbeRoot,
   markOnboarded,
+  readRepoConfigFileIn,
   sweepConnectorProbeRoot,
   webReach,
   type AgentAdapter,
@@ -1625,20 +1628,31 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     inbox,
     logger: logger.child({ component: 'disk' }),
   });
+  // The runner is made below. A lane parked or waiting on a card is waiting on a person and runs
+  // nothing.
+  const busyLanes = (): number => {
+    const live = runner;
+    if (live === null) return 0;
+    return liveWorkstreamIds(state.db).filter(
+      (id) => live.isRunning(id) && !live.isParked(id) && !isLaneWaitingOnCard(state.db, id),
+    ).length;
+  };
+  // What each lane session and gate keeps its test and build workers to, so parallel ones don't
+  // multiply each project's own worker count. gateSlots is made below; this is read only once a
+  // session or a gate starts.
+  const coreBudget = (): CoreBudget => {
+    const lanes = busyLanes();
+    const share = coreShare(availableParallelism(), lanes, gateSlots.limit);
+    logger.info(
+      { budget: share, busyLanes: lanes, gateSlots: gateSlots.limit, loadavg: loadavg() },
+      'gave a sandbox its core budget',
+    );
+    return { share, readCheckoutFile: readRepoConfigFileIn };
+  };
   // Short memory holds new lanes only, like low disk: a gate, a ship and a teardown are what free it.
   const memoryHold = createMemoryHold({
-    // gateSlots and the runner are made below; the hold reads them only once started. A lane parked
-    // or waiting on a card is waiting on a person and runs nothing.
-    busy: () => {
-      const live = runner;
-      return (
-        gateSlots.busy > 0 ||
-        (live !== null &&
-          liveWorkstreamIds(state.db).some(
-            (id) => live.isRunning(id) && !live.isParked(id) && !isLaneWaitingOnCard(state.db, id),
-          ))
-      );
-    },
+    // gateSlots is made below; the hold reads it only once started.
+    busy: () => gateSlots.busy > 0 || busyLanes() > 0,
     floorBytes: () => capacitySettings(state.db).memoryFloorGb * 1_000_000_000,
     pressure: opts.memory
       ? (opts.memory.pressure ?? systemMemoryPressure)
@@ -1866,6 +1880,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
               log: logger.child({ component: 'sandbox' }),
               runtime,
               worktreeRoot,
+              coreBudget,
             }),
           gate: () =>
             createGateSandbox({
@@ -1966,6 +1981,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       slots: gateSlots,
       clock,
       logger: logger.child({ component: 'gate' }),
+      coreBudget,
     }),
     gateHoldDeps,
   );
@@ -1977,6 +1993,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       clock,
       logger: logger.child({ component: 'gate' }),
       hold: loadGuard,
+      coreBudget,
     }),
     gateHoldDeps,
   );
@@ -1988,6 +2005,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     logger: logger.child({ component: 'gate' }),
     hold: loadGuard,
     priority: GatePriority.Advice,
+    coreBudget,
   });
   guardrailAnswers = createGuardrailAnswers({
     state,

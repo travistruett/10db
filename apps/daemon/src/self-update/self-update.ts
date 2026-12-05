@@ -1303,6 +1303,9 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       failure = null;
       notInstalling = null;
       unbuiltAt = null;
+      // A build kept after its install failed waits again at once: the check reads GitHub before it
+      // gets to it. Not one older than a newer build that failed to fetch.
+      if (staged !== null && staged.newerFailed !== true) waitingSince ??= deps.clock.now();
       state.write((ctx) => {
         deleteAppSetting(ctx, SELF_UPDATE_FAILED_KEY);
         deleteAppSetting(ctx, SELF_UPDATE_ROLLED_BACK_KEY);
