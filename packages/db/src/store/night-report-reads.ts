@@ -1,0 +1,296 @@
+import {
+  EventType,
+  type BatchId,
+  type ProjectId,
+  type TaskId,
+  type WorkstreamId,
+  type WorkstreamState,
+} from '@10db/contracts';
+import { and, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm';
+import * as schema from '../schema';
+import { projectFollowUpSources } from './follow-up-chain';
+import type { DbReader } from './store';
+
+// What the night report reads, as plain rows. The report's rules (roots, landings, lanes) are the daemon's
+// `night-report` module; this file only gathers. Runs are read from `lookbackDays` before the window, so a run
+// that started earlier and was still working in it keeps its history.
+
+const DAY_MS = 86_400_000;
+const LOOKBACK_DAYS = 30;
+const CHUNK = 500;
+
+export interface NightReportProject {
+  readonly id: ProjectId;
+  readonly name: string;
+  readonly delivery: string;
+  readonly maxLanes: number;
+}
+
+export interface NightReportTask {
+  readonly id: TaskId;
+  readonly projectId: ProjectId;
+  readonly title: string;
+  readonly createdAt: string;
+}
+
+export interface NightReportRunRows {
+  readonly id: WorkstreamId;
+  readonly taskId: TaskId;
+  readonly projectId: ProjectId;
+  readonly batchId: BatchId | null;
+  readonly state: WorkstreamState;
+  readonly createdAt: string;
+  /** Its review rounds ran out and it shipped with its findings filed. */
+  readonly shippedAtLimit: boolean;
+  readonly transitions: readonly {
+    at: string;
+    from: string | null;
+    to: string;
+    reason: string | null;
+  }[];
+  /** The wait a queued run showed from `at` on; null kind when the wait cleared. */
+  readonly waits: readonly { at: string; kind: string | null }[];
+  readonly sessions: readonly {
+    provider: string;
+    limitShare: number;
+    tokens: number;
+  }[];
+  readonly handoffCauses: readonly (string | null)[];
+  readonly gates: readonly { at: string; durationMs: number; exitCode: number | null }[];
+  readonly commitTimes: readonly string[];
+  readonly rejects: number;
+}
+
+export interface NightReportBatch {
+  readonly id: BatchId;
+  readonly projectId: ProjectId;
+  readonly state: string;
+  readonly prState: string | null;
+  readonly prChecks: string | null;
+  /** The state of the base's required checks on the pull request's head, as last read. */
+  readonly prRequiredState: string | null;
+  readonly gateExitCode: number | null;
+  readonly ciFixOf: BatchId | null;
+  /** When it reached Shipped, from its events; null when it never did. */
+  readonly shippedAt: string | null;
+}
+
+export interface NightReportInputs {
+  readonly projects: readonly NightReportProject[];
+  readonly tasks: readonly NightReportTask[];
+  /** `taskId` was filed to follow `sourceTaskId`, as the follow-up chain records it. */
+  readonly followUpSources: readonly { taskId: TaskId; sourceTaskId: TaskId }[];
+  readonly runs: readonly NightReportRunRows[];
+  readonly batches: readonly NightReportBatch[];
+  readonly cards: readonly { projectId: ProjectId; kind: string; createdAt: string }[];
+}
+
+function chunks<T>(items: readonly T[]): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += CHUNK) out.push(items.slice(i, i + CHUNK));
+  return out;
+}
+
+const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+const num = (value: unknown): number | null => (typeof value === 'number' ? value : null);
+
+export function readNightReportInputs(
+  db: DbReader,
+  window: { since: string; until: string },
+): NightReportInputs {
+  const lookback = new Date(Date.parse(window.since) - LOOKBACK_DAYS * DAY_MS).toISOString();
+
+  const projects = db
+    .select({
+      id: schema.projects.id,
+      name: schema.projects.name,
+      delivery: schema.projects.delivery,
+      maxLanes: schema.projects.maxLanes,
+    })
+    .from(schema.projects)
+    .all();
+  const tasks = db
+    .select({
+      id: schema.tasks.id,
+      projectId: schema.tasks.projectId,
+      title: schema.tasks.title,
+      createdAt: schema.tasks.createdAt,
+    })
+    .from(schema.tasks)
+    .all();
+  const followUpSources = projects.flatMap((p) =>
+    [...projectFollowUpSources(db, p.id)].map(([taskId, sourceTaskId]) => ({
+      taskId,
+      sourceTaskId,
+    })),
+  );
+
+  const workstreams = db
+    .select({
+      id: schema.workstreams.id,
+      taskId: schema.workstreams.taskId,
+      projectId: schema.workstreams.projectId,
+      batchId: schema.workstreams.batchId,
+      state: schema.workstreams.state,
+      createdAt: schema.workstreams.createdAt,
+      steps: schema.workstreams.steps,
+    })
+    .from(schema.workstreams)
+    .where(gte(schema.workstreams.updatedAt, lookback))
+    .all();
+  const ids = workstreams.map((w) => w.id);
+
+  const transitions = new Map<string, NightReportRunRows['transitions'][number][]>();
+  const waits = new Map<string, NightReportRunRows['waits'][number][]>();
+  const gates = new Map<string, NightReportRunRows['gates'][number][]>();
+  const commits = new Map<string, string[]>();
+  const rejects = new Map<string, number>();
+  const sessions = new Map<string, NightReportRunRows['sessions'][number][]>();
+  const causes = new Map<string, (string | null)[]>();
+  const push = <V>(map: Map<string, V[]>, key: string, value: V): void => {
+    const list = map.get(key);
+    if (list) list.push(value);
+    else map.set(key, [value]);
+  };
+
+  for (const part of chunks(ids)) {
+    for (const e of db
+      .select({
+        type: schema.events.type,
+        id: schema.events.entityId,
+        at: schema.events.at,
+        from: sql<string | null>`json_extract(${schema.events.data}, '$.from')`,
+        to: sql<string | null>`json_extract(${schema.events.data}, '$.to')`,
+        reason: sql<string | null>`json_extract(${schema.events.data}, '$.reason')`,
+        waitKind: sql<string | null>`json_extract(${schema.events.data}, '$.wait.kind')`,
+        durationMs: sql<number | null>`json_extract(${schema.events.data}, '$.durationMs')`,
+        exitCode: sql<number | null>`json_extract(${schema.events.data}, '$.exitCode')`,
+        verdict: sql<string | null>`json_extract(${schema.events.data}, '$.verdict')`,
+      })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.entityType, 'workstream'),
+          inArray(schema.events.entityId, part),
+          inArray(schema.events.type, [
+            EventType.WorkstreamChanged,
+            EventType.WorkstreamWaitChanged,
+            EventType.GateFinished,
+            EventType.StepChanged,
+            EventType.CommitRecorded,
+          ]),
+        ),
+      )
+      .orderBy(schema.events.seq)
+      .all()) {
+      if (e.type === EventType.WorkstreamChanged && e.to !== null)
+        push(transitions, e.id, { at: e.at, from: text(e.from), to: e.to, reason: text(e.reason) });
+      else if (e.type === EventType.WorkstreamWaitChanged)
+        push(waits, e.id, { at: e.at, kind: text(e.waitKind) });
+      else if (e.type === EventType.GateFinished)
+        push(gates, e.id, {
+          at: e.at,
+          durationMs: num(e.durationMs) ?? 0,
+          exitCode: num(e.exitCode),
+        });
+      else if (e.type === EventType.CommitRecorded) push(commits, e.id, e.at);
+      else if (e.verdict === 'reject') rejects.set(e.id, (rejects.get(e.id) ?? 0) + 1);
+    }
+    for (const s of db
+      .select({
+        id: schema.sessions.workstreamId,
+        provider: schema.sessions.provider,
+        limitShare: schema.sessions.limitShare,
+        input: schema.sessions.inputTokens,
+        output: schema.sessions.outputTokens,
+      })
+      .from(schema.sessions)
+      .where(inArray(schema.sessions.workstreamId, part))
+      .all())
+      if (s.id !== null)
+        push(sessions, s.id, {
+          provider: s.provider,
+          limitShare: s.limitShare ?? 0,
+          tokens: s.input + s.output,
+        });
+    for (const h of db
+      .select({ id: schema.handoffs.workstreamId, cause: schema.handoffs.cause })
+      .from(schema.handoffs)
+      .where(inArray(schema.handoffs.workstreamId, part))
+      .all())
+      push(causes, h.id, h.cause);
+  }
+
+  const runs: NightReportRunRows[] = workstreams.map((w) => ({
+    id: w.id,
+    taskId: w.taskId,
+    projectId: w.projectId,
+    batchId: w.batchId,
+    state: w.state,
+    createdAt: w.createdAt,
+    shippedAtLimit: w.steps.some((step) => step.shippedAtLimit !== undefined),
+    transitions: transitions.get(w.id) ?? [],
+    waits: waits.get(w.id) ?? [],
+    sessions: sessions.get(w.id) ?? [],
+    handoffCauses: causes.get(w.id) ?? [],
+    gates: gates.get(w.id) ?? [],
+    commitTimes: commits.get(w.id) ?? [],
+    rejects: rejects.get(w.id) ?? 0,
+  }));
+
+  const shippedAt = new Map<string, string>();
+  for (const e of db
+    .select({
+      id: schema.events.entityId,
+      at: schema.events.at,
+      to: sql<string | null>`json_extract(${schema.events.data}, '$.to')`,
+    })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.entityType, 'batch'),
+        eq(schema.events.type, EventType.BatchUpdated),
+        gte(schema.events.at, lookback),
+        sql`json_extract(${schema.events.data}, '$.to') = 'SHIPPED'`,
+      ),
+    )
+    .orderBy(schema.events.seq)
+    .all())
+    if (!shippedAt.has(e.id)) shippedAt.set(e.id, e.at);
+  const batches: NightReportBatch[] = db
+    .select({
+      id: schema.batches.id,
+      projectId: schema.batches.projectId,
+      state: schema.batches.state,
+      prState: schema.batches.prState,
+      prChecks: schema.batches.prChecks,
+      prRequiredState: sql<string | null>`json_extract(${schema.batches.prRequired}, '$.state')`,
+      gateExitCode: schema.batches.gateExitCode,
+      ciFixOf: schema.batches.ciFixOf,
+      updatedAt: schema.batches.updatedAt,
+    })
+    .from(schema.batches)
+    .all()
+    .map(({ updatedAt, ...b }) => ({
+      ...b,
+      shippedAt: b.state === 'SHIPPED' ? (shippedAt.get(b.id) ?? updatedAt) : null,
+    }));
+
+  const cards = db
+    .select({
+      projectId: schema.inboxItems.projectId,
+      kind: schema.inboxItems.kind,
+      createdAt: schema.inboxItems.createdAt,
+    })
+    .from(schema.inboxItems)
+    .where(
+      and(
+        isNotNull(schema.inboxItems.createdAt),
+        gte(schema.inboxItems.createdAt, window.since),
+        sql`${schema.inboxItems.createdAt} < ${window.until}`,
+      ),
+    )
+    .all();
+
+  return { projects, tasks, followUpSources, runs, batches, cards };
+}

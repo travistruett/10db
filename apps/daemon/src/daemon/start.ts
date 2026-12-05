@@ -614,6 +614,7 @@ import {
   type SandboxRuntime,
 } from '../sandbox';
 import { createFolderHold } from '../folder-hold';
+import { createNightReportService, NIGHT_ENDS_HOUR } from '../night-report';
 import { createStatusService } from '../status';
 import { createAdmission, createQueueWaits, createScheduler, type Scheduler } from '../scheduler';
 import {
@@ -1568,6 +1569,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   if (opts.openRouterSync === true && opts.judgeOff !== true) creditsWatch.start();
   // A card a stopped daemon left is closed at once when the judge is off.
   if (opts.judgeOff === true) watch({ kind: 'off' });
+  const nightReport = createNightReportService({
+    db: state.db,
+    clock,
+    log: logger,
+    dir: join(opts.dataDir, 'night-reports'),
+    machineLaneCap: () => capacitySettings(state.db).machineLaneCap,
+  });
   // Holds that pause work and end by themselves show as a line in the app's header, not as Inbox cards.
   const status = createStatusService({
     clock,
@@ -4096,6 +4104,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     admission,
     gateSlots,
     status,
+    nightReport,
     systemCheck: () =>
       opts.systemCheck
         ? opts.systemCheck({ git: gitBin, gh: ghBin }, () =>
@@ -5056,6 +5065,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       logger.error({ err: error }, 'nightly backup failed');
     },
   );
+  // Each morning's report for the night just ended, saved beside the others.
+  const morningReport = scheduleNightlyBackup(
+    clock,
+    async () => {
+      await nightReport.report({});
+    },
+    NIGHT_ENDS_HOUR,
+    (error) => {
+      logger.error({ err: error }, 'the morning night report failed');
+    },
+  );
   // How an install that was under way ended is reported before the scheduler can start anything.
   selfUpdate?.settle();
   selfUpdate?.closeInstalled().catch((error: unknown) => {
@@ -5196,6 +5216,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       });
       moveBack.stop();
       nightly.cancel();
+      morningReport.cancel();
       unsubscribeLanes();
       unsubscribeFolderHold();
       folderHold.close();

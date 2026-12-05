@@ -52,6 +52,7 @@ import {
   workstreamCommand,
   workstreamsCommand,
 } from './runs-commands';
+import { reportCommand } from './report-command';
 import {
   deferredCriterionWarnings,
   draftProblems,
@@ -830,6 +831,7 @@ const COMMANDS: Record<string, Command> = {
   batches: batchesCommand,
   retry: retryCommand,
   status: statusCommand,
+  report: reportCommand,
 };
 
 /** Every command the CLI accepts, so SKILL.md can be checked to name each one. */

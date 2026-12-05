@@ -25,7 +25,7 @@ API.
 - `httpApi` sends `x-10db-answerer: agent` with the skill's version on every call. The daemon holds the skill's token
   as the `agent_skill` principal, an agent's whatever headers it sends (`apps/daemon/src/api/answerer.ts`,
   `docs/architecture/decisions/2026-12-01-the-agent-skill-has-its-own-token.md`).
-- `workstreams`, `workstream`, `batches` and `status` only read (`src/runs-commands.ts`); `retry` writes, through the
+- `workstreams`, `workstream`, `batches`, `status` and `report` only read (`src/runs-commands.ts`); `retry` writes, through the
   daemon's own retry, which refuses a run that can't be retried. None branches on the account's provider.
 - `SKILL.md` names every key of `COMMANDS` as `node $T <name>`; `src/skill-doc.test.ts` fails when one is missing.
 - `create` and `edit` take repeatable `--attach <path>`: each file is checked locally (a regular file, not empty,

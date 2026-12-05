@@ -1,6 +1,8 @@
 import type {
   AdmissionDto,
   ListReach,
+  NightReportDto,
+  NightReportQuery,
   StatusDto,
   AgentSkillInfo,
   AgentSkillStatus,
@@ -1066,6 +1068,8 @@ export interface ApiServices extends PlanRecordServices {
   admission(): AdmissionDto;
   /** The holds the header's status line shows now. */
   status(): StatusDto;
+  /** The night report for a window (the last night when none is named); also saved as a Markdown file. */
+  nightReport(query: NightReportQuery): Promise<NightReportDto>;
   /** Whether lanes decide routine permissions with Claude Code's auto mode; read when each session starts. */
   lanePermissions(): LanePermissionsDto;
   setLanePermissions(autoMode: boolean): LanePermissionsDto;

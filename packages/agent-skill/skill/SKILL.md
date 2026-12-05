@@ -29,6 +29,7 @@ node $T workstream <workstreamId>        # one run: state, step, last failure, w
 node $T batches <projectId|name>         # a project's batches: state, branch, PR, failure, notices
 node $T retry <workstreamId> [note]      # retry a failed run; the note says what changed
 node $T status                           # what holds new work (load, disk, memory, lanes, drain) and why
+node $T report [--since <date>] [--until <date>]  # the night report: verified landings per root outcome, cost, binding constraint
 node $T move <taskId> <column name|state>  # move a card to a column; `state` returns it to its state's
                                          #   column (unparks it from Icebox)
 node $T close <taskId> [--release-dependents]   # close a failed task
@@ -104,9 +105,10 @@ Several tasks from one conversation: create each, then report them together.
 
 ## Runs, batches and why nothing starts
 
-`workstreams`, `workstream`, `batches` and `status` only read; `retry` writes. Use them to find out where work is
+`workstreams`, `workstream`, `batches`, `status` and `report` only read; `retry` writes. Use them to find out where work is
 instead of guessing.
 
+- **Read the night report** with `report`: the last night (19:00 to 08:00 local) by default, or any range (`--since 2026-11-28 --until 2026-12-05`; a date is local midnight, and `--until` includes its day). It prints Markdown: per project, verified landings per root outcome (loop-filed follow-ups are cost, not output), lead time, sessions, hand-offs by cause, check minutes, plan use, idle lane-minutes with eligible work and the binding constraint. The daemon saves the same file under its data directory (`night-reports/`) and writes one each morning at 08:00.
 - **Find a run's id** from `start` (it prints it for a direct start) or `workstreams --project <project>`. The list
   shows active runs; `--all` adds finished ones in the list's window. A run's line is its id, state, task, batch
   (`-` in direct delivery), step, failure kind and title.
