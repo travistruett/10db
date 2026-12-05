@@ -27,7 +27,7 @@ import { HelpText } from './help-hint';
 import { SettingsSectionKey } from './sections';
 import { SettingRow, SettingsCard } from './setting-row';
 import { useDraft } from './settings-drafts';
-import { updateDeadline, updateWaitsFor } from './update-waits-for';
+import { INSTALL_NOW_CUTS_OFF, updateDeadline, updateWaitsFor } from './update-waits-for';
 
 /** The sentence the daemon's reasons use to send the builder to GitHub's card. */
 const SIGN_IN_SENTENCE = 'Settings › Integrations';
@@ -54,7 +54,7 @@ export function updateProgressText(data: SelfUpdateStatusDto): string | null {
     return `Nothing is staged for ${build} and GitHub cannot be reached, so 10db is not fetching it now. 10db looks again every minute and fetches the build of ${build} once GitHub answers, then installs it when nothing is running.`;
   const waitsFor = updateWaitsFor(data);
   if (data.draining && data.drainingSince !== null)
-    return `Paused new work at ${clockTime(data.drainingSince)} to install ${build}: no new steps, sessions, gates or ships start while what is running finishes, then 10db restarts with the update and queued lanes pick up again. ${waitsFor}`;
+    return `Paused new work at ${clockTime(data.drainingSince)} to install ${build}: no new steps, sessions, gates or ships start while what is running finishes, then 10db restarts with the update and queued lanes pick up again. ${waitsFor} ${INSTALL_NOW_CUTS_OFF}`;
   // Nothing is staged and nothing says why: the daemon has not looked for this build, as while its
   // GitHub reads are paused or slowed.
   if (data.waitingSince === null)
@@ -108,11 +108,7 @@ export function SelfUpdateSection() {
   // Unlike these, a head with no build yet takes Install Now: the daemon drains once it is staged.
   const refused = notInstalling === 'failed' || notInstalling === 'rolled-back';
   const canInstallNow =
-    data !== undefined &&
-    data.enabled &&
-    data.availableCommit !== null &&
-    !refused &&
-    !data.draining;
+    data !== undefined && data.enabled && data.availableCommit !== null && !refused;
   return (
     <SettingsCard>
       <SettingRow
@@ -180,8 +176,9 @@ export function SelfUpdateSection() {
           help={
             <HelpText>
               When a newer build has waited this many minutes for an idle moment, 10db stops
-              starting new steps and lets the running ones finish, then installs and restarts.
-              Nothing running is stopped. 0 pauses at once.
+              starting new steps and gives the running ones time to finish, then installs and
+              restarts. A step still running then, or when you choose Install Now, starts again
+              first after the restart. 0 pauses at once.
             </HelpText>
           }
         >

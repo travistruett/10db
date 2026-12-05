@@ -35,8 +35,11 @@ git clone https://github.com/travistruett/10db && cd 10db && make install-app
   Updates turns the self-update off; turning it off also stops a download under way, and nothing installs after.
   An update that has waited past a limit (15 minutes unless you change it in Settings > Updates) pauses the factory:
   10db starts no new step, session, gate or ship, lets what runs finish, then installs, and the lanes resume after
-  the restart. Nothing running is stopped. Settings and the Factory view say an update is waiting or draining and
-  since when; Install Now starts the pause at once, and turning the self-update off cancels it.
+  the restart. Running steps get up to 10 minutes; then it installs over them, and they start again first after the
+  restart. A running gate is never cut off. Settings and the Factory view say an update is waiting or draining and
+  since when, and queued cards and `status` say the update holds new work and what it waits for. Install Now starts
+  the pause at once; pressed during the pause it installs over the running steps, once any running gate finishes.
+  Turning the self-update off cancels it.
   When a build or install fails, the app keeps running (or the previous app is put back), the lanes resume, and
   one card in the Inbox names the failing step. Settings > Updates says why an app won't update itself: a copy
   outside /Applications, a build with no repository, gh missing, signed out or offline, or a failed update.
