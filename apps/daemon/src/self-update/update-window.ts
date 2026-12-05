@@ -12,6 +12,12 @@ export const UPDATE_WINDOW_MS = 90 * 60_000;
  */
 export const DRAIN_HOLD_CAP_MS = 30 * 60_000;
 
+/**
+ * The most an update waits for pass copies on their way to ready before it drains: the copy setup's own
+ * budget (20 minutes) and a margin, so a stuck copy never blocks updates for good.
+ */
+export const COPY_WAIT_MAX_MS = 25 * 60_000;
+
 /** The `app_settings` key holding when the last install finished, in epoch milliseconds. */
 export const SELF_UPDATE_INSTALLED_AT_KEY = 'self_update.installed_at';
 

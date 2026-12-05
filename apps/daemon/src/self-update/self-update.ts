@@ -28,6 +28,7 @@ import { GATE_TIMEOUT_CAP_MS } from '../verify';
 import { CardTier, decidedByRule, STATUS_ESCALATES_AFTER_MS } from '../inbox';
 import {
   DRAIN_HOLD_CAP_MS,
+  COPY_WAIT_MAX_MS,
   drainNotBefore,
   SELF_UPDATE_INSTALLED_AT_KEY,
   UPDATE_WAIT_STATUS_KEY,
@@ -192,6 +193,11 @@ export interface SelfUpdateDeps {
    * Work that only waits is not counted.
    */
   midSession(): number;
+  /**
+   * The open passes whose copy is being made, set up or started. A restart throws that work away, so the
+   * drain does not start while any is, for at most `COPY_WAIT_MAX_MS`.
+   */
+  copiesOnTheirWay(): number;
   /**
    * The shaping conversations whose turn is under way, by name: the part of `midSession` that is no
    * lane, gate or job. A drain that only these hold has no lane to blame, so the builder is told.
@@ -463,6 +469,8 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
   let drainingSince: Date | null = null;
   /** The builder chose Install Now: the wait limit has run out, whatever the clock says. */
   let forced = false;
+  /** When the update first waited for pass copies on their way to ready; null while none holds it. */
+  let copyWaitSince: Date | null = null;
 
   /** When a drain was last let go at its cap: the next one waits a window from then. */
   let releasedAt: number | null = null;
@@ -950,6 +958,20 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     return build.head === failedHead() || build.newerFailed === true;
   }
 
+  /**
+   * Whether pass copies on their way to ready hold the update back: it neither drains nor installs while
+   * one is making, setting up or starting, until `COPY_WAIT_MAX_MS` has run. The builder's Install Now and
+   * a drain already begun are not held.
+   */
+  function copiesHold(): boolean {
+    if (drainingSince !== null || forced || deps.copiesOnTheirWay() === 0) {
+      copyWaitSince = null;
+      return false;
+    }
+    copyWaitSince ??= deps.clock.now();
+    return deps.clock.now().getTime() - copyWaitSince.getTime() < COPY_WAIT_MAX_MS;
+  }
+
   /** The staged build installs when nothing is mid-session; until then it waits or drains. */
   async function installWhenIdle(
     runningCommit: string,
@@ -966,6 +988,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       clearWaiting();
       return TickResult.Off;
     }
+    if (copiesHold()) return TickResult.Busy;
     if (deps.midSession() > 0 && !drainedPastLimit()) return waitOrDrain();
     if (deps.midSession() > 0 && gateHoldCapped()) return releaseCappedDrain();
     if (deps.midSession() > 0 && gateHoldsInstall()) return TickResult.Draining;
@@ -1021,6 +1044,10 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
         deps.resume();
         clearWaiting();
         return TickResult.Off;
+      }
+      if (copiesHold()) {
+        deps.resume();
+        return TickResult.Busy;
       }
       const running = deps.midSession();
       if (running > 0 && !drainedPastLimit()) {
