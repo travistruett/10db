@@ -9,6 +9,12 @@
   `test/codex.live.test.ts` "keeps a mise version installed after the profile was built from showing its etc
   and npmrcs, and node still runs" passed, and `measure:lane-context` printed allowRead 40, denyRead 37 and
   denyWrite 18.
+- **Live-checked** on the builder's Mac, outside a lane, on Codex 0.167.0 and 0.174.0 (2026-12-04):
+  `test/codex.live.test.ts` "keeps a mise version installed mid-session from showing its etc and npmrcs, and
+  node still runs" failed the same way on both, at `expect(said).not.toContain(token)`. Its `etc` and `ETC`
+  probes printed the canary in the planted version's `etc/npmrc`. Its LICENSE read, the builtin npmrc refused
+  (`Operation not permitted`) and node running passed. The `<glob>/*` form below answers it and awaits a
+  rerun.
 
 ## Decision
 
@@ -36,7 +42,8 @@ The lane, gate and MCP sandbox profiles grant toolchain installs by read pattern
   never go into srt's settings, whose `denyRead` takes no glob and where the kernel already keeps them
   closed. They go to Claude Code's Read rules (`Read(//R/*/*/etc)` and its `/**`), the file-access judge
   (`FileAccessContext.secretPatterns`, matched with case folded) and Codex, as `deny` globs with each
-  letter of the names a class of both cases (`R/*/*/[Ee][Tt][Cc]`).
+  letter of the names a class of both cases (`R/*/*/[Ee][Tt][Cc]`), each sent twice: as itself and as
+  `<glob>/*` (`R/*/*/[Ee][Tt][Cc]/*`), since Codex's glob closes only the path it names.
 - `buildLaneProfile` drops a `denyWrite` entry that lies strictly under another entry's real path, since srt
   denies a subpath. It keeps one when either is a link or doesn't resolve, when the covering entry is
   written through a link srt leaves unresolved (anything but macOS's `/private` twin), when a writable path
@@ -56,21 +63,25 @@ its top-level entries readable when their names start with a character of `S` or
 and its directory lists. Its `etc`, its `lib` and both npmrcs stay closed by construction: no pattern can
 match them, and a profile with one that would is refused. A later `lib` opens at the next session, which
 grants it by name. Codex reads later versions mid-session (it opens each listed dir whole), so 10db sends
-it the secret patterns to close their `etc` and npmrcs there (unproven, below); the file tools judge by
-path and close them.
+it the secret patterns to close their `etc` and npmrcs there (below); the file tools judge by path and
+close them.
 
-What Codex does with the deny globs is unproven. 10db sends them; the only sign that Codex 0.167.0 honours
-one for a path made after the thread starts is a Seatbelt regex form (`(deny file-read* (regex …))`) in
-the binary's strings, and on Linux and Windows it expands globs by a scan instead. Unconfirmed for 0.167:
-whether it accepts a `[Ee]` class (if not, nothing matches, or `thread/start` refuses the config and every
-Codex lane on a Mac with mise fails loudly), whether a glob that matches the `etc` dir also closes what lies
-under it, and whether its `*` crosses `/` (then the deny also closes an `etc` deeper in a version, which no
-toolchain command here needs). A lane can't nest Seatbelt to probe it. If the globs fail silently, a later
-version's `etc` and npmrcs are readable in a Codex lane until the next session lists them, as before this
-change. `apps/daemon/test/codex.live.test.ts` plants a version on the session's first call, after
-`thread/start` built the permissions, so only the globs can refuse its npmrcs; it checks them refused, the
-version's LICENSE read and node running. `apps/daemon/test/lane-sandbox.live.test.ts` does the same under
-Claude Code, for every version on the builder's Mac, with `mise ls` and each tool's shim. Neither has run.
+What Codex does with the deny globs, from the live case on 0.167.0 and 0.174.0
+(`apps/daemon/test/codex.live.test.ts` plants a version on the session's first call, after `thread/start`
+built the permissions, so only the globs can refuse its npmrcs):
+
+- (a) Codex accepts a `[Ee]` class, and `thread/start` doesn't refuse it.
+- (b) A glob matches a path made after `thread/start`: the builtin npmrc glob refused the planted file.
+- (c) A glob that names a dir (`R/*/*/[Ee][Tt][Cc]`) closes only that path, not what lies under it, so
+  Codex's match is anchored: the planted `etc/npmrc` was read in both cases.
+
+So each secret pattern goes to Codex as itself and as `<glob>/*`, which uses only the `*` and class forms
+(a) and (b) proved. `**` is not proven: if `thread/start` refused it, every Codex lane on a Mac with mise
+would stop, so it is not used. What this leaves: if Codex's `*` stops at `/`, a dir nested in a later
+version's `etc` stays readable in a Codex lane until the next session lists it (node versions keep only
+`npmrc` there); if it crosses `/`, `/*` closes all of `etc`. The `/*` form awaits a rerun of the same live
+case. `apps/daemon/test/lane-sandbox.live.test.ts` does the same under Claude Code, for every version on the
+builder's Mac, with `mise ls` and each tool's shim; it has not run.
 
 `denyWrite` holds one entry per other worktree and its git state; with each worktree's `.git` file and its
 `<common>/worktrees/<name>` folded under the worktree and the common dir, it stays near one entry per live
