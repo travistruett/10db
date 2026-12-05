@@ -105,6 +105,10 @@ import type {
   StoryStep,
   TaskPageReportId,
   SkippedActionId,
+  AssumptionId,
+  AssumptionOutcome,
+  CriterionPhase,
+  CriterionVerifier,
   SkipListingId,
   SkipKind,
   SkipSource,
@@ -3207,6 +3211,76 @@ export const skippedActions = sqliteTable(
       .where(sql`tool_use_id IS NOT NULL`),
     index('skipped_actions_workstream_idx').on(t.workstreamId),
   ],
+);
+
+/**
+ * A lane's question, the option its run went ahead with, and how the answer compared: one row per
+ * card, written when the lane asks and settled when the card is answered.
+ */
+export const assumptions = sqliteTable(
+  'assumptions',
+  {
+    id: text('id').$type<AssumptionId>().primaryKey(),
+    projectId: text('project_id')
+      .$type<ProjectId>()
+      .notNull()
+      .references(() => projects.id),
+    taskId: text('task_id')
+      .$type<TaskId>()
+      .notNull()
+      .references(() => tasks.id),
+    workstreamId: text('workstream_id')
+      .$type<WorkstreamId>()
+      .notNull()
+      .references(() => workstreams.id),
+    inboxItemId: text('inbox_item_id')
+      .$type<InboxItemId>()
+      .notNull()
+      .references(() => inboxItems.id),
+    category: text('category').$type<QuestionCategory>().notNull(),
+    topic: text('topic'),
+    question: text('question').notNull(),
+    options: text('options', { mode: 'json' }).$type<string[]>().notNull(),
+    /** The option the run went ahead with; null when nothing was assumed. */
+    assumed: text('assumed'),
+    undo: text('undo'),
+    outcome: text('outcome').$type<AssumptionOutcome>().notNull(),
+    answer: text('answer'),
+    /** The task an overriding answer filed. */
+    changeTaskId: text('change_task_id')
+      .$type<TaskId>()
+      .references(() => tasks.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    answeredAt: text('answered_at'),
+  },
+  (t) => [
+    uniqueIndex('assumptions_inbox_item_idx').on(t.inboxItemId),
+    index('assumptions_project_answered_idx').on(t.projectId, t.answeredAt),
+  ],
+);
+
+/**
+ * Who checks each of a task's acceptance criteria and when: advice, never a block. Keyed by the
+ * criterion's text, so a reworded criterion is a new row; the fingerprint is the criteria the marks
+ * were made for.
+ */
+export const criterionMarks = sqliteTable(
+  'criterion_marks',
+  {
+    taskId: text('task_id')
+      .$type<TaskId>()
+      .notNull()
+      .references(() => tasks.id),
+    criterion: text('criterion').notNull(),
+    verifier: text('verifier').$type<CriterionVerifier>().notNull(),
+    phase: text('phase').$type<CriterionPhase>().notNull(),
+    why: text('why').notNull(),
+    by: text('by').$type<'rules' | 'judge'>().notNull(),
+    fingerprint: text('fingerprint').notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.taskId, t.criterion] })],
 );
 
 /** The skips the builder approved for a follow-up task, by Run these now. */

@@ -255,6 +255,21 @@ export const McpToolInputs = {
     urgency: z.enum(Urgency).default(Urgency.Normal),
     consequences: z.string().optional(),
     affectedScope: z.string().optional(),
+    assume: z
+      .string()
+      .min(1)
+      .max(500)
+      .optional()
+      .describe('The option label that is your own pick for this question'),
+    undo: z
+      .string()
+      .max(500)
+      .optional()
+      .describe('How the work would be undone if the answer is another option'),
+    oneWayDoor: z
+      .boolean()
+      .default(false)
+      .describe("True when the choice can't be undone or needs access this lane doesn't have"),
   }),
   record_decision: z.object({
     opId: OpId,
@@ -517,6 +532,8 @@ export const McpToolOutputs = {
     inboxId: InboxItemId.nullable(),
     answer: z.string(),
     note: z.string().nullable(),
+    /** True when the answer is the lane's own assumed option, not a person's reply. */
+    assumed: z.boolean().default(false),
   }),
   record_decision: z.object({ decisionId: DecisionId }),
   // A result recorded before self-filing or principles has neither id; it still parses.

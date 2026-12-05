@@ -98,7 +98,7 @@ export function toTaskRow(task: TaskDto): TaskRowDto {
 
 /**
  * The task a row stands for, as the rest of the app reads a task. What a row leaves out reads as empty
- * (`description`, `acceptanceCriteria`, the rigor's reasons) or as its default (who sized it, and a settled
+ * (`description`, `acceptanceCriteria`, `criterionMarks`, the rigor's reasons) or as its default (who sized it, and a settled
  * task's kinds, rigor and placement); the task's own read has the true values.
  */
 export function fromTaskRow(projectId: ProjectId, row: TaskRowDto): TaskDto {
@@ -109,6 +109,7 @@ export function fromTaskRow(projectId: ProjectId, row: TaskRowDto): TaskDto {
     why: row.why ?? '',
     description: '',
     acceptanceCriteria: [],
+    criterionMarks: [],
     boardOrder: row.boardOrder,
     updatedAt: row.updatedAt,
     createdAt: row.updatedAt,
