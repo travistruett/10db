@@ -21,6 +21,7 @@ export type EnvDaemonOptions = Pick<
   | 'slack'
   | 'tailscaleOff'
   | 'tailscaleCli'
+  | 'monitors'
   | 'disk'
   | 'load'
   | 'catalogueSync'
@@ -53,8 +54,13 @@ export function catalogueSnapshotFromEnv(env: DaemonEnv, bundled: string): strin
  * Every real lane and gate runs under the sandbox, and nothing in the environment turns it off. Fake
  * sessions (`TENDB_FAKE_SCRIPTS`) run no commands and write nothing a gate runs, so they and their
  * gates run without it.
+ *
+ * `bundled` is whether this daemon is a build (the installed app's) rather than a run from source. Only
+ * it reads the whole Mac unless `TENDB_MONITORS` says otherwise: several lanes and dev daemons share one
+ * Mac, and each one reading all of it multiplies that load.
  */
-export function daemonOptionsFromEnv(env: DaemonEnv): EnvDaemonOptions {
+export function daemonOptionsFromEnv(env: DaemonEnv, bundled: boolean): EnvDaemonOptions {
+  const monitors = env.TENDB_MONITORS === 'on' || (env.TENDB_MONITORS === undefined && bundled);
   return {
     port: env.TENDB_PORT,
     logLevel: env.TENDB_LOG_LEVEL,
@@ -72,9 +78,13 @@ export function daemonOptionsFromEnv(env: DaemonEnv): EnvDaemonOptions {
     ...(env.TENDB_SLACK_API === undefined
       ? {}
       : { fetch: slackApiAt(env.TENDB_SLACK_API, outboundFetch) }),
-    ...(env.TENDB_DISK === 'off' ? {} : { disk: {}, memory: {} }),
+    monitors,
+    ...(!monitors || env.TENDB_DISK === 'off' ? {} : { disk: {}, memory: {} }),
     // The guard still samples, and reads an idle machine every time, so nothing is ever held for load.
-    ...(env.TENDB_LOAD === 'off' ? { load: { read: () => ({ load: 0, cores: 1 }) } } : {}),
+    // Without `monitors` it is never started, so there is no read to replace.
+    ...(monitors && env.TENDB_LOAD === 'off'
+      ? { load: { read: () => ({ load: 0, cores: 1 }) } }
+      : {}),
     catalogueSync: env.TENDB_CATALOGUE !== 'off',
     pictures: { kind: 'pinned' },
     ...(env.TENDB_LANE_BROWSER === 'off' ? {} : { laneBrowser: { kind: 'pinned' } }),
