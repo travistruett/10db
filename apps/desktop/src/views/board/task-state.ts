@@ -25,6 +25,7 @@ import {
 } from '@10db/contracts';
 import type { MantineColor } from '@mantine/core';
 import type { RunWithSteps } from '../../daemon/run-steps';
+import { clockTime } from '../../shell/relative';
 import { joinNames } from '../inbox/route-line';
 import { canClose, canRetry } from '../factory/workstream-state';
 import { FAILURE_LABELS } from './batch-labels';
@@ -481,9 +482,14 @@ export function taskState(
   gateCommand: string | null,
   place?: number,
   batches?: readonly BatchDto[],
-  task?: RetryTask,
+  task?: RetryTask & Pick<TaskDto, 'blocked'>,
 ): TaskState | null {
-  const state = stateOf(workstream, batch, gateCommand, place, batches, task);
+  const state = blockedState(
+    stateOf(workstream, batch, gateCommand, place, batches, task),
+    workstream,
+    batch,
+    task,
+  );
   const notices = taskNotices(workstream, batch);
   if (notices.length === 0) return state;
   const text = notices.map((n) => n.line).join(' · ');
@@ -494,6 +500,37 @@ export function taskState(
     line: `${state.line} · ${text}`,
     color: warns && CALM.has(state.color) ? 'orange' : state.color,
   };
+}
+
+/**
+ * The state of a task in Blocked, which always says why it is there and what moves it (the daemon's
+ * `blocked`). A state that already says why in more words (a failed run's, a question out in Slack, a
+ * stopped CI's, with its link) keeps them and adds what moves it; a Retry it promises already does.
+ */
+function blockedState(
+  state: TaskState | null,
+  workstream: RunWithSteps | undefined,
+  batch: BatchDto | undefined,
+  task: (RetryTask & Pick<TaskDto, 'blocked'>) | undefined,
+): TaskState | null {
+  const blocked = task?.blocked;
+  if (!task || !blocked) return state;
+  const next =
+    blocked.until === undefined ? blocked.next : `${blocked.next}, at ${clockTime(blocked.until)}`;
+  const said = `${blocked.why}. ${next}`;
+  if (!state) return { line: said, color: 'gray' };
+  const shipped = batch?.state === BatchState.Shipped && Boolean(batch.prUrl);
+  if (workstream?.state === S.Failed && !shipped)
+    return canRetryRun(task, workstream, batch)
+      ? state
+      : { ...state, line: `${state.line} ${next}.` };
+  const slack = workstream?.state === S.WaitingHuman && Boolean(workstream.waitingOn);
+  const ciStopped =
+    shipped &&
+    batch.ciStopped !== null &&
+    batch.pr?.state !== PullRequestState.Closed &&
+    batch.pr?.state !== PullRequestState.Merged;
+  return { ...state, line: slack || ciStopped ? `${state.line}. ${next}` : said };
 }
 
 /**

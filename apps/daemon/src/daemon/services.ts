@@ -93,6 +93,7 @@ import {
   getTask,
   getWorkstream,
   holdTask,
+  HoldReason,
   insertBoardColumn,
   insertPerson,
   insertPersona,
@@ -893,7 +894,10 @@ export function createServices(deps: {
         () => fileSwitchTask(projectId, suiteKey, request),
       );
     },
-    holdTask: (taskId) => deps.state.write((ctx) => holdTask(ctx, taskId)),
+    holdTask: (taskId, byAgent) =>
+      deps.state.write((ctx) =>
+        holdTask(ctx, taskId, byAgent ? HoldReason.Agent : HoldReason.Builder),
+      ),
     settleSizing: (taskIds) => deps.sizing.settled(taskIds, deps.sizingWaitMs),
     startTask(taskId, input) {
       refuseArchived(db, getTask(db, taskId).projectId);

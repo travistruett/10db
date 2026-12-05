@@ -112,7 +112,10 @@ export function cardSummary(
     .join(' ');
 }
 
-/** The state colors whose line the card shows: waiting on the builder, failed or paused (spec §5). */
+/**
+ * The state colors whose line the card shows: waiting on the builder, failed or paused (spec §5). A
+ * task in Blocked shows its line whatever the color, whole: it says why and what moves it.
+ */
 const LINE_COLORS: ReadonlySet<string> = new Set(['yellow', 'red', 'orange']);
 
 /** The goal badge's longest label, ellipsis included; the tooltip carries the whole title. */
@@ -171,7 +174,7 @@ function indicatorsOf(
 
 /**
  * A board card: what (the title), why, and where it stands: a status line only when the task needs the
- * builder or has failed, then the indicator row (its goal, and what holds it up).
+ * builder, has failed or is in Blocked, then the indicator row (its goal, and what holds it up).
  * Everything else about the task is in its drawer; `cardSummary` still speaks it.
  */
 export function TaskCard({
@@ -198,7 +201,8 @@ export function TaskCard({
     state.plainBorder !== true &&
     task.status !== TaskStatus.Done;
   const waiting = colored && state.color === 'yellow';
-  const line = state !== null && LINE_COLORS.has(state.color) ? state : null;
+  const blocked = task.blocked !== undefined;
+  const line = state !== null && (blocked || LINE_COLORS.has(state.color)) ? state : null;
   const indicators = indicatorsOf(task, peers, batch, batches, goalTitle);
   const hasPreview = useHasPreview(task, batch);
   return (
@@ -244,7 +248,7 @@ export function TaskCard({
                 background: `var(--mantine-color-${line.color}-filled)`,
               }}
             />
-            {/* A refusal's reason and a failure's line are shown whole: each is the one thing the builder came to read. */}
+            {/* A refusal's reason, a failure's line and a blocked task's are shown whole: each is the one thing the builder came to read. */}
             <Tooltip
               label={line.detail}
               disabled={!line.detail}
@@ -256,7 +260,7 @@ export function TaskCard({
               <Text
                 size="sm"
                 fw={waiting ? 600 : 400}
-                {...(startNote?.kind === 'refused' || line.detail !== undefined
+                {...(startNote?.kind === 'refused' || blocked || line.detail !== undefined
                   ? {}
                   : { lineClamp: 2 })}
               >

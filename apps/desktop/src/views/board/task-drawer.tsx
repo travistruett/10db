@@ -978,8 +978,8 @@ function StatusLine({
       </Group>
       {held ? (
         <Text size="xs" c="dimmed">
-          Held: it keeps its worktree and takes no lane. Start it to queue it again, or Remove it to
-          delete its worktree and branch.
+          {task.blocked?.why ?? 'Held'}. It keeps its worktree and takes no lane. Start it to queue
+          it again, or Remove it to delete its worktree and branch.
         </Text>
       ) : null}
       {refusal !== null ? (
