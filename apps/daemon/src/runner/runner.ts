@@ -150,6 +150,7 @@ import {
   getWorkstream,
   getWorkstreamRow,
   handoffForSession,
+  handoffsOfStep,
   insertDeviation,
   insertEvidence,
   appendRetryLimitFindings,
@@ -264,7 +265,15 @@ import {
   type LinearSnapshot,
 } from '../linear';
 import { linksForSession, placeAttachments } from '../attachments';
-import { handoffStands, nextUnaskedRun, workLeftIn, type UnaskedRun } from './handoff-rule';
+import {
+  handoffStands,
+  nextUnaskedRun,
+  NoProgressMove,
+  noProgressMove,
+  noProgressRun,
+  workLeftIn,
+  type UnaskedRun,
+} from './handoff-rule';
 import {
   BandAction,
   bandLine,
@@ -4922,6 +4931,29 @@ export function createRunner(opts: RunnerOptions): Runner {
         setSessionLimitShare(ctx, session.id, rise);
       });
     };
+    /** The step's hand-offs so far, oldest first, read from the table. */
+    const stepHandoffs = () => handoffsOfStep(db, getWorkstreamRow(db, id));
+    /** What the step's hand-offs call for. */
+    const noProgress = () => {
+      const { before, inStep } = stepHandoffs();
+      return noProgressMove(inStep, before);
+    };
+    /** Set at the first reading: the session is the one a step that made no progress is given room in. */
+    let relaxed = false;
+    /** Why a step that kept handing off on its context with nothing changed stops. */
+    const handoffLoopMessage = (): string => {
+      const { before, inStep } = stepHandoffs();
+      const run = noProgressRun(inStep, before);
+      const peaks = run.flatMap((h) =>
+        h.peakContextTokens === null ? [] : [Math.round(h.peakContextTokens / 1000)],
+      );
+      const used =
+        peaks.length === 0
+          ? 'a session has too little room'
+          : `each session used ${String(Math.min(...peaks))}-${String(Math.max(...peaks))}k tokens`;
+      const role = currentStep(getWorkstreamRow(db, id)).role;
+      return `The ${role} step handed off ${String(run.length)} times on its context line without changing a file or committing, even with the line raised once: ${used}. The task likely needs more reading than a session has room for: split it or trim what it reads first.`;
+    };
     /**
      * Picks, at the session's first reading, whether it runs its workstream's band. True when the arm
      * names a band this session can't run, so the workstream is marked percent.
@@ -5941,8 +5973,12 @@ export function createRunner(opts: RunnerOptions): Runner {
                 });
               });
             // The first reading says how large the window is, so it settles how the session is told.
-            const leftBand = first && chooseBand(event.maxTokens);
-            const band = rulingBand();
+            // A step whose sessions keep handing off on their context with nothing changed is given room
+            // once: the setup lines and no band. The hand-offs are read from the table, so a restart
+            // keeps the relaxed line.
+            if (first) relaxed = noProgress() !== NoProgressMove.GoOn;
+            const leftBand = first && !relaxed && chooseBand(event.maxTokens);
+            const band = relaxed ? null : rulingBand();
             if (band) {
               const line = bandLine(band.lines, event.totalTokens);
               takeBandStep(
@@ -5958,7 +5994,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               // has its working room measured from the baseline; a resumed session hands off where
               // the conversation it continues would.
               const { handoffAt, nudgeAt } =
-                setupPass === null
+                setupPass === null && !relaxed
                   ? handoffLines(project, st.briefingBaselinePct)
                   : SETUP_LANE_LINES;
               if (!st.handoffRequested && event.percentage >= handoffAt) {
@@ -6118,6 +6154,16 @@ export function createRunner(opts: RunnerOptions): Runner {
               break;
             }
             const recorded = handoffForSession(db, session.id);
+            if (recorded !== null && noProgress() === NoProgressMove.Stop) {
+              st.outcome = {
+                kind: 'refused',
+                failure: WorkstreamFailure.HandoffLoop,
+                message: handoffLoopMessage(),
+                providerSessionId: st.providerSessionId,
+              };
+              await handle.stop();
+              break;
+            }
             const resultRecorded = () =>
               currentStep(getWorkstreamRow(db, id)).result?.sessionId === session.id;
             // When a handoff starts a fresh session is `handoffStands`; the changes in the claims are
