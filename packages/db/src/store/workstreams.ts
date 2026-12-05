@@ -922,6 +922,28 @@ export function countMidSession(
 }
 
 /**
+ * The lanes and gates `countMidSession` counts for a drain (`waitingOnCard` false), each with its
+ * task's title.
+ */
+export function listLanesAtWork(
+  db: DbReader,
+): readonly { readonly id: WorkstreamId; readonly title: string }[] {
+  return db
+    .select({
+      id: schema.workstreams.id,
+      title: schema.tasks.title,
+      state: schema.workstreams.state,
+      gatePid: schema.workstreams.gatePid,
+    })
+    .from(schema.workstreams)
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
+    .where(inArray(schema.workstreams.state, [...ACTIVE_STATES]))
+    .all()
+    .filter((r) => LANE_STATES.includes(r.state) || r.gatePid !== null)
+    .map((r) => ({ id: r.id, title: r.title }));
+}
+
+/**
  * The batches being cut or shipped: the part of `countMidSession` that is no lane or gate. A separate
  * copy whose landing waits on the builder's folder runs nothing and has no end date, so it is parked,
  * not in flight: a drain must not wait on it.

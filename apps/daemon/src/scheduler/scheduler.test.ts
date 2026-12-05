@@ -167,10 +167,12 @@ function scheduler(
   waits?: ReturnType<typeof createQueueWaits>,
   claimWaits?: ClaimWaits,
   parks?: NonNullable<Parameters<typeof createScheduler>[0]['parks']>,
+  updateHold?: () => string | null,
 ) {
   return createScheduler({
     ...(parks ? { parks } : {}),
     ...(waits ? { waits } : {}),
+    ...(updateHold ? { updateHold } : {}),
     ...(claimWaits ? { awaitedClaims: () => claimWaits.awaitedClaims() } : {}),
     folderHold,
     keptWork,
@@ -305,9 +307,23 @@ describe('scheduler', () => {
     const waiting = queue();
     queue();
     held = true;
-    const s = scheduler({ global: 4 }, new Set([waiting.workstream.id]));
+    const waits = createQueueWaits({ state, clock });
+    const s = scheduler(
+      { global: 4 },
+      new Set([waiting.workstream.id]),
+      undefined,
+      waits,
+      undefined,
+      undefined,
+      () => '“Add billing”',
+    );
     expect(await s.tick()).toBe(0);
     expect(launched).toEqual([]);
+    // A hold for a waiting update names the update and what it waits on, not the busy Mac.
+    expect(waits.get(waiting.workstream.id)).toMatchObject({
+      kind: 'update',
+      line: expect.stringContaining('“Add billing”') as string,
+    });
     held = false;
     expect(await s.tick()).toBe(2);
   });
@@ -1893,6 +1909,7 @@ describe('pull-request delivery', () => {
         copiesOnTheirWay: () => 0,
         shapeTurns: () => [],
         gates: () => [],
+        waitsOn: () => '',
         waitLimitMs: () => 15 * 60_000,
         drain: { begin: () => undefined, end: () => undefined },
         pause: async () => {

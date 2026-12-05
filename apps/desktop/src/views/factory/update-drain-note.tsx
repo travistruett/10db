@@ -5,7 +5,7 @@ import { Link } from '@tanstack/react-router';
 import { useInstallNow, useSelfUpdate } from '../../daemon/self-update-queries';
 import { clockTime } from '../../shell/relative';
 import { SettingsSectionKey } from '../settings/sections';
-import { updateDeadline, updateWaitsFor } from '../settings/update-waits-for';
+import { INSTALL_NOW_CUTS_OFF, updateDeadline, updateWaitsFor } from '../settings/update-waits-for';
 
 const SHORT = 7;
 
@@ -13,14 +13,14 @@ const SHORT = 7;
 const DRAIN_LIMIT_MINUTES = 10;
 
 /**
- * What the pill says, the name it is announced by, the longer text behind it, its colour, and whether
- * Install Now has anything left to do: lanes already paused install without it.
+ * What the pill says, the name it is announced by, the longer text behind it, its colour, and what
+ * becomes of running steps, said above Install Now.
  */
 interface Note {
   readonly label: string;
   readonly text: string;
   readonly color: string;
-  readonly canInstallNow: boolean;
+  readonly runningSteps: string;
 }
 
 function noteFor(status: SelfUpdateStatusDto): Note | null {
@@ -32,9 +32,9 @@ function noteFor(status: SelfUpdateStatusDto): Note | null {
   if (status.draining && status.drainingSince !== null)
     return {
       label: 'Lanes Paused for Update',
-      text: `Lanes paused at ${clockTime(status.drainingSince)} to install the update to ${build}. What is running finishes first, then 10db restarts with the update and lanes resume. ${waitsFor}`,
+      text: `Lanes paused at ${clockTime(status.drainingSince)} to install the update to ${build}. What is running gets time to finish, then 10db restarts with the update and lanes resume. ${waitsFor}`,
       color: 'yellow',
-      canInstallNow: false,
+      runningSteps: INSTALL_NOW_CUTS_OFF,
     };
   const deadline = updateDeadline(status);
   if (deadline !== null)
@@ -42,15 +42,14 @@ function noteFor(status: SelfUpdateStatusDto): Note | null {
       label: 'Update Waiting',
       text: `An update to ${build} is ready. 10db installs it as soon as nothing is running. If it is still waiting at ${deadline}, lanes pause so it can install. ${waitsFor}`.trimEnd(),
       color: 'gray',
-      canInstallNow: true,
+      runningSteps: `Running steps get up to ${String(DRAIN_LIMIT_MINUTES)} minutes to finish.`,
     };
   return null;
 }
 
 /**
  * A pill in Factory's title row saying an update waits for an idle moment, or has paused lanes until it
- * installs; hovering it says why, what it waits for, and links to Update Settings. A waiting update's
- * card also has Install Now.
+ * installs; hovering it says why, what it waits for, links to Update Settings and has Install Now.
  */
 export function UpdateDrainNote() {
   const status = useSelfUpdate().data;
@@ -80,12 +79,10 @@ export function UpdateDrainNote() {
       <HoverCard.Dropdown>
         <Stack gap={6}>
           <Text size="xs">{note.text}</Text>
-          {note.canInstallNow ? (
-            <Text size="xs" c="dimmed">
-              {`Running steps get up to ${String(DRAIN_LIMIT_MINUTES)} minutes to finish.`}
-            </Text>
-          ) : null}
-          {note.canInstallNow && installNow.isError ? (
+          <Text size="xs" c="dimmed">
+            {note.runningSteps}
+          </Text>
+          {installNow.isError ? (
             <Text size="xs" c="red" role="alert">
               {installNow.error.message}
             </Text>
@@ -103,18 +100,16 @@ export function UpdateDrainNote() {
             >
               Update Settings
             </Anchor>
-            {note.canInstallNow ? (
-              <Button
-                variant="default"
-                size="xs"
-                loading={installNow.isPending}
-                onClick={() => {
-                  installNow.mutate();
-                }}
-              >
-                Install Now
-              </Button>
-            ) : null}
+            <Button
+              variant="default"
+              size="xs"
+              loading={installNow.isPending}
+              onClick={() => {
+                installNow.mutate();
+              }}
+            >
+              Install Now
+            </Button>
           </Group>
         </Stack>
       </HoverCard.Dropdown>

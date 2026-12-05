@@ -89,9 +89,12 @@ export const SelfUpdateStatusDto = z.object({
    * checkout return or cleanup) counted in `working`, and `shapes` names the shaping conversations
    * whose turn is under way and counted there too: what remains of `working` is the lanes and gates
    * on the Board. A builder can then be told where to look for what the update waits for.
+   * `steps` names, by task title, the lanes and gates that run, leaving out a lane that waits at a
+   * hold.
    */
   midSession: z.object({
     working: z.number().int().min(0),
+    steps: z.array(z.string()),
     waitingOnCard: z.number().int().min(0),
     batches: z.number().int().min(0),
     jobs: z.number().int().min(0),
@@ -119,6 +122,12 @@ export const SELF_UPDATE_SWITCH = 'Update 10db by itself';
  * quitting ends the session whatever the session does.
  */
 export const SHAPE_HOLD_WAY_OUT = `If it is stuck, open the conversation and press Stop. If that does not end it, turn ${SELF_UPDATE_SWITCH} off in Settings, which starts lanes again without the update, or quit 10db.`;
+
+/**
+ * What every word of an update's hold says the builder can do: the daemon's waits and status line,
+ * and Settings. A running gate is the one thing Install Now does not cut off.
+ */
+export const INSTALL_NOW_ENDS_WAIT = 'Install Now ends the wait once any running check finishes';
 
 /** The longest wait limit: a day. */
 export const MAX_SELF_UPDATE_WAIT_MINUTES = 1440;

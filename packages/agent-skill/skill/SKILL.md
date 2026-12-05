@@ -122,10 +122,11 @@ instead of guessing.
 - **Find out why nothing starts** with `status`. It says `Holding new work: yes` with one `hold` line each:
   `load` (the Mac is overloaded; the busiest programs are named), `disk` (free disk is under the floor), `memory`
   (memory pressure, or the container engine is short), `lane_cap` (every lane is taken; not an error, queued work
-  starts as lanes free), `drain` (an update waits for running work to finish) and `models` (an account's queued
-  work waits for its model list). Holds end by themselves: never kill processes or change Capacity from here, and
-  tell the user what holds and for how long it is likely to. With no hold and tasks still queued, read
-  `workstream <id>`'s `waiting`. A drain that began a moment ago may not show yet.
+  starts as lanes free), `drain` (an update waits for a quiet moment, or holds new work until running work
+  finishes: the line then names the running steps and says Install Now ends the wait) and `models` (an account's
+  queued work waits for its model list). Holds end by themselves: never kill processes or change Capacity from
+  here, and tell the user what holds and for how long it is likely to. Install Now is the user's to press: it cuts
+  off running steps. With no hold and tasks still queued, read `workstream <id>`'s `waiting`.
 
 ## Edit, remove, start, order and land
 
