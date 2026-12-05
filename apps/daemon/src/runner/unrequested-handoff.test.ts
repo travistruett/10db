@@ -156,6 +156,9 @@ describe('a handoff written below the threshold', () => {
             // A fresh session's first reading is its briefing's baseline; the second passes the line.
             { do: 'context', percentage: 5 },
             { do: 'context', percentage: 90 },
+            // Work committed with it: three hand-offs with nothing changed would end the run.
+            write('src/api/e.txt'),
+            commit('op-unreq-13', ['src/api/e.txt']),
             handOff('op-unreq-asked'),
             turn,
           ],

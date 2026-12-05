@@ -11,7 +11,7 @@ import {
   type StepPosition,
   type WorkstreamId,
 } from '@10db/contracts';
-import { and, desc, eq, gt } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 
@@ -96,4 +96,23 @@ export function latestHandoffForStep(
     .limit(1)
     .get();
   return row?.handoff ?? null;
+}
+
+/** A handoff with the cause 10db recorded for it; null on one written before causes were kept. */
+export type CausedHandoff = HandoffDto & { readonly cause: HandoffCause | null };
+
+/** The workstream's handoffs written at or after `sinceIso`, oldest first, each with its cause. */
+export function handoffsSince(
+  db: DbReader,
+  workstreamId: WorkstreamId,
+  sinceIso: string,
+): readonly CausedHandoff[] {
+  return db
+    .select()
+    .from(schema.handoffs)
+    .where(
+      and(eq(schema.handoffs.workstreamId, workstreamId), gte(schema.handoffs.createdAt, sinceIso)),
+    )
+    .orderBy(asc(schema.handoffs.createdAt), asc(schema.handoffs.id))
+    .all();
 }

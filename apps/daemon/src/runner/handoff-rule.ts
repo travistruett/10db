@@ -1,4 +1,4 @@
-import type { HandoffDto } from '@10db/contracts';
+import { HandoffCause, type HandoffDto } from '@10db/contracts';
 
 /** What the runner knows at a turn end with a handoff recorded. */
 export interface HandoffFacts {
@@ -49,4 +49,33 @@ export function nextUnaskedRun(
 ): { readonly run: UnaskedRun; readonly atLimit: boolean } {
   const count = run !== null && run.gitHead === gitHead ? run.count + 1 : 1;
   return { run: { gitHead, count }, atLimit: count >= UNASKED_HANDOFF_LIMIT };
+}
+
+/** Context or unasked hand-offs in a row with no changed file and no commit before the run's line is raised once. */
+export const NO_PROGRESS_HANDOFF_LIMIT = 3;
+
+/** What a recorded handoff says about progress. */
+export interface HandoffProgress {
+  readonly cause: HandoffCause | null;
+  readonly gitChangedFiles: readonly string[];
+  readonly gitCommits: readonly string[];
+}
+
+export const NoProgressMove = { GoOn: 'go_on', Relax: 'relax', Stop: 'stop' } as const;
+export type NoProgressMove = (typeof NoProgressMove)[keyof typeof NoProgressMove];
+
+/**
+ * What the step's hand-offs so far, oldest first, call for. Only context and unasked hand-offs count, since
+ * the others (a band checkpoint, an account, a park, a compaction, a conflict) are 10db's own asks; they
+ * neither count nor break the count. A hand-off with a changed file or a commit ends the count.
+ */
+export function noProgressMove(stepHandoffs: readonly HandoffProgress[]): NoProgressMove {
+  let count = 0;
+  for (const handoff of stepHandoffs) {
+    if (handoff.gitChangedFiles.length > 0 || handoff.gitCommits.length > 0) count = 0;
+    else if (handoff.cause === HandoffCause.Context || handoff.cause === HandoffCause.Unasked)
+      count += 1;
+  }
+  if (count > NO_PROGRESS_HANDOFF_LIMIT) return NoProgressMove.Stop;
+  return count === NO_PROGRESS_HANDOFF_LIMIT ? NoProgressMove.Relax : NoProgressMove.GoOn;
 }
