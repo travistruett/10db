@@ -7,11 +7,12 @@ import {
   DecisionRule,
   decisionDetail,
   EventType,
-  filedFollowUpLines,
-  FOLLOW_UPS_HEADING,
   InvalidError,
+  blockingFindings,
+  findingsRefusal,
   KnowledgeKindFilter,
   MAX_FOLLOW_UPS,
+  MAX_STEP_FINDINGS,
   MAX_STEP_SUMMARY,
   McpToolName,
   McpToolOutputs,
@@ -24,6 +25,8 @@ import {
   PROPOSAL_ATTACH_FILES,
   PROPOSAL_ATTACH_TASK_DETAIL,
   REVIEW_ROLES,
+  reviewRound,
+  Verdict,
   StoryStatus,
   refuseRigorBelowKinds,
   RigorBelowKindError,
@@ -173,7 +176,6 @@ import {
 import { queuedBehind } from './claim-deadlock-pairs';
 import { parkOnClaim } from './claim-parks';
 import { reportClaimDeadlock } from './claim-deadlock-report';
-import { matchEarlierFollowUps } from './follow-up-match';
 import { ownerNamedIn, resolveLaneOwner } from './lane-owner';
 import { heldNote, overlappingNotNow } from './not-now-match';
 import { holdOnCard, readCardTextDependsOn } from './prerequisite-holds';
@@ -366,21 +368,6 @@ function leavesIn(
     leaves: false,
     why: "Nothing was left uncommitted: this copy is this task's alone, so every change in it is this task's. Commit it, or undo it if it doesn't belong.",
   };
-}
-
-/**
- * What an earlier complete_step call said about a follow-up it filed, without the line naming the task it
- * was found in, which every follow-up of the step shares. Empty when the task row is gone.
- */
-function filedDescription(db: DbReader, taskId: TaskId): string {
-  try {
-    const description = getTask(db, taskId).description;
-    const at = description.indexOf('\n\n');
-    return at === -1 ? description : description.slice(at + 2);
-  } catch (error) {
-    if (error instanceof NotFoundError) return '';
-    throw error;
-  }
 }
 
 type In<K extends McpToolName> = z.output<(typeof McpToolInputs)[K]>;
@@ -1834,9 +1821,9 @@ export function createToolHandlers(
         const row = getWorkstreamRow(ctx.tx, workstreamId);
         const step = currentStep(row);
         if (step.role === StepRole.Implement && step.plansFirst === true) {
-          if (input.followUps.length > 0)
+          if (input.followUps.length > 0 || input.findings.length > 0)
             throw new InvalidError(
-              'Only a review, plan review or QA step files follow-up tasks; leave followUps out of your plan.',
+              'Only a review, plan review or QA step sends findings; leave findings and followUps out of your plan.',
             );
           const plan = { summary: input.summary, verdict: null, sessionId, at: ctx.now };
           patchWorkstream(ctx, workstreamId, null, {
@@ -1867,54 +1854,35 @@ export function createToolHandlers(
         const verdict = REVIEW_ROLES.includes(step.role) ? input.verdict : null;
         if (input.followUps.length > 0 && !REVIEW_ROLES.includes(step.role))
           throw new InvalidError(
-            'Only a review, plan review or QA step files follow-up tasks; leave followUps out of a plan.',
+            'Only a review, plan review or QA step sends follow-ups; leave followUps out of a plan.',
           );
-        // The step's result lists every follow-up it has filed. A later call replaces the notes but
-        // carries that list forward, and the list is what bounds the step: complete_step may file at
-        // most MAX_FOLLOW_UPS in all, however many times it is called or by which session.
-        const kept = filedFollowUpLines(step.result?.summary ?? '');
-        // An earlier session that used this opId has already filed its follow-ups. This call is a
-        // retry or a rerun of it, so a follow-up that repeats one of those, by its title or by its words
-        // when a session that never saw the first one's text reworded it, is that one: the reply names
-        // it again but it is not filed twice. Each earlier follow-up matches at most one input.
-        const alreadyFiled = earlier
-          ? McpToolOutputs.complete_step.parse(earlier.result).followUps
-          : [];
-        const repeats = matchEarlierFollowUps(
-          input.followUps,
-          alreadyFiled.map((f) => ({
-            title: f.title,
-            description: filedDescription(ctx.tx, f.taskId),
-          })),
-        );
-        const toFile = input.followUps.filter((_, n) => repeats[n] === -1);
-        // Only a call that files something is bounded. The list is read back from the notes, so notes that
-        // hold their own "Follow-up tasks filed:" lines can make it look longer than what was filed; a
-        // call that files nothing must still be able to replace such a result.
-        if (toFile.length > 0 && kept.length + toFile.length > MAX_FOLLOW_UPS)
-          throw new InvalidError(
-            `A step can file at most ${String(MAX_FOLLOW_UPS)} follow-up tasks through complete_step and this step's result already lists ${String(kept.length)}. Send at most ${String(Math.max(0, MAX_FOLLOW_UPS - kept.length))} followUps, and put the rest in your notes.`,
-          );
-        const newlyFiled = toFile.map((followUp) => {
-          const task = insertFollowUpTask(ctx, row.taskId, followUp);
-          return { taskId: task.id, title: task.title };
+        // A review's follow-ups are findings that do not block; no task is filed for them.
+        const rejections = step.earlier.filter((r) => r.verdict === Verdict.Reject);
+        const newestRejection = rejections.at(-1);
+        const refusal = findingsRefusal({
+          role: step.role,
+          verdict,
+          findings: input.findings,
+          round: reviewRound(step),
+          earlierBlockers: newestRejection ? blockingFindings(newestRejection).length : 0,
         });
-        // The stored reply keeps every filing under this opId, so a later reuse still matches them.
-        const filed = [...alreadyFiled, ...newlyFiled];
-        // The builder finds the follow-ups from the step's result, so they are written into it. Only
-        // this run's go in, which is what the check above bounds: a filing of a round before the step
-        // was entered again stays in the result that round left in `earlier`, and carrying it in
-        // could take the list past the bound and refuse a later call that files nothing.
-        const listed = [...kept, ...newlyFiled.map((f) => `- ${f.taskId} ${f.title}`)];
-        const summary =
-          listed.length === 0
-            ? input.summary
-            : [input.summary, '', FOLLOW_UPS_HEADING, ...listed].join('\n');
-        // Throwing here rolls back the tasks filed above.
-        if (summary.length > MAX_STEP_SUMMARY)
+        if (refusal !== null) throw new InvalidError(refusal);
+        const findings = [
+          ...input.findings,
+          ...input.followUps.map((followUp) => ({
+            blocking: false,
+            location: null,
+            text: `${followUp.title}: ${followUp.description}`.slice(0, 600),
+            earlier: null,
+            fromFix: false,
+            newRisk: null,
+          })),
+        ];
+        if (findings.length > MAX_STEP_FINDINGS)
           throw new InvalidError(
-            `Your notes and the list of follow-up tasks this step has filed, which 10db adds to them, are over ${String(MAX_STEP_SUMMARY)} characters; send shorter notes.`,
+            `A step records at most ${String(MAX_STEP_FINDINGS)} findings; send the most important ones.`,
           );
+        const summary = input.summary;
         // Only a Review or QA step reads a diff, so only theirs checks watchpoint files; a plan review's are dropped.
         const watchpointNotes =
           (step.role === StepRole.Review || step.role === StepRole.Qa) &&
@@ -1935,6 +1903,7 @@ export function createToolHandlers(
           at: ctx.now,
           ...(watchpointNotes === null ? {} : { watchpointNotes }),
           ...(builderCalls === null ? {} : { builderCalls }),
+          ...(findings.length === 0 ? {} : { findings }),
         };
         patchWorkstream(ctx, workstreamId, null, {
           steps: row.steps.map((s, i) => (i === row.stepIndex ? { ...s, result } : s)),
@@ -1947,10 +1916,12 @@ export function createToolHandlers(
             stepIndex: row.stepIndex,
             role: step.role,
             verdict,
-            followUps: newlyFiled.map((f) => f.taskId),
+            followUps: [],
+            blocking: findings.filter((f) => f.blocking).length,
+            nonBlocking: findings.filter((f) => !f.blocking).length,
           },
         });
-        const reply = { instruction: 'Recorded. End your turn now.', followUps: filed };
+        const reply = { instruction: 'Recorded. End your turn now.', followUps: [] };
         if (!earlier) return record('complete_step', input.opId, reply, ctx);
         replaceToolOp(ctx, {
           workstreamId,

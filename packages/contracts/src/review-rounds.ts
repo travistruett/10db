@@ -1,6 +1,11 @@
 import { z } from 'zod';
-import { StepRole } from './states';
-import { FOLLOW_UPS_HEADING, type StepResult, type WorkstreamStep } from './steps';
+import { REVIEW_ROLES, StepRole, Verdict } from './states';
+import {
+  FOLLOW_UPS_HEADING,
+  type StepFinding,
+  type StepResult,
+  type WorkstreamStep,
+} from './steps';
 
 /** Times the gate or the builder may send the work back. */
 export const FIX_ATTEMPT_LIMIT = 3;
@@ -139,6 +144,78 @@ export function reviewRounds(steps: readonly WorkstreamStep[]): ReviewRound[] {
   );
   // Reversed first, so rounds stamped in the same instant stay newest first (the sort is stable).
   return rounds.reverse().sort((a, b) => b.result.at.localeCompare(a.result.at));
+}
+
+/** The round a review step is on: one more than the rejections it has already given. */
+export function reviewRound(step: WorkstreamStep): number {
+  return 1 + step.earlier.filter((result) => result.verdict === Verdict.Reject).length;
+}
+
+/**
+ * The blocking findings of a result: the structured ones, or for a row stored without them, every
+ * parsed finding of a rejection (an approval has none).
+ */
+export function blockingFindings(result: StepResult): StepFinding[] {
+  if (result.findings !== undefined && result.findings.length > 0)
+    return result.findings.filter((finding) => finding.blocking);
+  if (result.verdict !== Verdict.Reject) return [];
+  return parseFindings(result.summary).map((finding) => ({
+    blocking: true,
+    location: finding.location,
+    text: finding.text,
+    earlier: null,
+    fromFix: false,
+    newRisk: null,
+  }));
+}
+
+/** The findings a reviewer sorted as not blocking; a result stored without findings has none. */
+export function nonBlockingFindings(result: StepResult): StepFinding[] {
+  return (result.findings ?? []).filter((finding) => !finding.blocking);
+}
+
+/**
+ * Why a review's findings are refused, or null when they stand. The first rule that matches wins, and
+ * each answer names the finding it is about, so the reviewer can correct it and call again.
+ */
+export function findingsRefusal(input: {
+  readonly role: StepRole;
+  readonly verdict: Verdict | null;
+  readonly findings: readonly StepFinding[];
+  readonly round: number;
+  readonly earlierBlockers: number;
+}): string | null {
+  const { findings, round } = input;
+  if (!REVIEW_ROLES.includes(input.role))
+    return findings.length > 0 ? 'Only a review, plan review or QA step sends findings.' : null;
+  const numbered = findings.map((finding, n) => ({ finding, number: String(n + 1) }));
+  const blockers = numbered.filter(({ finding }) => finding.blocking);
+  if (input.verdict === Verdict.Reject && blockers.length === 0)
+    return 'A rejection needs at least one finding with blocking: true; approve if nothing blocks.';
+  const first = blockers[0];
+  if (input.verdict === Verdict.Approve && first)
+    return `An approval cannot carry a blocking finding; reject, or mark finding ${first.number} blocking: false.`;
+  const unscoped =
+    round >= 2
+      ? blockers.find(
+          ({ finding }) => finding.earlier === null && !finding.fromFix && finding.newRisk === null,
+        )
+      : undefined;
+  if (unscoped)
+    return `Finding ${unscoped.number} blocks without saying why on round ${String(round)}; set earlier, fromFix or newRisk, or mark it blocking: false.`;
+  for (const { finding, number } of numbered) {
+    if (finding.earlier === null) continue;
+    if (round < 2)
+      return `Finding ${number} names an earlier finding, but this is round 1; leave earlier out.`;
+    if (finding.earlier > input.earlierBlockers)
+      return `Finding ${number} names earlier finding ${String(finding.earlier)}, but your earlier rejection had ${String(input.earlierBlockers)} blocking findings.`;
+  }
+  const stray = numbered.find(
+    ({ finding }) => !finding.blocking && (finding.earlier !== null || finding.newRisk !== null),
+  );
+  if (stray)
+    return `Finding ${stray.number} is not blocking, so it cannot set earlier or newRisk; leave them out.`;
+  return null;
 }
 
 /** The `detail` key of a failed workstream's card when a reviewer's rejection ended it. */
