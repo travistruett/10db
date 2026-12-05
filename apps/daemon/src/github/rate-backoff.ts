@@ -49,6 +49,27 @@ export function backoffOf(readings: readonly RateReading[], now: number): Backof
 }
 
 /**
+ * Whether a background look at GitHub with no earlier answer to give instead may run now, the last at
+ * `lastAt`: always at the usual pace, never while held, and while slowed only once `readEvery` has
+ * passed.
+ */
+export function mayRead(
+  intervalMs: number,
+  backoff: Backoff,
+  lastAt: number | null,
+  now: number,
+): boolean {
+  switch (backoff.pace) {
+    case GithubPace.Normal:
+      return true;
+    case GithubPace.Hold:
+      return false;
+    case GithubPace.Slow:
+      return lastAt === null || now - lastAt >= readEvery(intervalMs, backoff, lastAt);
+  }
+}
+
+/**
  * How long to leave between two background reads usually `intervalMs` apart: never shorter than that,
  * and never past the reset only to stay slow.
  */

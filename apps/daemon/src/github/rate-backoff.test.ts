@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { backoffOf, GithubPace, RateResource, readEvery, type RateReading } from './rate-backoff';
+import {
+  backoffOf,
+  GithubPace,
+  mayRead,
+  RateResource,
+  readEvery,
+  type RateReading,
+} from './rate-backoff';
 
 const NOW = 1_000_000;
 const at = (
@@ -44,6 +51,19 @@ describe('backoffOf', () => {
     expect(backoffOf([at(RateResource.Core, 0, NOW + 600_000, 0)], NOW)).toEqual({
       pace: GithubPace.Normal,
     });
+  });
+});
+
+describe('mayRead', () => {
+  it('lets a look run at the usual pace, spaces it when slowed, and refuses it when held', () => {
+    const until = NOW + 3_600_000;
+    const slow = { pace: GithubPace.Slow, until } as const;
+    expect(mayRead(60_000, { pace: GithubPace.Normal }, NOW - 1, NOW)).toBe(true);
+    expect(mayRead(60_000, slow, null, NOW)).toBe(true);
+    expect(mayRead(60_000, slow, NOW - 299_999, NOW)).toBe(false);
+    expect(mayRead(60_000, slow, NOW - 300_000, NOW)).toBe(true);
+    // Held, not even a first look runs.
+    expect(mayRead(60_000, { pace: GithubPace.Hold, until }, null, NOW)).toBe(false);
   });
 });
 
