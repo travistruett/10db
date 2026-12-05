@@ -10,6 +10,7 @@ import {
   daemonOptionsFromEnv,
   startDaemon,
   STOP_DEADLINE_MS,
+  stopWhenGone,
   stopWithin,
   WorktreeRootError,
 } from './daemon';
@@ -286,6 +287,13 @@ try {
   };
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
+  // Only a run from source: the installed app's daemon is its shell's to stop, and its folders are the builder's.
+  if (build === null) {
+    stopWhenGone([import.meta.dirname, dataDir], (gone) => {
+      console.error(`10db daemon: ${gone} is gone; stopping`);
+      shutdown();
+    });
+  }
   // Serving now: EOF stops the daemon as if told to.
   if (env.TENDB_PARENT_STDIN === '1') {
     process.stdin.off('end', shellLeftDuringStart);
