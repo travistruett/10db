@@ -683,12 +683,9 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       opts.waits.record(id, wait.endless || !ws ? wait : (endlessWait(reads, ws) ?? wait));
     };
     try {
-      if (opts.held?.()) {
-        for (const ws of queued)
-          if (!opts.runner.isRunning(ws.id)) found(ws.id, queueWait.machine());
-        return 0;
-      }
-      return launchLine(reads, snapshot, found, launchedIds);
+      // While the Mac is held for load only the work the builder is watching in the UI Workbench starts
+      // (a pass's pages and its copy's setup), as far as the lane caps allow: one lane of a pass.
+      return launchLine(reads, snapshot, found, launchedIds, opts.held?.() === true);
     } finally {
       if (opts.waits) {
         opts.waits.retain(queued.map((w) => w.id).filter((id) => !launchedIds.has(id)));
@@ -702,6 +699,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     snapshot: CheckoutSnapshot,
     found: (id: WorkstreamId, wait: FoundWait) => void,
     launchedIds: Set<WorkstreamId>,
+    loadHeld: boolean,
   ): number {
     const signingIn = opts.connecting?.()?.accountId ?? null;
     const lanes = countLanes(db);
@@ -787,6 +785,14 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     // Open passes whose page this tick held for Your folder being off the pass's branch.
     const folderHeld = new Set<PassId>();
     for (const ws of line) {
+      // Under a load hold a pass has one lane at most: a page waits for the pass's running one.
+      if (loadHeld) {
+        const heldPass = reads.passOf(reads.task(ws.taskId));
+        if (watched(ws) !== 0 || (heldPass !== undefined && (byPass.get(heldPass.id) ?? 0) > 0)) {
+          if (!opts.runner.isRunning(ws.id)) found(ws.id, queueWait.machine());
+          continue;
+        }
+      }
       const overCaps = awaited.has(ws.id);
       // At the daemon-wide cap ordinary work waits, unless a warm pass session could close for it;
       // a page goes on to say it waits. The room check below decides either.
