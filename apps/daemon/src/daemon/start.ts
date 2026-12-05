@@ -785,15 +785,21 @@ export interface DaemonOptions {
    */
   readonly caps?: { readonly global: number };
   /**
+   * The monitors that read the whole Mac: the load guard, the file-event probe and the hand-made worktree
+   * look. Off unless given, so a test never reads the runner's machine; the entry point turns them on for
+   * the bundled daemon, or with `TENDB_MONITORS=on`. A given `load` starts the guard by itself.
+   */
+  readonly monitors?: boolean;
+  /**
    * Watch free disk and hold new lanes below the Capacity floor. Off unless given, so a test never
-   * reads the runner's disk; the entry point turns it on unless `TENDB_DISK=off`. `freeBytes`
-   * replaces the volume read (tests); absent, it reads the volume the worktree root is on.
+   * reads the runner's disk; the entry point turns it on with `monitors`, unless `TENDB_DISK=off`.
+   * `freeBytes` replaces the volume read (tests); absent, it reads the volume the worktree root is on.
    */
   readonly disk?: { readonly freeBytes?: () => number | null };
   /**
    * Watch memory pressure and the container engine's free memory and hold new lanes while it is short.
-   * Off unless given, so a test never reads the runner's memory; the entry point turns it on unless
-   * `TENDB_DISK=off`. `pressure` and `engine` replace the reads (tests).
+   * Off unless given, so a test never reads the runner's memory; the entry point turns it on with
+   * `monitors`, unless `TENDB_DISK=off`. `pressure` and `engine` replace the reads (tests).
    */
   readonly memory?: {
     readonly pressure?: () => Promise<number | null>;
@@ -2305,7 +2311,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           logger,
           clock,
           watch: opts.watch ?? systemWatch,
-          probeDir: join(opts.dataDir, 'file-event-probe'),
+          ...(opts.monitors === true ? { probeDir: join(opts.dataDir, 'file-event-probe') } : {}),
         });
   const sharingSettings = createSharingSettings(state);
   const keepAwake = createKeepAwake({
@@ -3724,10 +3730,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     ...(opts.prWatchIntervalMs ? { intervalMs: opts.prWatchIntervalMs } : {}),
     budget: githubBudget,
     // A merged pull request's local branch goes in the round that reads the merge. Then, now and
-    // then, the builder's hand-made worktrees whose pull request merged are offered for removal.
+    // then, with `monitors`, the builder's hand-made worktrees whose pull request merged are offered
+    // for removal: that look reads every process's working directory.
     afterRound: async (signal) => {
       await removeMergedBranches(delivery, signal);
-      await lookAtHandMadeFolders(signal);
+      if (opts.monitors === true) await lookAtHandMadeFolders(signal);
     },
   });
   const unsubscribePrWatch = subscribePrWatch(bus, prWatch);
@@ -5035,7 +5042,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   statusSweep.start();
   gateCrashSweep.start();
   createdScheduler.requestTick();
-  loadGuard.start();
+  // A guard never started holds nothing. A test that gives its own reads wants it sampling.
+  if (opts.monitors === true || opts.load !== undefined) loadGuard.start();
   memoryHold.start();
   prWatch.start();
   // After recovery: each workspace's watch first looks for the posts its sends left mid-flight, then reads replies.
