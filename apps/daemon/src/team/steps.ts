@@ -169,9 +169,10 @@ export function insertJoinedWorkstream(
   taskId: TaskId,
   plan: StepPlanDto,
   batchId: BatchId,
+  opts: { readonly selfStarted?: boolean } = {},
 ): WorkstreamDto {
   const earlier = listWorkstreams(ctx.tx, { batchId }).filter((run) => run.taskId === taskId);
-  const ws = insertPlannedWorkstream(ctx, taskId, plan, batchId);
+  const ws = insertPlannedWorkstream(ctx, taskId, plan, batchId, opts);
   const revert = revertOfRuns(
     earlier.map((run) => ({ notice: run.notice, evidence: listEvidence(ctx.tx, run.id) })),
   );
@@ -218,9 +219,13 @@ export function actionEntering(ctx: WriteContext, row: WorkstreamRow, to: number
 }
 
 /** Starts a task in local delivery: its plan, then its workstream. */
-export function startTaskWithPlan(state: StateStore, taskId: TaskId): WorkstreamDto {
+export function startTaskWithPlan(
+  state: StateStore,
+  taskId: TaskId,
+  opts: { readonly selfStarted?: boolean } = {},
+): WorkstreamDto {
   const plan = planForStart(state.db, taskId);
-  return state.write((ctx) => insertPlannedWorkstream(ctx, taskId, plan, null));
+  return state.write((ctx) => insertPlannedWorkstream(ctx, taskId, plan, null, opts));
 }
 
 /** The nearest implement step before a read-only step; null for any other step, or when none is before it. */

@@ -96,6 +96,14 @@ import { cutWorktree, type CutTasks, type Plans } from './worktree-cut';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 import { reopenWhenWhole, reopenWorktreeBatch } from './worktree-repair';
 
+/**
+ * `selfStarted` marks a start 10db made by itself, so its runs count toward, and are held at, the
+ * project's daily ceiling. A start the builder or their agent asked for never passes it.
+ */
+export interface StartOptions {
+  readonly selfStarted?: boolean;
+}
+
 export interface BatchStarter {
   /**
    * Starts the tasks by each one's placement: the tasks in Your folder join the project's OPEN shared
@@ -104,7 +112,7 @@ export interface BatchStarter {
    * placement. Answers at once with the batches made or joined; git and gh checks finish in the
    * background, and their refusals are cards (batch delivery spec §5, task placement spec §5).
    */
-  startBatch(projectId: ProjectId, input: BatchStartInput): BatchDto[];
+  startBatch(projectId: ProjectId, input: BatchStartInput, opts?: StartOptions): BatchDto[];
   /**
    * One task in a local project that works in a separate copy: a new batch of its own, cut at once, or,
    * while the project has as many copies at work as its lane cap allows, held until one ships or is
@@ -112,7 +120,7 @@ export interface BatchStarter {
    * task in a pull-request project: in Your folder, a member of the open shared batch or a new
    * one titled after it; in a separate copy, always a new batch of its own.
    */
-  startTask(taskId: TaskId): BatchDto;
+  startTask(taskId: TaskId, opts?: StartOptions): BatchDto;
   /**
    * Cuts, for each local project with none in progress, its oldest waiting copy, and drops a waiting
    * copy none of whose tasks is left. Called whenever a batch or a run changes and after startup
@@ -185,6 +193,34 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
    * finish, so this closes the window instead. It ends with the process, as the join's job does.
    */
   const joining = new Set<TaskId>();
+  /**
+   * The tasks of a start 10db made by itself whose runs are not written yet. Each insert takes its
+   * task's mark once, so the run is `selfStarted`; a refused start, or a join that ends without
+   * starting fresh, forgets it, so a later start by the builder is never marked. It ends with the
+   * process, as a pending join does; a recut keeps the runs already written, mark and all.
+   */
+  const ownStarts = new Set<TaskId>();
+
+  const own = (taskId: TaskId): StartOptions =>
+    ownStarts.delete(taskId) ? { selfStarted: true } : {};
+
+  function forgetOwn(taskIds: Iterable<TaskId>): void {
+    for (const id of taskIds) ownStarts.delete(id);
+  }
+
+  /** Runs a start with its tasks marked when 10db made it by itself; a refusal forgets the marks it set. */
+  function asOwn<T>(taskIds: readonly TaskId[], opts: StartOptions | undefined, start: () => T): T {
+    if (opts?.selfStarted !== true) return start();
+    // A mark already held belongs to a pending join of an earlier start, which keeps it.
+    const added = taskIds.filter((id) => !ownStarts.has(id));
+    for (const id of added) ownStarts.add(id);
+    try {
+      return start();
+    } catch (error) {
+      forgetOwn(added);
+      throw error;
+    }
+  }
 
   /** Queues a join, holding its tasks in `joining` until it writes or refuses. */
   function queueJoin(
@@ -196,11 +232,13 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
   ): void {
     for (const task of tasks) joining.add(task.id);
     ctx.jobs.run(jobKey(batch, JobQueue.Cut), async (signal) => {
-      let outcome: JoinOutcome;
+      let outcome: JoinOutcome = JoinOutcome.Done;
       try {
         outcome = await join(batch.id, tasks, plans, inBatch, signal, goal);
       } finally {
         for (const task of tasks) joining.delete(task.id);
+        // A fresh start writes the runs itself and takes the marks then.
+        if (outcome !== JoinOutcome.StartFresh) forgetOwn(tasks.map((t) => t.id));
       }
       if (outcome === JoinOutcome.StartFresh) startFresh(batch, tasks);
     });
@@ -220,6 +258,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         left.id,
       );
     } catch (error) {
+      forgetOwn(tasks.map((t) => t.id));
       ctx.logger.warn({ projectId, err: error }, 'a task that left a goal join did not start');
       // A refusal for unfinished dependencies has raised its own card already.
       if (error instanceof UnfinishedDependenciesError) return;
@@ -358,7 +397,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       ),
     );
     if (joined) {
-      ctx.state.write((w) => insertPlannedWorkstream(w, task.id, plan, joined.id));
+      ctx.state.write((w) => insertPlannedWorkstream(w, task.id, plan, joined.id, own(task.id)));
       return joined;
     }
     const queued =
@@ -375,7 +414,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         ...target,
         worktreePath: worktreePathFor(root, project, batchBranchName(task.title, id)),
       });
-      insertPlannedWorkstream(w, task.id, plan, id);
+      insertPlannedWorkstream(w, task.id, plan, id, own(task.id));
       insertLocalCopy(w, {
         batchId: id,
         teardownCommand,
@@ -431,8 +470,11 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       ),
     );
     ctx.state.write((w) => {
+      // A run 10db started by itself keeps its mark in Your folder.
+      const selfStarted = new Set<TaskId>();
       for (const run of listWorkstreams(w.tx, { batchId: batch.id })) {
         if (isTerminal(run.state) || !away.has(run.taskId)) continue;
+        if (getWorkstreamRow(w.tx, run.id).selfStarted) selfStarted.add(run.taskId);
         const own = unfit.get(run.taskId);
         transitionWorkstream(w, run.id, {
           to: WorkstreamState.Cancelled,
@@ -450,7 +492,14 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       for (const [id, reason] of unfit) {
         placeTaskByRule(w, id, { workspaceMode: WorkspaceMode.Shared, reason });
         const plan = plans.get(id);
-        if (plan) insertPlannedWorkstream(w, id, plan, null);
+        if (plan)
+          insertPlannedWorkstream(
+            w,
+            id,
+            plan,
+            null,
+            selfStarted.has(id) ? { selfStarted: true } : {},
+          );
       }
       for (const card of cards) raiseIn(w, project.id, card);
     });
@@ -539,8 +588,10 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     launch(batch: BatchDto): void;
   }
 
-  function startBatch(projectId: ProjectId, raw: BatchStartInput): BatchDto[] {
-    return startBatchApart(projectId, raw, undefined);
+  function startBatch(projectId: ProjectId, raw: BatchStartInput, opts?: StartOptions): BatchDto[] {
+    return asOwn(BatchStartInput.parse(raw).taskIds, opts, () =>
+      startBatchApart(projectId, raw, undefined),
+    );
   }
 
   /**
@@ -827,7 +878,8 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
           title,
           ...(target ?? { baseBranch: project.baseBranch, autoMerge: true }),
         });
-        for (const [taskId, plan] of plans) insertPlannedWorkstream(w, taskId, plan, inserted.id);
+        for (const [taskId, plan] of plans)
+          insertPlannedWorkstream(w, taskId, plan, inserted.id, own(taskId));
         if (shipped) setBatchNotice(w, inserted.id, shipped);
         sameStart?.batches.add(inserted.id);
         return inserted;
@@ -882,7 +934,8 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
             ...target,
             worktreePath: worktreePathFor(root, project, batchBranchName(group.title, id)),
           });
-          for (const [taskId, plan] of groupPlans) insertPlannedWorkstream(w, taskId, plan, id);
+          for (const [taskId, plan] of groupPlans)
+            insertPlannedWorkstream(w, taskId, plan, id, own(taskId));
           if (shipped) setBatchNotice(w, id, shipped);
           sameStart.batches.add(id);
           return inserted;
@@ -1197,7 +1250,8 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       }
       if (reopening) {
         const opened = await reopenWhenWhole(ctx, batchId, 'a fix task joined', signal, (w) => {
-          for (const [taskId, plan] of plans) insertJoinedWorkstream(w, taskId, plan, batchId);
+          for (const [taskId, plan] of plans)
+            insertJoinedWorkstream(w, taskId, plan, batchId, own(taskId));
         });
         if (opened) resolveStartCards(db, ctx.inbox, project.id, plans.keys());
         else
@@ -1221,7 +1275,8 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
           if (goal) throw new GoalJoinStaleError();
           throw new ConflictError(`Batch "${now.title}" is ${now.state.toLowerCase()} now`);
         }
-        for (const [taskId, plan] of plans) insertJoinedWorkstream(w, taskId, plan, batchId);
+        for (const [taskId, plan] of plans)
+          insertJoinedWorkstream(w, taskId, plan, batchId, own(taskId));
       });
       resolveStartCards(db, ctx.inbox, project.id, plans.keys());
       ctx.onWorkQueued();
@@ -1235,11 +1290,12 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
 
   return {
     startBatch,
-    startTask(taskId) {
+    startTask(taskId, opts) {
       const task = getTask(db, taskId);
       const project = getProject(db, task.projectId);
-      if (isCopyTask(project, task)) return startLocalCopy(project, task);
-      const [batch] = startBatch(task.projectId, { title: task.title, taskIds: [taskId] });
+      if (isCopyTask(project, task))
+        return asOwn([taskId], opts, () => startLocalCopy(project, task));
+      const [batch] = startBatch(task.projectId, { title: task.title, taskIds: [taskId] }, opts);
       if (!batch) throw new InvalidError(`Task ${task.title} did not start`);
       return batch;
     },

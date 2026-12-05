@@ -280,6 +280,11 @@ export interface ShipperDeps extends DeliveryContext {
   readonly gateFacts?: (input: GateFactsInput) => Promise<GateFacts>;
   /** Told when a ship gate keeps crashing the same way, so the project's gate-crash card counts the batch. */
   readonly crashes?: GateCrashes;
+  /**
+   * Starts the task of a test file that flaked again, as the Board's Start does; absent, it waits on
+   * the Board.
+   */
+  readonly startFlakyFix?: (taskId: TaskId) => void;
 }
 
 export interface Shipper {
@@ -890,21 +895,27 @@ export function createShipper(deps: ShipperDeps): Shipper {
 
   /**
    * A gate that failed only in tests which passed when their files were rerun: the flakes are a notice
-   * on the batch's tasks and one Icebox task per test file (a file with an open task gets the flake
-   * added to it), filed against the batch's newest task.
+   * on the batch's tasks and one task per test file (`fileFlakyTests`), filed against the batch's
+   * newest task. A task that left the Icebox for flaking again is started once this ship's job ends.
    */
   function recordFlakes(batch: BatchDto, tests: readonly FlakyTest[]): void {
     deps.logger.info(
       { batchId: batch.id, tests: tests.map((t) => `${t.file} > ${t.name ?? ''}`) },
       'ship gate failed only in tests that passed when rerun; going on',
     );
-    deps.state.write((w) => {
+    const again = deps.state.write((w) => {
       const [newest] = members(w.tx, batch.id).sort((a, b) =>
         a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0,
       );
-      if (newest) fileFlakyTests(w, newest.taskId, tests);
+      return newest ? fileFlakyTests(w, newest.taskId, tests) : [];
     });
     showNotice(deps.state, batch.id, gateNotices.flakyPassed(tests));
+    // Queued behind this ship: nothing starts in Your folder while its batch is shipping.
+    for (const taskId of again)
+      deps.jobs.run(jobKey(batch, JobQueue.Ship), (signal) => {
+        if (!signal.aborted) deps.startFlakyFix?.(taskId);
+        return Promise.resolve();
+      });
   }
 
   /**
