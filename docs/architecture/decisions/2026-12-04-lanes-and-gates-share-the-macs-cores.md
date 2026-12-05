@@ -44,3 +44,20 @@ a project's env passes through and which names an eval run reserves.
 A running session's env can't be changed for the commands it already holds, so a lane that started while
 the Mac was quiet keeps its larger share. Dividing by the lane cap instead would be steadier and would
 leave an idle Mac mostly unused.
+
+## Measured
+
+On the 10-core Mac with Vitest 5.0.5, a six-file suite set to `maxWorkers: 8`, each file holding its fork
+for 500 ms:
+
+| Run                                         | Forks at once | Wall time |
+| ------------------------------------------- | ------------- | --------- |
+| No budget                                   | 6             | 0.61 s    |
+| `VITEST_MAX_WORKERS=2`                      | 2             | 1.75 s    |
+| `VITEST_MAX_WORKERS=2` and `--maxWorkers=8` | 2             | 1.83 s    |
+
+With 4 lanes and 1 gate slot busy the share is 2, so 4 lanes start at most 8 Vitest workers where each
+used to start up to 9 (36 in all). The load and worker counts with 4 real lanes busy were not measured:
+a lane can't start that load. The daemon logs `gave a sandbox its core budget` with the budget, busy
+lanes, gate slots and load average each time it gives one out, which is where they show. pytest-xdist
+was not run: no pytest is installed here.
