@@ -195,12 +195,12 @@
   no folder cause.
 - A failed run's card in a batch carries `resolvesWhen: { event: 'batch_over', batchId }` (`flagFailedRun`, from the
   run's `batchId`), and `resolveOverBatchCards` (`delivery/stale-cards.ts`, at start and on every `batch.updated`)
-  closes it once the batch's pull request merged, or the batch is closed or abandoned.
+  closes it, and the batch's `branch_ready` and `batch_shipped` cards, once the batch is over.
 - Three more cards close by themselves (`delivery/stale-cards.ts`). A review card (`Acceptance` or `Watchpoint`) goes to
   Resolved, with its reason, once its run's batch is `SHIPPED` for 24 hours (`SHIPPED_REVIEW_CARD_AGE_MS`, read from the
   batch's `updatedAt`) and its pull request merged or never existed, except a stored acceptance card that asks the builder to
   try the change (`detail.tryIt`; none is raised now), which waits for the builder's answer; a card held on an unmerged pull request stays
-  (`resolveShippedReviewCards`: at start, on `batch.updated` and hourly). A failed-run card whose task is done closes
+  (`resolveShippedReviewCards`: at start, on `batch.updated` and hourly). A failure card (`failed:<taskId>` fold key) whose task is done or cancelled closes
   (`resolveFinishedFailedCards`, at start and on `task.changed`), behind `markDone`'s own withdrawal. The migrations,
   failed-migrate and Migrate Command cards carry `resolvesWhen: { event: 'migrate_ran', projectId }`, and
   `migrateAfterLanding` closes them (`resolveMigrationCards`) when the command exits cleanly; migrations the builder
