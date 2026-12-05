@@ -55,7 +55,11 @@ export interface GateRequest {
     Partial<Pick<ProjectDto, 'id' | 'sandboxDocker'>>;
   readonly command: string;
   readonly logPath: string;
-  readonly timeoutMs: number;
+  /**
+   * How long the command may run. A function is asked once, when the gate may start (after its slot
+   * and `beforeStart`), so a deadline read from earlier runs counts those that ended while it waited.
+   */
+  readonly timeoutMs: number | (() => number);
   /** The project env; under the sandbox only its allowlisted names reach the command. */
   readonly env: Readonly<Record<string, string>>;
   /** The project's stored rules: the hosts and read paths the sandbox opens, as for its lanes. */
@@ -188,9 +192,10 @@ function unstarted(logPath: string, message: string): GateResult {
 function runGroup(
   target: Spawnable,
   request: GateRequest,
+  timeoutMs: number,
   sandboxed: GateRun | null,
 ): Promise<GateResult> {
-  const { logPath, timeoutMs, signal, onSpawn } = request;
+  const { logPath, signal, onSpawn } = request;
   mkdirSync(dirname(logPath), { recursive: true });
   const log = createWriteStream(logPath);
   const started = performance.now();
@@ -378,9 +383,16 @@ export function createGateRunner(options: GateRunnerOptions): GateRunner {
           blockedHosts: [],
           aborted: true,
         };
+      const timeoutMs =
+        typeof request.timeoutMs === 'function' ? request.timeoutMs() : request.timeoutMs;
       request.onStarted?.();
       if (options.sandbox === null)
-        return runGroup(unsandboxed(request, options.copyName ?? noCopyName), request, null);
+        return runGroup(
+          unsandboxed(request, options.copyName ?? noCopyName),
+          request,
+          timeoutMs,
+          null,
+        );
       let sandboxed: GateRun;
       try {
         sandboxed = await options.sandbox.forRun({
@@ -421,7 +433,7 @@ export function createGateRunner(options: GateRunnerOptions): GateRunner {
       };
       let kept = false;
       try {
-        const result = await runGroup(sandboxed, request, sandboxed);
+        const result = await runGroup(sandboxed, request, timeoutMs, sandboxed);
         // What a started app left running still uses the sandbox's temp dir; its owner removes it.
         if (result.release === undefined) return result;
         kept = true;

@@ -121,7 +121,7 @@ export const AccountProblem = {
   /** The login Keychain timed out, was locked or denied 10db's read: the secret may well be there. */
   KeychainUnavailable: 'keychain_unavailable',
   CannotBill: 'cannot_bill',
-  /** Claude Code reported no account on every bounded start, and `claude auth status` did not say signed out. */
+  /** Kept only for stored cards and the identity check; nothing raises it. A start that saw no account used to. */
   StartTimeout: 'start_timeout',
   /** Every model the account lists is Unknown or marked unusable, so no tier has a model 10db may run. */
   NoUsableModel: 'no_usable_model',

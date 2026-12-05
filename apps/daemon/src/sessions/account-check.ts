@@ -177,8 +177,11 @@ export function checkAccount(
 
 /**
  * `accountInfo()` rejected or never answered. A signed-out config directory may report nothing at all,
- * so on a subscription that reads as signed out and the account waits for its sign-in; a keyed account
- * has no such reason, and null leaves its workstream to fail.
+ * so on a subscription that reads as signed out and the account waits for its sign-in. Only the tool's
+ * status command saying "not signed in" is definitive: a slow or failing read says nothing of the
+ * account, so it returns null and the start fails as a transient one, which the runner waits out. A
+ * keyed account has no sign-in to check and also returns null. (`AccountProblem.StartTimeout` stays in
+ * contracts because stored cards and the identity check still name it; nothing raises it.)
  */
 export function missingAccountRefusal(
   expect: AccountExpectation,
@@ -187,18 +190,10 @@ export function missingAccountRefusal(
   signIn?: SignInState,
 ): AccountRefusal | null {
   if (!signsInWithLogin(expect.kind)) return null;
+  if (signIn === 'signed_in' || signIn === 'unknown') return null;
   const { status } = TOOL[expect.harness];
   const tail = printed ? `. ${printed}` : '';
   const who = `${why} for account "${expect.label}"`;
-  // The tool's status command settles it: only "not signed in" is a sign-out. Anything else is a slow start.
-  if (signIn === 'signed_in' || signIn === 'unknown')
-    return {
-      problem: AccountProblem.StartTimeout,
-      message: `${who}, but ${
-        signIn === 'signed_in' ? `${status} says it is signed in` : `${status} gave no answer`
-      }, so its starts kept timing out${tail}`,
-      seenIdentity: null,
-    };
   return {
     problem: AccountProblem.SignedOut,
     message:
