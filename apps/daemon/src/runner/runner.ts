@@ -715,6 +715,11 @@ export interface RunnerOptions {
    */
   readonly awaitBeforePicture?: (task: TaskDto, signal: AbortSignal) => Promise<void>;
   /**
+   * Starts the task of a test file that flaked again, as the Board's Start does; absent, it waits on
+   * the Board.
+   */
+  readonly startFlakyFix?: (taskId: TaskId) => void;
+  /**
    * Brings a task's base into its branch before a run that holds the migrations hazard from its
    * start; absent, it isn't.
    */
@@ -7659,10 +7664,11 @@ export function createRunner(opts: RunnerOptions): Runner {
     } else if (result.exitCode === 0) {
       ctl.infraRerun = false;
     }
-    if (flaky.length > 0)
-      opts.state.write((ctx) => {
-        fileFlakyTests(ctx, row.taskId, flaky);
-      });
+    if (flaky.length > 0) {
+      const again = opts.state.write((ctx) => fileFlakyTests(ctx, row.taskId, flaky));
+      // After the write, so a refused start leaves the flake on record.
+      for (const taskId of again) opts.startFlakyFix?.(taskId);
+    }
     if (result.exitCode === 0) {
       // A pass says the base is green where its gate speaks for the base (§3 (i), (iv)), and a pass in a
       // card's turn sends every other run held on the card to gate.

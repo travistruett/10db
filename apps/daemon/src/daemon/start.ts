@@ -1338,6 +1338,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   let startFollowUps = (): void => undefined;
   // Starts the task Set Up Sign-In made, once the services that start tasks exist.
   let startSignInSetup: (taskId: TaskId) => void = () => undefined;
+  // Starts the task of a test file that flaked again, once those services exist.
+  let startFlakyFix: (taskId: TaskId) => void = () => undefined;
 
   // A claim deadlock card's answer makes a task yield its claim, or cancels it as the Board does.
   const answerDeadlockCard = createClaimDeadlockAnswers({
@@ -2122,6 +2124,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const shipper = createShipper({
     ...delivery,
     crashes: gateCrashes,
+    startFlakyFix: (taskId) => {
+      startFlakyFix(taskId);
+    },
     gate: shipGate,
     holdShips: () => updateDrain.draining,
     baseUpdates,
@@ -2864,6 +2869,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     precedents: precedents.events,
     gitTools: { git: gitBin, gh: ghBin },
     awaitBeforePicture: (task, signal) => pictures?.awaitBefore(task, signal) ?? Promise.resolve(),
+    startFlakyFix: (taskId) => {
+      startFlakyFix(taskId);
+    },
     protectedPaths: guarded,
     laneSandbox,
     gateSandbox: sandboxes?.gate ?? null,
@@ -4293,6 +4301,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   };
   startSignInSetup = (taskId) => {
     startOnItsOwn(taskId, 'sign-in setup task');
+  };
+  startFlakyFix = (taskId) => {
+    startOnItsOwn(taskId, 'fix for a flaky test file');
   };
   // A prerequisite held on a card only the builder answers starts once it is answered; a card answered
   // while the daemon was down is found when it starts.

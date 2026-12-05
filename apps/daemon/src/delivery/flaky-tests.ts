@@ -1,5 +1,13 @@
 import { TaskStatus, type TaskDto, type TaskId } from '@10db/contracts';
-import { getTask, insertFollowUpTask, listTasks, patchTask, type WriteContext } from '@10db/db';
+import {
+  getTask,
+  iceboxColumnId,
+  insertFollowUpTask,
+  listTasks,
+  moveTask,
+  patchTask,
+  type WriteContext,
+} from '@10db/db';
 import type { GateResult } from '../verify';
 import { failureKey, failureReasons, readGateFailures, readStepLog } from './gate-failures';
 
@@ -95,7 +103,7 @@ export function flakeNote(tests: readonly FlakyTest[]): string {
   return `The check failed, then passed when 10db ran just the failing test files again${why}, so the step went on. These tests failed once and passed on rerun:\n${lines}`;
 }
 
-/** The title of the Icebox task for a flaky test file; its open task is how a second flake finds it. */
+/** The title of the task for a flaky test file; its open task is how a second flake finds it. */
 export function flakyTitle(file: string): string {
   return `Fix flaky test file ${file}`;
 }
@@ -106,30 +114,51 @@ function flakeEntries(tests: readonly FlakyTest[], source: TaskDto): string {
     .join('\n');
 }
 
+/** Heads each flake after a file's first in its task's description, which is how they are counted. */
+const FLAKED_AGAIN = 'Flaked again';
+
+/** How many checks the file has flaked in once the one being filed is added to `description`. */
+function flakesWithThisOne(description: string): number {
+  return description.split('\n').filter((line) => line.startsWith(FLAKED_AGAIN)).length + 2;
+}
+
 /**
  * Files one Icebox task per flaky test file, naming each test and its first failure, in the caller's
- * write. A file that already has an open task gets the new flakes added to that task's description
- * instead of another task. `sourceId` is the task whose check flaked. Answers the task of each file.
+ * write. A file that already has an open task gets the new flakes and its count added to that task's
+ * description instead of another task, and a task still in the Icebox moves out of it. `sourceId` is
+ * the task whose check flaked. Answers the tasks that left the Icebox: the caller starts them once
+ * the write has committed.
  */
 export function fileFlakyTests(
   ctx: WriteContext,
   sourceId: TaskId,
   tests: readonly FlakyTest[],
-): TaskDto[] {
+): TaskId[] {
   const byFile = new Map<string, FlakyTest[]>();
   for (const test of tests) byFile.set(test.file, [...(byFile.get(test.file) ?? []), test]);
   const source = getTask(ctx.tx, sourceId);
   const open = listTasks(ctx.tx, source.projectId).filter((t) => t.status === TaskStatus.Open);
-  return [...byFile].map(([file, flakes]) => {
+  const icebox = iceboxColumnId(ctx.tx, source.projectId);
+  const leftIcebox: TaskId[] = [];
+  for (const [file, flakes] of byFile) {
     const existing = open.find((t) => t.title === flakyTitle(file));
-    if (existing)
-      return patchTask(ctx, existing.id, {
-        description: `${existing.description}\n\nFlaked again:\n${flakeEntries(flakes, source)}`,
+    if (!existing) {
+      insertFollowUpTask(ctx, sourceId, {
+        title: flakyTitle(file),
+        description: `A test in ${file} failed in a check and passed when 10db ran the file again, so the check went on. Flaked once so far. First failure:\n${flakeEntries(flakes, source)}\n\n10db files one task per test file: a later flake of this file is added here while this task is open, and one that finds the task still in the Icebox moves it out and starts it.`,
+        acceptanceCriteria: [`${file} passes on its first run, under load too, with no rerun`],
       });
-    return insertFollowUpTask(ctx, sourceId, {
-      title: flakyTitle(file),
-      description: `A test in ${file} failed in a check and passed when 10db ran the file again, so the check went on. First failure:\n${flakeEntries(flakes, source)}\n\n10db files one task per test file: a later flake of this file is added here while this task is open.`,
-      acceptanceCriteria: [`${file} passes on its first run, under load too, with no rerun`],
+      continue;
+    }
+    const count = String(flakesWithThisOne(existing.description));
+    patchTask(ctx, existing.id, {
+      description: `${existing.description}\n\n${FLAKED_AGAIN} (${count} times so far):\n${flakeEntries(flakes, source)}`,
     });
-  });
+    // A task anywhere else is where the builder or an earlier flake put it.
+    if (icebox !== null && existing.boardColumnId === icebox) {
+      moveTask(ctx, existing.id, { to: null, after: null, before: null });
+      leftIcebox.push(existing.id);
+    }
+  }
+  return leftIcebox;
 }
