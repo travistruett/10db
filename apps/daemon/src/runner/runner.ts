@@ -12,6 +12,7 @@ import {
   JudgeOutcome,
   Approval,
   McpToolName,
+  McpToolInputs,
   McpToolOutputs,
   AcceptanceVerdict,
   Delivery,
@@ -216,6 +217,8 @@ import {
   recordTaskStartDirt,
   taskHasRunASession,
   listToolOpResults,
+  latestEventSeq,
+  listWorkstreamCommitPaths,
   listPrecedents,
   listPrinciples,
   crossedLines,
@@ -356,10 +359,17 @@ import { claimedChanges as claimedChangesOf, yieldClaimsWhileWaiting } from './c
 import {
   anotherWritersRound,
   fileFingerprint,
+  FREE_UNPROVEN_ROUNDS,
   readStartDirt,
   withoutStartDirt,
 } from './start-dirt';
-import { createSessionWrites, splitByWriter, type SessionWrites } from './session-writes';
+import {
+  createSessionWrites,
+  isFinishedCommit,
+  splitByWriter,
+  takesPath,
+  type SessionWrites,
+} from './session-writes';
 import {
   answerUnattended,
   areaMatches,
@@ -488,7 +498,7 @@ import {
 } from '../team';
 import { addedStepWhy, noteStepsAdded } from './steps-added';
 import { gateFacts } from './gate-facts';
-import { waitForForeignFiles } from './gate-foreign-hold';
+import { GATE_FILES_POLL_MS, waitForForeignFiles } from './gate-foreign-hold';
 import { foreignOwner, type GateHoldOf } from './gate-foreign-owner';
 import { gateReadGitState } from './gate-git-state';
 import {
@@ -690,6 +700,7 @@ export interface RunnerOptions {
     gateFiles(id: WorkstreamId, input: GateFilesWait): void;
     gateFix(id: WorkstreamId, input: GateFixWait): void;
     gateCrash(id: WorkstreamId, input: GateCrashWait): void;
+    gateUncommitted(id: WorkstreamId, paths: readonly string[]): void;
     endGate(id: WorkstreamId): void;
   };
   /** Brings a batch's base as origin has it now into its branch before each of its gates. */
@@ -1285,7 +1296,8 @@ interface Control {
   releaseHold: (() => void) | null;
   /**
    * While the gate is held, the files it still waits for other tasks to settle: empty for a hold on a fix
-   * task or a crash. Null while it is not held. In memory: a restart runs the gate again and reads afresh.
+   * task, a crash, or uncommitted files in the run's own claims. Null while it is not held. In memory: a
+   * restart runs the gate again and reads afresh.
    */
   gateHold: readonly string[] | null;
   /**
@@ -1328,6 +1340,16 @@ interface Control {
    */
   mergeAsked: boolean;
   done: Promise<void>;
+}
+
+/** What a run's commits and its send-backs of uncommitted files have done, in memory. */
+interface UncommittedAsks {
+  /** The newest commit record read. */
+  commitSeq: number;
+  /** The files, or directories holding them, its commits took since its last send-back. */
+  readonly taken: string[];
+  /** Its send-backs that used no attempt because no path was known to be the run's. */
+  unproven: number;
 }
 
 /** The band a session runs. `kept` is whether its conversation has kept its context once. */
@@ -1548,6 +1570,8 @@ export function createRunner(opts: RunnerOptions): Runner {
   const active = new Map<WorkstreamId, Control>();
   /** When each run's latest session may have written a file, as this process saw it. Lost on a restart. */
   const sessionWrites = new Map<WorkstreamId, SessionWrites>();
+  /** In memory like `sessionWrites`: a restart starts each run's again. */
+  const uncommittedAsks = new Map<WorkstreamId, UncommittedAsks>();
   /** Shares each Claude plan's usage meter among the sessions running on it (the meter is one number per plan). */
   const planMeter = createPlanMeter<SessionId>();
   let idleWaiters: (() => void)[] = [];
@@ -4791,8 +4815,15 @@ export function createRunner(opts: RunnerOptions): Runner {
       releaseStart();
       throw error;
     }
-    const writes = createSessionWrites(session.id, checkout);
+    const writes = createSessionWrites(
+      session.id,
+      checkout,
+      Date.now,
+      sessionWrites.get(id)?.runEdits,
+    );
     sessionWrites.set(id, writes);
+    // A commit whose finish an earlier session never reported came before every edit of this one.
+    takeCommits(id, writes);
 
     const abort = new AbortController();
     const st: SessionState = {
@@ -5775,6 +5806,8 @@ export function createRunner(opts: RunnerOptions): Runner {
             log.debug(streamEventLogFields(event), 'session stream event');
             items?.recorder.record(event);
             writes.call(event.call);
+            // Here, in the stream's order, so an edit after the commit shows its file is the run's again.
+            if (isFinishedCommit(event.call)) takeCommits(id, writes);
             // A call is the live line's once, when first seen: a Codex command reports each piece of output.
             if (seenCalls.has(event.call.id)) break;
             seenCalls.add(event.call.id);
@@ -6419,19 +6452,54 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
+   * Whether no path of `paths` is known to be the run's own work: the run is in the project's own
+   * folder, where others write too, and no finished edit of its sessions named any of them. After a
+   * restart nothing is known to be.
+   */
+  function noneKnownOwn(row: WorkstreamRow, paths: readonly string[]): boolean {
+    if (checkoutOf(db, row) !== getProject(db, row.projectId).repoPath) return false;
+    const edits = sessionWrites.get(row.id)?.runEdits;
+    return !paths.some((path) => edits?.has(path) === true);
+  }
+
+  function asksOf(id: WorkstreamId): UncommittedAsks {
+    const known = uncommittedAsks.get(id);
+    if (known !== undefined) return known;
+    // A commit recorded before this process watched the run took no edit it knows of.
+    const asks: UncommittedAsks = { commitSeq: latestEventSeq(db), taken: [], unproven: 0 };
+    uncommittedAsks.set(id, asks);
+    return asks;
+  }
+
+  /** Takes the paths of the run's commits recorded since the last call of this. */
+  function takeCommits(id: WorkstreamId, writes: SessionWrites): void {
+    const asks = asksOf(id);
+    for (const { seq, paths } of listWorkstreamCommitPaths(db, id, asks.commitSeq)) {
+      asks.commitSeq = seq;
+      const parsed = McpToolInputs.commit.shape.paths.safeParse(paths);
+      if (parsed.success) asks.taken.push(...writes.committed(parsed.data));
+    }
+  }
+
+  /**
    * A write step that ends with changes in its claims uncommitted goes back to the same step, which
    * commits them. The gate tests what is committed, so it does not run on this attempt. A send-back of
-   * only another writer's new edits (`anotherWritersRound`) does not count toward the retry limit.
+   * only another writer's new edits (`anotherWritersRound`) does not count toward the retry limit,
+   * and neither does one where no path is known to be the run's own (`noneKnownOwn`), which never
+   * fails the run. Such a round is sent while the last send-back left a path unasked about, in case a
+   * command of the run's own wrote it, `FREE_UNPROVEN_ROUNDS` times a run at most. Answers false,
+   * changing nothing, for one past that: the run waits instead (`holdUncommitted`).
    */
   function sendBackUncommitted(
     id: WorkstreamId,
     ctl: Control,
     row: WorkstreamRow,
     paths: readonly string[],
-  ): void {
+  ): boolean {
+    const previous = row.nextAction.kind === 'verify' ? (row.nextAction.sentBack ?? null) : null;
     // Another writer's new edits in a shared checkout are no failed attempt of the step's.
     const free = anotherWritersRound({
-      previous: row.nextAction.kind === 'verify' ? (row.nextAction.sentBack ?? null) : null,
+      previous,
       paths,
       record: getTaskStartDirt(db, row.taskId),
       lastSession: listSessions(db, id).at(-1)?.id ?? null,
@@ -6440,8 +6508,16 @@ export function createRunner(opts: RunnerOptions): Runner {
           (McpToolOutputs.report_deviation.safeParse(result).data?.leftUncommitted.length ?? 0) > 0,
       ).length,
     });
-    const attempt = free ? row.attempt : row.attempt + 1;
-    if (attempt > opts.limits.maxFixAttempts) {
+    const unproven = noneKnownOwn(row, paths);
+    const asks = asksOf(id);
+    // A path the last send-back named, and no commit has taken since, was already asked about.
+    const allAsked =
+      previous !== null &&
+      paths.every((path) => previous.includes(path) && !takesPath(asks.taken, path));
+    const unprovenRound = unproven && !free;
+    if (unprovenRound && (allAsked || asks.unproven >= FREE_UNPROVEN_ROUNDS)) return false;
+    const attempt = free || unproven ? row.attempt : row.attempt + 1;
+    if (!unproven && attempt > opts.limits.maxFixAttempts) {
       fail(
         id,
         ctl.fence,
@@ -6452,7 +6528,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         undefined,
         true,
       );
-      return;
+      return true;
     }
     opts.state.write((ctx) => {
       transitionWorkstream(ctx, id, {
@@ -6463,6 +6539,66 @@ export function createRunner(opts: RunnerOptions): Runner {
       });
       clearLease(ctx, id);
     });
+    asks.taken.length = 0;
+    if (unprovenRound) asks.unproven += 1;
+    return true;
+  }
+
+  /**
+   * Files uncommitted in the run's claims in the shared folder, none known to be its own, which its
+   * session was already sent back for. Another send-back would only spend a session on files that
+   * may not be its to commit, and a failure would charge it for another's work, so the run stays
+   * Verifying with no attempt used, says why, and waits until each of `paths` is committed,
+   * reverted or set aside as another writer's. Answers whether to verify again; false for a stop,
+   * which has been dealt with (a cancel) or leaves the run Verifying for recovery to run again.
+   */
+  async function holdUncommitted(
+    id: WorkstreamId,
+    ctl: Control,
+    row: WorkstreamRow,
+    paths: readonly string[],
+  ): Promise<boolean> {
+    const abort = new AbortController();
+    ctl.gateAbort = abort;
+    if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) abort.abort();
+    // A held gate with no session settles nothing, so no other held gate may wait on this run.
+    ctl.gateHold = [];
+    try {
+      opts.gateWaits?.gateUncommitted(id, paths);
+      opts.inbox.notice({
+        tier: CardTier.Notice,
+        projectId: row.projectId,
+        taskId: row.taskId,
+        key: `uncommitted-held:${id}`,
+        tone: 'warning',
+        line: `${getTask(db, row.taskId).title} waits on uncommitted files in Your Folder`,
+        body: [
+          'These files in its claims are uncommitted, and 10db can’t tell that this task wrote them: none of its edits named them. Another task, you, or a run that has ended may have left them.',
+          ...paths.slice(0, NOTICE_PATHS_LISTED),
+          ...(paths.length > NOTICE_PATHS_LISTED
+            ? [`and ${String(paths.length - NOTICE_PATHS_LISTED)} more`]
+            : []),
+          'The task loses no attempt for them. It goes on by itself once each is committed or reverted, or is written to again while the task waits, which shows it is another writer’s.',
+        ].join('\n'),
+      });
+      let settled = false;
+      while (!settled && (await pause(opts.clock, GATE_FILES_POLL_MS, abort.signal))) {
+        // A folder git can't read settles nothing.
+        const changed = await claimedChanges(row).catch(() => null);
+        if (changed === null || abort.signal.aborted) continue;
+        const left = new Set(withoutOthersWrites(row, changed));
+        settled = !paths.some((path) => left.has(path));
+      }
+      if (stopRequested(ctl) === 'cancelled') {
+        cancelNow(id, ctl.fence);
+        return false;
+      }
+      return settled && !leavesStateAlone(stopRequested(ctl));
+    } finally {
+      ctl.gateAbort = null;
+      ctl.gateHold = null;
+      opts.gateWaits?.endGate(id);
+    }
   }
 
   /**
@@ -7159,7 +7295,8 @@ export function createRunner(opts: RunnerOptions): Runner {
     }
     const uncommitted = withoutOthersWrites(row, changed);
     if (uncommitted.length > 0) {
-      sendBackUncommitted(id, ctl, row, uncommitted);
+      if (sendBackUncommitted(id, ctl, row, uncommitted)) return;
+      if (await holdUncommitted(id, ctl, row, uncommitted)) await verify(id, ctl, asked);
       return;
     }
     // A project with a pre-check (pull request delivery) has each step checked by it, and the ship

@@ -4621,8 +4621,8 @@ describe('a step that ends with changes in its claims', () => {
         kind: 'uncommitted',
         paths: [`src/api/builder-${String(n)}.txt`],
       });
-      // Only the first send-back, which nobody had answered yet, counts.
-      expect(ws(workstream.id).attempt).toBe(1);
+      // None of them counts: the run's edits named no builder's file.
+      expect(ws(workstream.id).attempt).toBe(0);
       engine.launch(workstream.id);
     }
     await waitFor(() => paused(5) || undefined);
@@ -4742,6 +4742,74 @@ describe('a step that ends with changes in its claims', () => {
       },
     ]);
     expect(noticesPosted(engine.store.db)[0]?.body).toContain('src/api/theirs.txt');
+  });
+
+  // Value: protects=a run in Your folder is never failed at its retry limit for a file none of its
+  // edits since its last commit of it named, and asks about it once before it waits;
+  // fails_when=verify charges attempts for another writer's change that its time can't clear, waits
+  // on a file no send-back asked about, or stops waiting while the file is still uncommitted;
+  // why_new=escaped bug: two Ampsio tasks failed retry_limit on 2026-12-03 for another lane's files;
+  // no_claim=a run that also has its own edit uncommitted, which is charged as ever.
+  it("asks once, then waits with no further attempt used and says why, on files it did not write, though a command it left running hides the writer's time", async () => {
+    engine = await createTestEngine({
+      Alpha: [
+        [write('src/api/a.txt'), turn],
+        [
+          commit('op-waits-0001', ['src/api/a.txt']),
+          { do: 'background', tasks: ['dev server'] },
+          { do: 'await_signal', name: 'another-writes' },
+          { do: 'background', tasks: [] },
+          turn,
+        ],
+        [turn],
+        [turn],
+      ],
+    });
+    const { workstream } = engine.addTask('Alpha');
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    // Its own edit, left uncommitted: charged.
+    expect(ws(workstream.id)).toMatchObject({
+      attempt: 1,
+      nextAction: { kind: 'uncommitted', paths: ['src/api/a.txt'] },
+    });
+
+    engine.launch(workstream.id);
+    await waitFor(
+      () =>
+        engine.adapter.observations.some(
+          (o) => o.kind === 'mcp_result' && o.detail['tool'] === 'commit',
+        ) || undefined,
+    );
+    // Another writer adds a file, and changes the one this run edited and has committed.
+    writeFileSync(join(engine.repoPath, 'src/api/theirs.txt'), 'theirs');
+    writeFileSync(join(engine.repoPath, 'src/api/a.txt'), 'theirs');
+    engine.adapter.signal('another-writes');
+    await engine.runner.idle();
+    // Neither is charged, and the session is asked once, in case a command of its own wrote them.
+    expect(ws(workstream.id)).toMatchObject({
+      state: 'QUEUED',
+      attempt: 1,
+      nextAction: { kind: 'uncommitted', paths: ['src/api/a.txt', 'src/api/theirs.txt'] },
+    });
+
+    engine.launch(workstream.id);
+    const held = () =>
+      noticesPosted(engine.store.db).find((n) => n.key === `uncommitted-held:${workstream.id}`);
+    await waitFor(() => held() ?? (ws(workstream.id).state === 'QUEUED' || undefined));
+    expect(ws(workstream.id)).toMatchObject({ state: 'VERIFYING', attempt: 1 });
+    expect(held()?.body).toContain('src/api/theirs.txt');
+    // With no session it settles nothing, so no held gate may take it for an owner and wait on it.
+    expect(engine.runner.gateHoldOf(workstream.id)).toEqual([]);
+
+    rmSync(join(engine.repoPath, 'src/api/theirs.txt'));
+    // Back to what the run committed.
+    writeFileSync(join(engine.repoPath, 'src/api/a.txt'), 'x');
+    await waitFor(() => {
+      engine.clock.advance(GATE_FILES_POLL_MS);
+      return ws(workstream.id).state === 'DONE' || undefined;
+    });
+    expect(ws(workstream.id).attempt).toBe(1);
   });
 
   it('keeps charging a task with its own uncommitted change when it ran before its start was recorded', async () => {
@@ -8767,6 +8835,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
           gateFiles: (id, input) => held.waits?.gateFiles(id, input),
           gateFix: (id, input) => held.waits?.gateFix(id, input),
           gateCrash: (id, input) => held.waits?.gateCrash(id, input),
+          gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
           endGate: (id) => held.waits?.endGate(id),
         },
       },
@@ -8878,6 +8947,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
           gateFiles: (id, input) => held.waits?.gateFiles(id, input),
           gateFix: (id, input) => held.waits?.gateFix(id, input),
           gateCrash: (id, input) => held.waits?.gateCrash(id, input),
+          gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
           endGate: (id) => held.waits?.endGate(id),
         },
       },
