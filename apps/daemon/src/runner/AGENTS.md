@@ -53,4 +53,4 @@
 - `band.ts` holds all token-band rules. The first reading picks band or percent; resume
   rebuilds it with `keep_reason`. An account handoff overrides a band ask and refuses `keep_context`.
   Measures: `docs/architecture/db-storage.md`.
-- Three context or unasked hand-offs in a row with no changed file and no commit relax the next session (setup lines, no band); a fourth fails the run `HandoffLoop` (`noProgressMove`, counted from `handoffsSince`; other causes neither count nor reset).
+- Three context or unasked hand-offs in a row with no changed file and no commit relax the next session; a fourth fails the run `HandoffLoop` (`noProgressMove`, from `handoffsOfStep`; progress is a new commit or changed files differing from the last).

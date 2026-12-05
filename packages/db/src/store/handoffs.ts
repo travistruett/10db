@@ -11,7 +11,7 @@ import {
   type StepPosition,
   type WorkstreamId,
 } from '@10db/contracts';
-import { and, asc, desc, eq, gt, gte } from 'drizzle-orm';
+import { and, asc, desc, eq, gt } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 
@@ -98,21 +98,38 @@ export function latestHandoffForStep(
   return row?.handoff ?? null;
 }
 
-/** A handoff with the cause 10db recorded for it; null on one written before causes were kept. */
-export type CausedHandoff = HandoffDto & { readonly cause: HandoffCause | null };
+/** A handoff with the cause 10db recorded for it (null on one written before causes were kept) and its session's peak context. */
+export type StepHandoff = HandoffDto & {
+  readonly cause: HandoffCause | null;
+  readonly peakContextTokens: number | null;
+};
 
-/** The workstream's handoffs written at or after `sinceIso`, oldest first, each with its cause. */
-export function handoffsSince(
+/**
+ * The handoffs written in the step the workstream is on, oldest first (by sessions after the step's floor),
+ * and the last one written before it.
+ */
+export function handoffsOfStep(
   db: DbReader,
-  workstreamId: WorkstreamId,
-  sinceIso: string,
-): readonly CausedHandoff[] {
-  return db
-    .select()
+  ws: StepPosition & { readonly id: WorkstreamId },
+): { readonly before: StepHandoff | null; readonly inStep: readonly StepHandoff[] } {
+  const floor = currentStep(ws).sessionFloor;
+  const rows = db
+    .select({
+      handoff: schema.handoffs,
+      sequence: schema.sessions.sequence,
+      peak: schema.sessions.peakContextTokens,
+    })
     .from(schema.handoffs)
-    .where(
-      and(eq(schema.handoffs.workstreamId, workstreamId), gte(schema.handoffs.createdAt, sinceIso)),
-    )
-    .orderBy(asc(schema.handoffs.createdAt), asc(schema.handoffs.id))
-    .all();
+    .innerJoin(schema.sessions, eq(schema.sessions.id, schema.handoffs.sessionId))
+    .where(eq(schema.handoffs.workstreamId, ws.id))
+    .orderBy(asc(schema.sessions.sequence), asc(schema.handoffs.id))
+    .all()
+    .map((row) => ({
+      sequence: row.sequence,
+      handoff: { ...row.handoff, peakContextTokens: row.peak },
+    }));
+  return {
+    before: rows.filter((row) => row.sequence <= floor).at(-1)?.handoff ?? null,
+    inStep: rows.filter((row) => row.sequence > floor).map((row) => row.handoff),
+  };
 }

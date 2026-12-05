@@ -19,6 +19,19 @@ const handOff = (opId: string) => ({
   args: handoffArgs(opId, 'Read the rest'),
 });
 const turn = { do: 'turn_complete' as const };
+/** A session that does some work first: a hand-off lists the run's commits, so this one moves it on. */
+const commitsThenHandsOff = [
+  reading(10),
+  { do: 'tool' as const, toolName: 'Write', input: { file_path: 'src/api/a.txt', content: 'x' } },
+  {
+    do: 'mcp' as const,
+    tool: 'commit',
+    args: { opId: 'op-loop-commit', paths: ['src/api/a.txt'], message: 'Work' },
+  },
+  reading(50),
+  handOff('op-loop-0'),
+  turn,
+];
 /** A session that reads past the briefed line and hands off, with no file written and no commit. */
 const readsAndHandsOff = (n: number) => [
   reading(10),
@@ -27,9 +40,10 @@ const readsAndHandsOff = (n: number) => [
   turn,
 ];
 
-it('raises the line once after three context hand-offs with no change, then fails the run on the fourth', async () => {
+it('raises the line once after three context hand-offs that add nothing to an earlier commit, then fails the run on the fourth', async () => {
   engine = await createTestEngine({
     Alpha: [
+      commitsThenHandsOff,
       readsAndHandsOff(1),
       readsAndHandsOff(2),
       readsAndHandsOff(3),
@@ -46,12 +60,18 @@ it('raises the line once after three context hand-offs with no change, then fail
   const row = getWorkstream(db, workstream.id);
   expect.soft(row.state).toBe('FAILED');
   expect.soft(row.failureKind).toBe('handoff_loop');
-  expect.soft(listSessions(db, workstream.id)).toHaveLength(4);
+  expect.soft(listSessions(db, workstream.id)).toHaveLength(5);
   const asked = listEventsAfter(db, 0, 1000)
     .filter((e) => e.type === 'workstream.changed' && e.entityId === workstream.id)
     .map((e) => e.data['reason'])
     .filter((reason) => typeof reason === 'string' && reason.startsWith('context at'));
   expect
     .soft(asked)
-    .toEqual(['context at 50%', 'context at 50%', 'context at 50%', 'context at 90%']);
+    .toEqual([
+      'context at 50%',
+      'context at 50%',
+      'context at 50%',
+      'context at 50%',
+      'context at 90%',
+    ]);
 });

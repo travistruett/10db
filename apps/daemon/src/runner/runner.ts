@@ -150,7 +150,7 @@ import {
   getWorkstream,
   getWorkstreamRow,
   handoffForSession,
-  handoffsSince,
+  handoffsOfStep,
   insertDeviation,
   insertEvidence,
   appendRetryLimitFindings,
@@ -270,6 +270,7 @@ import {
   nextUnaskedRun,
   NoProgressMove,
   noProgressMove,
+  noProgressRun,
   workLeftIn,
   type UnaskedRun,
 } from './handoff-rule';
@@ -4931,24 +4932,27 @@ export function createRunner(opts: RunnerOptions): Runner {
       });
     };
     /** The step's hand-offs so far, oldest first, read from the table. */
-    const stepHandoffs = () =>
-      handoffsSince(db, id, currentStep(getWorkstreamRow(db, id)).startedAt ?? '');
+    const stepHandoffs = () => handoffsOfStep(db, getWorkstreamRow(db, id));
+    /** What the step's hand-offs call for. */
+    const noProgress = () => {
+      const { before, inStep } = stepHandoffs();
+      return noProgressMove(inStep, before);
+    };
     /** Set at the first reading: the session is the one a step that made no progress is given room in. */
     let relaxed = false;
     /** Why a step that kept handing off on its context with nothing changed stops. */
     const handoffLoopMessage = (): string => {
-      const { role, sessionFloor: floor } = currentStep(getWorkstreamRow(db, id));
-      const peaks = listSessions(db, id)
-        .filter((s) => s.sequence > floor && s.peakContextTokens !== null)
-        .map((s) => Math.round((s.peakContextTokens ?? 0) / 1000));
+      const { before, inStep } = stepHandoffs();
+      const run = noProgressRun(inStep, before);
+      const peaks = run.flatMap((h) =>
+        h.peakContextTokens === null ? [] : [Math.round(h.peakContextTokens / 1000)],
+      );
       const used =
         peaks.length === 0
           ? 'a session has too little room'
           : `each session used ${String(Math.min(...peaks))}-${String(Math.max(...peaks))}k tokens`;
-      const times = stepHandoffs().filter(
-        (h) => h.cause === HandoffCause.Context || h.cause === HandoffCause.Unasked,
-      ).length;
-      return `The ${role} step handed off ${String(times)} times on its context line without changing a file or committing, even with the line raised once: ${used}. The task likely needs more reading than a session has room for: split it or trim what it reads first.`;
+      const role = currentStep(getWorkstreamRow(db, id)).role;
+      return `The ${role} step handed off ${String(run.length)} times on its context line without changing a file or committing, even with the line raised once: ${used}. The task likely needs more reading than a session has room for: split it or trim what it reads first.`;
     };
     /**
      * Picks, at the session's first reading, whether it runs its workstream's band. True when the arm
@@ -5972,7 +5976,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             // A step whose sessions keep handing off on their context with nothing changed is given room
             // once: the setup lines and no band. The hand-offs are read from the table, so a restart
             // keeps the relaxed line.
-            if (first) relaxed = noProgressMove(stepHandoffs()) !== NoProgressMove.GoOn;
+            if (first) relaxed = noProgress() !== NoProgressMove.GoOn;
             const leftBand = first && !relaxed && chooseBand(event.maxTokens);
             const band = relaxed ? null : rulingBand();
             if (band) {
@@ -6150,7 +6154,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               break;
             }
             const recorded = handoffForSession(db, session.id);
-            if (recorded !== null && noProgressMove(stepHandoffs()) === NoProgressMove.Stop) {
+            if (recorded !== null && noProgress() === NoProgressMove.Stop) {
               st.outcome = {
                 kind: 'refused',
                 failure: WorkstreamFailure.HandoffLoop,

@@ -64,18 +64,44 @@ export interface HandoffProgress {
 export const NoProgressMove = { GoOn: 'go_on', Relax: 'relax', Stop: 'stop' } as const;
 export type NoProgressMove = (typeof NoProgressMove)[keyof typeof NoProgressMove];
 
+/** Whether a handoff moved the work on from the one before it: a commit it adds, or a different set of changed files. */
+function progressed(handoff: HandoffProgress, previous: HandoffProgress | null): boolean {
+  // A handoff lists the run's commits and changed files since its base, so only a change from the
+  // handoff before it is progress; a base merge moves the head and fills neither list.
+  const knownCommits = new Set(previous?.gitCommits ?? []);
+  if (handoff.gitCommits.some((commit) => !knownCommits.has(commit))) return true;
+  const known = new Set(previous?.gitChangedFiles ?? []);
+  const now = new Set(handoff.gitChangedFiles);
+  return known.size !== now.size || [...now].some((path) => !known.has(path));
+}
+
 /**
- * What the step's hand-offs so far, oldest first, call for. Only context and unasked hand-offs count, since
- * the others (a band checkpoint, an account, a park, a compaction, a conflict) are 10db's own asks; they
- * neither count nor break the count. A hand-off with a changed file or a commit ends the count.
+ * The context or unasked hand-offs at the end of `stepHandoffs` (oldest first) since the last one that moved
+ * the work on, measured against the handoff before it; `before` is the last handoff before the step. The
+ * other causes (a band checkpoint, an account, a park, a compaction, a conflict) are 10db's own asks: they
+ * are left out and do not end the run.
  */
-export function noProgressMove(stepHandoffs: readonly HandoffProgress[]): NoProgressMove {
-  let count = 0;
+export function noProgressRun<T extends HandoffProgress>(
+  stepHandoffs: readonly T[],
+  before: HandoffProgress | null = null,
+): readonly T[] {
+  let run: T[] = [];
+  let previous = before;
   for (const handoff of stepHandoffs) {
-    if (handoff.gitChangedFiles.length > 0 || handoff.gitCommits.length > 0) count = 0;
+    if (progressed(handoff, previous)) run = [];
     else if (handoff.cause === HandoffCause.Context || handoff.cause === HandoffCause.Unasked)
-      count += 1;
+      run.push(handoff);
+    previous = handoff;
   }
+  return run;
+}
+
+/** What the step's hand-offs so far, oldest first, call for. */
+export function noProgressMove(
+  stepHandoffs: readonly HandoffProgress[],
+  before: HandoffProgress | null = null,
+): NoProgressMove {
+  const count = noProgressRun(stepHandoffs, before).length;
   if (count > NO_PROGRESS_HANDOFF_LIMIT) return NoProgressMove.Stop;
   return count === NO_PROGRESS_HANDOFF_LIMIT ? NoProgressMove.Relax : NoProgressMove.GoOn;
 }
