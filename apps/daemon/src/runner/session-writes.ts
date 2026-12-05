@@ -56,6 +56,16 @@ export function mayWriteFiles(call: ToolCallView): boolean {
   }
 }
 
+/** Whether a call is 10db's commit tool, reported as no longer running. */
+export function isFinishedCommit(call: ToolCallView): boolean {
+  return (
+    call.kind === ToolCallKind.Mcp &&
+    call.server === TENDB_MCP_SERVER &&
+    call.tool === McpToolName.Commit &&
+    call.status !== ToolCallStatus.Running
+  );
+}
+
 /**
  * How much earlier than a call's reported start its writes may be stamped: a file system that keeps
  * whole seconds rounds a time down, and an adapter may see a call a moment after it began.
@@ -85,8 +95,26 @@ export interface SessionWrites {
   background(running: boolean): void;
   /** The session and every process it started have ended. */
   end(): void;
+  /**
+   * Takes the paths (files, or directories holding them) a commit of the run took: an edit before it
+   * no longer shows that a later change of one is the run's, until a later edit names it again.
+   * Answers them relative to the checkout.
+   */
+  committed(paths: readonly string[]): string[];
   /** Whether the session may have written `path` (relative to its checkout) last at `writtenMs`. */
   readonly mayHaveWritten: (path: string, writtenMs: number) => boolean;
+  /**
+   * The files (relative to the checkout) a finished edit of this session or of an earlier one of its
+   * run named, since the run's last commit that took each: the paths known to be the run's own work.
+   * A file a command wrote is not among them, and neither is anything an earlier process of the
+   * daemon saw.
+   */
+  readonly runEdits: ReadonlySet<string>;
+}
+
+/** Whether `path` is one of `taken`, or lies in a directory among them (`''` is the checkout). */
+export function takesPath(taken: readonly string[], path: string): boolean {
+  return taken.some((entry) => entry === '' || path === entry || path.startsWith(`${entry}/`));
 }
 
 /**
@@ -100,9 +128,11 @@ export function createSessionWrites(
   sessionId: SessionId,
   checkout: string,
   now: () => number = Date.now,
+  earlierEdits: ReadonlySet<string> = new Set(),
 ): SessionWrites {
   const startedMs = now();
   const calls = new Map<string, CallSpan>();
+  const runEdits = new Set(earlierEdits);
   const left: Span[] = [];
   let endedMs: number | null = null;
   const endOf = (span: Span): number => span.toMs ?? endedMs ?? Number.POSITIVE_INFINITY;
@@ -111,6 +141,7 @@ export function createSessionWrites(
   const named = (path: string): string => relative(checkout, resolve(checkout, path));
   return {
     sessionId,
+    runEdits,
     call(view) {
       if (view.status === ToolCallStatus.Denied) {
         calls.delete(view.id);
@@ -118,16 +149,19 @@ export function createSessionWrites(
       }
       if (!mayWriteFiles(view)) return;
       const startMs = Date.parse(view.startedAt);
+      const edits =
+        view.kind === ToolCallKind.Edit
+          ? [view.path, view.movePath].flatMap((path) => (path === null ? [] : [named(path)]))
+          : [];
+      // An edit still running or one that failed has changed nothing yet.
+      if (view.status === ToolCallStatus.Done) for (const path of edits) runEdits.add(path);
       calls.set(view.id, {
         fromMs: Math.min(calls.get(view.id)?.fromMs ?? startMs, startMs),
         toMs:
           view.status === ToolCallStatus.Running
             ? null
             : Math.max(startMs + (view.durationMs ?? 0), now()),
-        edits:
-          view.kind === ToolCallKind.Edit
-            ? [view.path, view.movePath].flatMap((path) => (path === null ? [] : [named(path)]))
-            : [],
+        edits,
       });
     },
     background(running) {
@@ -137,6 +171,11 @@ export function createSessionWrites(
     },
     end() {
       endedMs ??= now();
+    },
+    committed(paths) {
+      const taken = paths.map(named);
+      for (const path of runEdits) if (takesPath(taken, path)) runEdits.delete(path);
+      return taken;
     },
     mayHaveWritten: (path, writtenMs) => {
       if (writtenMs <= startedMs) return true;
