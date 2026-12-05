@@ -1,4 +1,4 @@
-import { PassState } from '@10db/contracts';
+import { PassCopyState, PassState } from '@10db/contracts';
 import { countMidSession, listLivePasses, listPassTurns, type DbReader } from '@10db/db';
 
 /**
@@ -46,4 +46,21 @@ export function passesInUse(db: DbReader, now: Date): number {
     ];
     return times.some((at) => at !== null && Date.parse(at) >= since);
   }).length;
+}
+
+/** The copy states in which a pass's copy is on its way to ready and a restart would throw the work away. */
+const COPY_ON_ITS_WAY: readonly PassCopyState[] = [
+  PassCopyState.Making,
+  PassCopyState.SettingUp,
+  PassCopyState.Starting,
+];
+
+/**
+ * The open passes whose copy is being made, set up or started. A restart drops a running setup session and
+ * restores the copy, so an update waits for such a copy to reach ready or fail before it drains.
+ */
+export function passCopiesOnTheirWay(db: DbReader): number {
+  return listLivePasses(db).filter(
+    (pass) => pass.state === PassState.Open && COPY_ON_ITS_WAY.includes(pass.copy.state),
+  ).length;
 }

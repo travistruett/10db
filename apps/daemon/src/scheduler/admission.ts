@@ -67,6 +67,8 @@ export function admissionHolds(facts: AdmissionFacts): AdmissionHoldDto[] {
 export interface Admission {
   /** Whether the scheduler launches nothing this tick: an overload, low disk or an update's drain. */
   held(): boolean;
+  /** Whether the Mac's load is the only hold on: no low disk, memory pressure or update drain besides. */
+  heldOnlyForLoad(): boolean;
   /** What holds new work now and the readings behind it, for Factory. */
   status(): AdmissionDto;
 }
@@ -90,6 +92,8 @@ export function createAdmission(opts: AdmissionOptions): Admission {
   return {
     held: () =>
       opts.load.holding() || opts.disk.holding() || opts.memory.holding() || opts.drain.draining,
+    heldOnlyForLoad: () =>
+      opts.load.holding() && !opts.disk.holding() && !opts.memory.holding() && !opts.drain.draining,
     status() {
       const holdingDisk = opts.disk.holding();
       const reading = opts.disk.reading();

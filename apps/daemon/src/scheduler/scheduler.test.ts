@@ -109,6 +109,8 @@ let wrongBranchAt: string[];
 let missing: { batchId: string; path: string }[];
 /** Whether the Mac is overloaded, as the scheduler's `held` reads it. */
 let held: boolean;
+/** Whether the load is the only hold on while `held` is true, as the scheduler's `heldOnlyForLoad` reads it. */
+let heldOnlyForLoad: boolean;
 /** The account whose browser sign-in holds the slot, as the scheduler's `connecting` reads it. */
 let connecting: AccountId | null;
 /** Holds an account's queued work while its model profiles are missing, as the runner does. */
@@ -116,6 +118,7 @@ let modelWait: ModelListWait;
 
 beforeEach(() => {
   held = false;
+  heldOnlyForLoad = false;
   connecting = null;
   clock = new ManualClock(new Date(2026, 9, 20, 12));
   ({ store, close } = createTestStore(() => clock.now()));
@@ -176,6 +179,7 @@ function scheduler(
     caps,
     awaitedHolders: () => awaited,
     held: () => held,
+    heldOnlyForLoad: () => heldOnlyForLoad,
     modelWait,
     connecting: () => (connecting === null ? null : { accountId: connecting }),
     instanceId: 'daemon-1',
@@ -1511,6 +1515,39 @@ describe('UI Workbench passes', () => {
     expect(launched.map((l) => l.id)).not.toContain(background.workstream.id);
   });
 
+  it("starts a pass's copy setup while the Mac is held for load alone, and keeps background work and every other hold", async () => {
+    const project = seedProject(store, {
+      delivery: 'pull_request',
+      areas: [...PAGES, { name: 'jobs', globs: ['jobs/**'] }],
+    });
+    const background = add(project, ['jobs']);
+    const { pass, batch } = openPass(project);
+    const copy = tempDir('copy');
+    onTestFinished(() => {
+      copy.cleanup();
+    });
+    state.write((ctx) => patchBatch(ctx, batch.id, { worktreePath: copy.path }));
+    branchOf.set(copy.path, '10db/polish-abc123');
+    const setup = state.write((ctx) => {
+      const task = insertCopySetupTask(ctx, project.id, pass.id, {
+        title: 'Set up the copy',
+        acceptanceCriteria: ['x'],
+        areas: ['api'],
+      });
+      return insertWorkstream(ctx, task.id, {
+        batchId: batch.id,
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      });
+    });
+    // A low disk, memory pressure or an update's drain hold the pass's setup too.
+    held = true;
+    expect(await scheduler({ global: 4 }).tick()).toBe(0);
+    heldOnlyForLoad = true;
+    expect(await scheduler({ global: 4 }).tick()).toBe(1);
+    expect(launched.map((l) => l.id)).toEqual([setup.id]);
+    expect(launched.map((l) => l.id)).not.toContain(background.workstream.id);
+  });
+
   it("leaves a pass's lanes out of its project's lane limit", async () => {
     const project = seedProject(store, { delivery: 'pull_request', areas: PAGES, maxLanes: 1 });
     const opened = openPass(project);
@@ -1853,6 +1890,7 @@ describe('pull-request delivery', () => {
         },
         // The daemon's own wiring: the real count of lanes, and the real scheduler.
         midSession: () => countMidSession(store.db),
+        copiesOnTheirWay: () => 0,
         shapeTurns: () => [],
         gates: () => [],
         waitLimitMs: () => 15 * 60_000,
