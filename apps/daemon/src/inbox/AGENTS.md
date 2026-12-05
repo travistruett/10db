@@ -95,7 +95,7 @@
   `key` names.
 - The three event closers are `update_installed` (`SelfUpdate.closeInstalled`, at start and after each check that reached GitHub: a card whose commit is the
   running one or behind it), `branch_ready` (`resolveBranchReadyCards`, from the scheduler's `onBranchReady` and
-  after Switch Back) and `mcp_config_changed` (`resolveMcpConfigCards`, on every repo MCP config read; a card
+  `onBranchRestored`, and after Switch Back) and `mcp_config_changed` (`resolveMcpConfigCards`, on every repo MCP config read; a card
   carries `repoMcpHash` of `.mcp.json` and the hosts file at the project's own checkout, never a worktree's). Each goes through `resolveStaleCards`.
 - A card that says where its fix is made carries `detail.opens` (`CARD_OPENS`, a `CardOpens`: a Settings section or a
   path on this Mac); the desktop draws it as a link beside the answers (`views/inbox/card-opens-link.tsx`).

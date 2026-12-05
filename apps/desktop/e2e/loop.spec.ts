@@ -379,6 +379,16 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     .poll(async () => (await activeRuns()).find((w) => w.taskTitle === TASK)?.notice?.line)
     .toBe(waitLine);
   await expect(page.getByRole('listitem', { name: TASK }).getByText(waitLine)).toBeVisible();
+  // Held, the waiting task sits in Blocked, and its card says who held it and what moves it.
+  await page.getByRole('button', { name: `Actions for ${TASK}` }).click();
+  await page.getByRole('menuitem', { name: 'Hold', exact: true }).click();
+  const blocked = page
+    .getByRole('list', { name: 'Blocked tasks' })
+    .getByRole('listitem', { name: TASK });
+  await expect(blocked).toContainText('Held by the builder. Start it from its card');
+  await page.getByRole('button', { name: `Actions for ${TASK}` }).click();
+  await page.getByRole('menuitem', { name: 'Start', exact: true }).click();
+  await expect(blocked).toHaveCount(0);
   const first = (await activeRuns()).find((w) => w.taskTitle === OTHER);
   expect(first).toBeDefined();
   await request.post(`${daemonUrl}/workstreams/${first?.id ?? ''}/cancel`, {

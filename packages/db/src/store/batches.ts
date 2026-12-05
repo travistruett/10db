@@ -1,4 +1,5 @@
 import {
+  BatchFailure,
   BatchState,
   canBatchTransition,
   ConflictError,
@@ -11,7 +12,6 @@ import {
   WorkspaceMode,
   WorkstreamState,
   type BatchDto,
-  type BatchFailure,
   fitNotice,
   type BatchId,
   type CiStopped,
@@ -276,6 +276,28 @@ export function listBatchIds(db: DbReader, states: readonly BatchState[]): Batch
     .orderBy(asc(schema.batches.createdAt), asc(schema.batches.id))
     .all()
     .map((r) => r.id);
+}
+
+/**
+ * The batches that failed because their checkout was off their branch, oldest first. A pass's batch
+ * and an archived project's are left out: archiving leaves a failed batch alone, so it never ships
+ * on its own.
+ */
+export function listBatchesFailedOffBranch(db: DbReader): BatchDto[] {
+  return db
+    .select()
+    .from(schema.batches)
+    .where(
+      and(
+        ofActiveProject(schema.batches.projectId),
+        eq(schema.batches.state, BatchState.Failed),
+        eq(schema.batches.failure, BatchFailure.WrongBranch),
+        isNull(schema.batches.passId),
+      ),
+    )
+    .orderBy(asc(schema.batches.createdAt), asc(schema.batches.id))
+    .all()
+    .map(toBatchDto);
 }
 
 /** The ids of the batches that shipped since `sinceIso` (by `updatedAt`), oldest first: no DTO built. */

@@ -189,7 +189,7 @@ function OpenableTaskCardMenu({
         {onReopenTask ? <Menu.Item onClick={onReopenTask}>Reopen</Menu.Item> : null}
         {onCloseTask ? (
           <>
-            <Menu.Item onClick={onCloseTask}>Close</Menu.Item>
+            <Menu.Item onClick={onCloseTask}>Close Task</Menu.Item>
             {closeLine ? <Menu.Label tt="none">{closeLine}</Menu.Label> : null}
           </>
         ) : null}
