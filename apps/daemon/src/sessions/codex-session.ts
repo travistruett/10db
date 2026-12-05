@@ -254,12 +254,6 @@ class SessionOver extends Error {
 /** A read of who the account is that got no answer: the message names the read and how it failed. */
 class AccountUnread extends Error {
   override readonly name = 'AccountUnread';
-  /** The failed read may answer if asked again: an unanswered call or a server error, not a refusal. */
-  readonly transient: boolean;
-  constructor(message: string, transient: boolean) {
-    super(message);
-    this.transient = transient;
-  }
 }
 
 /** How a failed read failed, in words that hold nothing Codex sent. */
@@ -462,7 +456,6 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
             method === USAGE_READ
               ? `Codex could not read the usage of ${who}, which names its workspace (the usage read, ${USAGE_READ}): ${howItFailed(error)}, on ${attempt === 1 ? 'the one try' : `each of ${String(attempt)} tries`}`
               : `Codex could not read ${who} (${method}): ${howItFailed(error)}`,
-            mayAnswerAgain(error),
           );
         }
         log.warn({ method, attempt }, 'codex did not answer the usage read; asking again');
@@ -491,7 +484,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
       SessionEndReason.Error,
       `${unread.message}. ${printed}. ${NO_PROMPT}`,
       undefined,
-      unread.transient,
+      true,
     );
   };
 
