@@ -1,0 +1,1 @@
+ALTER TABLE `sessions` ADD `reorient_ms` integer;

@@ -153,6 +153,7 @@ export function insertSession(ctx: WriteContext, input: NewSession): SessionRow 
     peakContextTokens: null,
     keepReason: null,
     reorientCalls: null,
+    reorientMs: null,
     // A subscription's dollars are not real money, so its cost stays null.
     costUsd: isMetered(owner.kind) ? 0 : null,
     contextPct: null,
@@ -225,6 +226,7 @@ export function updateSessionUsage(
       | 'briefingBaselinePct'
       | 'peakContextTokens'
       | 'reorientCalls'
+      | 'reorientMs'
     >
   > & { readonly costUsd?: number },
 ): void {

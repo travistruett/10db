@@ -1,4 +1,5 @@
-import { getWorkstream, listEventsAfter, listSessions } from '@10db/db';
+import { getWorkstream, listEventsAfter, listSessions, schema } from '@10db/db';
+import { asc, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import { handoffArgs } from '../../test/fixtures';
@@ -165,9 +166,23 @@ describe('a handoff written below the threshold', () => {
         exits: ['handoff', 'handoff', 'handoff', 'handoff', 'handoff', 'step_done'],
       },
     ];
+    let asked: Lane | undefined;
     for (const row of rows) {
-      expect.soft(exits(await runAlpha(row.script)), row.name).toEqual(row.exits);
+      const lane = await runAlpha(row.script);
+      expect.soft(exits(lane), row.name).toEqual(row.exits);
+      if (row.name.startsWith('the run counts again')) asked = lane;
     }
+    // Every handoff row names its cause: the asked one its line, the rest that nobody asked.
+    // The row that asked is the last, so its engine is still open.
+    if (!asked) throw new Error('the asked row did not run');
+    const causes = asked.db
+      .select({ cause: schema.handoffs.cause })
+      .from(schema.handoffs)
+      .where(eq(schema.handoffs.workstreamId, asked.id))
+      .orderBy(asc(schema.handoffs.id))
+      .all()
+      .map((r) => r.cause);
+    expect(causes).toEqual(['unasked', 'unasked', 'context', 'unasked', 'unasked']);
   });
 
   it('asks a review that hands off naming nothing left for its result, not a fresh session', async () => {

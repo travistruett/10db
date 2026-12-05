@@ -22,8 +22,8 @@ export interface NewHandoff {
   readonly gitHead: string;
   readonly gitChangedFiles: readonly string[];
   readonly gitCommits: readonly string[];
-  /** Why 10db asked the session to hand off; null when it didn't ask. */
-  readonly cause: HandoffCause | null;
+  /** Why the handoff was written. */
+  readonly cause: HandoffCause;
 }
 
 export function insertHandoff(ctx: WriteContext, input: NewHandoff): HandoffDto {
