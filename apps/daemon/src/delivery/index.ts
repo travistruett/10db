@@ -190,6 +190,7 @@ export { moveRetiredLandings } from './retired-landings';
 export { checkoutChanges, workstreamChanges } from './workstream-changes';
 export {
   diffOfRanges,
+  filesOfCommits,
   filesOfRanges,
   newestOwnCommit,
   ownChangedPaths,

@@ -313,6 +313,7 @@ import {
   secondReviewRequested,
   shipAnywayOffered,
   diffOfRanges,
+  filesOfCommits,
   filesOfRanges,
   newestOwnCommit,
   ownWork,
@@ -4722,13 +4723,11 @@ export function createRunner(opts: RunnerOptions): Runner {
       try {
         const own = (await ownWork(ownDeps, row, checkout, baseHead)).commits;
         const commits = own.slice(own.indexOf(judgedHead) + 1);
-        const files = new Set<string>();
-        if (own.includes(judgedHead))
-          for (const sha of commits)
-            for (const file of await opts.git.filesChangedBetween(checkout, `${sha}^`, sha))
-              files.add(file);
         if (commits.length > 0 && own.includes(judgedHead))
-          fix = { commits, files: [...files].slice(0, MAX_FIX_FILES) };
+          fix = {
+            commits,
+            files: await filesOfCommits(opts.git, checkout, commits, MAX_FIX_FILES),
+          };
       } catch (err) {
         opts.logger.warn({ workstreamId: id, err }, "could not read the fix's own commits");
       }

@@ -260,3 +260,16 @@ export async function ownWork(
 export function newestOwnCommit(work: Pick<RunCommits, 'commits'>): string | null {
   return work.commits.at(-1) ?? null;
 }
+
+/** The files each of `commits` changed in its own diff, at most `cap` paths: a range would carry base merges. */
+export async function filesOfCommits(
+  git: Pick<Git, 'filesChangedBetween'>,
+  checkout: string,
+  commits: readonly string[],
+  cap: number,
+): Promise<string[]> {
+  const files = new Set<string>();
+  for (const sha of commits)
+    for (const file of await git.filesChangedBetween(checkout, `${sha}^`, sha)) files.add(file);
+  return [...files].slice(0, cap);
+}
