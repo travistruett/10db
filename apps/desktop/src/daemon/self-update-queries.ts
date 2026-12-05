@@ -61,7 +61,10 @@ export function useSetSelfUpdateWait() {
   });
 }
 
-/** Install Now: lanes pause at once, and the app installs when the running steps are done. */
+/**
+ * Install Now: lanes pause at once, and the app installs when the running steps are done. While lanes
+ * are already paused it installs over the running steps, once any running check finishes.
+ */
 export function useInstallNow() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();

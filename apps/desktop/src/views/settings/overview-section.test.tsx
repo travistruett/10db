@@ -101,7 +101,7 @@ function serve(accounts: ReturnType<typeof accountDto>[]) {
           waitingSince: null,
           draining: false,
           drainingSince: null,
-          midSession: { working: 0, waitingOnCard: 0, batches: 0, jobs: 0, shapes: [] },
+          midSession: { working: 0, steps: [], waitingOnCard: 0, batches: 0, jobs: 0, shapes: [] },
           blocker: null,
         }),
       ),

@@ -4,7 +4,7 @@ import { z } from 'zod';
 export const StatusKind = {
   /** The admission gate holds new lanes: the Mac is overloaded. */
   AdmissionHold: 'admission_hold',
-  /** A shaping conversation keeps the app's update waiting, and lanes are paused. */
+  /** The app's update waits for a quiet moment, or holds new work until it installs. */
   UpdateHold: 'update_hold',
   /** An account's queued work waits for its model list. */
   ModelListWait: 'model_list_wait',
@@ -58,7 +58,8 @@ export type BusyLevel = z.infer<typeof BusyLevel>;
 
 /**
  * The holds shown now, oldest first (a hold is shown once it has lasted 2 minutes and for 2 minutes after it
- * lifts), and how busy the Mac is, which is null until the load has been read.
+ * lifts; an update's hold on new work is shown and removed at once), and how busy the Mac is, which is null
+ * until the load has been read.
  */
 export const StatusDto = z.object({ lines: z.array(StatusLine), busy: BusyLevel.nullable() });
 export type StatusDto = z.infer<typeof StatusDto>;

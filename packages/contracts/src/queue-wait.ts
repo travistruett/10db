@@ -34,8 +34,8 @@ export const QueueWaitKind = {
   /** Verifying, it waits for a gate slot or its batch's gate turn while another gate runs. */
   Gate: 'gate',
   /**
-   * A waiting update holds the run's next session or its gate until it installs. A run held by an
-   * overloaded Mac says `Machine`, as a queued run does.
+   * A waiting update holds new work until it installs: a queued run, or a run's next session or its
+   * gate. A run held by an overloaded Mac says `Machine`, queued or under way.
    */
   Update: 'update',
 } as const;

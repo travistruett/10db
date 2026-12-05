@@ -176,6 +176,12 @@ export interface SchedulerOptions {
    */
   readonly heldOnlyForLoad?: () => boolean;
   /**
+   * While a waiting update holds new work, what it waits on in words ('' when nothing runs); null
+   * otherwise. A queued run's wait then names the update, not the Mac. It holds nothing itself:
+   * `held` does.
+   */
+  readonly updateHold?: () => string | null;
+  /**
    * The account whose browser sign-in is under way. It replaces the login sessions run on, so nothing
    * starts on it until the sign-in is over.
    */
@@ -716,8 +722,9 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       // pages and its copy's setup), as far as the lane caps allow: one lane of a pass. Any other hold
       // stops every launch.
       if (held && opts.heldOnlyForLoad?.() !== true) {
-        for (const ws of queued)
-          if (!opts.runner.isRunning(ws.id)) found(ws.id, queueWait.machine());
+        const waitsOn = opts.updateHold?.() ?? null;
+        const wait = waitsOn === null ? queueWait.machine() : queueWait.update(waitsOn);
+        for (const ws of queued) if (!opts.runner.isRunning(ws.id)) found(ws.id, wait);
         return 0;
       }
       return launchLine(reads, snapshot, found, launchedIds, held);
