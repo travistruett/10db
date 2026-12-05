@@ -129,7 +129,7 @@ function projectSection(p: NightReportProject): string[] {
   const l = p.lanes;
   out.push(
     `- Lanes (limit ${String(l.laneCap)}): ${String(l.averageActiveLanes)} running on average.` +
-      ` Idle lane-minutes with eligible work: **${String(l.idleLaneMinutesWithEligibleWork)}** (${hours(l.idleLaneMinutesWithEligibleWork)} h).` +
+      ` Idle minutes with a free lane and eligible work: **${String(l.idleLaneMinutesWithEligibleWork)}** (${hours(l.idleLaneMinutesWithEligibleWork)} h).` +
       ` Queued work with a free lane but everything blocked: ${hours(l.blockedMinutes)} h; at the project's limit: ${hours(l.minutesAtProjectCap)} h; machine lanes full: ${hours(l.minutesMachineLanesFull)} h; no queued work: ${hours(l.minutesNoQueuedWork)} h.` +
       ` Oldest ready run waited ${l.oldestReadyMinutes === null ? 'none' : `${hours(l.oldestReadyMinutes)} h`} at the end.`,
     '',

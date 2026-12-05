@@ -2,7 +2,7 @@ import { NightReportDto } from '@10db/contracts';
 import type { CommandDeps } from './commands';
 import { TendbError } from './errors';
 
-const USAGE = 'report [--since <date>] [--until <date>]';
+const USAGE = 'report [--since <date>] [--until <date>] [--save]';
 
 /** The value after `flag`, or undefined when the flag is not given. */
 function flagValue(args: readonly string[], flag: string): string | undefined {
@@ -16,13 +16,15 @@ function flagValue(args: readonly string[], flag: string): string | undefined {
 
 /**
  * Prints the night report for a window as Markdown: the last night (19:00 to 08:00 local) by default; a date is local
- * midnight, and `--until <date>` includes that day. The daemon also saves the file and answers where. Reads only.
+ * midnight, and `--until <date>` includes that day. `--save` also has the daemon write the file and say where. Reads only, unless `--save` is given.
  */
 export async function reportCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
-  const unknown = args.filter((a, i) => !a.startsWith('--') && !args[i - 1]?.startsWith('--'));
+  const unknown = args.filter(
+    (a, i) => !a.startsWith('--') && !(args[i - 1] === '--since' || args[i - 1] === '--until'),
+  );
   if (
     unknown.length > 0 ||
-    args.some((a) => a.startsWith('--') && a !== '--since' && a !== '--until')
+    args.some((a) => a.startsWith('--') && a !== '--since' && a !== '--until' && a !== '--save')
   )
     throw new TendbError(`usage: ${USAGE}`);
   const query = new URLSearchParams();
@@ -30,6 +32,7 @@ export async function reportCommand(args: readonly string[], deps: CommandDeps):
   const until = flagValue(args, '--until');
   if (since !== undefined) query.set('since', since);
   if (until !== undefined) query.set('until', until);
+  if (args.includes('--save')) query.set('save', 'true');
   const text = query.toString();
   const path = text === '' ? '/night-report' : `/night-report?${text}`;
   const parsed = NightReportDto.safeParse(await deps.api('GET', path));

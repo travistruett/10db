@@ -5069,13 +5069,18 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const morningReport = scheduleNightlyBackup(
     clock,
     async () => {
-      await nightReport.report({});
+      await nightReport.report({ save: 'true' });
     },
     NIGHT_ENDS_HOUR,
     (error) => {
       logger.error({ err: error }, 'the morning night report failed');
     },
   );
+  // The bundled daemon, which was down at 08:00, writes the report it missed; a test daemon computes nothing at start.
+  if (opts.monitors === true)
+    void nightReport.catchUp().catch((error: unknown) => {
+      logger.error({ err: error }, 'the missed night report failed');
+    });
   // How an install that was under way ended is reported before the scheduler can start anything.
   selfUpdate?.settle();
   selfUpdate?.closeInstalled().catch((error: unknown) => {

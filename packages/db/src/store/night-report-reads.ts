@@ -70,6 +70,14 @@ export interface NightReportBatch {
   /** The state of the base's required checks on the pull request's head, as last read. */
   readonly prRequiredState: string | null;
   readonly gateExitCode: number | null;
+  /** Set when the batch was delivered by a pull request, whatever the project's mode is now. */
+  readonly prUrl: string | null;
+  /** GitHub merged it by itself once its required checks passed. */
+  readonly autoMerge: boolean;
+  /** When the watcher last read the pull request; the read that saw the merge is the last one. */
+  readonly prCheckedAt: string | null;
+  /** The ship check's runs, oldest first: a rerun of failing test files has another command. */
+  readonly gates: readonly { command: string; exitCode: number | null }[];
   readonly ciFixOf: BatchId | null;
   /** When it reached Shipped, from its events; null when it never did. */
   readonly shippedAt: string | null;
@@ -257,6 +265,24 @@ export function readNightReportInputs(
     .orderBy(schema.events.seq)
     .all())
     if (!shippedAt.has(e.id)) shippedAt.set(e.id, e.at);
+  const batchGates = new Map<string, { command: string; exitCode: number | null }[]>();
+  for (const e of db
+    .select({
+      id: schema.events.entityId,
+      command: sql<string | null>`json_extract(${schema.events.data}, '$.command')`,
+      exitCode: sql<number | null>`json_extract(${schema.events.data}, '$.exitCode')`,
+    })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.entityType, 'batch'),
+        eq(schema.events.type, EventType.GateFinished),
+        gte(schema.events.at, lookback),
+      ),
+    )
+    .orderBy(schema.events.seq)
+    .all())
+    push(batchGates, e.id, { command: e.command ?? '', exitCode: num(e.exitCode) });
   const batches: NightReportBatch[] = db
     .select({
       id: schema.batches.id,
@@ -266,6 +292,9 @@ export function readNightReportInputs(
       prChecks: schema.batches.prChecks,
       prRequiredState: sql<string | null>`json_extract(${schema.batches.prRequired}, '$.state')`,
       gateExitCode: schema.batches.gateExitCode,
+      prUrl: schema.batches.prUrl,
+      autoMerge: schema.batches.autoMerge,
+      prCheckedAt: schema.batches.prCheckedAt,
       ciFixOf: schema.batches.ciFixOf,
       updatedAt: schema.batches.updatedAt,
     })
@@ -273,6 +302,7 @@ export function readNightReportInputs(
     .all()
     .map(({ updatedAt, ...b }) => ({
       ...b,
+      gates: batchGates.get(b.id) ?? [],
       shippedAt: b.state === 'SHIPPED' ? (shippedAt.get(b.id) ?? updatedAt) : null,
     }));
 

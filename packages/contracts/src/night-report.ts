@@ -3,11 +3,13 @@ import { ProjectId, TaskId } from './ids';
 
 /**
  * `GET /night-report`: a window of the builder's choosing. A date (`2026-11-28`) is local midnight; a full timestamp
- * is taken as it is. Neither given, the window is the last night: 19:00 to 08:00 local.
+ * is taken as it is. Neither given, the window is the last night: 19:00 to 08:00 local; only `until`, the day before it.
+ * The Markdown file is written only when `save` is `true`.
  */
 export const NightReportQuery = z.object({
   since: z.string().min(1).optional(),
   until: z.string().min(1).optional(),
+  save: z.enum(['true']).optional(),
 });
 export type NightReportQuery = z.infer<typeof NightReportQuery>;
 
@@ -60,7 +62,7 @@ export const NightReportLanes = z.object({
   averageActiveLanes: z.number(),
   /** Minutes with queued work and a free lane when every queued run was waiting on something else. */
   blockedMinutes: z.number().int().nonnegative(),
-  /** Minutes with a free lane and queued work that looked startable: the idle lane-minutes with eligible work. */
+  /** Minutes with a free lane and queued work that looked startable: idle minutes with a free lane and eligible work. */
   idleLaneMinutesWithEligibleWork: z.number().int().nonnegative(),
   minutesAtProjectCap: z.number().int().nonnegative(),
   minutesMachineLanesFull: z.number().int().nonnegative(),
@@ -118,7 +120,7 @@ export const NightReportDto = z.object({
   /** What the report cannot say yet. */
   notes: z.array(z.string()),
   markdown: z.string(),
-  /** Where the Markdown file was saved; null when it could not be written. */
+  /** Where the Markdown file was saved; null when it was not asked for or could not be written. */
   path: z.string().nullable(),
 });
 export type NightReportDto = z.infer<typeof NightReportDto>;

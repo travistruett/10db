@@ -1,6 +1,5 @@
 import {
   BatchState,
-  Delivery,
   PullRequestChecks,
   PullRequestState,
   RequiredChecksState,
@@ -14,29 +13,59 @@ import type { NightReportBatch, NightReportInputs } from '@10db/db';
 export const Landing = { Verified: 'verified', Unverified: 'unverified', None: 'none' } as const;
 export type Landing = (typeof Landing)[keyof typeof Landing];
 
+export interface LandingJudgement {
+  readonly landing: Landing;
+  /** When the change reached the base: the merge for a pull request, the ship for a local batch. */
+  readonly at: string | null;
+}
+
 /**
- * Whether a batch landed, and whether the check on the landed change was green. A batch delivered by pull request
- * landed when the pull request merged, and is verified when its checks (or its required checks) were last read
- * passing; main's own CI after the merge is not read. A local batch landed when it shipped, and is verified when its ship check exited 0.
+ * Whether a batch landed, when, and whether the check on the landed change was green, judged by how the batch was
+ * delivered (a pull request URL), not by the project's mode now. A pull request landed when it merged (the read that
+ * saw the merge, not when it was opened) and is verified when it merged by auto-merge or its required checks read
+ * passing; a pre-merge pass of the other checks alone is not enough, and main's own CI after the merge is not read.
+ * A local batch landed when it shipped and is verified when its last ship check was the full check and exited 0: a
+ * rerun of failing test files that passed leaves it unverified.
  */
-export function judgeLanding(batch: NightReportBatch, delivery: string): Landing {
-  if (batch.state !== BatchState.Shipped) return Landing.None;
-  if (delivery === Delivery.PullRequest) {
-    if (batch.prState !== PullRequestState.Merged) return Landing.None;
+export function judgeLanding(batch: NightReportBatch): LandingJudgement {
+  if (batch.state !== BatchState.Shipped) return { landing: Landing.None, at: null };
+  if (batch.prUrl !== null) {
+    if (batch.prState !== PullRequestState.Merged) return { landing: Landing.None, at: null };
+    const required = batch.prRequiredState;
     const green =
-      batch.prChecks === PullRequestChecks.Passing ||
-      batch.prRequiredState === RequiredChecksState.Passing;
-    return green ? Landing.Verified : Landing.Unverified;
+      batch.autoMerge ||
+      required === RequiredChecksState.Passing ||
+      ((required === null || required === RequiredChecksState.None) &&
+        batch.prChecks === PullRequestChecks.Passing);
+    return {
+      landing: green ? Landing.Verified : Landing.Unverified,
+      at: batch.prCheckedAt ?? batch.shippedAt,
+    };
   }
-  return batch.gateExitCode === 0 ? Landing.Verified : Landing.Unverified;
+  const first = batch.gates[0];
+  const last = batch.gates.at(-1);
+  const green =
+    first === undefined || last === undefined
+      ? batch.gateExitCode === 0
+      : last.exitCode === 0 && last.command === first.command;
+  return { landing: green ? Landing.Verified : Landing.Unverified, at: batch.shippedAt };
 }
 
 // Titles the loop gives the tasks it files. A task carrying one without a recorded parent is still loop-filed.
 const FOLLOW_UP_TITLES = [
-  /^Resolve the open findings of "?(.*?)"?$/s,
+  /^Resolve the open findings of "(.*?)"?(?: \(round \d+\))?…?$/s,
   /^Meet the acceptance criteria of (.*)$/s,
 ] as const;
-const UNLINKED_LOOP_TITLES = [/^Fix CI: /, /^Fix flaky test file /] as const;
+// Filed by the loop with no recorded parent: CI and flaky-test fixes, a failed ship check's fix ("Fix the gate:",
+// "Fix the pre-check:", "Fix the failing check in"), a conflict's resolution and the calls a run skipped.
+const UNLINKED_LOOP_TITLES = [
+  /^Fix CI: /,
+  /^Fix flaky test file /,
+  /^Fix the /,
+  /^Resolve the conflict with /,
+  /^Run what "/,
+  /^Resolve the open findings of /,
+] as const;
 
 export interface RootOf {
   /** The builder- or goal-authored task the work is credited to; null for loop-filed work with no findable root. */
@@ -88,9 +117,13 @@ export function createRootResolver(inputs: NightReportInputs): (taskId: TaskId) 
     for (const pattern of FOLLOW_UP_TITLES) {
       const named = pattern.exec(task.title)?.[1];
       if (named === undefined) continue;
-      const candidates = (byTitle.get(`${task.projectId}\n${named}`) ?? []).filter(
-        (t) => t.id !== taskId && t.createdAt <= task.createdAt,
-      );
+      const exact = byTitle.get(`${task.projectId}\n${named}`) ?? [];
+      // A title the loop cut at its limit names its source only by the start.
+      const candidates = (
+        exact.length > 0 || !task.title.endsWith('…')
+          ? exact
+          : inputs.tasks.filter((t) => t.projectId === task.projectId && t.title.startsWith(named))
+      ).filter((t) => t.id !== taskId && t.createdAt <= task.createdAt);
       const latest = candidates.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
       if (latest !== undefined) return latest.id;
     }

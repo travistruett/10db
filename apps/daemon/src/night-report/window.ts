@@ -39,7 +39,7 @@ export function lastNightEnd(now: Date): Date {
 
 /**
  * The window a request names. A date is local midnight for `since` and the end of that day for `until` (the day is
- * included, up to now); neither given, the last night: 19:00 to 08:00 local.
+ * included, up to now); neither given, the last night: 19:00 to 08:00 local; only `until`, the day before it.
  */
 export function resolveWindow(query: NightReportQuery, now: Date): ReportWindow {
   const until =
@@ -51,7 +51,9 @@ export function resolveWindow(query: NightReportQuery, now: Date): ReportWindow 
   const since =
     query.since !== undefined
       ? parse(query.since, 'since', false)
-      : new Date(until.getTime() - NIGHT_HOURS * HOUR_MS);
+      : query.until !== undefined
+        ? new Date(until.getTime() - DAY_MS)
+        : new Date(until.getTime() - NIGHT_HOURS * HOUR_MS);
   if (query.since === undefined && query.until === undefined) {
     // 19:00 the evening before, whatever a clock change did to the hours between.
     const evening = new Date(until);

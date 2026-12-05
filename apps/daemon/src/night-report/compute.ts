@@ -25,7 +25,7 @@ export interface ComputedReport {
 }
 
 const NOTES: string[] = [
-  "A pull request's landing counts when it merged with its checks passing; main's own CI after the merge is not read yet.",
+  "A pull request lands when it merges, and is verified when it auto-merged or its required checks passed; main's own CI after the merge is not read yet.",
   'Check failures caused by the base branch are not recorded yet, so they sit in "own or base".',
   "Plan share is the plan meter's share for lane sessions; the rest of a plan's use (the builder's own sessions) is unallocated and not shown. Codex records thread tokens only.",
   'A run records one wait at a time, so blocked time names the last wait the scheduler gave, not every blocker.',
@@ -105,26 +105,27 @@ export function computeNightReport(
   const rootOf = createRootResolver(inputs);
   const tasks = new Map(inputs.tasks.map((t) => [t.id, t]));
   const figures = new Map(inputs.runs.map((r) => [r.id, figuresOf(r)]));
-  const delivery = new Map(inputs.projects.map((p) => [p.id, p.delivery]));
   const batches = new Map<string, (typeof inputs.batches)[number]>(
     inputs.batches.map((b) => [b.id, b]),
   );
 
-  // Landings in the window, by the root they are credited to.
+  // Landings in the window, by the root they are credited to. Only the root's own runs earn a landing: a follow-up
+  // that lands is cost, so a root is not credited a second time, days later.
   const landings = new Map<TaskId, { landing: Landing; at: string }>();
   for (const run of inputs.runs) {
     if (run.state !== WorkstreamState.Done || run.batchId === null) continue;
     const batch = batches.get(run.batchId);
-    if (batch === undefined || batch.shippedAt === null || !inWindow(batch.shippedAt)) continue;
-    const landing = judgeLanding(batch, delivery.get(run.projectId) ?? '');
+    if (batch === undefined) continue;
+    const { landing, at } = judgeLanding(batch);
+    if (landing === Landing.None || at === null || !inWindow(at)) continue;
     const root = rootOf(run.taskId).root;
-    if (landing === Landing.None || root === null) continue;
+    if (root === null || root !== run.taskId) continue;
     const held = landings.get(root);
     const better =
       held === undefined ||
       (held.landing !== Landing.Verified && landing === Landing.Verified) ||
-      (held.landing === landing && batch.shippedAt < held.at);
-    if (better) landings.set(root, { landing, at: batch.shippedAt });
+      (held.landing === landing && at < held.at);
+    if (better) landings.set(root, { landing, at });
   }
 
   const runsByRoot = new Map<TaskId, NightReportRunRows[]>();
@@ -157,7 +158,9 @@ export function computeNightReport(
       if (landed === undefined && !runs.some((r) => inWindow(r.createdAt))) continue;
       const own = runs.filter((r) => r.taskId === rootId);
       const figs = runs.map((r) => figures.get(r.id) ?? figuresOf(r));
-      const firstQueued = Math.min(...runs.map((r) => Date.parse(r.createdAt)));
+      const firstQueued = Math.min(
+        ...(own.length > 0 ? own : runs).map((r) => Date.parse(r.createdAt)),
+      );
       roots.push({
         taskId: rootId,
         title: task.title,
