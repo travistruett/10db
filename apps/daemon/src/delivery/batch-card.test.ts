@@ -29,7 +29,13 @@ import {
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { createInboxService, decidedByBuilder, flagFailedRun, type InboxService } from '../inbox';
+import {
+  createInboxService,
+  decidedByBuilder,
+  FAILED_CARD_KEY_PREFIX,
+  flagFailedRun,
+  type InboxService,
+} from '../inbox';
 import {
   afterMarkersResolved,
   commitResultAsStored,
@@ -230,6 +236,7 @@ async function failedInBatch(
     workstreamId: a.id,
     title: 'Workstream failed: Alpha',
     body: 'The gate failed 4 times',
+    foldKey: `${FAILED_CARD_KEY_PREFIX}${alpha.id}`,
     ...fields,
   });
   return { batchId: started.id, failed: a.id, card };
