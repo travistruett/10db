@@ -99,8 +99,10 @@ export function systemProcessSnapshot(): ProcessSnapshot {
     },
     async files(pids) {
       if (pids.length === 0) return new Map();
-      // lsof exits 1 when a listed process ended before it looked, and still prints the others.
-      const stdout = await runLsof(['-p', pids.join(','), '-Fn'], {
+      // lsof exits 1 when a listed process ended before it looked, and still prints the others. This runs
+      // while the Mac is overloaded, so it asks for the names alone: `-b` forks no helper and makes no call
+      // that can block on a mount, `-n` and `-P` look up no host or port name, `-w` prints no warning.
+      const stdout = await runLsof(['-w', '-b', '-n', '-P', '-p', pids.join(','), '-Fn'], {
         timeoutMs: SNAPSHOT_TIMEOUT_MS,
         maxBuffer,
         partial: PartialOutput.Accept,
