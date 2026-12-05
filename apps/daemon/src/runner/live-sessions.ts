@@ -16,8 +16,8 @@ export interface LiveSession {
   askedToMerge(): void;
   /** The session was told to hand off to give way in a claim deadlock: it has `YIELD_HANDOFF_MS` to end its turn. */
   askedToGiveWay(): void;
-  /** Why 10db asked the session to hand off, or null while it has not asked. */
-  handoffCause(): HandoffCause | null;
+  /** Why the session's handoff is being written: what asked for it, or that nothing did. */
+  handoffCause(): HandoffCause;
   /** The session committed, or recorded its plan: a place a banded session may hand off at. */
   checkpoint(kind: CheckpointKind): void;
   /** The session's handoff was recorded, so its band asks nothing more. */

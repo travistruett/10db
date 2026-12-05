@@ -33,6 +33,7 @@ import {
   TaskStatus,
   ToolAccess,
   JudgeKind,
+  HandoffCause,
   JudgeOutcome,
   SkipKind,
   Urgency,
@@ -40,7 +41,6 @@ import {
   withBrief,
   withKindsNamed,
   type BatchId,
-  type HandoffCause,
   type KeepAnswer,
   type InboxOption,
   type McpToolInputs,
@@ -2014,7 +2014,7 @@ export function createToolHandlers(
         runCommits({ db, git: deps.git }, row, checkout, base, head),
       ]);
       const commits = [...run.commits];
-      const cause = deps.handoffCauseOf?.(sessionId) ?? null;
+      const cause = deps.handoffCauseOf?.(sessionId) ?? HandoffCause.Unasked;
       const answer = deps.state.write((ctx) => {
         const handoff = insertHandoff(ctx, {
           workstreamId,
