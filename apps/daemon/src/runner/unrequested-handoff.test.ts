@@ -166,14 +166,15 @@ describe('a handoff written below the threshold', () => {
         exits: ['handoff', 'handoff', 'handoff', 'handoff', 'handoff', 'step_done'],
       },
     ];
+    let asked: Lane | undefined;
     for (const row of rows) {
       const lane = await runAlpha(row.script);
       expect.soft(exits(lane), row.name).toEqual(row.exits);
+      if (row.name.startsWith('the run counts again')) asked = lane;
     }
     // Every handoff row names its cause: the asked one its line, the rest that nobody asked.
-    const askedRow = rows.find((r) => r.name.startsWith('the run counts again'));
-    expect(askedRow).toBeDefined();
-    const asked = await runAlpha(askedRow?.script ?? []);
+    // The row that asked is the last, so its engine is still open.
+    if (!asked) throw new Error('the asked row did not run');
     const causes = asked.db
       .select({ cause: schema.handoffs.cause })
       .from(schema.handoffs)

@@ -5127,10 +5127,11 @@ export function createRunner(opts: RunnerOptions): Runner {
       },
       handoffCause: () => {
         if (st.handoffRequested) return st.handoffCause;
-        // A session that kept its context and hands off early is still handing off for its context.
-        if (st.band?.kept === true) return HandoffCause.Context;
+        if (ctl.mergeAsked) return HandoffCause.Conflict;
         if (st.handoffAskedByTool) return HandoffCause.Park;
         if (st.compacted) return HandoffCause.Compaction;
+        // A session that kept its context and hands off early is still handing off for its context.
+        if (st.band?.kept === true) return HandoffCause.Context;
         return HandoffCause.Unasked;
       },
       checkpoint: (kind) => {
