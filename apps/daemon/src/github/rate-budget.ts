@@ -1,11 +1,19 @@
 /**
  * The pace of 10db's background GitHub reads, kept from the account's own limits (`backoffOf`), and
- * the status line that says why they are slowed and until when. Merges, pushes and anything else the
- * builder waits on don't ask it.
+ * the status line that says why they are slowed and until when. The pull request watch's rounds and
+ * the self-update's looks at main follow it; shipping's own calls, pushes and a poke of the watch
+ * don't ask it.
  */
 import { StatusKind } from '@10db/contracts';
 import type { StatusHold, StatusService } from '../status';
-import { backoffOf, GithubPace, readEvery, type Backoff, type RateReading } from './rate-backoff';
+import {
+  backoffOf,
+  GithubPace,
+  mayRead,
+  readEvery,
+  type Backoff,
+  type RateReading,
+} from './rate-backoff';
 
 const STATUS_KEY = 'github-rate-limit';
 
@@ -14,6 +22,8 @@ export interface GithubBudget {
   refresh(read: () => Promise<readonly RateReading[]>): Promise<void>;
   /** How long to leave between two background reads usually `intervalMs` apart, the first at `from`. */
   every(intervalMs: number, from: number): number;
+  /** Whether a read with no earlier answer to give instead may run now, the last at `lastAt`. */
+  mayRead(intervalMs: number, lastAt: number | null): boolean;
   /** `read`, answering what it last did for a key while reads are slowed or paused. */
   paced<T>(intervalMs: number, read: (key: string) => Promise<T>): (key: string) => Promise<T>;
 }
@@ -31,12 +41,12 @@ function lineOf(
       ? {
           label: 'GitHub reads paused',
           line: `GitHub reads are paused until ${at}: the account is nearly at its rate limit`,
-          details: `Under a twentieth ${shared}, shared by everything signed in with it. Until ${at}, 10db stops looking at pull requests and for its own updates in the background, so it never spends the last of them. Shipping is not held back.`,
+          details: `Under a twentieth ${shared}, shared by everything signed in with it. Until ${at}, 10db stops looking at pull requests and for its own updates in the background, so it never spends the last of them. Shipping and pushes are not held back, but what follows a look at a pull request, such as retrying its merge or fixing a failed check, waits too.`,
         }
       : {
           label: 'GitHub reads slowed',
           line: `GitHub reads are slowed until ${at}: the account is near its rate limit`,
-          details: `Under a fifth ${shared}, shared by everything signed in with it. Until ${at}, 10db looks at pull requests and for its own updates less often, so a merge or a failed check can show later. Shipping is not held back.`,
+          details: `Under a fifth ${shared}, shared by everything signed in with it. Until ${at}, 10db looks at pull requests and for its own updates less often, so a merge or a failed check, and what 10db does about it, can come later. Shipping and pushes are not held back.`,
         };
   return { kind: StatusKind.GithubLimit, ...words, busiest: [], culprits: [] };
 }
@@ -62,6 +72,10 @@ export function createGithubBudget(deps: {
       else deps.status.hold(STATUS_KEY, lineOf(backoff));
     },
     every,
+    mayRead(intervalMs, lastAt) {
+      const now = deps.now();
+      return mayRead(intervalMs, backoffOf(readings, now), lastAt, now);
+    },
     paced<T>(intervalMs: number, read: (key: string) => Promise<T>) {
       let last: { readonly key: string; readonly at: number; readonly value: T } | null = null;
       return async (key: string): Promise<T> => {

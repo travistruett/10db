@@ -4385,6 +4385,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           githubBudget.paced(updateIntervalMs, githubHeadOfMain(ghExec, ghCall)),
         isAhead: opts.selfUpdate?.isAhead ?? githubMainIsAhead(ghExec, ghCall),
         stage: (target, running, skip, keep) => installer.stage(target, running, skip, keep),
+        mayStage: (lastAt) => githubBudget.mayRead(updateIntervalMs, lastAt),
         stopStage: () => installer.stop(),
         cancelStage: () => installer.cancel(),
         apply: async (staged) => {

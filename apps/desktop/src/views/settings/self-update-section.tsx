@@ -47,7 +47,7 @@ export function updateProgressText(data: SelfUpdateStatusDto): string | null {
   if (data.notInstalling === 'rolled-back')
     return `You rolled back from ${build}, so 10db is not installing it. It installs the next finished build, once main has a newer commit; to try ${build} again now, turn "Update 10db by itself" off and on.`;
   if (data.notInstalling === 'unbuilt')
-    return `${build} has no finished build yet, so there is nothing to install. 10db looks again every minute and installs it when its build finishes.`;
+    return `${build} has no finished build yet, so there is nothing to install. 10db looks again every few minutes and installs it when its build finishes.`;
   if (data.notInstalling === 'fetching')
     return `10db is fetching the build of ${build}, or waiting for GitHub to finish it, which can take a few minutes. Nothing is staged yet, so there is nothing to wait for an idle moment with. 10db installs it once the build arrives and nothing is running.`;
   if (data.notInstalling === 'unreachable')
@@ -55,6 +55,10 @@ export function updateProgressText(data: SelfUpdateStatusDto): string | null {
   const waitsFor = updateWaitsFor(data);
   if (data.draining && data.drainingSince !== null)
     return `Paused new work at ${clockTime(data.drainingSince)} to install ${build}: no new steps, sessions, gates or ships start while what is running finishes, then 10db restarts with the update and queued lanes pick up again. ${waitsFor}`;
+  // Nothing is staged and nothing says why: the daemon has not looked for this build, as while its
+  // GitHub reads are paused or slowed.
+  if (data.waitingSince === null)
+    return `10db has not fetched ${build} yet. It fetches it at a later look at GitHub, then installs it when nothing is running.`;
   const deadline = updateDeadline(data);
   const pause =
     deadline === null
@@ -203,7 +207,7 @@ export function SelfUpdateSection() {
                 ? 'Update has no build yet'
                 : notInstalling === 'fetching'
                   ? 'Update being fetched'
-                  : notInstalling === 'unreachable'
+                  : notInstalling === 'unreachable' || data?.waitingSince === null
                     ? 'Update not staged'
                     : 'Update waiting'
           }

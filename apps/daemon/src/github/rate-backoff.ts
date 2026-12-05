@@ -1,7 +1,8 @@
 /**
  * How hard 10db's background GitHub reads lean on the account's rate limit, which every caller on the
- * token shares. Pure: the readings and the clock go in. Only background reads follow it; a merge, a
- * push or anything else the builder waits on is never slowed or held.
+ * token shares. Pure: the readings and the clock go in. The pull request watch's rounds and the
+ * self-update's looks at main follow it, and so does what follows from them; shipping's own calls,
+ * pushes and a poke of the watch don't.
  */
 
 /** GitHub's rate limits the daemon spends: REST calls and GraphQL points. */
