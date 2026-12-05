@@ -110,7 +110,7 @@ export function InboxDelegationCard() {
           />
         </Group>
       </SettingRow>
-      <Stack gap="sm">
+      <Stack gap="sm" px="md" py="sm">
         {KINDS.map(({ kind, label, cantUndo }) => (
           <Checkbox
             key={kind}

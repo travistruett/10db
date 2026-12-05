@@ -7,6 +7,15 @@ engineStrict: true
 # Supply chain: hold every version for a day after it is published, and run install scripts only
 # for packages listed in allowBuilds. An unlisted package with an install script fails the install.
 minimumReleaseAge: 1440
+# The builder waived the hold for the Mantine 9.9.0 bump; only these exact versions skip it.
+minimumReleaseAgeExclude:
+  - '@mantine/charts@9.9.0'
+  - '@mantine/code-highlight@9.9.0'
+  - '@mantine/core@9.9.0'
+  - '@mantine/dropzone@9.9.0'
+  - '@mantine/hooks@9.9.0'
+  - '@mantine/notifications@9.9.0'
+  - '@mantine/store@9.9.0'
 overrides:
   # The patched zod ships the same v3 API at zod/v3, the only entry sandbox-runtime imports:
   # decisions/2026-11-04-sandbox-runtime-gets-the-patched-zod.md

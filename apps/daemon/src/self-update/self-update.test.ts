@@ -413,6 +413,26 @@ describe('a build that fails', () => {
   });
 });
 
+describe('a staged build whose install did not start', () => {
+  it('waits again from the moment the builder tries it again, and drains once that wait runs out', async () => {
+    world.apply = () => ({ ok: false, step: 'start-install', message: 'no install script' });
+    const update = make();
+    expect(await update.tick()).toBe('failed');
+
+    world.busy = 1;
+    clock.advance(60_000);
+    update.retry();
+    // Read before any check: a null here is what Settings words as a build never fetched.
+    const retriedAt = clock.now();
+    expect(update.status().waitingSince).toEqual(retriedAt);
+
+    expect(await update.tick()).toBe('busy');
+    clock.advance(WAIT_LIMIT_MS);
+    expect(await update.tick()).toBe('draining');
+    expect(update.status().waitingSince).toEqual(retriedAt);
+  });
+});
+
 describe('a failed update that a later install made moot', () => {
   const LATER = 'c'.repeat(40);
   const NEWER_STILL = 'd'.repeat(40);
