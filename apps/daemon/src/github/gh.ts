@@ -10,6 +10,9 @@ import {
   withoutGitRepoEnv,
   XCODE_SELECTORS,
 } from '../git';
+import { createConditionalGet } from './conditional-get';
+import { RateResource, type RateReading } from './rate-backoff';
+import { WATCH_PAGE, watchAnswer, watchedFields, watchQuery } from './watch-query';
 
 /** One `gh` call: in which environment, for how long, and how to stop it. */
 export interface GhCall {
@@ -141,6 +144,18 @@ export interface RequiredChecks {
   readonly cancelled: CiJob[];
 }
 
+/**
+ * What a followed pull request's repository query says of it: `status` is null when GitHub has none
+ * there, `required` and `queued` are null when it is not open or that part could not be read.
+ */
+export type WatchedPullRequest =
+  | {
+      readonly status: PullRequestStatus | null;
+      readonly required: RequiredChecks | null;
+      readonly queued: boolean | null;
+    }
+  | { readonly error: GhError };
+
 /** A failed job's log: `not_yet` while its run is still in progress, which is no error. */
 export type JobLog =
   { readonly kind: 'ready'; readonly log: string } | { readonly kind: 'not_yet' };
@@ -180,6 +195,17 @@ export interface Gh {
     input: { readonly repo: string; readonly url: string },
     call: GhCall,
   ): Promise<RequiredChecks>;
+  /**
+   * The state, required checks and queue place of pull requests of one repository, by URL, read in one
+   * query. Throws a GhError when the query itself fails; a pull request GitHub answers with an error
+   * of its own carries it.
+   */
+  watchPullRequests(
+    input: { readonly repo: string; readonly urls: readonly string[] },
+    call: GhCall,
+  ): Promise<ReadonlyMap<string, WatchedPullRequest>>;
+  /** What is left of the account's REST and GraphQL limits; reading them costs nothing. */
+  rateLimits(call: GhCall): Promise<readonly RateReading[]>;
   /**
    * The log of the failed steps of an Actions job (`jobId` is a number as text), or `not_yet` while its
    * run is in progress. Throws a GhError for anything else, such as a log GitHub no longer keeps.
@@ -301,7 +327,7 @@ export function refusedForMovedHead(error: unknown): boolean {
   return error instanceof GhError && HEAD_MOVED.test(error.message);
 }
 
-interface GhOutput {
+export interface GhOutput {
   readonly exitCode: number;
   readonly stdout: string;
   readonly stderr: string;
@@ -713,53 +739,90 @@ const RUN_IN_PROGRESS =
  * auth error with the same exit code included, throws a GhError, so it is never read as `none`.
  */
 function parseRequiredChecks(args: readonly string[], out: GhOutput): RequiredChecks {
-  const none: RequiredChecks = { state: 'none', failing: [], pending: [], cancelled: [] };
   const empty = out.stdout.trim() === '';
-  if (CHECKS_EXITS.has(out.exitCode) && !empty) {
-    const items = parseOutput(RequiredChecksView, args, out.stdout);
-    const failing: CiJob[] = [];
-    const pending: CiJob[] = [];
-    const cancelled: CiJob[] = [];
-    for (const item of items) {
-      const link = httpsOrNull(item.link);
-      const job: CiJob = {
-        name: item.name,
-        link,
-        ...jobIdsOfLink(link),
-        // gh prints "" for a check with no description.
-        description:
-          item.description === undefined || item.description === null || item.description === ''
-            ? null
-            : item.description,
-      };
-      switch (item.bucket) {
-        case 'pass':
-        case 'skipping':
-          break;
-        case 'fail':
-          failing.push(job);
-          break;
-        case 'pending':
-          pending.push(job);
-          break;
-        case 'cancel':
-          cancelled.push(job);
-          break;
-        default:
-          throw new GhError(
-            GhFailure.Failed,
-            `gh ${args.slice(0, 2).join(' ')} printed a check bucket 10db doesn't know: ${item.bucket.slice(0, 40)}`,
-          );
-      }
-    }
-    if (failing.length > 0) return { state: 'failing', failing, pending, cancelled };
-    // A cancelled check wins over a running one: the pull request cannot merge until it runs again.
-    if (cancelled.length > 0) return { state: 'cancelled', failing, pending, cancelled };
-    if (pending.length > 0) return { state: 'pending', failing, pending, cancelled };
-    return items.length === 0 ? none : { state: 'passing', failing, pending, cancelled };
-  }
-  if (out.exitCode === 1 && empty && NO_CHECKS.test(out.stderr.trim())) return none;
+  if (CHECKS_EXITS.has(out.exitCode) && !empty)
+    return requiredChecksOf(args, parseOutput(RequiredChecksView, args, out.stdout));
+  if (out.exitCode === 1 && empty && NO_CHECKS.test(out.stderr.trim()))
+    return requiredChecksOf(args, []);
   throw failure(args, out);
+}
+
+/** What a list of required checks adds up to. */
+function requiredChecksOf(
+  args: readonly string[],
+  items: z.output<typeof RequiredChecksView>,
+): RequiredChecks {
+  const failing: CiJob[] = [];
+  const pending: CiJob[] = [];
+  const cancelled: CiJob[] = [];
+  for (const item of items) {
+    const link = httpsOrNull(item.link);
+    const job: CiJob = {
+      name: item.name,
+      link,
+      ...jobIdsOfLink(link),
+      // gh prints "" for a check with no description.
+      description:
+        item.description === undefined || item.description === null || item.description === ''
+          ? null
+          : item.description,
+    };
+    switch (item.bucket) {
+      case 'pass':
+      case 'skipping':
+        break;
+      case 'fail':
+        failing.push(job);
+        break;
+      case 'pending':
+        pending.push(job);
+        break;
+      case 'cancel':
+        cancelled.push(job);
+        break;
+      default:
+        throw new GhError(
+          GhFailure.Failed,
+          `gh ${args.slice(0, 2).join(' ')} printed a check bucket 10db doesn't know: ${item.bucket.slice(0, 40)}`,
+        );
+    }
+  }
+  if (failing.length > 0) return { state: 'failing', failing, pending, cancelled };
+  // A cancelled check wins over a running one: the pull request cannot merge until it runs again.
+  if (cancelled.length > 0) return { state: 'cancelled', failing, pending, cancelled };
+  if (pending.length > 0) return { state: 'pending', failing, pending, cancelled };
+  return { state: items.length === 0 ? 'none' : 'passing', failing, pending, cancelled };
+}
+
+function statusOf(view: z.output<typeof PrStatusView>): PullRequestStatus {
+  return {
+    url: view.url,
+    state: view.state,
+    headSha: view.headRefOid,
+    mergeBlocked: MERGE_BLOCKED[view.mergeStateStatus ?? ''] ?? null,
+    blockedOnChecks:
+      view.mergeStateStatus === 'BLOCKED' && !REVIEW_PENDING.has(view.reviewDecision ?? ''),
+    mergeable: view.mergeable,
+    mergeClean: view.mergeStateStatus === 'CLEAN',
+    autoMergeOn: view.autoMergeRequest,
+    checksFinishedAt: lastCheckFinishedAt(view.statusCheckRollup ?? []),
+    isDraft: view.isDraft,
+    baseRef: view.baseRefName,
+    ...summariseChecks(view.statusCheckRollup ?? []),
+  };
+}
+
+/** The pull request's number when `url` is a pull request of `repo`, else null. */
+function pullNumberIn(repo: string, url: string): number | null {
+  if (!prUrlIn(repo).safeParse(url).success) return null;
+  const number = /\/pull\/(\d+)$/.exec(new URL(url).pathname)?.[1];
+  return number === undefined ? null : Number(number);
+}
+
+/** `gh api` asks github.com unless told otherwise. */
+function hostArgs(url: string): string[] {
+  const { host } = new URL(url);
+  return host === 'github.com' ? [] : ['--hostname', host];
 }
 
 /**
@@ -815,17 +878,73 @@ function parseOutput<S extends z.ZodType>(
   return parsed.data;
 }
 
-export function createGh(exec: GhExec): Gh {
+/** `GET /rate_limit`, which costs nothing of the limit it reports; `reset` is in epoch seconds. */
+const RateView = z.object({ limit: z.number(), remaining: z.number(), reset: z.number() });
+const RateLimitView = z.object({
+  resources: z.object({ core: RateView.optional(), graphql: RateView.optional() }),
+});
+
+/**
+ * A followed pull request read with the calls that ask about one: for a host that refuses the shared
+ * query, and a head with more checks than it reads. A failed required-checks or queue read leaves
+ * that part unread; gh being down fails the whole read.
+ */
+async function readAlone(
+  gh: Gh,
+  input: { readonly repo: string; readonly url: string },
+  call: GhCall,
+): Promise<WatchedPullRequest> {
+  const unread = <T>(read: Promise<T>): Promise<T | null> =>
+    read.catch((error: unknown) => {
+      if (error instanceof GhError && error.kind === GhFailure.Failed) return null;
+      throw error;
+    });
+  let status: PullRequestStatus | null;
+  try {
+    status = await gh.prStatus({ repo: input.repo, ref: input.url }, call);
+  } catch (error) {
+    if (error instanceof GhError && error.kind === GhFailure.Failed) return { error };
+    throw error;
+  }
+  if (status?.state !== PrState.Open) return { status, required: null, queued: null };
+  return {
+    status,
+    required: await unread(gh.prRequiredChecks(input, call)),
+    queued: await unread(gh.prInMergeQueue(input, call)),
+  };
+}
+
+export function createGh(
+  run: GhExec,
+  /** GitHub refused the shared query, so its pull requests are read one by one, which costs more. */
+  onQueryRefused: (message: string) => void = () => undefined,
+): Gh {
+  // A sign-in seen to work is trusted until a call is refused for it, so nothing asks gh again.
+  let signedIn = false;
+  const exec: GhExec = async (args, call) => {
+    const out = await run(args, call);
+    if (out.exitCode === AUTH_REQUIRED_EXIT || (out.exitCode !== 0 && SIGNED_OUT.test(out.stderr)))
+      signedIn = false;
+    return out;
+  };
   async function ok(args: readonly string[], call: GhCall): Promise<string> {
     const out = await exec(args, call);
     if (out.exitCode !== 0) throw failure(args, out);
     return out.stdout;
   }
+  const get = createConditionalGet(exec);
+  async function unchangedOrNew(path: string, call: GhCall): Promise<string> {
+    const out = await get({ path }, call);
+    if (out.exitCode !== 0) throw failure(['api', path], out);
+    return out.stdout;
+  }
   return {
     async authStatus(call) {
+      if (signedIn) return;
       const out = await exec(['auth', 'status', '--active'], call);
       if (out.exitCode !== 0)
         throw new GhError(GhFailure.SignedOut, `gh is not signed in. ${SIGN_IN_IN_SETTINGS}`);
+      signedIn = true;
     },
     async authLogin(call) {
       const args = ['api', 'user', '--jq', '.login'];
@@ -893,22 +1012,93 @@ export function createGh(exec: GhExec): Gh {
       if (out.exitCode !== 0 && (NO_PR.test(out.stderr) || PR_NOT_FOUND.test(out.stderr)))
         return null;
       if (out.exitCode !== 0) throw failure(args, out);
-      const view = parseOutput(PrStatusView, args, out.stdout);
-      return {
-        url: view.url,
-        state: view.state,
-        headSha: view.headRefOid,
-        mergeBlocked: MERGE_BLOCKED[view.mergeStateStatus ?? ''] ?? null,
-        blockedOnChecks:
-          view.mergeStateStatus === 'BLOCKED' && !REVIEW_PENDING.has(view.reviewDecision ?? ''),
-        mergeable: view.mergeable,
-        mergeClean: view.mergeStateStatus === 'CLEAN',
-        autoMergeOn: view.autoMergeRequest,
-        checksFinishedAt: lastCheckFinishedAt(view.statusCheckRollup ?? []),
-        isDraft: view.isDraft,
-        baseRef: view.baseRefName,
-        ...summariseChecks(view.statusCheckRollup ?? []),
-      };
+      return statusOf(parseOutput(PrStatusView, args, out.stdout));
+    },
+    async watchPullRequests({ repo, urls }, call) {
+      const read = new Map<string, WatchedPullRequest>();
+      const alone: string[] = [];
+      const numbered = urls.flatMap((url) => {
+        const number = pullNumberIn(repo, url);
+        if (number === null) alone.push(url);
+        return number === null ? [] : [{ url, number }];
+      });
+      const [owner = '', name = ''] = repo.split('/');
+      for (let at = 0; at < numbered.length; at += WATCH_PAGE) {
+        const page = numbered.slice(at, at + WATCH_PAGE);
+        const numbers = page.map((pull) => pull.number);
+        const args = [
+          'api',
+          'graphql',
+          ...hostArgs(page[0]?.url ?? ''),
+          '-f',
+          `query=${watchQuery(numbers)}`,
+          '-f',
+          `owner=${owner}`,
+          '-f',
+          `name=${name}`,
+        ];
+        const out = await exec(args, call);
+        const answer = watchAnswer(out.stdout, numbers);
+        if (answer === null)
+          throw out.exitCode === 0
+            ? new GhError(GhFailure.Failed, "gh api graphql printed output 10db can't read")
+            : failure(args, out);
+        if (answer.kind === 'refused') onQueryRefused(answer.message);
+        for (const { url, number } of page) {
+          const pull = answer.kind === 'answered' ? answer.pulls.get(number) : undefined;
+          if (pull === undefined) alone.push(url);
+          else if (pull.kind === 'gone')
+            read.set(url, { status: null, required: null, queued: null });
+          else if (pull.kind === 'failed')
+            read.set(url, { error: new GhError(GhFailure.Failed, `GitHub: ${pull.message}`) });
+          else {
+            const fields = watchedFields(pull.node);
+            const view = fields === null || fields === 'too_many' ? null : fields.view;
+            const parsed = PrStatusView.safeParse(view);
+            if (fields === 'too_many') alone.push(url);
+            else if (fields === null || !parsed.success)
+              read.set(url, {
+                error: new GhError(
+                  GhFailure.Failed,
+                  "gh api graphql printed a pull request 10db can't read",
+                ),
+              });
+            else {
+              const status = statusOf(parsed.data);
+              const open = status.state === PrState.Open;
+              read.set(url, {
+                status,
+                required:
+                  open && fields.required !== null ? requiredChecksOf(args, fields.required) : null,
+                queued: open ? fields.inMergeQueue : null,
+              });
+            }
+          }
+        }
+      }
+      for (const url of alone) read.set(url, await readAlone(this, { repo, url }, call));
+      return read;
+    },
+    async rateLimits(call) {
+      const args = ['api', 'rate_limit'];
+      const out = await exec(args, call);
+      // A host with rate limiting off answers 404.
+      if (out.exitCode !== 0 && out.stderr.includes('HTTP 404')) return [];
+      if (out.exitCode !== 0) throw failure(args, out);
+      const { resources } = parseOutput(RateLimitView, args, out.stdout);
+      return Object.values(RateResource).flatMap((resource) => {
+        const reading = resources[resource];
+        return reading === undefined
+          ? []
+          : [
+              {
+                resource,
+                limit: reading.limit,
+                remaining: reading.remaining,
+                resetAt: reading.reset * 1000,
+              },
+            ];
+      });
     },
     async prRequiredChecks({ repo, url }, call) {
       const args = [
@@ -946,15 +1136,20 @@ export function createGh(exec: GhExec): Gh {
       return notes.some((note) => NOT_ACQUIRED.test(note.message ?? ''));
     },
     async baseFailingChecks({ repo, branch }, call) {
-      const listArgs = [
-        'api',
-        `repos/${repo}/commits?sha=${encodeURIComponent(branch)}&per_page=${String(BASE_COMMITS_READ)}`,
-      ];
-      const commits = parseOutput(BranchCommitsView, listArgs, await ok(listArgs, call));
+      const listPath = `repos/${repo}/commits?sha=${encodeURIComponent(branch)}&per_page=${String(BASE_COMMITS_READ)}`;
+      const commits = parseOutput(
+        BranchCommitsView,
+        ['api', listPath],
+        await unchangedOrNew(listPath, call),
+      );
       const decided = new Map<string, boolean>();
       for (const { sha } of commits) {
-        const args = ['api', `repos/${repo}/commits/${sha}/check-runs?per_page=100`];
-        const runs = parseOutput(CommitCheckRunsView, args, await ok(args, call));
+        const path = `repos/${repo}/commits/${sha}/check-runs?per_page=100`;
+        const runs = parseOutput(
+          CommitCheckRunsView,
+          ['api', path],
+          await unchangedOrNew(path, call),
+        );
         for (const run of runs.check_runs) {
           if (decided.has(run.name) || run.status !== 'completed' || run.conclusion === null)
             continue;
@@ -992,10 +1187,8 @@ export function createGh(exec: GhExec): Gh {
     async prInMergeQueue({ repo, url }, call) {
       const args = ['api', 'graphql'];
       const [owner, name] = repo.split('/');
-      const number = prUrlIn(repo).safeParse(url).success
-        ? /\/pull\/(\d+)$/.exec(new URL(url).pathname)?.[1]
-        : undefined;
-      if (owner === undefined || name === undefined || number === undefined)
+      const number = pullNumberIn(repo, url);
+      if (owner === undefined || name === undefined || number === null)
         throw new GhError(
           GhFailure.Failed,
           `gh api graphql was given ${JSON.stringify(url.slice(0, 200))}, which is no pull request of ${repo}`,
@@ -1008,7 +1201,7 @@ export function createGh(exec: GhExec): Gh {
         '-f',
         `name=${name}`,
         '-F',
-        `number=${number}`,
+        `number=${String(number)}`,
       );
       return parseOutput(MergeQueueView, args, await ok(args, call)).data.repository.pullRequest
         .isInMergeQueue;

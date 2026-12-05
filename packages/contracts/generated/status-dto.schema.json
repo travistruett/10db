@@ -16,7 +16,8 @@
             "enum": [
               "admission_hold",
               "update_hold",
-              "model_list_wait"
+              "model_list_wait",
+              "github_limit"
             ]
           },
           "label": {

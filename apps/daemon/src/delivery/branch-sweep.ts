@@ -92,6 +92,28 @@ export async function removeMergedBranches(
 const stopped = (signal: AbortSignal): boolean => signal.aborted;
 
 /**
+ * The head of each merged pull request already read, by URL, for each `gh`: it never changes, so a
+ * branch that stays is not asked about again every round.
+ */
+const mergedHeads = new WeakMap<DeliveryContext['gh'], Map<string, string>>();
+
+/** The head the pull request merged at, as GitHub reports it, or null when it has not merged. */
+async function mergedHead(
+  ctx: DeliveryContext,
+  batch: { repo: string; prUrl: string },
+  signal: AbortSignal,
+): Promise<string | null> {
+  const known = mergedHeads.get(ctx.gh) ?? new Map<string, string>();
+  mergedHeads.set(ctx.gh, known);
+  const kept = known.get(batch.prUrl);
+  if (kept !== undefined) return kept;
+  const read = await ctx.gh.prStatus({ repo: batch.repo, ref: batch.prUrl }, ghCall(ctx, signal));
+  const head = read?.state === PrState.Merged ? read.headSha : null;
+  if (head !== null) known.set(batch.prUrl, head);
+  return head;
+}
+
+/**
  * Deletes one merged task's branch if the pull request's head, as GitHub reports it now, carries
  * everything the branch holds. A head this repository lacks (a commit GitHub made, such as a branch
  * update) is fetched first; when it can't be had, the branch stays, since nothing says what the
@@ -104,8 +126,7 @@ async function sweepOne(
   signal: AbortSignal,
 ): Promise<void> {
   const { branch } = batch;
-  const read = await ctx.gh.prStatus({ repo: batch.repo, ref: batch.prUrl }, ghCall(ctx, signal));
-  const head = read?.state === PrState.Merged ? read.headSha : null;
+  const head = await mergedHead(ctx, batch, signal);
   if (head === null) return;
   const memo: { known?: Promise<boolean> } = {};
   const headHere = (): Promise<boolean> => (memo.known ??= haveCommit(ctx, repoPath, head, signal));

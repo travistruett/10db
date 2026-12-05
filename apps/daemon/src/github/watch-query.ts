@@ -1,0 +1,254 @@
+/**
+ * The one GraphQL query a repository's followed pull requests are read with: its text, and what its
+ * answer says about each of them. One query costs about a point whatever it holds, where reading each
+ * pull request on its own cost three calls.
+ */
+import { z } from 'zod';
+
+/** How many pull requests one query asks about, well inside GitHub's node limit. */
+export const WATCH_PAGE = 25;
+/** The checks of a head one query reads; a pull request with more is read on its own. */
+const CONTEXTS = 100;
+
+const aliasOf = (number: number): string => `p${String(number)}`;
+
+function pullRequestFields(number: number): string {
+  const required = `isRequired(pullRequestNumber: ${String(number)})`;
+  return `url state headRefOid mergeable mergeStateStatus reviewDecision isDraft baseRefName
+    autoMergeRequest { enabledAt } isInMergeQueue
+    commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: ${String(CONTEXTS)}) {
+      pageInfo { hasNextPage }
+      nodes {
+        __typename
+        ... on CheckRun { name status conclusion startedAt completedAt detailsUrl ${required}
+          checkSuite { workflowRun { event workflow { name } } } }
+        ... on StatusContext { context state targetUrl description createdAt ${required} }
+      }
+    } } } } }`;
+}
+
+/** The query for these pull requests of `$owner/$name`, one alias each. */
+export function watchQuery(numbers: readonly number[]): string {
+  const pulls = numbers
+    .map((n) => `${aliasOf(n)}: pullRequest(number: ${String(n)}) { ${pullRequestFields(n)} }`)
+    .join(' ');
+  return `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${pulls} } }`;
+}
+
+const Answer = z.object({
+  data: z.object({ repository: z.record(z.string(), z.unknown()).nullable() }).nullish(),
+  errors: z
+    .array(
+      z.object({
+        type: z.string().optional(),
+        message: z.string(),
+        path: z.array(z.union([z.string(), z.number()])).optional(),
+        extensions: z.object({ code: z.string().optional() }).optional(),
+      }),
+    )
+    .optional(),
+});
+
+const NOT_FOUND = 'NOT_FOUND';
+
+export type WatchedNode =
+  | { readonly kind: 'found'; readonly node: unknown }
+  /** GitHub has no such pull request for this account. */
+  | { readonly kind: 'gone' }
+  | { readonly kind: 'failed'; readonly message: string };
+
+export type WatchAnswer =
+  | { readonly kind: 'answered'; readonly pulls: ReadonlyMap<number, WatchedNode> }
+  /** GitHub refused the query itself, as a host without one of its fields does. */
+  | { readonly kind: 'refused'; readonly message: string };
+
+/**
+ * What `gh api graphql` printed for `watchQuery(numbers)`, which it prints whether or not GitHub
+ * reported errors beside the data. Null when it is no answer to the query at all (signed out, no
+ * network, a spent limit), which is the whole call's failure.
+ */
+export function watchAnswer(stdout: string, numbers: readonly number[]): WatchAnswer | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  const parsed = Answer.safeParse(raw);
+  if (!parsed.success) return null;
+  const { data, errors = [] } = parsed.data;
+  if (data === undefined || data === null) {
+    const refusal = errors.find((error) => error.extensions?.code !== undefined);
+    return refusal === undefined ? null : { kind: 'refused', message: refusal.message };
+  }
+  const pulls = new Map<number, WatchedNode>();
+  if (data.repository === null) {
+    // The repository is gone, or closed to this account: so is each of its pull requests.
+    if (!errors.some((error) => error.type === NOT_FOUND)) return null;
+    for (const number of numbers) pulls.set(number, { kind: 'gone' });
+    return { kind: 'answered', pulls };
+  }
+  for (const number of numbers) {
+    const alias = aliasOf(number);
+    const node = data.repository[alias];
+    const error = errors.find((e) => e.path?.[1] === alias);
+    if (error?.type === NOT_FOUND && node === null) pulls.set(number, { kind: 'gone' });
+    else if (error !== undefined || node === null || node === undefined)
+      pulls.set(number, {
+        kind: 'failed',
+        message: error?.message ?? 'GitHub left the pull request out of its answer',
+      });
+    else pulls.set(number, { kind: 'found', node });
+  }
+  return { kind: 'answered', pulls };
+}
+
+const Contexts = z.object({
+  pageInfo: z.object({ hasNextPage: z.boolean() }),
+  nodes: z.array(z.looseObject({ __typename: z.string() })),
+});
+const Node = z.looseObject({
+  isInMergeQueue: z.boolean(),
+  commits: z.object({
+    nodes: z.array(
+      z.object({
+        commit: z.object({
+          statusCheckRollup: z.object({ contexts: Contexts }).nullable(),
+        }),
+      }),
+    ),
+  }),
+});
+
+const CheckRunContext = z.object({
+  name: z.string(),
+  status: z.string(),
+  conclusion: z.string().nullish(),
+  startedAt: z.string().nullish(),
+  detailsUrl: z.string().nullish(),
+  isRequired: z.boolean(),
+  checkSuite: z
+    .object({
+      workflowRun: z
+        .object({
+          event: z.string().nullish(),
+          workflow: z.object({ name: z.string() }).nullish(),
+        })
+        .nullish(),
+    })
+    .nullish(),
+});
+const CommitStatusContext = z.object({
+  context: z.string(),
+  state: z.string(),
+  targetUrl: z.string().nullish(),
+  description: z.string().nullish(),
+  isRequired: z.boolean(),
+});
+
+/** One required check as `gh pr checks --required --json` lists it. */
+export interface RequiredCheck {
+  readonly name: string;
+  readonly bucket: 'pass' | 'skipping' | 'fail' | 'cancel' | 'pending';
+  readonly link: string | null;
+  readonly description: string | null;
+}
+
+/** gh's bucket for a check's conclusion, status or state. */
+function bucketOf(state: string): RequiredCheck['bucket'] {
+  switch (state) {
+    case 'SUCCESS':
+      return 'pass';
+    case 'SKIPPED':
+    case 'NEUTRAL':
+      return 'skipping';
+    case 'ERROR':
+    case 'FAILURE':
+    case 'TIMED_OUT':
+    case 'ACTION_REQUIRED':
+      return 'fail';
+    case 'CANCELLED':
+      return 'cancel';
+    default:
+      return 'pending';
+  }
+}
+
+/**
+ * The required checks of the head, listed as gh lists them: of the runs one workflow and event made
+ * under a name, only the newest counts. Null when a check can't be read.
+ */
+function requiredOfContexts(
+  nodes: readonly { readonly __typename: string }[],
+): RequiredCheck[] | null {
+  const found: { key: string; startedAt: number; required: boolean; check: RequiredCheck }[] = [];
+  for (const node of nodes) {
+    if (node.__typename === 'CheckRun') {
+      const run = CheckRunContext.safeParse(node);
+      if (!run.success) return null;
+      const { name, status, conclusion, detailsUrl, startedAt, checkSuite } = run.data;
+      const workflow = checkSuite?.workflowRun;
+      found.push({
+        key: `run/${name}/${workflow?.workflow?.name ?? ''}/${workflow?.event ?? ''}`,
+        startedAt: Date.parse(startedAt ?? '') || 0,
+        required: run.data.isRequired,
+        check: {
+          name,
+          bucket: bucketOf(status === 'COMPLETED' ? (conclusion ?? '') : status),
+          link: detailsUrl ?? null,
+          description: null,
+        },
+      });
+    } else if (node.__typename === 'StatusContext') {
+      const status = CommitStatusContext.safeParse(node);
+      if (!status.success) return null;
+      const { context, state, targetUrl, description } = status.data;
+      found.push({
+        key: `status/${context}`,
+        startedAt: 0,
+        required: status.data.isRequired,
+        check: {
+          name: context,
+          bucket: bucketOf(state),
+          link: targetUrl ?? null,
+          description: description ?? null,
+        },
+      });
+    }
+  }
+  const newest = new Map<string, (typeof found)[number]>();
+  for (const entry of found.toSorted((a, b) => b.startedAt - a.startedAt))
+    if (!newest.has(entry.key)) newest.set(entry.key, entry);
+  return [...newest.values()].filter((entry) => entry.required).map((entry) => entry.check);
+}
+
+export interface WatchedFields {
+  /** The pull request as `gh pr view --json` prints it, for the same reader. */
+  readonly view: unknown;
+  readonly required: RequiredCheck[] | null;
+  readonly inMergeQueue: boolean;
+}
+
+/**
+ * A found node's fields, or `too_many` when its head has more checks than one query reads. Null for
+ * a node 10db can't read.
+ */
+export function watchedFields(node: unknown): WatchedFields | 'too_many' | null {
+  const parsed = Node.safeParse(node);
+  if (!parsed.success) return null;
+  const { commits, isInMergeQueue, ...view } = parsed.data;
+  const contexts = commits.nodes[0]?.commit.statusCheckRollup?.contexts;
+  if (contexts?.pageInfo.hasNextPage === true) return 'too_many';
+  const nodes = contexts?.nodes ?? [];
+  return {
+    view: {
+      ...view,
+      // `gh pr view` calls a commit status's time `startedAt`.
+      statusCheckRollup: nodes.map((entry) =>
+        entry.__typename === 'StatusContext' ? { ...entry, startedAt: entry['createdAt'] } : entry,
+      ),
+    },
+    required: requiredOfContexts(nodes),
+    inMergeQueue: isInMergeQueue,
+  };
+}

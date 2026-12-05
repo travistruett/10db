@@ -371,6 +371,7 @@ import {
 } from '../watchpoints';
 import {
   createGh,
+  createGithubBudget,
   createSystemGhExec,
   resolveGh,
   spawnGhLogin,
@@ -1563,6 +1564,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       });
     },
   });
+  // Near the account's GitHub rate limit, background reads slow down and the status line says so.
+  const githubBudget = createGithubBudget({
+    status,
+    now: () => clock.now().getTime(),
+    onError: (error) => {
+      logger.debug({ err: error }, "could not read GitHub's rate limits");
+    },
+  });
   // A lane that finds no model profile for its account waits for the profiles instead of retrying every tick.
   const modelWait = createModelListWait({
     db,
@@ -2018,7 +2027,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     state,
     folderHold,
     git,
-    gh: opts.gh ?? createGh(createSystemGhExec(ghTools)),
+    gh:
+      opts.gh ??
+      createGh(createSystemGhExec(ghTools), (message) => {
+        logger.warn(
+          { err: message },
+          'GitHub refused the shared pull request query, so each is read on its own',
+        );
+      }),
     inbox,
     jobs: deliveryJobs,
     logger: logger.child({ component: 'delivery' }),
@@ -3680,6 +3696,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       abandon: (id) => shipper.abandon(id),
     },
     ...(opts.prWatchIntervalMs ? { intervalMs: opts.prWatchIntervalMs } : {}),
+    budget: githubBudget,
     // A merged pull request's local branch goes in the round that reads the merge. Then, now and
     // then, the builder's hand-made worktrees whose pull request merged are offered for removal.
     afterRound: async (signal) => {
@@ -4358,6 +4375,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         env: delivery.networkEnv(),
         timeoutMs: delivery.limits.networkTimeoutMs,
       });
+      const updateIntervalMs = opts.selfUpdate?.intervalMs ?? DEFAULTS.selfUpdateIntervalMs;
       selfUpdate = createSelfUpdate({
         state,
         inbox,
@@ -4365,14 +4383,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         clock,
         logger: updateLogger,
         runningCommit: build.commit,
-        intervalMs: opts.selfUpdate?.intervalMs ?? DEFAULTS.selfUpdateIntervalMs,
+        intervalMs: updateIntervalMs,
         repository: updateRepository,
         enabled: () => selfUpdateSetting(state.db).enabled,
         // A card only needs a project to sit under in the Inbox.
         cardProject: () => listActiveProjects(state.db)[0]?.id ?? null,
-        headOf: opts.selfUpdate?.headOf ?? githubHeadOfMain(ghExec, ghCall),
+        headOf:
+          opts.selfUpdate?.headOf ??
+          githubBudget.paced(updateIntervalMs, githubHeadOfMain(ghExec, ghCall)),
         isAhead: opts.selfUpdate?.isAhead ?? githubMainIsAhead(ghExec, ghCall),
         stage: (target, running, skip, keep) => installer.stage(target, running, skip, keep),
+        mayStage: (lastAt) => githubBudget.mayRead(updateIntervalMs, lastAt),
         stopStage: () => installer.stop(),
         cancelStage: () => installer.cancel(),
         apply: async (staged) => {
