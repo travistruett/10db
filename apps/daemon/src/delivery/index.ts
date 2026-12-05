@@ -52,6 +52,7 @@ export {
 export { createDeliveryJobs, jobKey, JobQueue, type DeliveryJobs } from './jobs';
 export { createBatchStarter, type BatchStarter } from './start';
 export { subscribeCopyQueue } from './copy-queue';
+export { copySlots, type CopyHolder, type CopySlots } from './copy-slots';
 export {
   newPageTasks,
   openPass,
