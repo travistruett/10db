@@ -41,8 +41,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
 - Report: `report-page.tsx` picks queued/running (`report-running.tsx`, with Watch It Work), failed
   (`report-failed.tsx`) or filed (`report-body.tsx`). The byline says what it checked and on which account; the brief
   sits in a raised Summary, with a plain line only when the account limited the run (`searchNote`); the run's facts
-  sit under the report. A running report (`report-running.tsx`) makes its Working card the one thing that moves: an accent border, a
-  dots `Loader`, "Working · 9 s" at body size on one line, and the step the agent is on now (`toolDoing` of the live tool call, else
+  sit under the report. A running report (`report-running.tsx`) makes its Working card the one thing that moves: an accent border, a header row (dots `Loader`, "Working" at title weight, the timer dim, Watch It Work at the right), a dim "Now" label with the step the agent is on on its own ellipsized line, a hairline and the "Usually a few minutes" footer; Paused, Stopping and Waiting keep the layout. The step is (`toolDoing` of the live tool call, else
   the last tool call in the conversation's items, already read for Watch It Work); the skeleton cards stay still and dim.
   `report-items.ts` makes one list of the findings (Act, Try, Watch) and what the run
   filtered out (the contract's `setAside`, shown as Filtered); `finding-list.tsx` draws it with filter chips, and
@@ -101,3 +100,4 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
 - Panes that scroll (the report body, a finding's body and a discussion's thread in the `Splitter`) draw `shell/scroll-edges.tsx`'s
   light inner shadow on the top or bottom edge only while content is hidden past it (`useHiddenEdges`); none at rest.
 - Settings › Radar is `views/settings/radar-section.tsx`.
+- A model picked before a discussion's first question is the chat's starting model: the engine notes a model change (`model_change`) only once the conversation holds a message, so no "Now on …" divider says it. `CheckModelChip` with several accounts keeps the account the run resolves to open (its label, main models and More Models) and folds each other account into one row with a sub of its models; a pick on a folded account shows a check and the model dim on its row.

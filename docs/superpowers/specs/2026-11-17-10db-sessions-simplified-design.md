@@ -25,7 +25,7 @@ Terminal and the folder hold for 10db's own writers.
   and nothing waits on it.
 - **The first time a session goes to change files** (an edit, a commit, or a command that writes), 10db pauses and
   shows a bar above the composer asking where the work should happen:
-  - **Your checkout:** the work happens in your checkout, as Claude Code does in your terminal. The bar's dim line
+  - **Your Checkout:** the work happens in your checkout, as Claude Code does in your terminal. The bar's dim line
     names whatever branch you're on.
   - **A new branch:** the same conversation carries on in its own worktree, on a new branch from the commit
     you're on. 10db sets it up as it does for Board tasks, with its dependencies installed. Your checkout is
@@ -157,7 +157,7 @@ The conversation shows a line: "Moved to a new branch, `<branch>`, from `<base>`
 There is no mode toggle and no Shift+Tab. A session works out which of these you want, as Claude Code does:
 
 1. **Talking.** A new session starts reading (§1.1) and changes nothing.
-2. **A quick change.** Its first file change asks Your checkout or A new branch (§1.2). The bar offers your last answer in
+2. **A quick change.** Its first file change asks Your Checkout or A New Branch (§1.2). The bar offers your last answer in
    that project (§3), so the same answer again is one Enter.
 3. **Planning tasks.** The **Plan Tasks** button opens the panel that turns the conversation into Board tasks, and
    ⋯ → Make a Board Task does it for one. The button and the panel say Tasks because "Plan" alone reads as
@@ -214,15 +214,15 @@ badge, ⌘J and the needs-you mirror read it as they read any open card, and it 
     builder wears, with a small solid amber dot before the bold lead;
   - 10 × 12 px padding.
 - **Its text:** "**Claude is about to start changing files.** Where should this work happen?" The bar names the
-  agent, Claude or Codex. Under it a dim line says "Your checkout is on `main`." When a command outside the sandbox
+  agent, Claude or Codex. Under it a dim line says "Your checkout is on `main`". When a command outside the sandbox
   raised the question, the lead reads "**Claude wants to run a command outside its sandbox.**", a dim line says a
-  new branch can't run it, and Your checkout is the filled button whatever the last answer was (a branch session
+  new branch can't run it, and Your Checkout is the filled button whatever the last answer was (a branch session
   can't run outside the sandbox).
 - When your checkout has uncommitted files, a dim second line reads: "A new branch starts from your last commit. Your
   2 uncommitted files stay in your checkout."
 - **Buttons:**
-  - **Your checkout** (default variant).
-  - **A new branch** (primary).
+  - **Your Checkout** (default variant), with a tooltip: works right in your checkout on the branch.
+  - **A New Branch** (primary), with a tooltip: works on its own branch in a separate folder.
   - If a Board task or a pass holds your checkout, Here still works. The session then waits, and a dim line says so:
     "A Board task is changing files on `<branch>`; this session will wait for it." The line follows
     `FolderHoldChanged` live.

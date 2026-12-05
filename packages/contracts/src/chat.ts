@@ -1,6 +1,15 @@
 import { z } from 'zod';
 import { ConversationDto } from './conversation-dto';
-import { ChatId, ConversationId, PassId, ProjectId, ShapeId, TaskId } from './ids';
+import {
+  ChatId,
+  ConversationId,
+  PassId,
+  ProjectId,
+  ResearchFindingId,
+  ResearchRunId,
+  ShapeId,
+  TaskId,
+} from './ids';
 import { ShapeModelOption } from './shape-view';
 import { Effort } from './states';
 import { ChatWork } from './chat-work';
@@ -26,6 +35,24 @@ export const CHAT_DEFAULT_TITLE = 'New session';
 
 /** Most characters of a builder's name for a chat. */
 export const CHAT_RENAME_MAX = 120;
+
+/** What made a chat the builder did not start in Sessions: a Radar report's or a finding's discussion. */
+export const ChatOriginKind = {
+  RadarReport: 'radar_report',
+  RadarFinding: 'radar_finding',
+} as const;
+export type ChatOriginKind = ValueOf<typeof ChatOriginKind>;
+
+export const ChatOrigin = z.object({
+  kind: z.enum(ChatOriginKind),
+  /** The report; a finding's own report too, which is where its link goes. */
+  runId: ResearchRunId,
+  /** The finding a finding's discussion is about; null for a report's. */
+  findingId: ResearchFindingId.nullable(),
+  /** The report's name or the finding's title. */
+  title: z.string(),
+});
+export type ChatOrigin = z.infer<typeof ChatOrigin>;
 
 export const ChatDto = z.object({
   id: ChatId,
@@ -57,6 +84,8 @@ export const ChatDto = z.object({
   planWaiting: z.int().nonnegative(),
   /** Whether the chat runs outside 10db's sandbox, as Claude Code does in a terminal. */
   fullAccess: z.boolean(),
+  /** Where the chat came from when Radar made it; null for a chat the builder started. */
+  from: ChatOrigin.nullable(),
 });
 export type ChatDto = z.infer<typeof ChatDto>;
 

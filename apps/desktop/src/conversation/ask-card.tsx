@@ -8,6 +8,7 @@ import { Button, Divider, Group, Kbd, Paper, Stack, Text, TextInput, Tooltip } f
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { DaemonRequestError } from '../daemon/client';
 import { useAnswerInbox } from '../daemon/queries';
+import { CardReasonRows, hasReasonRows } from '../views/inbox/card-reason';
 import { CommandBlock } from '../views/inbox/command-block';
 import { optionLabel } from '../views/inbox/permission-labels';
 import { WAITING_CARD_ATTRIBUTE } from './escape';
@@ -126,7 +127,9 @@ export function AskCard({
           ) : null}
         </Group>
         {call === null ? null : <CommandBlock command={call} />}
-        {rest === '' ? null : (
+        {hasReasonRows(item) ? (
+          <CardReasonRows item={item} />
+        ) : rest === '' ? null : (
           <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}>
             {rest}
           </Text>

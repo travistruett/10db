@@ -1,8 +1,10 @@
 import { existsSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
+import type { Provider } from '@10db/contracts';
 import {
+  CARD_CONSEQUENCE_DETAIL,
+  CARD_WHY_DETAIL,
   PermissionChoice,
-  Provider,
   QuestionCategory,
   Urgency,
   clipText,
@@ -28,6 +30,7 @@ import {
   readAccess,
   type FileAccessContext,
 } from '../sandbox';
+import { AGENT_NAME, closedReason } from './card-reason';
 import { readCardFoldKey, readCardFoldKeyFor } from './read-card-fold';
 import type { InboxService } from './service';
 
@@ -60,11 +63,6 @@ export type ReadRequestContext = ReadRequestOwner & {
 
 /** Answers a session's request at once, raising the builder's card when the path needs one. */
 export type ReadRequest = (input: RequestReadInput) => string;
-
-const AGENT_NAME: Readonly<Record<Provider, string>> = {
-  [Provider.Claude]: 'Claude',
-  [Provider.Codex]: 'Codex',
-};
 
 /** Only a rule for the whole project: a running sandbox can't be widened, so allowing once gives nothing. */
 const READ_OPTIONS: readonly InboxOption[] = [
@@ -149,7 +147,7 @@ export function createReadRequest(
       return `10db already asked the builder about ${real}. Don't ask again or wait: carry on without it.`;
     asked.add(real);
     // What the agent says stays one quoted line with its hidden characters shown, so it can't pass for 10db's words.
-    const said = visibleLine(why.replace(/\s+/g, ' ').trim());
+    const said = closedReason(visibleLine(why.replace(/\s+/g, ' ').trim()));
     const { answer } = deps.inbox.ask({
       projectId: ctx.projectId,
       ...owner,
@@ -165,7 +163,12 @@ export function createReadRequest(
       urgency: Urgency.Normal,
       // The Read card's detail, so the answer stores the Read rule a Claude lane's card stores.
       detail: withBrief(
-        { toolName: 'Read', summary: real },
+        {
+          toolName: 'Read',
+          summary: real,
+          ...(said === '' ? {} : { [CARD_WHY_DETAIL]: said }),
+          [CARD_CONSEQUENCE_DETAIL]: CARD_NOTE,
+        },
         readBrief(AGENT_NAME[ctx.agent], real),
         READ_OPTIONS,
       ),

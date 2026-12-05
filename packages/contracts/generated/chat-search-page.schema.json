@@ -483,6 +483,49 @@
           },
           "fullAccess": {
             "type": "boolean"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "radar_report",
+                      "radar_finding"
+                    ]
+                  },
+                  "runId": {
+                    "type": "string",
+                    "pattern": "^rrn_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  },
+                  "findingId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^rfn_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "runId",
+                  "findingId",
+                  "title"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -504,7 +547,8 @@
           "work",
           "planId",
           "planWaiting",
-          "fullAccess"
+          "fullAccess",
+          "from"
         ]
       }
     },

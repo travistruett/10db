@@ -7,10 +7,13 @@ import {
   IconCheck,
   IconGitPullRequest,
   IconListCheck,
+  IconRadar2,
   IconPlayerPause,
   IconX,
 } from '@tabler/icons-react';
+import type { ChatOrigin } from '@10db/contracts';
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
+import { originWords } from './origin-link';
 import { RowMark, type RowState } from './row-state';
 import classes from './session-row.module.css';
 
@@ -51,6 +54,8 @@ export interface SessionRowProps {
   readonly rowKey: string;
   readonly title: string;
   readonly state?: RowState;
+  /** Where Radar made the chat from; the row says so beside the title, apart from its state mark. */
+  readonly from?: ChatOrigin | null;
   /** The accessible name: title, project and what the state says. */
   readonly name: string;
   /** The tooltip's second line: the project and the agent. */
@@ -74,6 +79,7 @@ export function SessionRow({
   rowKey,
   title,
   state,
+  from = null,
   name,
   detail,
   selected,
@@ -156,6 +162,13 @@ export function SessionRow({
           opacity: sortable.isDragging ? 0.6 : 1,
         }}
       >
+        {from === null ? null : (
+          <Tooltip label={originWords(from)} openDelay={300} withinPortal>
+            <span className={classes['origin']} data-origin={from.kind}>
+              <IconRadar2 size={14} stroke={1.5} color="var(--mantine-color-dimmed)" />
+            </span>
+          </Tooltip>
+        )}
         <span
           className={classes['title']}
           style={{

@@ -1,6 +1,7 @@
 import {
   CHAT_DEFAULT_TITLE,
   ChatMode,
+  ChatOriginKind,
   ChatTitleSource,
   ConversationItemAuthor,
   ConversationItemKind,
@@ -13,6 +14,7 @@ import {
   TaskStatus,
   WorkPlace,
   type ChatId,
+  type ChatOrigin,
   type ChatWork,
   type ConversationId,
   type PassId,
@@ -48,6 +50,41 @@ export interface ChatRowView {
   readonly tasksFiled: number;
   readonly work: ChatWork | null;
   readonly fullAccess: boolean;
+  readonly from: ChatOrigin | null;
+}
+
+/** The Radar report or finding whose discussion the chat is, read from the columns that name it. */
+function originOf(db: DbReader, row: ChatRow): ChatOrigin | null {
+  const finding = db
+    .select({
+      id: schema.researchFindings.id,
+      runId: schema.researchFindings.runId,
+      title: schema.researchFindings.title,
+    })
+    .from(schema.researchFindings)
+    .where(eq(schema.researchFindings.chatId, row.id))
+    .limit(1)
+    .get();
+  if (finding !== undefined)
+    return {
+      kind: ChatOriginKind.RadarFinding,
+      runId: finding.runId,
+      findingId: finding.id,
+      title: finding.title,
+    };
+  const run = db
+    .select({ id: schema.researchRuns.id, name: schema.researchRuns.name })
+    .from(schema.researchRuns)
+    .where(eq(schema.researchRuns.discussionChatId, row.id))
+    .limit(1)
+    .get();
+  if (run === undefined) return null;
+  return {
+    kind: ChatOriginKind.RadarReport,
+    runId: run.id,
+    findingId: null,
+    title: run.name ?? row.title ?? CHAT_DEFAULT_TITLE,
+  };
 }
 
 /** What the Sessions screen reads of a row's place; null while the session only reads. */
@@ -468,6 +505,7 @@ export function chatView(db: DbReader, chatId: ChatId): ChatRowView {
     tasksFiled: filed?.n ?? 0,
     work: workOf(row),
     fullAccess: row.fullAccess,
+    from: originOf(db, row),
   };
 }
 

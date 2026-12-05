@@ -1,5 +1,5 @@
 import { FirstChangeKind, WorkPlace, type ChatWork, type ChatWorkStateDto } from '@10db/contracts';
-import { Box, Button, Code, Group, Text } from '@mantine/core';
+import { Box, Button, Code, Group, Text, Tooltip } from '@mantine/core';
 import { OWNS_ESCAPE_ATTRIBUTE } from '../../conversation/escape';
 import { WAITING_BORDER, WaitingDot } from '../../conversation/waiting-mark';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -66,8 +66,8 @@ export function WorkBar({
   const last = command ? null : (state?.lastChoice ?? null);
   // The filled button is the offered answer; with no earlier answer, a new branch is, unless only the checkout can run it.
   const offered = command ? WorkPlace.Here : (last ?? WorkPlace.Branch);
-  const hereWords = 'Your checkout';
-  const branchWords = 'A new branch';
+  const hereWords = 'Your Checkout';
+  const branchWords = 'A New Branch';
   useEffect(() => {
     const active = document.activeElement;
     // Typing is words in a field; an empty composer, which a tab opens focused, does not keep the bar away.
@@ -133,17 +133,17 @@ export function WorkBar({
       </Text>
       {branch === null ? null : (
         <Text size="xs" c="dimmed">
-          Your checkout is on <Code>{branch}</Code>.
+          Your checkout is on <Code>{branch}</Code>
         </Text>
       )}
       {command ? (
         <Text size="xs" c="dimmed">
-          A new branch can’t run a command outside its sandbox, so this one needs your checkout.
+          A New Branch can’t run a command outside its sandbox, so this one needs your checkout.
         </Text>
       ) : null}
       {uncommitted === 0 || command ? null : (
         <Text size="xs" c="dimmed">
-          A new branch starts from your last commit. Your {files(uncommitted)} stay in your
+          A New Branch starts from your last commit. Your {files(uncommitted)} stay in your
           checkout.
         </Text>
       )}
@@ -164,32 +164,53 @@ export function WorkBar({
       )}
       {last === null ? null : (
         <Text size="xs" c="dimmed">
-          You chose {(last === WorkPlace.Here ? hereWords : branchWords).toLowerCase()} last time in
-          this project.
+          You chose {last === WorkPlace.Here ? hereWords : branchWords} last time in this project.
           {focused ? ' Press Enter to choose it again.' : ''}
         </Text>
       )}
       <Group gap="xs" mt={8}>
-        <Button
-          size="xs"
-          variant={offered === WorkPlace.Here ? 'filled' : 'default'}
-          disabled={pending}
-          onClick={() => {
-            onChoose(WorkPlace.Here);
-          }}
+        <Tooltip
+          multiline
+          w={260}
+          openDelay={300}
+          label={
+            branch === null
+              ? 'Works right in your checkout. Changes show up in your working tree.'
+              : `Works right in your checkout on ${branch}. Changes show up in your working tree.`
+          }
         >
-          {hereWords}
-        </Button>
-        <Button
-          size="xs"
-          variant={offered === WorkPlace.Branch ? 'filled' : 'default'}
-          disabled={pending}
-          onClick={() => {
-            onChoose(WorkPlace.Branch);
-          }}
+          <Button
+            size="xs"
+            variant={offered === WorkPlace.Here ? 'filled' : 'default'}
+            disabled={pending}
+            onClick={() => {
+              onChoose(WorkPlace.Here);
+            }}
+          >
+            {hereWords}
+          </Button>
+        </Tooltip>
+        <Tooltip
+          multiline
+          w={260}
+          openDelay={300}
+          label={
+            command
+              ? 'Works on its own branch in a separate folder, which can’t run a command outside its sandbox. Your checkout stays as it is.'
+              : 'Works on its own branch in a separate folder. Your checkout stays as it is.'
+          }
         >
-          {branchWords}
-        </Button>
+          <Button
+            size="xs"
+            variant={offered === WorkPlace.Branch ? 'filled' : 'default'}
+            disabled={pending}
+            onClick={() => {
+              onChoose(WorkPlace.Branch);
+            }}
+          >
+            {branchWords}
+          </Button>
+        </Tooltip>
       </Group>
     </Box>
   );

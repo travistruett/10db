@@ -1,6 +1,16 @@
-import type { ResearchRunDto } from '@10db/contracts';
+import type { ConversationDto, ResearchRunDto } from '@10db/contracts';
 import { ConversationItemKind, ConversationState, ResearchRunState } from '@10db/contracts';
-import { Button, Group, Loader, Paper, Skeleton, Stack, Text, Tooltip } from '@mantine/core';
+import {
+  Button,
+  Divider,
+  Group,
+  Loader,
+  Paper,
+  Skeleton,
+  Stack,
+  Text,
+  Tooltip,
+} from '@mantine/core';
 import { IconEye, IconPlayerPause } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import type { ReactNode } from 'react';
@@ -58,65 +68,106 @@ function useLatestStep(run: ResearchRunDto): string {
   return `${doing.charAt(0).toUpperCase()}${doing.slice(1)}…`;
 }
 
-/**
- * The card's status and its live step: a moving loader, one line "Working · 9 s" that never splits, and the step
- * the agent is on now.
- */
-function RunWorking({ run }: { readonly run: ResearchRunDto }) {
-  const conversation = useConversation(run.conversationId).data;
-  const now = useNow(1_000);
-  const step = useLatestStep(run);
-  if (conversation === undefined) return null;
-  // The loader and the live step show only while the session is starting or working.
-  const moving = (words: string) => (
-    <Stack gap={2} style={{ minWidth: 0 }}>
-      <Group gap="xs" wrap="nowrap">
-        <Loader type="dots" size="sm" aria-hidden />
-        <Text size="md" fw={500} style={{ whiteSpace: 'nowrap' }}>
-          {words}
-        </Text>
-      </Group>
-      <Text size="sm" c="dimmed" lineClamp={1} aria-label="Latest step">
-        {step}
-      </Text>
-    </Stack>
-  );
-  const still = (words: string, icon?: ReactNode) => (
-    <Group gap="xs" wrap="nowrap">
-      {icon}
-      <Text size="md" fw={500} style={{ whiteSpace: 'nowrap' }}>
-        {words}
-      </Text>
-    </Group>
-  );
+/** What the card's header says for the conversation's state; null when the session shows nothing. */
+function statusOf(
+  conversation: ConversationDto,
+  run: ResearchRunDto,
+  now: number,
+): {
+  readonly title: string;
+  readonly timer?: string;
+  readonly icon?: ReactNode;
+  readonly moving: boolean;
+} | null {
   switch (conversation.state) {
     case ConversationState.Starting:
     case ConversationState.IdleCold:
-      return moving('Waking up the session…');
+      return { title: 'Waking up the session…', moving: true };
     case ConversationState.Running:
-      return moving(`Working · ${sinceWords(now - Date.parse(run.startedAt))}`);
+      return {
+        title: 'Working',
+        timer: sinceWords(now - Date.parse(run.startedAt)),
+        moving: true,
+      };
     case ConversationState.WaitingCard:
-      return still('Waiting for your answer');
+      return { title: 'Waiting for your answer', moving: false };
     case ConversationState.Stopping:
-      return still('Stopping…');
+      return { title: 'Stopping…', moving: false };
     case ConversationState.PausedAccount:
-      return still(
-        conversation.pausedUntil === null
-          ? 'Paused: the account’s monthly limit'
-          : `Paused: usage limit, resumes ${dayjs(conversation.pausedUntil).format('HH:mm')}`,
-        <IconPlayerPause
-          size={14}
-          stroke={1.5}
-          color="var(--mantine-color-orange-filled)"
-          aria-hidden="true"
-        />,
-      );
+      return {
+        title:
+          conversation.pausedUntil === null
+            ? 'Paused: the account’s monthly limit'
+            : `Paused: usage limit, resumes ${dayjs(conversation.pausedUntil).format('HH:mm')}`,
+        icon: (
+          <IconPlayerPause
+            size={14}
+            stroke={1.5}
+            color="var(--mantine-color-orange-filled)"
+            aria-hidden="true"
+          />
+        ),
+        moving: false,
+      };
     case ConversationState.IdleWarm:
     case ConversationState.TakenOver:
     case ConversationState.EndedError:
     case ConversationState.Sealed:
       return null;
   }
+}
+
+/**
+ * The working card: a header row (the loader, the state at title weight, the timer dim, and the screen's action at
+ * the right), the step the agent is on under a "Now" label while it moves, a hairline, then the footer.
+ */
+function RunWorking({
+  run,
+  action,
+  footer,
+}: {
+  readonly run: ResearchRunDto;
+  readonly action: ReactNode;
+  readonly footer: ReactNode;
+}) {
+  const conversation = useConversation(run.conversationId).data;
+  const now = useNow(1_000);
+  const step = useLatestStep(run);
+  const status = conversation === undefined ? null : statusOf(conversation, run, now);
+  return (
+    <Stack gap="md">
+      <Group justify="space-between" wrap="nowrap" gap="md" mih={30}>
+        {status === null ? (
+          <span />
+        ) : (
+          <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
+            {status.moving ? <Loader type="dots" size="sm" aria-hidden /> : status.icon}
+            <Text size="md" fw={600} style={{ whiteSpace: 'nowrap' }}>
+              {status.title}
+            </Text>
+            {status.timer === undefined ? null : (
+              <Text size="sm" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
+                {status.timer}
+              </Text>
+            )}
+          </Group>
+        )}
+        {action}
+      </Group>
+      {status?.moving === true ? (
+        <Group gap="xs" wrap="nowrap">
+          <Text size="xs" c="dimmed" style={{ flex: 'none' }}>
+            Now
+          </Text>
+          <Text size="sm" lineClamp={1} aria-label="Latest step" style={{ minWidth: 0 }}>
+            {step}
+          </Text>
+        </Group>
+      ) : null}
+      <Divider />
+      {footer}
+    </Stack>
+  );
 }
 
 /**
@@ -147,36 +198,37 @@ export function ReportRunning({
         <Paper
           variant="raised"
           radius="md"
-          px="md"
-          py="sm"
+          p="lg"
           bd="1px solid var(--mantine-primary-color-filled)"
         >
-          <Group justify="space-between" wrap="nowrap" gap="md">
-            <Stack gap={6} style={{ minWidth: 0 }}>
-              <RunWorking run={run} />
+          <RunWorking
+            run={run}
+            action={
+              run.conversationId === null || onWatch === undefined ? null : (
+                <Tooltip
+                  label="What the agent is reading and doing. It doesn’t interrupt the run."
+                  position="left"
+                  openDelay={300}
+                >
+                  <Button
+                    variant="default"
+                    size="xs"
+                    style={{ flex: 'none' }}
+                    leftSection={<IconEye size={14} stroke={1.5} />}
+                    onClick={onWatch}
+                  >
+                    Watch It Work
+                  </Button>
+                </Tooltip>
+              )
+            }
+            footer={
               <Text size="xs" c="dimmed">
                 Usually a few minutes. Feel free to leave — we’ll let you know in the Inbox when
                 it’s ready.
               </Text>
-            </Stack>
-            {run.conversationId === null || onWatch === undefined ? null : (
-              <Tooltip
-                label="What the agent is reading and doing. It doesn’t interrupt the run."
-                position="left"
-                openDelay={300}
-              >
-                <Button
-                  variant="default"
-                  size="xs"
-                  style={{ flex: 'none' }}
-                  leftSection={<IconEye size={14} stroke={1.5} />}
-                  onClick={onWatch}
-                >
-                  Watch It Work
-                </Button>
-              </Tooltip>
-            )}
-          </Group>
+            }
+          />
         </Paper>
       )}
       <FindingShapes />

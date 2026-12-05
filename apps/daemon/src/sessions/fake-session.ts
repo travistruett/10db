@@ -178,7 +178,8 @@ export function runFakeLaneSession(
     core.end(reason, message, refusal, basis, unsent);
   };
   const abort = new AbortController();
-  const messages: string[] = [];
+  // What the session was told: its prompt first, then each message sent after it.
+  const messages: string[] = [spec.prompt];
   const { providerSessionId } = context;
   core.onEnd(() => {
     context.onEnded();

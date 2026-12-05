@@ -35,6 +35,7 @@ import { BY_ANSWER, CardTier, decidedByBuilder, flagCard, withdrawCard } from '.
 import type { Logger } from '../log';
 
 import { forgetAskedFor, readAskedFor, recordAskedFor, rememberChoice } from './last-choice';
+import { carryOnText } from './work-note';
 import { chatWorkCardKey, CHAT_WORK_CARD_DETAIL } from './work-card';
 import type { ChatWorkStateReader } from './work-state';
 import { enterHere, takeHereForGitTool } from './work-takes-checkout';
@@ -150,14 +151,14 @@ export function applyChatWorkAnswer(
 export function chatWorkOptions(branch: string | null): readonly InboxOption[] {
   return [
     {
-      label: 'Your checkout',
+      label: 'Your Checkout',
       description:
         branch === null
           ? 'The session changes files in your checkout, as a chat does today.'
           : `The session changes files in your checkout, on ${branch}.`,
     },
     {
-      label: 'A new branch',
+      label: 'A New Branch',
       description:
         'The same conversation goes on in its own worktree, on a new branch cut from the commit you are on.',
     },
@@ -208,6 +209,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         await engine.stop(chat.conversationId);
         await engine.settled(chat.conversationId);
       }
+      const askedFor = readAskedFor(state.db, chatId);
       const applied = state.write((ctx) => {
         if (!setChatWork(ctx, chatId, WorkPlace.Choosing, { place: WorkPlace.Here })) return false;
         rememberChoice(ctx, chat.projectId, WorkPlace.Here);
@@ -220,7 +222,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       const branch = checkoutBranchNow(getProject(state.db, chat.projectId).repoPath);
       deps.carryOn(
         chatId,
-        `The builder chose to work here${branch === null ? '' : `, on ${branch}`}. Carry on.`,
+        carryOnText(askedFor, { place: 'here', branch }),
         `You chose your checkout${branch === null ? '' : ` (${branch})`}.`,
       );
     } finally {
@@ -292,6 +294,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
     const chat = getChat(state.db, chatId);
     const project = getProject(state.db, chat.projectId);
     const reopen = chat.baseHead !== null;
+    const askedFor = readAskedFor(state.db, chatId);
     try {
       let made: { readonly baseHead: string } | null;
       try {
@@ -338,7 +341,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         deps.firstStartAfterMove.add(chatId);
         deps.carryOn(
           chatId,
-          `The builder chose a new branch, ${branch}. Carry on.`,
+          carryOnText(askedFor, { place: 'branch', branch }),
           `You chose a new branch (${branch}).`,
         );
       }

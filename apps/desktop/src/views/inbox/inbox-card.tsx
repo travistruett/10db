@@ -37,6 +37,7 @@ import { ExternalLink } from '../board/pull-request-link';
 import { TaskAttachments } from '../board/task-attachments';
 import { StepLogLink, useBatchActions } from './batch-card-actions';
 import { CardOpensLink, cardOpens } from './card-opens-link';
+import { CardReasonRows, hasReasonRows } from './card-reason';
 import { CommandBlock } from './command-block';
 import { GuardrailDiffBlock } from './guardrail-diff-block';
 import { SkippedCallsFold, skippedCallsOf } from './skipped-calls-fold';
@@ -129,13 +130,18 @@ export function CardBody({ item }: { readonly item: InboxItemDto }) {
     return (
       <Stack gap="xs">
         <CommandBlock command={command} />
-        {item.body === '' ? null : (
+        {hasReasonRows(item) ? (
+          <CardReasonRows item={item} />
+        ) : item.body === '' ? null : (
           <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
             {item.body}
           </Text>
         )}
       </Stack>
     );
+  }
+  if (item.kind === InboxKind.Permission && hasReasonRows(item)) {
+    return <CardReasonRows item={item} />;
   }
   if (item.body === '') return null;
   if (item.kind === InboxKind.Permission) {
