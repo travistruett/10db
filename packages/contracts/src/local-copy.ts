@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { slugOf } from './git-names';
 import { BatchId } from './ids';
 
 /** A git object id: 40 hex digits (SHA-1) or 64 (SHA-256); it reaches git's argv. */
@@ -39,6 +40,78 @@ export type CopyId = z.infer<typeof CopyId>;
 
 /** Names the separate copy whose databases a command may reach; each copy's command gets its own. */
 export const COPY_ID_VARIABLE = 'TENDB_COPY_ID';
+
+const COPY_NAME_MAX = 40;
+
+/** A copy's readable name, which a person reads beside what the copy started; safe as a compose project name. */
+export const CopyName = z
+  .string()
+  .max(COPY_NAME_MAX)
+  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)
+  .brand<'CopyName'>();
+export type CopyName = z.infer<typeof CopyName>;
+
+/** Carries the copy's readable name, beside `COPY_ID_VARIABLE`. */
+export const COPY_NAME_VARIABLE = 'TENDB_COPY_NAME';
+
+const PROJECT_PART_MAX = 12;
+const TASK_WORDS_MAX = 3;
+const OWNER_PART = '-10db-';
+const SUFFIX_LENGTH = 4;
+/** Where in the copy id the suffix is read from, tried in order until the name is free. */
+const SUFFIX_OFFSETS = [0, 4, 8, 1, 2, 3, 5, 6, 7] as const;
+/** Words that say nothing about which task a name belongs to. */
+const FILLER_WORDS: ReadonlySet<string> = new Set([
+  'a',
+  'an',
+  'and',
+  'the',
+  'of',
+  'to',
+  'in',
+  'on',
+  'for',
+  'with',
+  'is',
+]);
+
+/** Every suffix this copy id offers is held by another live copy. */
+export class CopyNameTakenError extends Error {
+  override readonly name = 'CopyNameTakenError';
+}
+
+/** Up to three of the title's words that say something, as many whole ones as fit in `room`. */
+function taskWords(title: string, room: number): string {
+  const words = slugOf(title, 'task')
+    .split('-')
+    .filter((word) => !FILLER_WORDS.has(word));
+  const [first = 'task', ...rest] = words;
+  let part = first.slice(0, room);
+  for (const word of rest.slice(0, TASK_WORDS_MAX - 1)) {
+    const longer = `${part}-${word}`;
+    if (longer.length > room) break;
+    part = longer;
+  }
+  return part;
+}
+
+/**
+ * `<project>-10db-<words of the task title>-<4 hex of the copy id>`, at most 40 characters, which no
+ * name in `taken` equals.
+ */
+export function copyNameFor(
+  copy: { readonly projectName: string; readonly title: string; readonly copyId: CopyId },
+  taken: ReadonlySet<string>,
+): CopyName {
+  const project = slugOf(copy.projectName, 'project').slice(0, PROJECT_PART_MAX).replace(/-+$/, '');
+  const room = COPY_NAME_MAX - project.length - OWNER_PART.length - SUFFIX_LENGTH - 1;
+  const stem = `${project}${OWNER_PART}${taskWords(copy.title, room)}`;
+  for (const offset of SUFFIX_OFFSETS) {
+    const name = `${stem}-${copy.copyId.slice(offset, offset + SUFFIX_LENGTH)}`;
+    if (!taken.has(name)) return CopyName.parse(name);
+  }
+  throw new CopyNameTakenError(`every name starting ${stem} is held by a live copy`);
+}
 
 /** One copy batch's journal row. A batch is a local copy exactly when it has one. */
 export const LocalCopyDto = z.object({
