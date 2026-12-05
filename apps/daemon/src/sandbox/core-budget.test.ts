@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { readRepoConfigFileIn } from '../sessions';
 import { coreBudgetEnv, CoreBudgetVariable, coreShare, projectCeilings } from './core-budget';
 
 let root: string;
@@ -89,6 +90,8 @@ describe('the core budget', () => {
       ['a symlinked config and a dependency', linked, [], every(4)],
     ] as const;
     for (const [what, dir, commands, env] of cases)
-      expect.soft(coreBudgetEnv(4, {}, projectCeilings(dir, commands)), what).toEqual(env);
+      expect
+        .soft(coreBudgetEnv(4, {}, projectCeilings(dir, commands, readRepoConfigFileIn)), what)
+        .toEqual(env);
   });
 });

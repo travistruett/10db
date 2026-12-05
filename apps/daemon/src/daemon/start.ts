@@ -604,6 +604,7 @@ import {
   systemProcessTable,
   tmutilExclusion,
   type BackupExclusion,
+  type CoreBudget,
   type LaneProcessSetup,
   type LedgerSweep,
   type SandboxRuntime,
@@ -643,6 +644,7 @@ import {
   codexHomes,
   connectorProbeRoot,
   markOnboarded,
+  readRepoConfigFileIn,
   sweepConnectorProbeRoot,
   webReach,
   type AgentAdapter,
@@ -1636,14 +1638,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // What each lane session and gate keeps its test and build workers to, so parallel ones don't
   // multiply each project's own worker count. gateSlots is made below; this is read only once a
   // session or a gate starts.
-  const coreBudget = (): number => {
+  const coreBudget = (): CoreBudget => {
     const lanes = busyLanes();
-    const budget = coreShare(availableParallelism(), lanes, gateSlots.limit);
+    const share = coreShare(availableParallelism(), lanes, gateSlots.limit);
     logger.info(
-      { budget, busyLanes: lanes, gateSlots: gateSlots.limit, loadavg: loadavg() },
+      { budget: share, busyLanes: lanes, gateSlots: gateSlots.limit, loadavg: loadavg() },
       'gave a sandbox its core budget',
     );
-    return budget;
+    return { share, readCheckoutFile: readRepoConfigFileIn };
   };
   // Short memory holds new lanes only, like low disk: a gate, a ship and a teardown are what free it.
   const memoryHold = createMemoryHold({

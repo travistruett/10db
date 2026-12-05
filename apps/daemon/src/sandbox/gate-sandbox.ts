@@ -9,7 +9,7 @@ import {
   type ProjectDto,
 } from '@10db/contracts';
 import { prepareCommandEnv, withAppEnv, withCopyId } from './command-env';
-import { coreBudgetEnv, projectCeilings } from './core-budget';
+import { coreBudgetEnv, projectCeilings, type CoreBudget } from './core-budget';
 import { dockerAccess, dockerEnvNames } from './docker-access';
 import {
   socketGateEngine,
@@ -90,7 +90,7 @@ export interface GateRunInput {
   /** The copy the gate's batch runs in (`copyIdForBatch`); absent or null for any other gate. */
   readonly copyId?: CopyId | null;
   /** This run's share of the cores (`coreBudgetEnv`); with none, no budget is set. */
-  readonly coreBudget?: number;
+  readonly coreBudget?: CoreBudget;
   /**
    * The port of a pass's copy app (`PORT` and the app address are set last). With `copyId` too, its
    * `dotEnvReadable` files open without Docker: the app's own process reads them, not a container. A run
@@ -423,9 +423,9 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
           ...(input.coreBudget === undefined
             ? {}
             : coreBudgetEnv(
-                input.coreBudget,
+                input.coreBudget.share,
                 input.env,
-                projectCeilings(checkout, [input.command]),
+                projectCeilings(checkout, [input.command], input.coreBudget.readCheckoutFile),
               )),
           PATH: [binDir, ...(input.env['PATH'] ? [input.env['PATH']] : [])].join(':'),
         };

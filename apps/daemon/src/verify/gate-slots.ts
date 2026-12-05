@@ -1,5 +1,6 @@
 import type { Clock } from '../clock';
 import type { Logger } from '../log';
+import type { CoreBudget } from '../sandbox';
 import type { GateRequest, GateResult, GateRunner } from './gate-runner';
 
 /** The exit code of a gate stopped by its abort signal, as the gate runner reports it. */
@@ -178,7 +179,7 @@ export interface LimitGatesOptions {
   /** How this runner's gates rank when they wait for a slot; `Decides` when not given. */
   readonly priority?: GatePriority;
   /** A gate's share of the cores, read once it holds its slot; with none, no budget is set. */
-  readonly coreBudget?: () => number;
+  readonly coreBudget?: () => CoreBudget;
 }
 
 /**

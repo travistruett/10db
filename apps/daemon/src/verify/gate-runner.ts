@@ -12,6 +12,7 @@ import {
   SandboxTempDirError,
   withAppEnv,
   withCopyId,
+  type CoreBudget,
   type GateContainerWork,
   type GateRun,
   type GateSandbox,
@@ -90,7 +91,7 @@ export interface GateRequest {
    * This run's share of the cores, set in the sandboxed command's env (`GateRunInput.coreBudget`);
    * `limitGates` sets it. An unsandboxed gate ignores it.
    */
-  readonly coreBudget?: number;
+  readonly coreBudget?: CoreBudget;
   /**
    * The models a live eval run tries, set last in the sandboxed command's env and refused when the
    * name is reserved (`SandboxProfileError`, so nothing runs). Only the live-run path passes it; an

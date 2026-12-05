@@ -1,6 +1,6 @@
 export { deniedEnvNames } from './env-allowlist';
 export { withAppEnv, withCopyId } from './command-env';
-export { coreBudgetRule, coreShare } from './core-budget';
+export { coreBudgetRule, coreShare, type CoreBudget } from './core-budget';
 export {
   buildLaneProfile,
   isSandboxDomain,

@@ -6,7 +6,7 @@ import type { Clock } from '../clock';
 import { foldPathCase } from '../guard';
 import { besideTheWays } from './beside-the-way';
 import { prepareCommandEnv, withAppEnv, withCopyId, withoutTempDirPaths } from './command-env';
-import { coreBudgetEnv, CoreBudgetVariable, projectCeilings } from './core-budget';
+import { coreBudgetEnv, CoreBudgetVariable, projectCeilings, type CoreBudget } from './core-budget';
 import { dockerAccess, dockerEnvNames } from './docker-access';
 import { deniedEnvNames } from './env-allowlist';
 import { createLaneEnvFile, removeLaneEnvFile } from './env-file';
@@ -341,7 +341,7 @@ export interface LaneSandboxDeps extends Omit<ProjectAccessDeps, 'tmpRoot'> {
    * A starting session's share of the cores, which its commands' test and build runs keep to
    * (`coreBudgetEnv`); with none, no budget is set.
    */
-  readonly coreBudget?: () => number;
+  readonly coreBudget?: () => CoreBudget;
   /**
    * Where the daemon makes lane copies. The file tools refuse (no card) a path under it that is not
    * in the session's own copy.
@@ -568,15 +568,17 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
         const dockerNames: ReadonlySet<string> | undefined =
           docker === null ? undefined : new Set(dockerEnvNames(input.env));
         // Fixed for the session: its commands read it from the env file and env made here.
+        const cores = deps.coreBudget?.();
         const budget =
-          deps.coreBudget === undefined
+          cores === undefined
             ? {}
             : coreBudgetEnv(
-                deps.coreBudget(),
+                cores.share,
                 input.env,
                 projectCeilings(
                   checkout,
                   input.project.gateCommand === null ? [] : [input.project.gateCommand],
+                  cores.readCheckoutFile,
                 ),
               );
         const commandEnv = withAppPort(

@@ -1,8 +1,25 @@
-import { closeSync, constants, fstatSync, openSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 
-/** The variables that carry a sandbox's core budget, each to the runner that reads it. */
+/**
+ * Reads the text of a file at `relative` in a checkout, refusing a link anywhere on the way and
+ * anything but a small regular file (`readRepoConfigFileIn`, which the caller passes: `sessions`
+ * imports this module).
+ */
+export type ReadCheckoutFile = (checkout: string, relative: string) => string | null;
+
+/** What a sandbox's commands are held to, and how the project's own lower counts are read. */
+export interface CoreBudget {
+  readonly share: number;
+  readonly readCheckoutFile: ReadCheckoutFile;
+}
+
+/**
+ * The variables that carry a sandbox's core budget, each to the runner that reads it. One that
+ * overrides a project's own setting needs that setting read by `projectCeilings`
+ * (`decisions/2026-12-04-lanes-and-gates-share-the-macs-cores.md`).
+ */
 export const CoreBudgetVariable = {
   Budget: 'TENDB_CORE_BUDGET',
   /** Vitest reads it over its config and over `--maxWorkers`. */
@@ -85,22 +102,13 @@ const CARGO_DIR = '.cargo';
 const MAX_DEPTH = 2;
 const MAX_DIRECTORIES = 400;
 const MAX_FILES = 200;
-const MAX_FILE_BYTES = 256 * 1024;
 
-/**
- * The file's text, or '' when it is not a small regular file. A lane can write its checkout, so a
- * link is never followed and a FIFO never waited on.
- */
-function configText(path: string): string {
-  let file: number | null = null;
+/** The file's text, or '' for one that is gone or refused: it then sets no ceiling. */
+function configText(checkout: string, relative: string, read: ReadCheckoutFile): string {
   try {
-    file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    const stat = fstatSync(file);
-    return stat.isFile() && stat.size <= MAX_FILE_BYTES ? readFileSync(file, 'utf8') : '';
+    return read(checkout, relative) ?? '';
   } catch {
     return '';
-  } finally {
-    if (file !== null) closeSync(file);
   }
 }
 
@@ -113,28 +121,31 @@ function entriesOf(dir: string) {
 }
 
 /** The text of every config file of the project's that sets a worker count, with what it may set. */
-function projectConfigs(checkout: string): { text: string; settings: readonly Setting[] }[] {
-  const found: { path: string; settings: readonly Setting[] }[] = [];
-  const queue = [{ dir: checkout, depth: 0 }];
+function projectConfigs(
+  checkout: string,
+  read: ReadCheckoutFile,
+): { text: string; settings: readonly Setting[] }[] {
+  const found: { relative: string; settings: readonly Setting[] }[] = [];
+  const queue = [{ dir: '', depth: 0 }];
   // `queue` grows while it is walked, so the nearest directories come first.
   for (const [index, { dir, depth }] of queue.entries()) {
     if (index >= MAX_DIRECTORIES || found.length >= MAX_FILES) break;
-    for (const entry of entriesOf(dir)) {
-      const path = join(dir, entry.name);
+    for (const entry of entriesOf(join(checkout, dir))) {
+      const relative = join(dir, entry.name);
       if (entry.isFile() && VITEST_FILE.test(entry.name))
-        found.push({ path, settings: VITEST_SETTINGS });
+        found.push({ relative, settings: VITEST_SETTINGS });
       if (!entry.isDirectory()) continue;
       if (entry.name === CARGO_DIR)
-        for (const file of entriesOf(path))
+        for (const file of entriesOf(join(checkout, relative)))
           if (file.isFile() && CARGO_FILE.test(file.name))
-            found.push({ path: join(path, file.name), settings: CARGO_SETTINGS });
+            found.push({ relative: join(relative, file.name), settings: CARGO_SETTINGS });
       if (depth < MAX_DEPTH && entry.name !== 'node_modules' && !entry.name.startsWith('.'))
-        queue.push({ dir: path, depth: depth + 1 });
+        queue.push({ dir: relative, depth: depth + 1 });
     }
   }
   return found
     .slice(0, MAX_FILES)
-    .map(({ path, settings }) => ({ text: configText(path), settings }));
+    .map(({ relative, settings }) => ({ text: configText(checkout, relative, read), settings }));
 }
 
 /**
@@ -142,10 +153,14 @@ function projectConfigs(checkout: string): { text: string; settings: readonly Se
  * command), where the budget's variables would override them with a higher one. Only literals are
  * seen: a computed count is not. Nothing but numbers leaves here.
  */
-export function projectCeilings(checkout: string, commands: readonly string[]): CoreCeilings {
+export function projectCeilings(
+  checkout: string,
+  commands: readonly string[],
+  read: ReadCheckoutFile,
+): CoreCeilings {
   const ceilings: CoreCeilings = {};
   const sources = [
-    ...projectConfigs(checkout),
+    ...projectConfigs(checkout, read),
     ...commands.map((text) => ({ text, settings: VITEST_SETTINGS })),
   ];
   for (const { text, settings } of sources)
