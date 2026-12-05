@@ -127,7 +127,8 @@ export const EventType = {
   /**
    * A gate has ended, with its exit code and duration. A lane's gate (`entityType: 'workstream'`)
    * follows its `gate.started`; a batch's shipping gate (`entityType: 'batch'`) has no start event.
-   * `data.projectId` and `data.command` let a later gate's timeout read how long a pass takes.
+   * `data.projectId` and `data.command` let a later gate's timeout read how long a pass takes, and
+   * `data.timedOut` with `data.timeoutMs`, the deadline the run had, that it needed more room.
    */
   GateFinished: 'gate.finished',
   /** Who holds a project's checkout changed (`entityType: 'project'`, `entityId` the project). */

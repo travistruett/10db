@@ -30,6 +30,7 @@ export const AGENT_SKILL_ALLOWED = {
   'GET /projects/:projectId/batches': 'batches',
   'GET /status': 'status',
   'GET /admission': 'status',
+  'GET /night-report': 'report',
 
   'POST /projects/:projectId/tasks': 'create',
   'POST /projects/:projectId/batches': 'join',

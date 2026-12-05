@@ -277,6 +277,7 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/settings/sessions': 'No screen draws a setting.',
   '/settings/capacity': 'No screen draws a setting.',
   '/settings/capacity/machine': "No screen draws the Mac's cores and memory.",
+  '/night-report': 'No screen draws the night report; it is read from the CLI and saved as a file.',
   '/admission': 'No screen draws the machine-wide admission gate.',
 };
 
