@@ -553,7 +553,10 @@ export type TakeOutResultDto = z.infer<typeof TakeOutResultDto>;
 
 /** What a pass's Abandon did (spec §5.4). */
 export const PassAbandonedDto = z.object({
-  /** The unsigned pages put back to their state before the pass; their work is kept with their tasks. */
+  /**
+   * The pages whose changes were deleted, by this Abandon or a Discard before it, a page that never
+   * ran among them; one taken out with its work kept is not named.
+   */
   reverted: z.array(TaskId),
   /** The signed-off pages, which stay as landed. */
   stays: z.array(TaskId),
