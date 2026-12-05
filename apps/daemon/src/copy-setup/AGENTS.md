@@ -55,8 +55,9 @@ commands once and 10db saves them after checking them itself.
   setup task's plan is its implement step only, and the sizing and Linear matching listeners skip it.
 - **The setup lane runs by its own rules**, recognised by `tasks.copy_setup_pass_id` (`copySetupPassOf` in the runner),
   the same for Claude and Codex lanes. It is a 10-minute errand in a throwaway copy that is restored and never
-  committed, so: the guard gets no project hazards (`runner.ts`, both the judge's and the sandbox's), since a claim
-  protects nothing and only makes the lane wait on another lane; it hands off at the high ceiling
+  committed, so: the guard gets only the project-scoped hazards (`projectScopedHazards`, both the judge's and the sandbox's):
+  a copy-scoped one protects nothing in a restored copy and only makes the lane wait, while `migrations` on a
+  shared dev database still covers what the app command touches; it hands off at the high ceiling
   (`SETUP_LANE_LINES`, not the project's `handoff_pct`); its prompt carries no craft skills, persona text or
   watchpoints; and the brief's background server uses `trap '' HUP; ... &`, because `nohup` fails in the lane
   sandbox. The 20-minute budget is the only bound on the session: there is no count of tries. A pass the builder

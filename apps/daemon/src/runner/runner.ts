@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { projectScopedHazards } from '../copy-setup';
 import {
   TrustSurface,
   BuilderOwns,
@@ -5056,9 +5057,10 @@ export function createRunner(opts: RunnerOptions): Runner {
         repoPath: checkout,
         ...(req.cwd === undefined ? {} : { cwd: req.cwd }),
         areas: pass ? passAreasOf(db, pass.id) : live.areas,
-        // The setup session changes nothing that is kept: its copy is restored and nothing is committed,
-        // so a claim would protect nothing and only make it wait on another lane.
-        hazards: setupPass === null ? live.hazards : [],
+        // The setup session works in a copy that is restored and never committed, so a hazard scoped to
+        // the copy protects nothing and only makes it wait. Project-scoped ones (a shared dev database's
+        // migrations) stay: its app command may touch what other lanes share.
+        hazards: setupPass === null ? live.hazards : projectScopedHazards(live.hazards),
         claims: claims(),
         readOnly,
         ...(qaAppCommand === null ? {} : { appCommand: qaAppCommand }),
@@ -5242,7 +5244,8 @@ export function createRunner(opts: RunnerOptions): Runner {
               ? {
                   sandbox: {
                     fileAccess: laneSession.fileAccess,
-                    hazards: setupPass === null ? project.hazards : [],
+                    hazards:
+                      setupPass === null ? project.hazards : projectScopedHazards(project.hazards),
                     ...(laneSession.secretReadsDir === null
                       ? {}
                       : { secretReadsDir: laneSession.secretReadsDir }),
