@@ -1,5 +1,5 @@
-import type { TaskId } from '@10db/contracts';
-import { asc, eq, inArray } from 'drizzle-orm';
+import type { ProjectId, TaskId } from '@10db/contracts';
+import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import * as schema from '../schema';
 import { skipFollowUpSourceTask } from './skip-follow-ups';
 import type { DbReader } from './store';
@@ -8,6 +8,50 @@ import { followUpSourceTask } from './tasks';
 /** The task `taskId` follows: the one its skipped calls were run for, or the one it was filed to finish. */
 function parentOf(db: DbReader, taskId: TaskId): TaskId | null {
   return skipFollowUpSourceTask(db, taskId) ?? followUpSourceTask(db, taskId);
+}
+
+/**
+ * The task each follow-up of a project follows, by the follow-up's id: what `parentOf` answers for every task of
+ * the project, read in three queries however many tasks there are. A list of the whole project asks this once;
+ * `parentOf` per task scans every run's steps each time.
+ */
+export function projectFollowUpSources(db: DbReader, projectId: ProjectId): Map<TaskId, TaskId> {
+  const sources = new Map<TaskId, TaskId>();
+  // Filled from the last source `parentOf` asks to the first, so the first one wins.
+  for (const run of db
+    .select({ taskId: schema.workstreams.taskId, steps: schema.workstreams.steps })
+    .from(schema.workstreams)
+    .where(
+      and(
+        eq(schema.workstreams.projectId, projectId),
+        // Written as SQL: the column's own encoding would quote a pattern given as a value.
+        sql`${schema.workstreams.steps} LIKE '%shippedAtLimit%'`,
+      ),
+    )
+    .all())
+    for (const step of run.steps) {
+      if (step.shippedAtLimit === undefined) continue;
+      if (!sources.has(step.shippedAtLimit.followUpTaskId))
+        sources.set(step.shippedAtLimit.followUpTaskId, run.taskId);
+    }
+  for (const task of db
+    .select({ id: schema.tasks.id, source: schema.tasks.followUpOfTaskId })
+    .from(schema.tasks)
+    .where(and(eq(schema.tasks.projectId, projectId), isNotNull(schema.tasks.followUpOfTaskId)))
+    .all())
+    if (task.source !== null) sources.set(task.id, task.source);
+  for (const skip of db
+    .select({ id: schema.skipFollowUps.taskId, source: schema.workstreams.taskId })
+    .from(schema.skipFollowUps)
+    .innerJoin(
+      schema.workstreams,
+      eq(schema.workstreams.id, schema.skipFollowUps.sourceWorkstreamId),
+    )
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.skipFollowUps.taskId))
+    .where(eq(schema.tasks.projectId, projectId))
+    .all())
+    sources.set(skip.id, skip.source);
+  return sources;
 }
 
 /**
