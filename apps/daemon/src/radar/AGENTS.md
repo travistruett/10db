@@ -80,6 +80,8 @@
   `get_radar_report` tool that labels the text untrusted, `chat/tools.ts`) in front of the builder's first question, so the
   chat waits for them. A finding keeps its discussion in `chat_id` and a report in `discussion_chat_id`; while that chat
   exists and is not archived, Discuss returns it and makes no second. Discuss Report changes no finding.
+  `get_radar_report` returns the whole report the page shows (`finding-text.ts` `untrustedReportBlock`): the brief,
+  every finding, the set-aside items (the page's Filtered rows) with their reasons and notes, and the claims.
 - New Topic's recommendations (`GET /radar/recommendations?project=`, `recommendations.ts`) are release watches for the
   frameworks a project's tracked manifests (`package.json`, `pyproject.toml`, `requirements*.txt`) depend on, matched
   against the fixed `recommend-table.ts` by `recommend.ts`: runtime before dev, table order, five at most (the account's
