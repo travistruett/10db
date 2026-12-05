@@ -32,9 +32,11 @@ export function judgeLanding(batch: NightReportBatch): LandingJudgement {
   if (batch.prUrl !== null) {
     if (batch.prState !== PullRequestState.Merged) return { landing: Landing.None, at: null };
     const required = batch.prRequiredState;
+    // Auto-merge stands in for a read of the required checks only while that read is pending or missing.
+    const unread = required === null || required === RequiredChecksState.Pending;
     const green =
-      batch.autoMerge ||
       required === RequiredChecksState.Passing ||
+      (unread && batch.autoMerge) ||
       ((required === null || required === RequiredChecksState.None) &&
         batch.prChecks === PullRequestChecks.Passing);
     return {
@@ -61,7 +63,8 @@ const FOLLOW_UP_TITLES = [
 const UNLINKED_LOOP_TITLES = [
   /^Fix CI: /,
   /^Fix flaky test file /,
-  /^Fix the /,
+  /^Fix the (gate|pre-check): /,
+  /^Fix the failing check in /,
   /^Resolve the conflict with /,
   /^Run what "/,
   /^Resolve the open findings of /,
