@@ -14,7 +14,12 @@ import {
   type SelfUpdate,
   type StageResult,
 } from './self-update';
-import { DRAIN_HOLD_CAP_MS, SELF_UPDATE_INSTALLED_AT_KEY, UPDATE_WINDOW_MS } from './update-window';
+import {
+  COPY_WAIT_MAX_MS,
+  DRAIN_HOLD_CAP_MS,
+  SELF_UPDATE_INSTALLED_AT_KEY,
+  UPDATE_WINDOW_MS,
+} from './update-window';
 
 const RUNNING = 'a'.repeat(40);
 const NEW = 'b'.repeat(40);
@@ -56,6 +61,8 @@ interface World {
   /** Settles when apply answers: until then the install is starting. */
   applyAnswers: Promise<void>;
   busy: number;
+  /** The open passes whose copy is on its way to ready. */
+  copies: number;
   /** The shaping conversations whose turn runs: part of `busy`, named. */
   shapes: { id: ShapeId; title: string }[];
   /** The gates with a process running: part of `busy`, named. */
@@ -147,6 +154,7 @@ function make(
       return world.applyAnswers.then(() => ({ ...result, ended }));
     },
     midSession: () => world.busy,
+    copiesOnTheirWay: () => world.copies,
     shapeTurns: () => world.shapes,
     gates: () => world.gates,
     waitLimitMs: () => world.waitLimitMs,
@@ -204,6 +212,7 @@ beforeEach(() => {
     apply: () => ({ ok: true }),
     applyAnswers: Promise.resolve(),
     busy: 0,
+    copies: 0,
     shapes: [],
     gates: [],
     waitLimitMs: WAIT_LIMIT_MS,
@@ -309,6 +318,28 @@ describe('merges of one window install together', () => {
 
     world.busy = 0;
     expect(await update.tick()).toBe('applying');
+  });
+
+  it('does not drain or install while a pass copy is on its way to ready, and goes on once it is or the wait runs out', async () => {
+    world.busy = 2;
+    world.copies = 1;
+    const update = make();
+    expect(await update.tick()).toBe('busy');
+    clock.advance(COPY_WAIT_MAX_MS - 60_000);
+    expect(await update.tick()).toBe('busy');
+    expect(world.calls).not.toContain('drain');
+
+    world.copies = 0;
+    expect(await update.tick()).toBe('draining');
+    expect(world.calls).toContain('drain');
+
+    // A copy that never gets to ready holds the update only for the cap.
+    world.busy = 0;
+    world.copies = 1;
+    const stuck = make();
+    expect(await stuck.tick()).toBe('busy');
+    clock.advance(COPY_WAIT_MAX_MS);
+    expect(await stuck.tick()).toBe('applying');
   });
 
   it('releases a drain held up by a gate at its cap, and drains again a window later', async () => {
