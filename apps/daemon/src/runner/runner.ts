@@ -329,6 +329,8 @@ import {
   stepCheck,
   uncarriedSaid,
   heldLandingOf,
+  markResolveCarded,
+  resolveAttempt,
   fileUnownedFix,
   gateBlame,
   gateTailLines,
@@ -1857,12 +1859,17 @@ export function createRunner(opts: RunnerOptions): Runner {
     // then is it known whether there is a lane branch to name.
     opts.state.write((ctx) => {
       const cause = failureCauseLine(kind ?? null, blocked?.setup === true);
+      const said = builtNothingKind
+        ? `"${getTask(ctx.tx, row.taskId).title}" ended with no changes at all, so there is nothing to ship. Change the task to fix what blocked it, or drop it.`
+        : cause === null
+          ? reason
+          : `${reason}\n\n${cause}`;
+      // A conflict-resolving session's card says first which files it was to resolve and what it
+      // tried, and is the one card of that failure.
+      const attempt = row.batchId === null ? null : resolveAttempt(ctx.tx, row.batchId);
+      if (attempt !== null && row.batchId !== null) markResolveCarded(ctx, row.batchId);
       flagFailedRun(ctx, row, {
-        body: builtNothingKind
-          ? `"${getTask(ctx.tx, row.taskId).title}" ended with no changes at all, so there is nothing to ship. Change the task to fix what blocked it, or drop it.`
-          : cause === null
-            ? reason
-            : `${reason}\n\n${cause}`,
+        body: attempt === null ? said : `${attempt}\n\n${said}`,
         ...(builtNothingKind ? { title: reason } : {}),
         ...(blocker === null ? {} : { recommendation: OutOfMovesChoice.Change }),
         ...(options ? { options } : {}),
@@ -8106,16 +8113,20 @@ export function createRunner(opts: RunnerOptions): Runner {
    * commits takes the base by 10db's base merge. A lane that already ran a session keeps its copy:
    * its changes are in it. What kept the base out is a notice on the batch, never a stop to the lane.
    * Stopped like a gate is.
+   *
+   * True when the run was failed instead: a session made to resolve a conflict git can't lay out as
+   * markers has nothing it can resolve.
    */
-  async function baseFirst(id: WorkstreamId, ctl: Control): Promise<void> {
+  async function baseFirst(id: WorkstreamId, ctl: Control): Promise<boolean> {
     const row = getWorkstreamRow(db, id);
-    if (row.batchId === null || row.baseHead !== null) return;
-    if (row.nextAction.kind === 'verify' || row.state === S.Verifying) return;
+    if (row.batchId === null || row.baseHead !== null) return false;
+    if (row.nextAction.kind === 'verify' || row.state === S.Verifying) return false;
     const abort = new AbortController();
     ctl.gateAbort = abort;
     if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) abort.abort();
+    let update: BaseUpdate | null = null;
     try {
-      await opts.baseUpdates.atLaunch(row.batchId, abort.signal);
+      update = await opts.baseUpdates.atLaunch(row.batchId, abort.signal);
     } catch (error) {
       opts.logger.warn(
         { workstreamId: id, err: error instanceof Error ? error.message : String(error) },
@@ -8124,6 +8135,19 @@ export function createRunner(opts: RunnerOptions): Runner {
     } finally {
       ctl.gateAbort = null;
     }
+    const held =
+      update?.kind === 'not_merged' && update.held?.reason === 'conflict' ? update.held : null;
+    if (held === null || stopRequested(ctl) !== null) return false;
+    if (resolveAttempt(db, row.batchId) === null) return false;
+    opts.state.write((ctx) => {
+      transitionWorkstream(ctx, id, {
+        to: S.Verifying,
+        fence: ctl.fence,
+        reason: 'the conflict with the base cannot be laid out for a session',
+      });
+    });
+    failForUnmergedBase(id, ctl, held.paths);
+    return true;
   }
 
   /**
@@ -8234,7 +8258,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       } else {
         // A pass's branch takes no base and runs no migrations step: its work lands at its close.
         await setAsideWritesBetweenSessions(id);
-        await baseFirst(id, ctl);
+        if (await baseFirst(id, ctl)) return;
         if (await migrationsBaseFirst(id, ctl)) return;
         // A run that waits its turn puts nothing back: its work stays saved, and the sweep owes it a yield.
         const first = getWorkstreamRow(db, id);

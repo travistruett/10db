@@ -1484,7 +1484,9 @@ export type CatchUpStop =
       readonly settled?: readonly string[];
     }
   /** Something else kept the base out, or the update could not finish: `why` says what. */
-  | { readonly kind: 'other'; readonly why: string };
+  | { readonly kind: 'other'; readonly why: string }
+  /** The session 10db started to resolve the conflict did not: `why` says how it ended. */
+  | { readonly kind: 'resolve'; readonly paths: readonly string[]; readonly why: string };
 
 /** The answer a catch-up card that waited too long offers: the builder resolved it, so read the pull request now. */
 const catchUpEscalation: StatusEscalation = {
@@ -1534,6 +1536,22 @@ export const prCards = {
           decision: decidedByRule(),
           title: `Pull request for "${batch.title}" conflicts with ${base}`,
           body: `${prUrl}\n\n${base} changed these files in ways that conflict with this work's own changes, and 10db couldn't settle them itself:\n${listPaths(stop.paths)}${stop.reasons ? `\n\n${stop.reasons}` : ''}\n\n${resolveOnGitHub}`,
+          foldKey: prCardKey.catchUp(batch.id),
+          refresh: true,
+          escalation: catchUpEscalation,
+          detail: prDetail(batch, prUrl),
+        };
+      case 'resolve':
+        return {
+          tier: CardTier.Status,
+          urgency: Urgency.High,
+          closesWhen: {
+            by: 'withdrawn',
+            when: 'GitHub reads the pull request as mergeable (pr-watch, ship)',
+          },
+          decision: decidedByRule(),
+          title: `Pull request for "${batch.title}" conflicts with ${base}`,
+          body: `${prUrl}\n\n${base} changed these files in ways that conflict with this work's own changes:\n${listPaths(stop.paths)}\n\nWhat 10db tried: it started a session to merge origin/${base} into ${batch.branch ?? 'the branch'}, resolve the conflicts keeping what both sides intended, run the related typecheck and tests, and push the result. It did not finish: ${stop.why}\n\n${resolveOnGitHub}`,
           foldKey: prCardKey.catchUp(batch.id),
           refresh: true,
           escalation: catchUpEscalation,

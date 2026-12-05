@@ -33,6 +33,7 @@ import { batchBranchName } from './branch-name';
 import { listStrayBranches, queueLandedLaneSweep, settleAbandonedBranches } from './branch-sweep';
 import { batchCheckout } from './checkout';
 import { stopCiFixing } from './ci-stop';
+import { refuseResolve } from './conflict-resolve-state';
 import {
   forTasks,
   startCards,
@@ -202,13 +203,16 @@ export async function recoverBatches(deps: {
           )
         : worktreeCards.leftBehind(batch, left);
     deps.state.write((w) => {
+      // A resolve step's refusal is said on its pull request's conflict card; CI fixing goes on.
+      const resolve = refuseResolve(w, batch.id, card.title);
       deleteCuttingBatch(w, batch.id, reason);
       deleteAppSetting(w, worktreePinKey(batch.id));
       forgetCuttingTasks(w, batch.id);
       forgetStartSiblings(w, batch.id);
       // The row was the guard against making the same fix again, so the root stops fixing; the
       // pull request's CI-stop card has the Retry.
-      if (batch.ciFixOf !== null) stopCiFixing(w, batch.ciFixOf, CiStopped.NoCut, card.title);
+      if (batch.ciFixOf !== null && !resolve)
+        stopCiFixing(w, batch.ciFixOf, CiStopped.NoCut, card.title);
       // The API answered 202 for its tasks; say they didn't start (a later start of them closes
       // the card), or what was left at the path, which only moving it settles. A fix batch's start
       // can't be repeated: a plain start would make a second fix for the pull request. In the same

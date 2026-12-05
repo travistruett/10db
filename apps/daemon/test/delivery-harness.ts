@@ -540,7 +540,11 @@ export function createDeliveryHarness(
     teammatePush(branch, path, content = `${path}\n`) {
       const other = createTempClone(remote.origin.path);
       try {
-        if (branch !== 'main') run(other.path, ['switch', '-q', '-c', branch]);
+        // A branch origin already has, a pull request's, goes on from its tip there.
+        if (branch !== 'main') {
+          const held = run(other.path, ['branch', '-r', '--list', `origin/${branch}`]) !== '';
+          run(other.path, ['switch', '-q', ...(held ? [] : ['-c']), branch]);
+        }
         const file = join(other.path, path);
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, content);
