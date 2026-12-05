@@ -777,7 +777,7 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await expect(separateCopies).toBeChecked();
   await page
     .getByRole('textbox', { name: 'Teardown Command' })
-    .fill('echo torn-down-$TENDB_COPY_ID');
+    .fill('echo torn-down-$TENDB_COPY_ID-$TENDB_COPY_NAME');
   // The copy's own app is a stand-in server on this machine; its command prints the address it answers at. The
   // project has no app address, so no picture asks for it: only the card's Open Preview does.
   const copyApp = createServer((_request, response) => {
@@ -872,7 +872,9 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     const log = readdirSync(dir).find((f) => f.startsWith(`batch-${landed?.id ?? ''}-`));
     return log === undefined ? undefined : readFileSync(resolve(dir, log), 'utf8');
   };
-  await expect.poll(tornDown, { timeout: 60_000 }).toMatch(/torn-down-[0-9a-f]{12}/);
+  await expect
+    .poll(tornDown, { timeout: 60_000 })
+    .toMatch(/torn-down-[0-9a-f]{12}-[a-z0-9-]+-10db-[a-z0-9-]+-[0-9a-f]{4}/);
   await expect.poll(async () => (await copyBatch())?.worktreePath, { timeout: 60_000 }).toBeNull();
   expect(git('worktree', 'list', '--porcelain')).not.toContain(landed?.id ?? 'no-batch');
   await page.reload();
