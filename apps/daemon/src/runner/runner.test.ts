@@ -59,6 +59,7 @@ import {
   AccountKind,
   type AccountId,
   type Rigor,
+  type TaskId,
   type WatchpointHit,
   type WorkstreamId,
 } from '@10db/contracts';
@@ -787,9 +788,13 @@ describe('runner', () => {
      * An engine whose check fails with what the repository's real check leaves when its tests print
      * `log`, and whose rerun answers as `rerunExit` says.
      */
-    async function flakyEngine(rerunExit: number, log = testLog): Promise<{ commands: string[] }> {
+    async function flakyEngine(
+      rerunExit: number,
+      log = testLog,
+    ): Promise<{ commands: string[]; started: TaskId[] }> {
       const check = failedRepoCheck(log);
       const commands: string[] = [];
+      const started: TaskId[] = [];
       engine = await createTestEngine(
         { Alpha: [[turn]], Beta: [[turn]] },
         { gateCommand: 'make check-changed' },
@@ -802,14 +807,17 @@ describe('runner', () => {
               return Promise.resolve(gateResult(rerunExit, rerunExit === 0 ? 'ok' : 'still red'));
             },
           },
+          startFlakyFix: (id) => {
+            started.push(id);
+          },
         },
       );
       cpSync(join(check.checkout, '.gate'), join(engine.repoPath, '.gate'), { recursive: true });
-      return { commands };
+      return { commands, started };
     }
 
-    it('goes on when the failing test files pass on one rerun: no fix session, no attempt used, the flake on the evidence, one Icebox task that a second task’s flake of the same file joins', async () => {
-      const { commands } = await flakyEngine(0);
+    it('goes on when the failing test files pass on one rerun: no fix session, no attempt used, the flake on the evidence, one Icebox task that a second task’s flake of the same file takes out and starts', async () => {
+      const { commands, started } = await flakyEngine(0);
       const { workstream, task } = engine.addTask('Alpha');
       const beta = engine.addTask('Beta', ['ui']);
       engine.launch(workstream.id);
@@ -828,9 +836,11 @@ describe('runner', () => {
       expect(filed).toHaveLength(1);
       expect(filed[0]?.description).toContain('suite > slow one');
       expect(filed[0]?.description).toContain(task.title);
+      expect(filed[0]?.boardColumnId).not.toBeNull();
+      expect(started).toEqual([]);
       expect(listInbox(engine.store.db, { states: ['OPEN'] })).toEqual([]);
 
-      // A second task's flake of the same file goes to the open Icebox task instead of another.
+      // A second task's flake of the same file goes to the open Icebox task, which leaves the Icebox.
       engine.launch(beta.workstream.id);
       await engine.runner.idle();
       expect(ws(beta.workstream.id)).toMatchObject({ state: 'DONE', attempt: 0 });
@@ -838,8 +848,10 @@ describe('runner', () => {
         t.title.startsWith('Fix flaky'),
       );
       expect(flaky).toHaveLength(1);
-      expect(flaky[0]?.description).toContain('Flaked again');
+      expect(flaky[0]?.description).toContain('Flaked again (2 times so far)');
       expect(flaky[0]?.description).toContain('Beta');
+      expect(flaky[0]?.boardColumnId).toBeNull();
+      expect(started).toEqual([flaky[0]?.id]);
     });
 
     it('is a real failure when the rerun fails too: the attempt is counted, a fix is queued, and no task is filed', async () => {

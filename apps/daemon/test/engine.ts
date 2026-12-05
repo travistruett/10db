@@ -337,6 +337,7 @@ export async function createTestEngine(
       | 'laneWritableRoots'
       | 'codexLaneTempRoot'
       | 'awaitBeforePicture'
+      | 'startFlakyFix'
     >
   > = {},
   setup: {

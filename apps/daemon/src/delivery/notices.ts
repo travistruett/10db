@@ -566,7 +566,7 @@ export const gateNotices = {
     key: NOTICE_KEY.gateFlaky,
     tone: 'info',
     line: 'The gate passed when 10db ran its failing test files again',
-    body: `${flakeNote(tests)}\n\nEach test file has a task in the Icebox.`,
+    body: `${flakeNote(tests)}\n\nEach test file has a task. It waits in the Icebox after the file's first flake; a flake that finds it there starts it.`,
   }),
   /** The shipping gate failed on files another task can still settle: the ship waits and loses nothing. */
   heldOnFiles: (owner: string, paths: readonly string[]): Notice => ({
