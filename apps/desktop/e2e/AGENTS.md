@@ -62,9 +62,11 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   order with one worker. A flow that adds minutes folds into one that exists. The specs also run in WebKit on
   macOS after each push to main (`.github/workflows/e2e-macos.yml`, two shards, not required on pull requests); a
   failure there shows in the "Workflows are failing on main" issue.
-- **The e2e daemon never holds work for the machine.** `playwright.config.ts` starts it with `TENDB_LOAD=off` and
-  `TENDB_DISK=off`: with the real load average, a 3-core macOS runner (or a Mac running other lanes) counts as
-  overloaded five minutes in, and every lane, gate and pass started after that waits until the test times out.
+- **The e2e daemon never reads the whole machine.** `playwright.config.ts` starts it with `TENDB_MONITORS=off`: with
+  the real load average, a 3-core macOS runner (or a Mac running other lanes) counts as overloaded five minutes in,
+  and every lane, gate and pass started after that waits until the test times out. A spec that tests a monitor sets
+  `on` for a daemon of its own. The leftover check follows the same rule: it gives `lsof` only the pids `ps` says the
+  run could have left, never every process.
 - **A scripted chat line has a script for every session it can open.** The fake counts a `Chat:` line's sessions
   across the whole run, and one past its last script ends in error. The Linear reporter opens one session per
   pickup, and each update is due on its own millisecond, so a task's updates take anywhere from one session to
