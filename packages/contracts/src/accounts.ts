@@ -133,6 +133,8 @@ export const AccountPauseReason = {
   UsageLimit: 'usage_limit',
   MonthlyCap: 'monthly_cap',
   Refused: 'refused',
+  /** Starts on it kept failing before their prompt and 10db's own probe failed twice: it resumes on a good probe. */
+  Outage: 'outage',
 } as const;
 export type AccountPauseReason = ValueOf<typeof AccountPauseReason>;
 

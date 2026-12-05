@@ -13,13 +13,15 @@ const REASON_LABEL: Readonly<Record<AccountPauseReason, string>> = {
   [AccountPauseReason.Refused]: 'Sessions Refused',
   [AccountPauseReason.MonthlyCap]: 'Monthly Cap Reached',
   [AccountPauseReason.UsageLimit]: 'Usage Limit Reached',
+  [AccountPauseReason.Outage]: 'Unreachable',
 };
 
-/** Only a usage-limit pause ends by itself; the other two wait until the builder lifts them. */
+/** A usage-limit pause ends by itself and offers none; a refused, capped or outage pause is lifted by Resume. */
 function canResume(pause: AccountPauseDto): boolean {
   switch (pause.reason) {
     case AccountPauseReason.Refused:
     case AccountPauseReason.MonthlyCap:
+    case AccountPauseReason.Outage:
       return true;
     case AccountPauseReason.UsageLimit:
       return false;
@@ -28,6 +30,8 @@ function canResume(pause: AccountPauseDto): boolean {
 
 function endText(pause: AccountPauseDto): string {
   if (pause.until !== null) return `, until ${formatMoment(pause.until)}`;
+  if (pause.reason === AccountPauseReason.Outage)
+    return '. 10db checks it every few minutes and resumes it by itself. Resume checks it now.';
   return pause.reason === AccountPauseReason.Refused ? ', until it is resumed' : '';
 }
 
