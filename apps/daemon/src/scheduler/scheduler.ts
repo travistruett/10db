@@ -33,7 +33,6 @@ import {
   claimRequestsForTask,
   copyHazardNames,
   FOLDER_CLAIM,
-  copiesAtWorkOf,
   queuedCopyBatchIds,
   getLocalCopy,
   countLanes,
@@ -656,13 +655,17 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     });
   }
 
+  /** Whether the batch's copy waits its turn: no cut has begun for it. */
+  function copyInLine(batch: BatchDto | null): batch is BatchDto {
+    return batch !== null && getLocalCopy(db, batch.id)?.step === CopyStep.Queued;
+  }
+
   /** Why a run's batch is not open: its copy waits for one of the project's copies to finish, or is being cut. */
-  function copyWait(batch: BatchDto | null): FoundWait {
-    const waiting =
-      batch !== null && getLocalCopy(db, batch.id)?.step === CopyStep.Queued
-        ? copiesAtWorkOf(db, batch.projectId).length
-        : undefined;
-    return queueWait.copy(batch, waiting);
+  function copyWait(reads: TickReads, batch: BatchDto | null): FoundWait {
+    return queueWait.copy(
+      batch,
+      copyInLine(batch) ? reads.copySlots(batch.projectId).holders : undefined,
+    );
   }
 
   /**
@@ -952,7 +955,8 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           task.setsUpPass === null &&
           (byProject.get(project.id) ?? 0) >= project.maxLanes
         ) {
-          found(ws.id, queueWait.lane());
+          // A copy still in line has no checkout to run in, so its holders say more than the lanes.
+          found(ws.id, copyInLine(batch) ? copyWait(reads, batch) : queueWait.lane());
           continue;
         }
         // A warm session closes only for work that could start once it has: after every check.
@@ -983,7 +987,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
             ws.id,
             batch !== null &&
               (batch.state !== BatchState.Open || batch.branch === null || batch.baseSha === null)
-              ? copyWait(batch)
+              ? copyWait(reads, batch)
               : queueWait.checkout("for its checkout's branch to be read"),
           );
           continue;
@@ -1003,7 +1007,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           continue;
         }
         if (verdict !== LaunchVerdict.Launch) {
-          found(ws.id, copyWait(batch));
+          found(ws.id, copyWait(reads, batch));
           continue;
         }
         if (batch) {

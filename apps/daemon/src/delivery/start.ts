@@ -31,7 +31,6 @@ import {
 import {
   deleteCuttingBatch,
   findUnfinishedBatch,
-  copiesAtWorkOf,
   getBatch,
   getBoardColumn,
   getProject,
@@ -73,6 +72,7 @@ import { withdrawWaitCards } from './copy-landing-cards';
 import { resetCopyJournal } from './copy-reset';
 import { batchCheckout, lanesInProjectCheckout } from './checkout';
 import { ghCall, networkCall, raise, raiseIn, showNotice, type DeliveryContext } from './context';
+import { copySlots } from './copy-slots';
 import { unfinishedDependencies, unmergedDependencies, type BlockedTask } from './deps';
 import { goalJoin, goalPairs, type OpenGoalBatch } from './goal-batches';
 import { goalShipping } from './goal-shipping';
@@ -115,17 +115,17 @@ export interface BatchStarter {
   startBatch(projectId: ProjectId, input: BatchStartInput, opts?: StartOptions): BatchDto[];
   /**
    * One task in a local project that works in a separate copy: a new batch of its own, cut at once, or,
-   * while the project has as many copies at work as its lane cap allows, held until one ships or is
-   * abandoned (`advanceCopyQueue` then cuts it); a dependent of a task that is held joins its batch. Otherwise one
+   * while the project's copies take all of its lane cap (`copySlots`), held until `advanceCopyQueue`
+   * cuts it; a dependent of a task that is held joins its batch. Otherwise one
    * task in a pull-request project: in Your folder, a member of the open shared batch or a new
    * one titled after it; in a separate copy, always a new batch of its own.
    */
   startTask(taskId: TaskId, opts?: StartOptions): BatchDto;
   /**
-   * Cuts, for each local project with none in progress, its oldest waiting copy, and drops a waiting
-   * copy none of whose tasks is left. Called whenever a batch or a run changes and after startup
-   * recovery; a copy whose settings no longer admit it is refused with a card, as at a start, and the
-   * next one goes on.
+   * Cuts each local project's waiting copies, oldest first, while its copies leave room under its lane
+   * cap, and past the cap one that a copy at work waits on (`copySlots`); drops a waiting copy none of
+   * whose tasks is left. Called whenever a batch or a run changes and after startup recovery; a copy
+   * whose settings no longer admit it is refused with a card, as at a start, and the next one goes on.
    */
   advanceCopyQueue(): void;
   /**
@@ -373,10 +373,9 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
 
   /**
    * One task of a local project in a copy: the CUTTING row, its journal and its run in one write, then
-   * the cut. While the project's copies at work fill its Most Tasks at Once, or another is waiting
-   * ahead of it, or admission is held, the journal says `queued` and no cut is queued:
-   * `advanceCopyQueue` cuts the copy in its turn. A task
-   * whose dependencies are all in a waiting copy joins that copy instead.
+   * the cut. While the project's copies fill its Most Tasks at Once, or another is waiting ahead of
+   * it, or admission is held, the journal says `queued` and no cut is queued: `advanceCopyQueue` cuts
+   * the copy in its turn. A task whose dependencies are all in a waiting copy joins that copy instead.
    */
   function startLocalCopy(project: ProjectDto, task: TaskDto): BatchDto {
     checkStartable(project, task);
@@ -401,7 +400,9 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       return joined;
     }
     const queued =
-      waiting.length > 0 || ctx.held() || copiesAtWorkOf(db, project.id).length >= project.maxLanes;
+      waiting.length > 0 ||
+      ctx.held() ||
+      copySlots(db, project.id).holders.length >= project.maxLanes;
     const target = sharedLanding(project, [task], 'worktree');
     const root = madeWorktreeRoot(ctx.worktreeRoot);
     const plans: Plans = new Map([[task.id, plan]]);
@@ -556,11 +557,14 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
             deleteCuttingBatch(w, batch.id, 'every task waiting for this copy was cancelled');
           });
       // A refused copy is deleted and takes no lane, so the loop goes on to the next in line.
-      while (
-        !ctx.held() &&
-        copiesAtWorkOf(db, projectId).length < getProject(db, projectId).maxLanes
-      ) {
-        const next = queuedCopiesOf(db, projectId)[0];
+      while (!ctx.held()) {
+        const { holders, owed } = copySlots(db, projectId);
+        const waiting = queuedCopiesOf(db, projectId);
+        // With the limit filled only a task a copy at work waits on goes, in that copy's slot.
+        const next =
+          holders.length < getProject(db, projectId).maxLanes
+            ? waiting[0]
+            : waiting.find((batch) => liveTasksOf(batch).some((task) => owed.has(task.id)));
         if (next === undefined) break;
         cutWaitingCopy(next, liveTasksOf(next));
       }

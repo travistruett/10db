@@ -13,6 +13,7 @@ import {
 } from '@10db/contracts';
 import type { DependencyWait } from '@10db/db';
 import type { Clock } from '../clock';
+import type { CopyHolder } from '../delivery';
 import type { StateStore } from '../events';
 import { HoldKind, type HoldReason } from '../verify';
 
@@ -206,6 +207,21 @@ const ENDED_BATCH: ReadonlySet<string> = new Set([
   BatchState.Closed,
 ]);
 
+/** The most copy holders a wait line names before it counts the rest. */
+const COPY_HOLDERS_SHOWN = 3;
+
+/** What a copy waiting its turn waits for, naming who holds the project's copies. */
+function copyTurnWords(holders: readonly CopyHolder[]): string {
+  const count = holders.length;
+  if (count === 0) return 'for its turn to be cut as the next copy';
+  const named = holders
+    .slice(0, COPY_HOLDERS_SHOWN)
+    .map((h) => (h.waitsForBuilder ? `${h.title}, which waits for you` : h.title));
+  const more = count - named.length;
+  if (more > 0) named.push(`${String(more)} more`);
+  return `for one of ${String(count)} ${count === 1 ? 'copy' : 'copies'} to finish its work, then its turn as the next copy. Held by: ${named.join('; ')}`;
+}
+
 /** Names a failed run that holds a claim and the card its answer waits on. */
 export function failedHolderWords(holderTitle: string, card: string | null): string {
   return card === null
@@ -267,18 +283,13 @@ export const queueWait = {
     on: null,
   }),
   /**
-   * The run's batch is not open with its copy made: still being cut, or over for good. `ahead` names
-   * how many copies of the project are at work when the batch's copy waits its turn, which no cut has
-   * begun for; 0 when it waits only for admission or the copies ahead of it in line.
+   * The run's batch is not open with its copy made: still being cut, or over for good. `holders` are
+   * the copies that take the project's Most Tasks at Once when the batch's copy waits its turn, which
+   * no cut has begun for; none when it waits only for admission or the copies ahead of it in line.
    */
-  copy: (batch: BatchDto | null, ahead?: number): FoundWait => {
+  copy: (batch: BatchDto | null, holders?: readonly CopyHolder[]): FoundWait => {
     const ended = batch !== null && ENDED_BATCH.has(batch.state);
-    const turn =
-      ahead === undefined
-        ? null
-        : ahead === 0
-          ? 'for its turn to be cut as the next copy'
-          : `for one of ${String(ahead)} ${ahead === 1 ? 'copy' : 'copies'} to finish its work, then its turn as the next copy`;
+    const turn = holders === undefined ? null : copyTurnWords(holders);
     return {
       kind: QueueWaitKind.Copy,
       line: ended
