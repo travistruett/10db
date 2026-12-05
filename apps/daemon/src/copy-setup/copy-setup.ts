@@ -9,6 +9,7 @@ import {
   type AppUrl,
   type PassId,
   type TaskId,
+  type WorkstreamId,
 } from '@10db/contracts';
 import {
   getBatch,
@@ -52,6 +53,8 @@ import { cannotWords, type HandedSetup, type SavedCommands, type SetupHandOver }
 // them in that fresh copy.
 
 export interface CopySetupStart {
+  /** The failure was the dev login not signing in at an app that answers; false when the app did not start. */
+  readonly signIn?: boolean;
   readonly failure: { readonly problem: string; readonly tail: string } | null;
 }
 
@@ -84,6 +87,11 @@ export interface CopySetupDeps {
   readonly onWorkQueued: () => void;
   readonly clock: Clock;
   readonly logger: Logger;
+  /**
+   * Whether the lane waits at a hold on new sessions (an overloaded Mac, an update's drain): it has begun
+   * nothing, so the time is not charged to the setup's budget. Never when absent.
+   */
+  readonly waitsAtHold?: (id: WorkstreamId) => boolean;
   /** The status a page answers with, null for none; a real look by default. */
   readonly statusAt?: (appUrl: string, route: string) => Promise<number | null>;
   readonly freePort?: (preferred: number | null) => Promise<number>;
@@ -213,7 +221,10 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         await pause(timing.watchEveryMs, over.signal);
         if (over.signal.aborted) return { kind: 'stopped' };
         const ws = latestWorkstreamOf(db, taskId);
-        const running = ws !== undefined && ws.state !== WorkstreamState.Queued;
+        const running =
+          ws !== undefined &&
+          ws.state !== WorkstreamState.Queued &&
+          deps.waitsAtHold?.(ws.id) !== true;
         used = chargeSetupClock(used, deps.clock.now().getTime(), running);
         if (used.usedMs > timing.budgetMs) return { kind: 'spent' };
         if (ws !== undefined && LANE_OVER.includes(ws.state)) return { kind: 'ended' };
@@ -342,7 +353,12 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     deps.state.write((w) => {
       patchPassCopy(w, passId, { appPort: port });
     });
-    const task = copySetupTask({ project, port, failure: start.failure });
+    const task = copySetupTask({
+      project,
+      port,
+      failure: start.failure,
+      signInFailure: start.signIn === true,
+    });
     if (task === null) return cannot(`${project.name} has no area for a setup session to work in`);
     const made = deps.state.write((w) => {
       // The failure is in the session's brief now; the pass stops showing it as the copy's state.
@@ -366,6 +382,7 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
       return row.id;
     });
     if (
+      start.signIn === true &&
       isSignInOnly(project) &&
       project.copyAppCommand !== null &&
       project.copyTeardownCommand !== null
@@ -377,7 +394,12 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     deps.onWorkQueued();
     deps.logger.info({ passId, taskId: made }, 'copy setup session started');
 
-    const ended = await sessionEnded(made, signal);
+    let ended: Ended;
+    try {
+      ended = await sessionEnded(made, signal);
+    } finally {
+      signInOnly.delete(made);
+    }
     // Read before the lane is dropped: what it ran is what the outcome is decided from.
     const ran = ranCommands(db, made);
     await dropTask(made);
@@ -406,10 +428,7 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
       return [words.problem, words.tried];
     }
     if (ended.kind === 'spent')
-      return [
-        `The setup session ran out of tries or time before ${name}'s app started in a copy`,
-        [],
-      ];
+      return [`The setup session ran out of time before ${name}'s app started in a copy`, []];
     return [
       `The setup session ended before it worked out how to start ${name}'s app in a copy`,
       [],

@@ -61,8 +61,14 @@ commands once and 10db saves them after checking them itself.
   (`SETUP_LANE_LINES`, not the project's `handoff_pct`); its prompt carries no craft skills, persona text or
   watchpoints; and the brief's background server uses `trap '' HUP; ... &`, because `nohup` fails in the lane
   sandbox. The 20-minute budget is the only bound on the session: there is no count of tries. A pass the builder
-  watches also starts its setup run while the Mac is held for load (`scheduler.ts`, one lane per pass), and a
-  self-update does not drain while a pass copy is making, setting up or starting (`self-update/AGENTS.md`).
+  watches (its copy's setup and its page turns) also starts while the Mac is held for load alone
+  (`scheduler.ts`, `Admission.heldOnlyForLoad`, one lane per pass; a low disk, memory pressure or an update's
+  drain still hold it), and the runner's start hold for such a lane is the update drain only (`startHoldFor`),
+  so the lane the scheduler launched does not park at the load guard. The setup clock does not charge a lane
+  parked at a hold (`waitsAtHold`). A self-update does not drain while a pass copy is making, setting up or
+  starting (`self-update/AGENTS.md`).
 - **A sign-in-only setup** (`isSignInOnly`: a saved copy app command and teardown, a project dev login, no copy dev
-  login) hands the saved app and teardown back unchanged: `takeHandOver` needs a clean run of the session's own only
-  for `copyDevLoginCommand`, and 10db's own check starts the app and verifies the sign-in before saving anything.
+  login, and the failure that sent the pass to setup was the dev login not signing in at an app that answered,
+  `CopySetupStart.signIn`; a setup resumed after a restart is briefed as for an app that did not start) hands the saved app and teardown back unchanged: `takeHandOver` relaxes the run and order checks only when the
+  handed app and teardown both equal the saved pair, else each needs a clean run of the session's own; the copy dev
+  login always does, and 10db's own check starts the app and verifies the sign-in before saving anything.

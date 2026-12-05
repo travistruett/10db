@@ -51,6 +51,8 @@ export function isSignInOnly(
 
 /** What the brief is built from. */
 export interface CopySetupBrief {
+  /** The failure that sent the pass to setup was the dev login not signing in, not the app starting. */
+  readonly signInFailure?: boolean;
   readonly project: Pick<
     ProjectDto,
     | 'name'
@@ -88,7 +90,7 @@ export function copySetupTask(brief: CopySetupBrief): TaskInput | null {
     `Run the app command until the app answers, then its teardown, then the app command once more, and hand over what worked. You have ${String(SETUP_BUDGET_MS / 60_000)} minutes.`,
     `Call ${SAVE_COPY_SETUP_TOOL} with appCommand and teardownCommand, and copyDevLoginCommand when you wrote one. Each is at most ${String(PROJECT_COMMAND_MAX_CHARS)} characters, so keep any proxy or script inside it short. Each must be exactly a command you ran that exited 0, run from the copy's root (not from a folder you moved into), the app command run after the teardown's latest run. If no way works, call ${CANNOT_SET_UP_COPY_TOOL} with what you tried and what stopped you, in plain sentences with no commands.`,
   ];
-  const signInOnly = isSignInOnly(project);
+  const signInOnly = brief.signInFailure === true && isSignInOnly(project);
   if (project.copyAppCommand !== null)
     paragraphs.push(
       signInOnly

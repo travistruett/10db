@@ -41,14 +41,19 @@ export interface SavedCommands {
 }
 
 /**
- * Whether a handed command is the saved one, unchanged, in a setup that is only about the sign-in: it needs
- * no run of the session's own, because 10db's check starts the app itself before it saves anything.
+ * Whether the handed app and teardown are, both unchanged, the pair the project saved, in a setup that is
+ * only about the sign-in: they need no run of the session's own, because 10db's check starts the app itself
+ * before it saves anything. One of them changed, and each is held to the session having run it.
  */
-function handsSavedBack(name: string, command: string, saved: SavedCommands | null): boolean {
-  if (saved === null) return false;
-  if (name === 'appCommand') return command.trim() === saved.appCommand.trim();
-  if (name === 'teardownCommand') return command.trim() === saved.teardownCommand.trim();
-  return false;
+function handsSavedPair(
+  input: { readonly appCommand: string; readonly teardownCommand: string },
+  saved: SavedCommands | null,
+): boolean {
+  return (
+    saved !== null &&
+    input.appCommand.trim() === saved.appCommand.trim() &&
+    input.teardownCommand.trim() === saved.teardownCommand.trim()
+  );
 }
 
 /**
@@ -74,6 +79,7 @@ export function takeHandOver(
     const real = realAccountProblem(copyDevLoginCommand);
     if (real !== null) return { ok: false, refusal: `Not saved. ${real}` };
   }
+  const savedPair = handsSavedPair({ appCommand, teardownCommand }, saved);
   const unrun = (
     [
       ['appCommand', appCommand],
@@ -84,7 +90,8 @@ export function takeHandOver(
     ] as const
   )
     .filter(
-      ([name, command]) => !handsSavedBack(name, command, saved) && lastCleanRun(ran, command) < 0,
+      ([name, command]) =>
+        !(savedPair && name !== 'copyDevLoginCommand') && lastCleanRun(ran, command) < 0,
     )
     .map(([name]) => name);
   if (unrun.length > 0)
@@ -92,10 +99,7 @@ export function takeHandOver(
       ok: false,
       refusal: `Not saved. ${unrun.join(' and ')} must be exactly a Bash command you ran in this session that exited 0. Run it as you will hand it over, then call ${SAVE_COPY_SETUP_TOOL} again.`,
     };
-  if (
-    !handsSavedBack('appCommand', appCommand, saved) &&
-    lastCleanRun(ran, appCommand) < lastRun(ran, teardownCommand)
-  )
+  if (!savedPair && lastCleanRun(ran, appCommand) < lastRun(ran, teardownCommand))
     return {
       ok: false,
       refusal: `Not saved. The teardown ran after the app command's latest clean run. Run the app command again after the teardown, then call ${SAVE_COPY_SETUP_TOOL} again.`,

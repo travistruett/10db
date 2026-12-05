@@ -523,7 +523,7 @@ import {
   type Hold,
   type HoldReason,
 } from '../verify';
-import { waitOutHold } from './hold-wait';
+import { startHoldFor, waitOutHold } from './hold-wait';
 import type { LiveSessions } from './live-sessions';
 import { checkedCommits, raiseBuilderCheck, waitsForCheck } from './builder-check';
 import { checkCoverage, coverageNote, type CheckCoverage } from './check-coverage';
@@ -797,6 +797,11 @@ export interface RunnerOptions {
    * turn or a slot, and a stop or cancel ends the wait. Nothing that runs is stopped.
    */
   readonly hold?: Hold;
+  /**
+   * The part of `hold` that holds a pass's pages and its copy's setup, which the builder watches: only the
+   * update drain. Absent, they wait at `hold` like any lane.
+   */
+  readonly drainHold?: Hold;
   /**
    * Told which hold a lane waits at, and since when, while `hold` makes its next session or gate wait,
    * and when that wait is over: the run shows it, and the stall sweep does not count it as idle.
@@ -3872,6 +3877,12 @@ export function createRunner(opts: RunnerOptions): Runner {
     const task = getTask(db, row.taskId);
     // A page of a pass (Workbench spec §6.2): its session runs turn after turn, each from a builder message.
     const pass = passOfWorkstream(db, id) ?? null;
+    // A copy's setup session is a short errand in a throwaway copy, not an implementer's task: it runs the
+    // app's commands on the port 10db picked for the pass and is briefed with no craft skills or role text.
+    const setupPass = copySetupPassOf(db, task.id);
+    // What the builder watches in a pass (its pages and its copy's setup) starts on an overloaded Mac, as
+    // the scheduler lets it: only an update's drain holds such a lane.
+    const startHold = startHoldFor(opts, { watched: pass !== null || setupPass !== null });
     // What a shared checkout held uncommitted before the task first ran is someone else's work. Once
     // any session has run for the task (a pass page's, or one from before the record existed), what
     // the checkout holds may be the task's own, and a checkout that can't be read is not known to
@@ -3978,12 +3989,15 @@ export function createRunner(opts: RunnerOptions): Runner {
     // So does a move: the account the lane read before the await may not be the project's now.
     if (getProject(db, row.projectId).accountId !== ctl.accountId) return { kind: 'moved' };
     // An overloaded Mac starts no session: wait for it, unless a stop ends the wait first.
-    if (opts.hold) {
+    if (startHold) {
       const holding = new AbortController();
       ctl.holdAbort = holding;
       ctl.parked = true;
       try {
-        await waitOutHold(opts, { id, signal: holding.signal, what: 'session' });
+        await waitOutHold(
+          { ...opts, hold: startHold },
+          { id, signal: holding.signal, what: 'session' },
+        );
       } finally {
         ctl.holdAbort = null;
         ctl.parked = false;
@@ -4096,9 +4110,6 @@ export function createRunner(opts: RunnerOptions): Runner {
     const harnessSettings = harnessSettingsOf(project, provider);
     // The persona's craft skills, then those of the task's kinds, so every step of such a task loads them.
     const plansFirst = step.plansFirst === true;
-    // A copy's setup session is a short errand in a throwaway copy, not an implementer's task: it runs the
-    // app's commands on the port 10db picked for the pass and is briefed with no craft skills or role text.
-    const setupPass = copySetupPassOf(db, task.id);
     const skills =
       setupPass === null
         ? stepSkills(persona, kindsOfTask(task.kinds, listKinds(db)), { plansFirst })
@@ -4536,7 +4547,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     }
     // The project moved while this lane waited for its start: give the slot back and start over there.
     // So does a hold that came on meanwhile: starting over is what waits for it, with the slot free.
-    if (getProject(db, row.projectId).accountId !== ctl.accountId || opts.hold?.holding()) {
+    if (getProject(db, row.projectId).accountId !== ctl.accountId || startHold?.holding()) {
       await dispose();
       releaseStart();
       return { kind: 'moved' };

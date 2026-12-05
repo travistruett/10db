@@ -65,3 +65,15 @@ export async function waitOutHold(
     }
   }
 }
+
+/**
+ * The hold a lane waits at before its next session. What the builder watches in the UI Workbench (a pass's
+ * pages and its copy's setup) waits only at the update drain, since the scheduler starts it on an overloaded
+ * Mac; every other lane waits at the start hold, load included.
+ */
+export function startHoldFor(
+  holds: { readonly hold?: Hold; readonly drainHold?: Hold },
+  lane: { readonly watched: boolean },
+): Hold | undefined {
+  return lane.watched ? (holds.drainHold ?? holds.hold) : holds.hold;
+}
