@@ -24,6 +24,12 @@ const ROOM_SHARE_OF_REMAINDER = 0.6;
 export const BRIEFED_HANDOFF_CEILING_PCT = 85;
 export const BRIEFED_NUDGE_CEILING_PCT = 92;
 
+/** A copy's setup session hands off only near the end of its window: it is a short errand, not a task's work. */
+export const SETUP_LANE_LINES: HandoffLines = {
+  handoffAt: BRIEFED_HANDOFF_CEILING_PCT,
+  nudgeAt: BRIEFED_NUDGE_CEILING_PCT,
+};
+
 /**
  * Where a session hands off and is nudged. A session with no briefing uses the project's lines. One that
  * began from a briefing measures its working room from where the briefing left it: the hand-off line is

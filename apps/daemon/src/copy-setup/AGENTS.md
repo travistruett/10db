@@ -20,8 +20,7 @@ commands once and 10db saves them after checking them itself.
   stores plain words: each line is `maskedProse`, and a line with a backtick or starting with a program the session
   ran becomes "10db tried a command of its own".
 - **`createCopySetup().run`**: an earlier session left by a restart is dropped and the copy restored, then the
-  task and lane start; a spent budget (20 minutes of the lane's own time, counted only while it runs (`setup-clock.ts`): a wait in the queue, for a free lane or for a claim after a handoff, is not charged, or the 9th run of something that names `$PORT` or
-  `$TENDB_APP_URL`: `ranTheApp`), the lane ending without a hand-over, a tool call or a stop end the wait. Whatever
+  task and lane start; a spent budget (20 minutes of the lane's own time, counted only while it runs (`setup-clock.ts`): a wait in the queue, for a free lane or for a claim after a handoff, is not charged), the lane ending without a hand-over, a tool call or a stop end the wait. Whatever
   ended it, the last clean teardown runs (the handed one, else the last run that names `TENDB_COPY_ID` and says it
   takes something down, or a make/npm/pnpm/yarn/just/task target whose name says it takes down a copy, such as
   `copy-teardown`; a plain `make down` is the builder's own stack's and is never replayed), then `restoreCopyToStart` puts the copy back to `pass.startSha` on the pass's own branch
@@ -50,8 +49,19 @@ commands once and 10db saves them after checking them itself.
   check and each later copy start (`runCopyApp` over `gateRunner`), the teardown here and at retire
   (`createCopyTeardown` over `gateRunner`); nothing runs one unsandboxed.
 - The recorded command is unwrapped from a `sh -lc '<script>'` shell invocation (`unwrapShell`: how Codex can
-  record it) before it is compared with the handed text. An app try is a run that names `$PORT` or
-  `TENDB_APP_URL` and whose program is no probe (`PROBES`). The last clean teardown (`looksLikeTeardown`: names
+  record it) before it is compared with the handed text. The last clean teardown (`looksLikeTeardown`: names
   `TENDB_COPY_ID` and says down, or a make/npm/pnpm/yarn/just/task target named like a teardown) is pinned for the
   pass as soon as the session ends, even for a stop, and an earlier session's is run before the restore. The
   setup task's plan is its implement step only, and the sizing and Linear matching listeners skip it.
+- **The setup lane runs by its own rules**, recognised by `tasks.copy_setup_pass_id` (`copySetupPassOf` in the runner),
+  the same for Claude and Codex lanes. It is a 10-minute errand in a throwaway copy that is restored and never
+  committed, so: the guard gets no project hazards (`runner.ts`, both the judge's and the sandbox's), since a claim
+  protects nothing and only makes the lane wait on another lane; it hands off at the high ceiling
+  (`SETUP_LANE_LINES`, not the project's `handoff_pct`); its prompt carries no craft skills, persona text or
+  watchpoints; and the brief's background server uses `trap '' HUP; ... &`, because `nohup` fails in the lane
+  sandbox. The 20-minute budget is the only bound on the session: there is no count of tries. A pass the builder
+  watches also starts its setup run while the Mac is held for load (`scheduler.ts`, one lane per pass), and a
+  self-update does not drain while a pass copy is making, setting up or starting (`self-update/AGENTS.md`).
+- **A sign-in-only setup** (`isSignInOnly`: a saved copy app command and teardown, a project dev login, no copy dev
+  login) hands the saved app and teardown back unchanged: `takeHandOver` needs a clean run of the session's own only
+  for `copyDevLoginCommand`, and 10db's own check starts the app and verifies the sign-in before saving anything.

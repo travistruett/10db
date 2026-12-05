@@ -435,6 +435,7 @@ import {
 import { builderAppFor, type BuilderApp, type LaneBrowserSession } from '../lane-browser';
 import {
   handoffLines,
+  SETUP_LANE_LINES,
   SessionEndReason,
   skippedServersNote,
   splitProjectMcp,
@@ -4031,7 +4032,13 @@ export function createRunner(opts: RunnerOptions): Runner {
     const harnessSettings = harnessSettingsOf(project, provider);
     // The persona's craft skills, then those of the task's kinds, so every step of such a task loads them.
     const plansFirst = step.plansFirst === true;
-    const skills = stepSkills(persona, kindsOfTask(task.kinds, listKinds(db)), { plansFirst });
+    // A copy's setup session is a short errand in a throwaway copy, not an implementer's task: it runs the
+    // app's commands on the port 10db picked for the pass and is briefed with no craft skills or role text.
+    const setupPass = copySetupPassOf(db, task.id);
+    const skills =
+      setupPass === null
+        ? stepSkills(persona, kindsOfTask(task.kinds, listKinds(db)), { plansFirst })
+        : [];
     // A builder message to act on (Workbench spec §6.3): a resumed session is handed it, and a fresh
     // one starts from the handoff, then the thread's digest, then the message. Its pictures go as
     // blocks while they fit the account's limits and what the thread's budget has left.
@@ -4170,8 +4177,6 @@ export function createRunner(opts: RunnerOptions): Runner {
     const configDir = sessionConfigDir(agent.harness, launch.env, homedir());
     let laneSession: LaneSession | null = null;
     let sessionCopyId: CopyId | null;
-    // A copy's setup session runs the app's commands on the port 10db picked for the pass.
-    const setupPass = copySetupPassOf(db, task.id);
     const sessionAppPort = setupPass === null ? null : passCopyFacts(db, setupPass).appPort;
     try {
       sessionCopyId = copyIdForBatch(db, row.batchId);
@@ -4650,7 +4655,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         count: Math.max(row.steps.length, 1),
         role: step.role,
         personaName: step.personaName,
-        instructions: persona?.instructions ?? null,
+        instructions: setupPass === null ? (persona?.instructions ?? null) : null,
         skills,
         // A Codex session has no plugin to load a skill from.
         ...(provider === Provider.Codex
@@ -4677,7 +4682,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       earlierResults: step.earlier,
       testValue,
       acceptance,
-      watchpoints: watchpointBuild,
+      watchpoints: setupPass === null ? watchpointBuild : null,
       watchpointReview,
       changeUnderReview,
       revisedBy: reviser
@@ -5051,7 +5056,9 @@ export function createRunner(opts: RunnerOptions): Runner {
         repoPath: checkout,
         ...(req.cwd === undefined ? {} : { cwd: req.cwd }),
         areas: pass ? passAreasOf(db, pass.id) : live.areas,
-        hazards: live.hazards,
+        // The setup session changes nothing that is kept: its copy is restored and nothing is committed,
+        // so a claim would protect nothing and only make it wait on another lane.
+        hazards: setupPass === null ? live.hazards : [],
         claims: claims(),
         readOnly,
         ...(qaAppCommand === null ? {} : { appCommand: qaAppCommand }),
@@ -5235,7 +5242,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               ? {
                   sandbox: {
                     fileAccess: laneSession.fileAccess,
-                    hazards: project.hazards,
+                    hazards: setupPass === null ? project.hazards : [],
                     ...(laneSession.secretReadsDir === null
                       ? {}
                       : { secretReadsDir: laneSession.secretReadsDir }),
@@ -5661,7 +5668,8 @@ export function createRunner(opts: RunnerOptions): Runner {
             // Only a briefing can start near the line, so only a conversation that began from one has
             // its working room measured from the baseline; a resumed session hands off where the
             // conversation it continues would.
-            const { handoffAt, nudgeAt } = handoffLines(project, st.briefingBaselinePct);
+            const { handoffAt, nudgeAt } =
+              setupPass === null ? handoffLines(project, st.briefingBaselinePct) : SETUP_LANE_LINES;
             if (!st.handoffRequested && event.percentage >= handoffAt) {
               requestHandoff('context', `context at ${String(event.percentage)}%`);
             } else if (st.handoffRequested && !st.firmSent && event.percentage >= nudgeAt) {

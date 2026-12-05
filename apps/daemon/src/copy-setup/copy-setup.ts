@@ -40,11 +40,11 @@ import {
 import { appStatusAt, freePort, openPreviewLedger, type PreviewLedgers } from '../preview';
 import type { Runner } from '../runner';
 import { insertPlannedWorkstream, planForStart } from '../team';
-import { copySetupTask, SETUP_BUDGET_MS } from './brief';
+import { copySetupTask, isSignInOnly, SETUP_BUDGET_MS } from './brief';
 import { restoreCopyToStart, seededByTheCut } from './restore';
 import { chargeSetupClock, SETUP_CLOCK_START, type SetupClock } from './setup-clock';
 import { ranCommands, type RanCommand } from './session-calls';
-import { cannotWords, outOfTries, type HandedSetup, type SetupHandOver } from './tools';
+import { cannotWords, type HandedSetup, type SavedCommands, type SetupHandOver } from './tools';
 
 // The seam between a pass's copy and the session that works out how to start a stack project's app in it
 // (spec §5.3). `run` makes the setup task, runs its lane in the pass's copy, and, whatever the lane did, puts
@@ -178,6 +178,8 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
   const statusAt = deps.statusAt ?? appStatusAt;
   /** The sessions in flight: what each one's tool call ends it with. */
   const sessions = new Map<TaskId, (ended: Ended) => void>();
+  /** Per setup task, the saved commands it may hand back as they are: set when only the sign-in is missing. */
+  const signInOnly = new Map<TaskId, SavedCommands>();
 
   function end(taskId: TaskId, ended: Ended): boolean {
     const finish = sessions.get(taskId);
@@ -214,7 +216,6 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         const running = ws !== undefined && ws.state !== WorkstreamState.Queued;
         used = chargeSetupClock(used, deps.clock.now().getTime(), running);
         if (used.usedMs > timing.budgetMs) return { kind: 'spent' };
-        if (outOfTries(ranCommands(db, taskId))) return { kind: 'spent' };
         if (ws !== undefined && LANE_OVER.includes(ws.state)) return { kind: 'ended' };
       }
     })();
@@ -364,6 +365,15 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
       );
       return row.id;
     });
+    if (
+      isSignInOnly(project) &&
+      project.copyAppCommand !== null &&
+      project.copyTeardownCommand !== null
+    )
+      signInOnly.set(made, {
+        appCommand: project.copyAppCommand,
+        teardownCommand: project.copyTeardownCommand,
+      });
     deps.onWorkQueued();
     deps.logger.info({ passId, taskId: made }, 'copy setup session started');
 
@@ -534,6 +544,7 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
   return {
     run,
     commands: (taskId) => ranCommands(db, taskId),
+    signInOnly: (taskId) => signInOnly.get(taskId) ?? null,
     save: (taskId, handed) => end(taskId, { kind: 'saved', input: handed }),
     cannot: (taskId, input) => end(taskId, { kind: 'cannot', input }),
   };
