@@ -403,7 +403,7 @@ test('a session on a new branch: the first change asks, the move cuts a worktree
   await scan(page, [1280, 900], 'the work bar');
 
   // On a New Branch: the same conversation carries on in a worktree, which is the root of its edits.
-  await workBar(page).getByRole('button', { name: 'A new branch' }).click();
+  await workBar(page).getByRole('button', { name: 'A New Branch' }).click();
   await expect(page.getByText('Wrote the notes.')).toBeVisible();
   await expect(workBar(page)).toHaveCount(0);
   const worktree = await worktreeOf(request, 'sessions-branch');
@@ -486,7 +486,7 @@ test('the question survives a reload, 1 answers it, and the next session offers 
   await expect(page.getByText('Reading the todo list first.')).toBeVisible();
   await expect(
     workBar(page).getByText(
-      'You chose your checkout last time in this project. Press Enter to choose it again.',
+      'You chose Your Checkout last time in this project. Press Enter to choose it again.',
     ),
   ).toBeVisible();
   await expect(workBar(page)).toBeFocused();
@@ -512,7 +512,7 @@ test('Archive on a dirty worktree lists what would be lost, deletes it on the bu
   await openProject(page, request, 'sessions-archive');
   await startSession(page, 'Edit then archive');
   await expect(workBar(page)).toBeVisible();
-  await workBar(page).getByRole('button', { name: 'A new branch' }).click();
+  await workBar(page).getByRole('button', { name: 'A New Branch' }).click();
   await expect(page.getByText('Wrote the dirty notes.')).toBeVisible();
   const worktree = await worktreeOf(request, 'sessions-archive');
   writeFileSync(join(worktree, 'scratch.txt'), 'not committed\n');
@@ -1236,6 +1236,51 @@ test('Radar: a question in Check files a report, its finding becomes a task that
     .getByRole('menuitemradio', { name: /^Claude/ })
     .last()
     .click();
+  // A second account folds into one row; its models are one hover away, and a pick there shows on the chip.
+  const second = await request.post(`${daemonUrl}/accounts`, {
+    headers: auth,
+    data: { kind: 'claude_subscription', label: 'Folded Radar Account' },
+  });
+  expect(second.ok()).toBe(true);
+  const secondId = ((await second.json()) as { account: { id: string } }).account.id;
+  // The way Settings confirms a signed-in account: read what the agent reports, then record it.
+  const signin = await request.get(`${daemonUrl}/accounts/${secondId}/signin`, { headers: auth });
+  expect(signin.status(), await signin.text()).toBe(200);
+  const seen = (await (
+    await request.get(`${daemonUrl}/accounts/${secondId}/identity`, { headers: auth })
+  ).json()) as { email: string | null; refusal: { seenIdentity: string | null } | null };
+  const identity = seen.refusal?.seenIdentity ?? seen.email;
+  expect(identity).toBeTruthy();
+  expect(
+    (
+      await request.patch(`${daemonUrl}/accounts/${secondId}`, {
+        headers: auth,
+        data: { expectedIdentity: identity },
+      })
+    ).ok(),
+  ).toBe(true);
+  await page.reload();
+  await chip.click();
+  const folded = page.getByRole('menuitem', { name: /^Folded Radar Account/ });
+  // Nothing is picked there yet, so the folded row shows no model.
+  await expect(folded).toHaveAccessibleName('Folded Radar Account');
+  await folded.hover();
+  // The sub is labelled by its row, so the pick is the folded account's and not the flat one's.
+  const pick = page
+    .getByRole('menu', { name: 'Folded Radar Account' })
+    .getByRole('menuitemradio')
+    .filter({ hasNotText: '(default)' })
+    .last();
+  const picked = (await pick.innerText()).trim();
+  await pick.click();
+  // The chip names the pick, and the folded row, not the flat account, now carries it.
+  await expect(chip).toContainText(picked);
+  await chip.click();
+  await expect(folded).toContainText(picked);
+  await page.keyboard.press('Escape');
+  // The run goes back to the account it resolves to.
+  await chip.click();
+  await page.getByRole('menuitemradio', { name: /\(default\)$/ }).click();
   await chip.click();
   await page.getByRole('menuitem', { name: /^Effort/ }).hover();
   await page.getByRole('menuitemradio', { name: 'Automatic' }).click();
@@ -1275,6 +1320,14 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await expect(ask).toBeVisible();
   const thread = finding.getByRole('region', { name: 'Discussion' });
   await expect(thread).toHaveCount(0);
+  // A model picked before the first question is the chat's starting model: no "Now on" divider says it switched.
+  const askChip = finding.getByRole('button', { name: 'Model and effort' });
+  await askChip.click();
+  await page.getByRole('menuitem', { name: /^More Models/ }).hover();
+  await page
+    .getByRole('menuitemradio', { name: /^Claude/ })
+    .last()
+    .click();
   await ask.fill('Edit from the discussion');
   await ask.press('Enter');
   await expect(thread.getByText('Edit from the discussion')).toBeVisible({ timeout: 60_000 });
@@ -1283,7 +1336,7 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   // docked over the box. Choosing resumes the turn by itself.
   const where = finding.getByRole('group', { name: 'Where this work happens' });
   await expect(where).toBeVisible({ timeout: 60_000 });
-  await where.getByRole('button', { name: /^Your checkout/ }).click();
+  await where.getByRole('button', { name: /^Your Checkout/ }).click();
   // What the agent then asks is answered in the discussion too: its question docks where the box was.
   const waiting = finding.getByRole('region', { name: 'Waiting for your answer' });
   await expect(waiting.getByText(/Remove “Keep the notes”/)).toBeVisible({ timeout: 60_000 });
@@ -1303,6 +1356,17 @@ test('Radar: a question in Check files a report, its finding becomes a task that
     title: string;
   }[];
   expect(open.filter((chat) => chat.title.startsWith("Drop the lane profile's"))).toHaveLength(1);
+  await expect(thread.getByText(/^Now on /)).toHaveCount(0);
+
+  // Sessions lists the discussion with Radar's mark, and its header leads back to the finding.
+  await page.goto('/sessions');
+  const discussionRow = sessionRow(page, /Drop the lane profile's/);
+  await expect(discussionRow.locator('[data-origin="radar_finding"]')).toBeVisible();
+  await discussionRow.click();
+  await expect(page.getByRole('link', { name: /Drop the lane profile's/ })).toBeVisible();
+  await expect(page.getByText(/^From Radar/)).toBeVisible();
+  await page.getByRole('link', { name: /Drop the lane profile's/ }).click();
+  await expect(page).toHaveURL(/\/radar\/runs\/rrn_.*#finding-/);
 
   // Home now lists the report to read, and the panel's Home row counts it.
   await page.goto('/radar');

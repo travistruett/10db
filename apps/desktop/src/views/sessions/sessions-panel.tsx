@@ -193,6 +193,7 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
         rowKey={row.key}
         title={row.chat.title}
         {...(state === undefined ? {} : { state })}
+        from={row.chat.from}
         name={sessionName(row.chat.title, project, state?.spoken ?? '')}
         detail={[project, label].filter((p) => p !== '').join(' · ')}
         selected={row.key === selectedKey}

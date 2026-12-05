@@ -4,6 +4,7 @@ import { IconPlayerPause } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import { useEffect, useState, type ReactNode } from 'react';
 import { formatDuration, webPage } from './tool-words';
+import classes from './working-line.module.css';
 
 // Sessions UI spec §7.5: one line pinned under the transcript, outside the windowed list, saying what
 // the turn is doing. It is not a live region: it ticks, and a tick is never announced. It names no
@@ -124,6 +125,21 @@ export function toolDoing(call: ToolCallView): string {
   }
 }
 
+/** The words, with a trailing ellipsis drawn as three dots that light in turn. */
+function LineWords({ words }: { readonly words: string }): ReactNode {
+  if (!words.endsWith('…')) return words;
+  return (
+    <>
+      {words.slice(0, -1)}
+      <span className={classes['ellipsis']}>
+        <span>.</span>
+        <span>.</span>
+        <span>.</span>
+      </span>
+    </>
+  );
+}
+
 export function WorkingLine({
   conversation,
   streaming,
@@ -140,6 +156,7 @@ export function WorkingLine({
       {line.mark === 'dot' ? (
         <Box
           aria-hidden="true"
+          className={classes['dot']}
           w={8}
           h={8}
           bg="blue"
@@ -155,7 +172,7 @@ export function WorkingLine({
         />
       ) : null}
       <Text size="sm" c="dimmed" lineClamp={1}>
-        {line.words}
+        <LineWords words={line.words} />
       </Text>
       {extra}
     </Group>

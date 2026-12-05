@@ -244,6 +244,14 @@ export const MCP_TOOL_GRANT_DETAIL = 'mcpToolGrant';
 export const UNSANDBOXED_DETAIL = 'unsandboxed';
 
 /**
+ * The `detail` keys of a permission card whose body says two things apart: what the agent says the call is for
+ * (`why`, one line with its hidden characters shown) and what 10db says it means (`consequence`). The body keeps
+ * both as one text for anything that reads only the body.
+ */
+export const CARD_WHY_DETAIL = 'card_reason_why';
+export const CARD_CONSEQUENCE_DETAIL = 'card_reason_consequence';
+
+/**
  * What "always allow every tool of this server" would cover, fixed when the card is raised: the server, the
  * config hash its session is running (the one the builder approved), and the tool names the server listed
  * then. A tool the server adds later, or a changed config, is not in it.
