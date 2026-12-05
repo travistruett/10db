@@ -1,4 +1,4 @@
-import { CopyId, TRUST_DEFAULTS, type TrustSurface } from '@10db/contracts';
+import { CopyId, CopyName, TRUST_DEFAULTS, type TrustSurface } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   buildTrustPolicy,
@@ -158,11 +158,20 @@ describe('buildTrustPolicy', () => {
   it('a lane in a separate copy is told what the copy owns and what stays shared; any other is told nothing new', () => {
     const open = { docker: true, localhost: true, compose: null };
     const env = buildTrustPolicy(
-      input({ devAccess: open, copyId: CopyId.parse('0123456789ab') }),
+      input({
+        devAccess: open,
+        copyId: CopyId.parse('0123456789ab'),
+        copyName: CopyName.parse('amps-10db-e2e-repair-0123'),
+      }),
     ).environment;
     const copy = env.filter((l) => l.startsWith('Separate copy:'));
     expect.soft(copy, 'one copy line').toHaveLength(1);
-    for (const said of ['"0123456789ab"', 'TENDB_COPY_ID'])
+    for (const said of [
+      '"0123456789ab"',
+      'TENDB_COPY_ID',
+      '"amps-10db-e2e-repair-0123"',
+      'TENDB_COPY_NAME',
+    ])
       expect.soft(copy[0], said).toContain(said);
     expect.soft(copy[0], 'what stays shared').toMatch(/another database.*docker volume rm/is);
     expect

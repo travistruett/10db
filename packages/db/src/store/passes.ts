@@ -40,6 +40,7 @@ import { and, asc, eq, inArray, isNotNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { Json } from '../json';
 import * as schema from '../schema';
 import { getBatchRow, insertBatch, transitionBatch } from './batches';
+import { takeCopyName } from './copy-names';
 import { getProject } from './projects';
 import type { DbReader, WriteContext } from './store';
 import { dropAllowThisOffers, ensureTaskConversation } from './task-thread';
@@ -270,6 +271,14 @@ export function insertPass(
       returnBranch: input.returnBranch,
       startSha: input.startSha,
       copyId: input.copyId,
+      copyName:
+        input.copyId === null
+          ? null
+          : takeCopyName(ctx, {
+              projectId: input.projectId,
+              title: input.name,
+              copyId: input.copyId,
+            }),
       copyState: input.copyState,
       copyEverReady: false,
       // A copy made from the open starts the clock its start-to-ready time is read from.

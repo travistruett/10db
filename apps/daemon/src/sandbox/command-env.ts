@@ -1,23 +1,44 @@
-import { APP_URL_VARIABLE, COPY_ID_VARIABLE, type CopyId } from '@10db/contracts';
+import {
+  APP_URL_VARIABLE,
+  COPY_ID_VARIABLE,
+  COPY_NAME_VARIABLE,
+  type CopyId,
+  type CopyName,
+} from '@10db/contracts';
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { laneMiseConfig } from './mise-config';
 import { packageCacheEnv } from './package-cache';
 import { isEqualOrUnder } from './protected-reads';
 
+/** Reads a copy's readable name by its id; null for a copy that has none. */
+export type CopyNameOf = (copyId: CopyId) => CopyName | null;
+
+/** For a caller that runs no copy of 10db's own, so there is no name to read. */
+export const noCopyName: CopyNameOf = () => null;
+
 /**
- * `env` with the copy id set to `copyId`, or with none when it is null: a value the project's env or a
- * server's own `env` set never survives, so one command never reads another copy's or the folder's
- * database. Apply it last.
+ * `env` with the copy id and the copy's name set to those of `copyId`, or with neither when it is
+ * null: a value the project's env or a server's own `env` set never survives, so one command never
+ * reads another copy's or the folder's database. Apply it last.
  */
 export function withCopyId(
   env: Readonly<Record<string, string>>,
   copyId: CopyId | null,
+  nameOf: CopyNameOf,
 ): Record<string, string> {
   const rest = Object.fromEntries(
-    Object.entries(env).filter(([name]) => name !== COPY_ID_VARIABLE),
+    Object.entries(env).filter(
+      ([name]) => name !== COPY_ID_VARIABLE && name !== COPY_NAME_VARIABLE,
+    ),
   );
-  return copyId === null ? rest : { ...rest, [COPY_ID_VARIABLE]: copyId };
+  if (copyId === null) return rest;
+  const copyName = nameOf(copyId);
+  return {
+    ...rest,
+    [COPY_ID_VARIABLE]: copyId,
+    ...(copyName === null ? {} : { [COPY_NAME_VARIABLE]: copyName }),
+  };
 }
 
 /** The variable a dev server reads its port from. */
