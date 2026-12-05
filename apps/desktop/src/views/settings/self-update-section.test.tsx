@@ -15,7 +15,7 @@ it('is on by default, and says it follows the repository the app was built for',
     waitingSince: null,
     draining: false,
     drainingSince: null,
-    midSession: { working: 0, waitingOnCard: 0, batches: 0, jobs: 0, shapes: [] },
+    midSession: { working: 0, steps: [], waitingOnCard: 0, batches: 0, jobs: 0, shapes: [] },
     blocker: null,
   });
   server.use(

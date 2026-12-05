@@ -13,11 +13,19 @@ export type StatusHold = Pick<
   'kind' | 'label' | 'line' | 'details' | 'busiest' | 'culprits'
 >;
 
+/**
+ * `atOnce` skips the hysteresis, for a hold that neither flaps nor can be said late: it is shown or
+ * removed by this call, and a new sentence is told as a new label is.
+ */
+export interface StatusTiming {
+  readonly atOnce?: boolean;
+}
+
 export interface StatusService {
   /** A hold starts, or a hold that continues is reworded. */
-  hold(key: string, hold: StatusHold): void;
+  hold(key: string, hold: StatusHold, timing?: StatusTiming): void;
   /** The hold lifted. */
-  release(key: string): void;
+  release(key: string, timing?: StatusTiming): void;
   /**
    * How busy the Mac is, from each load sample, and while holding the plain names of what is busiest. The
    * client hears of it only when the level, rounded to tenths, `holding` or those names change, so a
@@ -44,8 +52,8 @@ interface Entry {
  * The holds that pause work and end by themselves, with the hysteresis that keeps a flapping one from
  * flickering: pending until it has lasted `STATUS_HYSTERESIS_MS`, shown, then lingering for as long
  * after it lifts. It lives in memory, so a restart starts every hold again. `onChange` runs when the
- * shown set, the words of a shown line's label (not its sentence or the busy processes behind it) or the
- * busy level change.
+ * shown set, the words of a shown line's label (not its sentence or the busy processes behind it, but
+ * for a hold made `atOnce`, whose sentence counts) or the busy level change.
  */
 export function createStatusService(deps: {
   readonly clock: Clock;
@@ -75,12 +83,18 @@ export function createStatusService(deps: {
   };
 
   return {
-    hold(key, hold) {
+    hold(key, hold, timing) {
       if (stopped) return;
+      const atOnce = timing?.atOnce === true;
       const entry = entries.get(key);
       if (entry === undefined) {
         const created: Entry = { hold, since: deps.clock.now(), phase: 'pending', timer: null };
         entries.set(key, created);
+        if (atOnce) {
+          created.phase = 'shown';
+          changed();
+          return;
+        }
         arm(key, created, () => {
           created.phase = 'shown';
           changed();
@@ -88,7 +102,10 @@ export function createStatusService(deps: {
         return;
       }
       // The sentence carries the load, which changes at nearly every sample and is not drawn.
-      const reworded = entry.hold.kind !== hold.kind || entry.hold.label !== hold.label;
+      const reworded =
+        entry.hold.kind !== hold.kind ||
+        entry.hold.label !== hold.label ||
+        (atOnce && entry.hold.line !== hold.line);
       entry.hold = hold;
       if (entry.phase === 'lingering') {
         entry.timer?.cancel();
@@ -100,9 +117,16 @@ export function createStatusService(deps: {
       }
       if (entry.phase === 'shown' && reworded) changed();
     },
-    release(key) {
+    release(key, timing) {
       const entry = entries.get(key);
-      if (entry === undefined || entry.phase === 'lingering') return;
+      if (entry === undefined) return;
+      if (timing?.atOnce === true) {
+        entry.timer?.cancel();
+        entries.delete(key);
+        if (visible(entry)) changed();
+        return;
+      }
+      if (entry.phase === 'lingering') return;
       if (entry.phase === 'pending') {
         entry.timer?.cancel();
         entries.delete(key);
