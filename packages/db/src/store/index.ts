@@ -91,6 +91,8 @@ export * from './task-screens';
 export * from './picture-verdicts';
 export * from './task-start-dirt';
 export * from './skipped-actions';
+export * from './assumptions';
+export * from './criterion-marks';
 export * from './skip-listings';
 export { isAcceptanceFollowUpOf } from './acceptance-follow-ups';
 export * from './skip-follow-ups';

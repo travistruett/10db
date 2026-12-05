@@ -146,6 +146,8 @@ function waitingReason(run: Run, batch: Batch | null): BlockedReason {
       return { why: 'Waiting for you to approve the work', next: inbox };
     case 'plan_approval':
       return { why: 'Waiting for you to approve its plan', next: inbox };
+    case 'held':
+      return { why: 'Held on a question only you can answer', next: inbox };
     case 'start':
     case 'continue_from_handoff':
     case 'resume':

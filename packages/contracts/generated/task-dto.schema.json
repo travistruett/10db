@@ -25,6 +25,56 @@
         "type": "string"
       }
     },
+    "criterionMarks": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "criterion": {
+            "type": "string",
+            "minLength": 1
+          },
+          "verifier": {
+            "type": "string",
+            "enum": [
+              "judge",
+              "pull_request_checks",
+              "ten_db_measures",
+              "builder",
+              "nobody"
+            ]
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "run",
+              "landing",
+              "after_landing"
+            ]
+          },
+          "why": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "rules",
+              "judge"
+            ]
+          }
+        },
+        "required": [
+          "criterion",
+          "verifier",
+          "phase",
+          "why",
+          "by"
+        ]
+      }
+    },
     "criteriaCount": {
       "type": "number"
     },

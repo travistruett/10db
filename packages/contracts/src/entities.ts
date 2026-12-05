@@ -4,6 +4,8 @@ import { StoredWatchpointDetail } from './watchpoint-hit';
 import { StoredEvalCoverageDetail } from './eval-coverage';
 import { USAGE_HANDOFF_AT, USAGE_HANDOFF_MAX, USAGE_HANDOFF_MIN } from './accounts';
 import { AllowedCommands } from './allowed-commands';
+import { AuthoringPrompt, HoldCause } from './assumptions';
+import { CriterionMark } from './criterion-marks';
 import { AUTO_CEILING_DEFAULTS } from './auto-ceiling';
 import { ModelSetting } from './catalogue';
 import { BranchName, PrTitlePrefix } from './git-names';
@@ -830,6 +832,8 @@ const ReadySelector = z
 export const ProjectDto = z.object({
   id: ProjectId,
   name: z.string(),
+  /** Kinds of question whose answers often overturn the lane's guess, shown as a hint when writing a task. */
+  authoringPrompts: z.array(AuthoringPrompt).default([]),
   repoPath: z.string(),
   /** The builder's uploaded icon; null shows the name's initials. */
   icon: ProjectIcon.nullable(),
@@ -1153,6 +1157,8 @@ export const TaskDto = z.object({
   why: z.string(),
   description: z.string(),
   acceptanceCriteria: z.array(z.string()),
+  /** Who checks each criterion and when: advice, never a block. */
+  criterionMarks: z.array(CriterionMark).default([]),
   /**
    * How many criteria the task has, set on a task read from the project's list (`TaskRowDto`), where
    * `acceptanceCriteria` is left out; absent on the task's own read, where it is `acceptanceCriteria.length`.
@@ -1346,6 +1352,16 @@ export const NextAction = z.discriminatedUnion('kind', [
    * or signs it off. `inboxId` names the Ready `check` item or the failed turn's `flag`.
    */
   z.object({ kind: z.literal('pass_review'), inboxId: InboxItemId }),
+  /**
+   * The run ended holding only its branch on `inboxId`; only that card's answer, Cancel or its batch
+   * leaving it out moves it.
+   */
+  z.object({
+    kind: z.literal('held'),
+    cause: z.enum(HoldCause),
+    inboxId: InboxItemId,
+    providerSessionId: z.string().min(1).nullable(),
+  }),
 ]);
 export type NextAction = z.infer<typeof NextAction>;
 

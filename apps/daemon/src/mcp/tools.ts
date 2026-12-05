@@ -684,7 +684,12 @@ export function createToolHandlers(
       ) {
         const answer = answerAway(away, McpToolName.AskHuman, input.question);
         return deps.state.write((ctx) =>
-          record('ask_human', input.opId, { inboxId: null, answer, note: null }, ctx),
+          record(
+            'ask_human',
+            input.opId,
+            { inboxId: null, answer, note: null, assumed: false },
+            ctx,
+          ),
         );
       }
       const signal = deps.sessionSignal(sessionId) ?? new AbortController().signal;
@@ -723,7 +728,12 @@ export function createToolHandlers(
         observer?.onWaitEnd(item);
         const away = answerAway(awayNow, McpToolName.AskHuman, input.question);
         return deps.state.write((ctx) =>
-          record('ask_human', input.opId, { inboxId: null, answer: away, note: null }, ctx),
+          record(
+            'ask_human',
+            input.opId,
+            { inboxId: null, answer: away, note: null, assumed: false },
+            ctx,
+          ),
         );
       }
       observer?.onWaitEnd(item);
@@ -731,7 +741,12 @@ export function createToolHandlers(
         record(
           'ask_human',
           input.opId,
-          { inboxId: item.id, answer: result.choice, note: result.note ?? null },
+          {
+            inboxId: item.id,
+            answer: result.choice,
+            note: result.note ?? null,
+            assumed: false,
+          },
           ctx,
         ),
       );

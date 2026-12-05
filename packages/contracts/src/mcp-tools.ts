@@ -255,6 +255,22 @@ export const McpToolInputs = {
     urgency: z.enum(Urgency).default(Urgency.Normal),
     consequences: z.string().optional(),
     affectedScope: z.string().optional(),
+    assume: z
+      .string()
+      .max(500)
+      .optional()
+      .describe('The option label you go ahead with if nobody answers during this run'),
+    undo: z
+      .string()
+      .max(500)
+      .optional()
+      .describe('How to undo the work if the answer turns out to be another option'),
+    oneWayDoor: z
+      .boolean()
+      .default(false)
+      .describe(
+        "True when no answer may be assumed, because the choice can't be undone or it needs access this lane doesn't have",
+      ),
   }),
   record_decision: z.object({
     opId: OpId,
@@ -517,6 +533,8 @@ export const McpToolOutputs = {
     inboxId: InboxItemId.nullable(),
     answer: z.string(),
     note: z.string().nullable(),
+    /** True when the answer is the lane's own assumed option, not a person's reply. */
+    assumed: z.boolean().default(false),
   }),
   record_decision: z.object({ decisionId: DecisionId }),
   // A result recorded before self-filing or principles has neither id; it still parses.

@@ -1,4 +1,5 @@
 import {
+  type CriterionMark,
   ACTIVE_STATES,
   type BatchFailure,
   BatchState,
@@ -74,6 +75,7 @@ import { alias } from 'drizzle-orm/sqlite-core';
 import * as schema from '../schema';
 import { recordAcceptanceFollowUp } from './acceptance-follow-ups';
 import { blockedReason } from './blocked-reason';
+import { criterionMarksOf, criterionMarksOfProject } from './criterion-marks';
 import { getBoardColumn, listBoardColumns } from './board-columns';
 import { checkTaskKinds, listKinds } from './kinds';
 import { dropPendingLinearPosts } from './linear-posts';
@@ -1138,6 +1140,7 @@ interface TaskFacts {
   readonly inPass: boolean;
   /** Why the latest run was held; null when it is not held or no reason was recorded. */
   readonly holdReason: string | null;
+  readonly criterionMarks: readonly CriterionMark[];
 }
 
 const latestRunColumns = {
@@ -1206,13 +1209,14 @@ function taskFacts(db: DbReader, row: typeof schema.tasks.$inferSelect): TaskFac
     latest,
     inPass: passHolds(db, row.passId),
     holdReason: (latest && holdReasons(db, [latest]).get(latest.id)) ?? null,
+    criterionMarks: criterionMarksOf(db, row.id),
   };
 }
 
 function toTaskDto(
   row: typeof schema.tasks.$inferSelect,
   inputs: RigorInputs,
-  { dependsOn, depsDone, latest, inPass, holdReason }: TaskFacts,
+  { dependsOn, depsDone, latest, inPass, holdReason, criterionMarks }: TaskFacts,
 ): TaskDto {
   const boardStatus = deriveBoardStatus({
     taskStatus: row.status,
@@ -1265,6 +1269,7 @@ function toTaskDto(
     why: row.why,
     description: row.description,
     acceptanceCriteria: row.acceptanceCriteria,
+    criterionMarks: [...criterionMarks],
     areas: row.areas,
     rigor: row.rigor,
     effectiveRigor: effectiveRigor(rigorInput),
@@ -1414,6 +1419,7 @@ function projectTaskFacts(
       .map((task) => [task.id, task.status]),
   );
   const heldWith = holdReasons(db, [...latestOf.values()]);
+  const marksOf = criterionMarksOfProject(db, projectId);
 
   const dependencyDone = (dependencyId: TaskId, dependentBatch: BatchId | null): boolean => {
     const latest = latestOf.get(dependencyId);
@@ -1441,6 +1447,7 @@ function projectTaskFacts(
       latest,
       inPass: passState !== undefined && passHoldsTasks(passState),
       holdReason: (latest && heldWith.get(latest.id)) ?? null,
+      criterionMarks: marksOf.get(row.id) ?? [],
     };
   };
 }

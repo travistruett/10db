@@ -71,6 +71,7 @@ const ID_SCHEMAS = {
   ConversationFile: idSchema(['cvf', 'sfl', 'tfl'], 'ConversationFileId'),
   Chat: idSchema(['cht'], 'ChatId'),
   SkippedAction: idSchema(['skp'], 'SkippedActionId'),
+  Assumption: idSchema(['asm'], 'AssumptionId'),
   SkipListing: idSchema(['skl'], 'SkipListingId'),
   RunHost: idSchema(['rhs'], 'RunHostId'),
   TrustGrant: idSchema(['tgr'], 'TrustGrantId'),
@@ -143,6 +144,7 @@ const ID_PREFIX = {
   ConversationFile: 'cvf',
   Chat: 'cht',
   SkippedAction: 'skp',
+  Assumption: 'asm',
   SkipListing: 'skl',
   RunHost: 'rhs',
   TrustGrant: 'tgr',
@@ -289,6 +291,8 @@ export const ChatId = ID_SCHEMAS.Chat;
 export type ChatId = IdOf<'Chat'>;
 export const SkippedActionId = ID_SCHEMAS.SkippedAction;
 export type SkippedActionId = IdOf<'SkippedAction'>;
+export const AssumptionId = ID_SCHEMAS.Assumption;
+export type AssumptionId = IdOf<'Assumption'>;
 export const SkipListingId = ID_SCHEMAS.SkipListing;
 export type SkipListingId = IdOf<'SkipListing'>;
 export const RunHostId = ID_SCHEMAS.RunHost;

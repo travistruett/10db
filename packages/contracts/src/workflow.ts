@@ -4,12 +4,13 @@ import { WorkstreamState as S, type WorkstreamState } from './states';
 export const WORKSTREAM_TRANSITIONS: Readonly<Record<WorkstreamState, readonly WorkstreamState[]>> =
   {
     [S.Queued]: [S.Starting, S.Held, S.Cancelled],
-    [S.Held]: [S.Queued, S.Cancelled],
+    [S.Held]: [S.Queued, S.Verifying, S.Cancelled],
     [S.Starting]: [S.Running, S.Verifying, S.Recovering, S.PausedLimit, S.Failed, S.Cancelled],
     [S.Running]: [
       S.HandingOff,
       S.Verifying,
       S.WaitingHuman,
+      S.Held,
       S.PausedLimit,
       S.Recovering,
       S.TakenOver,
@@ -20,13 +21,14 @@ export const WORKSTREAM_TRANSITIONS: Readonly<Record<WorkstreamState, readonly W
       S.Running,
       S.Verifying,
       S.WaitingHuman,
+      S.Held,
       S.PausedLimit,
       S.Recovering,
       S.Failed,
       S.Cancelled,
     ],
-    [S.Verifying]: [S.Done, S.Queued, S.WaitingHuman, S.Failed, S.Recovering, S.Cancelled],
-    [S.WaitingHuman]: [S.Running, S.HandingOff, S.Verifying, S.Queued, S.Cancelled],
+    [S.Verifying]: [S.Done, S.Queued, S.WaitingHuman, S.Held, S.Failed, S.Recovering, S.Cancelled],
+    [S.WaitingHuman]: [S.Running, S.HandingOff, S.Verifying, S.Queued, S.Held, S.Cancelled],
     [S.PausedLimit]: [S.Queued, S.Cancelled],
     [S.Recovering]: [S.Queued, S.Failed, S.Cancelled],
     [S.TakenOver]: [S.Recovering, S.Cancelled],
@@ -45,7 +47,10 @@ export function isTerminal(state: WorkstreamState): boolean {
   return TERMINAL.includes(state);
 }
 
-/** States that occupy a lane. WAITING_HUMAN also occupies one while its session is still live. */
+/**
+ * States that occupy a lane. WAITING_HUMAN also occupies one while its session is still live; HELD
+ * holds no lane.
+ */
 export const LANE_STATES: readonly WorkstreamState[] = [
   S.Starting,
   S.Running,

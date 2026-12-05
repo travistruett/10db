@@ -932,6 +932,7 @@ export function briefedFromHandoff(
     case 'base_red':
     case 'plan_approval':
     case 'pass_review':
+    case 'held':
       return false;
   }
 }
@@ -1096,6 +1097,8 @@ function actionSection(input: PromptInput): string {
       return 'The builder is reading the plan; there is nothing to do until they answer.';
     case 'pass_review':
       return 'The builder is looking at the page; there is nothing to do until they write.';
+    case 'held':
+      return 'The run is held on a card only the builder can answer; there is nothing to do until they do.';
     case 'revise': {
       const by = input.revisedBy
         ? `The ${input.revisedBy.role} step (${input.revisedBy.personaName})`

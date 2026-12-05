@@ -44,6 +44,8 @@ export const EventType = {
   PassPreviewBroken: 'pass.preview_broken',
   /** A turn of the page that broke the preview loaded it cleanly (`PassPreviewMendedData`). */
   PassPreviewMended: 'pass.preview_mended',
+  /** A lane's question was assumed, answered or settled; `entityType: 'assumption'`, `entityId` the assumption. */
+  AssumptionChanged: 'assumption.changed',
   WorkstreamCreated: 'workstream.created',
   WorkstreamChanged: 'workstream.changed',
   /** A run changed an eval suite's definition file (`EvalDefinitionChangedData`). */
