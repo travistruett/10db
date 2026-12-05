@@ -26,6 +26,7 @@ export function nextActionAfterCrash(
     case 'base_red':
     case 'plan_approval':
     case 'pass_review':
+    case 'held':
       return previous;
     case 'fix':
     case 'revise':
@@ -78,6 +79,7 @@ export function nextActionOnAnotherAccount(
     case 'base_red':
     case 'plan_approval':
     case 'pass_review':
+    case 'held':
       return previous;
   }
 }
@@ -116,6 +118,7 @@ export function withUndelivered(
     case 'builder_review':
     case 'base_red':
     case 'plan_approval':
+    case 'held':
       return next;
   }
 }
@@ -141,6 +144,7 @@ export function resumedSessionOf(action: NextAction): string | null {
     case 'feedback':
     case 'revise':
     case 'fix':
+    case 'held':
       return action.providerSessionId;
     case 'start':
     case 'continue_from_handoff':
