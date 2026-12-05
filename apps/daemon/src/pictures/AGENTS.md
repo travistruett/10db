@@ -151,7 +151,7 @@
   copies serve an app sets `copyAppCommand`. `resolveSite` (`pictures.ts`) gives every picture but a before of a
   task whose copy stands (`copyOfTask`, `copy-task.ts`: not Landed, Retiring or Retired, with a worktree) the
   copy's site: `runCopyApp` (`copy-app.ts`) runs the command in the copy's folder through the gate runner with
-  the copy's id, for at most 120 s, its log `copy-app-<ms>.log` kept as the dev login's is, and `copyAppAddress`
+  the copy's id, for at most 300 s, its log `copy-app-<ms>.log` kept as the dev login's is, and `copyAppAddress`
   takes its last line as a loopback origin off the daemon's port and not the shared address. The dev login then
   runs in the copy's folder with `TENDB_COPY_ID` and `TENDB_APP_URL` (`signIn`'s `PictureSite`; every dev login
   gets `TENDB_APP_URL`, which `sandbox/env-allowlist.ts` lets through), and its state is

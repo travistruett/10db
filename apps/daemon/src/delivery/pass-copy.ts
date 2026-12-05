@@ -358,6 +358,9 @@ export async function preparePassCopy(
     }
   }
 
+  // Whether the app that sent the pass to setup answered but did not sign in; a setup resumed after a restart
+  // does not know, and is briefed as for an app that did not start.
+  let signInFailure = false;
   if (state === PassCopyState.Starting) {
     set({ state: PassCopyState.Starting, problem: null, tail: null });
     const up = await deps.apps.ensure(passId, signal);
@@ -366,6 +369,7 @@ export async function preparePassCopy(
       if (up.appUrl !== null) set({ appUrl: up.appUrl });
       state = PassCopyState.PuttingBack;
     } else if (up.stack) {
+      signInFailure = up.signIn === true;
       set({ state: PassCopyState.SettingUp, problem: up.problem, tail: up.tail });
       state = PassCopyState.SettingUp;
     } else {
@@ -378,7 +382,10 @@ export async function preparePassCopy(
     const { problem, tail } = read().copy;
     const done = await deps.setup.run(
       passId,
-      { failure: problem === null ? null : { problem, tail: tail ?? '' } },
+      {
+        failure: problem === null ? null : { problem, tail: tail ?? '' },
+        signIn: signInFailure,
+      },
       signal,
     );
     if (!live() || done.kind === 'stopped') return;

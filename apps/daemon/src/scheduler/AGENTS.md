@@ -50,6 +50,11 @@
   holder names the run and its open failed card (`TickReads.holderCard`, `failedHolderWords`) and is not `endless`;
   with no card it stays endless.
 - The missing-worktree and wrong-branch checks and the per-tick branch snapshot run for every queued batch that has a worktree, on any delivery, read from the batch; a pull-request project's shared batch is checked in the project folder as before. So a local project's separate copy never launches in Your folder.
+- The snapshot also reads the checkout of every batch that failed `wrong_branch` (`listBatchesFailedOffBranch`,
+  which leaves out a pass's and an archived project's, since archiving leaves a failed batch alone), and `onBranchRestored` fires once when it is on the batch's branch, again only after
+  it is seen off it. `delivery/branch-ready.ts` `resumeRestoredBatch` closes the cards and retries, but never
+  ships past a failed run or only-cancelled work, and switches no branch
+  (`decisions/2026-12-04-a-blocked-task-says-why-and-a-returned-branch-resumes-its-batch.md`).
 - A pass's page launches only while the pass's checkout (`passCheckout`: its copy, else Your folder) names the pass's branch; the tick's branch snapshot and the pass's folder card read that checkout.
 - A run whose last sessions ended before any prompt (`crashed:unsent`, `refused:unsent`) is held until `startWait` says (1, 5, then 15 minutes; `TickReads.startsAfter`); Run Next skips it. The runner requeues it without charging recovery attempts (`waitToStartAgain`). `decisions/2026-11-30-a-start-that-sent-no-prompt-waits-and-is-not-charged.md`.
 - A launch asks for the task's areas, the claims it was parked on and the claims of its saved work

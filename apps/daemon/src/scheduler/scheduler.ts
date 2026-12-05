@@ -43,6 +43,7 @@ import {
   getTaskMessageRow,
   getWorkstreamRow,
   lastTakeOut,
+  listBatchesFailedOffBranch,
   listBatchIds,
   listWorkstreamPlaces,
   listWorkstreamRows,
@@ -144,6 +145,11 @@ export interface SchedulerOptions {
    * returns from a wrong branch. The cards that waited for it close.
    */
   readonly onBranchReady?: (batch: BatchDto) => void;
+  /**
+   * A batch that failed because its checkout was off its branch has that branch checked out: once, and
+   * again only after the checkout is seen off it. A pass's batch is its pass's to recover.
+   */
+  readonly onBranchRestored?: (batch: BatchDto) => void;
   /** An open batch's work waits because its worktree is gone. */
   readonly onWorktreeMissing: (batch: BatchDto, path: string) => void;
   /**
@@ -163,6 +169,12 @@ export interface SchedulerOptions {
    * launches again on the first tick after this answers false.
    */
   readonly held?: () => boolean;
+  /**
+   * True while the Mac's load is the only thing `held` answers for. Then work the builder watches in the
+   * UI Workbench (a pass's pages and its copy's setup) still launches, one lane per pass; a low disk, memory
+   * pressure or an update's drain hold everything.
+   */
+  readonly heldOnlyForLoad?: () => boolean;
   /**
    * The account whose browser sign-in is under way. It replaces the login sessions run on, so nothing
    * starts on it until the sign-in is over.
@@ -225,6 +237,8 @@ class TakeOverRefusedError extends Error {
 interface CheckoutSnapshot {
   readonly branches: ReadonlyMap<string, string | null>;
   readonly missing: ReadonlySet<string>;
+  /** The batches that failed off their branch, each with the checkout that was read for it. */
+  readonly offBranch: readonly { readonly batch: BatchDto; readonly checkout: string }[];
 }
 
 export function createScheduler(opts: SchedulerOptions): Scheduler {
@@ -259,6 +273,20 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
   const branchReady = new Set<BatchId>();
   // Batches whose work is waiting for a missing worktree and already reported.
   const warnedMissing = new Set<BatchId>();
+  // Failed batches already reported as back on their branch. An id leaves only when its checkout is seen
+  // off the branch, so a retry that fails again with the branch checked out is not retried for ever.
+  const restored = new Set<BatchId>();
+
+  function reportRestored(snapshot: CheckoutSnapshot): void {
+    for (const { batch, checkout } of snapshot.offBranch) {
+      if (!snapshot.branches.has(checkout)) continue;
+      if (snapshot.branches.get(checkout) !== batch.branch) restored.delete(batch.id);
+      else if (!restored.has(batch.id)) {
+        restored.add(batch.id);
+        opts.onBranchRestored?.(batch);
+      }
+    }
+  }
 
   /** Forgets a reported batch once it is no longer OPEN, so one that reopens is reported again. */
   function pruneWarned(): void {
@@ -683,12 +711,16 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       opts.waits.record(id, wait.endless || !ws ? wait : (endlessWait(reads, ws) ?? wait));
     };
     try {
-      if (opts.held?.()) {
+      const held = opts.held?.() === true;
+      // Held for load alone, only the work the builder is watching in the UI Workbench starts (a pass's
+      // pages and its copy's setup), as far as the lane caps allow: one lane of a pass. Any other hold
+      // stops every launch.
+      if (held && opts.heldOnlyForLoad?.() !== true) {
         for (const ws of queued)
           if (!opts.runner.isRunning(ws.id)) found(ws.id, queueWait.machine());
         return 0;
       }
-      return launchLine(reads, snapshot, found, launchedIds);
+      return launchLine(reads, snapshot, found, launchedIds, held);
     } finally {
       if (opts.waits) {
         opts.waits.retain(queued.map((w) => w.id).filter((id) => !launchedIds.has(id)));
@@ -702,6 +734,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     snapshot: CheckoutSnapshot,
     found: (id: WorkstreamId, wait: FoundWait) => void,
     launchedIds: Set<WorkstreamId>,
+    loadHeld: boolean,
   ): number {
     const signingIn = opts.connecting?.()?.accountId ?? null;
     const lanes = countLanes(db);
@@ -787,6 +820,14 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     // Open passes whose page this tick held for Your folder being off the pass's branch.
     const folderHeld = new Set<PassId>();
     for (const ws of line) {
+      // Under a load hold a pass has one lane at most: a page waits for the pass's running one.
+      if (loadHeld) {
+        const heldPass = reads.passOf(reads.task(ws.taskId));
+        if (watched(ws) !== 0 || (heldPass !== undefined && (byPass.get(heldPass.id) ?? 0) > 0)) {
+          if (!opts.runner.isRunning(ws.id)) found(ws.id, queueWait.machine());
+          continue;
+        }
+      }
       const overCaps = awaited.has(ws.id);
       // At the daemon-wide cap ordinary work waits, unless a warm pass session could close for it;
       // a page goes on to say it waits. The room check below decides either.
@@ -1125,6 +1166,13 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         if (copy !== null) checkouts.add(copy);
       }
     }
+    const offBranch: CheckoutSnapshot['offBranch'][number][] = [];
+    for (const batch of opts.onBranchRestored ? listBatchesFailedOffBranch(db) : []) {
+      const checkout = batch.worktreePath ?? reads.project(batch.projectId).repoPath;
+      if (batch.worktreePath !== null && !existsAsEntry(checkout)) continue;
+      offBranch.push({ batch, checkout });
+      checkouts.add(checkout);
+    }
     const branches = new Map<string, string | null>();
     for (const path of checkouts) {
       try {
@@ -1134,7 +1182,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         if (!(error instanceof GitTrustError)) branches.set(path, null);
       }
     }
-    return { branches, missing };
+    return { branches, missing, offBranch };
   }
 
   let chain: Promise<unknown> = Promise.resolve();
@@ -1151,7 +1199,10 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       // Stopped while the branches were read: whoever stopped it (a shutdown, the self-update before
       // it quits the app) counts on no lane starting afterwards.
       if (halted) return 0;
-      return measureWork(WorkKind.Timer, TICK_UNIT, () => launchQueued(snapshot));
+      return measureWork(WorkKind.Timer, TICK_UNIT, () => {
+        reportRestored(snapshot);
+        return launchQueued(snapshot);
+      });
     });
     chain = run.catch(() => undefined);
     return run;

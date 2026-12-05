@@ -12,7 +12,7 @@ import { browserDir } from './storage-state';
 // databases, so its log is kept as a dev login's is: 0600 under the data directory, removed once read.
 
 /** The longest a copy's app may take to come up and print its address. */
-const COPY_APP_TIMEOUT_MS = 120_000;
+const COPY_APP_TIMEOUT_MS = 300_000;
 
 /** What running the copy app command needs of its project. */
 export type CopyAppProject = SignInProject & Pick<ProjectDto, 'copyAppCommand'>;
