@@ -9,7 +9,7 @@ commands once and 10db saves them after checking them itself.
   which keeps it off the Board (`listTasks`) and offers its lane the two tools; its workstream is planned in the
   pass's own batch, so it runs in the copy on the project's account, Claude Code or Codex, with that provider's
   judge on each Bash call. Its command env carries `PORT`, `TENDB_APP_URL` (the port 10db picked and wrote to
-  `passes.app_port`: `forSession`'s `appPort`, `withAppEnv`) and `TENDB_COPY_ID`. The runner records the lane's
+  `passes.app_port`: `forSession`'s `appPort`, `withAppEnv`), `TENDB_COPY_ID` and `TENDB_COPY_NAME` (the brief says which to use: the name for what a person sees, the id for a fixed 12-hex token). The runner records the lane's
   calls as its task conversation's items, which `session-calls.ts` reads back: what the session did is read from
   those rows, never from the model's word.
 - **The brief names where the builder's own stack answers**: the project's App Address (`appUrl`) when set, else says it isn't given, and that try 1 (the copy's frontend against that stack, with a small proxy for API paths when the frontend calls its own origin) needs no Docker; words only, the same for Claude and Codex lanes.
@@ -21,8 +21,8 @@ commands once and 10db saves them after checking them itself.
   ran becomes "10db tried a command of its own".
 - **`createCopySetup().run`**: an earlier session left by a restart is dropped and the copy restored, then the
   task and lane start; a spent budget (20 minutes of the lane's own time, counted only while it runs (`setup-clock.ts`): a wait in the queue, for a free lane or for a claim after a handoff, is not charged), the lane ending without a hand-over, a tool call or a stop end the wait. Whatever
-  ended it, the last clean teardown runs (the handed one, else the last run that names `TENDB_COPY_ID` and says it
-  takes something down, or a make/npm/pnpm/yarn/just/task target whose name says it takes down a copy, such as
+  ended it, the last clean teardown runs (the handed one, else the last run that names `TENDB_COPY_ID` or
+  `TENDB_COPY_NAME` and says it takes something down, or a make/npm/pnpm/yarn/just/task target whose name says it takes down a copy, such as
   `copy-teardown`; a plain `make down` is the builder's own stack's and is never replayed), then `restoreCopyToStart` puts the copy back to `pass.startSha` on the pass's own branch
   (`Git.restoreCopy`: HEAD back on that branch, only that ref moved, then `clean -ffdx` keeping only the
   root-anchored directories the cut makes, `seededByTheCut`, worked out from the project's checkout, the seed
@@ -50,7 +50,7 @@ commands once and 10db saves them after checking them itself.
   (`createCopyTeardown` over `gateRunner`); nothing runs one unsandboxed.
 - The recorded command is unwrapped from a `sh -lc '<script>'` shell invocation (`unwrapShell`: how Codex can
   record it) before it is compared with the handed text. The last clean teardown (`looksLikeTeardown`: names
-  `TENDB_COPY_ID` and says down, or a make/npm/pnpm/yarn/just/task target named like a teardown) is pinned for the
+  `TENDB_COPY_ID` or `TENDB_COPY_NAME` and says down, or a make/npm/pnpm/yarn/just/task target named like a teardown) is pinned for the
   pass as soon as the session ends, even for a stop, and an earlier session's is run before the restore. The
   setup task's plan is its implement step only, and the sizing and Linear matching listeners skip it.
 - **The setup lane runs by its own rules**, recognised by `tasks.copy_setup_pass_id` (`copySetupPassOf` in the runner),

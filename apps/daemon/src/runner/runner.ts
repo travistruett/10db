@@ -133,6 +133,7 @@ import {
   endSession,
   getAccountRow,
   getBatch,
+  getCopyName,
   getEvidence,
   BUILDER_HANDLE,
   getInboxItem,
@@ -4265,6 +4266,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (!(error instanceof CopyJournalMissingError)) throw error;
       return { kind: 'refused', message: error.message, providerSessionId: savedResumeId };
     }
+    const nameOfCopy = (copyId: CopyId) => getCopyName(db, copyId);
+    const sessionCopyName = sessionCopyId === null ? null : nameOfCopy(sessionCopyId);
     // A QA step is read-only but drives the app in its browser, which reaches only servers the lane
     // started: in a copy it may run the project's copy app command, exactly, to start the app there.
     // With no copy the command would run outside one, on names every such lane shares, so the brief
@@ -4429,6 +4432,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       claudeConnectors,
       devAccess,
       copyId: sessionCopyId,
+      copyName: sessionCopyName,
       precedents: precedentLines(listPrecedents(db, project.id), sessionCopyId !== null),
       builderFolder: project.repoPath,
     });
@@ -5313,11 +5317,13 @@ export function createRunner(opts: RunnerOptions): Runner {
         model: launch.model,
         effort: launchStep.effort,
         resumeProviderSessionId: resumeId,
-        // An ambient copy id never reaches a session, and a copy's own is never missing from it.
+        // An ambient copy id or name never reaches a session, and a copy's own are never missing from it.
         env:
           sessionAppPort === null
-            ? withCopyId(launch.env, sessionCopyId)
-            : withAppEnv(withCopyId(launch.env, sessionCopyId), { port: sessionAppPort }),
+            ? withCopyId(launch.env, sessionCopyId, nameOfCopy)
+            : withAppEnv(withCopyId(launch.env, sessionCopyId, nameOfCopy), {
+                port: sessionAppPort,
+              }),
         account: launch.expect,
         projectMcpServers: { ...mcpServers.remote, ...laneSession?.mcpServers },
         yourMcpServers: yourServers,

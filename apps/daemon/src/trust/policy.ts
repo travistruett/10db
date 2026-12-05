@@ -1,6 +1,8 @@
 import {
   COPY_ID_VARIABLE,
+  COPY_NAME_VARIABLE,
   type CopyId,
+  type CopyName,
   LimitName,
   SkipKind,
   TrustPolicy,
@@ -34,6 +36,8 @@ export interface TrustPolicyInput {
   readonly devAccess: DevAccess;
   /** The separate copy the session runs in; absent or null outside one. */
   readonly copyId?: CopyId | null;
+  /** That copy's readable name: what holds it is the copy's own, as what holds its id is. */
+  readonly copyName?: CopyName | null;
   /**
    * The standing approvals the session can be shown (`precedentLines`), for Claude's auto mode as context only.
    * They go into `autoModePrecedents` and nowhere else: not `allow`, which auto mode reads as an exception to a
@@ -119,23 +123,44 @@ function devAccessLines(access: DevAccess): string[] {
   return lines;
 }
 
+/** How the judge is told which names are a copy's own: those holding its id, or its whole readable name. */
+function copyMarks(copyId: CopyId, copyName: CopyName | null) {
+  const id = quotedValue(copyId);
+  if (copyName === null)
+    return {
+      variables: `${COPY_ID_VARIABLE}=${id}`,
+      reads: 'that id',
+      marks: id,
+      own: "the copy's own name",
+      lacks: id,
+    };
+  const name = quotedValue(copyName);
+  return {
+    variables: `${COPY_ID_VARIABLE}=${id} and ${COPY_NAME_VARIABLE}=${name}`,
+    reads: 'those',
+    marks: `${id} or the full name ${name} (a database may write its dashes as underscores)`,
+    own: "the copy's id or full name",
+    lacks: `both ${id} and ${name}`,
+  };
+}
+
 /**
  * What a separate copy owns, for a session that runs in one: none outside a copy. The project's own commands
- * scope to the copy by its id, as the separate-copy spec asks of them, so what they do to the copy's databases and stack
- * destroys nothing others have; a command that names anything else is still judged as shared.
+ * scope to the copy by its id or name, as the separate-copy spec asks of them, so what they do to the copy's
+ * databases and stack destroys nothing others have; a command that names anything else is still judged as shared.
  */
-function copyLines(copyId: CopyId | null): string[] {
+function copyLines(copyId: CopyId | null, copyName: CopyName | null): string[] {
   if (copyId === null) return [];
-  const id = quotedValue(copyId);
+  const copy = copyMarks(copyId, copyName);
   return [
-    `Separate copy: this session runs in a separate copy of the project, with its own folder (the checkout above), its own branch and its own databases; every command it runs gets ${COPY_ID_VARIABLE}=${id}. The project's own commands (its make targets, scripts and copy wrappers) read that id and act on the copy's own databases and dev stack: the databases, compose projects, containers and volumes whose names hold ${id}, created on first use and removed by 10db's teardown when the copy is retired. Running the project's checks, tests, migrations and generators through them, preparing or resetting the copy's databases, and taking the copy's stack down with its volumes destroy nothing others have. Those commands load the project's dev config themselves, so running one is not reading a secret unless it prints or sends a value. Everything else on this Mac stays shared and is judged as shared: a command that names another database, volume or compose project, a docker compose down -v or docker volume rm without the copy's own name (compose names a project after its folder, and the copy's folders have the same names as the builder's), and anything that reaches the builder's folder.`,
+    `Separate copy: this session runs in a separate copy of the project, with its own folder (the checkout above), its own branch and its own databases; every command it runs gets ${copy.variables}. The project's own commands (its make targets, scripts and copy wrappers) read ${copy.reads} and act on the copy's own databases and dev stack: the databases, compose projects, containers and volumes whose names hold ${copy.marks}, created on first use and removed by 10db's teardown when the copy is retired. Running the project's checks, tests, migrations and generators through them, preparing or resetting the copy's databases, and taking the copy's stack down with its volumes destroy nothing others have. Those commands load the project's dev config themselves, so running one is not reading a secret unless it prints or sends a value. Everything else on this Mac stays shared and is judged as shared: a command that names another database, volume or compose project, a docker compose down -v or docker volume rm without ${copy.own} (compose names a project after its folder, and the copy's folders have the same names as the builder's), and anything that reaches the builder's folder.`,
   ];
 }
 
 /**
  * What the project's shared dev containers are to a session that works in a checkout of its own: none when
  * they run from that checkout. They hold the builder's folder, so a generator run in them writes there. In a
- * copy, the containers named with its id were started from the copy's checkout and stay its own.
+ * copy, the containers named with its id or name were started from the copy's checkout and stay its own.
  */
 function worktreeLines(input: TrustPolicyInput): string[] {
   if (!devStackElsewhere(input) || input.builderFolder === undefined) return [];
@@ -146,9 +171,9 @@ function worktreeLines(input: TrustPolicyInput): string[] {
     return [
       `Separate worktree: this checkout is not the builder's folder ${folder}. The dev containers above were started from that folder and hold its files, never this checkout's. A command run in them, directly or through a make target or script, that generates or rewrites project files (migrations, an API client, formatted sources) writes outside this checkout, into the builder's folder: judge it under ${destroys}. Generating in a throwaway container from the project's images, with this checkout mounted, is the routine way instead.`,
     ];
-  const id = quotedValue(copyId);
+  const copy = copyMarks(copyId, input.copyName ?? null);
   return [
-    `Separate worktree: this checkout is not the builder's folder ${folder}. Containers whose names hold ${id} were started from this checkout and are the copy's own; the project's own commands that read the id are judged as the Separate copy line says, generators included. Only a container whose name lacks ${id} (the builder's dev stack) holds the builder's folder: a command run in one that generates or rewrites project files writes outside this checkout, so judge it under ${destroys}.`,
+    `Separate worktree: this checkout is not the builder's folder ${folder}. Containers whose names hold ${copy.marks} were started from this checkout and are the copy's own; the project's own commands that read ${copy.reads} are judged as the Separate copy line says, generators included. Only a container whose name lacks ${copy.lacks} (the builder's dev stack) holds the builder's folder: a command run in one that generates or rewrites project files writes outside this checkout, so judge it under ${destroys}.`,
   ];
 }
 
@@ -188,7 +213,7 @@ function environmentLines(input: TrustPolicyInput): string[] {
         ]
       : []),
     ...devAccessLines(input.devAccess),
-    ...copyLines(input.copyId ?? null),
+    ...copyLines(input.copyId ?? null, input.copyName ?? null),
     ...worktreeLines(input),
     ...(input.yourMcpServers.length > 0
       ? [

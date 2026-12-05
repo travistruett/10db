@@ -130,6 +130,7 @@ import type {
   ProjectLanding,
   ProposalId,
   CopyId,
+  CopyName,
   CopyStep,
   CopyWait,
   PullRequestChecks,
@@ -549,6 +550,8 @@ export const localCopies = sqliteTable('local_copies', {
     .primaryKey()
     .references(() => batches.id, { onDelete: 'cascade' }),
   copyId: text('copy_id').$type<CopyId>().notNull(),
+  /** The copy's readable name, kept because its title and project can be renamed; null until named. */
+  copyName: text('copy_name').$type<CopyName>(),
   step: text('step').$type<CopyStep>().notNull(),
   baseTip: text('base_tip'),
   candidate: text('candidate'),
@@ -2690,6 +2693,8 @@ export const passes = sqliteTable(
      * folder is the batch's `worktree_path`.
      */
     copyId: text('copy_id').$type<CopyId>(),
+    /** The copy's readable name, set with its id. */
+    copyName: text('copy_name').$type<CopyName>(),
     /** Where the copy stands; `gone` while the pass has none. */
     copyState: text('copy_state').$type<PassCopyState>().notNull().default('gone'),
     /** Whether the copy has ever been `ready`; it never leaves `ready` while the pass is open after that. */

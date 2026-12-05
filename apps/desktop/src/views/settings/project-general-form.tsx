@@ -28,7 +28,7 @@ import { whereTasksWorkText } from './where-tasks-work-text';
 
 /** The contract a copy app command keeps, said where the builder sets it. */
 const COPY_APP_HELP =
-  "Starts the copy's own app if it is not running, and prints its address last: an http origin on this Mac, such as http://localhost:9100, never the project's App Address. It runs in the copy's folder under the gate's sandbox with TENDB_COPY_ID set to the copy's id, and it must be safe to repeat. With it, pictures of a copy's work are taken in the copy's app before it lands, and the dev login runs there with TENDB_COPY_ID and TENDB_APP_URL set, so it signs in to the copy's database. Blank, the pictures are taken in the shared app once the copy lands. Stop the copy's app in the Teardown Command.";
+  "Starts the copy's own app if it is not running, and prints its address last: an http origin on this Mac, such as http://localhost:9100, never the project's App Address. It runs in the copy's folder under the gate's sandbox with TENDB_COPY_NAME set to the copy's readable name and TENDB_COPY_ID to its 12-character id, and it must be safe to repeat. Name what it starts (compose projects, databases, volumes) with TENDB_COPY_NAME, and use TENDB_COPY_ID where you need a fixed hex token. With it, pictures of a copy's work are taken in the copy's app before it lands, and the dev login runs there with both and TENDB_APP_URL set, so it signs in to the copy's database. Blank, the pictures are taken in the shared app once the copy lands. Stop the copy's app in the Teardown Command.";
 
 const landingChoice = (value: string): ProjectLanding =>
   value === ProjectLanding.Hold
@@ -211,7 +211,7 @@ export function ProjectGeneralForm({
           <SettingRow
             label="Teardown Command"
             description="Runs when a copy is retired; it drops the copy's databases."
-            help="Run in a fresh checkout of the commit the copy was cut from, with TENDB_COPY_ID set to the copy's id. It must be safe to run twice."
+            help="Run in a fresh checkout of the commit the copy was cut from, with TENDB_COPY_NAME set to the copy's readable name and TENDB_COPY_ID to its id. Remove what was started under either. It must be safe to run twice."
           >
             <TextInput
               aria-label="Teardown Command"

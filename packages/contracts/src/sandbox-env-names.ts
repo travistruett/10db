@@ -1,5 +1,5 @@
 import { APP_URL_VARIABLE } from './entities';
-import { COPY_ID_VARIABLE } from './local-copy';
+import { COPY_ID_VARIABLE, COPY_NAME_VARIABLE } from './local-copy';
 import {
   GUEST_ID_VARIABLE,
   REVIEW_GENERATION_VARIABLE,
@@ -37,6 +37,7 @@ export const SANDBOX_INHERITED_ENV_NAMES: ReadonlySet<string> = new Set([
   'GIT_OPTIONAL_LOCKS',
   'TENDB_SANDBOX',
   COPY_ID_VARIABLE,
+  COPY_NAME_VARIABLE,
   GUEST_ID_VARIABLE,
   REVIEW_GENERATION_VARIABLE,
   REVIEW_SHELL_ORIGIN_VARIABLE,

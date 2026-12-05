@@ -50,6 +50,7 @@ import {
   type SystemCheckDto,
   type CodexFeaturesDto,
   TaskId,
+  type CopyId,
 } from '@10db/contracts';
 import {
   addStockHazardCommands,
@@ -77,6 +78,8 @@ import {
   getAppSetting,
   getJudgeConfig,
   getProject,
+  getCopyName,
+  nameUnnamedCopies,
   listWorkstreamPlaces,
   getSession,
   getTask,
@@ -1113,6 +1116,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     });
   // Specs and evals kept before revisions existed get their revision 1, before anything reads them.
   backfillAttachmentRevisions(state);
+  // A copy made before copies had names gets one before any command of its own can run.
+  state.write(nameUnnamedCopies);
   // The projects there are when page labels first ship wait for a label guess; later ones never do.
   seedPendingPageLabels(state);
   // A malformed persona file throws and the daemon doesn't start, the same policy as a failed migration.
@@ -1868,6 +1873,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   if (sandboxRoots !== null) {
     logSweep(sweepSystemTempFiles(sandboxRoots.systemTemps), "10db's files");
   }
+  // Every command a separate copy runs is told the copy's name beside its id.
+  const copyName = (copyId: CopyId) => getCopyName(state.db, copyId);
   // Every lane session and every gate runs in one of these; over a refused root both refuse.
   const sandboxes =
     opts.sandbox && sandboxRoots && runtime
@@ -1889,6 +1896,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
               runtime,
               worktreeRoot,
               coreBudget,
+              copyName,
             }),
           gate: () =>
             createGateSandbox({
@@ -1900,6 +1908,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
               ...sandboxDepsOf(sandboxRoots),
               log: logger.child({ component: 'sandbox' }),
               runtime,
+              copyName,
             }),
         })
       : null;
@@ -1916,6 +1925,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     createGateRunner({
       sandbox: sandboxes?.gate ?? null,
       logger: logger.child({ component: 'gate' }),
+      copyName,
     }),
     {
       state,

@@ -8,7 +8,13 @@ import {
   type PermissionRuleDto,
   type ProjectDto,
 } from '@10db/contracts';
-import { prepareCommandEnv, withAppEnv, withCopyId } from './command-env';
+import {
+  noCopyName,
+  prepareCommandEnv,
+  withAppEnv,
+  withCopyId,
+  type CopyNameOf,
+} from './command-env';
 import { coreBudgetEnv, projectCeilings, type CoreBudget } from './core-budget';
 import { dockerAccess, dockerEnvNames } from './docker-access';
 import {
@@ -313,6 +319,8 @@ export interface GateSandboxDeps extends Omit<ProjectAccessDeps, 'tmpRoot'> {
   /** Told what a sweep of pnpm's lock directory could not remove; required, so none is lost. */
   readonly log: SweepLog;
   readonly runtime: SandboxRuntime;
+  /** The readable name of a gate's copy, set beside its id; none by default. */
+  readonly copyName?: CopyNameOf;
 }
 
 /** A `docker` that refuses, first on the gate's PATH, and records that the gate asked for it. */
@@ -433,6 +441,7 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
         const commandEnv: Record<string, string> = withCopyId(
           input.appPort === undefined ? inherited : withAppEnv(inherited, { port: input.appPort }),
           input.copyId ?? null,
+          deps.copyName ?? noCopyName,
         );
         if (input.modelEnv !== undefined) {
           const { name, value } = input.modelEnv;
