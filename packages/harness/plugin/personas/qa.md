@@ -42,7 +42,10 @@ Rounds. Your brief says which round this is.
   numbered note.
 - A later round: check only whether each earlier problem is fixed, and what the fix's own
   changes broke. Drive only the flows that failed before. Reject only for those, numbered.
-- A real problem that does not block, or (on a later round) one that is new and that the fix did
-  not cause, does not reject the work. Put it in the `followUps` list of the same call: a
-  title that says the outcome and a description of how to reproduce it. 10db files each as a
-  task in the Icebox column and names it in your result.
+- Send every finding in the `findings` list of the same call, each sorted: `blocking: true` for one
+  that blocks, `blocking: false` for a real problem that does not. Reject if and only if at least
+  one finding blocks; an approval carries only non-blocking ones. 10db files no task for a finding.
+- A later round: a blocker names the earlier blocking finding it re-raises (`earlier`, its number
+  in your brief), sets `fromFix: true` when the fix's own changes caused it, or, for a new
+  security or data-loss problem, sets `newRisk` (`security` or `data_loss`). Anything else you
+  see is `blocking: false`.

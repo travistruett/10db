@@ -238,3 +238,25 @@ export async function diffOfRanges(
     files: [...files].map(([path, counts]) => ({ path, ...counts })),
   };
 }
+
+/**
+ * The run's own commits from `base` to the checkout's head, and the ranges of history they make up.
+ * A run on a lane branch reads to the lane's tip, which the checkout's head does not carry.
+ */
+export async function ownWork(
+  deps: { readonly db: DbReader; readonly git: Git },
+  row: WorkstreamRow,
+  checkout: string,
+  base: string,
+): Promise<RunCommits & { readonly head: string }> {
+  const lane = laneBranchOf(row);
+  const head =
+    (lane === null ? null : await deps.git.branchTip(checkout, lane.lane)) ??
+    (await deps.git.head(checkout));
+  return { head, ...(await runCommits(deps, row, checkout, base, head)) };
+}
+
+/** The run's newest own commit, or null for a run with none; never a range's head. */
+export function newestOwnCommit(work: Pick<RunCommits, 'commits'>): string | null {
+  return work.commits.at(-1) ?? null;
+}

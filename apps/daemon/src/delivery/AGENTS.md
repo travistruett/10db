@@ -43,3 +43,4 @@
 - A batch whose every run was cancelled keeps its work, unshipped (`keepCancelledWork`, `ship.ts`); starting the task again joins it (`cancelled-kept.ts`).
 - `compose-stack-removal.ts`: `decisions/2026-12-02-a-finished-task-removes-the-compose-projects-its-lanes-started.md`.
 - `conflict-resolve.ts`: `decisions/2026-12-04-a-lane-resolves-a-pull-requests-conflict-before-any-card.md`.
+- `run-commits.ts`: `ownWork` (the run's own commits to the lane tip or the checkout's head) and `newestOwnCommit` live here. A review step's `result.head` is `newestOwnCommit(...)`, and the next round's brief lists the own commits after it (`fix` in the brief input), each file list from that commit's own diff, never a range.

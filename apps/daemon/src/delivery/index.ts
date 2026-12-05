@@ -191,7 +191,9 @@ export { checkoutChanges, workstreamChanges } from './workstream-changes';
 export {
   diffOfRanges,
   filesOfRanges,
+  newestOwnCommit,
   ownChangedPaths,
+  ownWork,
   runCommits,
   sharesBatchWorktree,
 } from './run-commits';
