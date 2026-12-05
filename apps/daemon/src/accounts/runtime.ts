@@ -49,7 +49,7 @@ export interface AccountRuntime {
    */
   closeIdleStartCards(waiting: (accountId: AccountId, projectId: ProjectId) => boolean): number;
   isPaused(accountId: AccountId): boolean;
-  /** It was saved: a cap or refusal pause ends, and the next check decides again. */
+  /** It was saved: a cap or refusal pause ends (never an outage pause), and the next check decides again. */
   saved(accountId: AccountId, answering?: InboxItemId): void;
 }
 
@@ -128,6 +128,7 @@ export function createAccountRuntime(opts: {
             break;
           case AccountPauseReason.UsageLimit:
           case AccountPauseReason.Refused:
+          case AccountPauseReason.Outage:
             break;
         }
         return paused;
@@ -198,6 +199,7 @@ export function createAccountRuntime(opts: {
         }
         case AccountPauseReason.UsageLimit:
         case AccountPauseReason.Refused:
+        case AccountPauseReason.Outage:
           return;
       }
     },
@@ -221,6 +223,8 @@ export function createAccountRuntime(opts: {
           opts.pauses.resume(accountId, answering === undefined ? {} : { answering });
           return;
         case AccountPauseReason.UsageLimit:
+        case AccountPauseReason.Outage:
+          // A saved credential does not end an outage: only a good probe or Resume does.
           return;
       }
     },

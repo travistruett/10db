@@ -26,6 +26,7 @@ function raisedByUsageLimit(reason: AccountPauseReason | null): boolean {
       return true;
     case AccountPauseReason.MonthlyCap:
     case AccountPauseReason.Refused:
+    case AccountPauseReason.Outage:
       return false;
   }
 }
