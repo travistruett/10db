@@ -601,8 +601,8 @@
       }
     ],
     [
-      { "do": "await_message", "contains": "chose a new branch" },
-      { "do": "await_message", "contains": "Make the change you were making again now" },
+      { "do": "await_prompt", "contains": "chose a new branch" },
+      { "do": "await_prompt", "contains": "Make the change you were making again now" },
       {
         "do": "consume"
       },
@@ -711,8 +711,8 @@
       }
     ],
     [
-      { "do": "await_message", "contains": "here, in their checkout" },
-      { "do": "await_message", "contains": "Make the change you were making again now" },
+      { "do": "await_prompt", "contains": "here, in their checkout" },
+      { "do": "await_prompt", "contains": "Make the change you were making again now" },
       {
         "do": "consume"
       },

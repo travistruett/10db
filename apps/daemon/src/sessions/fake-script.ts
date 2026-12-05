@@ -54,6 +54,8 @@ export const FakeStep = z.discriminatedUnion('do', [
     full: z.object({ output: z.string().optional(), patch: z.string().optional() }).optional(),
   }),
   z.object({ do: z.literal('await_message'), contains: z.string() }),
+  /** Continues only when the session's own prompt holds this text; otherwise the turn ends. */
+  z.object({ do: z.literal('await_prompt'), contains: z.string() }),
   /** Waits until the test calls `signal` with this name, so a test can place the next step exactly. */
   z.object({ do: z.literal('await_signal'), name: z.string() }),
   /**

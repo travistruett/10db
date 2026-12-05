@@ -8,5 +8,5 @@ export const AGENT_NAME: Readonly<Record<Provider, string>> = {
 
 /** What the agent says a call is for, closed with a full stop where it has no end punctuation. */
 export function closedReason(said: string): string {
-  return said === '' || /[.!?…:;)"'”’]$/.test(said) ? said : `${said}.`;
+  return said === '' || /[.!?…]$/.test(said) ? said : `${said}.`;
 }

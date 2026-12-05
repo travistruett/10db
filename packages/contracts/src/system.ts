@@ -248,8 +248,8 @@ export const UNSANDBOXED_DETAIL = 'unsandboxed';
  * (`why`, one line with its hidden characters shown) and what 10db says it means (`consequence`). The body keeps
  * both as one text for anything that reads only the body.
  */
-export const CARD_WHY_DETAIL = 'why';
-export const CARD_CONSEQUENCE_DETAIL = 'consequence';
+export const CARD_WHY_DETAIL = 'card_reason_why';
+export const CARD_CONSEQUENCE_DETAIL = 'card_reason_consequence';
 
 /**
  * What "always allow every tool of this server" would cover, fixed when the card is raised: the server, the

@@ -41,8 +41,8 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
 - Report: `report-page.tsx` picks queued/running (`report-running.tsx`, with Watch It Work), failed
   (`report-failed.tsx`) or filed (`report-body.tsx`). The byline says what it checked and on which account; the brief
   sits in a raised Summary, with a plain line only when the account limited the run (`searchNote`); the run's facts
-  sit under the report. A running report (`report-running.tsx`) makes its Working card the one thing that moves: an accent border, a header row (dots `Loader`, "Working" at title weight, the timer dim, Watch It Work at the right), a dim "Now" label with the step the agent is on on its own ellipsized line, a hairline and the "Usually a few minutes" footer; Paused, Stopping and Waiting keep the layout. The step is (`toolDoing` of the live tool call, else
-  the last tool call in the conversation's items, already read for Watch It Work); the skeleton cards stay still and dim.
+  sit under the report. A running report (`report-running.tsx`) makes its Working card the one thing that moves: an accent border, a header row (dots `Loader`, "Working" at title weight, the timer dim, Watch It Work at the right), a dim "Now" label with the step the agent is on on its own ellipsized line, a hairline and the "Usually a few minutes" footer; Paused, Stopping and Waiting keep the layout. The step is `toolDoing` of the live tool call, else
+  the last tool call in the conversation's items, already read for Watch It Work. The skeleton cards stay still and dim.
   `report-items.ts` makes one list of the findings (Act, Try, Watch) and what the run
   filtered out (the contract's `setAside`, shown as Filtered); `finding-list.tsx` draws it with filter chips, and
   `finding-drawer.tsx` opens one item at a time and steps through the list as shown (J and K, never under a dialog).

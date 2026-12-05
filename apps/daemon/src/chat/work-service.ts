@@ -34,8 +34,15 @@ import type { FolderHold } from '../folder-hold';
 import { BY_ANSWER, CardTier, decidedByBuilder, flagCard, withdrawCard } from '../inbox';
 import type { Logger } from '../log';
 
-import { forgetAskedFor, readAskedFor, recordAskedFor, rememberChoice } from './last-choice';
-import { carryOnText } from './work-note';
+import {
+  forgetAskedFor,
+  readAskedBoth,
+  readAskedFor,
+  recordAskedBoth,
+  recordAskedFor,
+  rememberChoice,
+} from './last-choice';
+import { carryOnText, refusedOf } from './work-note';
 import { chatWorkCardKey, CHAT_WORK_CARD_DETAIL } from './work-card';
 import type { ChatWorkStateReader } from './work-state';
 import { enterHere, takeHereForGitTool } from './work-takes-checkout';
@@ -209,7 +216,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         await engine.stop(chat.conversationId);
         await engine.settled(chat.conversationId);
       }
-      const askedFor = readAskedFor(state.db, chatId);
+      const refused = refusedOf(readAskedFor(state.db, chatId), readAskedBoth(state.db, chatId));
       const applied = state.write((ctx) => {
         if (!setChatWork(ctx, chatId, WorkPlace.Choosing, { place: WorkPlace.Here })) return false;
         rememberChoice(ctx, chat.projectId, WorkPlace.Here);
@@ -222,7 +229,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
       const branch = checkoutBranchNow(getProject(state.db, chat.projectId).repoPath);
       deps.carryOn(
         chatId,
-        carryOnText(askedFor, { place: 'here', branch }),
+        carryOnText(refused, { place: 'here', branch }),
         `You chose your checkout${branch === null ? '' : ` (${branch})`}.`,
       );
     } finally {
@@ -294,7 +301,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
     const chat = getChat(state.db, chatId);
     const project = getProject(state.db, chat.projectId);
     const reopen = chat.baseHead !== null;
-    const askedFor = readAskedFor(state.db, chatId);
+    const refused = refusedOf(readAskedFor(state.db, chatId), readAskedBoth(state.db, chatId));
     try {
       let made: { readonly baseHead: string } | null;
       try {
@@ -341,7 +348,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
         deps.firstStartAfterMove.add(chatId);
         deps.carryOn(
           chatId,
-          carryOnText(askedFor, { place: 'branch', branch }),
+          carryOnText(refused, { place: 'branch', branch }),
           `You chose a new branch (${branch}).`,
         );
       }
@@ -494,6 +501,7 @@ export function createChatWorkService(deps: ChatWorkServiceDeps): ChatWorkServic
             before === FirstChangeKind.Edit || kind === FirstChangeKind.Edit
               ? FirstChangeKind.Edit
               : FirstChangeKind.Command;
+          if (kind !== before) recordAskedBoth(ctx, chatId);
           if (merged !== before) {
             recordAskedFor(ctx, chatId, merged);
             raiseChoiceCard(ctx, chat, project, branch, merged, true);

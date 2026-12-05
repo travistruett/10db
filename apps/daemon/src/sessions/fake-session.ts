@@ -178,8 +178,7 @@ export function runFakeLaneSession(
     core.end(reason, message, refusal, basis, unsent);
   };
   const abort = new AbortController();
-  // What the session was told: its prompt first, then each message sent after it.
-  const messages: string[] = [spec.prompt];
+  const messages: string[] = [];
   const { providerSessionId } = context;
   core.onEnd(() => {
     context.onEnded();
@@ -506,6 +505,9 @@ export function runFakeLaneSession(
         });
         return 'continue';
       }
+      case 'await_prompt':
+        // The prompt is no message: a session that starts on a note reads it here.
+        return spec.prompt.includes(step.contains) ? 'continue' : 'halt';
       case 'await_signal':
         return (await context.waitForSignal(step.name, untilStopped)) === 'stopped'
           ? 'halt'

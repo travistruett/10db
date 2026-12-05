@@ -50,41 +50,56 @@ export interface ChatRowView {
   readonly tasksFiled: number;
   readonly work: ChatWork | null;
   readonly fullAccess: boolean;
-  readonly from: ChatOrigin | null;
 }
 
-/** The Radar report or finding whose discussion the chat is, read from the columns that name it. */
-function originOf(db: DbReader, row: ChatRow): ChatOrigin | null {
-  const finding = db
+/**
+ * The Radar report or finding whose discussion each chat is, read from the columns that name it: one query per
+ * table for the whole list. A chat Radar did not make has no entry. A finding's own discussion wins over a report's.
+ */
+export function chatOrigins(
+  db: DbReader,
+  chats: readonly { readonly id: ChatId; readonly title: string }[],
+): Map<ChatId, ChatOrigin> {
+  const origins = new Map<ChatId, ChatOrigin>();
+  if (chats.length === 0) return origins;
+  const ids = chats.map((chat) => chat.id);
+  const titleOf = new Map(chats.map((chat) => [chat.id, chat.title]));
+  for (const run of db
+    .select({
+      id: schema.researchRuns.id,
+      name: schema.researchRuns.name,
+      chatId: schema.researchRuns.discussionChatId,
+    })
+    .from(schema.researchRuns)
+    .where(inArray(schema.researchRuns.discussionChatId, ids))
+    .all()) {
+    if (run.chatId === null) continue;
+    origins.set(run.chatId, {
+      kind: ChatOriginKind.RadarReport,
+      runId: run.id,
+      findingId: null,
+      title: run.name ?? titleOf.get(run.chatId) ?? CHAT_DEFAULT_TITLE,
+    });
+  }
+  for (const finding of db
     .select({
       id: schema.researchFindings.id,
       runId: schema.researchFindings.runId,
       title: schema.researchFindings.title,
+      chatId: schema.researchFindings.chatId,
     })
     .from(schema.researchFindings)
-    .where(eq(schema.researchFindings.chatId, row.id))
-    .limit(1)
-    .get();
-  if (finding !== undefined)
-    return {
+    .where(inArray(schema.researchFindings.chatId, ids))
+    .all()) {
+    if (finding.chatId === null) continue;
+    origins.set(finding.chatId, {
       kind: ChatOriginKind.RadarFinding,
       runId: finding.runId,
       findingId: finding.id,
       title: finding.title,
-    };
-  const run = db
-    .select({ id: schema.researchRuns.id, name: schema.researchRuns.name })
-    .from(schema.researchRuns)
-    .where(eq(schema.researchRuns.discussionChatId, row.id))
-    .limit(1)
-    .get();
-  if (run === undefined) return null;
-  return {
-    kind: ChatOriginKind.RadarReport,
-    runId: run.id,
-    findingId: null,
-    title: run.name ?? row.title ?? CHAT_DEFAULT_TITLE,
-  };
+    });
+  }
+  return origins;
 }
 
 /** What the Sessions screen reads of a row's place; null while the session only reads. */
@@ -505,7 +520,6 @@ export function chatView(db: DbReader, chatId: ChatId): ChatRowView {
     tasksFiled: filed?.n ?? 0,
     work: workOf(row),
     fullAccess: row.fullAccess,
-    from: originOf(db, row),
   };
 }
 

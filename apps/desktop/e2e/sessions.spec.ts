@@ -1239,7 +1239,7 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   // A second account folds into one row; its models are one hover away, and a pick there shows on the chip.
   const second = await request.post(`${daemonUrl}/accounts`, {
     headers: auth,
-    data: { kind: 'claude_subscription', label: 'Company A' },
+    data: { kind: 'claude_subscription', label: 'Folded Radar Account' },
   });
   expect(second.ok()).toBe(true);
   const secondId = ((await second.json()) as { account: { id: string } }).account.id;
@@ -1261,12 +1261,23 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   ).toBe(true);
   await page.reload();
   await chip.click();
-  await page.getByRole('menuitem', { name: /^Company A/ }).hover();
-  await page
-    .getByRole('menuitemradio', { name: /^Claude/ })
-    .first()
-    .click();
-  await expect(chip).toContainText('Claude');
+  const folded = page.getByRole('menuitem', { name: /^Folded Radar Account/ });
+  // Nothing is picked there yet, so the folded row shows no model.
+  await expect(folded).toHaveAccessibleName('Folded Radar Account');
+  await folded.hover();
+  // The sub is labelled by its row, so the pick is the folded account's and not the flat one's.
+  const pick = page
+    .getByRole('menu', { name: 'Folded Radar Account' })
+    .getByRole('menuitemradio')
+    .filter({ hasNotText: '(default)' })
+    .last();
+  const picked = (await pick.innerText()).trim();
+  await pick.click();
+  // The chip names the pick, and the folded row, not the flat account, now carries it.
+  await expect(chip).toContainText(picked);
+  await chip.click();
+  await expect(folded).toContainText(picked);
+  await page.keyboard.press('Escape');
   // The run goes back to the account it resolves to.
   await chip.click();
   await page.getByRole('menuitemradio', { name: /\(default\)$/ }).click();
