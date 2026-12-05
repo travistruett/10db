@@ -147,7 +147,7 @@ export function reviewRounds(steps: readonly WorkstreamStep[]): ReviewRound[] {
 }
 
 /** The round a review step is on: one more than the rejections it has already given. */
-export function reviewRound(step: WorkstreamStep): number {
+export function reviewRound(step: { readonly earlier: readonly StepResult[] }): number {
   return 1 + step.earlier.filter((result) => result.verdict === Verdict.Reject).length;
 }
 

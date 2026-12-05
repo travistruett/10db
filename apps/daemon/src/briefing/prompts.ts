@@ -11,6 +11,7 @@ import {
   nonBlockingFindings,
   REQUEST_READ_TOOL,
   REVIEW_ROLES,
+  reviewRound,
   SkipKind,
   ToolAccess,
   type AppUrl,
@@ -1171,7 +1172,7 @@ function roundSection(
   }
   const lines = [
     '',
-    `This is round ${String(rejections.length + 1)} of your step: the work was sent back after your last rejection. Check only whether each earlier blocking finding is fixed, and what the fix's own changes broke. Do not read the whole change again for new problems.`,
+    `This is round ${String(reviewRound({ earlier: earlierResults }))} of your step: the work was sent back after your last rejection. Check only whether each earlier blocking finding is fixed, and what the fix's own changes broke. Do not read the whole change again for new problems.`,
     '',
     'Blocking findings from your earlier rounds (check only these):',
     latest.findings === undefined || latest.findings.length === 0

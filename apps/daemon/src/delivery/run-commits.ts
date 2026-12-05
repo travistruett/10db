@@ -126,6 +126,22 @@ export async function filesOfRanges(
   return [...new Set(files.flat())];
 }
 
+/** `commits` without the ones that have more than one parent. */
+async function withoutMerges(
+  git: Pick<Git, 'commitMessagesSince'>,
+  checkout: string,
+  base: string,
+  head: string,
+  commits: readonly string[],
+): Promise<string[]> {
+  const merges = new Set(
+    (await git.commitMessagesSince(checkout, base, head))
+      .filter((c) => c.parents.length > 1)
+      .map((c) => c.sha),
+  );
+  return commits.filter((sha) => !merges.has(sha));
+}
+
 /**
  * The run's commits from `base` to `head`, each range starting at its first commit's parent. The
  * builder's own checkout is shared: the builder and other tools commit on its branch too, so only the
@@ -141,7 +157,13 @@ export async function runCommits(
     readonly db: DbReader;
     readonly git: Pick<
       Git,
-      'commitsSince' | 'branchTip' | 'keptRefs' | 'commitAt' | 'mergeBase' | 'isAncestor'
+      | 'commitsSince'
+      | 'commitMessagesSince'
+      | 'branchTip'
+      | 'keptRefs'
+      | 'commitAt'
+      | 'mergeBase'
+      | 'isAncestor'
     >;
   },
   row: WorkstreamRow,
@@ -157,7 +179,8 @@ export async function runCommits(
     !sharesBatchWorktree(deps.db, row, checkout)
   )
     return {
-      commits: all,
+      // A merge of the base into the branch is 10db's, not the run's work.
+      commits: await withoutMerges(deps.git, checkout, base, head, all),
       ranges: [{ base: await ownStart(deps, row, checkout, base, head), head }],
     };
   const own = committedByRun(deps.db, row);
@@ -263,13 +286,17 @@ export function newestOwnCommit(work: Pick<RunCommits, 'commits'>): string | nul
 
 /** The files each of `commits` changed in its own diff, at most `cap` paths: a range would carry base merges. */
 export async function filesOfCommits(
-  git: Pick<Git, 'filesChangedBetween'>,
+  git: Pick<Git, 'filesChangedBetween' | 'commitMessagesSince'>,
   checkout: string,
   commits: readonly string[],
   cap: number,
 ): Promise<string[]> {
   const files = new Set<string>();
-  for (const sha of commits)
+  for (const sha of commits) {
+    // A merge's diff against its first parent is what the merge brought in, not the fix.
+    const [commit] = await git.commitMessagesSince(checkout, `${sha}^`, sha);
+    if (commit !== undefined && commit.parents.length > 1) continue;
     for (const file of await git.filesChangedBetween(checkout, `${sha}^`, sha)) files.add(file);
+  }
   return [...files].slice(0, cap);
 }

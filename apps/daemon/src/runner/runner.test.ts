@@ -62,6 +62,7 @@ import {
   type TaskId,
   type WatchpointHit,
   type WorkstreamId,
+  blockingFindings,
 } from '@10db/contracts';
 import {
   acquireLease,
@@ -3162,6 +3163,7 @@ describe('flows', () => {
         opId,
         summary: 'Looks right.',
         verdict: 'approve',
+        findings: [{ blocking: false, text: 'The empty state has no test.' }],
         watchpointNotes: [{ path: PROMPT, note: '⚠ the prompt now contradicts the rule above it' }],
       },
     });
@@ -3195,6 +3197,8 @@ describe('flows', () => {
       const [first] = step(workstream.id, 1)?.earlier ?? [];
       expect(step(workstream.id, 1)?.sentBack).toBe(1);
       expect(first).toMatchObject({ verdict: 'reject' });
+      // A finding the reviewer sent does not hide the warning: it is a blocker the fix and round 2 read.
+      expect((first ? blockingFindings(first) : []).map((f) => f.location)).toEqual([PROMPT]);
       expect(first?.summary).toContain(
         `1. WARNING ${PROMPT}: the prompt now contradicts the rule above it`,
       );

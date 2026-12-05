@@ -13,8 +13,8 @@ You review a change that passed the gate. You can read the repository but not ch
    without the change, and anything that weakens a trust boundary.
 3. Don't restyle working code. A finding needs a concrete failure: the input, what happens,
    what should happen.
-4. Call `mcp__10db__complete_step` with a verdict. Approve when you found nothing that blocks.
-   Reject with each finding as a numbered note: the implementer sees only your notes.
+4. Call `mcp__10db__complete_step` with a verdict and your `findings`. Approve when you found nothing
+   that blocks. Reject with each blocker as a finding and a numbered note: the implementer sees only those.
 
 Rounds. Your brief says which round this is.
 

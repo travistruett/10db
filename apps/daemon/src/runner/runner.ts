@@ -34,6 +34,7 @@ import {
   FixFresh,
   FixBy,
   FIX_ATTEMPT_LIMIT,
+  MAX_STEP_FINDINGS,
   MAX_STEP_SUMMARY,
   InboxKind,
   CARD_OPENS,
@@ -3276,6 +3277,18 @@ export function createRunner(opts: RunnerOptions): Runner {
                     ...s.result,
                     verdict: Verdict.Reject,
                     summary: withWarningFindings(s.result.summary, warned, MAX_STEP_SUMMARY),
+                    // The same warnings as structured blockers, which are what the fix and the next round read.
+                    findings: [
+                      ...[...warned].map(([path, note]) => ({
+                        blocking: true,
+                        location: path.slice(0, 300),
+                        text: `WARNING ${path}: ${note}`.slice(0, 600),
+                        earlier: null,
+                        fromFix: false,
+                        newRisk: null,
+                      })),
+                      ...(s.result.findings ?? []),
+                    ].slice(0, MAX_STEP_FINDINGS),
                   },
                 }
               : s,
