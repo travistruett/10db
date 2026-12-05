@@ -26,12 +26,23 @@ import {
 import { z } from 'zod';
 import { OUT_OF_MOVES_DETAIL, OutOfMovesChoice, OutOfMovesDetail, OutOfMovesKind } from '../inbox';
 import { CI_RERUN_CHOICE, CI_RERUN_DETAIL, prCardKey, prCards, detailOf } from './cards';
+import { readConflictResolve } from './conflict-resolve-state';
 import { ghCall, raise, raiseIn, withdrawIn, type DeliveryContext } from './context';
 import { ciNotices, NOTICE_KEY } from './notices';
 
 /** The fix batches made for a root batch's pull request, in any state. */
 export function fixesOf(db: DbReader, root: BatchDto): BatchDto[] {
   return listBatches(db, { projectId: root.projectId }).filter((b) => b.ciFixOf === root.id);
+}
+
+/** Those of them made to resolve a conflict with the base. */
+export function resolvesOf(db: DbReader, root: BatchDto): BatchDto[] {
+  return fixesOf(db, root).filter((b) => readConflictResolve(db, b.id) !== null);
+}
+
+/** Those that count as CI fixes: a step made to resolve a conflict with the base is none. */
+export function ciFixesOf(db: DbReader, root: BatchDto): BatchDto[] {
+  return fixesOf(db, root).filter((b) => readConflictResolve(db, b.id) === null);
 }
 
 /** A pull request that merged or closed has nothing left to fix. */
@@ -102,7 +113,7 @@ export function stopCiFixing(
   if (root.ciStopped !== null || ended(root)) return;
   patchBatch(write, root.id, { ciStopped: reason });
   withdrawIn(write, root.projectId, [prCardKey.checks(root.id)]);
-  const fixes = fixesOf(write.tx, root).length;
+  const fixes = ciFixesOf(write.tx, root).length;
   if (waits(reason)) {
     patchCiOutOfMoves(write, root.id, { stoppedAt: write.now });
     setBatchNotice(
@@ -152,7 +163,12 @@ export function raiseCiOutOfMovesWhenDue(w: WriteContext, rootId: BatchId): void
   raiseIn(
     w,
     root.projectId,
-    prCards.ciOutOfMoves(root, reason, root.prRequired?.failing ?? [], fixesOf(w.tx, root).length),
+    prCards.ciOutOfMoves(
+      root,
+      reason,
+      root.prRequired?.failing ?? [],
+      ciFixesOf(w.tx, root).length,
+    ),
   );
   clearBatchNotice(w, root.id, NOTICE_KEY.ciOutOfMoves);
 }
@@ -237,7 +253,7 @@ function dropPullRequest(ctx: DeliveryContext, root: BatchDto): void {
             now,
             reason,
             now.prRequired?.failing ?? [],
-            fixesOf(w.tx, now).length,
+            ciFixesOf(w.tx, now).length,
           ),
         );
       raiseIn(w, now.projectId, prCards.closeFailed(now, error));
