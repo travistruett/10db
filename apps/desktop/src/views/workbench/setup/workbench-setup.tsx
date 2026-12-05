@@ -118,6 +118,9 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
     );
 
   const setup = read.data;
+  // The last proposal stays on screen while the repository is read again, so the builder's ticks and edits
+  // stay with it, but a save may have made it old: Apply waits for the read, a paused one included.
+  const reading = read.fetchStatus !== 'idle';
   const ticked = (name: string) => tickEdits[name] ?? !project.leftOutPages.includes(name);
   const unticked = [
     ...setup.areas.pages.map((page) => page.name),
@@ -232,7 +235,7 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
         <Group justify="flex-end" gap="sm">
           {back}
           <Button
-            disabled={body === null || problem !== null}
+            disabled={reading || body === null || problem !== null}
             loading={apply.isPending}
             onClick={() => {
               if (body === null) return;
@@ -250,7 +253,7 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
               });
             }}
           >
-            Apply
+            {reading ? 'Reading…' : 'Apply'}
           </Button>
         </Group>
       </Stack>
