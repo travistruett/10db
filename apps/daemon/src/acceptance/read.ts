@@ -1,8 +1,11 @@
 import {
   AcceptanceVerdict,
+  asksForMeasurement,
   CriterionStanding,
   DeferredProof,
   deferredProof,
+  MeasurementKind,
+  measurementOf,
   NOT_MET_NOTE,
   UNCLEAR_NOTE,
   UNREAD_NOTE,
@@ -62,6 +65,27 @@ function result(
     : { criterion, verdict, note, standing };
 }
 
+/** The most characters of a lane's own reason that a note carries. */
+const REASON_CAP = 300;
+
+/**
+ * Why a criterion that asks for a measurement can't read as met, or null when `report` records its values, method
+ * and place (or it asks for none): the note it reads not met with.
+ */
+function unmeasuredNote(criterion: string, report: string | null): string | null {
+  if (!asksForMeasurement(criterion)) return null;
+  const record = measurementOf(report ?? '', criterion);
+  if (record === null) return 'no measured value is recorded, with its method and where it ran';
+  switch (record.kind) {
+    case MeasurementKind.Measured:
+      return null;
+    case MeasurementKind.NotMeasured:
+      return `not measured: ${record.reason.replace(/\s+/g, ' ').slice(0, REASON_CAP)}`;
+    case MeasurementKind.Incomplete:
+      return `the measurement's record lacks ${record.missing.join(', ')}`;
+  }
+}
+
 /**
  * Each criterion's verdict and, where it is neither sent back nor counted unproven, its standing. The first call
  * settles a criterion only as met; the second reads the rest: met at or above its floor, not met at or below one
@@ -75,6 +99,9 @@ function result(
  *   (`desk` at or under one minus the floor): unprovable;
  * - unclear, and settling it needs the builder's product call (`product` at the floor): a product call.
  * A missing `desk` or `product` answer sets nothing.
+ *
+ * Before any of that, a criterion that asks for a measurement and is not accepted reads not met, whatever the
+ * judge said, unless the build's report records its values, method and place.
  */
 export function readAcceptance(input: {
   criteria: readonly string[];
@@ -89,6 +116,11 @@ export function readAcceptance(input: {
   product: Probabilities;
   firstFloor: number;
   secondFloor: number;
+  /**
+   * The build's report of this attempt, which holds each measurement criterion to its numbers; null reads the
+   * judge's answers alone, as the judge log records them.
+   */
+  measurements: { readonly report: string | null } | null;
 }): AcceptanceCriterionResult[] {
   const f2 = clamped(input.secondFloor);
   const asked = new Set(
@@ -97,6 +129,12 @@ export function readAcceptance(input: {
   return input.criteria.map((criterion) => {
     if (input.accepted.has(criterion))
       return result(criterion, AcceptanceVerdict.Met, ACCEPTED_NOTE);
+    const unmeasured =
+      input.measurements === null ? null : unmeasuredNote(criterion, input.measurements.report);
+    if (unmeasured !== null) {
+      const standing = unprovableByPattern(criterion);
+      return result(criterion, AcceptanceVerdict.NotMet, unmeasured, standing);
+    }
     if (!asked.has(criterion)) {
       return result(criterion, AcceptanceVerdict.Met, 'read as met');
     }
