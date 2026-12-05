@@ -20,7 +20,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as schema from '../schema';
 import { insertBatch } from './batches';
 import { insertBoardColumn } from './board-columns';
-import { countLanes, getWorkstream, insertWorkstream, transitionWorkstream } from './workstreams';
+import {
+  countLanes,
+  getWorkstream,
+  insertWorkstream,
+  setWorkstreamNotice,
+  transitionWorkstream,
+} from './workstreams';
 import { HoldReason, holdTask, resumeTask } from './holds';
 import { insertSession } from './sessions';
 import type { Store } from './store';
@@ -96,6 +102,11 @@ describe('holdTask', () => {
     store.write((ctx) => resumeTask(ctx, task.id));
     expect(getTask(store.db, task.id).blocked).toBeUndefined();
     store.write((ctx) => holdTask(ctx, task.id, HoldReason.Agent));
+    expect(getTask(store.db, task.id).blocked?.why).toBe('Held by an agent');
+    // A notice on the held run emits HELD to HELD; the hold's own reason still stands.
+    store.write((ctx) =>
+      setWorkstreamNotice(ctx, ws.id, { key: 'wait', tone: 'info', line: 'Waiting', body: 'x' }),
+    );
     expect(getTask(store.db, task.id).blocked?.why).toBe('Held by an agent');
     // A hold that left no reason on record still says it is held.
     store.db.delete(schema.events).where(eq(schema.events.entityId, ws.id)).run();

@@ -1175,6 +1175,8 @@ function holdReasons(
         inArray(schema.events.entityId, held),
         eq(schema.events.type, EventType.WorkstreamChanged),
         sql`json_extract(${schema.events.data}, '$.to') = ${WorkstreamState.Held}`,
+        // A notice on a held run emits HELD to HELD; only a real move into HELD carries the reason.
+        sql`json_extract(${schema.events.data}, '$.from') IS NOT ${WorkstreamState.Held}`,
       ),
     )
     .orderBy(asc(schema.events.seq))
