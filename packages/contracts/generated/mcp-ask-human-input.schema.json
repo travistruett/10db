@@ -80,18 +80,19 @@
       "type": "string"
     },
     "assume": {
-      "description": "The option label you go ahead with if nobody answers during this run",
+      "description": "The option label that is your own pick for this question",
       "type": "string",
+      "minLength": 1,
       "maxLength": 500
     },
     "undo": {
-      "description": "How to undo the work if the answer turns out to be another option",
+      "description": "How the work would be undone if the answer is another option",
       "type": "string",
       "maxLength": 500
     },
     "oneWayDoor": {
       "default": false,
-      "description": "True when no answer may be assumed, because the choice can't be undone or it needs access this lane doesn't have",
+      "description": "True when the choice can't be undone or needs access this lane doesn't have",
       "type": "boolean"
     }
   },

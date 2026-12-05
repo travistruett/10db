@@ -257,20 +257,19 @@ export const McpToolInputs = {
     affectedScope: z.string().optional(),
     assume: z
       .string()
+      .min(1)
       .max(500)
       .optional()
-      .describe('The option label you go ahead with if nobody answers during this run'),
+      .describe('The option label that is your own pick for this question'),
     undo: z
       .string()
       .max(500)
       .optional()
-      .describe('How to undo the work if the answer turns out to be another option'),
+      .describe('How the work would be undone if the answer is another option'),
     oneWayDoor: z
       .boolean()
       .default(false)
-      .describe(
-        "True when no answer may be assumed, because the choice can't be undone or it needs access this lane doesn't have",
-      ),
+      .describe("True when the choice can't be undone or needs access this lane doesn't have"),
   }),
   record_decision: z.object({
     opId: OpId,
