@@ -83,19 +83,22 @@ async function putBranchBack(
  * Ends every resolve step of the root batch's pull request that failed and was made for a commit
  * other than `head`, the pull request's head now, so a new conflict or a failing check gets a session
  * of its own. One made for `head` stays, for its card and its Retry. A step that can't be ended is
- * logged and tried again at the next call.
+ * logged and tried again at the next call. `onCopy` is called before a step that still has a copy is
+ * ended: giving it up, with the fetch for its branch, takes a while.
  */
 export async function endSupersededResolves(
   ctx: DeliveryContext,
   root: BatchDto,
   head: string,
   signal: AbortSignal,
+  onCopy?: () => void,
 ): Promise<void> {
   // A catch-up and the CI fixes both ask: one at a time for a pull request.
   await withWorktreeLock(root.id, async () => {
     for (const fix of resolvesOf(ctx.state.db, root)) {
       if (fix.ciFixHead === head) continue;
       if (resolveStanding(ctx.state.db, fix) !== ResolveStanding.Failed) continue;
+      if (fix.worktreePath !== null) onCopy?.();
       try {
         if (await end(ctx, fix.id))
           await putBranchBack(ctx, getBatch(ctx.state.db, fix.id), head, signal);
