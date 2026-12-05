@@ -14,7 +14,7 @@ import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery
 import { waitFor } from '../../test/fixtures';
 import { decidedByBuilder } from '../inbox';
 import { ManualClock } from '../clock';
-import { GhError, PrState, type CheckRollupItem, type Gh } from '../github';
+import { GhError, PrState, type CheckRollupItem, type Gh, type RequiredChecks } from '../github';
 import { prCardKey } from './cards';
 import { raiseIn } from './context';
 import { createPrWatch, subscribePrWatch, type PrWatch } from './index';
@@ -336,6 +336,79 @@ describe('the pull request watch', () => {
       expect(asked).toEqual([`catch-up ${id}`, `retry ${id} after card`, `retry ${id}`]);
     });
   });
+});
+
+describe('what the watch does for one pull request takes long enough for a later one to move', () => {
+  const passing: RequiredChecks = { state: 'passing', failing: [], pending: [], cancelled: [] };
+
+  /** A pull request 10db merges itself: ready for auto-merge, its checks finished an hour ago. */
+  function stalled(url: string): void {
+    h.gh.setHead(url, 'a'.repeat(40));
+    h.gh.setMergeClean(url, true);
+    h.gh.setAutoMergeOn(url, true);
+    h.gh.setRequiredChecks(url, passing);
+    h.gh.setChecks(url, [
+      {
+        __typename: 'CheckRun',
+        name: 'build',
+        status: 'COMPLETED',
+        conclusion: 'SUCCESS',
+        detailsUrl: 'https://github.com/acme/widgets/actions/runs/1',
+        completedAt: new Date(clock.now().getTime() - 60 * 60_000).toISOString(),
+      },
+    ]);
+  }
+
+  /** A pull request whose required check failed; `runId` null is one with no run to start again. */
+  function failing(url: string, runId: string | null): void {
+    const job = { name: 'build', link: null, jobId: '7', runId, description: null };
+    h.gh.setHead(url, 'a'.repeat(40));
+    h.gh.setChecks(url, [run('build', 'FAILURE')]);
+    h.gh.setRequiredChecks(url, { ...passing, state: 'failing', failing: [job] });
+  }
+
+  it.each([
+    { does: 'merges it', method: 'prMerge', runId: null },
+    { does: 'runs its failed check again', method: 'rerunFailed', runId: '1' },
+    { does: 'downloads its job log for a fix', method: 'jobLog', runId: null },
+  ] as const)(
+    'reads the later ones again after it $does, and acts on that read',
+    async ({ method, runId }) => {
+      setup();
+      // A failed check is run again only against a base 10db can read, so Alpha names its base.
+      const url = h.gh.openPr('10db/Alpha', PrState.Open, 'main');
+      const alpha = shipped(h.project.id, 'Alpha', url);
+      const beta = shipped(h.project.id, 'Beta');
+      if (method === 'prMerge') stalled(alpha.prUrl);
+      else failing(alpha.prUrl, runId);
+      stalled(beta.prUrl);
+      // The shipper pushes to the second pull request while the first one's work is in flight.
+      const push = (): void => {
+        h.gh.setHead(beta.prUrl, 'b'.repeat(40));
+        h.gh.setChecks(beta.prUrl, [run('build', null)]);
+        h.gh.setRequiredChecks(beta.prUrl, { ...passing, state: 'pending' });
+      };
+      const prMerge = h.gh.prMerge.bind(h.gh);
+      const rerunFailed = h.gh.rerunFailed.bind(h.gh);
+      const jobLog = h.gh.jobLog.bind(h.gh);
+      vi.spyOn(h.gh, 'prMerge').mockImplementationOnce((input) => (push(), prMerge(input)));
+      vi.spyOn(h.gh, 'rerunFailed').mockImplementationOnce((input) => (push(), rerunFailed(input)));
+      vi.spyOn(h.gh, 'jobLog').mockImplementationOnce((input) => (push(), jobLog(input)));
+      const queries = vi.spyOn(h.gh, 'watchPullRequests');
+      const w = createPrWatch({ ctx: h.ctx, clock, intervalMs: INTERVAL, ciFix: true });
+      watches.push(w);
+      w.start();
+      await w.idle();
+
+      expect(h.gh.calls.map((c) => c.method)).toContain(method);
+      expect(queries.mock.calls.map(([input]) => input.urls)).toEqual([
+        [alpha.prUrl, beta.prUrl],
+        [beta.prUrl],
+      ]);
+      expect(pr(beta.id)).toMatchObject({ checks: 'pending' });
+      expect(h.gh.merged).not.toContain(beta.prUrl);
+    },
+  );
 });
 
 describe('a pull request whose head never got its required checks', () => {
