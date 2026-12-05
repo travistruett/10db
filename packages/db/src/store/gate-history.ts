@@ -1,5 +1,5 @@
 import { EventType, type BatchId, type ProjectId, type WorkstreamId } from '@10db/contracts';
-import { and, desc, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNotNull, sql } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader } from './store';
 
@@ -36,6 +36,45 @@ export function passingGateDurations(
     .limit(limit)
     .all();
   return rows.map((r) => r.durationMs).filter((ms) => typeof ms === 'number' && ms > 0);
+}
+
+/**
+ * The deadline the first run of `command` to time out since its last passing run was stopped at, or
+ * null when none has timed out since. A later timeout does not change the answer, and neither does a
+ * run that failed some other way.
+ */
+export function timedOutGateDeadline(
+  db: DbReader,
+  projectId: ProjectId,
+  command: string,
+): number | null {
+  const runsOfCommand = and(
+    isFinishedGate,
+    sql`json_extract(${schema.events.data}, '$.projectId') = ${projectId}`,
+    sql`json_extract(${schema.events.data}, '$.command') = ${command}`,
+    sql`json_extract(${schema.events.data}, '$.aborted') = 0`,
+  );
+  const lastPass = db
+    .select({ seq: schema.events.seq })
+    .from(schema.events)
+    .where(and(runsOfCommand, sql`json_extract(${schema.events.data}, '$.exitCode') = 0`))
+    .orderBy(desc(schema.events.seq))
+    .limit(1)
+    .get();
+  const first = db
+    .select({ timeoutMs: sql<number>`json_extract(${schema.events.data}, '$.timeoutMs')` })
+    .from(schema.events)
+    .where(
+      and(
+        runsOfCommand,
+        sql`json_extract(${schema.events.data}, '$.timedOut') = 1`,
+        lastPass ? gt(schema.events.seq, lastPass.seq) : undefined,
+      ),
+    )
+    .orderBy(asc(schema.events.seq))
+    .limit(1)
+    .get();
+  return typeof first?.timeoutMs === 'number' ? first.timeoutMs : null;
 }
 
 /** A gate process that is running now: whose it is, for a line that says what an update waits for. */
