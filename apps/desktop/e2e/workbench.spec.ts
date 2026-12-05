@@ -859,6 +859,55 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
     'pnpm preview --port $PORT',
   );
 
+  // A save makes the setup's cached proposal old: it shows while the repository is read again, and
+  // Apply waits for that read. The app is moved by its links, since a page load empties the cache.
+  const suggestions = page.getByRole('dialog', { name: /^Suggestions for/ });
+  const suggest = async () => {
+    await page.getByRole('link', { name: 'Areas and Hazards' }).click();
+    await page.getByRole('button', { name: 'More ways to add areas' }).click();
+    await page.getByRole('menuitem', { name: /^Suggest from the Repository/ }).click();
+  };
+  await suggest();
+  await expect(suggestions.getByRole('button', { name: 'Apply' })).toBeEnabled();
+  await suggestions.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('link', { name: 'App Preview' }).click();
+  await page.getByRole('textbox', { name: 'Build Command', exact: true }).fill('pnpm build');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+  const setupRead = /\/workbench-setup$/;
+  let letReadsThrough = (): void => undefined;
+  const gate = new Promise<void>((resolve) => {
+    letReadsThrough = resolve;
+  });
+  await page.route(setupRead, async (route) => {
+    await gate;
+    // A read the app has given up on can't be continued.
+    await route.continue().catch(() => undefined);
+  });
+  await suggest();
+  await expect(suggestions.getByRole('button', { name: 'Reading…' })).toBeDisabled();
+  letReadsThrough();
+  await expect(suggestions.getByRole('button', { name: 'Apply' })).toBeEnabled();
+
+  // A read still on its way at a save saw the project before it: the repository is read once more.
+  // Every read from here is left unanswered, and the dev build may start one twice, so they are
+  // counted from just before the save.
+  await page.unroute(setupRead);
+  let reads = 0;
+  await page.route(setupRead, () => {
+    reads += 1;
+  });
+  await page.reload();
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Add Area', exact: true }).click();
+  const adding = page.getByRole('dialog', { name: 'Add Area' });
+  await adding.getByRole('textbox', { name: 'Area name' }).fill('docs');
+  await adding.getByRole('textbox', { name: 'Area paths' }).fill('docs/**');
+  const before = reads;
+  await adding.getByRole('button', { name: 'Add Area' }).click();
+  await expect.poll(() => reads).toBeGreaterThan(before);
+  await page.unroute(setupRead);
+
   // Later specs read Factory across projects, so nothing of this pass is left running.
   await page.goto('/workbench');
   await page.getByRole('button', { name: 'More actions', exact: true }).click();
