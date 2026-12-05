@@ -388,6 +388,19 @@ describe('merges of one window install together', () => {
     world.busy = 0;
     expect(await update.tick()).toBe('applying');
   });
+
+  it('drains once the wait limit has run for a build whose install failed to start and is tried again', async () => {
+    world.apply = () => ({ ok: false, step: 'start-install', message: 'spawn failed' });
+    const update = make();
+    expect(await update.tick()).toBe('failed');
+
+    // Try Again, with work now mid-session: the staged build waits again, from here.
+    update.retry();
+    world.busy = 2;
+    expect(await update.tick()).toBe('busy');
+    clock.advance(WAIT_LIMIT_MS);
+    expect(await update.tick()).toBe('draining');
+  });
 });
 
 describe('a build that fails', () => {
