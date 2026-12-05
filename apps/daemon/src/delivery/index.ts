@@ -135,6 +135,7 @@ export {
   heldLandingOf,
 } from './watchpoint-hold';
 export { createShipper, type Shipper } from './ship';
+export { markResolveCarded, resolveAttempt } from './conflict-resolve-state';
 export { hasOpenWaitCard, raiseWaitCard, withdrawWaitCards } from './copy-landing-cards';
 export { attributeFolderEdits } from './folder-edits';
 export { afterPassLanding } from './pass-landed';

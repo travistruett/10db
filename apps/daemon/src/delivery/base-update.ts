@@ -22,6 +22,7 @@ import {
   detailOf,
   LostChoice,
 } from './cards';
+import { readConflictResolve, writeConflictResolve } from './conflict-resolve-state';
 import {
   hideNotices,
   networkCall,
@@ -1392,6 +1393,13 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
       unmoved = `${held} but couldn't move the batch's base to it (${why(error)}), so this task's changes may still count ${origin}'s as its own.`;
     }
     if (merged.kind === 'up_to_date') return alone({ kind: 'up_to_date', note: unmoved });
+    // A resolve step's first merge of the base is what its branch is put back from if it fails and
+    // the pull request moves on (`conflict-resolve-end.ts`).
+    const resolve = readConflictResolve(db, batch.id);
+    if (resolve !== null && resolve.merge === null && !merged.fastForward)
+      ctx.state.write((w) => {
+        writeConflictResolve(w, batch.id, { ...resolve, merge: merged.head });
+      });
     const marked = merged.marked ?? [];
     if (marked.length > 0) {
       // The merge commit stands with git's markers in these files. The generated directories wait
@@ -1857,11 +1865,16 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
     async atLaunch(batchId, signal) {
       const batch = getBatch(db, batchId);
       // The builder's own checkout is never merged into, and a CI fix batch's branch is the pull
-      // request's, which stays at the head CI failed on.
-      if (batch.worktreePath === null || batch.ciFixOf !== null)
+      // request's, which stays at the head CI failed on. A resolve step is the exception: merging
+      // the base, its conflicts left as markers for the session, is what it was made for.
+      const resolve = readConflictResolve(db, batchId) !== null;
+      if (batch.worktreePath === null || (batch.ciFixOf !== null && !resolve))
         return { kind: 'up_to_date', note: null };
       const update = await baseUpdates.gate(batchId, signal, () =>
-        baseUpdates.beforeGate(batchId, signal, { atLaunch: true }),
+        baseUpdates.beforeGate(batchId, signal, {
+          atLaunch: true,
+          ...(resolve ? { inSession: true } : {}),
+        }),
       );
       return update ?? { kind: 'aborted' };
     },

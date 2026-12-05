@@ -25,6 +25,7 @@ import { batchBranchName } from './branch-name';
 import { forTasks, startCards, worktreeCards, type CardText } from './cards';
 import { carryCiLogs, stagedCiLogsDir } from './ci-fix-logs';
 import { stopCiFixing } from './ci-stop';
+import { refuseResolve } from './conflict-resolve-state';
 import { ghCall, networkCall, raiseIn, showNotice, type DeliveryContext } from './context';
 import { teardownRef } from './copy-refs';
 import { unmergedDependencies } from './deps';
@@ -209,10 +210,13 @@ export async function cutWorktree(
     if (made.branch && made.base)
       await ctx.git.deleteBranchIfAt(main, branch, made.base).catch(log);
     ctx.state.write((w) => {
+      // A resolve step's refusal is said on its pull request's conflict card; CI fixing goes on.
+      const resolve = refuseResolve(w, batchId, card.title);
       deleteCuttingBatch(w, batchId, card.title);
       forgetStartSiblings(w, batchId);
       // The row was the guard against making the same fix again, so the root stops fixing.
-      if (batch.ciFixOf !== null) stopCiFixing(w, batch.ciFixOf, CiStopped.NoCut, card.title);
+      if (batch.ciFixOf !== null && !resolve)
+        stopCiFixing(w, batch.ciFixOf, CiStopped.NoCut, card.title);
       // In the same write, so a cancelled start always leaves its card. A CI fix batch's start
       // can't be repeated: the pull request's CI-stop card has the Retry.
       const request = batch.ciFixOf === null ? { title: batch.title } : null;

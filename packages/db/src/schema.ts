@@ -845,9 +845,10 @@ export const workstreams = sqliteTable(
     /** Unused: nothing reads or writes it. The column stays until a migration drops it. */
     autoRerun: integer('auto_rerun', { mode: 'boolean' }).notNull().default(false),
     /**
-     * How the run's sessions are told to hand off: the project's percent pair when the run was made
-     * (`percent:30/40`), or `percent` once a session showed a window too small for anything else.
-     * Null on a row made before arms were recorded.
+     * How the run's sessions are told to hand off: `control`, the band a project that had tuned
+     * nothing runs, or the project's percent pair when the run was made (`percent:35/50`). `percent`
+     * once a session could not run that band, or showed a window too small for one. Null on a row
+     * made before arms were recorded.
      */
     handoffArm: text('handoff_arm'),
     /**

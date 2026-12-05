@@ -3,6 +3,10 @@ export { recordPlanPacked } from './context-pack';
 export {
   BACKGROUND_DONE_NUDGE,
   BACKGROUND_DONE_NUDGE_READ_ONLY,
+  BAND_KEPT_BEFORE,
+  bandFirmNudge,
+  bandKeptAnswer,
+  bandSoftNudge,
   briefedFromHandoff,
   buildSessionPrompt,
   CHAIN_SENTENCE,

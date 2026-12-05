@@ -13,6 +13,7 @@ import {
   JudgeOutcome,
   Approval,
   McpToolName,
+  McpToolInputs,
   McpToolOutputs,
   AcceptanceVerdict,
   Delivery,
@@ -92,6 +93,11 @@ import {
   Urgency,
   HandoffArm,
   HandoffCause,
+  BAND_ARMS,
+  BAND_MIN_WINDOW_TOKENS,
+  CheckpointKind,
+  learnsBand,
+  type KeepAnswer,
 } from '@10db/contracts';
 import {
   approvedLines,
@@ -150,6 +156,7 @@ import {
   retryLimitSourceOf,
   insertPassTurn,
   insertSession,
+  setKeepReason,
   setSessionLimitShare,
   insertSource,
   ensureTaskConversation,
@@ -211,6 +218,8 @@ import {
   recordTaskStartDirt,
   taskHasRunASession,
   listToolOpResults,
+  latestEventSeq,
+  listWorkstreamCommitPaths,
   listPrecedents,
   listPrinciples,
   crossedLines,
@@ -222,6 +231,10 @@ import {
 import {
   BACKGROUND_DONE_NUDGE,
   BACKGROUND_DONE_NUDGE_READ_ONLY,
+  BAND_KEPT_BEFORE,
+  bandFirmNudge,
+  bandKeptAnswer,
+  bandSoftNudge,
   briefedFromHandoff,
   buildContextPack,
   buildSessionPrompt,
@@ -251,7 +264,19 @@ import {
 } from '../linear';
 import { linksForSession, placeAttachments } from '../attachments';
 import { handoffStands, nextUnaskedRun, workLeftIn, type UnaskedRun } from './handoff-rule';
-import { BAND_MIN_WINDOW_TOKENS, isReorientAct, linesNewlyCrossed } from './handoff-measures';
+import {
+  BandAction,
+  bandLine,
+  bandLines,
+  BandState,
+  bandStep,
+  isBandArm,
+  restoredBand,
+  takesBand,
+  type BandLines,
+  type BandStep,
+} from './band';
+import { isReorientAct, linesNewlyCrossed } from './handoff-measures';
 import {
   ceilingLimit,
   createPlanMeter,
@@ -305,6 +330,8 @@ import {
   stepCheck,
   uncarriedSaid,
   heldLandingOf,
+  markResolveCarded,
+  resolveAttempt,
   fileUnownedFix,
   gateBlame,
   gateTailLines,
@@ -335,10 +362,17 @@ import { claimedChanges as claimedChangesOf, yieldClaimsWhileWaiting } from './c
 import {
   anotherWritersRound,
   fileFingerprint,
+  FREE_UNPROVEN_ROUNDS,
   readStartDirt,
   withoutStartDirt,
 } from './start-dirt';
-import { createSessionWrites, splitByWriter, type SessionWrites } from './session-writes';
+import {
+  createSessionWrites,
+  isFinishedCommit,
+  splitByWriter,
+  takesPath,
+  type SessionWrites,
+} from './session-writes';
 import {
   answerUnattended,
   areaMatches,
@@ -376,6 +410,7 @@ import {
 import type { Judge } from '../judge';
 import type { Logger } from '../log';
 import {
+  KEEP_NOT_OFFERED,
   mintSessionToken,
   parkedClaims,
   queuedBehind,
@@ -467,7 +502,7 @@ import {
 } from '../team';
 import { addedStepWhy, noteStepsAdded } from './steps-added';
 import { gateFacts } from './gate-facts';
-import { waitForForeignFiles } from './gate-foreign-hold';
+import { GATE_FILES_POLL_MS, waitForForeignFiles } from './gate-foreign-hold';
 import { foreignOwner, type GateHoldOf } from './gate-foreign-owner';
 import { gateReadGitState } from './gate-git-state';
 import {
@@ -669,6 +704,7 @@ export interface RunnerOptions {
     gateFiles(id: WorkstreamId, input: GateFilesWait): void;
     gateFix(id: WorkstreamId, input: GateFixWait): void;
     gateCrash(id: WorkstreamId, input: GateCrashWait): void;
+    gateUncommitted(id: WorkstreamId, paths: readonly string[]): void;
     endGate(id: WorkstreamId): void;
   };
   /** Brings a batch's base as origin has it now into its branch before each of its gates. */
@@ -1264,7 +1300,8 @@ interface Control {
   releaseHold: (() => void) | null;
   /**
    * While the gate is held, the files it still waits for other tasks to settle: empty for a hold on a fix
-   * task or a crash. Null while it is not held. In memory: a restart runs the gate again and reads afresh.
+   * task, a crash, or uncommitted files in the run's own claims. Null while it is not held. In memory: a
+   * restart runs the gate again and reads afresh.
    */
   gateHold: readonly string[] | null;
   /**
@@ -1309,8 +1346,27 @@ interface Control {
   done: Promise<void>;
 }
 
+/** What a run's commits and its send-backs of uncommitted files have done, in memory. */
+interface UncommittedAsks {
+  /** The newest commit record read. */
+  commitSeq: number;
+  /** The files, or directories holding them, its commits took since its last send-back. */
+  readonly taken: string[];
+  /** Its send-backs that used no attempt because no path was known to be the run's. */
+  unproven: number;
+}
+
+/** The band a session runs. `kept` is whether its conversation has kept its context once. */
+interface SessionBand {
+  readonly lines: BandLines;
+  state: BandState;
+  kept: boolean;
+}
+
 /** Per-session mutable state, kept in one object so callbacks and the event loop share it. */
 interface SessionState {
+  /** Chosen at the first context reading; null before it, and on the percent path. */
+  band: SessionBand | null;
   providerSessionId: string | null;
   handoffRequested: boolean;
   /**
@@ -1518,6 +1574,8 @@ export function createRunner(opts: RunnerOptions): Runner {
   const active = new Map<WorkstreamId, Control>();
   /** When each run's latest session may have written a file, as this process saw it. Lost on a restart. */
   const sessionWrites = new Map<WorkstreamId, SessionWrites>();
+  /** In memory like `sessionWrites`: a restart starts each run's again. */
+  const uncommittedAsks = new Map<WorkstreamId, UncommittedAsks>();
   /** Shares each Claude plan's usage meter among the sessions running on it (the meter is one number per plan). */
   const planMeter = createPlanMeter<SessionId>();
   let idleWaiters: (() => void)[] = [];
@@ -1803,12 +1861,17 @@ export function createRunner(opts: RunnerOptions): Runner {
     // then is it known whether there is a lane branch to name.
     opts.state.write((ctx) => {
       const cause = failureCauseLine(kind ?? null, blocked?.setup === true);
+      const said = builtNothingKind
+        ? `"${getTask(ctx.tx, row.taskId).title}" ended with no changes at all, so there is nothing to ship. Change the task to fix what blocked it, or drop it.`
+        : cause === null
+          ? reason
+          : `${reason}\n\n${cause}`;
+      // A conflict-resolving session's card says first which files it was to resolve and what it
+      // tried, and is the one card of that failure.
+      const attempt = row.batchId === null ? null : resolveAttempt(ctx.tx, row.batchId);
+      if (attempt !== null && row.batchId !== null) markResolveCarded(ctx, row.batchId);
       flagFailedRun(ctx, row, {
-        body: builtNothingKind
-          ? `"${getTask(ctx.tx, row.taskId).title}" ended with no changes at all, so there is nothing to ship. Change the task to fix what blocked it, or drop it.`
-          : cause === null
-            ? reason
-            : `${reason}\n\n${cause}`,
+        body: attempt === null ? said : `${attempt}\n\n${said}`,
         ...(builtNothingKind ? { title: reason } : {}),
         ...(blocker === null ? {} : { recommendation: OutOfMovesChoice.Change }),
         ...(options ? { options } : {}),
@@ -4730,6 +4793,8 @@ export function createRunner(opts: RunnerOptions): Runner {
           ...(action !== row.nextAction ? { nextAction: action } : {}),
         });
         recordEvalSnapshot(ctx, id, evalSnapshot);
+        // A resumed conversation that kept its context once is not offered the choice again.
+        if (typeof resumed?.keepReason === 'string') setKeepReason(ctx, s.id, resumed.keepReason);
         // The message the session starts from starts the page's turn, unless one is open.
         if (pass)
           startTurn(ctx, {
@@ -4763,11 +4828,19 @@ export function createRunner(opts: RunnerOptions): Runner {
       releaseStart();
       throw error;
     }
-    const writes = createSessionWrites(session.id, checkout);
+    const writes = createSessionWrites(
+      session.id,
+      checkout,
+      Date.now,
+      sessionWrites.get(id)?.runEdits,
+    );
     sessionWrites.set(id, writes);
+    // A commit whose finish an earlier session never reported came before every edit of this one.
+    takeCommits(id, writes);
 
     const abort = new AbortController();
     const st: SessionState = {
+      band: null,
       providerSessionId: resumeId,
       handoffRequested: false,
       handoffAskedByTool: false,
@@ -4815,17 +4888,41 @@ export function createRunner(opts: RunnerOptions): Runner {
       });
     };
     /**
-     * Records what a context reading measures, apart from the handoff it may ask for: the session's
-     * peak, the percent arm for a window too small for a band, and each line the workstream first
-     * crosses with what it had spent by then. Written only when one of them changed.
+     * Picks, at the session's first reading, whether it runs its workstream's band. True when the arm
+     * names a band this session can't run, so the workstream is marked percent.
      */
-    const recordContextMeasures = (reading: {
-      readonly totalTokens: number;
-      readonly maxTokens: number;
-    }): void => {
+    const chooseBand = (maxTokens: number): boolean => {
+      const arm = getWorkstreamRow(db, id).handoffArm;
+      if (!isBandArm(arm)) return false;
+      if (
+        !takesBand({
+          learns: learnsBand(project),
+          maxTokens,
+          pass: pass !== null || setupPass !== null,
+        })
+      )
+        return true;
+      const baselineTokens =
+        st.briefingBaselinePct === null ? null : (st.briefingBaselinePct / 100) * maxTokens;
+      st.band = {
+        lines: bandLines(BAND_ARMS[arm], baselineTokens),
+        state: BandState.Below,
+        kept: getSession(db, session.id).keepReason !== null,
+      };
+      return false;
+    };
+    /**
+     * Records what a context reading measures, apart from the handoff it may ask for: the session's
+     * peak, the percent arm for a workstream whose session runs no band, and each line the workstream
+     * first crosses with what it had spent by then. Written only when one of them changed.
+     */
+    const recordContextMeasures = (
+      reading: { readonly totalTokens: number; readonly maxTokens: number },
+      leftBand: boolean,
+    ): void => {
       const peakRose = st.peakContextTokens === null || reading.totalTokens > st.peakContextTokens;
-      const markArm =
-        !st.armMarked && reading.maxTokens > 0 && reading.maxTokens < BAND_MIN_WINDOW_TOKENS;
+      const smallWindow = reading.maxTokens > 0 && reading.maxTokens < BAND_MIN_WINDOW_TOKENS;
+      const markArm = !st.armMarked && (leftBand || smallWindow);
       const lines = linesNewlyCrossed(reading.totalTokens, st.crossed);
       if (!peakRose && !markArm && lines.length === 0) return;
       const peak = peakRose ? reading.totalTokens : st.peakContextTokens;
@@ -4993,7 +5090,25 @@ export function createRunner(opts: RunnerOptions): Runner {
           });
         }, YIELD_HANDOFF_MS);
       },
-      handoffCause: () => (st.handoffRequested ? st.handoffCause : null),
+      handoffCause: () => {
+        if (st.handoffRequested) return st.handoffCause;
+        // A session that kept its context and hands off early is still handing off for its context.
+        return st.band?.kept === true ? HandoffCause.Context : null;
+      },
+      checkpoint: (kind) => {
+        // A session with no band has no checkpoint.
+        if (!rulingBand()) return;
+        void reachCheckpoint(kind).catch((error: unknown) => {
+          log.warn({ err: error }, 'a checkpoint could not be read');
+        });
+      },
+      handoffWritten: () => {
+        // A session whose handoff is recorded is asked nothing more by its band.
+        const band = rulingBand();
+        if (band)
+          takeBandStep(band, bandStep(band.state, { kind: 'write_handoff' }), 'wrote its handoff');
+      },
+      keepContext: (reason) => keepContext(reason),
       // Codex's code mode answers a script text only, so the pictures a tool returned reach its model as a
       // message steered into the turn instead. The message carries 10db's own caption, never the tool's text:
       // that text can hold what a page or file says, and it already reaches the model as the tool's result.
@@ -5413,9 +5528,32 @@ export function createRunner(opts: RunnerOptions): Runner {
     };
     /** Whether the thread has been told this fresh session began. */
     let noticed = false;
-    /** Asks the session to hand off, once: its context filled, or its account neared its usage limit. */
-    const requestHandoff = (cause: HandoffCause, reason: string): void => {
-      if (st.handoffRequested || st.outcome) return;
+    /** Marks the session asked to hand off, and its workstream as handing off. */
+    const markAsked = (cause: HandoffCause, reason: string): void => {
+      st.handoffRequested = true;
+      st.handoffCause = cause;
+      opts.state.write((ctx) => {
+        if (getWorkstreamRow(ctx.tx, id).state === S.Running)
+          transitionWorkstream(ctx, id, { to: S.HandingOff, fence: ctl.fence, reason });
+      });
+    };
+    /**
+     * Asks the session to hand off, once: its context filled, or its account neared its usage limit.
+     * `editNudge` is what a session that edits is told.
+     */
+    const requestHandoff = (
+      cause: HandoffCause,
+      reason: string,
+      editNudge: string = NUDGES[cause].edit,
+    ): void => {
+      if (st.outcome) return;
+      // From an account's ask on, the percent rule's words tell the handoff and the band says no more,
+      // even when the band asked first: its keep would leave the session on the limited account.
+      if (cause === HandoffCause.Account && st.band) {
+        st.band.state = bandStep(st.band.state, { kind: 'account' }).next;
+        if (st.handoffRequested) st.handoffCause = HandoffCause.Account;
+      }
+      if (st.handoffRequested) return;
       // A pass task's session between turns is closed, not nudged: a nudge would be a turn nobody
       // wrote. Its next message starts a session where the project is then (Workbench spec §6.2).
       if (pass && !openPassTurn(db, task.id)) {
@@ -5425,15 +5563,97 @@ export function createRunner(opts: RunnerOptions): Runner {
         void handle.stop();
         return;
       }
-      st.handoffRequested = true;
-      st.handoffCause = cause;
-      opts.state.write((ctx) => {
-        if (getWorkstreamRow(ctx.tx, id).state === S.Running)
-          transitionWorkstream(ctx, id, { to: S.HandingOff, fence: ctl.fence, reason });
-      });
-      handle.send(readOnly ? NUDGES[cause].readOnly : NUDGES[cause].edit);
+      markAsked(cause, reason);
+      handle.send(readOnly ? NUDGES[cause].readOnly : editNudge);
     };
     ctl.requestHandoff = requestHandoff;
+
+    /** The band while it decides the session's handoff: an account's handoff runs without it. */
+    const rulingBand = (): SessionBand | null =>
+      st.handoffCause === HandoffCause.Account ? null : st.band;
+    /** Asks for the handoff now, whether or not the session was asked before, in `nudge`'s words. */
+    const askNow = (reason: string, nudge: string): void => {
+      if (!st.handoffRequested) markAsked(HandoffCause.Context, reason);
+      st.firmSent = true;
+      handle.send(nudge);
+    };
+    /**
+     * Moves the band to the step's state and does what the step asks. `why` is the reason of the
+     * handoff asked for, or the session's own for keeping its context.
+     */
+    const takeBandStep = (band: SessionBand, step: BandStep, why: string): void => {
+      if (st.outcome) return;
+      band.state = step.next;
+      switch (step.action) {
+        case BandAction.SoftNudge:
+          requestHandoff(HandoffCause.Context, why, bandSoftNudge(band.lines));
+          return;
+        case BandAction.FirmNudge:
+          askNow(why, bandFirmNudge(band.lines));
+          return;
+        case BandAction.StopNudge:
+          askNow(why, HANDOFF_FIRM_NUDGE);
+          return;
+        case BandAction.Keep:
+          opts.state.write((ctx) => {
+            setKeepReason(ctx, session.id, why);
+            if (getWorkstreamRow(ctx.tx, id).state === S.HandingOff)
+              transitionWorkstream(ctx, id, {
+                to: S.Running,
+                fence: ctl.fence,
+                reason: 'kept its context',
+              });
+          });
+          st.handoffRequested = false;
+          st.firmSent = false;
+          band.kept = true;
+          return;
+        case BandAction.RefuseKeep:
+        case BandAction.None:
+          return;
+      }
+    };
+    /**
+     * A commit is a checkpoint only when it left nothing of the session's uncommitted. Reading that
+     * takes a while, so the session is looked at again as it is once git answers.
+     */
+    const reachCheckpoint = async (kind: CheckpointKind): Promise<void> => {
+      if (
+        kind === CheckpointKind.Commit &&
+        (await claimedChanges(getWorkstreamRow(db, id))).length > 0
+      )
+        return;
+      const band = rulingBand();
+      if (!band || !opts.live.get(session.id)) return;
+      takeBandStep(band, bandStep(band.state, { kind: 'checkpoint' }), `${kind} checkpoint`);
+    };
+    const keepContext = (reason: string): KeepAnswer => {
+      const band = rulingBand();
+      if (!band || st.outcome) return KEEP_NOT_OFFERED;
+      const keptBefore = getSession(db, session.id).keepReason !== null;
+      const step = bandStep(band.state, { kind: 'keep', keptBefore });
+      if (step.action !== BandAction.Keep) return keptBefore ? BAND_KEPT_BEFORE : KEEP_NOT_OFFERED;
+      takeBandStep(band, step, reason);
+      return bandKeptAnswer(band.lines);
+    };
+    /**
+     * The firm nudge owed to a turn that ended with its handoff unwritten, or null when none is. A
+     * band owes one only where its own rule says so.
+     */
+    const turnEndNudge = (): (() => void) | null => {
+      if (!st.handoffRequested || st.firmSent) return null;
+      const band = rulingBand();
+      if (!band)
+        return () => {
+          st.firmSent = true;
+          handle.send(NUDGES[st.handoffCause].firm);
+        };
+      const step = bandStep(band.state, { kind: 'turn_end' });
+      if (step.action !== BandAction.FirmNudge) return null;
+      return () => {
+        takeBandStep(band, step, 'turn ended with no handoff');
+      };
+    };
 
     /** Ids of the tool calls the live line has named, so each is named once; the newest are kept. */
     const seenCalls = new Set<string>();
@@ -5610,6 +5830,8 @@ export function createRunner(opts: RunnerOptions): Runner {
             log.debug(streamEventLogFields(event), 'session stream event');
             items?.recorder.record(event);
             writes.call(event.call);
+            // Here, in the stream's order, so an edit after the commit shows its file is the run's again.
+            if (isFinishedCommit(event.call)) takeCommits(id, writes);
             // A call is the live line's once, when first seen: a Codex command reports each piece of output.
             if (seenCalls.has(event.call.id)) break;
             seenCalls.add(event.call.id);
@@ -5646,6 +5868,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             // also checks the run's fence, so a repeat checks it with a read: a session a newer
             // lease fenced off is noticed on its next reading, changed or not.
             let changed = st.contextPct !== event.percentage;
+            const first = st.contextPct === null;
             if (!changed && getWorkstreamRow(db, id).fence !== ctl.fence)
               throw new StaleFenceError(id);
             st.contextPct = event.percentage;
@@ -5668,18 +5891,35 @@ export function createRunner(opts: RunnerOptions): Runner {
                   data: { workstreamId: id, percentage: event.percentage },
                 });
               });
-            // Only a briefing can start near the line, so only a conversation that began from one has
-            // its working room measured from the baseline; a resumed session hands off where the
-            // conversation it continues would.
-            const { handoffAt, nudgeAt } =
-              setupPass === null ? handoffLines(project, st.briefingBaselinePct) : SETUP_LANE_LINES;
-            if (!st.handoffRequested && event.percentage >= handoffAt) {
-              requestHandoff('context', `context at ${String(event.percentage)}%`);
-            } else if (st.handoffRequested && !st.firmSent && event.percentage >= nudgeAt) {
-              st.firmSent = true;
-              handle.send(NUDGES[st.handoffCause].firm);
+            // The first reading says how large the window is, so it settles how the session is told.
+            const leftBand = first && chooseBand(event.maxTokens);
+            const band = rulingBand();
+            if (band) {
+              const line = bandLine(band.lines, event.totalTokens);
+              takeBandStep(
+                band,
+                // A resumed session's first reading restores its band from where it stands.
+                first
+                  ? restoredBand(line, band.kept)
+                  : bandStep(band.state, { kind: 'reading', line }),
+                `context at ${String(event.percentage)}%`,
+              );
+            } else {
+              // Only a briefing can start near the line, so only a conversation that began from one
+              // has its working room measured from the baseline; a resumed session hands off where
+              // the conversation it continues would.
+              const { handoffAt, nudgeAt } =
+                setupPass === null
+                  ? handoffLines(project, st.briefingBaselinePct)
+                  : SETUP_LANE_LINES;
+              if (!st.handoffRequested && event.percentage >= handoffAt) {
+                requestHandoff('context', `context at ${String(event.percentage)}%`);
+              } else if (st.handoffRequested && !st.firmSent && event.percentage >= nudgeAt) {
+                st.firmSent = true;
+                handle.send(NUDGES[st.handoffCause].firm);
+              }
             }
-            recordContextMeasures(event);
+            recordContextMeasures(event, leftBand);
             break;
           }
           case 'usage':
@@ -5870,6 +6110,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               break;
             }
             const resumed = ctl.skipResumes.get(row.stepIndex) ?? 0;
+            const owedNudge = turnEndNudge();
             if (
               turnSkips !== null &&
               turnSkips.last !== null &&
@@ -5890,9 +6131,8 @@ export function createRunner(opts: RunnerOptions): Runner {
               ctl.unaskedHandoffs = unasked?.run ?? null;
               st.outcome = { kind: 'handoff', handoffId: recorded.id };
               await handle.stop();
-            } else if (st.handoffRequested && !st.firmSent) {
-              st.firmSent = true;
-              handle.send(NUDGES[st.handoffCause].firm);
+            } else if (owedNudge) {
+              owedNudge();
             } else if (
               st.backgroundTasks.length > 0 &&
               !(readOnly
@@ -6239,19 +6479,54 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
+   * Whether no path of `paths` is known to be the run's own work: the run is in the project's own
+   * folder, where others write too, and no finished edit of its sessions named any of them. After a
+   * restart nothing is known to be.
+   */
+  function noneKnownOwn(row: WorkstreamRow, paths: readonly string[]): boolean {
+    if (checkoutOf(db, row) !== getProject(db, row.projectId).repoPath) return false;
+    const edits = sessionWrites.get(row.id)?.runEdits;
+    return !paths.some((path) => edits?.has(path) === true);
+  }
+
+  function asksOf(id: WorkstreamId): UncommittedAsks {
+    const known = uncommittedAsks.get(id);
+    if (known !== undefined) return known;
+    // A commit recorded before this process watched the run took no edit it knows of.
+    const asks: UncommittedAsks = { commitSeq: latestEventSeq(db), taken: [], unproven: 0 };
+    uncommittedAsks.set(id, asks);
+    return asks;
+  }
+
+  /** Takes the paths of the run's commits recorded since the last call of this. */
+  function takeCommits(id: WorkstreamId, writes: SessionWrites): void {
+    const asks = asksOf(id);
+    for (const { seq, paths } of listWorkstreamCommitPaths(db, id, asks.commitSeq)) {
+      asks.commitSeq = seq;
+      const parsed = McpToolInputs.commit.shape.paths.safeParse(paths);
+      if (parsed.success) asks.taken.push(...writes.committed(parsed.data));
+    }
+  }
+
+  /**
    * A write step that ends with changes in its claims uncommitted goes back to the same step, which
    * commits them. The gate tests what is committed, so it does not run on this attempt. A send-back of
-   * only another writer's new edits (`anotherWritersRound`) does not count toward the retry limit.
+   * only another writer's new edits (`anotherWritersRound`) does not count toward the retry limit,
+   * and neither does one where no path is known to be the run's own (`noneKnownOwn`), which never
+   * fails the run. Such a round is sent while the last send-back left a path unasked about, in case a
+   * command of the run's own wrote it, `FREE_UNPROVEN_ROUNDS` times a run at most. Answers false,
+   * changing nothing, for one past that: the run waits instead (`holdUncommitted`).
    */
   function sendBackUncommitted(
     id: WorkstreamId,
     ctl: Control,
     row: WorkstreamRow,
     paths: readonly string[],
-  ): void {
+  ): boolean {
+    const previous = row.nextAction.kind === 'verify' ? (row.nextAction.sentBack ?? null) : null;
     // Another writer's new edits in a shared checkout are no failed attempt of the step's.
     const free = anotherWritersRound({
-      previous: row.nextAction.kind === 'verify' ? (row.nextAction.sentBack ?? null) : null,
+      previous,
       paths,
       record: getTaskStartDirt(db, row.taskId),
       lastSession: listSessions(db, id).at(-1)?.id ?? null,
@@ -6260,8 +6535,16 @@ export function createRunner(opts: RunnerOptions): Runner {
           (McpToolOutputs.report_deviation.safeParse(result).data?.leftUncommitted.length ?? 0) > 0,
       ).length,
     });
-    const attempt = free ? row.attempt : row.attempt + 1;
-    if (attempt > opts.limits.maxFixAttempts) {
+    const unproven = noneKnownOwn(row, paths);
+    const asks = asksOf(id);
+    // A path the last send-back named, and no commit has taken since, was already asked about.
+    const allAsked =
+      previous !== null &&
+      paths.every((path) => previous.includes(path) && !takesPath(asks.taken, path));
+    const unprovenRound = unproven && !free;
+    if (unprovenRound && (allAsked || asks.unproven >= FREE_UNPROVEN_ROUNDS)) return false;
+    const attempt = free || unproven ? row.attempt : row.attempt + 1;
+    if (!unproven && attempt > opts.limits.maxFixAttempts) {
       fail(
         id,
         ctl.fence,
@@ -6272,7 +6555,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         undefined,
         true,
       );
-      return;
+      return true;
     }
     opts.state.write((ctx) => {
       transitionWorkstream(ctx, id, {
@@ -6283,6 +6566,66 @@ export function createRunner(opts: RunnerOptions): Runner {
       });
       clearLease(ctx, id);
     });
+    asks.taken.length = 0;
+    if (unprovenRound) asks.unproven += 1;
+    return true;
+  }
+
+  /**
+   * Files uncommitted in the run's claims in the shared folder, none known to be its own, which its
+   * session was already sent back for. Another send-back would only spend a session on files that
+   * may not be its to commit, and a failure would charge it for another's work, so the run stays
+   * Verifying with no attempt used, says why, and waits until each of `paths` is committed,
+   * reverted or set aside as another writer's. Answers whether to verify again; false for a stop,
+   * which has been dealt with (a cancel) or leaves the run Verifying for recovery to run again.
+   */
+  async function holdUncommitted(
+    id: WorkstreamId,
+    ctl: Control,
+    row: WorkstreamRow,
+    paths: readonly string[],
+  ): Promise<boolean> {
+    const abort = new AbortController();
+    ctl.gateAbort = abort;
+    if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) abort.abort();
+    // A held gate with no session settles nothing, so no other held gate may wait on this run.
+    ctl.gateHold = [];
+    try {
+      opts.gateWaits?.gateUncommitted(id, paths);
+      opts.inbox.notice({
+        tier: CardTier.Notice,
+        projectId: row.projectId,
+        taskId: row.taskId,
+        key: `uncommitted-held:${id}`,
+        tone: 'warning',
+        line: `${getTask(db, row.taskId).title} waits on uncommitted files in Your Folder`,
+        body: [
+          'These files in its claims are uncommitted, and 10db can’t tell that this task wrote them: none of its edits named them. Another task, you, or a run that has ended may have left them.',
+          ...paths.slice(0, NOTICE_PATHS_LISTED),
+          ...(paths.length > NOTICE_PATHS_LISTED
+            ? [`and ${String(paths.length - NOTICE_PATHS_LISTED)} more`]
+            : []),
+          'The task loses no attempt for them. It goes on by itself once each is committed or reverted, or is written to again while the task waits, which shows it is another writer’s.',
+        ].join('\n'),
+      });
+      let settled = false;
+      while (!settled && (await pause(opts.clock, GATE_FILES_POLL_MS, abort.signal))) {
+        // A folder git can't read settles nothing.
+        const changed = await claimedChanges(row).catch(() => null);
+        if (changed === null || abort.signal.aborted) continue;
+        const left = new Set(withoutOthersWrites(row, changed));
+        settled = !paths.some((path) => left.has(path));
+      }
+      if (stopRequested(ctl) === 'cancelled') {
+        cancelNow(id, ctl.fence);
+        return false;
+      }
+      return settled && !leavesStateAlone(stopRequested(ctl));
+    } finally {
+      ctl.gateAbort = null;
+      ctl.gateHold = null;
+      opts.gateWaits?.endGate(id);
+    }
   }
 
   /**
@@ -6979,7 +7322,8 @@ export function createRunner(opts: RunnerOptions): Runner {
     }
     const uncommitted = withoutOthersWrites(row, changed);
     if (uncommitted.length > 0) {
-      sendBackUncommitted(id, ctl, row, uncommitted);
+      if (sendBackUncommitted(id, ctl, row, uncommitted)) return;
+      if (await holdUncommitted(id, ctl, row, uncommitted)) await verify(id, ctl, asked);
       return;
     }
     // A project with a pre-check (pull request delivery) has each step checked by it, and the ship
@@ -7789,16 +8133,20 @@ export function createRunner(opts: RunnerOptions): Runner {
    * commits takes the base by 10db's base merge. A lane that already ran a session keeps its copy:
    * its changes are in it. What kept the base out is a notice on the batch, never a stop to the lane.
    * Stopped like a gate is.
+   *
+   * True when the run was failed instead: a session made to resolve a conflict git can't lay out as
+   * markers has nothing it can resolve.
    */
-  async function baseFirst(id: WorkstreamId, ctl: Control): Promise<void> {
+  async function baseFirst(id: WorkstreamId, ctl: Control): Promise<boolean> {
     const row = getWorkstreamRow(db, id);
-    if (row.batchId === null || row.baseHead !== null) return;
-    if (row.nextAction.kind === 'verify' || row.state === S.Verifying) return;
+    if (row.batchId === null || row.baseHead !== null) return false;
+    if (row.nextAction.kind === 'verify' || row.state === S.Verifying) return false;
     const abort = new AbortController();
     ctl.gateAbort = abort;
     if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) abort.abort();
+    let update: BaseUpdate | null = null;
     try {
-      await opts.baseUpdates.atLaunch(row.batchId, abort.signal);
+      update = await opts.baseUpdates.atLaunch(row.batchId, abort.signal);
     } catch (error) {
       opts.logger.warn(
         { workstreamId: id, err: error instanceof Error ? error.message : String(error) },
@@ -7807,6 +8155,19 @@ export function createRunner(opts: RunnerOptions): Runner {
     } finally {
       ctl.gateAbort = null;
     }
+    const held =
+      update?.kind === 'not_merged' && update.held?.reason === 'conflict' ? update.held : null;
+    if (held === null || stopRequested(ctl) !== null) return false;
+    if (resolveAttempt(db, row.batchId) === null) return false;
+    opts.state.write((ctx) => {
+      transitionWorkstream(ctx, id, {
+        to: S.Verifying,
+        fence: ctl.fence,
+        reason: 'the conflict with the base cannot be laid out for a session',
+      });
+    });
+    failForUnmergedBase(id, ctl, held.paths);
+    return true;
   }
 
   /**
@@ -7917,7 +8278,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       } else {
         // A pass's branch takes no base and runs no migrations step: its work lands at its close.
         await setAsideWritesBetweenSessions(id);
-        await baseFirst(id, ctl);
+        if (await baseFirst(id, ctl)) return;
         if (await migrationsBaseFirst(id, ctl)) return;
         // A run that waits its turn puts nothing back: its work stays saved, and the sweep owes it a yield.
         const first = getWorkstreamRow(db, id);

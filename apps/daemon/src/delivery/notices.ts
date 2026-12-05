@@ -1025,6 +1025,20 @@ export const updateNotices = {
     line: `Pull request conflicts with ${batch.baseBranch}; 10db merges it after the CI fix ends`,
     body: `${batch.baseBranch} on origin changed files in ways that conflict with the pull request${batch.prUrl === null ? '' : ` (${batch.prUrl})`}. A CI fix of it is still running in a checkout that holds the branch, so 10db can't merge ${batch.baseBranch} into it yet.\n\n10db tries again once that fix ends, and raises a card if it can't settle the conflict.`,
   }),
+  /** The pull request conflicts, and a session 10db started is resolving it. */
+  resolving: (batch: BatchDto): Notice => ({
+    key: NOTICE_KEY.baseConflict,
+    tone: 'warning',
+    line: `Pull request conflicts with ${batch.baseBranch}; a session is resolving it`,
+    body: `${batch.baseBranch} on origin changed files in ways that conflict with the pull request${batch.prUrl === null ? '' : ` (${batch.prUrl})`}, and git could not merge them by itself, so 10db started a session to resolve them. 10db pushes what it resolves, and raises a card only if it can't.`,
+  }),
+  /** A session resolved the conflict and 10db pushed it onto the pull request. */
+  resolved: (batch: BatchDto, paths: readonly string[]): Notice => ({
+    key: NOTICE_KEY.update,
+    tone: 'info',
+    line: `A session merged ${batch.baseBranch} into the pull request, resolving ${shortPaths(paths)}`,
+    body: `The pull request${batch.prUrl === null ? '' : ` (${batch.prUrl})`} conflicted with ${batch.baseBranch} in files git could not merge. A session resolved them, and 10db pushed the merge onto the pull request:\n${listPaths(paths)}\n\nThe pull request merges once GitHub has checked the new head.`,
+  }),
   /** 10db merged the base into the pull request because its head got none of the checks GitHub requires. */
   restarted: (
     batch: BatchDto,

@@ -17,6 +17,7 @@ import {
   insertTask,
   listWorkstreams,
   patchBatch,
+  type DbReader,
 } from '@10db/db';
 import { GhError, GhFailure } from '../github';
 import { insertPlannedWorkstream, planForStart } from '../team';
@@ -32,8 +33,16 @@ import {
   type CiFixJob,
   type CiFixOther,
 } from './ci-fix-text';
+import { endSupersededResolves } from './conflict-resolve-end';
+import { resolveStanding, ResolveStanding } from './conflict-resolve-state';
 import { ghCall, type DeliveryContext } from './context';
-import { fixesOf, patchCiOutOfMoves, readCiOutOfMoves, stopCiFixing } from './ci-stop';
+import {
+  ciFixesOf,
+  patchCiOutOfMoves,
+  readCiOutOfMoves,
+  resolvesOf,
+  stopCiFixing,
+} from './ci-stop';
 import { jobKey, JobQueue } from './jobs';
 import { cutWorktree } from './worktree-cut';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
@@ -74,10 +83,19 @@ export async function startCiFix(input: {
   const root = getBatch(db, input.root.id);
   const { branch, prUrl, repo } = root;
   if (head === null || branch === null || prUrl === null || repo === null) return false;
+  // A session that failed resolving a conflict on an earlier commit gives up the branch first.
+  await ctx.git.operation(() => endSupersededResolves(ctx, root, head, signal));
+  // A session resolving a conflict with the base is on the branch, and the head it was made for
+  // takes no second fix batch: neither counts against the CI fixes, and both are waited for.
+  const resolving = (reader: DbReader, of: BatchDto): boolean =>
+    resolvesOf(reader, of).some(
+      (fix) => resolveStanding(reader, fix) === ResolveStanding.Running || fix.ciFixHead === head,
+    );
+  if (resolving(db, root)) return false;
   const action = ciFailureAction(
     root,
     required,
-    fixesOf(db, root),
+    ciFixesOf(db, root),
     head,
     readCiOutOfMoves(db, root.id).ignoreFixesBefore,
   );
@@ -155,8 +173,9 @@ export async function startCiFix(input: {
     const now = getBatch(w.tx, root.id);
     const stored = readCiOutOfMoves(w.tx, now.id);
     if (
-      ciFailureAction(now, required, fixesOf(w.tx, now), head, stored.ignoreFixesBefore).kind !==
-      'fix'
+      resolving(w.tx, now) ||
+      ciFailureAction(now, required, ciFixesOf(w.tx, now), head, stored.ignoreFixesBefore).kind !==
+        'fix'
     )
       return null;
     const project = getProject(w.tx, now.projectId);
