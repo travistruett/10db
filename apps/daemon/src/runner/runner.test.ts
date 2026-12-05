@@ -119,6 +119,7 @@ import { startWait } from './start-wait';
 import {
   BACKGROUND_DONE_NUDGE,
   BACKGROUND_DONE_NUDGE_READ_ONLY,
+  HANDOFF_FIRM_NUDGE,
   HANDOFF_NUDGE,
   HANDOFF_NUDGE_ACCOUNT,
   RESULT_NUDGE,
@@ -126,7 +127,7 @@ import {
 import { accountItemLabel, createLauncher } from '../environment';
 import { createEventBus } from '../events';
 import { createFolderHold } from '../folder-hold';
-import { recordBreak } from '../mcp';
+import { KEEP_NOT_OFFERED, recordBreak } from '../mcp';
 import { createQueueWaits, createScheduler } from '../scheduler';
 import { GATE_FILES_POLL_MS } from './gate-foreign-hold';
 import { insertPlannedWorkstream, planForStart, startTaskWithPlan } from '../team';
@@ -1306,6 +1307,208 @@ describe('runner', () => {
       expect(text).toContain('Read: /etc/hosts');
       expect(text).not.toContain(worktreeRoot);
     }
+  });
+
+  // A 30/40 project's lane on a 1M window runs its band in place of the percent rule.
+  describe('hands off inside a band on a 1M window', () => {
+    const at = (percentage: number) => ({
+      do: 'context' as const,
+      percentage,
+      maxTokens: 1_000_000,
+    });
+    const keep = (opId: string, reason: string) => ({
+      do: 'mcp' as const,
+      tool: 'keep_context',
+      args: { opId, reason },
+    });
+    const awaitNudge = (contains: string) => ({ do: 'await_message' as const, contains });
+    const handOff = (opId: string) => [
+      { do: 'mcp' as const, tool: 'write_handoff', args: handoffArgs(opId, 'Keep going') },
+      turn,
+    ];
+    const finish = [write('src/api/c.txt'), commit('op-band-099', ['src/api/c.txt']), turn];
+    const sentTo = (sessionId: string | undefined) =>
+      engine.adapter.sent.filter((m) => m.sessionId === sessionId).map((m) => m.text);
+    const keepAnswers = () =>
+      engine.adapter.observations
+        .filter((o) => o.kind === 'mcp_result' && o.detail['tool'] === 'keep_context')
+        .map((o) => McpToolOutputs.keep_context.parse(JSON.parse(String(o.detail['text']))));
+
+    it('waits for a clean commit past the soft line, keeps the context once at the firm line, and stops at the stop line', async () => {
+      engine = await createTestEngine(
+        {
+          Alpha: [
+            [
+              at(31),
+              write('src/api/a.txt'),
+              write('src/api/b.txt'),
+              commit('op-band-001', ['src/api/a.txt']),
+              commit('op-band-002', ['src/api/b.txt']),
+              awaitNudge('reached a checkpoint'),
+              turn,
+              awaitNudge('keep_context'),
+              keep('op-keep-001', 'a debugging thread'),
+              keep('op-keep-002', 'another reason'),
+              at(40),
+              awaitNudge('almost full'),
+              ...handOff('op-band-handoff'),
+            ],
+            finish,
+          ],
+        },
+        { handoffPct: 30, nudgePct: 40 },
+      );
+      const { workstream } = engine.addTask('Alpha');
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+
+      expect(ws(workstream.id).state).toBe('DONE');
+      const rows = listSessions(engine.store.db, workstream.id);
+      expect(rows.map((r) => r.exitReason)).toEqual(['handoff', 'step_done']);
+      expect(rows.map((r) => r.keepReason)).toEqual(['a debugging thread', null]);
+      expect(sentTo(rows[0]?.id)).toEqual([
+        expect.stringContaining('past 300k and you have reached a checkpoint'),
+        expect.stringMatching(/past 380k.*keep_context.*by 400k/),
+        HANDOFF_FIRM_NUDGE,
+      ]);
+      const [kept, refused] = keepAnswers();
+      expect(kept).toEqual({ kept: true, message: '10db: go on. You will hand off by 400k.' });
+      expect(refused?.kept).toBe(false);
+      expect(refused?.message).toContain('already kept');
+      // Nothing was asked of it at 310k or on the commit that left a file uncommitted.
+      const events = listEventsAfter(engine.store.db, 0, 1000);
+      const commits = events.flatMap((e, i) => (e.type === 'commit.recorded' ? [i] : []));
+      const asked = events.findIndex(
+        (e) => e.type === 'workstream.changed' && e.data['to'] === 'HANDING_OFF',
+      );
+      expect(asked).toBeGreaterThan(commits[1] ?? Number.POSITIVE_INFINITY);
+      expect(
+        transitions(workstream.id)
+          .filter((t) => t === 'RUNNING->HANDING_OFF' || t === 'HANDING_OFF->RUNNING')
+          .slice(0, 3),
+      ).toEqual(['RUNNING->HANDING_OFF', 'HANDING_OFF->RUNNING', 'RUNNING->HANDING_OFF']);
+    });
+
+    it('brings a kept conversation back kept after a crash, with no second keep, and still stops it at the stop line', async () => {
+      engine = await createTestEngine(
+        {
+          Alpha: [
+            [
+              at(38),
+              awaitNudge('keep_context'),
+              keep('op-keep-001', 'a half-built model'),
+              { do: 'crash', message: 'boom' },
+            ],
+            [
+              at(39),
+              { do: 'await_signal', name: 'first-reading' },
+              keep('op-keep-002', 'once more'),
+              at(40),
+              awaitNudge('almost full'),
+              ...handOff('op-band-handoff'),
+            ],
+            finish,
+          ],
+        },
+        { handoffPct: 30, nudgePct: 40 },
+      );
+      const { workstream } = engine.addTask('Alpha');
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+      expect(ws(workstream.id).state).toBe('QUEUED');
+      engine.launch(workstream.id);
+      await waitFor(() => listSessions(engine.store.db, workstream.id)[1]?.contextPct === 39);
+      engine.adapter.signal('first-reading');
+      await engine.runner.idle();
+
+      expect(ws(workstream.id).state).toBe('DONE');
+      const rows = listSessions(engine.store.db, workstream.id);
+      expect(engine.adapter.prompts[1]).toMatchObject({ resume: rows[0]?.providerSessionId });
+      expect(rows.map((r) => r.keepReason)).toEqual([
+        'a half-built model',
+        'a half-built model',
+        null,
+      ]);
+      expect(sentTo(rows[1]?.id)).toEqual([HANDOFF_FIRM_NUDGE]);
+      expect(keepAnswers().map((a) => a.kept)).toEqual([true, false]);
+    });
+
+    it('refuses a keep once the account asks for the handoff after the band did', async () => {
+      engine = await createTestEngine(
+        {
+          Alpha: [
+            [
+              at(38),
+              awaitNudge('keep_context'),
+              {
+                do: 'rate_limit',
+                status: 'allowed_warning',
+                resetsInSeconds: 3600,
+                utilization: 0.96,
+                limitType: 'five_hour',
+              },
+              keep('op-keep-001', 'a debugging thread'),
+              ...handOff('op-band-handoff'),
+            ],
+            finish,
+          ],
+        },
+        { handoffPct: 30, nudgePct: 40 },
+      );
+      const fallback = seedAccount(engine.store, {
+        kind: 'claude_subscription',
+        label: 'Second plan',
+      });
+      engine.state.write((ctx) =>
+        patchAccount(ctx, fallback.id, { expectedIdentity: 'second@example.com' }),
+      );
+      engine.state.write((ctx) =>
+        patchProject(ctx, engine.project.id, { fallbackAccountId: fallback.id }),
+      );
+      const { workstream } = engine.addTask('Alpha');
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+
+      expect(ws(workstream.id).state).toBe('DONE');
+      expect(keepAnswers()).toEqual([KEEP_NOT_OFFERED]);
+      const rows = listSessions(engine.store.db, workstream.id);
+      expect(rows.map((r) => r.keepReason)).toEqual([null, null]);
+      expect(rows.map((r) => r.accountId)).toEqual([engine.project.accountId, fallback.id]);
+    });
+
+    it('still stops a lane at the stop line after the server refused its write_handoff', async () => {
+      engine = await createTestEngine(
+        {
+          Alpha: [
+            [
+              at(31),
+              // An opId under 8 characters fails the tool's input schema, so no handoff is written.
+              { do: 'mcp', tool: 'write_handoff', args: handoffArgs('short', 'Keep going') },
+              at(40),
+              { do: 'await_signal', name: 'stop-reading' },
+              ...handOff('op-band-handoff'),
+            ],
+            finish,
+          ],
+        },
+        { handoffPct: 30, nudgePct: 40 },
+      );
+      const { workstream } = engine.addTask('Alpha');
+      engine.launch(workstream.id);
+      await waitFor(() => listSessions(engine.store.db, workstream.id)[0]?.contextPct === 40);
+      engine.adapter.signal('stop-reading');
+      await engine.runner.idle();
+
+      expect(ws(workstream.id).state).toBe('DONE');
+      expect(
+        engine.adapter.observations
+          .filter((o) => o.kind === 'mcp_result' && o.detail['tool'] === 'write_handoff')
+          .map((o) => o.detail['isError']),
+      ).toEqual([true, false]);
+      const rows = listSessions(engine.store.db, workstream.id);
+      expect(rows.map((r) => r.exitReason)).toEqual(['handoff', 'step_done']);
+      expect(sentTo(rows[0]?.id)).toEqual([HANDOFF_FIRM_NUDGE]);
+    });
   });
 
   // A resumed session carries its whole conversation, so it hands off where that conversation would:
@@ -4418,8 +4621,8 @@ describe('a step that ends with changes in its claims', () => {
         kind: 'uncommitted',
         paths: [`src/api/builder-${String(n)}.txt`],
       });
-      // Only the first send-back, which nobody had answered yet, counts.
-      expect(ws(workstream.id).attempt).toBe(1);
+      // None of them counts: the run's edits named no builder's file.
+      expect(ws(workstream.id).attempt).toBe(0);
       engine.launch(workstream.id);
     }
     await waitFor(() => paused(5) || undefined);
@@ -4539,6 +4742,74 @@ describe('a step that ends with changes in its claims', () => {
       },
     ]);
     expect(noticesPosted(engine.store.db)[0]?.body).toContain('src/api/theirs.txt');
+  });
+
+  // Value: protects=a run in Your folder is never failed at its retry limit for a file none of its
+  // edits since its last commit of it named, and asks about it once before it waits;
+  // fails_when=verify charges attempts for another writer's change that its time can't clear, waits
+  // on a file no send-back asked about, or stops waiting while the file is still uncommitted;
+  // why_new=escaped bug: two Ampsio tasks failed retry_limit on 2026-12-03 for another lane's files;
+  // no_claim=a run that also has its own edit uncommitted, which is charged as ever.
+  it("asks once, then waits with no further attempt used and says why, on files it did not write, though a command it left running hides the writer's time", async () => {
+    engine = await createTestEngine({
+      Alpha: [
+        [write('src/api/a.txt'), turn],
+        [
+          commit('op-waits-0001', ['src/api/a.txt']),
+          { do: 'background', tasks: ['dev server'] },
+          { do: 'await_signal', name: 'another-writes' },
+          { do: 'background', tasks: [] },
+          turn,
+        ],
+        [turn],
+        [turn],
+      ],
+    });
+    const { workstream } = engine.addTask('Alpha');
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    // Its own edit, left uncommitted: charged.
+    expect(ws(workstream.id)).toMatchObject({
+      attempt: 1,
+      nextAction: { kind: 'uncommitted', paths: ['src/api/a.txt'] },
+    });
+
+    engine.launch(workstream.id);
+    await waitFor(
+      () =>
+        engine.adapter.observations.some(
+          (o) => o.kind === 'mcp_result' && o.detail['tool'] === 'commit',
+        ) || undefined,
+    );
+    // Another writer adds a file, and changes the one this run edited and has committed.
+    writeFileSync(join(engine.repoPath, 'src/api/theirs.txt'), 'theirs');
+    writeFileSync(join(engine.repoPath, 'src/api/a.txt'), 'theirs');
+    engine.adapter.signal('another-writes');
+    await engine.runner.idle();
+    // Neither is charged, and the session is asked once, in case a command of its own wrote them.
+    expect(ws(workstream.id)).toMatchObject({
+      state: 'QUEUED',
+      attempt: 1,
+      nextAction: { kind: 'uncommitted', paths: ['src/api/a.txt', 'src/api/theirs.txt'] },
+    });
+
+    engine.launch(workstream.id);
+    const held = () =>
+      noticesPosted(engine.store.db).find((n) => n.key === `uncommitted-held:${workstream.id}`);
+    await waitFor(() => held() ?? (ws(workstream.id).state === 'QUEUED' || undefined));
+    expect(ws(workstream.id)).toMatchObject({ state: 'VERIFYING', attempt: 1 });
+    expect(held()?.body).toContain('src/api/theirs.txt');
+    // With no session it settles nothing, so no held gate may take it for an owner and wait on it.
+    expect(engine.runner.gateHoldOf(workstream.id)).toEqual([]);
+
+    rmSync(join(engine.repoPath, 'src/api/theirs.txt'));
+    // Back to what the run committed.
+    writeFileSync(join(engine.repoPath, 'src/api/a.txt'), 'x');
+    await waitFor(() => {
+      engine.clock.advance(GATE_FILES_POLL_MS);
+      return ws(workstream.id).state === 'DONE' || undefined;
+    });
+    expect(ws(workstream.id).attempt).toBe(1);
   });
 
   it('keeps charging a task with its own uncommitted change when it ran before its start was recorded', async () => {
@@ -8564,6 +8835,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
           gateFiles: (id, input) => held.waits?.gateFiles(id, input),
           gateFix: (id, input) => held.waits?.gateFix(id, input),
           gateCrash: (id, input) => held.waits?.gateCrash(id, input),
+          gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
           endGate: (id) => held.waits?.endGate(id),
         },
       },
@@ -8675,6 +8947,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
           gateFiles: (id, input) => held.waits?.gateFiles(id, input),
           gateFix: (id, input) => held.waits?.gateFix(id, input),
           gateCrash: (id, input) => held.waits?.gateCrash(id, input),
+          gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
           endGate: (id) => held.waits?.endGate(id),
         },
       },

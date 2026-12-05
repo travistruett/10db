@@ -15,6 +15,7 @@ import {
   type EvidenceDto,
   type HandoffDto,
   type ImplementationReport,
+  type KeepAnswer,
   type NextAction,
   Provider,
   type StepResult,
@@ -23,6 +24,7 @@ import {
   Verdict,
 } from '@10db/contracts';
 import { quotedWords, renderDecisionIndex, renderDecisions, renderRules } from '../knowledge';
+import type { BandLines } from '../runner';
 import { isOutsideCopy } from '../sandbox';
 import { attachmentsSection, type AttachmentsBrief } from './attachments-text';
 import { failedSteps } from './failed-steps';
@@ -320,6 +322,30 @@ export const HANDOFF_NUDGE =
 
 export const HANDOFF_FIRM_NUDGE =
   '10db: your context is almost full. Call write_handoff now and end your turn.';
+
+/** A band's lines as its nudges name them: whole thousands of tokens. */
+const inThousands = (tokens: number): string => `${String(Math.round(tokens / 1000))}k`;
+
+/** The edit soft nudge at a checkpoint past the soft line. */
+export function bandSoftNudge(lines: BandLines): string {
+  return `10db: your context is past ${inThousands(lines.soft)} and you have reached a checkpoint. Call write_handoff now and end your turn; a fresh session carries on.`;
+}
+
+/** Offers keep_context once and names the session's own firm and stop lines. */
+export function bandFirmNudge(lines: BandLines): string {
+  return `10db: your context is past ${inThousands(lines.firm)}. Call write_handoff now and end your turn. If what you hold is worth more than a fresh start (a debugging thread, a half-built model of the code), you may instead call keep_context once with why; you will still hand off by ${inThousands(lines.stop)}.`;
+}
+
+/** keep_context's answer when the session may go on. */
+export function bandKeptAnswer(lines: BandLines): KeepAnswer {
+  return { kept: true, message: `10db: go on. You will hand off by ${inThousands(lines.stop)}.` };
+}
+
+/** keep_context's answer for a conversation that already kept its context. */
+export const BAND_KEPT_BEFORE: KeepAnswer = {
+  kept: false,
+  message: '10db: this conversation has already kept its context once; call write_handoff.',
+};
 
 /** The handoff nudge for a read-only step, which has nothing to commit. */
 export const HANDOFF_NUDGE_READ_ONLY =
@@ -756,12 +782,16 @@ function renderImplementationReport(r: ImplementationReport | null): string[] {
 
 function renderHandoff(h: HandoffDto): string {
   const c = h.content;
+  const files = c.orientation?.files ?? [];
   return [
     `Objective: ${c.objective.task}`,
     `Non-goals:\n${bullets(c.objective.nonGoals)}`,
     `Done:\n${bullets(c.progress.done)}`,
     `Not done:\n${bullets(c.progress.notDone)}`,
     `Next action: ${c.progress.nextAction}`,
+    ...(files.length === 0
+      ? []
+      : [`Read first:\n${bullets(files.map((f) => `${f.path}: ${f.why}`))}`]),
     `Changed files (from git): ${h.gitChangedFiles.join(', ') || '(none)'}`,
     `Commits (from git): ${h.gitCommits.join(', ') || '(none)'}`,
     `Uncommitted: ${c.codeState.uncommittedSummary || '(none)'}`,
