@@ -1,5 +1,6 @@
 import { BatchState, CopyStep, WorkstreamState, type BatchId, type TaskDto } from '@10db/contracts';
 import {
+  addPrerequisite,
   copiesAtWorkOf,
   dependencyWaits,
   getBatch,
@@ -121,6 +122,25 @@ describe("a local project's copy tasks wait their turn", () => {
     h.starter.advanceCopyQueue();
     await h.jobs.idle();
     expect(getBatch(h.store.db, fifth.id).state).toBe(BatchState.Open);
+  });
+
+  it('lends the slot of a copy whose run waits on a task to that task, and to no other copy', async () => {
+    const alpha = inCopy('Alpha');
+    const first = h.starter.startTask(alpha.id);
+    await h.jobs.idle();
+    // Older in line than the task Alpha comes to wait on, so only the lending can pass it over.
+    const unrelated = h.starter.startTask(inCopy('Gamma').id);
+    const beta = inCopy('Beta');
+    const prerequisite = h.starter.startTask(beta.id);
+    // Alpha's run finds mid-way that it can't go on without Beta; its copy is kept.
+    h.state.write((w) => addPrerequisite(w, alpha.id, beta.id));
+
+    h.starter.advanceCopyQueue();
+    await h.jobs.idle();
+
+    expect(getBatch(h.store.db, prerequisite.id).state).toBe(BatchState.Open);
+    expect(getBatch(h.store.db, first.id).state).toBe(BatchState.Open);
+    expect(getLocalCopy(h.store.db, unrelated.id)?.step).toBe(CopyStep.Queued);
   });
 
   it('puts a dependent of a waiting task in the same waiting copy', async () => {

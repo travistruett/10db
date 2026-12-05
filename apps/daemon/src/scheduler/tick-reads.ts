@@ -29,6 +29,7 @@ import {
   type QueuedTask,
   type WorkstreamRow,
 } from '@10db/db';
+import { copySlots, type CopySlots } from '../delivery';
 import { openFailedCardTitle } from '../inbox';
 import { parksReader, queuingPairsReader, type ClaimPark } from '../mcp';
 import { startWait } from '../runner';
@@ -65,6 +66,8 @@ export interface TickReads {
   startsAfter(id: WorkstreamId): Date | null;
   /** What the task's dependencies still wait for; empty for a task with none, which reads nothing. */
   dependencyWaits(taskId: TaskId): readonly DependencyWait[];
+  /** Who takes the project's Most Tasks at Once among its local copies. */
+  copySlots(projectId: ProjectId): CopySlots;
   /** The first claim of `ask` another run holds; a holder `ignoring` answers true for does not count. */
   claimConflict(
     ask: ClaimAsk,
@@ -78,7 +81,7 @@ export interface TickReads {
   queuingPairs(id: WorkstreamId): DeadlockPairs;
   /** The claims the run was parked on, which its launch takes with its task's areas. */
   parks(id: WorkstreamId): readonly ClaimPark[];
-  /** A launch wrote claims, deadlock records and parks: what was read of them is read again. */
+  /** A launch wrote runs, claims, deadlock records and parks: what was read of them is read again. */
   launched(): void;
 }
 
@@ -97,6 +100,7 @@ export function createTickReads(db: DbReader): TickReads {
   const holders = new Map<WorkstreamId, ClaimHolderRun>();
   const cards = new Map<TaskId, string | null>();
   const waits = new Map<TaskId, readonly DependencyWait[]>();
+  const slots = new Map<ProjectId, CopySlots>();
   const startsAfter = new Map<WorkstreamId, Date | null>();
 
   const livePasses = (): PassDto[] => (live ??= listLivePasses(db));
@@ -133,6 +137,11 @@ export function createTickReads(db: DbReader): TickReads {
       waits.set(taskId, known);
       return known;
     },
+    copySlots(projectId) {
+      const known = slots.get(projectId) ?? copySlots(db, projectId);
+      slots.set(projectId, known);
+      return known;
+    },
     claimConflict(ask, ignoring) {
       claims ??= activeClaimLookup(db);
       if (ignoring === undefined) return claimConflictIn(claims, ask);
@@ -162,6 +171,7 @@ export function createTickReads(db: DbReader): TickReads {
       return parked(id);
     },
     launched() {
+      slots.clear();
       claims = null;
       pairs = null;
       parked = null;
