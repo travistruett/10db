@@ -18,6 +18,7 @@ import {
 import { PassTurnActivity } from './pass-activity';
 import { GitObjectName } from './git-names';
 import { PassHoldDto, PassSharedChangeDto } from './pass-shared';
+import { QueueWait } from './queue-wait';
 import { PullRequestState, WorkstreamState } from './states';
 import { PageRoute } from './task-screens';
 import { TASK_MESSAGE_MAX_CHARS } from './task-thread';
@@ -477,6 +478,11 @@ export const PassViewDto = z.object({
   pages: z.array(PassPageDto),
   /** How the pass's preview loaded last; while it is broken, a working page reads "changing". */
   preview: z.enum(PassPreview).nullable(),
+  /**
+   * What the run the copy waits on (its setup session) waits for in the queue, as the scheduler last found
+   * it, while the copy is on its way to ready; null while nothing holds it there.
+   */
+  copyWait: QueueWait.nullable(),
   turns: z.array(PassTurnTimingDto),
   holds: z.array(PassHoldDto),
   sharedChanges: z.array(PassSharedChangeDto),

@@ -53,6 +53,7 @@ import {
   TaskMessageId,
   TaskMessageKind,
   type TaskLanding,
+  type QueueWait,
   type WorkstreamId,
   WorkstreamSummaryDto,
   type FigmaSignInsDto,
@@ -561,6 +562,7 @@ export function createServices(deps: {
   readonly figmaSignIns: { list(): Promise<FigmaSignInsDto> };
 }): ApiServices & TaskRemovalServices & TaskLookupServices {
   const db = deps.state.db;
+  const waitOf = (id: WorkstreamId): QueueWait | undefined => deps.waits.get(id);
   const effectiveWatchpointsOf = (projectId: ProjectId): ProjectWatchpointsDto => {
     getProject(db, projectId);
     const entries = readProjectWatchpoints(db, projectId);
@@ -999,7 +1001,7 @@ export function createServices(deps: {
       deps.scheduler.requestTick();
       return { ...opened, waiting: [...opened.waiting] };
     },
-    passView: (passId) => passView(db, passId),
+    passView: (passId) => passView(db, passId, waitOf),
     async takeOutPage(passId, taskId, input) {
       const pass = getPass(db, passId);
       const task = getTask(db, taskId);
@@ -1056,7 +1058,7 @@ export function createServices(deps: {
     retryPassCopy: (passId) => {
       deps.retryPassCopy(passId);
     },
-    livePasses: () => livePassViews(db),
+    livePasses: () => livePassViews(db, waitOf),
     passStart: (projectId) =>
       passStartPreview(
         { db, git: deps.git, gateCallsDocker: (project) => gateCallsDocker(deps.git, project) },
@@ -1065,7 +1067,7 @@ export function createServices(deps: {
     async addPassPages(passId, input) {
       await deps.joinPass(passId, input);
       deps.scheduler.requestTick();
-      return passView(db, passId);
+      return passView(db, passId, waitOf);
     },
     renamePass: (passId, input) => deps.state.write((ctx) => renamePass(ctx, passId, input.name)),
     discardKeptWork: (taskId) => deps.discardKeptWork(taskId),

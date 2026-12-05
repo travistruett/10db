@@ -1,4 +1,9 @@
-import { PassCopyDependencies, PassCopyState, type PassCopyDto } from '@10db/contracts';
+import {
+  PassCopyDependencies,
+  PassCopyState,
+  type PassCopyDto,
+  type QueueWait,
+} from '@10db/contracts';
 
 // Spec §8: a pass whose copy has not reached `ready` is the start page's progress card, not the workspace.
 // A copy that was ready stays the workspace whatever its app does, and a pass opened before copies reads
@@ -68,6 +73,15 @@ export function stepIndexOf(state: PassCopyState): number {
     0,
     COPY_STEPS.findIndex((step) => step.state === state),
   );
+}
+
+/**
+ * What the copy waits for while the queue holds its setup session, in the scheduler's own words:
+ * "Setup for orgtools's copy is waiting for the Mac to be less busy."
+ */
+export function copyWaitWords(wait: Pick<QueueWait, 'line'>, name: string): string {
+  // A sentence never starts with a project's name, which is often lowercase.
+  return `Setup for ${name}'s copy is waiting ${wait.line}.`;
 }
 
 /** "5 s", "1 min 5 s": how long a step has run, said only once it has run past two seconds. */

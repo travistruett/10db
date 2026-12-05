@@ -192,6 +192,7 @@ export function WorkbenchScreen(props: WorkbenchScreenProps) {
         <CopyProgress
           project={project}
           pass={live.pass}
+          wait={live.copyWait}
           onRetry={actions.retryCopy}
           onAllowLocalhost={actions.allowLocalhost}
           onDiscard={() => {
