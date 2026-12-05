@@ -43,3 +43,4 @@
 - A batch whose every run was cancelled keeps its work, unshipped (`keepCancelledWork`, `ship.ts`); starting the task again joins it (`cancelled-kept.ts`).
 - `compose-stack-removal.ts`: `decisions/2026-12-02-a-finished-task-removes-the-compose-projects-its-lanes-started.md`.
 - `conflict-resolve.ts`: `decisions/2026-12-04-a-lane-resolves-a-pull-requests-conflict-before-any-card.md`.
+- The ship check's reading (`GateCheckDetail`: HEAD, tree, duration, queue wait, phases, flakes) is app setting `ship_check.<batchId>` (`gate-fix.ts`). `runGate` writes it for the full check, not a rerun of failing files; it survives a restart and goes when the batch ends (`afterEnd`, `retireCopy`), not with `clearGateFix`.

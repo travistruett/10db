@@ -2,6 +2,7 @@ import {
   type AcceptanceDetail,
   type WatchpointDetail,
   type EvalCoverageDetail,
+  type GateCheckDetail,
   EventType,
   EvidenceKind,
   mintId,
@@ -27,9 +28,16 @@ interface NewEvidenceBase {
 /** A gate or agent check records its command and exit code; a note or `no_revert` record has neither; a browser record names its picture. */
 export type NewEvidence =
   | (NewEvidenceBase & {
-      readonly kind: typeof EvidenceKind.Gate | typeof EvidenceKind.Agent;
+      readonly kind: typeof EvidenceKind.Agent;
       readonly command: string;
       readonly exitCode: number;
+    })
+  | (NewEvidenceBase & {
+      readonly kind: typeof EvidenceKind.Gate;
+      readonly command: string;
+      readonly exitCode: number;
+      /** What the check judged and how it ran; absent when the caller has no reading of it. */
+      readonly detail?: GateCheckDetail | null;
     })
   | (NewEvidenceBase & {
       readonly kind: typeof EvidenceKind.Builder | typeof EvidenceKind.NoRevert;
@@ -86,7 +94,9 @@ export function insertEvidence(ctx: WriteContext, input: NewEvidence): EvidenceD
     input.kind === EvidenceKind.Watchpoint ||
     input.kind === EvidenceKind.EvalCoverage
       ? { ...input, ...stamp }
-      : { ...input, ...stamp, detail: null };
+      : input.kind === EvidenceKind.Gate
+        ? { ...input, ...stamp, detail: input.detail ?? null }
+        : { ...input, ...stamp, detail: null };
   ctx.tx
     .insert(schema.evidence)
     .values({ ...row, screenId: input.kind === EvidenceKind.Browser ? input.screenId : null })

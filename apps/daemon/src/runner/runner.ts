@@ -6,6 +6,7 @@ import { projectScopedHazards } from '../copy-setup';
 import {
   TrustSurface,
   BuilderOwns,
+  phasesOf,
   CardDecider,
   DecisionRule,
   ClaimKind,
@@ -7384,6 +7385,13 @@ export function createRunner(opts: RunnerOptions): Runner {
     let recording: Promise<void> = Promise.resolve();
     // Set once the gate holds its slot and starts; only a started gate records gate.finished.
     let gateStarted = false;
+    // How long the check waited for its turn, a slot and a hold before its process began; null when it
+    // never began. The base line a lane's check stood on is read before it starts.
+    const queueBegan = opts.clock.now().getTime();
+    let queuedMs: number | null = null;
+    const gateLane = laneBranchOf(row);
+    const baseTipBefore =
+      gateLane === null ? null : await opts.git.branchTip(checkout, gateLane.base);
     // Set when the hold came on while the gate waited for its batch's turn or a slot.
     let heldAgain = false;
     // A function, so the check after the gate is not narrowed to the value it had before it.
@@ -7438,6 +7446,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       },
       onStarted: () => {
         gateStarted = true;
+        queuedMs = opts.clock.now().getTime() - queueBegan;
         opts.logger.info({ workstreamId: id, command: gateCommand, logPath }, 'gate started');
         opts.state.write((ctx) => {
           ctx.emit({
@@ -7611,7 +7620,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       hosts: result.blockedHosts,
     });
     const head = await opts.git.head(checkout);
-    const commitShas = [...(await ownWork(row, checkout, row.baseHead ?? head)).commits];
+    const own = await ownWork(row, checkout, row.baseHead ?? head);
+    const commitShas = [...own.commits];
     // A cancel that landed while git was read must not be overwritten by the verdict.
     if (stopRequested(ctl) === 'cancelled') {
       cancelNow(id, ctl.fence);
@@ -7631,6 +7641,19 @@ export function createRunner(opts: RunnerOptions): Runner {
       summary: flaky.length > 0 ? `${flakeNote(flaky)}\n\n${output}` : output,
       logPath: result.logPath,
       commitShas,
+      // What the full check judged: a lane's check reads the folder's files on top of the base, so it
+      // names the lane's work tip and the base's tip and no tree; any other check names HEAD's tree.
+      detail: {
+        head: gateLane === null ? head : (own.ranges.at(-1)?.head ?? own.head),
+        baseTip: baseTipBefore,
+        tree: gateLane === null ? await opts.git.treeOf(checkout, head).catch(() => null) : null,
+        durationMs: fullRun.durationMs,
+        queuedMs,
+        timedOut: fullRun.timedOut,
+        phases: phasesOf(fullRun.tail),
+        flaky: [...new Set(flaky.map((t) => t.file))],
+        quarantined: [],
+      },
     };
     // The base line the gate stood on, and the base-red card this run gates in the turn of, if any
     // (`delivery/base-red-hold.ts`). A gate that ran on a lost migration, or that the sandbox kept from a

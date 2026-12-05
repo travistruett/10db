@@ -53,3 +53,4 @@
 - `band.ts` holds all token-band rules. The first reading picks band or percent; resume
   rebuilds it with `keep_reason`. An account handoff overrides a band ask and refuses `keep_context`.
   Measures: `docs/architecture/db-storage.md`.
+- A lane check's gate evidence carries `detail` (`GateCheckDetail`): the lane's work tip as `head`, the base's tip read before the gate as `baseTip`, and `tree: null` because the folder's files on disk were checked. Any other run records HEAD and its tree. Timings and phases are the first (full) run's.

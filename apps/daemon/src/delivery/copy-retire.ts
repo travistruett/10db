@@ -14,6 +14,7 @@ import { worktreeOffer, type Card } from './cards';
 import { projectAtCheckout } from './checkout';
 import { withdraw, raise, type DeliveryContext } from './context';
 import { teardownRef } from './copy-refs';
+import { clearShipCheck } from './gate-fix';
 import { removeScratch, SCRATCH_PREFIX } from './scratch-gate';
 import { retireWorktree } from './worktree-cleanup';
 import { worktreeLockReason } from './worktree-cut';
@@ -82,7 +83,10 @@ async function retire(
   const outcome = await retireWorktree(ctx, batchId);
   if (outcome.kind === 'kept' || outcome.kind === 'untrusted') return 'failed';
   await dropBranchAndRef(ctx, batchId);
-  if (copy !== null) ctx.state.write((w) => patchLocalCopy(w, batchId, { step: CopyStep.Retired }));
+  ctx.state.write((w) => {
+    if (copy !== null) patchLocalCopy(w, batchId, { step: CopyStep.Retired });
+    clearShipCheck(w, batchId);
+  });
   return 'retired';
 }
 
@@ -93,7 +97,10 @@ async function retire(
  */
 export async function finishCopyRetirement(ctx: DeliveryContext, batchId: BatchId): Promise<void> {
   await dropBranchAndRef(ctx, batchId);
-  ctx.state.write((w) => patchLocalCopy(w, batchId, { step: CopyStep.Retired }));
+  ctx.state.write((w) => {
+    patchLocalCopy(w, batchId, { step: CopyStep.Retired });
+    clearShipCheck(w, batchId);
+  });
 }
 
 async function dropBranchAndRef(ctx: DeliveryContext, batchId: BatchId): Promise<void> {

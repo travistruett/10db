@@ -4,6 +4,7 @@ import type {
   TaskLinkId,
   AaModelDto,
   AcceptanceDetail,
+  GateCheckDetail,
   WatchpointDetail,
   EvalCoverageDetail,
   ChatId,
@@ -1133,7 +1134,7 @@ export const evidence = sqliteTable(
       .references(() => taskScreens.id),
     /** The reading an `acceptance`, `watchpoint` or `eval_coverage` row carries; null for every other kind. */
     detail: text('detail', { mode: 'json' }).$type<
-      AcceptanceDetail | WatchpointDetail | EvalCoverageDetail
+      AcceptanceDetail | WatchpointDetail | EvalCoverageDetail | GateCheckDetail
     >(),
     createdAt: createdAt(),
   },
