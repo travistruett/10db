@@ -133,6 +133,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     setCapacitySettings: none,
     machineFacts: none,
     status: () => ({ lines: [], busy: null }),
+    nightReport: none,
     admission: () => ({
       holds: [],
       freeBytes: null,
