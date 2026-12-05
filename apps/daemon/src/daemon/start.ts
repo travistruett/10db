@@ -43,6 +43,7 @@ import {
   type ConnectableService,
   BatchId,
   PassCopyState,
+  QueueWaitKind,
   type PassId,
   type ProjectId,
   type ShapeId,
@@ -623,6 +624,7 @@ import {
   githubMainIsAhead,
   holdBoth,
   midSessionWork,
+  passCopiesOnTheirWay,
   passesInUse,
   cannotUpdate,
   selfUpdateSetting,
@@ -2854,6 +2856,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     builderHome,
     laneWritableRoots: allSandboxRoots,
     hold: startHold,
+    drainHold: updateDrain,
     laneTempDirs,
     ...(laneBrowsers === null ? {} : { endLaneBrowser: (id) => laneBrowsers.end(id) }),
     state,
@@ -2962,6 +2965,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     awaitedHolders: () => new Set([...claimWaits.awaitedHolders(), ...createdRunner.gateAwaited()]),
     awaitedClaims: () => claimWaits.awaitedClaims(),
     held: () => admission.held(),
+    heldOnlyForLoad: () => admission.heldOnlyForLoad(),
     advanceCopyQueue: () => {
       starter.advanceCopyQueue();
     },
@@ -3373,6 +3377,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     clock,
     logger: logger.child({ component: 'copy-setup' }),
+    waitsAtHold: (id) => {
+      const kind = queueWaits.get(id)?.kind;
+      return kind === QueueWaitKind.Machine || kind === QueueWaitKind.Update;
+    },
     ledgers:
       ledgerSweep && sandboxRoots
         ? { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses }
@@ -4381,6 +4389,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         outcome: installer.outcome,
         rollback: installer.rollback,
         midSession: midSessionCount,
+        copiesOnTheirWay: () => passCopiesOnTheirWay(state.db),
         shapeTurns: () => shape.runningTurns(),
         gates: () =>
           listRunningGates(state.db).map((gate) => ({
