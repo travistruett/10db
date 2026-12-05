@@ -112,7 +112,9 @@ export function handoffsOfStep(
   db: DbReader,
   ws: StepPosition & { readonly id: WorkstreamId },
 ): { readonly before: StepHandoff | null; readonly inStep: readonly StepHandoff[] } {
-  const floor = currentStep(ws).sessionFloor;
+  // A retry starts the step's count again: its floor moves past the sessions before it.
+  const step = currentStep(ws);
+  const floor = Math.max(step.sessionFloor, step.retryFloor ?? 0);
   const rows = db
     .select({
       handoff: schema.handoffs,
