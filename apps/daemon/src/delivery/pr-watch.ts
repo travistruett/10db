@@ -310,10 +310,20 @@ export function createPrWatch(input: {
   readonly stalledAutoMergeMs?: number;
 }): PrWatch {
   const { ctx, clock, budget, afterRound, ciFix, endFixes, landing } = input;
+  /**
+   * Counts the work the watch has started that takes long enough for the shipper to push meanwhile (a
+   * merge, a rerun, a job log download, a copy given up). A pull request read before such work is read
+   * again before the watch acts on it (`readByRepository`).
+   */
+  let worked = 0;
+  const noteWork = (): void => {
+    worked += 1;
+  };
   const stalledAutoMerge = createStalledAutoMerge({
     ctx,
     clock,
     isDown: ghDown,
+    onWork: noteWork,
     ...(input.stalledAutoMergeMs === undefined ? {} : { afterMs: input.stalledAutoMergeMs }),
   });
   const intervalMs = input.intervalMs ?? PR_WATCH_INTERVAL_MS;
@@ -375,6 +385,12 @@ export function createPrWatch(input: {
   let recheckDue = false;
 
   const now = (): string => clock.now().toISOString();
+
+  /** Asks GitHub to run an Actions run's failed jobs again: work (`noteWork`), whatever it answers. */
+  function rerun(repo: string, runId: string, signal: AbortSignal): Promise<void> {
+    noteWork();
+    return ctx.gh.rerunFailed({ repo, runId }, ghCall(ctx, signal));
+  }
 
   /**
    * A read that could not say where the pull request stands. The last known checks are kept, so a
@@ -895,7 +911,7 @@ export function createPrWatch(input: {
     // A run GitHub took earlier this head is never in `runs`, whichever run it refused after it.
     for (const runId of runs) {
       try {
-        await ctx.gh.rerunFailed({ repo, runId }, ghCall(ctx, signal));
+        await rerun(repo, runId, signal);
       } catch (error) {
         if (controller.signal.aborted || ghDown(error)) throw error;
         // The run is still going (a job gh doesn't list as required, say): ask again next round.
@@ -1065,7 +1081,7 @@ export function createPrWatch(input: {
     for (const runId of runs) {
       const ofRun = fresh.filter((job) => job.runId === runId);
       try {
-        await ctx.gh.rerunFailed({ repo, runId }, ghCall(ctx, signal));
+        await rerun(repo, runId, signal);
       } catch (error) {
         if (controller.signal.aborted || ghDown(error)) throw error;
         // The run is still going (a job gh doesn't list as required, say): ask again next round.
@@ -1250,7 +1266,7 @@ export function createPrWatch(input: {
     };
     for (const runId of step.runs) {
       try {
-        await ctx.gh.rerunFailed({ repo, runId }, ghCall(ctx, signal));
+        await rerun(repo, runId, signal);
       } catch (error) {
         if (controller.signal.aborted || ghDown(error)) throw error;
         // The run is still going (a job gh doesn't list as required, say): ask again next round.
@@ -1403,7 +1419,7 @@ export function createPrWatch(input: {
     );
     for (const runId of runs) {
       try {
-        await ctx.gh.rerunFailed({ repo, runId }, ghCall(ctx, signal));
+        await rerun(repo, runId, signal);
       } catch (error) {
         if (controller.signal.aborted || ghDown(error)) throw error;
         logger.warn({ batchId: root.id, err: detailOf(error) }, 'could not rerun after the base');
@@ -1457,22 +1473,35 @@ export function createPrWatch(input: {
 
   /**
    * Reads a round's pull requests: those of one repository in one query, made when the round reaches
-   * the first of them. Throws as the query did, or with the error GitHub answered about this one.
+   * the first of them. When the watch has done work since that query (`worked`), the next pull
+   * request's turn asks again, for it and the repository's others the round has not reached. Throws as
+   * the query did, or with the error GitHub answered about this one.
    */
   function readByRepository(groups: readonly PullRequestGroup[], signal: AbortSignal) {
-    const urls = new Map<string, string[]>();
+    // The pull requests of each repository the round has yet to reach.
+    const ahead = new Map<string, Set<string>>();
     for (const group of groups) {
       const repo = repoOf(group);
       const url = group.root.prUrl;
-      if (repo !== null && url !== null) urls.set(repo, [...(urls.get(repo) ?? []), url]);
+      if (repo !== null && url !== null) ahead.set(repo, (ahead.get(repo) ?? new Set()).add(url));
     }
-    const reads = new Map<string, Promise<ReadonlyMap<string, WatchedPullRequest>>>();
+    const reads = new Map<
+      string,
+      {
+        readonly after: number;
+        readonly answer: Promise<ReadonlyMap<string, WatchedPullRequest>>;
+      }
+    >();
     return async (repo: string, url: string) => {
-      const read =
-        reads.get(repo) ??
-        ctx.gh.watchPullRequests({ repo, urls: urls.get(repo) ?? [] }, ghCall(ctx, signal));
-      reads.set(repo, read);
-      const found = (await read).get(url);
+      const urls = ahead.get(repo) ?? new Set<string>();
+      let read = reads.get(repo);
+      if (read?.after !== worked) {
+        const answer = ctx.gh.watchPullRequests({ repo, urls: [...urls] }, ghCall(ctx, signal));
+        read = { after: worked, answer };
+        reads.set(repo, read);
+      }
+      urls.delete(url);
+      const found = (await read.answer).get(url);
       if (found === undefined)
         throw new GhError(GhFailure.Failed, `the read of ${repo} left out ${url}`);
       if ('error' in found) throw found.error;
@@ -1696,6 +1725,7 @@ export function createPrWatch(input: {
               required: own,
               head: read.headSha,
               signal,
+              onWork: noteWork,
             });
         } catch (error) {
           if (controller.signal.aborted) return;
