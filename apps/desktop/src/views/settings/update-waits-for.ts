@@ -1,7 +1,18 @@
-import { SHAPE_HOLD_WAY_OUT, type SelfUpdateStatusDto } from '@10db/contracts';
+import {
+  INSTALL_NOW_ENDS_WAIT,
+  SHAPE_HOLD_WAY_OUT,
+  type SelfUpdateStatusDto,
+} from '@10db/contracts';
 import { clockTime } from '../../shell/relative';
 
 type MidSession = SelfUpdateStatusDto['midSession'];
+
+/** What Install Now costs while lanes are paused, said beside the button. */
+export const INSTALL_NOW_CUTS_OFF =
+  'Install Now cuts off running steps; they start again first after the restart.';
+
+/** The most running steps named before the rest are counted. */
+const STEPS_SHOWN = 3;
 
 const count = (n: number, one: string, many: string): string =>
   `${String(n)} ${n === 1 ? one : many}`;
@@ -21,16 +32,25 @@ function turnsIn(shapes: MidSession['shapes']): string {
     : `turns in ${String(shapes.length)} shaping conversations (${quoted(shapes)})`;
 }
 
+/** The running steps by name; by count when the daemon names none of those it counts. */
+function stepsClause(names: MidSession['steps'], counted: number): string | null {
+  if (names.length === 0)
+    return counted > 0 ? count(counted, 'running step', 'running steps') : null;
+  const shown = names.slice(0, STEPS_SHOWN).map((name) => `“${name}”`);
+  const more = names.length - shown.length;
+  const listed = more > 0 ? `${shown.join(', ')} and ${String(more)} more` : joined(shown);
+  return `the running ${names.length === 1 ? 'step' : 'steps'} ${listed}`;
+}
+
 /**
  * The work the update waits for, one clause per kind, so the builder knows where to look. Only the
  * lanes and gates are running steps, the ones the Board shows; a batch being cut or shipped, a
  * delivery job and a shaping turn are counted in `working` too and each is named for what it is.
  */
 function workClauses(midSession: MidSession): string[] {
-  const { working, batches, jobs, shapes } = midSession;
-  const steps = Math.max(0, working - batches - jobs - shapes.length);
+  const { working, steps, batches, jobs, shapes } = midSession;
   return [
-    steps > 0 ? count(steps, 'running step', 'running steps') : null,
+    stepsClause(steps, working - batches - jobs - shapes.length),
     batches > 0
       ? count(batches, 'batch being cut or shipped', 'batches being cut or shipped')
       : null,
@@ -53,6 +73,7 @@ export function updateWaitsFor(data: SelfUpdateStatusDto): string {
     else if (work.length === 1 && shapes.length > 0)
       running = `It is waiting only for ${turnsIn(shapes)} to finish. No lane is running: lanes stay paused until it ends. ${SHAPE_HOLD_WAY_OUT}`;
     else running = `It is waiting for ${joined(work)} to finish.`;
+    if (work.length > 0) running = `${running} ${INSTALL_NOW_ENDS_WAIT}.`;
     if (waitingOnCard === 0) return running;
     return `${running} Lanes waiting on a card (${String(waitingOnCard)}) do not hold it: after the restart each waits on its card again and resumes when you answer.`;
   }

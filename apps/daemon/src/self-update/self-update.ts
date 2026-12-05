@@ -2,6 +2,7 @@ import {
   BuilderOwns,
   type InboxAnswer,
   type InboxItemDto,
+  INSTALL_NOW_ENDS_WAIT,
   SELF_UPDATE_SWITCH,
   SHAPE_HOLD_WAY_OUT,
   type ProjectId,
@@ -42,9 +43,10 @@ import {
 export const SHAPE_HOLD_ALERT_MS = 5 * 60_000;
 
 /**
- * How long the factory drains for an update before it installs over the steps still running. Startup
- * recovery puts each cut-off lane back first in line, from its worktree as it stands, so an update
- * never waits behind one long step while nothing else may start.
+ * How long the factory drains for an update before it installs over the steps still running, unless
+ * the builder chooses Install Now sooner. Startup recovery puts each cut-off lane back first in line,
+ * from its worktree as it stands, so an update never waits behind one long step while nothing else may
+ * start.
  */
 const DRAIN_LIMIT_MS = 10 * 60_000;
 /**
@@ -62,6 +64,7 @@ const GATE_HOLD_STATUS_KEY = 'update-gate';
 /** The card an earlier version raised for the shaping hold; one left open is withdrawn at start. */
 export const SHAPE_HOLD_FOLD_KEY = 'self-update-shape-turn';
 const SHAPE_HOLD_STATUS_KEY = 'update-shape-turn';
+const DRAIN_STATUS_KEY = 'update-drain';
 
 /** The answer of a failed update's card that runs the install again. */
 export const TRY_AGAIN = 'Try Again';
@@ -209,6 +212,8 @@ export interface SelfUpdateDeps {
    * waits for these, where it installs over lanes and sessions.
    */
   gates(): readonly { readonly label: string }[];
+  /** What a restart would cut off, in words, with the running steps by name; '' when nothing runs. */
+  waitsOn(): string;
   /** How long a staged build waits for an idle moment before the factory drains for it. */
   waitLimitMs(): number;
   /**
@@ -278,7 +283,9 @@ export interface SelfUpdate {
   turnOff(): Promise<void>;
   /**
    * The builder wants the update now: starts the drain at once when a build is staged and work is
-   * running, and otherwise the moment one is staged. Does nothing when no update is available.
+   * running, and otherwise the moment one is staged. While a drain already holds new work, ends its
+   * wait: the install goes over the steps still running, though not over a running gate. Does nothing
+   * when no update is available.
    */
   installNow(): void;
   status(): SelfUpdateProgress;
@@ -469,6 +476,8 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
   let drainingSince: Date | null = null;
   /** The builder chose Install Now: the wait limit has run out, whatever the clock says. */
   let forced = false;
+  /** The builder chose it while new work was already held: the drain limit has run out too. */
+  let cutRequested = false;
   /** When the update first waited for pass copies on their way to ready; null while none holds it. */
   let copyWaitSince: Date | null = null;
 
@@ -497,10 +506,10 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     });
   }
 
-  function releaseWaitHold(): void {
+  function releaseWaitHold(timing?: { readonly atOnce: boolean }): void {
     if (!waitHold) return;
     waitHold = false;
-    deps.status.release(UPDATE_WAIT_STATUS_KEY);
+    deps.status.release(UPDATE_WAIT_STATUS_KEY, timing);
   }
 
   /** Says on the status line that the update waits for a quiet moment, and until when. */
@@ -517,9 +526,32 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     });
   }
 
+  /**
+   * Says on the status line that new work is held, what the update waits on and how to end the wait.
+   * At once, with no hysteresis: work is held from this moment, and the hold does not flap.
+   */
+  function holdDrainLine(): void {
+    const waitsOn = deps.waitsOn();
+    deps.status.hold(
+      DRAIN_STATUS_KEY,
+      {
+        kind: StatusKind.UpdateHold,
+        label: 'Update holding new work',
+        line:
+          waitsOn === ''
+            ? 'Holding new work: an update installs at the next check.'
+            : `Holding new work: an update waits for ${waitsOn} to finish. ${INSTALL_NOW_ENDS_WAIT}.`,
+        details: `An update to ${short(available ?? '')} installs once what runs has finished, and no new lane, session, check or ship starts meanwhile. Running steps get up to ${String(DRAIN_LIMIT_MS / 60_000)} minutes, or until Install Now; then it installs over them, and recovery puts them first in line after the restart. A running check is not cut off.`,
+        busiest: [],
+        culprits: [],
+      },
+      { atOnce: true },
+    );
+  }
+
   function startDrain(): void {
     if (drainingSince !== null) return;
-    releaseWaitHold();
+    releaseWaitHold({ atOnce: true });
     drainingSince = deps.clock.now();
     logger.info(
       {
@@ -531,6 +563,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       'an update is waiting: holding new tasks, sessions, checks and ships until it installs',
     );
     deps.drain.begin(drainingSince);
+    holdDrainLine();
   }
 
   /**
@@ -557,6 +590,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
    * status line says what it waits for. A gate that outlives its own timeout stops holding.
    */
   function gateHoldsInstall(): boolean {
+    holdDrainLine();
     const since = drainingSince;
     const gates = deps.gates();
     const expired =
@@ -571,13 +605,13 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       gateHold = names;
       logger.info(
         { gates: names },
-        'the update has drained for its limit but waits for a running gate: a restart would start its suite over',
+        'the update would install over the steps still running but waits for a running gate: a restart would start its suite over',
       );
       deps.status.hold(GATE_HOLD_STATUS_KEY, {
         kind: StatusKind.UpdateHold,
         label: 'Update waiting on a gate',
         line: `Holding new work: an update waits for the gate of ${names}`,
-        details: `An update to ${short(available ?? '')} installs over lanes and sessions after the drain limit, but not over a gate, which a restart would kill and start again from zero. It installs once the gate of ${names} ends, or at its timeout. Nothing new starts meanwhile.`,
+        details: `An update to ${short(available ?? '')} installs over lanes and sessions after the drain limit or Install Now, but not over a gate, which a restart would kill and start again from zero. It installs once the gate of ${names} ends, or at its timeout. Nothing new starts meanwhile.`,
         busiest: [],
         culprits: [],
       });
@@ -627,7 +661,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
   function shapeHoldDetails(names: string, since: Date): string {
     return [
       `An update to ${short(available ?? '')} is installed once nothing is mid-session, and 10db has started no lane since ${since.toISOString()} so that it can. No lane, gate or job is running: the only thing it waits for is a turn in ${names}.`,
-      `Claude may still be answering, or the session may be hung. ${SHAPE_HOLD_WAY_OUT} Otherwise lanes start again once the turn ends and the app has installed and restarted.`,
+      `Claude may still be answering, or the session may be hung. ${SHAPE_HOLD_WAY_OUT} Otherwise lanes start again once the turn ends and the app has installed and restarted. ${INSTALL_NOW_ENDS_WAIT}.`,
     ].join('\n\n');
   }
 
@@ -650,6 +684,8 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     releaseShapeHold();
     releaseGateHold();
     releaseWaitHold();
+    deps.status.release(DRAIN_STATUS_KEY, { atOnce: true });
+    cutRequested = false;
     if (drainingSince === null) return;
     const heldMs = deps.clock.now().getTime() - drainingSince.getTime();
     drainingSince = null;
@@ -1000,17 +1036,18 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     return install(runningCommit, { head: build.head, commit: build.commit }, build);
   }
 
+  /** Whether the install may go over the steps still running: at the drain limit, or on Install Now. */
+  function drainedPastLimit(): boolean {
+    return (
+      drainingSince !== null &&
+      (cutRequested || deps.clock.now().getTime() - drainingSince.getTime() >= DRAIN_LIMIT_MS)
+    );
+  }
+
   /**
    * Work is running, so the build can't install yet. Within the limit it waits quietly; past it (or
    * once the builder asked) the factory drains: nothing new starts until what runs has finished.
    */
-  function drainedPastLimit(): boolean {
-    return (
-      drainingSince !== null &&
-      deps.clock.now().getTime() - drainingSince.getTime() >= DRAIN_LIMIT_MS
-    );
-  }
-
   function waitOrDrain(): TickResult {
     if (drainingSince === null && !forced) {
       const at = drainAt();
@@ -1020,6 +1057,8 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       }
     }
     startDrain();
+    // The steps it names finish one by one.
+    holdDrainLine();
     watchShapeHold();
     return TickResult.Draining;
   }
@@ -1074,8 +1113,8 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       );
       if (running > 0) {
         logger.info(
-          { running, drainingSince: drainingSince?.toISOString() ?? null },
-          'the update has drained for its limit: installing over the steps still running; recovery puts them first in line',
+          { running, drainingSince: drainingSince?.toISOString() ?? null, cutRequested },
+          `${cutRequested ? 'the builder chose Install Now' : 'the update has drained for its limit'}: installing over the steps still running; recovery puts them first in line`,
         );
       }
       state.write((ctx) => {
@@ -1321,6 +1360,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     },
     installNow() {
       if (available === null || !deps.enabled() || deps.runningCommit === null) return;
+      if (drainingSince !== null) cutRequested = true;
       forced = true;
       // The builder's ask looks for a build at once, however recently one was not there.
       unbuiltAt = null;
