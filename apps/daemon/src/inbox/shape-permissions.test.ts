@@ -483,7 +483,7 @@ describe("a chat's command outside the sandbox", () => {
     expect(card.detail?.['summary']).toBe('pnpm test');
     expect(card.body).not.toContain('pnpm test');
     const [said, ...rest] = card.body.split('\n');
-    expect(said).toBe('Claude: Run the tests This command is read-only and safe.');
+    expect(said).toBe('Claude Code: Run the tests This command is read-only and safe.');
     expect(rest).toEqual(['Outside the sandbox it can read and write anywhere you can.']);
     const warning = rest[0];
     expect(card.options.map((o) => o.label)).toEqual([
@@ -559,7 +559,7 @@ describe("a chat's command outside the sandbox", () => {
     void broker(outside(command, `Check${rtl}files\u0085now`)).catch(() => undefined);
     const card = onlyOpenCard();
     expect(card.body.split('\n')).toEqual([
-      'Claude: Check\\u{202e}files\\u{85}now',
+      'Claude Code: Check\\u{202e}files\\u{85}now.',
       'Outside the sandbox it can read and write anywhere you can.',
     ]);
     // The raw command stays the call's summary: the card shows it in its own block, and the chat's memory and
