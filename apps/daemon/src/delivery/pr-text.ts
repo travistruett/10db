@@ -1,4 +1,11 @@
-import { WorkstreamState, type BatchId, type WatchpointHitsDto } from '@10db/contracts';
+import {
+  MeasurementField,
+  MeasurementKind,
+  WorkstreamState,
+  type BatchId,
+  type MeasurementRecord,
+  type WatchpointHitsDto,
+} from '@10db/contracts';
 import { definitionReason } from '../evals';
 import { fillTemplate } from './pr-template';
 
@@ -152,13 +159,18 @@ export function prBody(input: {
   readonly testBudget?: readonly string[];
   /** The watchpoints the batch's tasks hit, with the notes written about their files; none leaves the section out. */
   readonly watchpoints?: WatchpointHitsDto['hits'];
+  /** The batch's criteria that ask for a measurement, with what was recorded; none leaves the section out. */
+  readonly measurements?: readonly MeasuredCriterion[];
 }): string {
-  // The markers are always written, so a task that ships into this pull request later has a place to fill.
+  // The For you markers are always written, so a task that ships into this pull request later has a place to fill.
   const filled = fillTemplate(input.template, [
     { heading: 'What and why', text: whatAndWhy(input.tasks) },
     { heading: 'How it was checked', text: howChecked(input.gate, input.ci, input.tasks) },
   ]);
-  const body = withForYou(filled, forYouSection(input.watchpoints ?? []));
+  const forYou = beforeHowChecked(filled, forYouSection(input.watchpoints ?? []));
+  const measured = input.measurements ?? [];
+  const body =
+    measured.length > 0 ? beforeHowChecked(forYou, measurementsSection(measured)) : forYou;
   const budget = input.testBudget ?? [];
   const reasons = budget.length > 0 ? `\n\n${budget.join('\n')}` : '';
   return `${body}${reasons}\n\n---\n\nShipped by 10db, batch ${input.batch.id}\n`;
@@ -166,7 +178,7 @@ export function prBody(input: {
 
 /** The pull request section for what the builder watches, and the markers a later task's ship replaces between. */
 const FOR_YOU_HEADING = '## For you';
-const AFTER_FOR_YOU = '\n\n## How it was checked';
+const HOW_CHECKED = '\n\n## How it was checked';
 const FOR_YOU_START = '<!-- 10db:for-you -->';
 const FOR_YOU_END = '<!-- /10db:for-you -->';
 
@@ -179,9 +191,17 @@ const pathText = (path: string): string =>
 const plain = (text: string): string => text.replaceAll('<!--', '<!- -').replaceAll('-->', '- ->');
 
 /** The section placed before "How it was checked", or at the end when the body has no such section. */
-function withForYou(body: string, section: string): string {
-  const at = body.indexOf(AFTER_FOR_YOU);
+function beforeHowChecked(body: string, section: string): string {
+  const at = body.indexOf(HOW_CHECKED);
   return at < 0 ? `${body}\n\n${section}` : `${body.slice(0, at)}\n\n${section}${body.slice(at)}`;
+}
+
+/** `body` with the text from `from` through `to` replaced by `section`; null when it lacks those markers. */
+function betweenMarkers(body: string, from: string, to: string, section: string): string | null {
+  const start = body.indexOf(from);
+  const end = body.indexOf(to, start + from.length);
+  if (start < 0 || end < 0) return null;
+  return `${body.slice(0, start)}${section}${body.slice(end + to.length)}`;
 }
 
 /**
@@ -213,11 +233,75 @@ export function forYouSection(hits: WatchpointHitsDto['hits']): string {
  * `section`; null when the body has no markers (someone removed them) or already says it.
  */
 export function bodyWithForYou(body: string, section: string): string | null {
-  const start = body.indexOf(FOR_YOU_START);
-  const end = body.indexOf(FOR_YOU_END, start + FOR_YOU_START.length);
-  if (start < 0 || end < 0) return null;
-  const next = `${body.slice(0, start)}${section}${body.slice(end + FOR_YOU_END.length)}`;
+  const next = betweenMarkers(body, FOR_YOU_START, FOR_YOU_END, section);
   return next === body ? null : next;
+}
+
+const MEASUREMENTS_START = '<!-- 10db:measurements -->';
+const MEASUREMENTS_END = '<!-- /10db:measurements -->';
+
+/** The most characters of one recorded field the pull request carries. */
+const MEASUREMENT_FIELD_CAP = 600;
+
+/** A criterion that asks for a measurement, and what a session of its task recorded for it, if any did. */
+export interface MeasuredCriterion {
+  /** The task's title, shown when the criteria shown come from more than one task. */
+  readonly task: string;
+  readonly criterion: string;
+  readonly record: MeasurementRecord | null;
+}
+
+/** A session's words on one line, unable to close the section's markers. */
+const recorded = (text: string): string =>
+  plain(text.replace(/\s*[\r\n]+\s*/g, '; ').slice(0, MEASUREMENT_FIELD_CAP));
+
+function recordLines(record: MeasurementRecord | null): string[] {
+  if (record === null) return ['- Not measured: no value was recorded'];
+  switch (record.kind) {
+    case MeasurementKind.Measured:
+      return [
+        `- ${MeasurementField.Values}: ${recorded(record.values)}`,
+        `- ${MeasurementField.Method}: ${recorded(record.method)}`,
+        `- ${MeasurementField.Where}: ${recorded(record.where)}`,
+      ];
+    case MeasurementKind.NotMeasured:
+      return [`- ${MeasurementField.NotMeasured}: ${recorded(record.reason)}`];
+    case MeasurementKind.Incomplete:
+      return [`- ${MeasurementField.NotMeasured}: the record lacks ${record.missing.join(', ')}`];
+  }
+}
+
+/** The "Measurements" section: each criterion with its values, method and place, or why there are none. */
+function measurementsSection(measured: readonly MeasuredCriterion[]): string {
+  if (measured.length === 0) return `${MEASUREMENTS_START}\n${MEASUREMENTS_END}`;
+  const severalTasks = new Set(measured.map((m) => m.task)).size > 1;
+  const blocks = measured.map((m) =>
+    [
+      `**${recorded(m.criterion)}**${severalTasks ? ` (${recorded(m.task)})` : ''}`,
+      ...recordLines(m.record),
+    ].join('\n'),
+  );
+  return [
+    MEASUREMENTS_START,
+    '## Measurements',
+    'As the sessions recorded them; 10db has not checked the numbers.',
+    ...blocks,
+    MEASUREMENTS_END,
+  ].join('\n\n');
+}
+
+/**
+ * The body of a pull request that already exists, saying what `measured` says now: between its markers, or added
+ * before "How it was checked" when it has none, so a criterion is never left unsaid. Null when it already says it.
+ */
+export function bodyWithMeasurements(
+  body: string,
+  measured: readonly MeasuredCriterion[],
+): string | null {
+  const section = measurementsSection(measured);
+  const next = betweenMarkers(body, MEASUREMENTS_START, MEASUREMENTS_END, section);
+  if (next !== null) return next === body ? null : next;
+  return measured.length === 0 ? null : beforeHowChecked(body, section);
 }
 
 const word = (state: WorkstreamState): string => state.toLowerCase();
