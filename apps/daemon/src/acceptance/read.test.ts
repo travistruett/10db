@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  asksForMeasurement,
   DeferredProof,
   deferredProof,
   NOT_MET_NOTE,
@@ -13,6 +14,7 @@ import {
   readAcceptance,
   secondQuestions,
   unaskedDescription,
+  unprovenResults,
 } from './read';
 import { proofNeedsHands } from './hands';
 
@@ -35,6 +37,7 @@ describe('readAcceptance', () => {
       product: null,
       firstFloor: 0.8,
       secondFloor: 0.7,
+      measurements: null,
       ...over,
     });
 
@@ -111,6 +114,7 @@ describe('readAcceptance', () => {
       product: Object.fromEntries(criteria.map((c) => [c, 0.9])),
       firstFloor: 0.8,
       secondFloor: 0.7,
+      measurements: null,
     });
     expect(out.map((r) => r.standing)).toEqual(['product_call', undefined, undefined, undefined]);
   });
@@ -144,6 +148,68 @@ describe('readAcceptance', () => {
   });
 });
 
+describe('a criterion that asks for a measurement', () => {
+  const spawns = 'the PR shows lsof and ps spawns per minute before and after';
+  const quarter = 'the after is at most a quarter of the before';
+
+  it('is told apart from one about behaviour', () => {
+    for (const criterion of [
+      spawns,
+      quarter,
+      'before/after timings show the scan is faster',
+      'the pull request records the bundle sizes',
+      'the import finishes in under 5 seconds',
+      'the PR states the spawn count before and after',
+      'the PR shows the bundle size before and after',
+      'the PR includes a before and after measurement',
+      'the number of spawns before and after',
+    ])
+      expect(asksForMeasurement(criterion), criterion).toBe(true);
+    for (const criterion of [
+      'before and after the migration, the timings table is rebuilt',
+      'the sidebar shows the count of open tasks',
+      'a token expires 7 days after signup',
+      'the PR shows a screenshot before and after',
+      'the pull request checks pass',
+      'the PR includes a test for the rate limit',
+      'the rate limit is the same before and after',
+    ])
+      expect(asksForMeasurement(criterion), criterion).toBe(false);
+  });
+
+  it('reads met only when the report records its values, method and place, whatever the judge said', () => {
+    const read = (report: string) =>
+      readAcceptance({
+        criteria: [spawns, quarter],
+        accepted: none,
+        // The judge reads both as met on its first call.
+        first: { [spawns]: 0.99, [quarter]: 0.99 },
+        second: null,
+        judgeable: null,
+        desk: null,
+        product: null,
+        firstFloor: 0.8,
+        secondFloor: 0.7,
+        measurements: { report },
+      });
+    expect(verdicts(read(`Done: ${spawns}, and ${quarter}.`))).toEqual(['not_met', 'not_met']);
+    const out = read(
+      [
+        `**Measurement:** ${spawns}.`,
+        '- Values: 120/min before, 14/min after',
+        '- Method: counted the spawn log over 60 s',
+        '- Where: this lane, on the Mac',
+        '',
+        `Measurement: ${quarter}`,
+        'Not measured: fs_usage needs root',
+      ].join('\n'),
+    );
+    expect(verdicts(out)).toEqual(['met', 'not_met']);
+    expect(out[1]?.note).toBe('not measured: fs_usage needs root');
+    expect(unprovenResults(out, true).map((r) => r.criterion)).toEqual([quarter]);
+  });
+});
+
 describe('acceptanceMove', () => {
   const rs = (...v: AcceptanceVerdict[]): AcceptanceCriterionResult[] =>
     v.map((verdict, i) => ({ criterion: `c${String(i)}`, verdict, note: '' }));
@@ -173,7 +239,7 @@ describe('acceptanceMove', () => {
     const deferred: AcceptanceCriterionResult[] = [
       { criterion: 'the change is green on its pull request', verdict: 'not_met', note: '' },
       { criterion: 'it holds over the next ~300 CI runs', verdict: 'unclear', note: '' },
-      { criterion: 'before/after measurements show it faster', verdict: 'not_met', note: '' },
+      { criterion: 'before/after production numbers show it faster', verdict: 'not_met', note: '' },
     ];
     const unprovable = [
       'passes on its first run, under load too, with no rerun',
@@ -206,6 +272,9 @@ describe('acceptanceMove', () => {
       'it retries over the next candidate model',
       'before and after the migration, the timings table is rebuilt',
       'a token expires 7 days after signup',
+      // A lane measures these itself, before its change and after it.
+      'before/after measurements show it faster',
+      'the PR gives spawn numbers before and after',
     ]) {
       expect(move([{ criterion, verdict: 'not_met', note: '' }], false, false)).toBe(
         AcceptanceMove.SendBack,

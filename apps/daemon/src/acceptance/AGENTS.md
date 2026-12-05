@@ -75,12 +75,22 @@
   its run first became Done (`workstreamDoneAt`), never its last patch. `carriersOf` recognises a Send Back follow-up
   by its stored link (`isAcceptanceFollowUpOf`, table `acceptance_follow_ups`), not by the task's description.
 
+## Criteria that ask for a measurement
+
+- `asksForMeasurement` (`packages/contracts/src/measured-proof.ts`, a closed pattern table) names a criterion that is
+  met only by numbers. `readAcceptance` reads one the builder hasn't accepted as not met, whatever the judge said,
+  unless this attempt's build report records it (`measurementOf`): a `Measurement: <criterion>` line, then `Values`
+  (with a digit), `Method` and `Where`. `Not measured: <reason>` is not met with that reason. Either takes the
+  ordinary unproven path below. The judge log records the judge's own answer (`measurements: null`).
+- The build, Review and QA briefings give that record's shape for such criteria (`briefing/prompts.ts`
+  `measurementSection`), and the pull request shows what was recorded (`delivery/pr-measurements.ts`).
+
 ## Criteria no lane can prove before the merge
 
 - `deferredProof` (`packages/contracts/src/deferred-proof.ts`, a closed pattern table the agent skill's `create` warns from
   too) names two kinds: a criterion about the pull request's checks ("green on its pull request"), which 10db reads
   from the pull request, and one about later runs or a later measurement ("over the next ~300 CI runs", before/after
-  numbers). `unprovenResults` never counts either, so neither is sent back and neither is a card or a checklist step;
+  live or production numbers; a plain before/after is one a lane measures). `unprovenResults` never counts either, so neither is sent back and neither is a card or a checklist step;
   `noteDeferredCriteria` posts one notice per criterion on the task (so it shows in Activity), dated for the later kind.
   It also notes a `DeferredProof.Unprovable` criterion, or one whose `standing` is `unprovable`, as "Recorded as
   unproven": never sent back, never asked.

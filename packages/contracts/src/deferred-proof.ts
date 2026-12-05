@@ -38,19 +38,20 @@ const PULL_REQUEST_CHECKS: readonly RegExp[] = [
 
 const BEFORE_AFTER = String.raw`before\s*(?:\/|and|vs\.?|versus)\s*after`;
 const MEASURED = String.raw`(?:measure\w*|timings?|latency|numbers)`;
-const QUALIFIER = String.raw`(?:(?:live|real|production|measured)\s+)?`;
+const LIVE = String.raw`(?:live|real|production)\s+`;
 const TIME_NOUN = String.raw`(?:ci\s+)?(?:runs?|builds?|merges?|releases?|days?|weeks?|months?)`;
 
 /**
  * Tied to runs or time: a count or a period after "next", a delay after the merge, a before/after beside what is
- * measured. "Iterates over the next page" and "before and after the migration, the table is rebuilt" are not.
+ * measured live. "Iterates over the next page" and "before and after the migration, the table is rebuilt" are not,
+ * nor is a plain before/after measurement: a lane takes that itself (`measured-proof.ts`).
  */
 const LATER: readonly RegExp[] = [
   new RegExp(String.raw`\bnext\s+(?:~?\d+\+?|few|several|couple\s+of)\s*${TIME_NOUN}\b`, 'i'),
   /\bover\s+the\s+next\s+(?:day|week|month)\b/i,
   /\b\d+\s+(?:days?|weeks?|months?)\s+(?:later|after\s+(?:the\s+)?(?:merge|merging|release|landing|shipping))\b/i,
-  new RegExp(String.raw`\b${BEFORE_AFTER}\s+${QUALIFIER}${MEASURED}\b`, 'i'),
-  new RegExp(String.raw`\b${MEASURED}\s+(?:(?:taken|made|from)\s+)?${BEFORE_AFTER}\b`, 'i'),
+  new RegExp(String.raw`\b${BEFORE_AFTER}\s+${LIVE}${MEASURED}\b`, 'i'),
+  new RegExp(String.raw`\b${LIVE}${MEASURED}\s+(?:(?:taken|made|from)\s+)?${BEFORE_AFTER}\b`, 'i'),
 ];
 
 const FIRST_RUN = String.raw`\bon\s+its\s+first\s+run\b`;

@@ -257,6 +257,8 @@ export async function checkAcceptance(
         product: first === null ? null : extra.product,
         firstFloor: floors.first,
         secondFloor: floors.second,
+        // The log records what the judge read, not what 10db makes of it.
+        measurements: null,
       });
       return logged(results, Object.values(byText));
     };
@@ -313,6 +315,7 @@ export async function checkAcceptance(
     product: extra?.product ?? null,
     firstFloor: floors.first,
     secondFloor: floors.second,
+    measurements: { report: input.report },
   });
   const unaskedP = Math.max(first?.unasked ?? 0, second?.unasked ?? 0);
   const unasked = unaskedP >= Math.max(floors.first, 0.5) ? UNASKED_NO_DETAIL : null;

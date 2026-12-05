@@ -94,7 +94,7 @@ import {
   resolveStanding,
   ResolveStanding,
 } from './conflict-resolve-state';
-import { resolvesOf } from './ci-stop';
+import { fixesOf, resolvesOf } from './ci-stop';
 import { createCopyLanding } from './copy-landing';
 import { retireCopy } from './copy-retire';
 import { copyLandingCards, withdrawWaitCards } from './copy-landing-cards';
@@ -181,11 +181,13 @@ import {
   supersededNotices,
   updateNotices,
 } from './notices';
+import { measurementsOfRuns } from './pr-measurements';
 import { readPrScopes, scopeOf } from './pr-scopes';
 import { watchpointsOfRuns } from './pr-watchpoints';
 import type { RetryMergeOptions } from './pr-watch';
 import {
   bodyWithForYou,
+  bodyWithMeasurements,
   bodyWithTestBudget,
   forYouSection,
   prBody,
@@ -193,6 +195,7 @@ import {
   prTitle,
   testBudgetLines,
   titlePrefix,
+  type MeasuredCriterion,
 } from './pr-text';
 import { readPrTemplate } from './pr-template';
 import { autoTestBudgetLine, TEST_BUDGET_SCRIPT } from './test-budget-reason';
@@ -1144,11 +1147,26 @@ export function createShipper(deps: ShipperDeps): Shipper {
   }
 
   /**
-   * Replaces the text between the For you markers of the open pull request's body with what the batch's tasks'
-   * newest watchpoint readings say now, so a task that ships into a pull request later joins it. A body whose
-   * markers someone removed is left alone. Best effort, like the test budget lines.
+   * The criteria that ask for a measurement of every task in the pull request `batch` ships into, its fixes'
+   * included, so a later fix never takes an earlier task's numbers out of the body.
    */
-  async function addWatchpointsTo(
+  function measurementsFor(batch: BatchDto): MeasuredCriterion[] {
+    const root = getBatch(db, holdRootOf(batch));
+    const runs = [root, ...fixesOf(db, root)]
+      .flatMap((b) => members(db, b.id))
+      .filter((w) => !leftOut(w));
+    return measurementsOfRuns(
+      db,
+      runs.map((w) => w.id),
+    );
+  }
+
+  /**
+   * Brings the open pull request's body up to date with the batch's records, so a task that ships into a pull
+   * request later joins it: the text between the For you markers (a body whose markers someone removed is left
+   * alone there) and the Measurements section. Best effort, like the test budget lines.
+   */
+  async function addRecordsTo(
     batch: BatchDto,
     target: { readonly repo: string; readonly url: string },
     signal: AbortSignal,
@@ -1159,11 +1177,13 @@ export function createShipper(deps: ShipperDeps): Shipper {
         members(db, batch.id).map((w) => w.id),
       );
       const section = forYouSection(hits);
+      const measured = measurementsFor(batch);
       const call = ghCall(deps, signal);
       const current = await deps.gh.prBody({ repo: target.repo, ref: target.url }, call);
       if (current === null) return;
-      const body = bodyWithForYou(current, section);
-      if (body === null) return;
+      const watched = bodyWithForYou(current, section) ?? current;
+      const body = bodyWithMeasurements(watched, measured) ?? watched;
+      if (body === current) return;
       const file = join(deps.dataDir, 'delivery', `${batch.id}-pr-body.md`);
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, body);
@@ -1171,7 +1191,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
     } catch (error) {
       deps.logger.warn(
         { batchId: batch.id, err: error instanceof Error ? error.message : String(error) },
-        'watchpoints not updated in the pull request',
+        'watchpoints and measurements not updated in the pull request',
       );
     }
   }
@@ -1259,6 +1279,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
           db,
           members(db, batch.id).map((w) => w.id),
         ),
+        measurements: measurementsFor(batch),
       }),
     );
     const prUrl = await deps.gh.prCreate(
@@ -2132,7 +2153,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
       if (existing !== null && existing.state === PrState.Open) {
         step = 'gh pr edit';
         await addTestBudgetTo(batch, { repo, url: existing.url, baseSha: base, checkout }, signal);
-        await addWatchpointsTo(batch, { repo, url: existing.url }, signal);
+        await addRecordsTo(batch, { repo, url: existing.url }, signal);
       }
       // 4b. A pull request the batch wants merged by itself, unless an earlier run already closed
       // or merged it.
