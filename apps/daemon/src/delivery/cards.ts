@@ -844,7 +844,7 @@ export function wrongBranchCard(
         closesWhen: ready,
         decision: decidedByBuilder(BuilderOwns.YourHands),
         title: `"${batch.title}" failed: ${where}`,
-        body: `10db restarted with the checkout off the work's branch, so nothing here runs. Answer Switch Back, or run git switch ${shellWord(branch)} in ${repoPath}, then press Try Again in a task's drawer on the Board; or give up the work there.${reason}`,
+        body: `10db restarted with the checkout off the work's branch, so nothing here runs. Answer Switch Back, or run git switch ${shellWord(branch)} in ${repoPath}; 10db then goes on by itself. If it does not, press Try Again in a task's drawer on the Board; or give up the work there.${reason}`,
         foldKey: `batch-branch-failed:${batch.id}:${on}`,
         ...worktreeOffer({ kind: 'branch', batchId: batch.id }, detail),
       };
@@ -855,7 +855,8 @@ export function wrongBranchCard(
         closesWhen: { by: 'event', when: { event: 'batch_shipped', batchId: batch.id } },
         decision: decidedByBuilder(BuilderOwns.YourHands),
         title: `"${batch.title}" didn't ship: ${where}`,
-        body: `10db ships only from the work's branch, and pushed nothing. Run git switch ${shellWord(branch)} in ${repoPath}, then press Try Again in a task's drawer on the Board.`,
+        // A pass's batch is its pass's to retry, so nothing about it goes on by itself.
+        body: `10db ships only from the work's branch, and pushed nothing. Run git switch ${shellWord(branch)} in ${repoPath}${batch.passId == null ? "; 10db then goes on by itself. If it does not, press Try Again in a task's drawer on the Board." : ", then press Try Again in a task's drawer on the Board."}`,
         foldKey: shipFailureFoldKey(batch.id),
         // Retry ship and Abandon, as every other ship failure offers.
         detail: answers(batch),
@@ -1484,7 +1485,9 @@ export type CatchUpStop =
       readonly settled?: readonly string[];
     }
   /** Something else kept the base out, or the update could not finish: `why` says what. */
-  | { readonly kind: 'other'; readonly why: string };
+  | { readonly kind: 'other'; readonly why: string }
+  /** The session 10db started to resolve the conflict did not: `why` says how it ended. */
+  | { readonly kind: 'resolve'; readonly paths: readonly string[]; readonly why: string };
 
 /** The answer a catch-up card that waited too long offers: the builder resolved it, so read the pull request now. */
 const catchUpEscalation: StatusEscalation = {
@@ -1534,6 +1537,22 @@ export const prCards = {
           decision: decidedByRule(),
           title: `Pull request for "${batch.title}" conflicts with ${base}`,
           body: `${prUrl}\n\n${base} changed these files in ways that conflict with this work's own changes, and 10db couldn't settle them itself:\n${listPaths(stop.paths)}${stop.reasons ? `\n\n${stop.reasons}` : ''}\n\n${resolveOnGitHub}`,
+          foldKey: prCardKey.catchUp(batch.id),
+          refresh: true,
+          escalation: catchUpEscalation,
+          detail: prDetail(batch, prUrl),
+        };
+      case 'resolve':
+        return {
+          tier: CardTier.Status,
+          urgency: Urgency.High,
+          closesWhen: {
+            by: 'withdrawn',
+            when: 'GitHub reads the pull request as mergeable (pr-watch, ship)',
+          },
+          decision: decidedByRule(),
+          title: `Pull request for "${batch.title}" conflicts with ${base}`,
+          body: `${prUrl}\n\n${base} changed these files in ways that conflict with this work's own changes:\n${listPaths(stop.paths)}\n\nWhat 10db tried: it started a session to merge origin/${base} into ${batch.branch ?? 'the branch'}, resolve the conflicts keeping what both sides intended, run the related typecheck and tests, and push the result. It did not finish: ${stop.why}\n\n${resolveOnGitHub}`,
           foldKey: prCardKey.catchUp(batch.id),
           refresh: true,
           escalation: catchUpEscalation,
@@ -1785,7 +1804,7 @@ export const prCards = {
       closesWhen: BY_ANSWER,
       decision: decidedByBuilder(BuilderOwns.OneWayDoor),
       title: `Pull request closed without merging: "${batch.title}"`,
-      body: `${prUrl}\n\nThe work's tasks are in Blocked on the Board, because their code is not on ${batch.baseBranch}.${keeps}\n\nOn the Board, reopen a task to run it again, or close it if you don't want the work. To land the existing work instead, reopen the pull request on GitHub and merge it there; 10db doesn't follow a reopened pull request, so close the tasks once it merges.`,
+      body: `${prUrl}\n\nThe work's tasks are in Blocked on the Board, because their code is not on ${batch.baseBranch}.${keeps}\n\nAnswering this card leaves the tasks in Blocked. On the Board, reopen a task to run it again, or close it with Close Task if you don't want the work or it landed another way. To land the existing work instead, reopen the pull request on GitHub and merge it there; 10db doesn't follow a reopened pull request, so close the tasks once it merges.`,
       foldKey: prCardKey.closed(batch.id),
       ...offer,
       detail: { ...prDetail(batch, prUrl), ...offer.detail },

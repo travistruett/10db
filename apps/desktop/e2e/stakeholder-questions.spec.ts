@@ -276,7 +276,7 @@ test('a question Mark asked back reaches the Inbox, and the Board says the task 
   await page.goto('/board');
   const card = page.getByTestId('task-card').filter({ hasText: WAITING_TASK });
   // Mark has asked a question back, so the task waits on the builder and says where to answer.
-  await expect(card).toContainText('Waiting on you: answer in Inbox');
+  await expect(card).toContainText('Waiting on your answer. Answer its card in the Inbox');
   await expect(card).toHaveAttribute('data-state-color', 'yellow');
   await expectAccessible(page, 'board, waiting on someone, dark');
 

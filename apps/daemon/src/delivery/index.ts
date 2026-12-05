@@ -135,6 +135,7 @@ export {
   heldLandingOf,
 } from './watchpoint-hold';
 export { createShipper, type Shipper } from './ship';
+export { markResolveCarded, resolveAttempt } from './conflict-resolve-state';
 export { hasOpenWaitCard, raiseWaitCard, withdrawWaitCards } from './copy-landing-cards';
 export { attributeFolderEdits } from './folder-edits';
 export { afterPassLanding } from './pass-landed';
@@ -159,7 +160,7 @@ export { baseVerdictOf, gatedBaseOf, judgeGateFailure, recordBaseVerdict } from 
 export { createBaseRedResume } from './base-red-resume';
 export { GateFailureClass } from './gate-failure-class';
 export { createWorktreeCardAnswers } from './worktree-card';
-export { resolveBranchReadyCards } from './branch-ready';
+export { resolveBranchReadyCards, resumeRestoredBatch } from './branch-ready';
 export {
   resolveCoveredFindingCards,
   resolveFinishedFailedCards,

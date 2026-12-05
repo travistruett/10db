@@ -20,8 +20,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as schema from '../schema';
 import { insertBatch } from './batches';
 import { insertBoardColumn } from './board-columns';
-import { countLanes, getWorkstream, insertWorkstream, transitionWorkstream } from './workstreams';
-import { holdTask, resumeTask } from './holds';
+import {
+  countLanes,
+  getWorkstream,
+  insertWorkstream,
+  setWorkstreamNotice,
+  transitionWorkstream,
+} from './workstreams';
+import { HoldReason, holdTask, resumeTask } from './holds';
 import { insertSession } from './sessions';
 import type { Store } from './store';
 import {
@@ -84,6 +90,27 @@ describe('holdTask', () => {
         data: { from: S.Queued, to: S.Held, reason: 'held by the builder' },
       }),
     ]);
+  });
+
+  it('says on the task who held it and that Start moves it, in a list too', () => {
+    const { projectId, task, ws } = seedQueued();
+    store.write((ctx) => holdTask(ctx, task.id));
+    const blocked = { why: 'Held by the builder', next: 'Start it from its card' };
+    expect(getTask(store.db, task.id).blocked).toEqual(blocked);
+    expect(listTasks(store.db, projectId)[0]?.blocked).toEqual(blocked);
+
+    store.write((ctx) => resumeTask(ctx, task.id));
+    expect(getTask(store.db, task.id).blocked).toBeUndefined();
+    store.write((ctx) => holdTask(ctx, task.id, HoldReason.Agent));
+    expect(getTask(store.db, task.id).blocked?.why).toBe('Held by an agent');
+    // A notice on the held run emits HELD to HELD; the hold's own reason still stands.
+    store.write((ctx) =>
+      setWorkstreamNotice(ctx, ws.id, { key: 'wait', tone: 'info', line: 'Waiting', body: 'x' }),
+    );
+    expect(getTask(store.db, task.id).blocked?.why).toBe('Held by an agent');
+    // A hold that left no reason on record still says it is held.
+    store.db.delete(schema.events).where(eq(schema.events.entityId, ws.id)).run();
+    expect(getTask(store.db, task.id).blocked?.why).toBe('Held; no reason was recorded');
   });
 
   it('leaves the queue and takes no lane', () => {
@@ -276,6 +303,43 @@ describe('removeTaskFromBoard', () => {
     const { value } = store.write((ctx) => removeTaskFromBoard(ctx, task.id));
 
     expect(value.status).toBe(TaskStatus.Done);
+  });
+});
+
+describe('a closed pull request', () => {
+  it('says Close Task on the blocked task, and closing it takes the task off Blocked', () => {
+    const { projectId, task, ws } = seedQueued('Refiled elsewhere');
+    const { id } = store.write((ctx) =>
+      insertBatch(ctx, { projectId, title: 'b', baseBranch: 'main' }),
+    ).value;
+    store.db
+      .update(schema.workstreams)
+      .set({ batchId: id })
+      .where(eq(schema.workstreams.id, ws.id))
+      .run();
+    walk(ws.id, [S.Starting, S.Running, S.Verifying, S.Done]);
+    store.db
+      .update(schema.batches)
+      .set({
+        state: BatchState.Shipped,
+        prUrl: 'https://github.com/o/r/pull/1248',
+        prState: PullRequestState.Closed,
+      })
+      .where(eq(schema.batches.id, id))
+      .run();
+    store.db
+      .update(schema.tasks)
+      .set({ status: TaskStatus.Done })
+      .where(eq(schema.tasks.id, task.id))
+      .run();
+
+    expect(getTask(store.db, task.id).blocked).toEqual({
+      why: 'Its pull request was closed without merging',
+      next: expect.stringContaining('Close Task') as string,
+    });
+    const closed = store.write((ctx) => closeTask(ctx, task.id)).value;
+    expect(closed.boardStatus).not.toBe(BoardStatus.Blocked);
+    expect(closed.blocked).toBeUndefined();
   });
 });
 

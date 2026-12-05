@@ -1,6 +1,9 @@
 import {
   ACTIVE_STATES,
+  type BatchFailure,
   BatchState,
+  type NextAction,
+  type WorkstreamFailure,
   BoardStatus,
   type ClaimKind,
   columnNameKey,
@@ -70,6 +73,7 @@ import {
 import { alias } from 'drizzle-orm/sqlite-core';
 import * as schema from '../schema';
 import { recordAcceptanceFollowUp } from './acceptance-follow-ups';
+import { blockedReason } from './blocked-reason';
 import { getBoardColumn, listBoardColumns } from './board-columns';
 import { checkTaskKinds, listKinds } from './kinds';
 import { dropPendingLinearPosts } from './linear-posts';
@@ -1117,6 +1121,13 @@ interface LatestRunFacts {
   readonly prUrl: string | null;
   readonly prState: PullRequestState | null;
   readonly ciStopped: CiStopped | null;
+  readonly nextAction: NextAction;
+  readonly pausedUntil: string | null;
+  readonly failureKind: WorkstreamFailure | null;
+  readonly batchFailure: BatchFailure | null;
+  readonly batchBranch: string | null;
+  readonly batchWorktree: string | null;
+  readonly batchPassId: PassId | null;
 }
 
 /** What a task's DTO reads besides its own row: its dependencies, its latest run and its pass. */
@@ -1125,6 +1136,8 @@ interface TaskFacts {
   readonly depsDone: boolean;
   readonly latest: LatestRunFacts | undefined;
   readonly inPass: boolean;
+  /** Why the latest run was held; null when it is not held or no reason was recorded. */
+  readonly holdReason: string | null;
 }
 
 const latestRunColumns = {
@@ -1134,7 +1147,43 @@ const latestRunColumns = {
   prUrl: schema.batches.prUrl,
   prState: schema.batches.prState,
   ciStopped: schema.batches.ciStopped,
+  nextAction: schema.workstreams.nextAction,
+  pausedUntil: schema.workstreams.pausedUntil,
+  failureKind: schema.workstreams.failureKind,
+  batchFailure: schema.batches.failure,
+  batchBranch: schema.batches.branch,
+  batchWorktree: schema.batches.worktreePath,
+  batchPassId: schema.batches.passId,
 };
+
+/** The reason each held run was last held with, read from its state changes in one query. */
+function holdReasons(
+  db: DbReader,
+  runs: readonly (LatestRunFacts | undefined)[],
+): Map<string, string> {
+  const held = runs.flatMap((run) => (run?.state === WorkstreamState.Held ? [run.id] : []));
+  if (held.length === 0) return new Map();
+  const changes = db
+    .select({
+      id: schema.events.entityId,
+      reason: sql<string | null>`json_extract(${schema.events.data}, '$.reason')`,
+    })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.entityType, 'workstream'),
+        inArray(schema.events.entityId, held),
+        eq(schema.events.type, EventType.WorkstreamChanged),
+        sql`json_extract(${schema.events.data}, '$.to') = ${WorkstreamState.Held}`,
+        // A notice on a held run emits HELD to HELD; only a real move into HELD carries the reason.
+        sql`json_extract(${schema.events.data}, '$.from') IS NOT ${WorkstreamState.Held}`,
+      ),
+    )
+    .orderBy(asc(schema.events.seq))
+    .all();
+  // A later hold overrides an earlier one.
+  return new Map(changes.flatMap((c) => (c.reason === null ? [] : [[c.id, c.reason]])));
+}
 
 /** The facts of one task, read with a few queries of its own. */
 function taskFacts(db: DbReader, row: typeof schema.tasks.$inferSelect): TaskFacts {
@@ -1156,14 +1205,48 @@ function taskFacts(db: DbReader, row: typeof schema.tasks.$inferSelect): TaskFac
     depsDone: dependenciesDone(db, row.id),
     latest,
     inPass: passHolds(db, row.passId),
+    holdReason: (latest && holdReasons(db, [latest]).get(latest.id)) ?? null,
   };
 }
 
 function toTaskDto(
   row: typeof schema.tasks.$inferSelect,
   inputs: RigorInputs,
-  { dependsOn, depsDone, latest, inPass }: TaskFacts,
+  { dependsOn, depsDone, latest, inPass, holdReason }: TaskFacts,
 ): TaskDto {
+  const boardStatus = deriveBoardStatus({
+    taskStatus: row.status,
+    depsDone,
+    workstreamState: latest?.state ?? null,
+    batchState: latest?.batchState ?? null,
+    pullRequest: latest
+      ? { url: latest.prUrl, state: latest.prState, ciStopped: latest.ciStopped }
+      : null,
+    inPass,
+  });
+  // Every Blocked task has a run: it is that run, or its batch, that blocks it.
+  const blocked =
+    boardStatus === BoardStatus.Blocked && latest
+      ? blockedReason({
+          taskStatus: row.status,
+          parked: row.boardColumnId !== null,
+          workspaceMode: row.workspaceMode,
+          run: { ...latest, holdReason },
+          batch:
+            latest.batchState === null
+              ? null
+              : {
+                  state: latest.batchState,
+                  failure: latest.batchFailure,
+                  branch: latest.batchBranch,
+                  worktreePath: latest.batchWorktree,
+                  passId: latest.batchPassId,
+                  prUrl: latest.prUrl,
+                  prState: latest.prState,
+                  ciStopped: latest.ciStopped,
+                },
+        })
+      : undefined;
   const rigorInput = {
     rigor: row.rigor,
     projectDefault: inputs.projectDefault,
@@ -1200,16 +1283,8 @@ function toTaskDto(
     boardOrder: row.boardOrder,
     boardColumnId: row.boardColumnId,
     dependsOn: [...dependsOn],
-    boardStatus: deriveBoardStatus({
-      taskStatus: row.status,
-      depsDone,
-      workstreamState: latest?.state ?? null,
-      batchState: latest?.batchState ?? null,
-      pullRequest: latest
-        ? { url: latest.prUrl, state: latest.prState, ciStopped: latest.ciStopped }
-        : null,
-      inPass,
-    }),
+    boardStatus,
+    ...(blocked === undefined ? {} : { blocked }),
     workstreamId: latest?.id ?? null,
     goalId: row.goalId,
     landingGroupId: row.landingGroupId,
@@ -1338,6 +1413,7 @@ function projectTaskFacts(
       .all()
       .map((task) => [task.id, task.status]),
   );
+  const heldWith = holdReasons(db, [...latestOf.values()]);
 
   const dependencyDone = (dependencyId: TaskId, dependentBatch: BatchId | null): boolean => {
     const latest = latestOf.get(dependencyId);
@@ -1364,6 +1440,7 @@ function projectTaskFacts(
       depsDone: dependsOn.every((id) => dependencyDone(id, latest?.batchId ?? null)),
       latest,
       inPass: passState !== undefined && passHoldsTasks(passState),
+      holdReason: (latest && heldWith.get(latest.id)) ?? null,
     };
   };
 }
