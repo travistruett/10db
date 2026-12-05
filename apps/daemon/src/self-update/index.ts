@@ -3,7 +3,7 @@ export { cannotUpdate } from './blocker';
 export { githubHeadOfMain, githubMainIsAhead } from './head';
 export { createScriptInstaller, type ScriptInstaller } from './script-installer';
 export { createSelfUpdate, createSelfUpdateCardAnswers, type SelfUpdate } from './self-update';
-export { midSessionWork, passesInUse } from './mid-session';
+export { midSessionWork, passCopiesOnTheirWay, passesInUse } from './mid-session';
 export { createDrain, holdBoth } from './drain';
 export {
   selfUpdateSetting,

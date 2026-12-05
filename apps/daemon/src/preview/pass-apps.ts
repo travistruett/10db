@@ -93,6 +93,8 @@ export type PassAppUp =
       readonly problem: string;
       readonly tried: readonly string[];
       readonly tail: string;
+      /** The app answers but the dev login did not sign in there. */
+      readonly signIn?: true;
     };
 
 export interface PassApps {
@@ -725,6 +727,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         problem: problemOf(project, health),
         tried: [plan.tried],
         tail: health.tail,
+        ...(health.reason === 'sign_in' ? { signIn: true as const } : {}),
       };
     }
     if (stopped.aborted) {

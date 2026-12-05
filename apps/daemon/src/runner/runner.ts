@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { projectScopedHazards } from '../copy-setup';
 import {
   TrustSurface,
   BuilderOwns,
@@ -470,6 +471,7 @@ import {
 import { builderAppFor, type BuilderApp, type LaneBrowserSession } from '../lane-browser';
 import {
   handoffLines,
+  SETUP_LANE_LINES,
   SessionEndReason,
   skippedServersNote,
   splitProjectMcp,
@@ -521,7 +523,7 @@ import {
   type Hold,
   type HoldReason,
 } from '../verify';
-import { waitOutHold } from './hold-wait';
+import { startHoldFor, waitOutHold } from './hold-wait';
 import type { LiveSessions } from './live-sessions';
 import { checkedCommits, raiseBuilderCheck, waitsForCheck } from './builder-check';
 import { checkCoverage, coverageNote, type CheckCoverage } from './check-coverage';
@@ -795,6 +797,11 @@ export interface RunnerOptions {
    * turn or a slot, and a stop or cancel ends the wait. Nothing that runs is stopped.
    */
   readonly hold?: Hold;
+  /**
+   * The part of `hold` that holds a pass's pages and its copy's setup, which the builder watches: only the
+   * update drain. Absent, they wait at `hold` like any lane.
+   */
+  readonly drainHold?: Hold;
   /**
    * Told which hold a lane waits at, and since when, while `hold` makes its next session or gate wait,
    * and when that wait is over: the run shows it, and the stall sweep does not count it as idle.
@@ -3870,6 +3877,12 @@ export function createRunner(opts: RunnerOptions): Runner {
     const task = getTask(db, row.taskId);
     // A page of a pass (Workbench spec §6.2): its session runs turn after turn, each from a builder message.
     const pass = passOfWorkstream(db, id) ?? null;
+    // A copy's setup session is a short errand in a throwaway copy, not an implementer's task: it runs the
+    // app's commands on the port 10db picked for the pass and is briefed with no craft skills or role text.
+    const setupPass = copySetupPassOf(db, task.id);
+    // What the builder watches in a pass (its pages and its copy's setup) starts on an overloaded Mac, as
+    // the scheduler lets it: only an update's drain holds such a lane.
+    const startHold = startHoldFor(opts, { watched: pass !== null || setupPass !== null });
     // What a shared checkout held uncommitted before the task first ran is someone else's work. Once
     // any session has run for the task (a pass page's, or one from before the record existed), what
     // the checkout holds may be the task's own, and a checkout that can't be read is not known to
@@ -3976,12 +3989,15 @@ export function createRunner(opts: RunnerOptions): Runner {
     // So does a move: the account the lane read before the await may not be the project's now.
     if (getProject(db, row.projectId).accountId !== ctl.accountId) return { kind: 'moved' };
     // An overloaded Mac starts no session: wait for it, unless a stop ends the wait first.
-    if (opts.hold) {
+    if (startHold) {
       const holding = new AbortController();
       ctl.holdAbort = holding;
       ctl.parked = true;
       try {
-        await waitOutHold(opts, { id, signal: holding.signal, what: 'session' });
+        await waitOutHold(
+          { ...opts, hold: startHold },
+          { id, signal: holding.signal, what: 'session' },
+        );
       } finally {
         ctl.holdAbort = null;
         ctl.parked = false;
@@ -4094,7 +4110,10 @@ export function createRunner(opts: RunnerOptions): Runner {
     const harnessSettings = harnessSettingsOf(project, provider);
     // The persona's craft skills, then those of the task's kinds, so every step of such a task loads them.
     const plansFirst = step.plansFirst === true;
-    const skills = stepSkills(persona, kindsOfTask(task.kinds, listKinds(db)), { plansFirst });
+    const skills =
+      setupPass === null
+        ? stepSkills(persona, kindsOfTask(task.kinds, listKinds(db)), { plansFirst })
+        : [];
     // A builder message to act on (Workbench spec §6.3): a resumed session is handed it, and a fresh
     // one starts from the handoff, then the thread's digest, then the message. Its pictures go as
     // blocks while they fit the account's limits and what the thread's budget has left.
@@ -4233,8 +4252,6 @@ export function createRunner(opts: RunnerOptions): Runner {
     const configDir = sessionConfigDir(agent.harness, launch.env, homedir());
     let laneSession: LaneSession | null = null;
     let sessionCopyId: CopyId | null;
-    // A copy's setup session runs the app's commands on the port 10db picked for the pass.
-    const setupPass = copySetupPassOf(db, task.id);
     const sessionAppPort = setupPass === null ? null : passCopyFacts(db, setupPass).appPort;
     try {
       sessionCopyId = copyIdForBatch(db, row.batchId);
@@ -4530,7 +4547,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     }
     // The project moved while this lane waited for its start: give the slot back and start over there.
     // So does a hold that came on meanwhile: starting over is what waits for it, with the slot free.
-    if (getProject(db, row.projectId).accountId !== ctl.accountId || opts.hold?.holding()) {
+    if (getProject(db, row.projectId).accountId !== ctl.accountId || startHold?.holding()) {
       await dispose();
       releaseStart();
       return { kind: 'moved' };
@@ -4713,7 +4730,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         count: Math.max(row.steps.length, 1),
         role: step.role,
         personaName: step.personaName,
-        instructions: persona?.instructions ?? null,
+        instructions: setupPass === null ? (persona?.instructions ?? null) : null,
         skills,
         // A Codex session has no plugin to load a skill from.
         ...(provider === Provider.Codex
@@ -4740,7 +4757,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       earlierResults: step.earlier,
       testValue,
       acceptance,
-      watchpoints: watchpointBuild,
+      watchpoints: setupPass === null ? watchpointBuild : null,
       watchpointReview,
       changeUnderReview,
       revisedBy: reviser
@@ -4888,7 +4905,14 @@ export function createRunner(opts: RunnerOptions): Runner {
     const chooseBand = (maxTokens: number): boolean => {
       const arm = getWorkstreamRow(db, id).handoffArm;
       if (!isBandArm(arm)) return false;
-      if (!takesBand({ learns: learnsBand(project), maxTokens, pass: pass !== null })) return true;
+      if (
+        !takesBand({
+          learns: learnsBand(project),
+          maxTokens,
+          pass: pass !== null || setupPass !== null,
+        })
+      )
+        return true;
       const baselineTokens =
         st.briefingBaselinePct === null ? null : (st.briefingBaselinePct / 100) * maxTokens;
       st.band = {
@@ -5159,7 +5183,10 @@ export function createRunner(opts: RunnerOptions): Runner {
         repoPath: checkout,
         ...(req.cwd === undefined ? {} : { cwd: req.cwd }),
         areas: pass ? passAreasOf(db, pass.id) : live.areas,
-        hazards: live.hazards,
+        // The setup session works in a copy that is restored and never committed, so a hazard scoped to
+        // the copy protects nothing and only makes it wait. Project-scoped ones (a shared dev database's
+        // migrations) stay: its app command may touch what other lanes share.
+        hazards: setupPass === null ? live.hazards : projectScopedHazards(live.hazards),
         claims: claims(),
         readOnly,
         ...(qaAppCommand === null ? {} : { appCommand: qaAppCommand }),
@@ -5343,7 +5370,8 @@ export function createRunner(opts: RunnerOptions): Runner {
               ? {
                   sandbox: {
                     fileAccess: laneSession.fileAccess,
-                    hazards: project.hazards,
+                    hazards:
+                      setupPass === null ? project.hazards : projectScopedHazards(project.hazards),
                     ...(laneSession.secretReadsDir === null
                       ? {}
                       : { secretReadsDir: laneSession.secretReadsDir }),
@@ -5891,7 +5919,10 @@ export function createRunner(opts: RunnerOptions): Runner {
               // Only a briefing can start near the line, so only a conversation that began from one
               // has its working room measured from the baseline; a resumed session hands off where
               // the conversation it continues would.
-              const { handoffAt, nudgeAt } = handoffLines(project, st.briefingBaselinePct);
+              const { handoffAt, nudgeAt } =
+                setupPass === null
+                  ? handoffLines(project, st.briefingBaselinePct)
+                  : SETUP_LANE_LINES;
               if (!st.handoffRequested && event.percentage >= handoffAt) {
                 requestHandoff('context', `context at ${String(event.percentage)}%`);
               } else if (st.handoffRequested && !st.firmSent && event.percentage >= nudgeAt) {

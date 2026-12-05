@@ -170,6 +170,12 @@ export interface SchedulerOptions {
    */
   readonly held?: () => boolean;
   /**
+   * True while the Mac's load is the only thing `held` answers for. Then work the builder watches in the
+   * UI Workbench (a pass's pages and its copy's setup) still launches, one lane per pass; a low disk, memory
+   * pressure or an update's drain hold everything.
+   */
+  readonly heldOnlyForLoad?: () => boolean;
+  /**
    * The account whose browser sign-in is under way. It replaces the login sessions run on, so nothing
    * starts on it until the sign-in is over.
    */
@@ -705,12 +711,16 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       opts.waits.record(id, wait.endless || !ws ? wait : (endlessWait(reads, ws) ?? wait));
     };
     try {
-      if (opts.held?.()) {
+      const held = opts.held?.() === true;
+      // Held for load alone, only the work the builder is watching in the UI Workbench starts (a pass's
+      // pages and its copy's setup), as far as the lane caps allow: one lane of a pass. Any other hold
+      // stops every launch.
+      if (held && opts.heldOnlyForLoad?.() !== true) {
         for (const ws of queued)
           if (!opts.runner.isRunning(ws.id)) found(ws.id, queueWait.machine());
         return 0;
       }
-      return launchLine(reads, snapshot, found, launchedIds);
+      return launchLine(reads, snapshot, found, launchedIds, held);
     } finally {
       if (opts.waits) {
         opts.waits.retain(queued.map((w) => w.id).filter((id) => !launchedIds.has(id)));
@@ -724,6 +734,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     snapshot: CheckoutSnapshot,
     found: (id: WorkstreamId, wait: FoundWait) => void,
     launchedIds: Set<WorkstreamId>,
+    loadHeld: boolean,
   ): number {
     const signingIn = opts.connecting?.()?.accountId ?? null;
     const lanes = countLanes(db);
@@ -809,6 +820,14 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     // Open passes whose page this tick held for Your folder being off the pass's branch.
     const folderHeld = new Set<PassId>();
     for (const ws of line) {
+      // Under a load hold a pass has one lane at most: a page waits for the pass's running one.
+      if (loadHeld) {
+        const heldPass = reads.passOf(reads.task(ws.taskId));
+        if (watched(ws) !== 0 || (heldPass !== undefined && (byPass.get(heldPass.id) ?? 0) > 0)) {
+          if (!opts.runner.isRunning(ws.id)) found(ws.id, queueWait.machine());
+          continue;
+        }
+      }
       const overCaps = awaited.has(ws.id);
       // At the daemon-wide cap ordinary work waits, unless a warm pass session could close for it;
       // a page goes on to say it waits. The room check below decides either.
