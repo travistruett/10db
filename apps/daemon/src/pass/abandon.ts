@@ -12,6 +12,7 @@ import {
 } from '@10db/contracts';
 import {
   abandonPassAndBatch,
+  advanceTakeOut,
   deleteSignOffWait,
   getAbandonStep,
   getBatch,
@@ -20,6 +21,7 @@ import {
   passCopyFacts,
   getTask,
   getWorkstreamRow,
+  insertTakeOut,
   listPassTakeOuts,
   listPassTasks,
   listSharedChanges,
@@ -312,11 +314,16 @@ export async function abandonPassSteps(
     for (const task of listPassTasks(db, passId)) {
       if (signedOff(db, task)) continue;
       if (task.workstreamId === null) {
-        // A page with no run has no take-out: its work goes and it leaves the pass as one does.
+        // A page with no run has no take-out steps to run: its work goes and it leaves the pass as one
+        // does, with a finished discarding take-out written in the same write, by which the Abandon's
+        // report names it, after a restart too.
         const repo = getProject(db, getPass(db, passId).projectId).repoPath;
         await deleteAbandonedWork(deps, { repo, taskId: task.id, passId });
         deps.state.write((ctx) => {
-          leaveAbandonedPass(ctx, { taskId: task.id, passId });
+          const key = { taskId: task.id, passId };
+          leaveAbandonedPass(ctx, key);
+          insertTakeOut(ctx, { ...key, drops: [], discarded: true });
+          advanceTakeOut(ctx, key, { step: TakeOutStep.Done });
         });
       } else await takeOutSteps(deps, { taskId: task.id, within: TakeOutWithin.Abandon });
     }

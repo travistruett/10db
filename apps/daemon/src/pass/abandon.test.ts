@@ -330,8 +330,12 @@ describe('abandonPass', () => {
     });
     w.git$('update-ref', keptRef(joined.id), w.opened.pass.startSha);
 
-    await abandonPass(deps(), pass);
+    const result = await abandonPass(deps(), pass);
 
+    // Every page the confirm named as discarded, those with no run among them.
+    expect([...result.reverted].sort()).toEqual(
+      [w.settings.id, w.people.id, made.id, joined.id].sort(),
+    );
     const db = w.h.store.db;
     expect(getTask(db, made.id)).toMatchObject({ passId: null, status: 'cancelled' });
     expect(getTask(db, joined.id)).toMatchObject({ passId: null, status: 'open' });
