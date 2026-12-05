@@ -77,14 +77,16 @@ export async function startCiFix(input: {
   readonly required: RequiredChecksDto;
   readonly head: string | null;
   readonly signal: AbortSignal;
+  /** Called as a job log download or the giving up of a copy starts: the caller's reads are then old. */
+  readonly onWork: () => void;
 }): Promise<boolean> {
-  const { ctx, required, head, signal } = input;
+  const { ctx, required, head, signal, onWork } = input;
   const db = ctx.state.db;
   const root = getBatch(db, input.root.id);
   const { branch, prUrl, repo } = root;
   if (head === null || branch === null || prUrl === null || repo === null) return false;
   // A session that failed resolving a conflict on an earlier commit gives up the branch first.
-  await ctx.git.operation(() => endSupersededResolves(ctx, root, head, signal));
+  await ctx.git.operation(() => endSupersededResolves(ctx, root, head, signal, onWork));
   // A session resolving a conflict with the base is on the branch, and the head it was made for
   // takes no second fix batch: neither counts against the CI fixes, and both are waited for.
   const resolving = (reader: DbReader, of: BatchDto): boolean =>
@@ -120,6 +122,7 @@ export async function startCiFix(input: {
   for (const check of logged) {
     if (check.jobId === null) continue;
     let log;
+    onWork();
     try {
       log = await ctx.gh.jobLog({ repo, jobId: check.jobId }, call);
     } catch (error) {

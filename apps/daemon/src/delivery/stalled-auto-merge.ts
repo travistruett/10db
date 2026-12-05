@@ -79,8 +79,10 @@ export function createStalledAutoMerge(input: {
   readonly clock: Clock;
   readonly afterMs?: number;
   readonly isDown: (error: unknown) => boolean;
+  /** Called as a merge is asked of GitHub: what was read before it is then old. */
+  readonly onWork: () => void;
 }): StalledAutoMerge {
-  const { ctx, clock, isDown } = input;
+  const { ctx, clock, isDown, onWork } = input;
   const afterMs = input.afterMs ?? STALLED_AUTO_MERGE_MS;
   const logger = ctx.logger.child({ module: 'stalled-auto-merge' });
   const readySince = new Map<BatchId, { readonly head: string | null; readonly at: number }>();
@@ -105,6 +107,7 @@ export function createStalledAutoMerge(input: {
       const now = getBatch(ctx.state.db, root.id);
       if (refusedHead(now) === headSha) return;
       const prUrl = root.prUrl;
+      onWork();
       try {
         await ctx.gh.prMerge({ repo, url: prUrl, headSha }, ghCall(ctx, signal));
       } catch (error) {
