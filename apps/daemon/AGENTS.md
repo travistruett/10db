@@ -46,11 +46,12 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
   `TENDB_WATCHDOG=off` for a debugger). So a tree a lane, a build or the builder's project can fill is removed
   off the main thread (`rm` from `node:fs/promises`, `removeLaneTempDirAsync`); ESLint refuses a recursive
   `rmSync` in `src`. Each module's `AGENTS.md` has the rest.
-- `TENDB_DISK=off` keeps a daemon from reading free disk, so a runner's or container's low disk never holds its
-  lanes (`DaemonOptions.disk` is off unless given; the entry point gives it otherwise). The e2e web server sets it.
-- `TENDB_LOAD=off` keeps a daemon from reading the load average (the load guard reads an idle machine instead),
-  so a busy CI runner or Mac never holds its lanes, gates and passes. The e2e web server sets it: a macOS runner
-  has 3 cores and stays above twice that for minutes, which held every lane started after the fifth minute.
+- Only a bundled daemon runs the monitors that read the whole Mac (the load guard, the disk and memory holds, the
+  file-event probe, the hand-made worktree look; `DaemonOptions.monitors`, off unless given): several lanes and
+  dev daemons share one machine (`decisions/2026-12-04-only-the-bundled-daemon-runs-the-mac-wide-monitors.md`).
+  `TENDB_MONITORS=on` runs them from source; the e2e web server sets `off`. A new machine-wide read goes behind it.
+- With monitors on, `TENDB_DISK=off` drops the disk and memory holds and `TENDB_LOAD=off` makes the load guard
+  read an idle machine.
 - `slack/` is the only module that calls Slack: `createSlackClient` takes an injected `fetch`, token reader and
   `Clock`, reads parse with zod, and a `SlackError` names the method and a code, never the token. A client belongs
   to one workspace (`stakeholders/slack-clients.ts` makes one per signed-in team). Reads are GETs and

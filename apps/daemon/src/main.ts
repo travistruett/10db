@@ -227,7 +227,7 @@ try {
   );
   const daemon = await startDaemon({
     ...(build ? { build } : {}),
-    ...daemonOptionsFromEnv(env),
+    ...daemonOptionsFromEnv(env, build !== null),
     dataDir,
     adapter: chooseAdapter(),
     // With the fake adapter, Figma answers as it did when the round trip was first run: no network.
