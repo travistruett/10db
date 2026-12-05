@@ -2024,7 +2024,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     state,
     folderHold,
     git,
-    gh: opts.gh ?? createGh(createSystemGhExec(ghTools)),
+    gh:
+      opts.gh ??
+      createGh(createSystemGhExec(ghTools), (message) => {
+        logger.warn(
+          { err: message },
+          'GitHub refused the shared pull request query, so each is read on its own',
+        );
+      }),
     inbox,
     jobs: deliveryJobs,
     logger: logger.child({ component: 'delivery' }),

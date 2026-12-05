@@ -60,7 +60,7 @@ export type WatchedNode =
 export type WatchAnswer =
   | { readonly kind: 'answered'; readonly pulls: ReadonlyMap<number, WatchedNode> }
   /** GitHub refused the query itself, as a host without one of its fields does. */
-  | { readonly kind: 'refused' };
+  | { readonly kind: 'refused'; readonly message: string };
 
 /**
  * What `gh api graphql` printed for `watchQuery(numbers)`, which it prints whether or not GitHub
@@ -77,10 +77,10 @@ export function watchAnswer(stdout: string, numbers: readonly number[]): WatchAn
   const parsed = Answer.safeParse(raw);
   if (!parsed.success) return null;
   const { data, errors = [] } = parsed.data;
-  if (data === undefined || data === null)
-    return errors.some((error) => error.extensions?.code !== undefined)
-      ? { kind: 'refused' }
-      : null;
+  if (data === undefined || data === null) {
+    const refusal = errors.find((error) => error.extensions?.code !== undefined);
+    return refusal === undefined ? null : { kind: 'refused', message: refusal.message };
+  }
   const pulls = new Map<number, WatchedNode>();
   if (data.repository === null) {
     // The repository is gone, or closed to this account: so is each of its pull requests.

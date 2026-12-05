@@ -914,7 +914,11 @@ async function readAlone(
   };
 }
 
-export function createGh(run: GhExec): Gh {
+export function createGh(
+  run: GhExec,
+  /** GitHub refused the shared query, so its pull requests are read one by one, which costs more. */
+  onQueryRefused: (message: string) => void = () => undefined,
+): Gh {
   // A sign-in seen to work is trusted until a call is refused for it, so nothing asks gh again.
   let signedIn = false;
   const exec: GhExec = async (args, call) => {
@@ -1039,6 +1043,7 @@ export function createGh(run: GhExec): Gh {
           throw out.exitCode === 0
             ? new GhError(GhFailure.Failed, "gh api graphql printed output 10db can't read")
             : failure(args, out);
+        if (answer.kind === 'refused') onQueryRefused(answer.message);
         for (const { url, number } of page) {
           const pull = answer.kind === 'answered' ? answer.pulls.get(number) : undefined;
           if (pull === undefined) alone.push(url);
