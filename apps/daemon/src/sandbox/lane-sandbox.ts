@@ -6,6 +6,7 @@ import type { Clock } from '../clock';
 import { foldPathCase } from '../guard';
 import { besideTheWays } from './beside-the-way';
 import { prepareCommandEnv, withAppEnv, withCopyId, withoutTempDirPaths } from './command-env';
+import { coreBudgetEnv, CoreBudgetVariable, projectCeilings } from './core-budget';
 import { dockerAccess, dockerEnvNames } from './docker-access';
 import { deniedEnvNames } from './env-allowlist';
 import { createLaneEnvFile, removeLaneEnvFile } from './env-file';
@@ -139,6 +140,8 @@ export interface LaneSession {
   readonly tmpDir: string;
   /** Every variable the sandboxed shell has: the session env's, and those it leaves out. */
   readonly commandEnv: Readonly<Record<string, string>>;
+  /** The core budget the session's commands were given; absent with none. */
+  readonly coreBudget?: number;
   /** The repo's approved stdio servers, each launched under srt in a sandbox of its own. */
   readonly mcpServers: Readonly<Record<string, SandboxedMcpServer>>;
   /** Approved stdio servers left out because their sandbox couldn't be built. */
@@ -334,6 +337,11 @@ export interface LaneSandboxDeps extends Omit<ProjectAccessDeps, 'tmpRoot'> {
   readonly log?: SandboxLog;
   /** Paces the reading of each repo MCP server's log of refused hosts; the system's by default. */
   readonly clock?: Clock;
+  /**
+   * A starting session's share of the cores, which its commands' test and build runs keep to
+   * (`coreBudgetEnv`); with none, no budget is set.
+   */
+  readonly coreBudget?: () => number;
   /**
    * Where the daemon makes lane copies. The file tools refuse (no card) a path under it that is not
    * in the session's own copy.
@@ -559,8 +567,23 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
             : null;
         const dockerNames: ReadonlySet<string> | undefined =
           docker === null ? undefined : new Set(dockerEnvNames(input.env));
+        // Fixed for the session: its commands read it from the env file and env made here.
+        const budget =
+          deps.coreBudget === undefined
+            ? {}
+            : coreBudgetEnv(
+                deps.coreBudget(),
+                input.env,
+                projectCeilings(
+                  checkout,
+                  input.project.gateCommand === null ? [] : [input.project.gateCommand],
+                ),
+              );
         const commandEnv = withAppPort(
-          withCopyId(prepareCommandEnv(tmpDir, deps.home, input.env), input.copyId ?? null),
+          withCopyId(
+            { ...prepareCommandEnv(tmpDir, deps.home, input.env), ...budget },
+            input.copyId ?? null,
+          ),
           input.appPort ?? null,
         );
         // A `docker compose exec` the shell starts is run by the engine, outside every process
@@ -721,7 +744,11 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
           setupReads: [...setupReads, ...planReads],
           loopback: input.project.sandboxLoopback,
           dockerSockets: docker?.sockets ?? [],
-          deniedEnvNames: deniedEnvNames({ ...input.env, ...env }, dockerNames),
+          // The budget's variables are off the allowlist, and the sandbox set them itself.
+          deniedEnvNames: deniedEnvNames(
+            { ...input.env, ...env },
+            new Set([...(dockerNames ?? []), ...Object.keys(budget)]),
+          ),
         });
         // The config dir and its ancestors stay readable to the file tools, which open the
         // session's own saved tool results there; the guard, the broker and the kernel hold them.
@@ -844,6 +871,9 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
           fileAccess,
           tmpDir,
           commandEnv,
+          ...(deps.coreBudget === undefined
+            ? {}
+            : { coreBudget: Number(budget[CoreBudgetVariable.Budget]) }),
           mcpServers: ownMcp.servers,
           mcpFailures: ownMcp.failures,
           yourMcpServers: ownYours.servers,

@@ -161,5 +161,5 @@ export function projectCeilings(checkout: string, commands: readonly string[]): 
 /** The line of a session's instructions that names its budget. */
 export function coreBudgetRule(budget: number): string {
   const n = String(budget);
-  return `Your core budget is ${n}: keep test and build runs to ${n} workers. 10db sets it in the environment for Vitest, pytest -n auto, Go and Cargo; where you pass a count (pytest -n, make -j) use at most ${n}, and pass --maxWorkers=${n} to Jest and --workers=${n} to Playwright. A lower number the project sets stays; for fewer Vitest workers set ${CoreBudgetVariable.Vitest}, which wins over --maxWorkers.`;
+  return `Your core budget is ${n}: run no more test or build workers than that. 10db sets it in the environment for Vitest, pytest -n auto, Go and Cargo; where you pass a count (pytest -n, make -j) use ${n} or less, and pass --maxWorkers=${n} to Jest and --workers=${n} to Playwright. A lower number the project sets stays. For fewer Vitest workers set ${CoreBudgetVariable.Vitest}: it wins over --maxWorkers.`;
 }

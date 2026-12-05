@@ -87,6 +87,11 @@ export interface GateRequest {
   /** The port of a pass's copy app: `PORT` and the app address are set last; see `GateRunInput.appPort`. */
   readonly appPort?: number;
   /**
+   * This run's share of the cores, set in the sandboxed command's env (`GateRunInput.coreBudget`);
+   * `limitGates` sets it. An unsandboxed gate ignores it.
+   */
+  readonly coreBudget?: number;
+  /**
    * The models a live eval run tries, set last in the sandboxed command's env and refused when the
    * name is reserved (`SandboxProfileError`, so nothing runs). Only the live-run path passes it; an
    * unsandboxed gate ignores it.
@@ -383,6 +388,7 @@ export function createGateRunner(options: GateRunnerOptions): GateRunner {
             : { dotEnvReadable: request.dotEnvReadable }),
           copyId: request.copyId ?? null,
           ...(request.appPort === undefined ? {} : { appPort: request.appPort }),
+          ...(request.coreBudget === undefined ? {} : { coreBudget: request.coreBudget }),
           ...(request.modelEnv === undefined ? {} : { modelEnv: request.modelEnv }),
           ...(request.secretEnv === undefined ? {} : { secretEnv: request.secretEnv }),
         });

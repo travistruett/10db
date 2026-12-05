@@ -177,6 +177,8 @@ export interface LimitGatesOptions {
   readonly hold?: Hold;
   /** How this runner's gates rank when they wait for a slot; `Decides` when not given. */
   readonly priority?: GatePriority;
+  /** A gate's share of the cores, read once it holds its slot; with none, no budget is set. */
+  readonly coreBudget?: () => number;
 }
 
 /**
@@ -215,7 +217,11 @@ export function limitGates(runner: GateRunner, options: LimitGatesOptions): Gate
         const waitedMs = options.clock.now().getTime() - asked;
         if (waitedMs > 0)
           options.logger.info({ logPath: request.logPath, waitedMs }, 'gate got a slot');
-        return await runner.run(request);
+        return await runner.run(
+          options.coreBudget === undefined
+            ? request
+            : { ...request, coreBudget: options.coreBudget() },
+        );
       } finally {
         slot.release();
       }
