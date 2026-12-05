@@ -1080,11 +1080,19 @@ function startSession(
     const signedOut = missingAccountRefusal(spec.account, why, printed, signIn);
     if (signedOut)
       refuse(SessionEndReason.AccountRefused, `${signedOut.message}. ${rules.unsent}`, signedOut);
-    else
-      refuse(
-        SessionEndReason.BillingRefused,
+    else {
+      // An account that could not be read says nothing of the account: the start fails before the
+      // prompt, and the runner waits and starts again without charging the run.
+      log.error({ reason: why }, rules.refusedLog);
+      end(
+        SessionEndReason.Error,
         `Account check failed: ${why}. ${printed}. ${rules.unsent} ${fixHint}`,
+        true,
       );
+      input.end();
+      void settleWithin(clock, q.interrupt(), graceMs);
+      abortController.abort();
+    }
   };
   /** Only a lane on a Claude plan has a usage meter to read; a keyed or cloud account has none. */
   const readsPlan =

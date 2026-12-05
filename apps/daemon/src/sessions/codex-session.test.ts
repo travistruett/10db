@@ -430,4 +430,18 @@ describe('a Codex session', () => {
     });
     await handle.stop();
   });
+
+  it('an account read whose answer fails the schema ends the start as a wait, not a failure', async () => {
+    const server = fakeAppServer({ ...FINE, 'account/read': { account: 42 } });
+    const handle = startCodexSession(specOf(), {
+      ...depsOf(server),
+      signInCheck: () => Promise.resolve<SignInState>('signed_in'),
+    });
+    expect(await firstEvent(handle)).toMatchObject({
+      type: 'ended',
+      reason: SessionEndReason.Error,
+      beforeFirstTurn: true,
+      noPrompt: true,
+    });
+  });
 });
