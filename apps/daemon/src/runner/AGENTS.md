@@ -50,7 +50,6 @@
   stop that outlasts its deadline (`STALL_STOP_DEADLINE_MS`, on the injected clock) answers `stop_hung` and writes
   nothing. A step that makes progress (`progressed`) clears the run's restart record with the attempts. Every place that
   reads a stop reason handles `stalled`: add a new reason to each, `leavesStateAlone` included.
-- `band.ts` holds all token-band rules. The first reading picks band or percent; resume
-  rebuilds it with `keep_reason`. An account handoff overrides a band ask and refuses `keep_context`.
-  Measures: `docs/architecture/db-storage.md`.
-- A lane check's gate evidence carries `detail` (`GateCheckDetail`): the lane's work tip as `head`, the base's tip read before the gate as `baseTip`, and `tree: null` because the folder's files on disk were checked. Any other run records HEAD and its tree. Timings and phases are the first (full) run's.
+- `band.ts` holds all token-band rules; the first reading picks band or percent. Measures:
+  `docs/architecture/db-storage.md`.
+- A lane check's evidence `detail`: lane tip, base tip, `tree: null`.
