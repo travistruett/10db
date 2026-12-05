@@ -1,0 +1,126 @@
+import { z } from 'zod';
+import { ProjectId, TaskId } from './ids';
+
+/**
+ * `GET /night-report`: a window of the builder's choosing. A date (`2026-11-28`) is local midnight; a full timestamp
+ * is taken as it is. Neither given, the window is the last night: 19:00 to 08:00 local; only `until`, the day before it.
+ * The Markdown file is written only when `save` is `true`.
+ */
+export const NightReportQuery = z.object({
+  since: z.string().min(1).optional(),
+  until: z.string().min(1).optional(),
+  save: z.enum(['true']).optional(),
+});
+export type NightReportQuery = z.infer<typeof NightReportQuery>;
+
+/** A median and a 90th percentile, in hours; null when nothing landed. */
+const Spread = z.object({ median: z.number().nullable(), p90: z.number().nullable() });
+
+/** One project's runs created in the window, grouped by the provider their sessions ran on. */
+export const NightReportRunGroup = z.object({
+  /** `claude`, `codex`, `claude+codex`, or `none` for runs that never started a session. */
+  provider: z.string(),
+  runs: z.number().int().nonnegative(),
+  done: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  cancelled: z.number().int().nonnegative(),
+  cancelledByBuilder: z.number().int().nonnegative(),
+  sessionsPerRun: z.number(),
+  handoffsPerRun: z.number(),
+  checksPerRun: z.number(),
+  checkMinutesPerRun: z.number(),
+  checkFailurePercent: z.number(),
+  leadHoursMedian: z.number().nullable(),
+  leadHoursMeanDone: z.number().nullable(),
+});
+export type NightReportRunGroup = z.infer<typeof NightReportRunGroup>;
+
+/** What one root outcome (the builder- or goal-authored task) cost, with its loop-filed follow-ups folded in. */
+export const NightReportRoot = z.object({
+  taskId: TaskId,
+  title: z.string(),
+  /** `verified`: a landing whose own check was green. `unverified`: it landed but that check was not green. */
+  landing: z.enum(['verified', 'unverified', 'none']),
+  landedAt: z.string().nullable(),
+  /** Hours from the first run queued to the first verified landing. */
+  leadHours: z.number().nullable(),
+  runs: z.number().int().nonnegative(),
+  followUpRuns: z.number().int().nonnegative(),
+  sessions: z.number().int().nonnegative(),
+  handoffs: z.number().int().nonnegative(),
+  checkMinutes: z.number(),
+  /** Claude plan share the plan meter apportioned to these runs' sessions, in percent of the plan's limit. */
+  planSharePercent: z.number(),
+  codexTokens: z.number().int().nonnegative(),
+});
+export type NightReportRoot = z.infer<typeof NightReportRoot>;
+
+const Count = z.object({ name: z.string(), count: z.number().int().nonnegative() });
+
+export const NightReportLanes = z.object({
+  laneCap: z.number().int(),
+  averageActiveLanes: z.number(),
+  /** Minutes with queued work and a free lane when every queued run was waiting on something else. */
+  blockedMinutes: z.number().int().nonnegative(),
+  /** Minutes with a free lane and queued work that looked startable: idle minutes with a free lane and eligible work. */
+  idleLaneMinutesWithEligibleWork: z.number().int().nonnegative(),
+  minutesAtProjectCap: z.number().int().nonnegative(),
+  minutesMachineLanesFull: z.number().int().nonnegative(),
+  minutesNoQueuedWork: z.number().int().nonnegative(),
+  /** Queued run-minutes while a lane was free, by what each run waited on. */
+  waitMinutesByKind: z.array(Count),
+  /** How long the oldest queued run that nothing blocked had waited when the window ended; null when none. */
+  oldestReadyMinutes: z.number().nullable(),
+});
+export type NightReportLanes = z.infer<typeof NightReportLanes>;
+
+export const NightReportProject = z.object({
+  projectId: ProjectId,
+  name: z.string(),
+  delivery: z.string(),
+  groups: z.array(NightReportRunGroup),
+  /** Root outcomes with a verified landing in the window. */
+  verifiedLandings: z.number().int().nonnegative(),
+  /** Root outcomes that landed in the window without a green check on the landed change. */
+  unverifiedLandings: z.number().int().nonnegative(),
+  /** Hours from first queued to landed over the verified landings. */
+  lead: Spread,
+  /** Runs the loop filed (follow-ups, CI fixes, flaky-test fixes) that were counted as cost. */
+  loopFiledRuns: z.number().int().nonnegative(),
+  /** Loop-filed runs whose root could not be found; their cost is not credited to any outcome. */
+  loopFiledRunsWithoutRoot: z.number().int().nonnegative(),
+  roots: z.array(NightReportRoot),
+  handoffCauses: z.array(Count),
+  /** Inbox cards opened in the window, by kind. */
+  cardsByKind: z.array(Count),
+  /** Runs that reached Done after their review rounds ran out with a rejection. */
+  falseSuccesses: z.number().int().nonnegative(),
+  /** Runs that ended Failed or Cancelled in the window, by the reason recorded. */
+  stopped: z.array(Count),
+  checkFailures: z.object({
+    total: z.number().int().nonnegative(),
+    /** Passed on a rerun with no new commit between. */
+    flaky: z.number().int().nonnegative(),
+    /** The rest: the run's own change, or the base, which is not recorded yet. */
+    ownOrBase: z.number().int().nonnegative(),
+  }),
+  /** Hours runs spent HELD, by the reason the hold recorded. */
+  heldHours: z.array(z.object({ name: z.string(), hours: z.number() })),
+  lanes: NightReportLanes,
+});
+export type NightReportProject = z.infer<typeof NightReportProject>;
+
+export const NightReportDto = z.object({
+  since: z.iso.datetime(),
+  until: z.iso.datetime(),
+  generatedAt: z.iso.datetime(),
+  projects: z.array(NightReportProject),
+  /** The night's binding constraint, in plain words. */
+  constraint: z.string(),
+  /** What the report cannot say yet. */
+  notes: z.array(z.string()),
+  markdown: z.string(),
+  /** Where the Markdown file was saved; null when it was not asked for or could not be written. */
+  path: z.string().nullable(),
+});
+export type NightReportDto = z.infer<typeof NightReportDto>;

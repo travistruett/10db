@@ -200,6 +200,8 @@ export const DEV_UI_REFUSED_READS: Readonly<Record<string, string>> = {
   '/settings/sessions': 'Only Settings draws it, in the 10db app.',
   '/settings/capacity': 'Only Settings draws it, in the 10db app.',
   '/settings/capacity/machine': "This Mac's cores and memory are for the 10db app's Settings.",
+  '/night-report':
+    "The night report is about 10db's own work, read from the CLI and the saved file.",
   '/admission': "The machine's load, free disk and lane count are for the 10db app.",
 };
 

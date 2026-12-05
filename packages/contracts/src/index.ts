@@ -107,6 +107,7 @@ export * from './self-update';
 export * from './project-icon';
 export * from './admission';
 export * from './status';
+export * from './night-report';
 export * from './placement-move';
 export * from './run-next';
 export * from './send-back';
