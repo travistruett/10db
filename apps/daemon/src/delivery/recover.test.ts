@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BatchDto, TaskDto } from '@10db/contracts';
 import {
+  archiveProject,
   getAppSetting,
   getBatch,
   getBatchRow,
@@ -10,6 +11,7 @@ import {
   listInbox,
   listWorkstreams,
   patchBatch,
+  restoreProject,
   transitionBatch,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -271,7 +273,18 @@ describe('recoverBatches', () => {
     expect(launched).toEqual([]);
     expect(resumed).toEqual([]);
 
+    // An archived project's batch stays failed: archiving leaves a failed batch alone.
+    h.state.write((c) => {
+      archiveProject(c, h.project.id);
+    });
     h.git$('switch', '-q', batch.branch ?? '');
+    await scheduler.tick();
+    expect(resumed).toEqual([]);
+    expect(getBatch(h.store.db, batch.id)).toMatchObject({ state: 'FAILED' });
+
+    h.state.write((c) => {
+      restoreProject(c, h.project.id);
+    });
     await scheduler.tick();
     await Promise.all(resumed);
     expect(getBatch(h.store.db, batch.id)).toMatchObject({ state: 'OPEN', failure: null });

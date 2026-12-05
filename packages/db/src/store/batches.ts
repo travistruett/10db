@@ -278,13 +278,18 @@ export function listBatchIds(db: DbReader, states: readonly BatchState[]): Batch
     .map((r) => r.id);
 }
 
-/** The batches that failed because their checkout was off their branch, but for a pass's, oldest first. */
+/**
+ * The batches that failed because their checkout was off their branch, oldest first. A pass's batch
+ * and an archived project's are left out: archiving leaves a failed batch alone, so it never ships
+ * on its own.
+ */
 export function listBatchesFailedOffBranch(db: DbReader): BatchDto[] {
   return db
     .select()
     .from(schema.batches)
     .where(
       and(
+        ofActiveProject(schema.batches.projectId),
         eq(schema.batches.state, BatchState.Failed),
         eq(schema.batches.failure, BatchFailure.WrongBranch),
         isNull(schema.batches.passId),

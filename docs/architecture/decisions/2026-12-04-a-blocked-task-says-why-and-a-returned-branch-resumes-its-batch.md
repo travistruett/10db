@@ -14,8 +14,9 @@ daemon accepts for that task. The Board's card and the task drawer show it, so a
 A held run's reason is read from the `workstream.changed` event that moved it to `HELD`: the builder, an
 agent, or recovery after two unclean restarts. A run with no such event says none was recorded.
 
-A batch that is `FAILED` with `wrong_branch`, and is not a pass's, has its checkout read on every scheduler
-tick. When the batch's branch is checked out again, its wrong-branch cards close and it is retried as Retry
+A batch that is `FAILED` with `wrong_branch`, is not a pass's, and whose project is not archived, has its
+checkout read on every scheduler tick. Archiving leaves a failed batch alone, so an archived project's batch
+stays failed; once the project is restored and its checkout is on the branch, it is retried like any other. When the batch's branch is checked out again, its wrong-branch cards close and it is retried as Retry
 does, once per return: another retry needs the checkout to leave the branch and come back, or the daemon to
 restart. The cards close but nothing is retried where Retry would ship past a failed run, or would ship work
 that was only ever cancelled. Nothing switches a branch.

@@ -18,7 +18,10 @@ import {
 } from '@10db/db';
 import { projectSlack } from '../stakeholders';
 
-/** A failed batch is never finished on its own, so it does not hold an archive back. */
+/**
+ * A failed batch does not hold an archive back: in an archived project it is never finished on its
+ * own, not even when its branch is checked out again (`listBatchesFailedOffBranch`).
+ */
 const RUNNING_BATCH_STATES: readonly BatchState[] = [
   BatchState.Cutting,
   BatchState.Open,

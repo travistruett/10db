@@ -51,7 +51,7 @@
   with no card it stays endless.
 - The missing-worktree and wrong-branch checks and the per-tick branch snapshot run for every queued batch that has a worktree, on any delivery, read from the batch; a pull-request project's shared batch is checked in the project folder as before. So a local project's separate copy never launches in Your folder.
 - The snapshot also reads the checkout of every batch that failed `wrong_branch` (`listBatchesFailedOffBranch`,
-  which leaves out a pass's), and `onBranchRestored` fires once when it is on the batch's branch, again only after
+  which leaves out a pass's and an archived project's, since archiving leaves a failed batch alone), and `onBranchRestored` fires once when it is on the batch's branch, again only after
   it is seen off it. `delivery/branch-ready.ts` `resumeRestoredBatch` closes the cards and retries, but never
   ships past a failed run or only-cancelled work, and switches no branch
   (`decisions/2026-12-04-a-blocked-task-says-why-and-a-returned-branch-resumes-its-batch.md`).
