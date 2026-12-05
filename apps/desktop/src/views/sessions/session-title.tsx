@@ -7,6 +7,7 @@ import { useFullAccessPreview, usePatchChat } from '../../daemon/chat-queries';
 import { TitleRow } from '../../shell/title-row';
 import { canOpenTerminal } from './can-open-terminal';
 import { FullAccessBadge, FullAccessConfirm } from './full-access';
+import { OriginLink } from './origin-link';
 import { SessionMenuItems, type SessionActions } from './session-menu';
 import { TerminalButton } from './terminal-button';
 
@@ -145,6 +146,7 @@ export function SessionTitle({
       }
       actions={
         <>
+          {chat.from === null ? null : <OriginLink from={chat.from} />}
           <FullAccessConfirm
             opened={confirmingFullAccess}
             agent={conversation.capabilities.label}

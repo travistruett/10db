@@ -104,3 +104,10 @@
 .nested {
   padding-left: 24px;
 }
+
+/* Where the chat came from (a Radar discussion): an origin, not a state, so it sits before the title. */
+.origin {
+  flex: none;
+  display: grid;
+  place-items: center;
+}

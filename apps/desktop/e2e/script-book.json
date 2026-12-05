@@ -601,6 +601,8 @@
       }
     ],
     [
+      { "do": "await_prompt", "contains": "chose a new branch" },
+      { "do": "await_prompt", "contains": "Make the change you were making again now" },
       {
         "do": "consume"
       },
@@ -709,6 +711,8 @@
       }
     ],
     [
+      { "do": "await_prompt", "contains": "here, in their checkout" },
+      { "do": "await_prompt", "contains": "Make the change you were making again now" },
       {
         "do": "consume"
       },

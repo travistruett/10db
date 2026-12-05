@@ -26,6 +26,7 @@ import {
   type ChatSearchPage,
   type ChatSearchQuery,
   type ChatDto,
+  type ChatOrigin,
   type ChatId,
   type ChatModelsDto,
   type ArchivePreviewDto,
@@ -43,6 +44,7 @@ import {
   chatOfConversation,
   deleteAppSetting,
   findOpenByFoldKey,
+  chatOrigins,
   chatView,
   getChat,
   getTask,
@@ -267,15 +269,25 @@ export interface ChatServiceDeps {
 
 export function createChatService(deps: ChatServiceDeps): ChatService {
   const { state, engine } = deps;
-  const dtoOf = (id: ChatId): ChatDto => {
+  const dtoOf = (id: ChatId, origins?: ReadonlyMap<ChatId, ChatOrigin>): ChatDto => {
     const view = chatView(state.db, id);
     return {
       ...view,
+      from: (origins ?? chatOrigins(state.db, [view])).get(id) ?? null,
       conversation: engine.view(view.conversationId),
       planId: planOfChat(state.db, id),
       planWaiting: planWaitingOfChat(state.db, id),
     };
   };
+
+  /** The origins of a listed set of chats, read for all of them at once. */
+  const originsOf = (
+    rows: readonly { readonly id: ChatId; readonly title: string | null }[],
+  ): Map<ChatId, ChatOrigin> =>
+    chatOrigins(
+      state.db,
+      rows.map((row) => ({ id: row.id, title: row.title ?? CHAT_DEFAULT_TITLE })),
+    );
 
   const offered = (projectId: ProjectId, model: string): void => {
     if (!deps.modelsOf(projectId).offered.some((m) => m.model === model))
@@ -394,9 +406,9 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
 
     open: () => {
       const live = new Set(listActiveProjects(state.db).map((p) => p.id));
-      return openChats(state.db)
-        .filter((row) => live.has(row.projectId))
-        .map((row) => dtoOf(row.id));
+      const rows = openChats(state.db).filter((row) => live.has(row.projectId));
+      const origins = originsOf(rows);
+      return rows.map((row) => dtoOf(row.id, origins));
     },
 
     search(query) {
@@ -405,11 +417,15 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
         after: query.after ?? null,
         limit: CHAT_SEARCH_PAGE,
       });
-      return { rows: page.rows.map((row) => dtoOf(row.id)), next: page.next };
+      const origins = originsOf(page.rows);
+      return { rows: page.rows.map((row) => dtoOf(row.id, origins)), next: page.next };
     },
 
-    recent: (projectId, limit = 6) =>
-      recentChats(state.db, projectId, limit).map((row) => dtoOf(row.id)),
+    recent: (projectId, limit = 6) => {
+      const rows = recentChats(state.db, projectId, limit);
+      const origins = originsOf(rows);
+      return rows.map((row) => dtoOf(row.id, origins));
+    },
 
     async patch(id, input) {
       const chat = getChat(state.db, id);

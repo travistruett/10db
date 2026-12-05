@@ -1,6 +1,6 @@
 import type { AccountId, Effort, ProjectId } from '@10db/contracts';
-import { Button, Menu, Text } from '@mantine/core';
-import { IconChevronDown } from '@tabler/icons-react';
+import { Button, Group, Menu, Text } from '@mantine/core';
+import { IconCheck, IconChevronDown } from '@tabler/icons-react';
 import { useState } from 'react';
 import {
   effortLabel,
@@ -128,7 +128,7 @@ export function CheckModelChip({
           value={inUse === null ? '' : `${inAccount ?? ''}${SEP}${inUse}`}
           onChange={choose}
         >
-          {groups.map((group) => {
+          {groups.map((group, index) => {
             const { main, more } = splitModels(
               group.offered,
               group.account.id === inAccount ? inUse : null,
@@ -140,26 +140,61 @@ export function CheckModelChip({
                   : nameOf(model, known)}
               </Menu.RadioItem>
             );
+            const moreModels =
+              more.length === 0 ? null : (
+                <Menu.Sub openDelay={80} closeDelay={150}>
+                  <Menu.Sub.Target>
+                    <Menu.Sub.Item>More Models</Menu.Sub.Item>
+                  </Menu.Sub.Target>
+                  <Menu.Sub.Dropdown mah={320} style={{ overflowY: 'auto' }}>
+                    <Menu.RadioGroup
+                      value={`${inAccount ?? ''}${SEP}${inUse ?? ''}`}
+                      onChange={choose}
+                    >
+                      {more.map(item)}
+                    </Menu.RadioGroup>
+                  </Menu.Sub.Dropdown>
+                </Menu.Sub>
+              );
+            // The account the run resolves to stays open; each other account folds into one row.
+            if (index === 0)
+              return (
+                <div key={group.account.id}>
+                  <Menu.Label>{group.account.label}</Menu.Label>
+                  {main.map(item)}
+                  {moreModels}
+                </div>
+              );
+            const picked = group.account.id === inAccount && pick !== null;
             return (
-              <div key={group.account.id}>
-                <Menu.Label>{group.account.label}</Menu.Label>
-                {main.map(item)}
-                {more.length === 0 ? null : (
-                  <Menu.Sub openDelay={80} closeDelay={150}>
-                    <Menu.Sub.Target>
-                      <Menu.Sub.Item>More Models</Menu.Sub.Item>
-                    </Menu.Sub.Target>
-                    <Menu.Sub.Dropdown mah={320} style={{ overflowY: 'auto' }}>
-                      <Menu.RadioGroup
-                        value={`${inAccount ?? ''}${SEP}${inUse ?? ''}`}
-                        onChange={choose}
-                      >
-                        {more.map(item)}
-                      </Menu.RadioGroup>
-                    </Menu.Sub.Dropdown>
-                  </Menu.Sub>
-                )}
-              </div>
+              <Menu.Sub key={group.account.id} openDelay={80} closeDelay={150}>
+                <Menu.Sub.Target>
+                  <Menu.Sub.Item
+                    rightSection={
+                      picked && inUse !== null ? (
+                        <Group gap={4} wrap="nowrap">
+                          <IconCheck size={12} stroke={1.5} aria-hidden="true" />
+                          <Text size="xs" c="dimmed" truncate maw={110}>
+                            {nameOf(inUse, known)}
+                          </Text>
+                        </Group>
+                      ) : undefined
+                    }
+                  >
+                    {group.account.label}
+                  </Menu.Sub.Item>
+                </Menu.Sub.Target>
+                {/* A dropdown that holds a sub does not scroll: the sub is drawn inside it and would be clipped. */}
+                <Menu.Sub.Dropdown>
+                  <Menu.RadioGroup
+                    value={`${inAccount ?? ''}${SEP}${inUse ?? ''}`}
+                    onChange={choose}
+                  >
+                    {main.map(item)}
+                  </Menu.RadioGroup>
+                  {moreModels}
+                </Menu.Sub.Dropdown>
+              </Menu.Sub>
             );
           })}
         </Menu.RadioGroup>

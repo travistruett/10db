@@ -32,9 +32,22 @@ export function readAskedFor(db: DbReader, chatId: ChatId): FirstChangeKind {
   return stored.success ? stored.data : FirstChangeKind.Edit;
 }
 
+const askedBothKey = (chatId: ChatId): string => `chat-work-asked-both:${chatId}`;
+
+/** Whether an edit and a command outside the sandbox were both refused while the question was open. */
+export function readAskedBoth(db: DbReader, chatId: ChatId): boolean {
+  return getAppSetting(db, askedBothKey(chatId)) === 'true';
+}
+
+/** Written when a second kind of first change joins an open question. */
+export function recordAskedBoth(ctx: WriteContext, chatId: ChatId): void {
+  setAppSetting(ctx, askedBothKey(chatId), 'true');
+}
+
 /** Forgotten once the question is answered or the chat is archived, so a later question starts clean. */
 export function forgetAskedFor(ctx: WriteContext, chatId: ChatId): void {
   deleteAppSetting(ctx, askedForKey(chatId));
+  deleteAppSetting(ctx, askedBothKey(chatId));
 }
 
 /** Written in the transaction that asks, so the bar and the card say what the session is waiting to do. */

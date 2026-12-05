@@ -21,6 +21,7 @@ import {
   listConversationsOfProfile,
   listPushedTurnStarters,
   listQueuedTurnStarters,
+  hasItemOfKind,
   markItemsHandedBack,
   openTurnMarker,
   patchConversation,
@@ -729,7 +730,11 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         enqueue(rt, async () => {
           try {
             if (switching && !closes) await session.open.handle.setModel(after.launchId);
-            if (after.model !== before.model)
+            // A pick made before the first message is the conversation's starting model, not a switch.
+            if (
+              after.model !== before.model &&
+              hasItemOfKind(state.db, id, ConversationItemKind.Message)
+            )
               state.write((ctx) => {
                 insertItem(ctx, id, {
                   author: ConversationItemAuthor.System,

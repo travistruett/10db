@@ -11,6 +11,8 @@ import {
   PermissionChoice,
   Provider,
   MCP_TOOL_GRANT_DETAIL,
+  CARD_CONSEQUENCE_DETAIL,
+  CARD_WHY_DETAIL,
   UNSANDBOXED_DETAIL,
   QuestionCategory,
   Urgency,
@@ -74,6 +76,7 @@ import {
   type FileAccessContext,
 } from '../sandbox';
 import { readCheckoutText, type ToolDecision, type ToolRequest } from '../sessions';
+import { AGENT_NAME, closedReason } from './card-reason';
 import {
   answerAway,
   callKey,
@@ -276,12 +279,6 @@ const ONCE_OPTIONS: readonly InboxOption[] = permissionOptions(false).filter(
   (o) => o.label === PermissionChoice.AllowOnce || o.label === PermissionChoice.Deny,
 );
 
-/** The name a card gives the agent that asks. */
-const AGENT_NAME: Readonly<Record<Provider, string>> = {
-  [Provider.Claude]: 'Claude',
-  [Provider.Codex]: 'Codex',
-};
-
 /** A chat's card for a command outside the sandbox: allow once, for this exact command again in this turn, or deny. */
 const chatOnceOptions = (agent: string): readonly InboxOption[] => [
   { label: PermissionChoice.AllowOnce, description: 'Run this command outside the sandbox once' },
@@ -367,6 +364,9 @@ const UNJUDGED_PATH: ToolDecision = {
 interface Ask {
   readonly summary: string;
   readonly body?: string;
+  /** What the agent says the call is for, and what 10db says it means: the card shows them as two rows. */
+  readonly why?: string;
+  readonly consequence?: string;
   readonly realPaths?: readonly string[];
   /**
    * Only ever allowed once: no stored rule answers it and the card offers no rule to store, so the
@@ -791,6 +791,8 @@ export function createPermissionBroker(
         ...(grant === null ? {} : { [MCP_TOOL_GRANT_DETAIL]: grant }),
         ...editDetail(req, ask),
         ...(chatOnce ? { [UNSANDBOXED_DETAIL]: true } : {}),
+        ...(ask?.why === undefined || ask.why === '' ? {} : { [CARD_WHY_DETAIL]: ask.why }),
+        ...(ask?.consequence === undefined ? {} : { [CARD_CONSEQUENCE_DETAIL]: ask.consequence }),
         ...(req.escalated ? { [ESCALATED_KEY]: true } : {}),
         ...(ask?.secret === true ? { [SECRET_READ_KEY]: true } : {}),
         ...(noted?.limit == null ? {} : { [LIMIT_DETAIL]: noted.limit }),
@@ -932,15 +934,16 @@ export function createPermissionBroker(
       // characters shown: a paragraph of its own, or a bidi or format character, could pass for 10db's words.
       const said = (stringField(req.input, 'description') ?? '').replace(/\s+/g, ' ').trim();
       const why = visibleLine(said.length > SAID_MAX ? `${said.slice(0, SAID_MAX)}…` : said);
+      const reason = closedReason(why);
+      const consequence = OUTSIDE_CARD_WARNING[sandbox.unsandboxed.agent];
       return {
         summary: command,
+        why: reason,
+        consequence,
         title: OUTSIDE_CARD_TITLE,
         // The command is the card's detail.summary, shown on its own in a code block; the body is only what
         // the agent says and 10db's warning, so nothing in the command can pass for either.
-        body: [
-          why === '' ? '' : `${agentName()}: ${why}`,
-          OUTSIDE_CARD_WARNING[sandbox.unsandboxed.agent],
-        ]
+        body: [reason === '' ? '' : `${agentName()}: ${reason}`, consequence]
           .filter((part) => part !== '')
           .join('\n'),
         chatOnce: true,

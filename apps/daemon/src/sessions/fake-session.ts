@@ -505,6 +505,9 @@ export function runFakeLaneSession(
         });
         return 'continue';
       }
+      case 'await_prompt':
+        // The prompt is no message: a session that starts on a note reads it here.
+        return spec.prompt.includes(step.contains) ? 'continue' : 'halt';
       case 'await_signal':
         return (await context.waitForSignal(step.name, untilStopped)) === 'stopped'
           ? 'halt'
