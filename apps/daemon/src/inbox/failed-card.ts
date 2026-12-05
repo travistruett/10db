@@ -11,7 +11,7 @@ import {
   type InboxItemDto,
   type InboxOption,
   type ProjectId,
-  type TaskId,
+  TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
 import {
@@ -28,7 +28,17 @@ import { CAUSE_SYMPTOMS, causeSymptomsOf, withCauseOptions, withHoldingUp } from
 import { flagCard, withdrawCard } from './service';
 
 /** A task has one failed card: a later run's failure folds into it. */
-const failedCardKey = (taskId: TaskId): string => `failed:${taskId}`;
+/** The fold key prefix of every failure card. */
+export const FAILED_CARD_KEY_PREFIX = 'failed:';
+const failedCardKey = (taskId: TaskId): string => `${FAILED_CARD_KEY_PREFIX}${taskId}`;
+
+/** The task a failure card's fold key names, or null for any other card. */
+export function failedCardTaskId(foldKey: string | null): TaskId | null {
+  if (!foldKey?.startsWith(FAILED_CARD_KEY_PREFIX)) return null;
+  // The key is read back from the database: a boundary, so parse it.
+  const parsed = TaskId.safeParse(foldKey.slice(FAILED_CARD_KEY_PREFIX.length));
+  return parsed.success ? parsed.data : null;
+}
 
 /** The detail key counting the runs of the task whose failures the card has stood for. */
 const FAILED_RUNS = 'failedRuns';
