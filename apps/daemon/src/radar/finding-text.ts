@@ -4,6 +4,7 @@ import {
   type ResearchFindingDto,
   type ResearchRunDto,
   type ProjectId,
+  SetAsideReason,
 } from '@10db/contracts';
 import { classifyPath } from '../guard';
 
@@ -21,16 +22,39 @@ export function untrustedFindingBlock(finding: ResearchFindingDto, input: string
   return untrustedBlock(findingMarkdown(finding, { input }));
 }
 
-/** A whole report, its brief and each finding, inside one fenced block under the untrusted label. */
+/** Why the run set an item aside, in the words the report page shows beside it. */
+const SET_ASIDE_WORDS: Readonly<Record<SetAsideReason, string>> = {
+  [SetAsideReason.AlreadyDecided]: 'already decided',
+  [SetAsideReason.NotInStack]: 'not in your stack',
+  [SetAsideReason.SingleSource]: 'single source',
+  [SetAsideReason.Other]: 'other',
+};
+
+/**
+ * A whole report as the builder sees it, inside one fenced block under the untrusted label: its brief, each
+ * finding, the items it set aside (the report page's Filtered rows) and the claims it cites. A discussion that
+ * reads less than the page answers from a partial report as if it were the whole.
+ */
 export function untrustedReportBlock(
-  run: Pick<ResearchRunDto, 'input' | 'brief'>,
+  run: Pick<ResearchRunDto, 'input' | 'brief' | 'setAside' | 'claims'>,
   findings: readonly ResearchFindingDto[],
 ): string {
+  const setAside = run.setAside.map(
+    (item) =>
+      `- ${item.title} (filtered: ${SET_ASIDE_WORDS[item.reason]})${item.note === '' ? '' : `\n  ${item.note}`}`,
+  );
+  const claims = run.claims.map((c) => `- ${c.claim} (${c.url}, seen ${c.seenAt.slice(0, 10)})`);
   return untrustedBlock(
     [
       `Checking: ${run.input.replace(/\s+/g, ' ').trim().slice(0, 500)}`,
       `## Brief\n${run.brief ?? 'The run filed no brief.'}`,
       ...findings.map((f) => `## ${f.title} (${f.state})\n\n${findingMarkdown(f, run)}`),
+      ...(setAside.length === 0
+        ? []
+        : [
+            `## Filtered\nThe run found these and set them aside; the report page lists them as Filtered.\n${setAside.join('\n')}`,
+          ]),
+      ...(claims.length === 0 ? [] : [`## Claims it cites\n${claims.join('\n')}`]),
     ].join('\n\n'),
   );
 }
