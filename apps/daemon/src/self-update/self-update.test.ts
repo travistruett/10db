@@ -1,6 +1,7 @@
 import { InboxState, type ProjectId, type ShapeId } from '@10db/contracts';
 import { createTestStore, getAppSetting, listInbox, seedProject, setAppSetting } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { waitForAsync } from '../../test/fixtures';
 import { ManualClock } from '../clock';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { createInboxService, type InboxService } from '../inbox';
@@ -67,6 +68,8 @@ interface World {
   shapes: { id: ShapeId; title: string }[];
   /** The gates with a process running: part of `busy`, named. */
   gates: { label: string }[];
+  /** What the update says it waits on. */
+  waitsOn: string;
   /** How long a staged build waits for an idle moment before the factory drains for it. */
   waitLimitMs: number;
   /** When the drain began, as the update told the factory; null while it does not drain. */
@@ -157,6 +160,7 @@ function make(
     copiesOnTheirWay: () => world.copies,
     shapeTurns: () => world.shapes,
     gates: () => world.gates,
+    waitsOn: () => world.waitsOn,
     waitLimitMs: () => world.waitLimitMs,
     drain: {
       begin: (since) => {
@@ -215,6 +219,7 @@ beforeEach(() => {
     copies: 0,
     shapes: [],
     gates: [],
+    waitsOn: '',
     waitLimitMs: WAIT_LIMIT_MS,
     drainedSince: null,
     busyAfterPause: null,
@@ -276,6 +281,20 @@ describe('a drain past its limit', () => {
     world.gates = [];
     expect(await update.tick()).toBe('applying');
     expect(world.calls).toContain('apply');
+
+    // Install Now during a drain does not wait out the limit, though a running gate still finishes.
+    world.calls = [];
+    world.gates = [{ label: 'batch “Add billing”' }];
+    const asked = make();
+    expect(await asked.tick()).toBe('busy');
+    clock.advance(WAIT_LIMIT_MS);
+    expect(await asked.tick()).toBe('draining');
+    asked.installNow();
+    // The check Install Now starts is under way until it answers something other than 'working'.
+    await waitForAsync(async () => (await asked.tick()) === 'draining');
+    expect(world.calls).not.toContain('apply');
+    world.gates = [];
+    expect(await asked.tick()).toBe('applying');
   });
 });
 
@@ -311,9 +330,12 @@ describe('merges of one window install together', () => {
     expect(lines().join('\n')).toContain('waits for a quiet moment until');
 
     clock.advance(UPDATE_WINDOW_MS);
+    world.waitsOn = '“Add billing”';
     expect(await update.tick()).toBe('draining');
     expect(world.calls).toContain('drain');
-    clock.advance(STATUS_HYSTERESIS_MS);
+    // The hold is said at once, not once it has lasted: what it waits on, and how to end it.
+    expect(lines().join('\n')).toContain('“Add billing”');
+    expect(lines().join('\n')).toContain('Install Now ends the wait');
     expect(lines().join('\n')).not.toContain('quiet moment');
 
     world.busy = 0;

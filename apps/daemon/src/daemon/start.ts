@@ -57,6 +57,7 @@ import {
   getChat,
   countBatchesInFlight,
   countWaitingOnCard,
+  listLanesAtWork,
   listOpenByFoldKeyPrefix,
   listRunningGates,
   isLaneWaitingOnCard,
@@ -634,6 +635,7 @@ import {
   selfUpdateWaitMinutes,
   setSelfUpdateChoice,
   setSelfUpdateWaitMinutes,
+  updateWaitsOn,
   type BuildInfo,
   type ScriptInstaller,
   type SelfUpdate,
@@ -3000,6 +3002,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     awaitedClaims: () => claimWaits.awaitedClaims(),
     held: () => admission.held(),
     heldOnlyForLoad: () => admission.heldOnlyForLoad(),
+    // The drain begins only from the self-update, which is made after `midSessionWaits`.
+    updateHold: () => (updateDrain.draining ? updateWaitsOn(midSessionWaits()) : null),
     advanceCopyQueue: () => {
       starter.advanceCopyQueue();
     },
@@ -4336,8 +4340,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // lane behind it, for as long as the builder leaves the card.
   // `shapes`, `batches` and `jobs` are the kinds of work among `working` that are no lane or gate, so
   // a drain only they hold can say where to look instead of naming a running step the Board lacks.
+  // `steps` names the lanes and gates; one that waits at a hold runs nothing, so it is not named.
   const midSessionWaits = (): {
     working: number;
+    steps: string[];
     waitingOnCard: number;
     batches: number;
     jobs: number;
@@ -4355,6 +4361,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     );
     return {
       working,
+      steps: listLanesAtWork(state.db)
+        .filter((lane) => {
+          const kind = queueWaits.get(lane.id)?.kind;
+          return kind !== QueueWaitKind.Update && kind !== QueueWaitKind.Machine;
+        })
+        .map((lane) => lane.title),
       waitingOnCard,
       batches: countBatchesInFlight(state.db),
       jobs: deliveryJobs.pending(),
@@ -4434,10 +4446,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           listRunningGates(state.db).map((gate) => ({
             label: `${gate.kind} “${gate.title}”`,
           })),
+        waitsOn: () => updateWaitsOn(midSessionWaits()),
         waitLimitMs: () => selfUpdateWaitMinutes(state.db) * 60_000,
         drain: {
           begin: (since) => {
             updateDrain.begin(since);
+            // Queued work says at once that the update holds it.
+            createdScheduler.requestTick();
           },
           end: () => {
             updateDrain.end();

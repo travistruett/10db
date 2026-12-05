@@ -1,6 +1,7 @@
 import {
   BatchState,
   EventType,
+  INSTALL_NOW_ENDS_WAIT,
   isTerminal,
   QUEUE_WAIT_LINE_MAX,
   QueueWaitKind,
@@ -226,6 +227,16 @@ export const queueWait = {
     endless: false,
     on: null,
   }),
+  /**
+   * Queued while a waiting update holds new work. `waitsOn` is what the update waits on, '' when
+   * nothing runs; it comes last, so a long line loses names and never the way out.
+   */
+  update: (waitsOn: string): FoundWait => ({
+    kind: QueueWaitKind.Update,
+    line: `for an update to install. ${INSTALL_NOW_ENDS_WAIT}${waitsOn === '' ? '' : `. It waits for ${waitsOn}`}`,
+    endless: false,
+    on: null,
+  }),
   account: (
     why: 'signing in' | 'reading its models' | 'not ready' | 'blocked' | 'unable to start sessions',
   ): FoundWait => ({
@@ -371,7 +382,7 @@ export const queueWait = {
   /** Under way, its next session or its gate is held until the update that waits has installed. */
   heldByUpdate: (): FoundWait => ({
     kind: QueueWaitKind.Update,
-    line: 'for the update that waits to install before its next session or gate starts',
+    line: `for the update that waits to install before its next session or gate starts. ${INSTALL_NOW_ENDS_WAIT}`,
     endless: false,
     on: null,
   }),

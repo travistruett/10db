@@ -5,6 +5,7 @@ export { createScriptInstaller, type ScriptInstaller } from './script-installer'
 export { createSelfUpdate, createSelfUpdateCardAnswers, type SelfUpdate } from './self-update';
 export { midSessionWork, passCopiesOnTheirWay, passesInUse } from './mid-session';
 export { createDrain, holdBoth } from './drain';
+export { updateWaitsOn } from './waits-on';
 export {
   selfUpdateSetting,
   selfUpdateWaitMinutes,
