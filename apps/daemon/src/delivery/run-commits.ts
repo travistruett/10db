@@ -126,19 +126,45 @@ export async function filesOfRanges(
   return [...new Set(files.flat())];
 }
 
-/** `commits` without the ones that have more than one parent. */
-async function withoutMerges(
-  git: Pick<Git, 'commitMessagesSince'>,
+/**
+ * Whether `commit` is a merge of the run's base into its branch: it has more than one parent and every
+ * parent after the first is on the base branch. A merge of anything else (a side branch the run made
+ * itself) is the run's own work.
+ */
+async function isBaseMerge(
+  deps: { readonly db: DbReader; readonly git: Pick<Git, 'isAncestor'> },
+  row: WorkstreamRow,
+  checkout: string,
+  commit: { readonly parents: readonly string[] },
+): Promise<boolean> {
+  if (commit.parents.length < 2) return false;
+  const ref = runBaseRef(deps.db, row, checkout);
+  if (ref === null) return false;
+  try {
+    for (const parent of commit.parents.slice(1))
+      if (!(await deps.git.isAncestor(checkout, parent, ref))) return false;
+    return true;
+  } catch {
+    // A base ref not there leaves the merge counted as the run's.
+    return false;
+  }
+}
+
+/** `commits` without the merges of the base 10db made into the branch. */
+async function withoutBaseMerges(
+  deps: {
+    readonly db: DbReader;
+    readonly git: Pick<Git, 'commitMessagesSince' | 'isAncestor'>;
+  },
+  row: WorkstreamRow,
   checkout: string,
   base: string,
   head: string,
   commits: readonly string[],
 ): Promise<string[]> {
-  const merges = new Set(
-    (await git.commitMessagesSince(checkout, base, head))
-      .filter((c) => c.parents.length > 1)
-      .map((c) => c.sha),
-  );
+  const merges = new Set<string>();
+  for (const commit of await deps.git.commitMessagesSince(checkout, base, head))
+    if (await isBaseMerge(deps, row, checkout, commit)) merges.add(commit.sha);
   return commits.filter((sha) => !merges.has(sha));
 }
 
@@ -180,7 +206,7 @@ export async function runCommits(
   )
     return {
       // A merge of the base into the branch is 10db's, not the run's work.
-      commits: await withoutMerges(deps.git, checkout, base, head, all),
+      commits: await withoutBaseMerges(deps, row, checkout, base, head, all),
       ranges: [{ base: await ownStart(deps, row, checkout, base, head), head }],
     };
   const own = committedByRun(deps.db, row);
@@ -286,17 +312,22 @@ export function newestOwnCommit(work: Pick<RunCommits, 'commits'>): string | nul
 
 /** The files each of `commits` changed in its own diff, at most `cap` paths: a range would carry base merges. */
 export async function filesOfCommits(
-  git: Pick<Git, 'filesChangedBetween' | 'commitMessagesSince'>,
+  deps: {
+    readonly db: DbReader;
+    readonly git: Pick<Git, 'filesChangedBetween' | 'commitMessagesSince' | 'isAncestor'>;
+  },
+  row: WorkstreamRow,
   checkout: string,
   commits: readonly string[],
   cap: number,
 ): Promise<string[]> {
   const files = new Set<string>();
   for (const sha of commits) {
-    // A merge's diff against its first parent is what the merge brought in, not the fix.
-    const [commit] = await git.commitMessagesSince(checkout, `${sha}^`, sha);
-    if (commit !== undefined && commit.parents.length > 1) continue;
-    for (const file of await git.filesChangedBetween(checkout, `${sha}^`, sha)) files.add(file);
+    // A merge of the base against its first parent is what the base brought in, not the fix.
+    const [commit] = await deps.git.commitMessagesSince(checkout, `${sha}^`, sha);
+    if (commit !== undefined && (await isBaseMerge(deps, row, checkout, commit))) continue;
+    for (const file of await deps.git.filesChangedBetween(checkout, `${sha}^`, sha))
+      files.add(file);
   }
   return [...files].slice(0, cap);
 }

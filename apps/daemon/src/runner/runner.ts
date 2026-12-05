@@ -4739,7 +4739,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         if (commits.length > 0 && own.includes(judgedHead))
           fix = {
             commits,
-            files: await filesOfCommits(opts.git, checkout, commits, MAX_FIX_FILES),
+            files: await filesOfCommits(ownDeps, row, checkout, commits, MAX_FIX_FILES),
           };
       } catch (err) {
         opts.logger.warn({ workstreamId: id, err }, "could not read the fix's own commits");
