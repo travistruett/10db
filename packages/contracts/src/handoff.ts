@@ -43,8 +43,20 @@ export const HandoffDto = z.object({
 });
 export type HandoffDto = z.infer<typeof HandoffDto>;
 
-/** Why a session was asked to hand off: its context filled, or its account neared its usage limit. */
-export const HandoffCause = { Context: 'context', Account: 'account' } as const;
+/**
+ * Why a handoff was written. `context` is the percent line (or a session keeping its context), `band` the
+ * token band, `account` an account near its usage limit, `park` a claim or prerequisite the session
+ * must wait behind, `compaction` a session whose context was compacted under it, and `unasked` a
+ * session that handed off with nothing asking it to: its own choice.
+ */
+export const HandoffCause = {
+  Context: 'context',
+  Band: 'band',
+  Account: 'account',
+  Park: 'park',
+  Compaction: 'compaction',
+  Unasked: 'unasked',
+} as const;
 export type HandoffCause = (typeof HandoffCause)[keyof typeof HandoffCause];
 
 /**

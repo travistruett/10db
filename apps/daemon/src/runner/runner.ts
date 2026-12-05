@@ -1274,11 +1274,16 @@ interface AtLimit {
   readonly parent: TaskDto | null;
 }
 
+/** The causes 10db itself asks a session to hand off for. */
+type AskCause =
+  typeof HandoffCause.Context | typeof HandoffCause.Band | typeof HandoffCause.Account;
+
 /** What a session is told when asked to hand off, by why it is asked. */
 const NUDGES: Readonly<
-  Record<HandoffCause, { readonly edit: string; readonly readOnly: string; readonly firm: string }>
+  Record<AskCause, { readonly edit: string; readonly readOnly: string; readonly firm: string }>
 > = {
   context: { edit: HANDOFF_NUDGE, readOnly: HANDOFF_NUDGE_READ_ONLY, firm: HANDOFF_FIRM_NUDGE },
+  band: { edit: HANDOFF_NUDGE, readOnly: HANDOFF_NUDGE_READ_ONLY, firm: HANDOFF_FIRM_NUDGE },
   account: {
     edit: HANDOFF_NUDGE_ACCOUNT,
     readOnly: HANDOFF_NUDGE_ACCOUNT_READ_ONLY,
@@ -1304,7 +1309,7 @@ interface Control {
   stopReason: StopReason | null;
   handle: SessionHandle | null;
   /** Set while a session runs: asks it to hand off once. */
-  requestHandoff: ((cause: HandoffCause, reason: string) => void) | null;
+  requestHandoff: ((cause: AskCause, reason: string) => void) | null;
   /** Set while the gate runs; aborting it kills the gate's process group. */
   gateAbort: AbortController | null;
   /** Set while the run's gate is held off, not running: ends the hold so the gate runs again now. */
@@ -1385,8 +1390,10 @@ interface SessionState {
    * drain parked). Unlike `handoffRequested`, it sends no nudge and leaves the lane running.
    */
   handoffAskedByTool: boolean;
+  /** The conversation was compacted under the session, so a handoff it writes comes of that. */
+  compacted: boolean;
   /** Why the session was asked to hand off, so a firm nudge uses the same words. */
-  handoffCause: HandoffCause;
+  handoffCause: AskCause;
   /**
    * The first context reading of the conversation's briefing, which its handoff margin is measured
    * from: inherited by a resumed session, taken at the first reading of a briefed session that has
@@ -1447,6 +1454,10 @@ interface SessionState {
   continuation: boolean;
   /** The continuation's re-orientation calls are written. */
   reorientWritten: boolean;
+  /** When the session started, in the clock's milliseconds, which its re-orientation time runs from. */
+  startedMs: number;
+  /** The session's own tool calls so far: Codex counts its turns as model calls, so this is its count. */
+  toolCalls: number;
   /** The workstream's arm reads percent, which a window too small for a band is marked with. */
   armMarked: boolean;
 }
@@ -4865,6 +4876,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       providerSessionId: resumeId,
       handoffRequested: false,
       handoffAskedByTool: false,
+      compacted: false,
       handoffCause: HandoffCause.Context,
       briefingBaselinePct: inheritedBaselinePct,
       awaitingBriefingBaseline: briefed && inheritedBaselinePct === null,
@@ -4891,6 +4903,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       crossed: new Set(crossedLines(db, id)),
       continuation: briefed && resumeId === null,
       reorientWritten: false,
+      startedMs: opts.clock.now().getTime(),
+      toolCalls: 0,
       armMarked: getWorkstreamRow(db, id).handoffArm === HandoffArm.Percent,
     };
     const log = opts.logger.child({ workstreamId: id, sessionId: session.id });
@@ -5114,7 +5128,10 @@ export function createRunner(opts: RunnerOptions): Runner {
       handoffCause: () => {
         if (st.handoffRequested) return st.handoffCause;
         // A session that kept its context and hands off early is still handing off for its context.
-        return st.band?.kept === true ? HandoffCause.Context : null;
+        if (st.band?.kept === true) return HandoffCause.Context;
+        if (st.handoffAskedByTool) return HandoffCause.Park;
+        if (st.compacted) return HandoffCause.Compaction;
+        return HandoffCause.Unasked;
       },
       checkpoint: (kind) => {
         // A session with no band has no checkpoint.
@@ -5552,7 +5569,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     /** Whether the thread has been told this fresh session began. */
     let noticed = false;
     /** Marks the session asked to hand off, and its workstream as handing off. */
-    const markAsked = (cause: HandoffCause, reason: string): void => {
+    const markAsked = (cause: AskCause, reason: string): void => {
       st.handoffRequested = true;
       st.handoffCause = cause;
       opts.state.write((ctx) => {
@@ -5565,7 +5582,7 @@ export function createRunner(opts: RunnerOptions): Runner {
      * `editNudge` is what a session that edits is told.
      */
     const requestHandoff = (
-      cause: HandoffCause,
+      cause: AskCause,
       reason: string,
       editNudge: string = NUDGES[cause].edit,
     ): void => {
@@ -5596,7 +5613,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       st.handoffCause === HandoffCause.Account ? null : st.band;
     /** Asks for the handoff now, whether or not the session was asked before, in `nudge`'s words. */
     const askNow = (reason: string, nudge: string): void => {
-      if (!st.handoffRequested) markAsked(HandoffCause.Context, reason);
+      if (!st.handoffRequested) markAsked(HandoffCause.Band, reason);
       st.firmSent = true;
       handle.send(nudge);
     };
@@ -5609,7 +5626,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       band.state = step.next;
       switch (step.action) {
         case BandAction.SoftNudge:
-          requestHandoff(HandoffCause.Context, why, bandSoftNudge(band.lines));
+          requestHandoff(HandoffCause.Band, why, bandSoftNudge(band.lines));
           return;
         case BandAction.FirmNudge:
           askNow(why, bandFirmNudge(band.lines));
@@ -5864,12 +5881,20 @@ export function createRunner(opts: RunnerOptions): Runner {
             }
             // A continuation's calls before its first edit, commit or recorded step re-oriented it; the
             // call that made this one is not counted.
-            if (st.continuation && !st.reorientWritten && isReorientAct(event.call, capability)) {
-              st.reorientWritten = true;
-              const reorientCalls = Math.max(0, (st.usage?.calls ?? 1) - 1);
-              opts.state.write((ctx) => {
-                updateSessionUsage(ctx, session.id, { reorientCalls });
-              });
+            if (st.continuation && !st.reorientWritten) {
+              if (isReorientAct(event.call, capability)) {
+                st.reorientWritten = true;
+                const reorientCalls =
+                  provider === Provider.Codex
+                    ? st.toolCalls
+                    : Math.max(0, (st.usage?.calls ?? 1) - 1);
+                const reorientMs = Math.max(0, opts.clock.now().getTime() - st.startedMs);
+                opts.state.write((ctx) => {
+                  updateSessionUsage(ctx, session.id, { reorientCalls, reorientMs });
+                });
+              } else if (event.call.parentId === null || !capability.subagents) {
+                st.toolCalls += 1;
+              }
             }
             const { summary, tool } = toolCallActivity(event.call);
             noteActivity('tool', summary, tool);
@@ -5980,6 +6005,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             break;
           }
           case 'compacted': {
+            st.compacted = true;
             const pack = buildContextPack(db, getWorkstream(db, id));
             opts.state.write((ctx) => {
               const sourceId = insertSource(ctx, 'daemon', { sessionId: session.id });

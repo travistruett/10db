@@ -920,6 +920,8 @@ export const sessions = sqliteTable(
      * first edit, commit or `complete_step`; null until then, and on every other session.
      */
     reorientCalls: integer('reorient_calls'),
+    /** The milliseconds from a continuation's start to that same first edit, commit or recorded step. */
+    reorientMs: integer('reorient_ms'),
     /** The SDK's cumulative dollars for a metered account; null for a subscription. */
     costUsd: real('cost_usd'),
     contextPct: real('context_pct'),
