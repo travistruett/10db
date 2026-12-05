@@ -84,6 +84,10 @@ const DaemonEnv = z.object({
   // `off` keeps the daemon from reading the machine's load average, so a busy CI runner or a builder's
   // Mac under other work never holds a throwaway daemon's lanes and gates. The installed app reads it.
   TENDB_LOAD: z.enum(['on', 'off']).optional(),
+  // The monitors that read the whole Mac: the load guard, the free disk and memory holds, the file-event probe
+  // and the hand-made worktree look. Unset, only the bundled daemon (the installed app's) runs them; `on` runs
+  // them in a daemon from source, `off` keeps them from any daemon. TENDB_DISK and TENDB_LOAD narrow them.
+  TENDB_MONITORS: z.enum(['on', 'off']).optional(),
   // `off` gives lanes no browser tools and fetches no browser for them. The installed app's daemon turns it on.
   TENDB_LANE_BROWSER: z.enum(['on', 'off']).optional(),
   // Test only: runs claude-adapter.live.test.ts against the real claude on the builder's subscription.
