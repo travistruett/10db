@@ -1,5 +1,8 @@
 import {
+  CriterionPhase,
+  CriterionVerifier,
   decidesInSession,
+  Delivery,
   EventType,
   JUDGE_TIMEOUT_MS,
   JudgeDecision,
@@ -8,6 +11,7 @@ import {
   TaskId,
   TaskKindSource,
   TaskStatus,
+  type CriterionMark,
   type JudgeCallId,
   type TaskDto,
   type TaskKind,
@@ -16,6 +20,8 @@ import {
   applyTaskSizing,
   clearSizingOwed,
   copySetupPassOf,
+  criterionMarksFingerprint,
+  criterionMarksOf,
   getAccountRow,
   getGoal,
   getJudgeConfig,
@@ -23,10 +29,12 @@ import {
   getTask,
   listKinds,
   listOwedTasks,
+  listTasksNeedingMarks,
   listUnsizedTasks,
   placementRuleMoves,
   readTaskSizing,
   recordJudgeOutcome,
+  setCriterionMarks,
   type DbReader,
   type Placement,
   type TaskSizingState,
@@ -38,6 +46,15 @@ import type { Judge, JudgeAnswer } from '../judge';
 import type { Logger } from '../log';
 import { placementAfterEdit } from '../placement';
 import { sizingFingerprint } from './fingerprint';
+import {
+  criteriaFingerprint,
+  criteriaRequest,
+  marksFromAnswer,
+  NOT_CLASSIFIED_YET,
+  type CriteriaCapabilities,
+  type CriteriaClassifier,
+  type CriteriaTask,
+} from './judge-criteria';
 import { kindRequest, readKind, readRigor, rigorRequest, sizingState } from './judge-sizing';
 import { sizeByRules } from './rules';
 
@@ -54,6 +71,8 @@ export interface SizingDeps {
   readonly log: Logger;
   /** What refuses a change of where the task works while its join into a batch is pending; null when none. */
   readonly joiningProblem: (taskId: TaskId) => string | null;
+  /** Marks each acceptance criterion with who checks it and when; built by the daemon from `acceptance/`. */
+  readonly classifyCriteria: CriteriaClassifier;
 }
 
 export interface SizingService {
@@ -124,10 +143,7 @@ export function createSizingService(deps: SizingDeps): SizingService {
    * Makes one judge call when fewer than four are in flight, else after the ones ahead of it. Null when the
    * call was never made: its task's text changed while it waited, or the service stopped.
    */
-  async function limited(
-    signal: AbortSignal,
-    call: () => Promise<JudgeAnswer>,
-  ): Promise<JudgeAnswer | null> {
+  async function limited<T>(signal: AbortSignal, call: () => Promise<T>): Promise<T | null> {
     if (calling >= MAX_CALLS_AT_ONCE) {
       // A waiter woken with true takes over the slot of the call that ended, so the count never dips.
       const run = await new Promise<boolean>((resolve) => {
@@ -387,6 +403,119 @@ export function createSizingService(deps: SizingDeps): SizingService {
       });
   }
 
+  const criteriaInflight = new Map<TaskId, AbortController>();
+
+  /** Whether the judge may be asked to classify criteria: sizing's judge, with this decision switched on. */
+  function criteriaJudgeAvailable(taskId: TaskId): boolean {
+    return (
+      judgeAvailable(taskId) &&
+      getJudgeConfig(deps.state.db).decisions[JudgeDecision.CriteriaKind].enabled
+    );
+  }
+
+  /** The mark a criterion no rule placed carries until the judge reads it, or when none will. */
+  function unplacedMark(criterion: string, owed: boolean): CriterionMark {
+    return {
+      criterion,
+      verifier: CriterionVerifier.Judge,
+      phase: CriterionPhase.Run,
+      why: owed ? NOT_CLASSIFIED_YET : 'no judge classified it: read during the run',
+      by: 'rules',
+    };
+  }
+
+  /**
+   * Marks the task's criteria by rules at once, in one write, under a fingerprint of the criteria and what the
+   * project can do. Null when the task's marks are already for these; else what the judge owes: the criteria no
+   * rule placed, when it can be asked. `force` writes again for the same fingerprint (the start-up sweep).
+   */
+  function markByRulesNow(
+    taskId: TaskId,
+    force: boolean,
+    judgeWanted: boolean,
+  ): { readonly task: CriteriaTask; readonly fingerprint: string; readonly open: string[] } | null {
+    const task = getTask(deps.state.db, taskId);
+    if (task.status !== TaskStatus.Open) return null;
+    const criteria = task.acceptanceCriteria;
+    if (criteria.length === 0 && criterionMarksOf(deps.state.db, taskId).length === 0) return null;
+    const project = getProject(deps.state.db, task.projectId);
+    const caps: CriteriaCapabilities = {
+      pullRequestChecks: project.delivery === Delivery.PullRequest,
+      judgeReady: criteriaJudgeAvailable(taskId),
+    };
+    const fingerprint = criteriaFingerprint(criteria, caps);
+    if (!force && criterionMarksFingerprint(deps.state.db, taskId) === fingerprint) return null;
+    const placed = criteria.map((c) => deps.classifyCriteria.byRules(c, caps));
+    const open = criteria.filter((_, i) => placed[i] === null);
+    const owed = caps.judgeReady && judgeWanted && open.length > 0;
+    deps.state.write((ctx) => {
+      setCriterionMarks(
+        ctx,
+        taskId,
+        criteria.map((c, i) => placed[i] ?? unplacedMark(c, owed)),
+        fingerprint,
+      );
+    });
+    return owed
+      ? {
+          task: {
+            taskId,
+            projectId: task.projectId,
+            title: task.title,
+            description: task.description,
+            criteria,
+          },
+          fingerprint,
+          open,
+        }
+      : null;
+  }
+
+  /** Asks the judge about the criteria no rule placed; its marks apply only while the marks are still for this text. */
+  async function judgeCriteria(
+    owedMarks: NonNullable<ReturnType<typeof markByRulesNow>>,
+    controller: AbortController,
+  ): Promise<void> {
+    const { task, fingerprint } = owedMarks;
+    const open = new Set(owedMarks.open);
+    if (!(await deps.judge.ready(JudgeDecision.CriteriaKind, { projectId: task.projectId })))
+      return;
+    const { request } = criteriaRequest(task, open, controller.signal);
+    const answer = await limited(controller.signal, () => deps.judge.assess(request));
+    if (stopped || controller.signal.aborted) return;
+    const judged = marksFromAnswer(deps.classifyCriteria, task, open, answer);
+    if (judged.size === 0) return;
+    deps.state.write((ctx) => {
+      if (criterionMarksFingerprint(ctx.tx, task.taskId) !== fingerprint) return;
+      setCriterionMarks(
+        ctx,
+        task.taskId,
+        criterionMarksOf(ctx.tx, task.taskId).map((m) => judged.get(m.criterion) ?? m),
+        fingerprint,
+      );
+    });
+  }
+
+  /** Classifies a task's criteria: rules now, the judge's reading after. A failure here never fails sizing. */
+  function classifyCriteriaOf(taskId: TaskId, opts: { force: boolean; judge: boolean }): void {
+    try {
+      const owedMarks = markByRulesNow(taskId, opts.force, opts.judge);
+      if (owedMarks === null) return;
+      criteriaInflight.get(taskId)?.abort();
+      const controller = new AbortController();
+      criteriaInflight.set(taskId, controller);
+      judgeCriteria(owedMarks, controller)
+        .catch((error: unknown) => {
+          deps.log.error({ err: error, taskId }, "could not classify a task's criteria");
+        })
+        .finally(() => {
+          if (criteriaInflight.get(taskId) === controller) criteriaInflight.delete(taskId);
+        });
+    } catch (error) {
+      deps.log.error({ err: error, taskId }, "could not mark a task's criteria");
+    }
+  }
+
   const unsubscribe = deps.bus.subscribe((event) => {
     if (event.type !== EventType.TaskCreated && event.type !== EventType.TaskChanged) return;
     const id = TaskId.safeParse(event.entityId);
@@ -400,6 +529,8 @@ export function createSizingService(deps: SizingDeps): SizingService {
     } catch (error) {
       deps.log.error({ err: error, taskId: id.data }, 'could not size a task');
     }
+    // A started task is marked too: marks are advice.
+    classifyCriteriaOf(id.data, { force: false, judge: true });
   });
 
   return {
@@ -425,6 +556,16 @@ export function createSizingService(deps: SizingDeps): SizingService {
           deps.log.error({ err: error, taskId: id }, 'could not size a task');
         }
       }
+      // Criteria never marked, or still owed the judge's reading when the daemon last stopped.
+      for (const { id, createdAt } of listTasksNeedingMarks(deps.state.db, NOT_CLASSIFIED_YET)) {
+        try {
+          if (copySetupPassOf(deps.state.db, id) !== null) continue;
+        } catch (error) {
+          deps.log.error({ err: error, taskId: id }, "could not mark a task's criteria");
+          continue;
+        }
+        classifyCriteriaOf(id, { force: true, judge: Date.parse(createdAt) >= since });
+      }
       // Tasks whose judge call was cut off by the last stop: asked again when still wanted, else forgiven.
       for (const { id, updatedAt, owedFor } of listOwedTasks(deps.state.db)) {
         if (inflight.has(id)) continue;
@@ -449,6 +590,7 @@ export function createSizingService(deps: SizingDeps): SizingService {
       unsubscribe();
       stopped = true;
       for (const job of inflight.values()) job.controller.abort();
+      for (const controller of criteriaInflight.values()) controller.abort();
       // Calls still waiting for a turn are never made.
       for (const waiter of waiters.splice(0)) waiter.go(false);
     },
