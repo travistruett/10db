@@ -204,7 +204,8 @@ export function heldWords(
   if (wait === null || wait === undefined) return null;
   const since = elapsedWords(wait.since, now);
   if (wait.kind === QueueWaitKind.Machine) return `Held: the Mac is overloaded · ${since}`;
-  if (wait.kind === QueueWaitKind.Update) return `Held: an update is waiting to install · ${since}`;
+  if (wait.kind === QueueWaitKind.Update)
+    return `Held: an update is waiting to install · ${since} · Install Now ends it`;
   return null;
 }
 
