@@ -904,16 +904,20 @@ export const ProjectDto = z.object({
   isolate: z.array(z.string()),
   /** Allows a separate copy for a task of a local-delivery project. */
   localCopies: z.boolean(),
-  /** Run when a copy is retired; null when the project has none. */
+  /**
+   * Run when a copy is retired; null when the project has none. It and the two commands below see
+   * `TENDB_COPY_ID`, a fixed 12-hex token, and `TENDB_COPY_NAME`, the copy's readable name, for what
+   * a person sees (compose projects, databases, volumes).
+   */
   copyTeardownCommand: z.string().nullable(),
   /**
-   * Run in a copy's folder with `TENDB_COPY_ID` set: starts the copy's own app if it is not running
-   * and prints its address last. Null when copies serve no app, so their pictures wait for the landing.
+   * Run in a copy's folder: starts the copy's own app if it is not running and prints its address
+   * last. Null when copies serve no app, so their pictures wait for the landing.
    */
   copyAppCommand: z.string().nullable(),
   /**
-   * Run in a copy's folder with `TENDB_COPY_ID` set in place of `devLoginCommand`: signs a browser in at a
-   * copy that runs its own backend. Null when copies sign in with the project's dev login.
+   * Run in a copy's folder in place of `devLoginCommand`: signs a browser in at a copy that runs its
+   * own backend. Null when copies sign in with the project's dev login.
    */
   copyDevLoginCommand: z.string().nullable(),
   /** Where the builder's dev server answers; null when the project has not said. */
