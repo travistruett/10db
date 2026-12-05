@@ -988,6 +988,8 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       clearWaiting();
       return TickResult.Off;
     }
+    // A build kept after its install failed, and now tried again, waits from here.
+    waitingSince ??= deps.clock.now();
     if (copiesHold()) return TickResult.Busy;
     if (deps.midSession() > 0 && !drainedPastLimit()) return waitOrDrain();
     if (deps.midSession() > 0 && gateHoldCapped()) return releaseCappedDrain();
