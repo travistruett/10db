@@ -1,11 +1,12 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { InboxState, type BatchDto } from '@10db/contracts';
-import { getBatch, getInboxItem, listInbox } from '@10db/db';
+import { getBatch, getInboxItem, listInbox, listWorkstreams, transitionBatch } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import { silentLogger } from '../log';
 import { wrongBranchCard } from './cards';
-import { resolveBranchReadyCards } from './branch-ready';
+import { resolveBranchReadyCards, resumeRestoredBatch } from './branch-ready';
 import { switchToBatchBranch } from './checkout-switch';
 import { raise } from './context';
 
@@ -45,6 +46,28 @@ describe('branch_ready', () => {
     h.git$('switch', '-q', batch.branch ?? '');
     expect(await resolveBranchReadyCards(deps, batch)).toBe(true);
     expect(open()).toHaveLength(0);
+  });
+
+  it('retries nothing by itself when that would ship a failed run or stopped work', async () => {
+    const [run] = listWorkstreams(h.store.db, { batchId: batch.id });
+    const deps = {
+      db: h.store.db,
+      git: h.git,
+      inbox: h.inbox,
+      shipper: h.shipper,
+      logger: silentLogger,
+    };
+    h.commit('src/api/alpha.txt');
+    h.settle(run?.id ?? ('' as never), 'FAILED');
+    h.state.write((c) =>
+      transitionBatch(c, batch.id, { to: 'FAILED', patch: { failure: 'wrong_branch' } }),
+    );
+    await resumeRestoredBatch(deps, getBatch(h.store.db, batch.id));
+    await h.jobs.idle();
+    expect(getBatch(h.store.db, batch.id)).toMatchObject({
+      state: 'FAILED',
+      failure: 'wrong_branch',
+    });
   });
 
   it('Switch Back puts the checkout on the batch branch and closes the card', async () => {

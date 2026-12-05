@@ -3259,7 +3259,12 @@ export function createApp(deps: ApiDeps) {
       );
     })
     .post('/tasks/:taskId/hold', (c) =>
-      c.json(deps.services.holdTask(TaskId.parse(c.req.param('taskId')))),
+      c.json(
+        deps.services.holdTask(
+          TaskId.parse(c.req.param('taskId')),
+          c.var.principal.kind === 'agent_skill',
+        ),
+      ),
     )
     .post('/tasks/:taskId/close', async (c) => {
       const taskId = TaskId.parse(c.req.param('taskId'));

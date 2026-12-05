@@ -844,7 +844,7 @@ export function wrongBranchCard(
         closesWhen: ready,
         decision: decidedByBuilder(BuilderOwns.YourHands),
         title: `"${batch.title}" failed: ${where}`,
-        body: `10db restarted with the checkout off the work's branch, so nothing here runs. Answer Switch Back, or run git switch ${shellWord(branch)} in ${repoPath}, then press Try Again in a task's drawer on the Board; or give up the work there.${reason}`,
+        body: `10db restarted with the checkout off the work's branch, so nothing here runs. Answer Switch Back, or run git switch ${shellWord(branch)} in ${repoPath}; 10db then goes on by itself. If it does not, press Try Again in a task's drawer on the Board; or give up the work there.${reason}`,
         foldKey: `batch-branch-failed:${batch.id}:${on}`,
         ...worktreeOffer({ kind: 'branch', batchId: batch.id }, detail),
       };
@@ -855,7 +855,8 @@ export function wrongBranchCard(
         closesWhen: { by: 'event', when: { event: 'batch_shipped', batchId: batch.id } },
         decision: decidedByBuilder(BuilderOwns.YourHands),
         title: `"${batch.title}" didn't ship: ${where}`,
-        body: `10db ships only from the work's branch, and pushed nothing. Run git switch ${shellWord(branch)} in ${repoPath}, then press Try Again in a task's drawer on the Board.`,
+        // A pass's batch is its pass's to retry, so nothing about it goes on by itself.
+        body: `10db ships only from the work's branch, and pushed nothing. Run git switch ${shellWord(branch)} in ${repoPath}${batch.passId == null ? "; 10db then goes on by itself. If it does not, press Try Again in a task's drawer on the Board." : ", then press Try Again in a task's drawer on the Board."}`,
         foldKey: shipFailureFoldKey(batch.id),
         // Retry ship and Abandon, as every other ship failure offers.
         detail: answers(batch),
@@ -1803,7 +1804,7 @@ export const prCards = {
       closesWhen: BY_ANSWER,
       decision: decidedByBuilder(BuilderOwns.OneWayDoor),
       title: `Pull request closed without merging: "${batch.title}"`,
-      body: `${prUrl}\n\nThe work's tasks are in Blocked on the Board, because their code is not on ${batch.baseBranch}.${keeps}\n\nOn the Board, reopen a task to run it again, or close it if you don't want the work. To land the existing work instead, reopen the pull request on GitHub and merge it there; 10db doesn't follow a reopened pull request, so close the tasks once it merges.`,
+      body: `${prUrl}\n\nThe work's tasks are in Blocked on the Board, because their code is not on ${batch.baseBranch}.${keeps}\n\nAnswering this card leaves the tasks in Blocked. On the Board, reopen a task to run it again, or close it with Close Task if you don't want the work or it landed another way. To land the existing work instead, reopen the pull request on GitHub and merge it there; 10db doesn't follow a reopened pull request, so close the tasks once it merges.`,
       foldKey: prCardKey.closed(batch.id),
       ...offer,
       detail: { ...prDetail(batch, prUrl), ...offer.detail },

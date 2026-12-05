@@ -508,9 +508,10 @@ export interface ApiServices extends PlanRecordServices {
   runNext(taskId: TaskId): RunNextResult;
   /**
    * Sets aside a started task that has not run: its queued run becomes held, so it takes no lane
-   * and keeps its batch and worktree. A task that has begun running is refused (409).
+   * and keeps its batch and worktree. A task that has begun running is refused (409). `byAgent` is
+   * whether an agent asked, which the held task's Blocked line says.
    */
-  holdTask(taskId: TaskId): WorkstreamDto;
+  holdTask(taskId: TaskId, byAgent: boolean): WorkstreamDto;
   /**
    * Starts the tasks and answers every batch the start made or joined: one in shared mode (new, or
    * the project's open or failed batch), one per dependency group in worktree mode.
