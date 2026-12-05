@@ -1079,11 +1079,10 @@ export function usePatchProject(projectId: ProjectId) {
       );
       refetchInBackground(queryClient, [queryKeys.projects]);
       // A saved project makes the setup read of it stale: an Apply must not send an old proposal over it.
-      // Marked stale, read again only when the setup is next asked for.
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.workbenchSetup(projectId),
-        refetchType: 'none',
-      });
+      // A read on its way is cancelled first, since it saw the project before the save and would land as
+      // fresh. A setup on screen is read again at once, any other when it is next asked for.
+      const setup = { queryKey: queryKeys.workbenchSetup(projectId) };
+      void queryClient.cancelQueries(setup).then(() => queryClient.invalidateQueries(setup));
     },
   });
 }
