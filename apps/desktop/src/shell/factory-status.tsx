@@ -12,7 +12,8 @@ type Tone = (typeof Tone)[keyof typeof Tone];
 
 /**
  * The Factory row's status dot: what is holding work back, or about to. Amber while the Mac is very busy and a
- * hold is near, orange while 10db holds new work (for the load or any other hold); nothing otherwise. It sits in
+ * hold is near, or GitHub reads are slowed for the rate limit; orange while 10db holds new work (for the load or
+ * any other hold); nothing otherwise. It sits in
  * the row's count slot, so nothing else moves when it shows, and its hovercard says in plain words what is
  * happening, what is busiest and how it ends. It never asks the builder to do anything: holds end by themselves.
  */
@@ -24,8 +25,12 @@ export function FactoryStatusDot() {
   const compact = !useRailMode().labels;
   const loadShown = busy !== null && (busy.holding || busy.level >= VERY_BUSY);
   if (!loadShown && holds.length === 0) return null;
-  const tone: Tone = holds.length > 0 || busy?.holding === true ? Tone.Holding : Tone.Busy;
-  const phrase = tone === Tone.Holding ? 'New work is waiting' : 'Your Mac is very busy';
+  // Slowed GitHub reads hold no new work back.
+  const holding =
+    busy?.holding === true || holds.some((line) => line.kind !== StatusKind.GithubLimit);
+  const tone: Tone = holding ? Tone.Holding : Tone.Busy;
+  const calm = loadShown ? 'Your Mac is very busy' : 'GitHub reads are slowed';
+  const phrase = holding ? 'New work is waiting' : calm;
   return (
     <HoverCard role="tooltip" position="right-start" width={300} withArrow openDelay={150}>
       <HoverCard.Target>

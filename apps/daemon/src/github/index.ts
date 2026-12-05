@@ -21,7 +21,11 @@ export {
   type PullRequest,
   type PullRequestStatus,
   type RequiredChecks,
+  type WatchedPullRequest,
 } from './gh';
+export type { RateReading } from './rate-backoff';
+export { createGithubBudget, type GithubBudget } from './rate-budget';
+export { createConditionalGet } from './conditional-get';
 export { createGithubLogin, type GhLoginSpawn } from './login';
 export { spawnGhLogin } from './spawn-login';
 export { githubRepoOf } from './repo-name';

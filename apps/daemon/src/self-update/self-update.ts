@@ -52,6 +52,12 @@ const DRAIN_LIMIT_MS = 10 * 60_000;
  * timeout, which never exceeds this, so the wait is bounded even when a gate row is left behind.
  */
 const GATE_WAIT_MAX_MS = GATE_TIMEOUT_CAP_MS;
+/**
+ * How long after a stage found no build to install before another one looks. A stage asks GitHub
+ * several things, and a build takes far longer than a check, so each check asking again would spend
+ * the account's rate limit for the same answer.
+ */
+const UNBUILT_RECHECK_MS = 5 * 60_000;
 const GATE_HOLD_STATUS_KEY = 'update-gate';
 /** The card an earlier version raised for the shaping hold; one left open is withdrawn at start. */
 export const SHAPE_HOLD_FOLD_KEY = 'self-update-shape-turn';
@@ -160,6 +166,11 @@ export interface SelfUpdateDeps {
     keep: string | null,
   ): Promise<StageResult>;
   /**
+   * Whether a stage, which asks GitHub, may run now, the last at `lastAt`: false while GitHub reads
+   * are paused, or slowed and it is too soon. Always, when not given.
+   */
+  mayStage?(lastAt: number | null): boolean;
+  /**
    * Kills a stage under way, with everything it started, and removes its files; settles once it is
    * gone. Leaves an install under way alone.
    */
@@ -224,6 +235,8 @@ export const TickResult = {
   Current: 'current',
   NotAhead: 'not-ahead',
   NoNewerBuild: 'no-newer-build',
+  /** GitHub reads are slowed or paused, so no build was looked for, and none is staged to install. */
+  Paced: 'paced',
   FailedBefore: 'failed-before',
   RolledBack: 'rolled-back',
   Working: 'working',
@@ -463,6 +476,11 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
   let releasedAt: number | null = null;
   /** Whether the status line says the update waits for its window or its wait limit. */
   let waitHold = false;
+
+  /** When a stage last ran. */
+  let stagedAt: number | null = null;
+  /** When a stage last found no build to install; null once the builder asks again. */
+  let unbuiltAt: number | null = null;
 
   function lastInstallAt(): number | null {
     const stored = getAppSetting(state.db, SELF_UPDATE_INSTALLED_AT_KEY);
@@ -811,6 +829,18 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     // first: never an older build than main's newest, and one quit instead of two.
     const olderThanHead = staged !== null && staged.commit !== head;
     if (staged?.head !== head || (olderThanHead && deps.midSession() === 0)) {
+      const lookedAt = deps.clock.now().getTime();
+      // Whatever the head is now: one just pushed has no finished build yet. Nothing is staged here,
+      // since the stage that found no build left none.
+      if (unbuiltAt !== null && lookedAt - unbuiltAt < UNBUILT_RECHECK_MS) {
+        noBuildYet();
+        return TickResult.NoNewerBuild;
+      }
+      // A staged build waits, drains and installs as it is, with its folder untouched.
+      if (deps.mayStage?.(stagedAt) === false)
+        return withoutGitHub(runningCommit, TickResult.Paced);
+      stagedAt = lookedAt;
+      unbuiltAt = null;
       const keep = staged?.commit ?? null;
       // The build the builder rolled back from is not fetched again, so a check while main's head
       // is still building costs a look at GitHub, not a download.
@@ -867,6 +897,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       // when it is the build the builder rolled back from: this head was not rolled back from, it
       // has no build yet, and the next check looks again.
       if (result.current) {
+        unbuiltAt = deps.clock.now().getTime();
         noBuildYet();
         return TickResult.NoNewerBuild;
       }
@@ -886,6 +917,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       }
       if (isStopped()) return TickResult.Working;
       if (!newer) {
+        unbuiltAt = deps.clock.now().getTime();
         noBuildYet();
         logger.info(
           { running: runningCommit, build: result.commit },
@@ -902,15 +934,18 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
   }
 
   /**
-   * GitHub can't be asked. A staged build was checked when it was fetched and installs with no
-   * network, so it goes on waiting, draining or installing, unless its install, or the fetch of a
-   * newer build, already failed. With none the drain has nothing to install and would hold lanes for
-   * as long as GitHub stays away.
+   * GitHub can't be asked, or is not to be yet. A staged build was checked when it was fetched and
+   * installs with no network, so it goes on waiting, draining or installing, unless its install, or
+   * the fetch of a newer build, already failed. With none the drain has nothing to install and would
+   * hold lanes for as long as that lasts, and the check answers `nothingStaged`.
    */
-  async function withoutGitHub(runningCommit: string): Promise<TickResult> {
+  async function withoutGitHub(
+    runningCommit: string,
+    nothingStaged: TickResult = TickResult.Unreachable,
+  ): Promise<TickResult> {
     if (staged === null || heldBack(staged)) {
       endDrain();
-      return TickResult.Unreachable;
+      return nothingStaged;
     }
     return installWhenIdle(runningCommit, staged);
   }
@@ -953,6 +988,8 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       clearWaiting();
       return TickResult.Off;
     }
+    // A build kept after its install failed, and now tried again, waits from here.
+    waitingSince ??= deps.clock.now();
     if (copiesHold()) return TickResult.Busy;
     if (deps.midSession() > 0 && !drainedPastLimit()) return waitOrDrain();
     if (deps.midSession() > 0 && gateHoldCapped()) return releaseCappedDrain();
@@ -1176,11 +1213,13 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       // Working means the check ended early because the daemon is stopping: it learned nothing.
       if (result !== TickResult.Working) {
         unreachable = result === TickResult.Unreachable;
-        // Neither did a check that could not ask GitHub, so the last reason still holds.
-        if (!unreachable) notInstalling = NOT_INSTALLING[result] ?? null;
+        // Neither did a check that could not ask GitHub, or held back from asking, so the last reason
+        // still holds.
+        const looked = !unreachable && result !== TickResult.Paced;
+        if (looked) notInstalling = NOT_INSTALLING[result] ?? null;
         // GitHub answers now, so a card the start could not compare (it ran as the app came up, before
         // the network did) is compared again rather than left for the builder to dismiss.
-        if (!unreachable) await closeInstalled();
+        if (looked) await closeInstalled();
       }
       return result;
     } finally {
@@ -1263,6 +1302,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     retry() {
       failure = null;
       notInstalling = null;
+      unbuiltAt = null;
       state.write((ctx) => {
         deleteAppSetting(ctx, SELF_UPDATE_FAILED_KEY);
         deleteAppSetting(ctx, SELF_UPDATE_ROLLED_BACK_KEY);
@@ -1279,6 +1319,8 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     installNow() {
       if (available === null || !deps.enabled() || deps.runningCommit === null) return;
       forced = true;
+      // The builder's ask looks for a build at once, however recently one was not there.
+      unbuiltAt = null;
       if (staged !== null && deps.midSession() > 0) startDrain();
       // A check under way takes `forced` up when it gets there; otherwise this one does.
       tick().catch((error: unknown) => {

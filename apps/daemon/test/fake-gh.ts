@@ -11,7 +11,9 @@ import {
   type MergeBlocked,
   type PullRequest,
   type PullRequestStatus,
+  type RateReading,
   type RequiredChecks,
+  type WatchedPullRequest,
 } from '../src/github';
 
 const NO_REQUIRED: RequiredChecks = { state: 'none', failing: [], pending: [], cancelled: [] };
@@ -210,6 +212,40 @@ export class FakeGh implements Gh {
       () => this.byRef.get(input.url)?.inMergeQueue ?? false,
       this.failQueueRead.get(input.url),
     );
+  }
+
+  /** The shared query answers what the single reads would, and fails as they do. */
+  async watchPullRequests(input: {
+    readonly repo: string;
+    readonly urls: readonly string[];
+  }): Promise<ReadonlyMap<string, WatchedPullRequest>> {
+    const unread = <T>(read: Promise<T>): Promise<T | null> =>
+      read.catch((error: unknown) => {
+        if (error instanceof GhError && error.kind === 'failed') return null;
+        throw error;
+      });
+    const found = new Map<string, WatchedPullRequest>();
+    for (const url of input.urls) {
+      try {
+        const status = await this.prStatus({ repo: input.repo, ref: url });
+        const open = status?.state === PrState.Open;
+        const one = { repo: input.repo, url };
+        found.set(url, {
+          status,
+          required: open ? await unread(this.prRequiredChecks(one)) : null,
+          queued: open ? await unread(this.prInMergeQueue(one)) : null,
+        });
+      } catch (error) {
+        if (!(error instanceof GhError) || error.kind !== 'failed') throw error;
+        found.set(url, { error });
+      }
+    }
+    return found;
+  }
+
+  /** No limits to report, as a host with rate limiting off. */
+  rateLimits(): Promise<readonly RateReading[]> {
+    return Promise.resolve([]);
   }
 
   jobLog(input: { readonly repo: string; readonly jobId: string }): Promise<JobLog> {
