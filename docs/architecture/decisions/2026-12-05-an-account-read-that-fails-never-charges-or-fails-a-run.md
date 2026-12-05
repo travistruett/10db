@@ -19,11 +19,11 @@
 
 ## Why
 
-A slow or failing read says nothing about the account. Six Ampsio runs failed on 11-29 because a client-error read
+A slow or failing read says nothing about the account. Six runs failed on 11-29 because a client-error read
 was charged as a crash and a Claude plan's silent starts paused the whole account on one session.
 
 ## Cost
 
-A broken account waits instead of failing. The account breaker (the next card of the plan) is what notices it,
+A broken account waits instead of failing. An account breaker that probes the account after repeated failed starts is what notices it,
 pauses it and posts the notice; until it lands the per-project start-failed card still turns into the builder's
 ask after three waits.
