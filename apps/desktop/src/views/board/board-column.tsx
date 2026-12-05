@@ -10,8 +10,6 @@ import {
 } from '@mantine/core';
 import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
-import { useHiddenEdges } from '../../shell/use-hidden-edges';
-import { EdgeFade } from '../../shell/edge-fade';
 
 /** An open column flexes between these widths, so the board fills the window and a card has room. */
 export const COLUMN_MIN_WIDTH = 260;
@@ -53,7 +51,6 @@ export function BoardColumn({
   rail = false,
   onToggle,
 }: BoardColumnProps) {
-  const { ref: listViewportRef, edges, onScroll } = useHiddenEdges();
   // A column with cards is a recessed tray under them; an empty one is an unfilled dashed slot.
   const empty = count === 0;
   const border = empty
@@ -165,14 +162,14 @@ export function BoardColumn({
               {hint}
             </Text>
           ) : null}
-          {/* Only the cards scroll; the hint above and the footer below stay in view. The scrollbar is never drawn, so the cards keep the same inset on all sides; an end fades into the column while cards are hidden past it. */}
-          <Box pos="relative" flex={1} mih={0}>
+          {/* Only the cards scroll; the hint above and the footer below stay in view. The scrollbar is never drawn, so the cards keep the same inset on all sides; an end fades out (`scrollFade`) while cards are hidden past it. */}
+          <Box flex={1} mih={0}>
             <ScrollArea
               type="never"
               scrollbars="y"
               h="100%"
-              viewportRef={listViewportRef}
-              onScrollPositionChange={onScroll}
+              scrollFade="y"
+              scrollFadeSize={LIST_FADE_DEPTH}
               styles={{ content: { minHeight: '100%' } }}
             >
               <Stack
@@ -188,8 +185,6 @@ export function BoardColumn({
                 {children}
               </Stack>
             </ScrollArea>
-            <EdgeFade side="top" shown={edges.top} color={surface} depth={LIST_FADE_DEPTH} />
-            <EdgeFade side="bottom" shown={edges.bottom} color={surface} depth={LIST_FADE_DEPTH} />
           </Box>
         </Stack>
         {/* The footer sits wider and lower than the cards, set apart from them by the list's own padding. */}

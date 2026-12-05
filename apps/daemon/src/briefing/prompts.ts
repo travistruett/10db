@@ -25,7 +25,7 @@ import {
 } from '@10db/contracts';
 import { quotedWords, renderDecisionIndex, renderDecisions, renderRules } from '../knowledge';
 import type { BandLines } from '../runner';
-import { isOutsideCopy } from '../sandbox';
+import { coreBudgetRule, isOutsideCopy } from '../sandbox';
 import { attachmentsSection, type AttachmentsBrief } from './attachments-text';
 import { failedSteps } from './failed-steps';
 import { LaneBrief } from './lane-brief';
@@ -139,6 +139,11 @@ export interface PromptInput {
   readonly attachments?: AttachmentsBrief;
   /** The session runs in the lane sandbox, which loads no repo settings and blocks paths outside its profile. */
   readonly sandboxed?: boolean;
+  /**
+   * The core budget the sandbox set in the session's env (`LaneSession.coreBudget`), named to a step
+   * that can run tests or builds; absent with none.
+   */
+  readonly coreBudget?: number;
   /** Calls the builder denied for this workstream, in any of its sessions; every session is told. */
   readonly denials?: readonly Denial[];
   /**
@@ -1288,6 +1293,11 @@ export function buildSessionPrompt(input: PromptInput): string {
             ...(input.generators === true ? [GENERATORS_RULE] : []),
           ]),
       ...(input.browser === true ? [browserRule(input.provider)] : []),
+      // A read-only step runs no tests or builds, but QA starts the project's app.
+      ...(input.coreBudget !== undefined &&
+      (input.step.tools !== ToolAccess.ReadOnly || input.step.role === StepRole.Qa)
+        ? [coreBudgetRule(input.coreBudget)]
+        : []),
     ],
     input.sandboxed === true,
     input.provider,

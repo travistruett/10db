@@ -4699,6 +4699,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           }),
       generators: devStackElsewhere({ checkout, builderFolder: project.repoPath, devAccess }),
       sandboxed: Boolean(opts.laneSandbox),
+      ...(laneSession?.coreBudget === undefined ? {} : { coreBudget: laneSession.coreBudget }),
       instructionsLoaded: projectInstructionsLoaded(setupPlan.instructions),
       judged,
       judge: sessionJudge,
