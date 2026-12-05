@@ -748,7 +748,9 @@ describe('a Sign Off in flight', () => {
     return release;
   }
   const pageOf = (task: TaskDto) =>
-    passView(w.h.store.db, w.opened.pass.id).pages.find((p) => p.taskId === task.id);
+    passView(w.h.store.db, w.opened.pass.id, () => undefined).pages.find(
+      (p) => p.taskId === task.id,
+    );
 
   it('reads Signing off on the page, refuses a second Sign Off until it lands, and goes on with it after a restart cut it short', async () => {
     w = await openPassWorld();

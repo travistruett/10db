@@ -8,26 +8,33 @@ export interface StartLinesProps {
   readonly start: PassStartDto;
 }
 
-/** A lack in words, and the settings section where it is fixed; null where nothing there fixes it. */
+/**
+ * A lack in words, the settings section where it is fixed (null where nothing there fixes it), and
+ * the link's words, which name the fix so two lacks never show two identical links.
+ */
 function lackLine(lack: PassLackDto): {
   readonly text: string;
   readonly section: SettingsSectionKey | null;
+  readonly fix: string;
 } {
   switch (lack.kind) {
     case PassLackKind.DockerOff:
       return {
         text: 'Docker is off: the gate needs it.',
         section: SettingsSectionKey.NetworkHosts,
+        fix: 'Docker Settings',
       };
     case PassLackKind.NoAppUrl:
       return {
         text: 'No app address: Open in Browser has nowhere to go.',
         section: SettingsSectionKey.PagesAndPictures,
+        fix: 'Set App Address',
       };
     case PassLackKind.NoChangedCheck:
       return {
         text: 'No changed-files check: turns run unchecked.',
         section: SettingsSectionKey.General,
+        fix: 'Set Changed-Files Check',
       };
   }
 }
@@ -63,7 +70,7 @@ export function StartLines({ start }: StartLinesProps) {
                 <Link {...props} to="/settings/$section" params={{ section: lack.section }} />
               )}
             >
-              Open Settings
+              {lack.fix}
             </Anchor>
           ) : null}
         </Group>

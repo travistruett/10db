@@ -100,32 +100,45 @@ export function StartPass(props: StartPassProps) {
           </Group>
         </Paper>
       )}
-      <Divider />
-      <Group justify="space-between" align="center" gap="lg" wrap="nowrap" data-start-bar>
-        <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
-          <StartLines start={start} />
-          {refusal === null ? null : (
-            <Text size="sm" c="red" role="alert">
-              {refusal}
+      <Stack
+        gap="lg"
+        // The bar stays at the panel's foot while the lists scroll under it, so Start Pass is always in view.
+        pos="sticky"
+        // The panel pads its content, and a sticky edge is measured inside that padding: reach over it.
+        bottom="calc(var(--shell-content-padding-block) * -1)"
+        pb="var(--shell-content-padding-block)"
+        // Reaches over the panel's bottom padding, so the page ends at the bar: no extra scroll below it.
+        mb="calc(var(--shell-content-padding-block) * -1)"
+        bg="var(--mantine-color-body)"
+        style={{ zIndex: 'var(--mantine-z-index-app)' }}
+      >
+        <Divider />
+        <Group justify="space-between" align="center" gap="lg" wrap="nowrap" data-start-bar>
+          <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
+            <StartLines start={start} />
+            {refusal === null ? null : (
+              <Text size="sm" c="red" role="alert">
+                {refusal}
+              </Text>
+            )}
+          </Stack>
+          <Group gap="md" wrap="nowrap" style={{ flexShrink: 0 }}>
+            <Text size="sm" c="dimmed">
+              {tickedWords(ticks)}
             </Text>
-          )}
-        </Stack>
-        <Group gap="md" wrap="nowrap" style={{ flexShrink: 0 }}>
-          <Text size="sm" c="dimmed">
-            {tickedWords(ticks)}
-          </Text>
-          <Button
-            // The daemon would refuse to open now, for the reason beside the button.
-            disabled={count === 0 || start.refusal !== null}
-            loading={starting}
-            onClick={() => {
-              onStart(openRequest(ticks, goalId, project.areas));
-            }}
-          >
-            Start Pass
-          </Button>
+            <Button
+              // The daemon would refuse to open now, for the reason beside the button.
+              disabled={count === 0 || start.refusal !== null}
+              loading={starting}
+              onClick={() => {
+                onStart(openRequest(ticks, goalId, project.areas));
+              }}
+            >
+              Start Pass
+            </Button>
+          </Group>
         </Group>
-      </Group>
+      </Stack>
     </Stack>
   );
 }

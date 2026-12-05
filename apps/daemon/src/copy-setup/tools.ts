@@ -150,9 +150,12 @@ export function ranTheApp(command: string): boolean {
   return program !== null && !PROBES.has(program);
 }
 
-/** How many of the session's runs were tries of the app command. */
+/**
+ * How many different app commands the session tried. Running the same command again (the brief's
+ * app, teardown, app again, or a check that it is safe to repeat) is not a new try.
+ */
 export function appTries(ran: readonly RanCommand[]): number {
-  return ran.filter((r) => ranTheApp(r.command)).length;
+  return new Set(ran.filter((r) => ranTheApp(r.command)).map((r) => r.command.trim())).size;
 }
 
 /** Whether the session has used up its tries of the app command. */
