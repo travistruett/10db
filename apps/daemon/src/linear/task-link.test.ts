@@ -1,15 +1,17 @@
 import { ExternalKind } from '@10db/contracts';
 import {
+  cancelTask,
   createTestStore,
   insertAcceptanceFollowUp,
   insertRetryLimitFollowUp,
   insertTask,
   insertWatchpointFollowUp,
+  listTasks,
   type Store,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { seedWorkstream } from '../../test/fixtures';
-import { linearLinkOf } from './task-link';
+import { linearLinkOf, tasksWithoutLinearLink } from './task-link';
 
 // A follow-up filed for a Linear-linked task reports to that task's issue, whichever way it was filed.
 
@@ -82,5 +84,39 @@ describe('linearLinkOf', () => {
       insertAcceptanceFollowUp(ctx, parent.id, { criteria: ['it works'], note: 'not yet' }),
     ).value;
     expect(linearLinkOf(test.store.db, filed.id)).toBeNull();
+  });
+
+  it('answers a whole project list as it answers each of its tasks', () => {
+    const { store, project, parent } = linkedTask();
+    const plain = (title: string) =>
+      store.write((ctx) =>
+        insertTask(ctx, project.id, { title, acceptanceCriteria: ['done'], areas: ['api'] }),
+      ).value;
+    const followUp = (sourceId: typeof parent.id) =>
+      store.write((ctx) =>
+        insertAcceptanceFollowUp(ctx, sourceId, { criteria: ['it works'], note: 'not yet' }),
+      ).value;
+    // A chain to the issue, a retry-limit follow-up, a chain with no issue, and one whose source was cancelled.
+    followUp(followUp(parent.id).id);
+    store.write((ctx) =>
+      insertRetryLimitFollowUp(ctx, parent.id, { role: 'review', notes: 'Nothing parseable' }),
+    );
+    followUp(plain('Plain').id);
+    const gone = store.write((ctx) =>
+      insertTask(ctx, project.id, {
+        title: 'Gone',
+        acceptanceCriteria: ['done'],
+        areas: ['api'],
+        external: { ...issue, id: 'AMP-72', issueId: 'lin_72' },
+      }),
+    ).value;
+    followUp(gone.id);
+    store.write((ctx) => cancelTask(ctx, gone.id));
+
+    const tasks = listTasks(store.db, project.id);
+    const one = tasks.filter((t) => linearLinkOf(store.db, t.id) === null).map((t) => t.id);
+    expect(one.length).toBeGreaterThan(2);
+    expect(one.length).toBeLessThan(tasks.length);
+    expect([...tasksWithoutLinearLink(store.db, project.id, tasks)].sort()).toEqual(one.sort());
   });
 });
