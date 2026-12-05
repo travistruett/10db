@@ -664,6 +664,10 @@ describe('runner', () => {
       opId,
       summary: given === 'approve' ? 'Looks right.' : '1. The empty state has no test.',
       verdict: given,
+      findings:
+        given === 'approve'
+          ? []
+          : [{ blocking: true, text: 'The empty state has no test.', fromFix: true }],
     },
   });
 
