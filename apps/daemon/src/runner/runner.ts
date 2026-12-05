@@ -7569,6 +7569,8 @@ export function createRunner(opts: RunnerOptions): Runner {
             exitCode: fullRun.exitCode,
             durationMs: fullRun.durationMs,
             aborted: result.aborted,
+            timedOut: fullRun.timedOut,
+            timeoutMs: request.timeoutMs,
           },
         });
     });

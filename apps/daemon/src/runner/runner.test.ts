@@ -433,6 +433,8 @@ describe('runner', () => {
         ['gate.started', null],
         ['gate.finished', 0],
       ]);
+      // What the command's next deadline is read from.
+      expect(gateEvents.at(-1)?.data).toMatchObject({ timedOut: false, timeoutMs: 20_000 });
       expect(laneTimesOf(engine.store.db, [task.id]).get(task.id)).toMatchObject({
         sessionsOnly: false,
       });

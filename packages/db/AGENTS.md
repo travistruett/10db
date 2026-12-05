@@ -67,8 +67,8 @@ only process that writes the database.
   Medians of 20 on 250,000 synthetic events with 888 notices, before and after, in ms: first page 3.06 and 0.63,
   `ruleStats` 20.6 and 0.91; with 10,497 notices `ruleStats` is 24.6 and 15.3, since it reads every notice, not
   only the window's.
-- `passingGateDurations` (`src/store/gate-history.ts`) reads a project's recent passing gate runs newest first
-  through the partial index `events_gate_finished_idx` (`events(seq) WHERE type = 'gate.finished'`, migration 0156,
+- `passingGateDurations` (`src/store/gate-history.ts`) reads a project's recent passing gate runs newest first,
+  and `timedOutGateDeadline` the first timeout since the last pass, both through the partial index `events_gate_finished_idx` (`events(seq) WHERE type = 'gate.finished'`, migration 0156,
   `decisions/2026-12-03-a-gates-timeout-history-reads-through-a-partial-index.md`), and only through the literal
   term `isFinishedGate`. It is partial for the same reason as `events_notice_idx`: no ANALYZE runs, so a full
   index on `type` could draw by-entity readers off `events_entity_idx`.

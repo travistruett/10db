@@ -51,6 +51,7 @@ import {
   type InboxService,
 } from '../inbox';
 import { listNetworkHosts } from '../permissions';
+import { gateTimeoutFor } from '../verify';
 import { guardrailHoldKey } from './guardrail-hold';
 import { createGuardrailHoldAnswers, guardrailHoldCardKey } from './guardrail-hold-card';
 import { createWatchpointHoldAnswers } from './watchpoint-hold';
@@ -455,6 +456,8 @@ describe('shipping', () => {
     arrange?: (x: DeliveryHarness, batch: BatchDto) => void;
     failure: string;
     title: string;
+    /** The deadline the same command gets next. */
+    nextTimeoutMs?: number;
   }>([
     {
       name: 'a dirty checkout',
@@ -478,6 +481,7 @@ describe('shipping', () => {
       gateTimeoutMs: 300,
       failure: 'gate_timed_out',
       title: 'the gate timed out after 0.3 s',
+      nextTimeoutMs: 450,
     },
     {
       name: 'a rejected push',
@@ -507,6 +511,8 @@ describe('shipping', () => {
     const ended = await finishAll(batch);
     expect(ended).toMatchObject({ state: 'FAILED', failure: row.failure });
     expect(h.only(h.cards()).title).toContain(row.title);
+    if (row.nextTimeoutMs !== undefined)
+      expect(gateTimeoutFor(h.state.db, h.project.id, row.gate ?? '', 300)).toBe(row.nextTimeoutMs);
     expect(h.gh.prCreates()).toEqual([]);
     expect(batchLines(batch.id).at(-1)).toMatchObject({
       msg: 'batch not shipped',
