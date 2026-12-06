@@ -1,14 +1,20 @@
-import { TaskStatus, type TaskDto, type TaskId } from '@10db/contracts';
+import { TaskStatus, type ProjectDto, type TaskDto, type TaskId } from '@10db/contracts';
+import { CardTier } from '../inbox';
 import {
+  flakeRecordedAmong,
+  getProject,
   getTask,
   iceboxColumnId,
   insertFollowUpTask,
   listTasks,
   moveTask,
   patchTask,
+  startFlakeCount,
+  addFlake,
   type WriteContext,
 } from '@10db/db';
 import type { GateResult } from '../verify';
+import { postIn } from './context';
 import { failureKey, failureReasons, readGateFailures, readStepLog } from './gate-failures';
 
 /** A test that failed in a check and passed when 10db ran its file again. */
@@ -51,7 +57,7 @@ function safeTestFile(file: string): boolean {
  * carry. Null otherwise (a lint, typecheck or drift failure, a log 10db can't read, an odd path), and
  * then the failure is as it ever was.
  */
-async function failedTestsOf(checkout: string, output: string): Promise<FlakyTest[] | null> {
+export async function failedTestsOf(checkout: string, output: string): Promise<FlakyTest[] | null> {
   const steps = await readGateFailures(checkout, output);
   if (steps.length === 0) return null;
   const found: FlakyTest[] = [];
@@ -122,6 +128,19 @@ function flakesWithThisOne(description: string): number {
   return description.split('\n').filter((line) => line.startsWith(FLAKED_AGAIN)).length + 2;
 }
 
+/** One notice when a file's count reaches the project's policy, which sets it aside until its fix closes. */
+function noteQuarantine(ctx: WriteContext, project: ProjectDto, file: string, tasks: number): void {
+  if (project.flakeQuarantineAfter !== tasks) return;
+  postIn(ctx, project.id, {
+    tier: CardTier.Notice,
+    taskId: null,
+    key: `quarantine:${project.id}:${file}`,
+    tone: 'info',
+    line: `${file} is set aside in 10db's checks`,
+    body: `${String(tasks)} tasks' checks flaked in ${file}, which is the project's limit. While its "${flakyTitle(file)}" task is open, a check that fails only in set-aside files passes and says so. It stops when that task closes, and a run that changes the file, or that fixes it, still sees it fail.`,
+  });
+}
+
 /**
  * Files one Icebox task per flaky test file, naming each test and its first failure, in the caller's
  * write. A file that already has an open task gets the new flakes and its count added to that task's
@@ -138,18 +157,33 @@ export function fileFlakyTests(
   for (const test of tests) byFile.set(test.file, [...(byFile.get(test.file) ?? []), test]);
   const source = getTask(ctx.tx, sourceId);
   const open = listTasks(ctx.tx, source.projectId).filter((t) => t.status === TaskStatus.Open);
+  // Only a task 10db keeps a flake record for is one of its own: a lane can file the same title.
+  const recorded = flakeRecordedAmong(
+    ctx.tx,
+    open.map((t) => t.id),
+  );
+  const project = getProject(ctx.tx, source.projectId);
   const icebox = iceboxColumnId(ctx.tx, source.projectId);
   const leftIcebox: TaskId[] = [];
   for (const [file, flakes] of byFile) {
-    const existing = open.find((t) => t.title === flakyTitle(file));
+    const existing = open.find((t) => t.title === flakyTitle(file) && recorded.has(t.id));
     if (!existing) {
-      insertFollowUpTask(ctx, sourceId, {
+      const filed = insertFollowUpTask(ctx, sourceId, {
         title: flakyTitle(file),
         description: `A test in ${file} failed in a check and passed when 10db ran the file again, so the check went on. Flaked once so far. First failure:\n${flakeEntries(flakes, source)}\n\n10db files one task per test file: a later flake of this file is added here while this task is open, and one that finds the task still in the Icebox moves it out and starts it.`,
         acceptanceCriteria: [`${file} passes on its first run, under load too, with no rerun`],
       });
+      // The count a flake policy reads is kept here, never in the task's words, which a lane can write.
+      startFlakeCount(ctx, {
+        taskId: filed.id,
+        projectId: source.projectId,
+        file,
+        sourceTaskId: sourceId,
+      });
+      noteQuarantine(ctx, project, file, 1);
       continue;
     }
+    noteQuarantine(ctx, project, file, addFlake(ctx, existing.id, sourceId));
     const count = String(flakesWithThisOne(existing.description));
     patchTask(ctx, existing.id, {
       description: `${existing.description}\n\n${FLAKED_AGAIN} (${count} times so far):\n${flakeEntries(flakes, source)}`,
