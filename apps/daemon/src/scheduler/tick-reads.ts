@@ -83,8 +83,11 @@ export interface TickReads {
   queuingPairs(id: WorkstreamId): DeadlockPairs;
   /** The claims the run was parked on, which its launch takes with its task's areas. */
   parks(id: WorkstreamId): readonly ClaimPark[];
-  /** What the project can do about a criterion, read once per tick: pull request checks, a ready judge. */
-  verifierCaps(projectId: ProjectId): VerifierCapabilities;
+  /**
+   * What the project can do about a criterion, read once per tick: pull request checks, a ready judge. Null when
+   * whether the judge is ready could not be told, so nothing about the marks is to change.
+   */
+  verifierCaps(projectId: ProjectId): VerifierCapabilities | null;
   /** A launch wrote runs, claims, deadlock records and parks: what was read of them is read again. */
   launched(): void;
 }
@@ -97,7 +100,7 @@ function must<V>(found: V | undefined, kind: string, id: string): V {
 export function createTickReads(
   db: DbReader,
   /** Whether the Decisions judge can be asked for the project; read by the tick before it launches. */
-  judgeReady: (projectId: ProjectId) => boolean = () => false,
+  judgeReady: (projectId: ProjectId) => boolean | null = () => false,
 ): TickReads {
   const read = readQueuedRuns(db);
   let claims: ClaimHolderLookup | null = null;
@@ -110,7 +113,7 @@ export function createTickReads(
   const waits = new Map<TaskId, readonly DependencyWait[]>();
   const slots = new Map<ProjectId, CopySlots>();
   const startsAfter = new Map<WorkstreamId, Date | null>();
-  const caps = new Map<ProjectId, VerifierCapabilities>();
+  const caps = new Map<ProjectId, VerifierCapabilities | null>();
 
   const livePasses = (): PassDto[] => (live ??= listLivePasses(db));
 
@@ -180,12 +183,17 @@ export function createTickReads(
       return parked(id);
     },
     verifierCaps(projectId) {
-      const known = caps.get(projectId) ?? {
-        pullRequestChecks:
-          must(read.projects.get(projectId), 'project', projectId).delivery ===
-          Delivery.PullRequest,
-        judgeReady: judgeReady(projectId),
-      };
+      if (caps.has(projectId)) return caps.get(projectId) ?? null;
+      const ready = judgeReady(projectId);
+      const known =
+        ready === null
+          ? null
+          : {
+              pullRequestChecks:
+                must(read.projects.get(projectId), 'project', projectId).delivery ===
+                Delivery.PullRequest,
+              judgeReady: ready,
+            };
       caps.set(projectId, known);
       return known;
     },

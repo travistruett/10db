@@ -2994,7 +2994,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const createdScheduler = createScheduler({
     state,
     folderHold,
-    judgeReady: (projectId) => judge.ready(JudgeDecision.CriteriaKind, { projectId }),
+    // Whether acceptance can read a criterion during the run. Null when it is configured on but couldn't answer
+    // just now (a slow or failed key read), so the launch leaves the marks as they are.
+    judgeReady: async (projectId) => {
+      const config = getJudgeConfig(state.db);
+      if (judge.off || !config.enabled || !config.decisions[JudgeDecision.Acceptance].enabled)
+        return false;
+      return (await judge.ready(JudgeDecision.Acceptance, { projectId })) ? true : null;
+    },
     askCriteriaAgain: (taskId) => {
       sizing.askAgain(taskId);
     },

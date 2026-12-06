@@ -9,6 +9,7 @@ import {
   JudgeOutcome,
   NO_JUDGE_WHY,
   NOT_CLASSIFIED_YET,
+  UNREAD_DURING_RUN_WHY,
   RigorSource,
   TaskId,
   TaskKindSource,
@@ -408,6 +409,14 @@ export function createSizingService(deps: SizingDeps): SizingService {
 
   const criteriaInflight = new Map<TaskId, AbortController>();
 
+  /** Whether acceptance can read a criterion during the run: the judge is on and its Acceptance decision is. */
+  function acceptanceJudgeAvailable(taskId: TaskId): boolean {
+    return (
+      judgeAvailable(taskId) &&
+      getJudgeConfig(deps.state.db).decisions[JudgeDecision.Acceptance].enabled
+    );
+  }
+
   /** Whether the judge may be asked to classify criteria: sizing's judge, with this decision switched on. */
   function criteriaJudgeAvailable(taskId: TaskId): boolean {
     return (
@@ -452,13 +461,13 @@ export function createSizingService(deps: SizingDeps): SizingService {
     const project = getProject(deps.state.db, task.projectId);
     const caps: CriteriaCapabilities = {
       pullRequestChecks: project.delivery === Delivery.PullRequest,
-      judgeReady: criteriaJudgeAvailable(taskId),
+      judgeReady: acceptanceJudgeAvailable(taskId),
     };
     const fingerprint = criteriaFingerprint(criteria, caps);
     if (!force && criterionMarksFingerprint(deps.state.db, taskId) === fingerprint) return null;
     const placed = criteria.map((c) => deps.classifyCriteria.byRules(c, caps));
     const open = criteria.filter((_, i) => placed[i] === null);
-    const owed = caps.judgeReady && judgeWanted && open.length > 0;
+    const owed = criteriaJudgeAvailable(taskId) && judgeWanted && open.length > 0;
     deps.state.write((ctx) => {
       setCriterionMarks(
         ctx,
@@ -518,7 +527,10 @@ export function createSizingService(deps: SizingDeps): SizingService {
       const fingerprint = criterionMarksFingerprint(deps.state.db, taskId);
       if (task.status !== TaskStatus.Open || fingerprint === null) return;
       const open = criterionMarksOf(deps.state.db, taskId)
-        .filter((m) => m.by === 'rules' && m.why === NOT_CLASSIFIED_YET)
+        .filter(
+          (m) =>
+            m.by === 'rules' && (m.why === NOT_CLASSIFIED_YET || m.why === UNREAD_DURING_RUN_WHY),
+        )
         .map((m) => m.criterion);
       if (open.length === 0) return;
       criteriaInflight.get(taskId)?.abort();

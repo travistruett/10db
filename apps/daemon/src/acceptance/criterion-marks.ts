@@ -6,6 +6,7 @@ import {
   deferredProof,
   NO_JUDGE_WHY,
   NOT_CLASSIFIED_YET,
+  UNREAD_DURING_RUN_WHY,
   type CriterionMark,
 } from '@10db/contracts';
 import { proofNeedsHands } from './hands';
@@ -157,7 +158,12 @@ export function revalidateMarks(
     let now: CriterionMark;
     if (placed !== null) now = placed;
     else if (!caps.judgeReady) now = noJudgeMark(criterion);
-    else if (before === undefined || before.why === NO_JUDGE_WHY) now = unreadMark(criterion);
+    else if (
+      before === undefined ||
+      before.why === NO_JUDGE_WHY ||
+      before.why === UNREAD_DURING_RUN_WHY
+    )
+      now = unreadMark(criterion);
     else now = before;
     next.push(now);
     if (before === undefined || !sameMark(before, now)) changed.push(now);

@@ -35,3 +35,6 @@ export const NOT_CLASSIFIED_YET = 'not classified yet';
 
 /** The reason on a mark made while no judge can read the criterion: the builder reads it. */
 export const NO_JUDGE_WHY = 'no decisions judge: you read it';
+
+/** The reason an earlier unplaced mark carried while no judge was ready; read as "no decisions judge" now. */
+export const UNREAD_DURING_RUN_WHY = 'no judge classified it: read during the run';

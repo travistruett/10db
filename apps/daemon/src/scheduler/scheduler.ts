@@ -139,7 +139,7 @@ export interface SchedulerOptions {
       readList?(id: AccountId): void;
     };
   /** Whether the Decisions judge can be asked about the project's tasks; the scheduler never imports `judge/`. */
-  readonly judgeReady?: (projectId: ProjectId) => Promise<boolean>;
+  readonly judgeReady?: (projectId: ProjectId) => Promise<boolean | null>;
   /** Asks the judge again about the task's criteria still "not classified yet" (the launch found the judge ready). */
   readonly askCriteriaAgain?: (taskId: TaskId) => void;
   readonly clock: Clock;
@@ -258,8 +258,11 @@ interface CheckoutSnapshot {
   /** The batches that failed off their branch, each with the checkout that was read for it. */
   readonly offBranch: readonly { readonly batch: BatchDto; readonly checkout: string }[];
   /** Whether the Decisions judge is ready, for each project with a run about to start for the first time. */
-  readonly judgeReady: ReadonlyMap<ProjectId, boolean>;
+  readonly judgeReady: ReadonlyMap<ProjectId, boolean | null>;
 }
+
+/** How long a project's judge readiness is kept before the judge is asked again. */
+const READINESS_KEPT_MS = 60_000;
 
 /** A run about to start for the first time, when its task's criteria marks are checked once more. */
 const startsFirstTime = (ws: WorkstreamRow): boolean =>
@@ -737,17 +740,23 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       const task = readTaskSizing(ctx.tx, ws.taskId);
       if (task === null) return false;
       const caps = reads.verifierCaps(ws.projectId);
+      // A judge that could not answer just now leaves the marks as they are.
+      if (caps === null) return false;
       const before = criterionMarksOf(ctx.tx, ws.taskId);
       const { marks, changed } = revalidateMarks(before, task.acceptanceCriteria, caps);
-      if (changed.length > 0 || marks.length !== before.length) {
-        setCriterionMarks(
-          ctx,
-          ws.taskId,
-          marks,
-          criterionMarksFingerprint(ctx.tx, ws.taskId) ?? 'admission',
-        );
-      }
-      if (changed.length > 0) postMarksChanged(ctx, ws, before, changed);
+      // One savepoint: a throw takes back the new marks and the notice together.
+      ctx.tx.transaction((tx) => {
+        const inner = { ...ctx, tx };
+        if (changed.length > 0 || marks.length !== before.length) {
+          setCriterionMarks(
+            inner,
+            ws.taskId,
+            marks,
+            criterionMarksFingerprint(tx, ws.taskId) ?? 'admission',
+          );
+        }
+        if (changed.length > 0) postMarksChanged(inner, ws, before, changed);
+      });
       return caps.judgeReady && marks.some((m) => m.why === NOT_CLASSIFIED_YET);
     } catch (error) {
       opts.logger.error(
@@ -780,13 +789,13 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       taskId: ws.taskId,
       key: `criteria-marks:${ws.taskId}`,
       tone: 'info',
-      line: `Who checks ${String(lines.length)} criteria changed since the task was written`,
+      line: `Who checks ${String(lines.length)} ${lines.length === 1 ? 'criterion' : 'criteria'} changed since the task was written`,
       body: lines.join('\n'),
     });
   }
 
   function launchAndRecord(snapshot: CheckoutSnapshot, launchedIds: Set<WorkstreamId>): number {
-    const reads = createTickReads(db, (id) => snapshot.judgeReady.get(id) ?? false);
+    const reads = createTickReads(db, (id) => snapshot.judgeReady.get(id) ?? null);
     const queued = reads.runs;
     const byId = new Map(queued.map((ws) => [ws.id, ws]));
     // A wait that can't end is the one to say, whichever check passed the run over first: a full lane
@@ -1207,6 +1216,25 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     return launched;
   }
 
+  /** When the judge was last asked about a project, and what it said; kept a minute so a busy tick reads few keys. */
+  const readinessKept = new Map<
+    ProjectId,
+    { readonly at: number; readonly ready: boolean | null }
+  >();
+  async function readiness(id: ProjectId): Promise<boolean | null> {
+    const now = opts.clock.now().getTime();
+    const kept = readinessKept.get(id);
+    if (kept !== undefined && now - kept.at < READINESS_KEPT_MS) return kept.ready;
+    let ready: boolean | null = null;
+    try {
+      ready = (await opts.judgeReady?.(id)) ?? null;
+    } catch (error) {
+      opts.logger.warn({ err: error, projectId: id }, 'could not tell whether the judge is ready');
+    }
+    readinessKept.set(id, { at: now, ready });
+    return ready;
+  }
+
   /**
    * The branch of each checkout with queued pull-request work or a queued page of a pass, read once per
    * tick. A worktree is read only while its batch is open and cut, so work in a batch still being cut
@@ -1273,19 +1301,10 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         if (!(error instanceof GitTrustError)) branches.set(path, null);
       }
     }
-    const judgeReady = new Map<ProjectId, boolean>();
+    const judgeReady = new Map<ProjectId, boolean | null>();
     if (opts.judgeReady !== undefined) {
       const projects = new Set(reads.runs.filter(startsFirstTime).map((ws) => ws.projectId));
-      for (const id of projects) {
-        try {
-          judgeReady.set(id, await opts.judgeReady(id));
-        } catch (error) {
-          opts.logger.warn(
-            { err: error, projectId: id },
-            'could not tell whether the judge is ready',
-          );
-        }
-      }
+      await Promise.all([...projects].map(async (id) => judgeReady.set(id, await readiness(id))));
     }
     return { branches, missing, offBranch, judgeReady };
   }
