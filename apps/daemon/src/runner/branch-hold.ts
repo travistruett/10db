@@ -182,7 +182,8 @@ function withoutSession(db: DbReader, row: WorkstreamRow, next: NextAction): Nex
  * The run stays held through the answer's write: after the commit the task starts in a new batch cut
  * from the base with the run's steps, step and `next` (from its handoff, never its provider session),
  * and the held run ends as "carried on in a new run" in the write that inserts the new one. A start
- * that refuses or throws leaves it held, and a card says why. Every release of a held run goes through
+ * that refuses or throws before that write leaves it held, and a card says why; one refused after it
+ * (a cut that fails) has lost the run's place, which that card says. Every release of a held run goes through
  * here. `attempt` is the run's count after a send back, kept on either path. `moved` is the step move of a
  * plan answer: it reaches the run only when it moves (the in-place transition, or the carried run's insert),
  * so a carry that fails leaves the held row as it was.
