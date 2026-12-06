@@ -17,14 +17,14 @@ A project's `flakeQuarantineAfter` is null by default (never) or 2 to 20 flakes.
 - The quarantine ends when the fix task closes. Nothing else switches it off or on.
 - A landing whose check passed under quarantine stays verified; `check.quarantined` shows why.
 
-## Where the count lives
+## Why
 
-The count is the `flaky_test_files` table, one row per fix task 10db filed, written only by `fileFlakyTests`.
+The count lives in the `flaky_test_files` table, not in the fix task's words.
+
+One row per fix task 10db filed, written only by `fileFlakyTests`.
 A task's title and description are never read for it: a lane can file a task with the same words, and that
 would quarantine any file. A task with no row, including one filed before the table existed, quarantines
 nothing.
 
-## Scope
-
-Vitest on 10db's own checks only. PR CI is the repository's own and is untouched. Projects that test with other
+Scope: Vitest on 10db's own checks only. PR CI is the repository's own and is untouched. Projects that test with other
 runners get no rerun and no quarantine until a follow-up task covers them.
