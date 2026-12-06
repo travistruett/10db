@@ -3,7 +3,16 @@ import type { WatchpointDetail, WatchpointHit } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { classifyHits } from './classify-hits';
 
-const hit = (sql: string): WatchpointHit => ({
+const extra = (path: string): WatchpointHit['files'][number] => ({
+  path,
+  status: WatchpointFileStatus.Modified,
+  added: 1,
+  removed: 0,
+  clipped: false,
+  patch: '',
+});
+
+const hit = (sql: string, more: string[] = []): WatchpointHit => ({
   watchpoint: {
     key: 'migrations',
     label: 'Migrations',
@@ -12,6 +21,7 @@ const hit = (sql: string): WatchpointHit => ({
     loudness: WatchpointLoudness.Ask,
   },
   files: [
+    ...more.map(extra),
     {
       path: 'db/0001.sql',
       status: WatchpointFileStatus.Added,
@@ -37,5 +47,19 @@ describe('classifyHits', () => {
     ]);
     const asBefore = classifyHits(detail, [{ key: 'migrations', cardOnlyOnRisky: false }]);
     expect(asBefore.hits.map((h) => h.watchpoint.loudness)).toEqual(['ask', 'ask']);
+  });
+
+  it('is additive only when every file was classed: an unclassed file keeps the loudness', () => {
+    const sql = 'CREATE TABLE a (id text);';
+    const detail: WatchpointDetail = {
+      hits: [hit(sql, ['db/seed.ts']), hit(sql, ['db/meta/0001_snapshot.json'])],
+      head: 'h',
+      skipped: null,
+    };
+    const out = classifyHits(detail, [{ key: 'migrations', cardOnlyOnRisky: true }]);
+    expect(out.hits.map((h) => [h.change, h.watchpoint.loudness])).toEqual([
+      [WatchpointChange.Unknown, WatchpointLoudness.Ask],
+      [WatchpointChange.Additive, WatchpointLoudness.Show],
+    ]);
   });
 });

@@ -42,6 +42,17 @@ describe('classifySql', () => {
       'CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1; END;',
       Unknown,
     ],
+    [
+      'a string holding a comment marker before a drop',
+      "INSERT INTO t VALUES ('--');\nDROP TABLE x;",
+      Risky,
+    ],
+    [
+      'a string holding a semicolon before a drop',
+      "INSERT INTO t VALUES (';'); DROP TABLE x;",
+      Risky,
+    ],
+    ['a string that never closes', "CREATE TABLE a (b text DEFAULT 'x);\nDROP TABLE y;", Unknown],
     ['an additive and a risky statement', 'CREATE TABLE a (id text);\nDROP TABLE b;', Risky],
   ])('%s is %s', (_name, sql, want) => {
     expect(classifySql(added(sql))).toBe(want);
