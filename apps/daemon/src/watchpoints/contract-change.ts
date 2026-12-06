@@ -6,8 +6,6 @@ const EXPORT =
 const EXPORT_LIST = /^\s*export\s*(?:type\s*)?\{([^}]*)\}/;
 const FIELD = /^\s*(?:readonly\s+)?['"]?(\w+)['"]?(\?)?\s*:/;
 const LITERAL = /^\s*['"]([^'"]+)['"],?\s*$/;
-const NOISE = /^\s*(?:$|\/\/|\/\*|\*|import\b|[{}()[\]<>,;]+\s*$|\}\)?;?\s*$)/;
-
 function exportedNames(text: string): string[] {
   const named = EXPORT.exec(text)?.[1];
   if (named !== undefined) return [named];
@@ -41,23 +39,63 @@ export function classifyContract(file: {
   const added = lines.filter((l) => l.sign === '+');
   const removed = lines.filter((l) => l.sign === '-');
   if (removed.length > 0) return removedVerdict(added, removed);
-  let inNewExport = file.status === 'A';
-  let sawExport = false;
+  return additionsVerdict(file.status, added);
+}
+
+const BLANK = /^\s*(?:$|\/\/|\/\*|\*|import\b)/;
+const CLOSING = /^\s*[})\]]/;
+/** Declarations TypeScript merges or overloads by name, so a new one may change one that already exists. */
+const MERGEABLE =
+  /^\s*export\s+(?:declare\s+)?(?:abstract\s+)?(?:interface|class|enum|function|namespace)\b/;
+
+/** Whether the brackets of some lines close what they open, and no line closes something it didn't open. */
+function balanced(texts: readonly string[]): boolean {
+  let depth = 0;
+  for (const ch of texts.join('\n')) {
+    if (ch === '{' || ch === '(' || ch === '[') depth += 1;
+    else if (ch === '}' || ch === ')' || ch === ']') depth -= 1;
+    if (depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+/**
+ * A file of pure additions is additive when each block of added lines is either a whole new declaration (it starts with
+ * an export, its brackets balance, and in a file that already existed it is not a kind TypeScript merges by name) or
+ * single optional field lines that close nothing. Added lines that close a bracket, or open one a later line closes,
+ * can move existing lines into another declaration, so any other block is unknown.
+ */
+function additionsVerdict(status: string, added: readonly DiffLine[]): WatchpointChange {
+  const runs: DiffLine[][] = [];
+  let run: DiffLine[] = [];
   for (const l of added) {
-    if (!NOISE.test(l.text)) {
-      if (exportedNames(l.text).length > 0) {
-        inNewExport = true;
-        sawExport = true;
-      } else if (!inNewExport) {
+    run.push(l);
+    if (l.runEnd) {
+      runs.push(run);
+      run = [];
+    }
+  }
+  let earned = false;
+  for (const block of runs) {
+    const body = block.filter((l) => !BLANK.test(l.text));
+    if (body.length === 0) continue;
+    const texts = body.map((l) => l.text);
+    const first = body[0]?.text ?? '';
+    if (status === 'A' || exportedNames(first).length > 0) {
+      if (!balanced(texts)) return WatchpointChange.Unknown;
+      if (status !== 'A' && texts.some((t) => MERGEABLE.test(t))) return WatchpointChange.Unknown;
+      if (!texts.some((t) => exportedNames(t).length > 0)) return WatchpointChange.Unknown;
+    } else {
+      const fields = body.every((l) => {
         const field = FIELD.exec(l.text);
         const optional = field !== null && (field[2] === '?' || l.text.includes('.optional('));
-        if (!optional) return WatchpointChange.Unknown;
-        sawExport = true;
-      }
+        return optional && !CLOSING.test(l.text) && balanced([l.text]);
+      });
+      if (!fields) return WatchpointChange.Unknown;
     }
-    if (l.runEnd) inNewExport = file.status === 'A';
+    earned = true;
   }
-  return sawExport ? WatchpointChange.Additive : WatchpointChange.Unknown;
+  return earned ? WatchpointChange.Additive : WatchpointChange.Unknown;
 }
 
 function removedVerdict(

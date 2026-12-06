@@ -506,7 +506,9 @@ export function revisedWatchpoints(stored: readonly Watchpoint[], savedAt = 1): 
 export function hasChangeClassifier(w: Pick<Watchpoint, 'key' | 'starter' | 'globs'>): boolean {
   const named = ['migrations', 'contracts'];
   if (named.includes(w.starter ?? w.key)) return true;
-  return w.globs.every((g) => g.endsWith('.sql') || /\/contracts\/.*\.ts$/.test(g));
+  return (
+    w.globs.length > 0 && w.globs.every((g) => g.endsWith('.sql') || /\/contracts\/.*\.ts$/.test(g))
+  );
 }
 
 /** One watchpoint's last 14 days of cards and where they went, for its row in settings. */

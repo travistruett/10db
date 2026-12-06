@@ -69,6 +69,32 @@ describe('classifyContract', () => {
       Unknown,
     ],
     [
+      'a new interface that merges into an existing one',
+      ['   id: TaskId,', '+export interface Task { owner: string }', '   title: z.string(),'],
+      Unknown,
+    ],
+    [
+      'closing lines inserted to split an object',
+      [
+        '   id: TaskId,',
+        '+});',
+        '+export const Other = z.object({',
+        '+  owner: z.string(),',
+        '   title: z.string(),',
+      ],
+      Unknown,
+    ],
+    [
+      'an optional field with a closing line',
+      ['   id: TaskId,', '+  owner: z.string().optional(),', '+});', '   title: z.string(),'],
+      Unknown,
+    ],
+    [
+      'a new export that never closes',
+      [' ', '+export const Other = z.object({', '+  owner: z.string(),'],
+      Unknown,
+    ],
+    [
       'a field moved to another object',
       [
         '-  due: z.string(),',
