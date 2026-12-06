@@ -867,6 +867,7 @@ export async function createTestEngine(
     retry: (id, note) => retryWorkstream(state, id, note),
     async close() {
       moveBack.stop();
+      outages.stop();
       await created.stopAll('shutdown');
       await jobs.idle();
       server.close();

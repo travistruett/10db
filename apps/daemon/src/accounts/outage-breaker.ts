@@ -63,6 +63,10 @@ interface Entry {
   since: Date | null;
   /** The project whose start failed last, which a card from the breaker is raised in. */
   projectId: ProjectId | null;
+  /** Bumped when a pause, resume or replacement changes what a probe in flight would decide. */
+  generation: number;
+  /** Projects already asked in this outage: a dismissed ask is not raised again. */
+  asked: Set<ProjectId>;
 }
 
 const LINE_MAX = 160;
@@ -105,6 +109,8 @@ export function createOutageBreaker(deps: {
       probes: 0,
       since: null,
       projectId: null,
+      generation: 0,
+      asked: new Set(),
     };
     entries.set(id, fresh);
     return fresh;
@@ -113,6 +119,13 @@ export function createOutageBreaker(deps: {
   const outagePause = (id: AccountId) => {
     const held = deps.pauses.pausedFor(id);
     return held?.reason === AccountPauseReason.Outage ? held : null;
+  };
+
+  /** Runs a probe whose tail nobody awaits: a failure there is logged, never thrown into the daemon. */
+  const run = (account: AccountRow, scheduled: boolean): void => {
+    probe(account, scheduled).catch((error: unknown) => {
+      deps.logger.warn({ accountId: account.id, err: String(error) }, 'the outage probe failed');
+    });
   };
 
   const cancelTimer = (entry: Entry): void => {
@@ -132,7 +145,7 @@ export function createOutageBreaker(deps: {
         entries.delete(account.id);
         return;
       }
-      void probe(fresh, true);
+      run(fresh, true);
     }, ms);
   };
 
@@ -199,18 +212,22 @@ export function createOutageBreaker(deps: {
     const entry = entryOf(account.id);
     if (entry.probing || isStopped()) return;
     entry.probing = true;
+    const generation = entry.generation;
     let found: Probed;
     try {
       found = await runProbe(account);
     } finally {
-      entry.probing = false;
+      if (entry.generation === generation) entry.probing = false;
     }
-    if (isStopped()) return;
+    // A pause, resume or replacement since the probe began: its answer is about an older state.
+    if (isStopped() || entry.generation !== generation) return;
     // The pause may have changed while the probe was out: act on the one in force now.
     const held = deps.pauses.pausedFor(account.id);
     if (held !== null && held.reason !== AccountPauseReason.Outage) {
       // Another pause replaced the outage; the breaker notices it again from the unsent starts.
       cancelTimer(entry);
+      entry.generation += 1;
+      entry.asked.clear();
       entry.state = { paused: false, badProbes: 0, lastGoodAt: entry.state.lastGoodAt };
       return;
     }
@@ -246,6 +263,8 @@ export function createOutageBreaker(deps: {
         );
         deps.startFailures.clean(account);
         entry.probes = 1;
+        entry.generation += 1;
+        entry.asked.clear();
         notify(
           account,
           'warning',
@@ -259,6 +278,8 @@ export function createOutageBreaker(deps: {
         cancelTimer(entry);
         entry.since = now;
         entry.probes = 0;
+        entry.generation += 1;
+        entry.asked.clear();
         deps.pauses.resume(account.id, { only: AccountPauseReason.Outage });
         deps.startFailures.clean(account);
         notify(
@@ -269,11 +290,21 @@ export function createOutageBreaker(deps: {
         );
         return;
       case 'refuse': {
-        cancelTimer(entry);
-        entry.probes = 0;
         const refusal = found.refusal;
         const projectId = projectOf(account, entry);
-        if (refusal === null || projectId === null) return;
+        if (refusal === null || projectId === null) {
+          // No project to card the refusal in: the outage pause stays, so keep probing it.
+          entry.state = state;
+          if (state.paused) {
+            entry.probes += 1;
+            probeAt(account, entry, nextProbeAt(now, entry.probes));
+          }
+          return;
+        }
+        cancelTimer(entry);
+        entry.probes = 0;
+        entry.generation += 1;
+        entry.asked.clear();
         deps.pauses.pause(
           account.id,
           { reason: AccountPauseReason.Refused, until: null },
@@ -293,7 +324,9 @@ export function createOutageBreaker(deps: {
     const projects = projectsWithWork(db, account.id);
     const ids = projects.length > 0 ? projects.map((p) => p.id) : [projectOf(account, entry)];
     for (const projectId of ids) {
-      if (projectId !== null) deps.startFailures.failed(account, projectId, { cause, asks: true });
+      if (projectId === null || entry.asked.has(projectId)) continue;
+      entry.asked.add(projectId);
+      deps.startFailures.failed(account, projectId, { cause, asks: true, outage: true });
     }
   }
 
@@ -315,7 +348,7 @@ export function createOutageBreaker(deps: {
         );
         const count = consecutiveUnsentStarts(db, account.id, judged?.toISOString() ?? null);
         const state: BreakerState = { ...entry.state, paused: false };
-        if (shouldProbe(count, state, deps.clock.now())) void probe(account, true);
+        if (shouldProbe(count, state, deps.clock.now())) run(account, true);
       } catch (error) {
         deps.logger.warn({ accountId: account.id, err: String(error) }, 'the outage check failed');
       }
@@ -331,10 +364,14 @@ export function createOutageBreaker(deps: {
     probeNow(account) {
       const entry = entryOf(account.id);
       cancelTimer(entry);
+      // A probe still out was the pause's, and would pause the account again: its answer is dropped.
+      entry.generation += 1;
+      entry.probing = false;
+      entry.asked.clear();
       entry.since = deps.clock.now();
       entry.probes = 0;
       entry.state = { paused: false, badProbes: 0, lastGoodAt: entry.state.lastGoodAt };
-      void probe(account, false);
+      run(account, false);
     },
     restore() {
       for (const { id } of listAccounts(db)) {
@@ -342,7 +379,7 @@ export function createOutageBreaker(deps: {
         const entry = entryOf(id);
         entry.state = { ...entry.state, paused: true };
         entry.probes = 0;
-        void probe(getAccountRow(db, id), true);
+        run(getAccountRow(db, id), true);
       }
     },
     stop() {

@@ -18,7 +18,7 @@ import type { Launcher } from '../environment';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { createInboxService } from '../inbox';
 import { silentLogger } from '../log';
-import { AgentUnavailableError, type AgentAdapter, type SeenAccount } from '../sessions';
+import type { AgentAdapter, SeenAccount } from '../sessions';
 import { createOutageBreaker, type OutageBreaker } from './outage-breaker';
 import { createAccountPauses, type AccountPauses } from './pauses';
 import { createAccountRuntime } from './runtime';
@@ -43,17 +43,24 @@ let state: StateStore;
 let pauses: AccountPauses;
 let breaker: OutageBreaker;
 /** What the provider CLI answers to the account probe: the one thing that is not 10db's own code. */
-let answer: 'down' | 'up' | 'missing';
+let answer: 'down' | 'up';
 let probes: number;
 
+/** While set, the next probe answers only once this is called: a probe still out. */
+let holdNext: ((release: () => void) => void) | null;
+
 const adapter: Pick<AgentAdapter, 'probeAccount'> = {
-  probeAccount: () => {
+  probeAccount: async () => {
     probes += 1;
-    if (answer === 'missing')
-      return Promise.reject(new AgentUnavailableError('claude is not there'));
-    return answer === 'up'
-      ? Promise.resolve(reachable)
-      : Promise.reject(new Error('Claude Code reported no account within 30 s'));
+    const outcome = answer;
+    const hold = holdNext;
+    holdNext = null;
+    if (hold)
+      await new Promise<void>((resolve) => {
+        hold(resolve);
+      });
+    if (outcome === 'up') return reachable;
+    throw new Error('Claude Code reported no account within 30 s');
   },
 };
 
@@ -100,6 +107,7 @@ beforeEach(() => {
   });
   answer = 'down';
   probes = 0;
+  holdNext = null;
   breaker = build();
 });
 
@@ -241,5 +249,38 @@ describe('the outage breaker', () => {
     expect(pauses.pausedFor(account.id)?.reason).toBe(AccountPauseReason.MonthlyCap);
     pauses.pause(account.id, outage, at);
     expect(pauses.pausedFor(account.id)?.reason).toBe(AccountPauseReason.MonthlyCap);
+  });
+
+  it('drops the answer of a probe that was out when the builder resumed the account', async () => {
+    const p = project();
+    const account = getAccountRow(store.db, p.accountId);
+    unsent(p);
+    unsent(p);
+    unsent(p);
+    breaker.noted(account, p.id);
+    await settle();
+    clock.advance(MINUTE);
+    await settle();
+    expect(pauses.pausedFor(account.id)?.reason).toBe(AccountPauseReason.Outage);
+
+    // The next scheduled probe is out, and will answer bad, when the builder resumes.
+    let release: () => void = () => undefined;
+    holdNext = (resolve) => {
+      release = resolve;
+    };
+    clock.advance(MINUTE);
+    await settle();
+    answer = 'up';
+    pauses.resume(account.id, { only: AccountPauseReason.Outage });
+    breaker.probeNow(account);
+    // The builder's own probe waits for the one out at the start gate, then passes.
+    release();
+    await settle();
+    expect(probes).toBe(4);
+    answer = 'down';
+    clock.advance(30 * MINUTE);
+    await settle();
+    expect(pauses.pausedFor(account.id)).toBeNull();
+    expect(probes).toBe(4);
   });
 });
