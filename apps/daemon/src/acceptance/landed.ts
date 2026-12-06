@@ -71,11 +71,14 @@ const attemptNote = (attempt: number): string =>
 
 /**
  * Whether the run's change is out: a run delivered in place is out once it is Done; any other is out once its
- * batch shipped with its pull request merged, or shipped with no pull request made.
+ * batch shipped with its pull request merged, or shipped with no pull request made. A batch member counts only
+ * when it is Done and was not left out: a held run left out had its commits reverted, and the cancelled row a
+ * carry leaves behind never delivered.
  */
 export function runLanded(db: DbReader, workstreamId: WorkstreamId): boolean {
   const row = getWorkstreamRow(db, workstreamId);
   if (row.batchId === null) return row.state === WorkstreamState.Done;
+  if (row.state !== WorkstreamState.Done) return false;
   const batch = getBatch(db, row.batchId);
   if (batch.state !== BatchState.Shipped) return false;
   return batch.prUrl === null ? batch.pr === null : batch.pr?.state === PullRequestState.Merged;
