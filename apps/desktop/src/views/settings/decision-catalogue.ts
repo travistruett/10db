@@ -191,6 +191,17 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
     fellBack: 'the proposal raised its own card',
     mode: DecisionMode.Acting,
   },
+  [JudgeDecision.CapabilityGap]: {
+    group: DecisionGroup.Sizing,
+    label: 'Work No Lane Can Do',
+    asks: 'When a lane files a prerequisite or reports itself blocked on a review by another model, the full gate or the builder’s answer: does its text really ask for that?',
+    onAnswer:
+      'Yes: the call is refused, with the reason and what covers it, and a note in Activity. No: it goes through.',
+    whenUnsure:
+      'A prerequisite is refused when its words match a short phrase list; a blocked report goes through.',
+    fellBack: 'the phrase list decided a prerequisite, and a blocked report went through',
+    mode: DecisionMode.Acting,
+  },
   [JudgeDecision.ShapeReady]: {
     group: DecisionGroup.Plan,
     label: 'Enough to Propose',

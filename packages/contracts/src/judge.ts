@@ -69,6 +69,8 @@ export const JudgeDecision = {
   OwnershipTest: 'ownership_test',
   /** Proposals: does a lane's new-task proposal repeat an open task or another lane's pending proposal? */
   ProposalMatch: 'proposal_match',
+  /** Capability gaps: does a lane's prerequisite or blocked report ask for what no lane or 10db can do? */
+  CapabilityGap: 'capability_gap',
 } as const;
 export type JudgeDecision = (typeof JudgeDecision)[keyof typeof JudgeDecision];
 
@@ -177,6 +179,7 @@ export const JudgeConfig = z.object({
     }),
     [JudgeDecision.OwnershipTest]: shapeDecision(),
     [JudgeDecision.ProposalMatch]: shapeDecision(),
+    [JudgeDecision.CapabilityGap]: shapeDecision(),
   }),
 });
 export type JudgeConfig = z.infer<typeof JudgeConfig>;
@@ -207,6 +210,7 @@ export const DEFAULT_JUDGE_CONFIG: JudgeConfig = {
     [JudgeDecision.WatchpointRead]: { ...WATCHPOINT_READ_DECISION },
     [JudgeDecision.OwnershipTest]: { ...DEFAULT_DECISION },
     [JudgeDecision.ProposalMatch]: { ...DEFAULT_DECISION },
+    [JudgeDecision.CapabilityGap]: { ...DEFAULT_DECISION },
   },
 };
 
@@ -293,6 +297,7 @@ export const JudgeConfigPatch = z
         [JudgeDecision.WatchpointRead]: JudgeDecisionConfigPatch,
         [JudgeDecision.OwnershipTest]: JudgeDecisionConfigPatch,
         [JudgeDecision.ProposalMatch]: JudgeDecisionConfigPatch,
+        [JudgeDecision.CapabilityGap]: JudgeDecisionConfigPatch,
       })
       .partial()
       .strict(),
