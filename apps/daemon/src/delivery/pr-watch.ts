@@ -422,7 +422,7 @@ export function createPrWatch(input: {
     // it again (a merged read is final) and the landing is recorded with its merge commit.
     if (
       read.state === PrState.Merged &&
-      (read.mergeSha === null || read.mergedAt === null || read.headSha === null) &&
+      (read.mergeSha === null || read.mergedAt === null) &&
       batch.pr?.state !== PullRequestState.Merged
     )
       return unknown(
@@ -584,7 +584,9 @@ export function createPrWatch(input: {
     }
     // The head the read was of travels with it: a landing credits the checks only on the head that merged.
     const nextRequired =
-      required === null ? now.prRequired : { ...requiredOf(required), head: read.headSha };
+      required === null
+        ? now.prRequired
+        : { ...requiredOf(required), ...(read.headSha === null ? {} : { head: read.headSha }) };
     const patch: BatchPatch = {
       ...(JSON.stringify(nextRequired) === JSON.stringify(now.prRequired)
         ? {}
