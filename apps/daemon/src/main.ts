@@ -64,6 +64,7 @@ import {
   FAKE_CODEX_FEATURES,
   fakeFigmaFetch,
   loadFakeScriptBook,
+  scriptedReviewerAnswer,
   scriptedShapeBehaviour,
   type AdapterSource,
   type AgentAdapter,
@@ -160,6 +161,12 @@ function chooseAdapter(): AgentAdapter | ((logger: Logger) => AgentAdapter) {
     const fake = new FakeAdapter(loadFakeScriptBook(env.TENDB_FAKE_SCRIPTS));
     // A Shape conversation on the fake answers deterministically, so the e2e can drive it.
     fake.shapeBehaviour = scriptedShapeBehaviour();
+    // A watchpoint reviewer on the fake answers as scripted; every other question is left unanswered.
+    const unanswered = fake.answer;
+    fake.answer = (ask) => {
+      const reviewer = scriptedReviewerAnswer(ask.prompt);
+      return reviewer === null ? unanswered(ask) : Promise.resolve(reviewer);
+    };
     return fake;
   }
   // Through the daemon's own logger: one shared daemon.log, which the live acceptance checks read.

@@ -37,6 +37,7 @@ const MAX_FIELD = 400;
 /** The word a watchpoint's loudness reads as on the card. */
 const LOUDNESS_WORDS: Readonly<Record<WatchpointLoudness, string>> = {
   [WatchpointLoudness.Show]: 'Show',
+  [WatchpointLoudness.Review]: 'Review',
   [WatchpointLoudness.Ask]: 'Ask',
   [WatchpointLoudness.Hold]: 'Hold',
 };

@@ -21,6 +21,11 @@ export const LADDER: readonly LadderRung[] = [
     where: 'In Activity: a notice, no card',
   },
   {
+    value: WatchpointLoudness.Review,
+    label: 'Review',
+    where: 'Ask a reviewer: a fresh reviewer checks it; you get a card only if it doubts',
+  },
+  {
     value: WatchpointLoudness.Ask,
     label: 'Ask',
     where: 'Ask me: its own card in the Inbox',
@@ -35,8 +40,20 @@ export const LADDER: readonly LadderRung[] = [
 /** What a rung does, for the hover on a control. */
 export const LADDER_WORDS = LADDER.map((rung) => `${rung.label}: ${rung.where}.`).join(' ');
 
-/** The last 14 days' cards, in a phrase: "81 cards, none sent back". */
-export function costWords(cost: WatchpointCostDto | undefined): string {
+/**
+ * The last 14 days' cards, in a phrase: "81 cards, none sent back". On a row set to Review it says what its reviewer did
+ * first: "reviewer cleared 5, passed 2 to you".
+ */
+export function costWords(
+  cost: WatchpointCostDto | undefined,
+  loudness?: WatchpointLoudness,
+): string {
+  if (
+    loudness === WatchpointLoudness.Review &&
+    cost !== undefined &&
+    cost.cleared + cost.passed > 0
+  )
+    return `Reviewer cleared ${String(cost.cleared)}, passed ${String(cost.passed)} to you`;
   if (cost === undefined || cost.cards === 0) return 'No cards in 14 days';
   const cards = `${String(cost.cards)} card${cost.cards === 1 ? '' : 's'}`;
   return cost.sentBack === 0
@@ -65,12 +82,12 @@ export function LadderNote({
   const loud = loudness !== WatchpointLoudness.Show;
   return (
     <Stack gap={4} mt={6}>
-      <Text size="xs" data-testid="ladder-where">
+      <Text size="xs" data-testid="ladder-where" style={{ whiteSpace: 'normal' }}>
         {rung?.where}
         {rung?.answeredBy === undefined ? '' : ` (${rung.answeredBy})`}
       </Text>
       <Text size="xs" c="dimmed" data-testid="ladder-cost">
-        {costWords(cost)}
+        {costWords(cost, loudness)}
       </Text>
       {loud && onlyRisky !== null && onOnlyRiskyChange !== undefined ? (
         <Switch

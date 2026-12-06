@@ -42,7 +42,8 @@ import {
   type PrecedentScope,
   type ProjectDto,
   type AccountId,
-  type Effort,
+  Effort,
+  ModelTier,
   type ConnectableService,
   BatchId,
   BatchState,
@@ -385,7 +386,9 @@ import {
   applyReadAllowedAnswer,
   backgroundSubjects,
   createWatchpointCoverage,
+  ReviewerUnavailableError,
   subscribeWatchpointCoverage,
+  type ReviewerAsk,
 } from '../watchpoints';
 import {
   createGh,
@@ -712,7 +715,7 @@ import { takeFrozenKill } from './frozen-kill';
 import { devUiToken, removeRuntimeFiles, writeRuntimeFiles } from '../runtime-files';
 import { createAnswerWriter } from './answer-writer-launch';
 import { createSessionJudge } from './judge-session';
-import type { ProjectQuestionDeps } from './project-question';
+import { prepareProjectQuestion, type ProjectQuestionDeps } from './project-question';
 import { createAreaNamer } from './area-namer';
 import { systemListeners, type ListenerReader } from './listening-ports';
 import { loopbackProbe, type AddressProbe } from './loopback-probe';
@@ -1224,6 +1227,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   let watchJudgeOutage: ((health: JudgeCallHealth) => void) | null = null;
   // The project-account questions need the account pauses, built later; until then none is asked.
   let sessionJudge: ((scope: SessionScope) => SessionAsker | null) | null = null;
+  // The runner is built before the project questions it asks a watchpoint reviewer on; set where they are.
+  let watchpointReviewer: ReviewerAsk | null = null;
   const judge = createJudge({
     state,
     clock,
@@ -2989,6 +2994,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     starter,
     evals: evalsService,
     judge,
+    watchpointReviewer: (projectId, prompt, ask) => {
+      if (watchpointReviewer === null)
+        return Promise.reject(new ReviewerUnavailableError('The daemon is still starting.'));
+      return watchpointReviewer(projectId, prompt, ask);
+    },
     precedents: precedents.events,
     gitTools: { git: gitBin, gh: ghBin },
     awaitBeforePicture: (task, signal) => pictures?.awaitBefore(task, signal) ?? Promise.resolve(),
@@ -3415,6 +3425,28 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   };
   const answerWriter = createAnswerWriter(projectQuestions);
   sessionJudge = createSessionJudge(projectQuestions);
+  // The account a watchpoint reviewer runs on, resolved here and nowhere deeper: today the project's own.
+  const reviewerAccountFor = (projectId: ProjectId): AccountId =>
+    getProject(state.db, projectId).accountId;
+  watchpointReviewer = async (projectId, prompt, ask) => {
+    // The reviewer decides whether a card is silenced, so it asks at the standard tier and medium effort, not the
+    // cheap tier routine decisions use.
+    const question = prepareProjectQuestion(projectQuestions, projectId, {
+      tier: ModelTier.Balanced,
+      effort: Effort.Medium,
+    });
+    if (question.kind === 'declined')
+      throw new ReviewerUnavailableError(
+        question.reason === 'no_account'
+          ? "The project's account can't take a question now (signed out, paused, or out of usage)."
+          : "The project's account can't start a session now.",
+      );
+    return {
+      text: await question.ask(prompt, ask),
+      account: reviewerAccountFor(projectId),
+      model: question.model,
+    };
+  };
   const replyWatches = createReplyWatches({
     state,
     slack: slackClients,

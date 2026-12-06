@@ -195,6 +195,7 @@
                       "type": "string",
                       "enum": [
                         "show",
+                        "review",
                         "ask",
                         "hold"
                       ]
@@ -320,6 +321,7 @@
                   "type": "string",
                   "enum": [
                     "show",
+                    "review",
                     "ask",
                     "hold"
                   ]

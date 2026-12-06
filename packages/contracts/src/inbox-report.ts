@@ -31,6 +31,8 @@ export const ReportReading = z.object({
   /** The first matched paths; `fileCount` is how many matched in all. */
   files: z.array(z.string()),
   fileCount: z.number().int().nonnegative(),
+  /** Set when a fresh reviewer cleared the hit (a watchpoint set to Review): its reason. Such a line is worth knowing. */
+  reviewerCleared: z.string().optional(),
 });
 export type ReportReading = z.infer<typeof ReportReading>;
 
