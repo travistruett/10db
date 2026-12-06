@@ -769,6 +769,26 @@ describe('scheduler', () => {
       expect(held(waiter.workstream.id)).toEqual([]);
     });
 
+    // Value: protects=a claim held by a failed lane run whose park is still owed is a wait that ends, so the stall sweep raises no "finished" card; fails_when=the wait is marked endless for the seconds before the park releases the claims; why_new=escaped bug: Stuck cards raised for runs that were moving; no_claim=the park itself or the wording on screen.
+    it('does not call a failed lane holder an endless wait while its park is still owed', async () => {
+      const failed = queue({}, ['api']);
+      const waiter = add(failed.project, ['api']);
+      claim(failed.workstream.id, failed.project, 'api');
+      state.write((ctx) => {
+        patchWorkstream(ctx, failed.workstream.id, null, {
+          branch: 'main',
+          laneBranch: '10db/lane-failed',
+        });
+        transitionWorkstream(ctx, failed.workstream.id, { to: 'STARTING', fence: null });
+        transitionWorkstream(ctx, failed.workstream.id, { to: 'FAILED', fence: null });
+      });
+      running.delete(failed.workstream.id);
+      const waits = createQueueWaits({ state, clock });
+      expect(await scheduler(undefined, undefined, undefined, waits).tick()).toBe(0);
+      expect(waits.get(waiter.workstream.id)).toMatchObject({ kind: 'claim', endless: false });
+      expect(waits.get(waiter.workstream.id)?.line).toContain('moving out of Your Folder');
+    });
+
     // Value: protects=a new run of a task whose finished run still holds claims takes all of them; fails_when=the take-over releases a claim the old run took mid-session and does not take it again, leaving its files in the folder unclaimed; why_new=a claims defect found in review before merge (core claims); no_claim=a park that moves the files.
     it('gives a new run of a task every claim its finished run held, not only the ones it asks for', async () => {
       const old = queue({}, ['api']);

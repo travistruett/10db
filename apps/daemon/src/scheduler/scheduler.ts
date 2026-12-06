@@ -10,6 +10,7 @@ import {
   FolderHolderKind,
   PassCopyState,
   PassState,
+  isTerminal,
   queueOrder,
   PassTurnEnding,
   NOT_CLASSIFIED_YET,
@@ -107,7 +108,7 @@ import {
 import { revalidateMarks } from '../acceptance';
 import { createTickReads, type TickReads } from './tick-reads';
 import { untakenMessages, type NeededClaim, type ParkContext } from '../runner';
-import { createParkSweep } from './owed-park';
+import { createParkSweep, owedPark } from './owed-park';
 import { roomForLane } from './lane-room';
 import { passLaunch, PassLaunch } from './pass-launch';
 import { failedHolderWords, queueWait, type FoundWait, type QueueWaits } from './queue-waits';
@@ -675,6 +676,14 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       holderState: holder.state,
       card: reads.holderCard(projectId, holder),
       parkHeld: sweep?.held(holder.workstreamId) ?? null,
+      parkOwed:
+        isTerminal(holder.state) &&
+        owedPark(
+          db,
+          getWorkstreamRow(db, holder.workstreamId),
+          (id) => opts.runner.isRunning(id),
+          new Map(),
+        ) !== null,
     });
   }
 

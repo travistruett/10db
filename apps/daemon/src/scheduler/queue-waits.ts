@@ -379,6 +379,8 @@ export const queueWait = {
     readonly card: string | null;
     /** Why the holder's park is held, when its work can't leave Your folder yet. */
     readonly parkHeld?: string | null;
+    /** The finished holder is still to be parked: its claims go once its work is out of Your folder. */
+    readonly parkOwed?: boolean;
   }): FoundWait => {
     if (input.parkHeld !== undefined && input.parkHeld !== null)
       return {
@@ -388,8 +390,15 @@ export const queueWait = {
         on: input.holder,
       };
     const onCard = input.holderState === WorkstreamState.Failed && input.card !== null;
-    const ended = isTerminal(input.holderState) && !onCard;
     const name = input.folder === true ? 'Your Folder' : input.name;
+    if (input.parkOwed === true && !onCard)
+      return {
+        kind: QueueWaitKind.Claim,
+        line: `for ${name}, still held by ${input.holderTitle}, whose work 10db is moving out of Your Folder`,
+        endless: false,
+        on: input.holder,
+      };
+    const ended = isTerminal(input.holderState) && !onCard;
     return {
       kind: QueueWaitKind.Claim,
       line: onCard

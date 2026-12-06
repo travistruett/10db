@@ -345,6 +345,28 @@ function confirmRulesFloorIdentity(): void {
 }
 
 describe('runner', () => {
+  // Value: protects=a run's idle clock restarts when its gate runs, so the stall sweep does not judge a run idle from its session's end; fails_when=verify leaves lastActivityAt at the session's last activity; why_new=escaped bug: Stuck cards and restarts raised for runs that were moving; no_claim=the sweep's thresholds or the slot wait.
+  it('moves the idle clock to the end of the gate, not the end of the session', async () => {
+    let engineRef: TestEngine | null = null;
+    engine = await createTestEngine(
+      { Alpha: [[write('src/api/a.txt'), commit('op-alpha-001', ['src/api/a.txt']), turn]] },
+      {},
+      {
+        ...launcherOver({}),
+        afterSession: () => {
+          engineRef?.clock.advance(30 * 60_000);
+          return Promise.resolve();
+        },
+      },
+    );
+    engineRef = engine;
+    const { workstream } = engine.addTask('Alpha');
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(ws(workstream.id).state).toBe('DONE');
+    expect(ws(workstream.id).lastActivityAt).toBe(engine.clock.now().toISOString());
+  });
+
   it('runs a one-commit task with no stored steps to DONE with gate evidence from the session environment, logs and records the gate, and blocks an out-of-claim write', async () => {
     const gateCommand = 'test -z "$TENDB_PROBE" && test "$GATE_MARK" = yes';
     const logs = captureLogs();
