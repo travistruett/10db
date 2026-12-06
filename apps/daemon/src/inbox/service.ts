@@ -171,17 +171,6 @@ class CardClosesItselfError extends DomainError {
 }
 
 /**
- * Rejects an answer promise when the asking session is a lane nobody watches and its question stayed
- * with the builder: the caller answers the question at once instead (trust line §5).
- */
-export class AnsweredAwayError extends Error {
-  override readonly name = 'AnsweredAwayError';
-  constructor() {
-    super('Nobody watches this task, so its question is answered at once');
-  }
-}
-
-/**
  * Who waits on a card: a lane's workstream, or a conversation, whose card has no target and names the
  * conversation in its detail (`CONVERSATION_CARD_KEY`), and Plan's shape too (`SHAPE_CARD_KEY`).
  */
@@ -217,6 +206,8 @@ type AskInput = AskOwner & {
   readonly foldKey?: string;
   /** The topic the lane named from the project's topics; a topic route can match it. */
   readonly topic?: string;
+  /** Nothing waits on the card, so it offers no "Park the task" choice. */
+  readonly noPark?: boolean;
 };
 
 /** The detail key naming the Plan conversation whose session asked a card. */
@@ -290,6 +281,15 @@ export interface InboxService {
   /** Folds into an open identical card; the returned promise never causes an unhandled rejection. */
   ask(input: AskInput): { item: InboxItemDto; answer: Promise<InboxAnswer> };
   /**
+   * The insert `ask` makes (routing, assignees, folding into an open identical card), inside the
+   * caller's write and with no waiter: a lane that goes ahead on its own asks this way. Its
+   * `afterCommit` starts triage and the Slack send, and runs once the write has committed.
+   */
+  raiseQuestion(
+    ctx: WriteContext,
+    input: AskInput,
+  ): { readonly item: InboxItemDto; readonly afterCommit: () => void };
+  /**
    * Answers an open card and stores who gave the answer. The in-process callers act for the builder
    * (their own Settings pages), so that is the default; the API names the caller's, and 10db's own rules
    * name `rule`.
@@ -319,11 +319,6 @@ export interface InboxService {
   reword(id: InboxItemId, body: string, card?: Rewording): void;
   /** Closes an open card whose question a later change made moot; a closed card is left as it was. */
   withdraw(id: InboxItemId): void;
-  /**
-   * Ends the wait of each session `away` names on the open question card `id`, with
-   * `AnsweredAwayError`, so each answers at once; a card left with nobody waiting is withdrawn.
-   */
-  answerAwayWaits(id: InboxItemId, away: (sessionId: SessionId) => boolean): void;
   /**
    * Closes an open card as RESOLVED by 10db, because the action it reports as failed has succeeded
    * since. The reason goes in `detail.resolution`, where the resolved view shows it; a card that is
@@ -545,8 +540,6 @@ function parksTask(item: InboxItemDto, answer: InboxAnswer): boolean {
 
 interface Waiter {
   resolve(answer: InboxAnswer): void;
-  /** Ends the wait with `AnsweredAwayError`. */
-  answerAway(): void;
 }
 
 /**
@@ -1042,17 +1035,31 @@ export function createInboxService(deps: {
   }
 
   const service: InboxService = {
-    ask(raw) {
-      let afterCommit: (() => void) | undefined;
+    raiseQuestion(ctx, raw) {
+      // A callback that throws must not fail the ask: the card is stored.
+      const done = (
+        item: InboxItemDto,
+        after?: (() => void) | null,
+      ): { readonly item: InboxItemDto; readonly afterCommit: () => void } => ({
+        item,
+        afterCommit: () => {
+          try {
+            after?.();
+          } catch (error) {
+            deps.log?.warn({ err: error, cardId: item.id }, 'could not start triage');
+          }
+        },
+      });
       // Whatever the lane wrote, a question can be answered by parking the task, except a pass
-      // page's: a page leaves its pass by Take Out, never by parking.
+      // page's: a page leaves its pass by Take Out, never by parking, and a card nothing waits on
+      // has no run to park.
+      const passPage = askedByPassPage(ctx.tx, raw.workstreamId);
       const input =
-        raw.kind === 'question' && !askedByPassPage(deps.state.db, raw.workstreamId)
+        raw.kind === 'question' && !passPage && raw.noPark !== true
           ? { ...raw, options: withParkOption(raw.options) }
           : raw;
-      const passPage = askedByPassPage(deps.state.db, raw.workstreamId);
-      // A conversation's card has no target: no workstream waits on it, and its session's waiter below
-      // is how the answer reaches it.
+      // A conversation's card has no target: no workstream waits on it, and its session's waiter is
+      // how the answer reaches it.
       const target: InboxTarget | null =
         input.workstreamId === null
           ? null
@@ -1065,72 +1072,66 @@ export function createInboxService(deps: {
               [CONVERSATION_CARD_KEY]: input.conversationId,
               ...(input.shapeId === undefined ? {} : { [SHAPE_CARD_KEY]: input.shapeId }),
             };
-      const item = deps.state.write((ctx) => {
-        const routed = assigneesFor(ctx.tx, {
-          projectId: input.projectId,
-          kind: input.kind,
-          category: input.category,
-          topic: input.topic ?? null,
-          taskIds: targetTaskIds(ctx.tx, target === null ? [] : [target]),
-          passPage,
-        });
-        // A conversation's card never takes a caller's fold key either: its one waiter is the call that raised it.
-        const foldKey =
-          input.conversationId === undefined
-            ? (input.foldKey ?? foldKeyFor(input, routed.handles))
-            : foldKeyFor(input, routed.handles);
-        const existing = findOpenByFoldKey(ctx.tx, input.projectId, foldKey);
-        if (existing) {
-          if (target === null) return existing;
-          const others = existing.targets.filter((t) => t.workstreamId !== target.workstreamId);
-          const targets = [...others, target];
-          return updateInboxItem(ctx, existing.id, {
+      const routed = assigneesFor(ctx.tx, {
+        projectId: input.projectId,
+        kind: input.kind,
+        category: input.category,
+        topic: input.topic ?? null,
+        taskIds: targetTaskIds(ctx.tx, target === null ? [] : [target]),
+        passPage,
+      });
+      // A conversation's card never takes a caller's fold key either: its one waiter is the call that raised it.
+      const foldKey =
+        input.conversationId === undefined
+          ? (input.foldKey ?? foldKeyFor(input, routed.handles))
+          : foldKeyFor(input, routed.handles);
+      const existing = findOpenByFoldKey(ctx.tx, input.projectId, foldKey);
+      if (existing) {
+        if (target === null) return done(existing);
+        const others = existing.targets.filter((t) => t.workstreamId !== target.workstreamId);
+        const targets = [...others, target];
+        return done(
+          updateInboxItem(ctx, existing.id, {
             targets,
             ...(existing.kind === InboxKind.Question
               ? { options: optionsForTargets(ctx, existing.options, targets) }
               : {}),
-          });
-        }
-        const created = insertInboxItem(ctx, {
-          projectId: input.projectId,
-          kind: input.kind,
-          title: input.title,
-          body: input.body,
-          options: input.options,
-          recommendation: input.recommendation,
-          category: input.category,
-          urgency: input.urgency,
-          detail,
-          foldKey,
-          targets: target === null ? [] : [target],
-          topic: input.topic ?? null,
-          passPage,
-          pendingTriage: judgeCanTriage(ctx.tx),
-        });
-        if (created.kind === InboxKind.Question) {
-          afterCommit = deps.onQuestionOpened?.(ctx, created) ?? undefined;
-        }
-        return created;
-      });
-      // A callback that throws must not fail the ask: the card is stored and the lane waits on it.
-      try {
-        afterCommit?.();
-      } catch (error) {
-        deps.log?.warn({ err: error, cardId: item.id }, 'could not start triage');
+          }),
+        );
       }
+      const created = insertInboxItem(ctx, {
+        projectId: input.projectId,
+        kind: input.kind,
+        title: input.title,
+        body: input.body,
+        options: input.options,
+        recommendation: input.recommendation,
+        category: input.category,
+        urgency: input.urgency,
+        detail,
+        foldKey,
+        targets: target === null ? [] : [target],
+        topic: input.topic ?? null,
+        passPage,
+        pendingTriage: judgeCanTriage(ctx.tx),
+      });
+      return done(
+        created,
+        created.kind === InboxKind.Question ? deps.onQuestionOpened?.(ctx, created) : undefined,
+      );
+    },
+
+    ask(raw) {
+      const { item, afterCommit } = deps.state.write((ctx) => service.raiseQuestion(ctx, raw));
+      afterCommit();
+      const input = raw;
       const answer = new Promise<InboxAnswer>((resolve, reject) => {
         const forItem = waiters.get(item.id) ?? new Map<SessionId, Waiter>();
         const onAbort = (): void => {
           forItem.delete(input.sessionId);
           reject(new ParkedError());
         };
-        forItem.set(input.sessionId, {
-          resolve,
-          answerAway: () => {
-            input.signal.removeEventListener('abort', onAbort);
-            reject(new AnsweredAwayError());
-          },
-        });
+        forItem.set(input.sessionId, { resolve });
         waiters.set(item.id, forItem);
         if (input.signal.aborted) onAbort();
         else input.signal.addEventListener('abort', onAbort, { once: true });
@@ -1418,26 +1419,6 @@ export function createInboxService(deps: {
       deps.state.write((ctx) => {
         withdrawCard(ctx, id);
       });
-    },
-
-    answerAwayWaits(id, away) {
-      const forItem = waiters.get(id);
-      if (forItem === undefined) return;
-      const released = [...forItem].filter(([sessionId]) => away(sessionId));
-      if (released.length === 0) return;
-      for (const [sessionId] of released) forItem.delete(sessionId);
-      if (forItem.size === 0) waiters.delete(id);
-      const releasedIds = new Set(released.map(([sessionId]) => sessionId));
-      deps.state.write((ctx) => {
-        // A target parked earlier still waits for the builder's answer, so its card stays.
-        const card = getInboxItem(ctx.tx, id);
-        if (
-          forItem.size === 0 &&
-          card.targets.every((t) => t.sessionId !== null && releasedIds.has(t.sessionId))
-        )
-          withdrawCard(ctx, id);
-      });
-      for (const [, waiter] of released) waiter.answerAway();
     },
 
     resolve(id, reason) {

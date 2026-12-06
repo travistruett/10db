@@ -81,3 +81,6 @@ MAKEFLAGS=…; make x`), and so could a substitution or a here-document on the c
   it: the program fails in the sandbox however it is approved, and the card says to use 10db's browser or run it
   yourself. `programRunnable` lives in the sandbox module, since the sandbox reaches the trust module through the guard.
   It writes the call's `programKey`; `onDoubtSkip` is bookkeeping and never fails the record.
+- A lane's questions never wait: `ASSUMED_NOTE` and `HOLD_NOTE` (`skip.ts`) are what `ask_human` answers a lane,
+  `LANE_ASK_ANSWER` what Claude's own `AskUserQuestion` is answered there. `AwayLane` is the lane's skip recorder and
+  `block` hook; no question writes a `SkipKind.Question` row any more, and the stored ones are no longer listed.

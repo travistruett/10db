@@ -260,16 +260,22 @@ export const McpToolInputs = {
       .min(1)
       .max(500)
       .optional()
-      .describe('The option label that is your own pick for this question'),
+      .describe(
+        'In a task nobody is watching: the label of the option you go ahead with, since nothing waits for an answer. Required unless oneWayDoor or the category is access',
+      ),
     undo: z
       .string()
       .max(500)
       .optional()
-      .describe('How the work would be undone if the answer is another option'),
+      .describe(
+        'In a task nobody is watching: how the work would be undone if the answer is another option. Required with assume',
+      ),
     oneWayDoor: z
       .boolean()
       .default(false)
-      .describe("True when the choice can't be undone or needs access this lane doesn't have"),
+      .describe(
+        "True when the choice can't be undone or needs access this lane doesn't have: the lane goes ahead with nothing, finishes what doesn't depend on it, commits and calls report_blocked",
+      ),
   }),
   record_decision: z.object({
     opId: OpId,
@@ -528,7 +534,7 @@ export const McpToolOutputs = {
     empty: z.boolean(),
   }),
   ask_human: z.object({
-    // Null when no Inbox item was raised: an unattended lane is answered at once.
+    // Null when no Inbox item was raised.
     inboxId: InboxItemId.nullable(),
     answer: z.string(),
     note: z.string().nullable(),

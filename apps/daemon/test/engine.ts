@@ -32,8 +32,10 @@ import {
   getProject,
   getInboxItem,
   getTask,
-  getWorkstreamRow,
   insertPerson,
+  listSessions,
+  setRoutingRules,
+  getWorkstreamRow,
   insertTask,
   insertWorkstream,
   patchAccount,
@@ -41,7 +43,6 @@ import {
   recordAccountSecret,
   seedAccount,
   seedProject,
-  setRoutingRules,
   transitionWorkstream,
   type Store,
   setPlaybook,
@@ -115,12 +116,7 @@ import {
   type TimerWatch,
 } from '../src/stakeholders';
 import type { SlackClient } from '../src/slack';
-import {
-  createInboxService,
-  createParkAnswers,
-  leftWithBuilder,
-  type InboxService,
-} from '../src/inbox';
+import { createInboxService, createParkAnswers, type InboxService } from '../src/inbox';
 import { silentLogger } from '../src/log';
 import { protectedPaths } from '../src/guard';
 import { createMcpHandler } from '../src/mcp';
@@ -149,7 +145,7 @@ import {
 } from '../src/team';
 import { measureForTests } from './catalogue';
 import { seedProfiles } from './seed-profiles';
-import { createMemoryKeychain, createTempRepo, tempDir } from './fixtures';
+import { createMemoryKeychain, createTempRepo, tempDir, waitFor } from './fixtures';
 
 /**
  * A triage judge that answers nothing until its timeout on the engine's clock, which then routes by
@@ -189,6 +185,49 @@ export function routeQuestionsAway(engine: Pick<TestEngine, 'state' | 'project'>
       })),
     });
   });
+}
+
+/**
+ * A running session waits on a question card the way a pass page's `ask_human` does: the wait
+ * observer starts when the card is raised and ends when it is answered. A lane's own `ask_human`
+ * never waits, so this is how a test reaches the runner's wait, park and resume paths.
+ */
+export async function waitOnQuestion(
+  engine: Pick<TestEngine, 'inbox' | 'live' | 'project' | 'store'>,
+  workstreamId: WorkstreamId,
+  category: 'engineering' | 'product' = 'engineering',
+): Promise<{ readonly item: InboxItemDto; readonly answer: Promise<InboxAnswer> }> {
+  const running = await waitFor(() =>
+    listSessions(engine.store.db, workstreamId).find((s) => engine.live.get(s.id) !== undefined),
+  );
+  const live = engine.live.get(running.id);
+  if (live === undefined) throw new Error('the session is not running');
+  const { observer } = live;
+  const { item, answer } = engine.inbox.ask({
+    projectId: engine.project.id,
+    workstreamId,
+    sessionId: running.id,
+    kind: 'question',
+    title: 'Ship it?',
+    body: '',
+    options: [
+      { label: 'Yes', description: '' },
+      { label: 'No', description: '' },
+    ],
+    recommendation: null,
+    category,
+    urgency: 'normal',
+    detail: null,
+    signal: live.signal,
+  });
+  observer.onWaitStart(item);
+  answer.then(
+    () => {
+      observer.onWaitEnd(item);
+    },
+    () => undefined,
+  );
+  return { item, answer };
 }
 
 export interface TestEngine {
@@ -434,12 +473,8 @@ export async function createTestEngine(
     afterRouted: (id) => {
       const after = state.write((ctx) => draftOnOpen(ctx, getInboxItem(ctx.tx, id), draftOpts));
       // Read after the draft, which hands a person's card back to the builder for want of Slack. A
-      // card that now goes to someone else parks its sessions; one left with the builder waits live,
-      // except in a lane nobody watches, which answers at once.
-      const routed = getInboxItem(state.db, id);
-      if (routedAway(routed)) runner?.parkFor(id);
-      else if (leftWithBuilder(routed))
-        inbox.answerAwayWaits(id, (sessionId) => live.get(sessionId)?.away !== undefined);
+      // card that now goes to someone else parks its sessions; one left with the builder waits live.
+      if (routedAway(getInboxItem(state.db, id))) runner?.parkFor(id);
       after?.();
     },
   });

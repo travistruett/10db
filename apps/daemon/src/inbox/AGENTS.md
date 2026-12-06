@@ -279,3 +279,8 @@
   failed run's open failed card also says its files stayed; it gets no task notice. A `changed` or `git` hold goes
   on the run's failed card or a `lane-park:<taskId>` notice instead. Either names the lane branch only if it exists.
 - The reason and 10db's line also travel apart in `detail.card_reason_why` and `detail.card_reason_consequence` (`CARD_WHY_DETAIL`, `CARD_CONSEQUENCE_DETAIL`) on the outside-the-sandbox and read-request cards; the desktop draws two rows (`views/inbox/card-reason.tsx`): "Why", then a dim shield row. The joined body stays for readers of the body alone.
+- `InboxService.raiseQuestion(ctx, input)` is the insert `ask` makes (routing, assignees, folding, `onQuestionOpened`),
+  inside the caller's write with no waiter; its `afterCommit` starts triage and the Slack send. `ask` calls it, so
+  there is one insert path. A lane's `ask_human` calls it directly with `noPark` (an assumed question has no run
+  to park) and records the assumption in the same write. A lane never waits on a card, so triage routing a card away
+  parks no session.

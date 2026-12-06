@@ -121,3 +121,10 @@
   judge's `proposal_match` choosing a `declined_N` candidate (`findProposalRepeat`, which compares only those when the
   proposal joins no open work). The match is made across the two kinds, so a reworded change to the task's settings is
   held by an earlier Not Now on a new task, and the other way round. Different work is raised as before.
+- `ask_human` in a lane (`deps.awayFor` set) never waits (`decisions/2026-12-05-a-lane-question-becomes-a-recorded-assumption.md`).
+  An assumable question needs `assume` (an option label) and `undo`, else it throws `InvalidError` with the fix. One
+  write raises the card (`InboxService.raiseQuestion` with `foldPerLane` and `noPark`), records the assumption
+  (`assumptions/`) and stores the result by `opId`, so a replay returns it and raises nothing. An unassumable one
+  (`oneWayDoor` or category `access`) writes the same card with no assumed option, keeps "Park the task" and answers
+  `HOLD_NOTE`. `report_blocked` still refuses a run with no skipped call; the hold card for a one-way-door question
+  is the held-run work that follows.

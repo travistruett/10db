@@ -33,7 +33,6 @@ import { attachmentsSection, type AttachmentsBrief } from './attachments-text';
 import { failedSteps } from './failed-steps';
 import { LaneBrief } from './lane-brief';
 import { renderMockups, renderPlanContext, renderPlanIndex } from './plan-context-text';
-import { AWAY_ANSWER } from '../trust';
 
 interface StepBrief {
   readonly index: number;
@@ -750,18 +749,19 @@ function withSandboxRules(
   });
 }
 
+/** What a lane nobody watches is told about questions, in place of the asking line. */
+const AWAY_ASKS_RULE =
+  "Nobody is watching this task, and no question waits for an answer. When a decision is not yours to make, ask with ask_human, name the option you'll go ahead with in assume and how to undo it in undo, and go ahead with it: the answer files a change only if it differs, and your handoff says what you assumed. A choice that can't be undone, or needs access you lack, is a one-way door: set oneWayDoor, finish what doesn't depend on it, commit, then call report_blocked naming that question.";
+
 /** The line that tells a session to ask the builder when a decision isn't its own. */
 const ASKS_THE_BUILDER = 'When a decision is not yours to make, ask with ';
 
 /**
- * A lane nobody watches is told its questions are answered at once, and decides itself.
- * Where the task routes questions to people, those still go to them.
+ * A lane nobody watches is told its questions never wait: it names the option it goes ahead with and
+ * how to undo it, or marks a one-way door and holds.
  */
-function awayRules(rules: readonly string[], routed: boolean): string[] {
-  const away = routed
-    ? `Nobody is watching this task: a question the routes below don't send to someone gets "${AWAY_ANSWER}" at once. Decide yourself, and say in your handoff what you decided and why.`
-    : `Nobody is watching this task: a question gets "${AWAY_ANSWER}" at once. Decide yourself, and say in your handoff what you decided and why.`;
-  return rules.map((rule) => (rule.startsWith(ASKS_THE_BUILDER) ? away : rule));
+function awayRules(rules: readonly string[]): string[] {
+  return rules.map((rule) => (rule.startsWith(ASKS_THE_BUILDER) ? AWAY_ASKS_RULE : rule));
 }
 
 const VERDICT_LABEL = { approve: 'approved', reject: 'rejected' } as const;
@@ -831,7 +831,7 @@ function listed(items: readonly string[]): string {
  * The section that tells the lane who reads its questions (spec §7.1), so it writes them for a reader who has
  * not seen the code. Nothing when every question goes to the builder.
  */
-function renderQuestionRoutes(routes: readonly QuestionRouteDto[]): string[] {
+function renderQuestionRoutes(routes: readonly QuestionRouteDto[], attended: boolean): string[] {
   const named = routes.filter((r) => r.people.length > 0);
   const byPeople = new Map<string, { names: string; categories: string[] }>();
   for (const route of named) {
@@ -861,7 +861,9 @@ function renderQuestionRoutes(routes: readonly QuestionRouteDto[]): string[] {
   return [
     '',
     [
-      `Questions about this task: ${goes}, who read them in Slack and may take hours to answer.`,
+      attended
+        ? `Questions about this task: ${goes}, who read them in Slack and may take hours to answer.`
+        : `Questions about this task: ${goes}, who read them in Slack. You never wait for them: the go-ahead option you name stands until they answer.`,
       'Write those for someone who has not seen the code: say what it is about in one sentence, give 2 to 4 options in plain words, recommend one, and say what happens if each is picked.',
       'Every other category goes to the builder.',
       ...topicLine,
@@ -1353,13 +1355,7 @@ export function buildSessionPrompt(input: PromptInput): string {
       attended: input.attended !== false,
     },
   );
-  const rules =
-    input.attended === false
-      ? awayRules(
-          lines,
-          (input.questionRoutes ?? []).some((r) => r.people.length > 0),
-        )
-      : lines;
+  const rules = input.attended === false ? awayRules(lines) : lines;
   return [
     'You are working on one task in a shared repository, managed by 10db.',
     '',
@@ -1383,7 +1379,7 @@ export function buildSessionPrompt(input: PromptInput): string {
     '',
     'Context pack:',
     renderKnowledge(input.contextPack, brief),
-    ...renderQuestionRoutes(input.questionRoutes ?? []),
+    ...renderQuestionRoutes(input.questionRoutes ?? [], input.attended !== false),
     ...(input.denials && input.denials.length > 0 ? ['', ...renderDenials(input.denials)] : []),
     ...renderAnsweredCards(input.step.role, input.answeredCards),
     ...(input.renumbered ? ['', input.renumbered] : []),

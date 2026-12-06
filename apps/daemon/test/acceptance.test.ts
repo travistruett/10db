@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter, type FakeScriptBook } from '../src/sessions';
-import { AWAY_ANSWER } from '../src/trust';
+import { ASSUMED_NOTE, LANE_ASK_ANSWER } from '../src/trust';
 import { apiClient } from './api-client';
 import {
   createTempRepo,
@@ -91,6 +91,8 @@ const BOOK: FakeScriptBook = {
             { label: 'Round', description: '' },
             { label: 'Square', description: '' },
           ],
+          assume: 'Round',
+          undo: 'Change the radius back',
         },
       },
       write('src/c/one.txt'),
@@ -130,9 +132,9 @@ afterAll(async () => {
 });
 
 describe('§1.3 with the fake adapter', () => {
-  // T4: nobody watches a Board task, so its questions are answered at once and a call that would
-  // card is skipped, each kept for the builder; the run goes on to DONE.
-  it('runs three tasks through handoff, questions answered at once, a skipped call and verification to DONE', async () => {
+  // Nobody watches a Board task, so its questions never wait: a lane records what it
+  // assumed, and a call that would card is skipped, each kept for the builder; the run goes on to DONE.
+  it('runs three tasks through handoff, a question that never waits, a skipped call and verification to DONE', async () => {
     const project = await api.post('/projects', ProjectDto, {
       name: 'acceptance',
       repoPath: repo.path,
@@ -217,24 +219,22 @@ describe('§1.3 with the fake adapter', () => {
         seen('Beta', 'tool_allowed').find((o) => o.detail['toolName'] === 'AskUserQuestion')
           ?.detail['answers'],
       ),
-    ).toContain(AWAY_ANSWER);
+    ).toContain(LANE_ASK_ANSWER);
     const asked = seen('Gamma', 'mcp_result').find((o) => o.detail['tool'] === 'ask_human');
-    expect(String(asked?.detail['text'])).toContain(AWAY_ANSWER);
+    expect(String(asked?.detail['text'])).toContain(ASSUMED_NOTE);
     const kept = (title: string) =>
       listSkipsForWorkstream(
         daemon.state.db,
         all.find((w) => w.taskId === (title === 'Beta' ? beta.id : gamma.id))?.id ?? alphaWs.id,
       ).map((s) => [s.toolName, s.kind]);
-    expect(kept('Beta')).toEqual([
-      ['Bash', 'default_mode_card'],
-      ['AskUserQuestion', 'question'],
-    ]);
-    expect(kept('Gamma')).toEqual([['ask_human', 'question']]);
+    expect(kept('Beta')).toEqual([['Bash', 'default_mode_card']]);
+    expect(kept('Gamma')).toEqual([]);
+    // Only the lane's ask_human raised a card, and it went ahead on its own option.
     expect(
-      listInbox(daemon.state.db, { states: ['OPEN'] }).filter(
-        (i) => i.kind === 'question' || i.kind === 'permission',
-      ),
-    ).toEqual([]);
+      listInbox(daemon.state.db, { states: ['OPEN'] })
+        .filter((i) => i.kind === 'question' || i.kind === 'permission')
+        .map((i) => [i.kind, i.title, i.recommendation]),
+    ).toEqual([['question', 'Round or square corners?', 'Round']]);
   }, 60_000);
 
   it('replays the full history after a cursor, as a reopened window would', async () => {

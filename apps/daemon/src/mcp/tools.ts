@@ -64,7 +64,6 @@ import {
   recordJudgeOutcome,
   answeredNoCandidates,
   getBatch,
-  getInboxItem,
   getProject,
   getSmallProposalLimit,
   getTask,
@@ -130,12 +129,10 @@ import type { Pictures } from '../pictures';
 import type { SetupHandOver } from '../copy-setup';
 import type { DesignCheckDeps } from './design-check-tool';
 import {
-  AnsweredAwayError,
   CardTier,
   carriesKinds,
   fileProposalByItself,
   joinProposalCard,
-  leftWithBuilder,
   PLAN_REVIEW_WORKSTREAM_DETAIL,
   askPlanReview,
   autoFiledPrerequisiteOf,
@@ -191,7 +188,8 @@ import type { ShapeToolsFor } from './shape-tools';
 import type { ReviewerRuns } from '../shape';
 import type { SignInSetup } from './sign-in-setup-tool';
 import type { ToolImages } from './tool-images';
-import { answerAway, routedToPerson, type AwayLane } from '../trust';
+import { recordAssumption } from '../assumptions';
+import { ASSUMED_NOTE, HOLD_NOTE, type AwayLane } from '../trust';
 
 function ownScope(task: TaskDto): TaskScope {
   return {
@@ -421,7 +419,7 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
     'Your context pack: the task, acceptance criteria, your claims, the latest handoff, any answer waiting for you, and relevant decisions.',
   find_knowledge:
     'Search the current decisions and confirmed principles that apply to this project, each labelled with its scope and area. Set kind to decision or principle to search one shelf; limit applies to each shelf. Returns an explicit empty result when nothing matches.',
-  ask_human: `Ask the builder a structured question and wait for the answer. Use for decisions outside routine engineering. Set category to the one that fits: ${CATEGORY_LIST}. 10db adds a "Park the task" choice to your card, except when your task is a page of a Workbench pass; if the builder picks it, your run stops (you get no answer) and the task is parked, so never ask the same question again to get around it.`,
+  ask_human: `Ask the builder a structured question. Use for decisions outside routine engineering. Set category to the one that fits: ${CATEGORY_LIST}. In a task nobody is watching (a lane), the call never waits: give assume (the option label you will go ahead with) and undo (how to undo the work if the answer is another option), and the call returns that option at once; 10db files a change if the answer differs. A choice that can't be undone, or that needs access you lack, is a one-way door: set oneWayDoor, and the call tells you to finish what doesn't depend on it, commit, and call report_blocked naming the question. Otherwise 10db adds a "Park the task" choice to your card, except when your task is a page of a Workbench pass; if the builder picks it, your run stops (you get no answer) and the task is parked, so never ask the same question again to get around it.`,
   record_decision:
     'Record a routine engineering decision you made within your authority, with its rationale.',
   propose:
@@ -446,7 +444,7 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
   keep_context:
     "Only after 10db's firm handoff nudge: say once why the context you hold is worth more than a fresh session's, and go on. At the band's stop you hand off regardless.",
   report_blocked:
-    "Only in a task nobody is watching: say the step can't do its job without a call 10db or auto mode skipped. The step ends failed when your turn ends, naming your reason and the skipped calls, and the builder can run them. Use it only when carrying on without the call can't do the step's job.",
+    "Only in a task nobody is watching: say the step can't do its job without a call 10db or auto mode skipped, or without the answer to a one-way-door question you raised with ask_human. The run ends holding only its branch when your turn ends, naming your reason, and the builder can run the skipped calls or answer the question. Use it only when carrying on without the call or the answer can't do the step's job.",
   resize_task:
     "Change the rigor your own task runs at, when its size is not what it was filed as: a plan or build session only. The steps still to come follow the new rigor, and the builder is told why. You can't go below what the task's kinds ask for, can't change a rigor the builder set, and a Workbench page has none to change. A refusal comes back as the result, with what to do.",
   wait_on_prerequisite:
@@ -671,71 +669,86 @@ export function createToolHandlers(
       if (done !== undefined) return McpToolOutputs.ask_human.parse(done);
       const { project } = context();
       const away = deps.awayFor?.(sessionId);
-      if (
-        away !== undefined &&
-        !routedToPerson(
-          deps.state.db,
-          { id: away.taskId, projectId: away.projectId },
-          {
-            category: input.category,
-            topic: input.topic ?? null,
-          },
-        )
-      ) {
-        const answer = answerAway(away, McpToolName.AskHuman, input.question);
-        return deps.state.write((ctx) =>
-          record(
-            'ask_human',
-            input.opId,
-            { inboxId: null, answer, note: null, assumed: false },
-            ctx,
-          ),
-        );
-      }
-      const signal = deps.sessionSignal(sessionId) ?? new AbortController().signal;
-      const { item, answer } = deps.inbox.ask({
+      const card = {
         projectId: project.id,
         workstreamId,
         sessionId,
         kind: 'question',
         title: input.question,
-        body: [
-          input.consequences,
-          input.affectedScope ? `Affects: ${input.affectedScope}` : undefined,
-        ]
-          .filter(Boolean)
-          .join('\n'),
         options: input.options,
-        recommendation: input.recommendation ?? null,
         category: input.category,
         ...(input.topic === undefined ? {} : { topic: input.topic }),
         urgency: input.urgency,
         detail: null,
+      } as const;
+      const consequences = [
+        input.consequences,
+        input.affectedScope ? `Affects: ${input.affectedScope}` : undefined,
+      ].filter(Boolean);
+      if (away !== undefined) {
+        // A lane never waits for an answer: it goes ahead with its own option, or is told to hold.
+        const assumable = !input.oneWayDoor && input.category !== QuestionCategory.Access;
+        const assume = input.assume;
+        const undo = input.undo?.trim() ?? '';
+        if (
+          assumable &&
+          (assume === undefined ||
+            undo === '' ||
+            !input.options.some((option) => option.label === assume))
+        )
+          throw new InvalidError(
+            "This run doesn't wait for answers: name the option you'll go ahead with in assume and how to undo it in undo, then ask again.",
+          );
+        const assumed = assumable ? (assume ?? null) : null;
+        const signal = new AbortController().signal;
+        const { afterCommit, result } = deps.state.write((ctx) => {
+          const raised = deps.inbox.raiseQuestion(ctx, {
+            ...card,
+            body: [
+              ...consequences,
+              ...(assumed === null
+                ? []
+                : [`This run went ahead assuming ${assumed}. To undo: ${undo}`]),
+            ].join('\n'),
+            recommendation: assumed ?? input.recommendation ?? null,
+            signal,
+            foldPerLane: true,
+            noPark: assumed !== null,
+          });
+          recordAssumption(ctx, {
+            projectId: project.id,
+            taskId: away.taskId,
+            workstreamId,
+            category: input.category,
+            topic: input.topic ?? null,
+            question: input.question,
+            options: input.options.map((option) => option.label),
+            assumed,
+            undo: undo === '' ? null : undo,
+            inboxId: raised.item.id,
+          });
+          const out =
+            assumed === null
+              ? { inboxId: raised.item.id, answer: HOLD_NOTE, note: null, assumed: false }
+              : { inboxId: raised.item.id, answer: assumed, note: ASSUMED_NOTE, assumed: true };
+          return {
+            afterCommit: raised.afterCommit,
+            result: record('ask_human', input.opId, out, ctx),
+          };
+        });
+        afterCommit();
+        return result;
+      }
+      const signal = deps.sessionSignal(sessionId) ?? new AbortController().signal;
+      const { item, answer } = deps.inbox.ask({
+        ...card,
+        body: consequences.join('\n'),
+        recommendation: input.recommendation ?? null,
         signal,
       });
-      // A rule's person with no Slack leaves the card with the builder, whom this lane never waits on.
-      if (away !== undefined && leftWithBuilder(getInboxItem(deps.state.db, item.id)))
-        deps.inbox.answerAwayWaits(item.id, (waiting) => waiting === sessionId);
       const observer = deps.waitObserverFor(sessionId);
       observer?.onWaitStart(item);
-      let result;
-      try {
-        result = await answer;
-      } catch (error) {
-        // The question was left with the builder, and nobody watches this task.
-        const awayNow = deps.awayFor?.(sessionId);
-        if (!(error instanceof AnsweredAwayError) || awayNow === undefined) throw error;
-        observer?.onWaitEnd(item);
-        const away = answerAway(awayNow, McpToolName.AskHuman, input.question);
-        return deps.state.write((ctx) =>
-          record(
-            'ask_human',
-            input.opId,
-            { inboxId: null, answer: away, note: null, assumed: false },
-            ctx,
-          ),
-        );
-      }
+      const result = await answer;
       observer?.onWaitEnd(item);
       return deps.state.write((ctx) =>
         record(

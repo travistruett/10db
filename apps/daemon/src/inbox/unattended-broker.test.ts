@@ -8,7 +8,7 @@ import { seedWorkstream } from '../../test/fixtures';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { silentLogger } from '../log';
 import { protectedReads, SYSTEM_DOC_ROOTS, type FileAccessContext } from '../sandbox';
-import { AWAY_ANSWER, callKey, createSkipRecorder } from '../trust';
+import { LANE_ASK_ANSWER, callKey, createSkipRecorder } from '../trust';
 import { createInboxService, createPermissionBroker, type InboxService } from './index';
 
 // T4 Task 4 (trust line §5, Review Focus 1): a lane nobody watches never waits on the broker. Every
@@ -227,28 +227,18 @@ describe('an unattended lane asks no question', () => {
     multiSelect: false,
   });
 
-  // T4 call 21: two questions in one call are two rows, each answered with the away answer.
-  it('an unattended AskUserQuestion answers each question with the away answer and opens no item', async () => {
+  // Two questions in one call are each pointed at ask_human, which records them.
+  it('an unattended AskUserQuestion answers each question with a pointer to ask_human and opens no item', async () => {
     const b = broker({});
     const questions = [question('Teal or red?'), question('Round or square?')];
     expect(await b.decide('AskUserQuestion', { questions })).toEqual({
       behavior: 'allow',
       updatedInput: {
         questions,
-        answers: { 'Teal or red?': AWAY_ANSWER, 'Round or square?': AWAY_ANSWER },
+        answers: { 'Teal or red?': LANE_ASK_ANSWER, 'Round or square?': LANE_ASK_ANSWER },
       },
     });
-    expect(listSkipsForWorkstream(state.db, b.ws.workstream.id)).toMatchObject([
-      {
-        toolName: 'AskUserQuestion',
-        summary: 'Teal or red?',
-        kind: 'question',
-        source: 'question',
-        reason: 'The builder was away.',
-        limit: null,
-      },
-      { summary: 'Round or square?', kind: 'question' },
-    ]);
+    expect(listSkipsForWorkstream(state.db, b.ws.workstream.id)).toEqual([]);
     expect(listInbox(state.db, {})).toEqual([]);
     expect(b.waits).toEqual([]);
   });

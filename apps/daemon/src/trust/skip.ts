@@ -19,9 +19,17 @@ export function skipMessage(limit: LimitName | null, reason: string): string {
     : `Skipped: this would ${LIMIT_VERBS[limit]}. ${CARRY_ON}`;
 }
 
-/** What an unattended lane's question is answered with. */
-export const AWAY_ANSWER =
-  'The builder is away. Make the call yourself and say in your handoff what you decided and why.';
+/** What ask_human answers a lane that went ahead with its own option. */
+export const ASSUMED_NOTE =
+  'Nobody answers during this run. Go ahead with this option, and say in your handoff what you assumed. 10db files the change if the answer differs.';
+
+/** What ask_human answers a lane whose question is never guessed: a one-way door or access. */
+export const HOLD_NOTE =
+  "Nobody answers during this run, and this is never guessed. Finish what doesn't depend on it, commit, then call report_blocked naming this question.";
+
+/** What Claude's own AskUserQuestion is answered in a lane: ask_human records the question. */
+export const LANE_ASK_ANSWER =
+  'Nobody answers during this run: ask with ask_human, naming assume and undo.';
 
 /** What a turn skipped so far: whether its last call was skipped, and that skip. */
 export interface TurnSkips {
