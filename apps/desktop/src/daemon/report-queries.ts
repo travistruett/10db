@@ -1,0 +1,30 @@
+import type { ReportWindowKind } from '@10db/contracts';
+import { ReportDto, ReportReadDto } from '@10db/contracts';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { readJson } from './client';
+import { useDaemon } from './provider';
+
+export const reportKeys = {
+  /** Every window: a card, a reading, a setting or a session moves what the Report says. */
+  all: ['report'],
+  window: (window: ReportWindowKind) => ['report', window] as const,
+} as const;
+
+/** The rolling Report over one window. */
+export function useReport(window: ReportWindowKind) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: reportKeys.window(window),
+    queryFn: async () => readJson(await client.report.$get({ query: { window } }), ReportDto),
+  });
+}
+
+/** Marks the Report read as of now: the since-read window starts again. */
+export function useMarkReportRead() {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => readJson(await client.report.read.$post(), ReportReadDto),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: reportKeys.all }),
+  });
+}

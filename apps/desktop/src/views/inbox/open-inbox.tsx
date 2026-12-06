@@ -42,6 +42,7 @@ import { nextSelection } from './inbox-selection';
 import { OpenContent } from './open-content';
 import { useOpenPassWorkbench } from './pass-ready-row';
 import { usePrefetchNextRow } from './prefetch-next-row';
+import { ReportRow } from './report-row';
 import { defaultRecording } from './record-decision';
 import { stakeholderMode, StakeholderMode } from './route-line';
 import { systemCards } from './system-cards';
@@ -78,12 +79,15 @@ export function OpenInbox({
   listHost,
   onClearFilters,
   onHelp,
+  onOpenReport,
 }: {
   readonly search: InboxSearch;
   /** The element in the panel the list is drawn into; null until the frame has drawn the panel. */
   readonly listHost: HTMLElement | null;
   readonly onClearFilters: () => void;
   readonly onHelp: () => void;
+  /** The pinned Report row was chosen. */
+  readonly onOpenReport: () => void;
 }) {
   const now = useNow();
   const open = useInboxRows(inboxList(search, new Date(now)));
@@ -395,7 +399,15 @@ export function OpenInbox({
     <>
       {listHost === null
         ? null
-        : createPortal(listEmpty && panelOverContent ? empty : list, listHost)}
+        : createPortal(
+            <>
+              {search.q === undefined && search.kind === undefined ? (
+                <ReportRow onOpen={onOpenReport} />
+              ) : null}
+              {listEmpty && panelOverContent ? empty : list}
+            </>,
+            listHost,
+          )}
       {open.error ? (
         <Alert color="red" title="Couldn't load the inbox">
           {open.error.message}
