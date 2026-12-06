@@ -279,6 +279,4 @@
   failed run's open failed card also says its files stayed; it gets no task notice. A `changed` or `git` hold goes
   on the run's failed card or a `lane-park:<taskId>` notice instead. Either names the lane branch only if it exists.
 - The reason and 10db's line also travel apart in `detail.card_reason_why` and `detail.card_reason_consequence` (`CARD_WHY_DETAIL`, `CARD_CONSEQUENCE_DETAIL`) on the outside-the-sandbox and read-request cards; the desktop draws two rows (`views/inbox/card-reason.tsx`): "Why", then a dim shield row. The joined body stays for readers of the body alone.
-- `planAttach` also attaches a Stuck symptom to the live card of a run held on its branch (`liveHeldCard`,
-  fold key prefix `HELD_CARD_KEY_PREFIX`). `AttachPlan.answers` is false for it: only a failure card takes the
-  retry, drop and cancel-waiting answers.
+- `planAttach` also lists a Stuck symptom on a held-on-branch run's live card (`liveHeldCard`), with no cause answers.
