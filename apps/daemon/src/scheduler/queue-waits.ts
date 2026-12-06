@@ -315,7 +315,7 @@ export const queueWait = {
     return {
       kind: QueueWaitKind.Copy,
       line: failed
-        ? 'for you to retry its failed batch, on the batch’s card'
+        ? 'for you to retry its failed batch on the Board'
         : ended
           ? `on a batch that is ${batch.state.toLowerCase()} and will not open again`
           : (turn ?? 'for its batch to open'),
