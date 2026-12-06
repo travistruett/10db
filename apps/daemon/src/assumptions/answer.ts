@@ -2,6 +2,7 @@ import {
   Answerer,
   AssumptionOutcome,
   isParkChoice,
+  isTerminal,
   RigorSource,
   TITLE_MAX,
   WorkstreamState,
@@ -18,9 +19,12 @@ import {
   getWorkstreamRow,
   insertSystemNotice,
   insertTask,
+  latestWorkstreamOf,
+  pendingOverrides,
   openAssumptionsOfClosedCards,
   settleAssumption,
   unheldAnswersOfRun,
+  type DbReader,
   type WriteContext,
 } from '@10db/db';
 import { quotedWords } from '../knowledge';
@@ -53,7 +57,7 @@ function rawWords(answer: AnswerWords): string | null {
  * else's (a stakeholder's, an agent's own, a rule's, an answer that names nobody) is quoted and named, so
  * it never reads as an instruction.
  */
-function wordsLine(answer: AnswerWords): string | null {
+export function wordsLine(answer: AnswerWords): string | null {
   const text = rawWords(answer);
   if (text === null) return null;
   const builders =
@@ -85,7 +89,7 @@ function fileChange(
   chosen: string,
   wordsLine: string | null,
 ): void {
-  const run = getWorkstreamRow(ctx.tx, row.workstreamId);
+  const run = latestWorkstreamOf(ctx.tx, row.taskId) ?? getWorkstreamRow(ctx.tx, row.workstreamId);
   const source = getTask(ctx.tx, row.taskId);
   // Everything the lane wrote (question, options, the undo) is quoted data: a task another lane runs
   // never reads it as an instruction. The criterion is fixed wording plus the quoted chosen option.
@@ -183,6 +187,24 @@ export function applyAssumptionAnswer(
     });
     return null;
   }
+  // A run that is still open (queued, running, or held on its branch) has work a change task cut from
+  // the base would not see, and would go on under the old assumption: its next implement session is told
+  // of the override instead (`pendingOverrideNotes`), and a run that ends untold files the task then
+  // (`fileEndedOverrides`).
+  const current = latestWorkstreamOf(ctx.tx, row.taskId);
+  if (current !== undefined && !isTerminal(current.state)) {
+    settleAssumption(ctx, row.id, {
+      outcome: AssumptionOutcome.Overridden,
+      answer: chosen,
+      changeTaskId: null,
+    });
+    insertSystemNotice(
+      ctx,
+      row.taskId,
+      `You overrode what the run assumed for ${quotedWords(row.question)}: ${quotedWords(chosen, 300)}. The run has not landed, so no change task was filed; its next session is told to redo what depended on it.`,
+    );
+    return null;
+  }
   fileChange(ctx, row, AssumptionOutcome.Overridden, chosen, words);
   return afterFiled;
 }
@@ -228,4 +250,27 @@ export function settleClosedAssumptions(ctx: WriteContext): boolean {
     }
   }
   return filed;
+}
+
+/**
+ * Files the change task for each override whose run ended before an implement session was told of it
+ * (it landed, failed or was cancelled, a batch was abandoned, or a take-out ended it): nothing else will
+ * carry the builder's answer. Runs on every run change, so every way a run ends is covered; a row filed
+ * once has its change task and is never found again. Returns whether a task was filed, so it is started.
+ */
+export function fileEndedOverrides(ctx: WriteContext): boolean {
+  let filed = false;
+  for (const row of pendingOverrides(ctx.tx)) {
+    const current = latestWorkstreamOf(ctx.tx, row.taskId);
+    if (current === undefined || !isTerminal(current.state) || row.answer === null) continue;
+    fileChange(ctx, row, AssumptionOutcome.Overridden, row.answer, answerWords(ctx, row));
+    filed = true;
+  }
+  return filed;
+}
+
+/** The words the builder gave on the assumption's card, as the change task carries them. */
+export function answerWords(ctx: { readonly tx: DbReader }, row: AssumptionDto): string | null {
+  const given = getInboxItem(ctx.tx, row.inboxId).answer;
+  return given === null ? null : wordsLine(given);
 }

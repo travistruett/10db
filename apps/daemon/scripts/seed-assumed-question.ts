@@ -30,6 +30,8 @@ const Seed = z.object({
   options: z.array(z.string().min(1)).min(2),
   assumed: z.string().min(1),
   undo: z.string().min(1),
+  /** The run has landed, so an override files its change task; otherwise it is still running. */
+  landed: z.boolean().optional(),
 });
 
 const [databasePath, json] = process.argv.slice(2);
@@ -47,7 +49,11 @@ const task = store.write((ctx) =>
 const workstream = store.write((ctx) =>
   insertWorkstream(ctx, task.id, { first: { model: 'seeded-model', effort: 'medium' } }),
 ).value;
-for (const to of [WorkstreamState.Starting, WorkstreamState.Running] as const)
+for (const to of [
+  WorkstreamState.Starting,
+  WorkstreamState.Running,
+  ...(seed.landed === true ? [WorkstreamState.Verifying, WorkstreamState.Done] : []),
+] as const)
   store.write((ctx) => {
     transitionWorkstream(ctx, workstream.id, { to, fence: null, reason: 'seeded' });
   });
