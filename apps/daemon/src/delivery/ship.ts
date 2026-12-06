@@ -3862,7 +3862,6 @@ export function createShipper(deps: ShipperDeps): Shipper {
       const running = all.filter(
         (w) =>
           LANE_STATES.includes(w.state) ||
-          w.state === WorkstreamState.TakenOver ||
           (w.state === WorkstreamState.WaitingHuman && w.currentSessionId !== null) ||
           deps.isRunning(w.id),
       );

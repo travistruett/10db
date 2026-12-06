@@ -26,12 +26,9 @@ export type FolderLane =
 const HOLDING: readonly WorkstreamState[] = [
   WorkstreamState.Starting,
   WorkstreamState.Running,
-  WorkstreamState.HandingOff,
   WorkstreamState.Verifying,
   WorkstreamState.WaitingHuman,
   WorkstreamState.PausedLimit,
-  WorkstreamState.Recovering,
-  WorkstreamState.TakenOver,
 ];
 
 /** States a run is waiting between steps in: it holds the folder once it has had a session. */

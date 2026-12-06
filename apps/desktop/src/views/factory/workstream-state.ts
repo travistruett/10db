@@ -9,12 +9,9 @@ export const STATE_COLORS: Readonly<Record<State, MantineColor>> = {
   [S.Held]: 'gray',
   [S.Starting]: 'blue',
   [S.Running]: 'blue',
-  [S.HandingOff]: 'blue',
   [S.Verifying]: 'blue',
-  [S.TakenOver]: 'blue',
   [S.WaitingHuman]: 'yellow',
   [S.PausedLimit]: 'orange',
-  [S.Recovering]: 'orange',
   [S.Failed]: 'red',
   [S.Done]: 'green',
   [S.Cancelled]: 'gray',
@@ -25,16 +22,16 @@ export const STATE_LABELS: Readonly<Record<State, string>> = {
   [S.Held]: 'Held',
   [S.Starting]: 'Starting',
   [S.Running]: 'Running',
-  [S.HandingOff]: 'Handing Off',
   [S.Verifying]: 'Verifying',
-  [S.TakenOver]: 'Taken Over',
   [S.WaitingHuman]: 'Waiting on You',
   [S.PausedLimit]: 'Paused (usage limit)',
-  [S.Recovering]: 'Recovering',
   [S.Failed]: 'Failed',
   [S.Done]: 'Done',
   [S.Cancelled]: 'Cancelled',
 };
+
+/** The badge's word for a run that was asked to hand off: it is still `RUNNING`, and reads blue like it. */
+export const HANDING_OFF_LABEL = 'Handing Off';
 
 export function canCancel(state: State): boolean {
   return !isTerminal(state);

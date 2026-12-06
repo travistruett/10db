@@ -1,0 +1,1 @@
+ALTER TABLE `workstreams` ADD `handing_off` integer DEFAULT false NOT NULL;

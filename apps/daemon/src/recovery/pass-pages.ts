@@ -22,12 +22,7 @@ import {
 // recovery limit waits on a failed turn, never failing.
 
 /** The states a turn of a page can end from, as the runner leaves them when the daemon stops. */
-const TURN_STATES: ReadonlySet<WorkstreamState> = new Set([
-  S.Starting,
-  S.Running,
-  S.HandingOff,
-  S.WaitingHuman,
-]);
+const TURN_STATES: ReadonlySet<WorkstreamState> = new Set([S.Starting, S.Running, S.WaitingHuman]);
 
 /** Why a turn that recovery finishes as failed could not go on, when it recorded nothing. */
 const UNRECORDED_FAILURE = 'The turn could not go on, and 10db stopped before it said why';

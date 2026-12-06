@@ -214,7 +214,7 @@ describe('kill -9 mid-step', () => {
         events.some(
           (e) =>
             e.type === 'workstream.changed' &&
-            e.data['to'] === 'RECOVERING' &&
+            e.data['to'] === 'QUEUED' &&
             e.data['reason'] === 'daemon restarted',
         ),
       ).toBe(true);

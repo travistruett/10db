@@ -55,15 +55,12 @@ export function saysStep(ws: Pick<WorkstreamSummaryDto, 'state'>): boolean {
   switch (ws.state) {
     case S.Starting:
     case S.Running:
-    case S.HandingOff:
     case S.Verifying:
-    case S.TakenOver:
     case S.Failed:
       return true;
     case S.Queued:
     case S.Held:
     case S.WaitingHuman:
-    case S.Recovering:
     case S.PausedLimit:
     case S.Done:
     case S.Cancelled:
@@ -90,11 +87,8 @@ function groupOf(
       return task?.status === TaskStatus.Cancelled || age > 7 * DAY_MS ? null : LiveGroup.Failed;
     case S.Starting:
     case S.Running:
-    case S.HandingOff:
     case S.Verifying:
-    case S.Recovering:
     case S.PausedLimit:
-    case S.TakenOver:
       return LiveGroup.Running;
     case S.Held:
       // A run held on its branch waits on the builder's answer.

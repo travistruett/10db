@@ -236,10 +236,7 @@ export function blockedReason(input: BlockedInput): BlockedReason {
     case WorkstreamState.Queued:
     case WorkstreamState.Starting:
     case WorkstreamState.Running:
-    case WorkstreamState.HandingOff:
-    case WorkstreamState.TakenOver:
     case WorkstreamState.Verifying:
-    case WorkstreamState.Recovering:
     case WorkstreamState.Done:
     case WorkstreamState.Cancelled:
       // No task in one of these derives as Blocked.

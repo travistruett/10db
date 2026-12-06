@@ -84,8 +84,6 @@ function minutesSince(at: string, now: number): number {
 const WORKING_STATES: ReadonlySet<WorkstreamState> = new Set([
   WorkstreamState.Starting,
   WorkstreamState.Running,
-  WorkstreamState.HandingOff,
-  WorkstreamState.Recovering,
 ]);
 
 /** An open question or permission ask from the page's run, if any: the Workbench answers it in place. */

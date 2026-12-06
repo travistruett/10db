@@ -25,13 +25,7 @@ export const STEP_LABEL: Readonly<Record<StepRole, string>> = {
   [StepRole.Qa]: 'QA',
 };
 
-const RUNNING_STATES: ReadonlySet<WorkstreamState> = new Set([
-  S.Starting,
-  S.Running,
-  S.HandingOff,
-  S.Verifying,
-  S.TakenOver,
-]);
+const RUNNING_STATES: ReadonlySet<WorkstreamState> = new Set([S.Starting, S.Running, S.Verifying]);
 
 export interface TaskRow {
   readonly taskId: TaskId;

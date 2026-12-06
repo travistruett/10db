@@ -122,7 +122,6 @@ export function signOffPath(run: {
       return [S.Starting, S.Verifying, S.Done];
     case S.Held:
     case S.PausedLimit:
-    case S.Recovering:
       return [S.Queued, S.Starting, S.Verifying, S.Done];
     case S.Starting:
       return [S.Verifying, S.Done];
@@ -131,8 +130,6 @@ export function signOffPath(run: {
     case S.Done:
       return [];
     case S.Running:
-    case S.HandingOff:
-    case S.TakenOver:
     case S.Failed:
     case S.Cancelled:
       return null;

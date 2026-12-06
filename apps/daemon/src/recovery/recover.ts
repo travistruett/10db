@@ -467,18 +467,12 @@ export async function recoverOnStartup(opts: {
     const startingAtUncleanRestart = unclean && !waiting && !pass && row.state === S.Starting;
     if (startingAtUncleanRestart && !startingBefore.has(ws.id)) startingNow.push(ws.id);
     const held = !failed && startingAtUncleanRestart && startingBefore.has(ws.id);
+    const restartReason = opts.cleanShutdown
+      ? 'daemon restarted after a clean shutdown'
+      : opts.frozenKill
+        ? 'daemon restarted after the app killed it as frozen or stuck starting'
+        : 'daemon restarted';
     opts.state.write((ctx) => {
-      if (row.state !== S.Recovering && !waiting) {
-        transitionWorkstream(ctx, ws.id, {
-          to: S.Recovering,
-          fence: null,
-          reason: opts.cleanShutdown
-            ? 'daemon restarted after a clean shutdown'
-            : opts.frozenKill
-              ? 'daemon restarted after the app killed it as frozen or stuck starting'
-              : 'daemon restarted',
-        });
-      }
       ctx.emit({
         type: EventType.RecoveryStep,
         entityType: 'workstream',
@@ -495,6 +489,7 @@ export async function recoverOnStartup(opts: {
         transitionWorkstream(ctx, ws.id, {
           to: S.Failed,
           fence: null,
+          reason: restartReason,
           patch: {
             recoveryAttempts: attempts,
             failureReason: `Recovery failed ${String(attempts)} times`,
@@ -510,7 +505,7 @@ export async function recoverOnStartup(opts: {
           fence: null,
           // Back at the front of the line, ahead of work that never started; see `queueOrder`.
           patch: { nextAction, recoveryAttempts: attempts, runNextAt: recoveredAt },
-          reason: 'recovered after restart',
+          reason: restartReason,
         });
         if (held) {
           transitionWorkstream(ctx, ws.id, {

@@ -37,16 +37,17 @@
             "HELD",
             "STARTING",
             "RUNNING",
-            "HANDING_OFF",
             "VERIFYING",
             "DONE",
             "WAITING_HUMAN",
             "PAUSED_LIMIT",
-            "RECOVERING",
-            "TAKEN_OVER",
             "FAILED",
             "CANCELLED"
           ]
+        },
+        "handingOff": {
+          "default": false,
+          "type": "boolean"
         },
         "nextAction": {
           "oneOf": [
