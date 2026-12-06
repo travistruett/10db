@@ -1,5 +1,6 @@
 import {
   ACTIVE_STATES,
+  endedOnBranch,
   PassState,
   EventType,
   InboxState,
@@ -195,8 +196,14 @@ export async function recoverOnStartup(opts: {
     if (row.state === S.Held && row.nextAction.kind === 'held') {
       const held = row.nextAction;
       const card = getInboxItem(db, held.inboxId);
+      // A one-way-door answer that is still being delivered is carried by the end-of-recovery
+      // redelivery: raising a new card here would point the run away from it and drop the answer.
+      const delivering =
+        held.cause === 'one_way_door' &&
+        card.answer !== null &&
+        (card.state === InboxState.Answered || card.state === InboxState.Delivering);
       const inboxId =
-        card.state !== InboxState.Open
+        card.state !== InboxState.Open && !delivering
           ? opts.state.write((ctx) => {
               // A withdrawn question has no card to answer: the held card names it, and the run no
               // longer waits on a question's delivery.
@@ -219,6 +226,12 @@ export async function recoverOnStartup(opts: {
           : held.inboxId;
       opts.logger.info({ workstreamId: ws.id, inboxId }, 'still held on its branch');
       await yieldClaimsWhileWaiting(opts, ws.id, inboxId).catch(() => false);
+      report.parked.push(ws.id);
+      continue;
+    }
+    // A plan or a check held on its branch keeps its card too; its claims go once nothing uncommitted is under them.
+    if (endedOnBranch(row) && 'inboxId' in row.nextAction) {
+      await yieldClaimsWhileWaiting(opts, ws.id, row.nextAction.inboxId).catch(() => false);
       report.parked.push(ws.id);
       continue;
     }
