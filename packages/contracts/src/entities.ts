@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AcceptanceDetail } from './acceptance';
 import { GateCheckDetail } from './gate-check';
+import { LandingDetail } from './landing-record';
 import { StoredWatchpointDetail } from './watchpoint-hit';
 import { StoredEvalCoverageDetail } from './eval-coverage';
 import { USAGE_HANDOFF_AT, USAGE_HANDOFF_MAX, USAGE_HANDOFF_MIN } from './accounts';
@@ -1888,6 +1889,13 @@ export const EvidenceDto = z.discriminatedUnion('kind', [
     kind: z.literal(EvidenceKind.EvalCoverage),
     /** The suites the run's change touched. A detail that does not parse reads as unreadable. */
     detail: StoredEvalCoverageDetail,
+    command: z.null(),
+    exitCode: z.null(),
+  }),
+  z.object({
+    ...EvidenceBase,
+    kind: z.literal(EvidenceKind.Landing),
+    detail: LandingDetail,
     command: z.null(),
     exitCode: z.null(),
   }),
