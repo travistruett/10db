@@ -2,7 +2,9 @@ import {
   CopyWait,
   EventType,
   QueueWaitKind,
+  WorkstreamState,
   type QueueWait,
+  type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
 import {
@@ -16,6 +18,7 @@ import {
   patchBatch,
   seedProject,
   transitionBatch,
+  transitionWorkstream,
   type Store,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -87,13 +90,13 @@ function shippingBatch() {
 /** A failed task with its failure card, a task queued behind it, and a sweep that sees the wait. */
 function behindFailedTask() {
   const project = seedProject(store);
-  const make = (title: string) =>
+  const make = (title: string, dependsOn: TaskId[] = []) =>
     state.write((ctx) => {
       const task = insertTask(ctx, project.id, {
         title,
         acceptanceCriteria: ['it works'],
         areas: ['api'],
-        dependsOn: [],
+        dependsOn,
         rigor: null,
         kinds: [],
       });
@@ -103,8 +106,11 @@ function behindFailedTask() {
       return { task, run };
     });
   const failed = make('Build the api');
-  const waiting = make('Use the api');
+  const waiting = make('Use the api', [failed.task.id]);
   state.write((ctx) => {
+    transitionWorkstream(ctx, failed.run.id, { to: WorkstreamState.Starting, fence: null });
+    transitionWorkstream(ctx, failed.run.id, { to: WorkstreamState.Running, fence: null });
+    transitionWorkstream(ctx, failed.run.id, { to: WorkstreamState.Failed, fence: null });
     flagFailedRun(
       ctx,
       { id: failed.run.id, taskId: failed.task.id, projectId: project.id },
@@ -146,7 +152,11 @@ describe('a task queued behind a failed one', () => {
     expect(open().filter((c) => c.title.startsWith('Stuck:'))).toEqual([]);
     const card = failure();
     expect(card?.body).toContain('Holding up: 1 task\n- Use the api');
-    expect(card?.options.map((o) => o.label)).toEqual(['Retry Dependency']);
+    expect(card?.options.map((o) => o.label)).toEqual([
+      'Retry Dependency',
+      'Drop Dependency',
+      'Cancel Waiting Tasks',
+    ]);
     const told = notices();
 
     sweep.sweep();
@@ -159,6 +169,7 @@ describe('a task queued behind a failed one', () => {
       state,
       cancel: () => Promise.resolve(),
       retry: (id) => retried.push(id),
+      dropPrerequisite: () => undefined,
       abandon: () => undefined,
       log: silentLogger,
     });

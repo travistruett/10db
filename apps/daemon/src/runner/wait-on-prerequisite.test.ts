@@ -1,7 +1,8 @@
-import { TaskStatus, WorkstreamState } from '@10db/contracts';
+import { InboxState, TaskStatus, WorkstreamState } from '@10db/contracts';
 import {
   activeClaims,
   findOpenByFoldKey,
+  getInboxItem,
   getTask,
   getWorkstream,
   insertTask,
@@ -14,6 +15,8 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import { flagFailedRun } from '../inbox';
+import { silentLogger } from '../log';
+import { createStallSweep } from '../stalls';
 import { handoffArgs, waitForAsync } from '../../test/fixtures';
 import type { FakeScriptBook } from '../sessions';
 
@@ -211,5 +214,54 @@ describe('a run waiting on a prerequisite', () => {
     engine.launch(second.workstream.id);
     await engine.runner.idle();
     expect(getWorkstream(db, second.workstream.id).state).toBe(WorkstreamState.Done);
+  });
+
+  it('goes on without a failed prerequisite once the builder drops the dependency', async () => {
+    const waiter: FakeScriptBook['Alpha'] = [];
+    engine = await createTestEngine({ Waiter: waiter, Dead: [] });
+    const { db } = engine.store;
+    const dead = engine.addTask('Dead');
+    engine.state.write((ctx) => {
+      transitionWorkstream(ctx, dead.workstream.id, { to: WorkstreamState.Starting, fence: null });
+      transitionWorkstream(ctx, dead.workstream.id, { to: WorkstreamState.Running, fence: null });
+      transitionWorkstream(ctx, dead.workstream.id, { to: WorkstreamState.Failed, fence: null });
+      flagFailedRun(ctx, dead.workstream, { body: 'Its gate failed' });
+    });
+    waiter.push([write('src/api/a.txt'), commit('op-drop-c1', ['src/api/a.txt']), turn]);
+    const dependent = engine.addTask('Waiter', ['ui'], [dead.task.id]);
+    const sweep = createStallSweep({
+      state: engine.state,
+      inbox: engine.inbox,
+      waits: { get: () => undefined },
+      held: () => false,
+      dataDir: engine.dataDir,
+      gateTimeoutFloorMs: 60_000,
+      clock: engine.clock,
+      logger: silentLogger,
+      restart: () => Promise.reject(new Error('no restart')),
+      isRestarting: () => false,
+      isRunning: () => false,
+      maxRecoveryAttempts: 3,
+    });
+    const failureCard = () => findOpenByFoldKey(db, dead.task.projectId, `failed:${dead.task.id}`);
+
+    sweep.sweep();
+    const card = failureCard();
+    if (card === undefined) throw new Error('the failure card is not open');
+    expect(card.body).toContain(dependent.task.title);
+    expect(card.options.map((o) => o.label)).toContain('Drop Dependency');
+
+    engine.inbox.answer(card.id, { choice: 'Drop Dependency' });
+    expect(getTask(db, dependent.task.id).dependsOn).toEqual([]);
+    expect(getInboxItem(db, card.id).state).not.toBe(InboxState.Open);
+    expect(getTask(db, dead.task.id).status).toBe(TaskStatus.Open);
+
+    engine.launch(dependent.workstream.id);
+    await engine.runner.idle();
+    expect(getWorkstream(db, dependent.workstream.id).state).toBe(WorkstreamState.Done);
+    sweep.sweep();
+    expect(listInbox(db, {}).filter((item) => item.title.includes(dependent.task.title))).toEqual(
+      [],
+    );
   });
 });

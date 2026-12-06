@@ -179,8 +179,11 @@
   run's Stuck stall attaches to by its dependency run. The card's detail keeps `causeSymptoms` (every attached fold
   key, so a repeat is a no-op even past the 20 shown lines, and the newest 20 lines); its body ends in "Holding
   up: N tasks" (`withHoldingUp`, which every rewrite of the body must reapply: `flagFailedRun`,
-  `noteOnFailedCard`) and it offers Retry Dependency. `flagFailedRun` carries `causeSymptoms`
-  forward because a refresh replaces the card's detail, options and body. One Activity notice per new symptom.
+  `noteOnFailedCard`) and it offers Retry Dependency, Drop Dependency and Cancel Waiting Tasks (`CauseChoice`,
+  `withCauseOptions`). `flagFailedRun` carries `causeSymptoms` forward because a refresh replaces the card's
+  detail, options and body. One Activity notice per new symptom. `pruneCause` takes the lines whose task no
+  longer waits off the card, and with none left the Holding-up block and the three answers, posting nothing
+  (`decisions/2026-12-05-a-prerequisite-that-ended-puts-what-waits-on-one-card.md`).
   The lines close with the card; a waits-on status card does not attach yet.
 - **A project's gate-crash card** (`gate-crash-cause.ts`, `gate-crash-reports.ts`, `gate-crash-sweep.ts`,
   `gate-crash-answers.ts`; `decisions/2026-12-02-a-gate-that-keeps-crashing-is-one-card-per-project.md`) is keyed
