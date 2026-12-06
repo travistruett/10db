@@ -1,20 +1,47 @@
-/* The pinned Report row: a tinted band with a left rule, so it reads as a summary and never as a card. */
+/*
+ * The pinned Report row: a summary band above the list, not a card. No fill of its own, a hairline under it to part
+ * it from the cards, and a chevron because it opens a view; it takes the list's hover tone under the pointer.
+ */
 .row {
   display: block;
   width: 100%;
-  margin-bottom: 8px;
-  padding: 8px 10px;
-  border-left: 2px solid var(--mantine-color-blue-5);
-  border-radius: 0 var(--mantine-radius-sm) var(--mantine-radius-sm) 0;
-  background: var(--mantine-color-default-hover);
+  margin-bottom: 10px;
+  padding: 10px 12px 12px;
+  border-radius: var(--mantine-radius-md);
+  position: relative;
+}
+
+.row::after {
+  content: '';
+  position: absolute;
+  right: 12px;
+  bottom: -6px;
+  left: 12px;
+  height: 1px;
+  background: var(--mantine-color-default-border);
 }
 
 .row:hover {
-  background: var(--mantine-color-default-border);
+  background: var(--panel-row-hover, var(--mantine-color-default-hover));
+}
+
+.row:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
 }
 
 .mark {
   flex-shrink: 0;
-  margin-top: 2px;
-  color: var(--mantine-color-blue-4);
+  color: var(--mantine-color-dimmed);
+}
+
+.chevron {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--mantine-color-dimmed);
+}
+
+.decisions {
+  color: var(--mantine-color-yellow-filled);
+  font-weight: 600;
 }

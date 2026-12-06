@@ -1,22 +1,24 @@
 import { Group, Text, UnstyledButton } from '@mantine/core';
-import { IconFileDescription } from '@tabler/icons-react';
+import { IconChevronRight, IconFileDescription } from '@tabler/icons-react';
 import { ReportWindowKind, type ReportDto } from '@10db/contracts';
 import { useReport } from '../../daemon/report-queries';
 import classes from './report-row.module.css';
 
+const decisionsWord = (n: number): string => `${String(n)} ${n === 1 ? 'decision' : 'decisions'}`;
+
 /** The words of the pinned row's counts, in the order the Report reads: decisions, worth knowing, routine. */
 export function reportCountsLine(counts: ReportDto['counts']): string {
   return [
-    `${String(counts.decisions)} ${counts.decisions === 1 ? 'decision' : 'decisions'}`,
+    decisionsWord(counts.decisions),
     `${String(counts.worthKnowing)} worth knowing`,
     `${String(counts.routine)} routine`,
   ].join(' · ');
 }
 
 /**
- * The Report's pinned row at the top of Open: its own band, not a card, drawn above the list so the list's
- * keys never land on it. It says what changed since the builder last looked, and opens the Report. With
- * nothing new it draws nothing.
+ * The Report's pinned row at the top of Open: a summary band, not a card, drawn above the list so the list's keys
+ * never land on it. Its counts lead with what needs the builder: decisions in yellow, then what is worth knowing,
+ * then routine, dimmed; a count of 0 is left out. With nothing new it draws nothing.
  */
 export function ReportRow({ onOpen }: { readonly onOpen: () => void }) {
   const report = useReport(ReportWindowKind.SinceRead).data;
@@ -30,16 +32,27 @@ export function ReportRow({ onOpen }: { readonly onOpen: () => void }) {
       aria-label={`Open the Report. Since you last looked: ${reportCountsLine(counts)}`}
       onClick={onOpen}
     >
-      <Group gap={8} wrap="nowrap" align="flex-start">
-        <IconFileDescription size={16} stroke={1.6} className={classes['mark']} />
-        <div style={{ minWidth: 0 }}>
-          <Text fz={12} fw={600}>
-            Since you last looked
+      <Group gap={8} wrap="nowrap">
+        <IconFileDescription size={16} stroke={1.5} className={classes['mark']} aria-hidden />
+        <Text fz={13} fw={600} c="bright">
+          Since you last looked
+        </Text>
+        <IconChevronRight size={14} stroke={1.5} className={classes['chevron']} aria-hidden />
+      </Group>
+      <Group gap={12} mt={4} pl={24} wrap="wrap" fz={12} lh={1.4}>
+        {counts.decisions === 0 ? null : (
+          <span className={classes['decisions']}>{decisionsWord(counts.decisions)}</span>
+        )}
+        {counts.worthKnowing === 0 ? null : (
+          <Text span fz={12}>
+            {`${String(counts.worthKnowing)} worth knowing`}
           </Text>
-          <Text fz={12} c="dimmed">
-            {reportCountsLine(counts)}
+        )}
+        {counts.routine === 0 ? null : (
+          <Text span fz={12} c="dimmed">
+            {`${String(counts.routine)} routine`}
           </Text>
-        </div>
+        )}
       </Group>
     </UnstyledButton>
   );

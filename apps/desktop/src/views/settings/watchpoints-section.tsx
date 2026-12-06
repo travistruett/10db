@@ -38,7 +38,7 @@ import {
   withoutKey,
   type ProjectRow,
 } from './watchpoint-lists';
-import { LadderNote } from './watchpoint-ladder';
+import { LadderNote, OFF_RUNG } from './watchpoint-ladder';
 import { LoudnessControl, ProjectChoiceControl } from './watchpoint-loudness';
 import { WATCHPOINTS_GUIDE, WatchpointsGuide, WhenItMatchesHelp } from './watchpoints-guide';
 
@@ -53,8 +53,8 @@ function noteFor(row: ProjectRow): string {
 const WATCHPOINT_COLUMNS = {
   // The paths sit under the name: a column of their own beside the four-way control would not fit the window.
   label: { title: 'Watchpoint' },
-  // Wide enough for the four-way control (Show, Ask, Hold, Off) and the cell's padding.
-  loudness: { title: 'When It Matches', width: 200 },
+  // Wide enough for the mode's select and two short lines of what it gets under it.
+  loudness: { title: 'When It Matches', width: 236 },
   // Wide enough for its header at the window's 1200 px.
   lastThirtyDays: { title: 'Last 30 Days', width: 112 },
   // Edit and Remove (or its space) and the cell's padding, so neither icon is squeezed.
@@ -175,12 +175,17 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
               disabled={set.isPending}
               value={choiceOf(row)}
               defaultLoudness={row.yours.loudness}
+              project={project.name}
               onChange={(choice) => {
                 void save(withChoice(entries, row, pickedChoice(row, choice)), () => undefined);
               }}
             />
           )}
-          {isOffHere(row) ? null : (
+          {isOffHere(row) ? (
+            <Text size="xs" mt={8} data-testid="ladder-where" style={{ whiteSpace: 'normal' }}>
+              {OFF_RUNG.gets(project.name)}
+            </Text>
+          ) : (
             <LadderNote
               label={row.shown.label}
               loudness={row.shown.loudness}
