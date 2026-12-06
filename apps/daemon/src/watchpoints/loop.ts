@@ -17,10 +17,14 @@ export function quietForLoop(detail: WatchpointDetail): WatchpointDetail {
   };
 }
 
-/** Why a loop run is reviewed: its change hit a watchpoint set to ask or hold. Null when none did. */
+/**
+ * Why a loop run is reviewed: its change hit a watchpoint set to review, ask or hold. A Review hit is never read by a
+ * fresh reviewer in a loop run, so it counts as an Ask hit does. Null when none did.
+ */
 export function loopReviewReason(detail: WatchpointDetail | null): string | null {
   const loud = (detail?.hits ?? []).filter(
     (hit) =>
+      hit.watchpoint.loudness === WatchpointLoudness.Review ||
       hit.watchpoint.loudness === WatchpointLoudness.Ask ||
       hit.watchpoint.loudness === WatchpointLoudness.Hold,
   );

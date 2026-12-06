@@ -163,10 +163,15 @@ function chooseAdapter(): AgentAdapter | ((logger: Logger) => AgentAdapter) {
     // A watchpoint reviewer on the fake answers clean, so the e2e can see a cleared hit; every other question is
     // left unanswered, as the fake has it.
     const unanswered = fake.answer;
-    fake.answer = (ask) =>
-      ask.prompt.includes('You are a reviewer with no stake in this work')
-        ? Promise.resolve('{"verdict":"clean","reason":"Only adds a greeting file."}')
+    fake.answer = (ask) => {
+      const nonce = /"nonce": "([0-9a-f]+)"/.exec(ask.prompt)?.[1];
+      return ask.prompt.includes('You are a reviewer with no stake in this work') &&
+        nonce !== undefined
+        ? Promise.resolve(
+            `{"nonce":"${nonce}","verdict":"clean","reason":"Only adds a greeting file."}`,
+          )
         : unanswered(ask);
+    };
     return fake;
   }
   // Through the daemon's own logger: one shared daemon.log, which the live acceptance checks read.
