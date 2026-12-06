@@ -13,6 +13,7 @@
     "picker-source.ts",
     "vite.app.config.ts",
     "vitest.config.ts",
+    "vitest.node.config.ts",
     "window-csp.ts",
     "window-csp.test.ts"
   ]
