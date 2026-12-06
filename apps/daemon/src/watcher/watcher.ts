@@ -179,7 +179,7 @@ interface ExcusedWrite {
 const MAX_EXCUSED_WRITES = 500;
 /** The most of 10db's own writes kept; the oldest go first. */
 const MAX_DAEMON_WRITES = 500;
-const WATCHED_STATES = [...LANE_STATES, WorkstreamState.WaitingHuman];
+const WATCHED_STATES = [...LANE_STATES, WorkstreamState.WaitingHuman, WorkstreamState.Held];
 /**
  * Whose claims excuse a write at a step's end: every unfinished workstream but one a human took over. A lane
  * that edited inside its own claim and then stopped to wait made that write itself; a write into an idle

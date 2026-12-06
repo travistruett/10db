@@ -32,8 +32,7 @@ const CardHead = z.object({ head: z.string().regex(/^[0-9a-f]{40,64}$/) });
 
 /** The head the builder was asked to check, while the workstream waits on the card it points at. */
 function checkedHead(db: DbReader, row: WorkstreamRow): string | null {
-  if (row.state !== WorkstreamState.WaitingHuman || row.nextAction.kind !== 'builder_review')
-    return null;
+  if (row.state !== WorkstreamState.Held || row.nextAction.kind !== 'builder_review') return null;
   const { inboxId } = row.nextAction;
   const card = openItemsForWorkstream(db, row.id).find(
     (item) => item.id === inboxId && item.kind === 'check',

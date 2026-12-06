@@ -1,16 +1,22 @@
 import { execFileSync } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { InboxKind } from '@10db/contracts';
 import {
+  acquireClaims,
+  getTask,
+  insertAssumption,
   activeClaims,
   approvedCallKeys,
   getWorkstream,
   getWorkstreamRow,
   insertBatch,
+  insertInboxItem,
   listInbox,
+  patchWorkstream,
   setWorkstreamNotice,
   transitionBatch,
+  transitionWorkstream,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
@@ -20,6 +26,7 @@ import { createGit } from '../git';
 import { silentLogger } from '../log';
 import { recoverOnStartup, systemProcesses } from '../recovery';
 import type { FakeScriptBook } from '../sessions';
+import { raiseBuilderCheck } from './builder-check';
 import { yieldClaimsWhileWaiting } from './claim-yield';
 
 type FakeStep = FakeScriptBook[string][number][number];
@@ -190,5 +197,119 @@ describe('a run that reports itself blocked', () => {
     expect(activeClaims(engine.store.db, id).length).toBeGreaterThan(0);
     expect(heldCards()).toHaveLength(1);
     expect(tip()).toBe(before);
+  });
+});
+
+// Value: protects=a run parked on a question before the upgrade becomes HELD on that card at the next start,
+// keeping its claims over an uncommitted file, and its answer still re-queues it; fails_when=recovery queues
+// it for a session with nothing to do, lets go of claims over uncommitted work, or loses its answer;
+// why_new=core: recovery of runs parked before the upgrade; no_claim=check and plan cards (recovery tests).
+describe('a run left in WAITING_HUMAN by an earlier daemon', () => {
+  it('becomes held on its question card with its claims kept, and its answer re-queues it', async () => {
+    engine = await createTestEngine({ Alpha: [[turn]] });
+    worktrees = tempDir('branch-hold-unused');
+    const { workstream } = engine.addTask('Alpha');
+    const id = workstream.id;
+    const card = engine.state.write((ctx) => {
+      const acquired = acquireClaims(ctx, {
+        projectId: engine.project.id,
+        workstreamId: id,
+        requests: [{ kind: 'area', name: 'api' }],
+        leaseExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      });
+      if (!acquired.ok) throw new Error('claim conflict');
+      const item = insertInboxItem(ctx, {
+        projectId: engine.project.id,
+        kind: 'question',
+        title: 'Which name?',
+        body: '',
+        options: [{ label: 'A', description: '' }],
+        recommendation: null,
+        category: 'product',
+        urgency: 'normal',
+        detail: null,
+        foldKey: null,
+        targets: [{ workstreamId: id, sessionId: null }],
+      });
+      for (const to of ['STARTING', 'RUNNING', 'WAITING_HUMAN'] as const)
+        transitionWorkstream(ctx, id, { to, fence: null });
+      patchWorkstream(ctx, id, null, {
+        nextAction: { kind: 'answer', inboxId: item.id, providerSessionId: 'prov-1' },
+      });
+      return item;
+    });
+    mkdirSync(join(engine.repoPath, 'src/api'), { recursive: true });
+    writeFileSync(join(engine.repoPath, 'src/api/left.txt'), 'uncommitted\n');
+
+    await recover();
+    expect(getWorkstreamRow(engine.store.db, id)).toMatchObject({
+      state: 'HELD',
+      currentSessionId: null,
+      nextAction: {
+        kind: 'held',
+        cause: 'one_way_door',
+        inboxId: card.id,
+        providerSessionId: 'prov-1',
+      },
+    });
+    expect(activeClaims(engine.store.db, id).length).toBeGreaterThan(0);
+
+    engine.inbox.answer(card.id, { choice: 'A' });
+    expect(getWorkstreamRow(engine.store.db, id)).toMatchObject({
+      state: 'QUEUED',
+      nextAction: { kind: 'answer', inboxId: card.id, providerSessionId: 'prov-1' },
+    });
+
+    // A finished run waiting on its check keeps that card though an older assumed question is still open.
+    const beside = engine.addTask('Alpha').workstream.id;
+    const { check, assumed } = engine.state.write((ctx) => {
+      const task = getTask(ctx.tx, getWorkstreamRow(ctx.tx, beside).taskId);
+      const question = insertInboxItem(ctx, {
+        projectId: engine.project.id,
+        kind: 'question',
+        title: 'Which colour?',
+        body: '',
+        options: [{ label: 'Blue', description: '' }],
+        recommendation: null,
+        category: 'product',
+        urgency: 'normal',
+        detail: null,
+        foldKey: null,
+        targets: [{ workstreamId: beside, sessionId: null }],
+      });
+      insertAssumption(ctx, {
+        projectId: engine.project.id,
+        taskId: task.id,
+        workstreamId: beside,
+        category: 'product',
+        topic: null,
+        question: 'Which colour?',
+        options: ['Blue'],
+        assumed: 'Blue',
+        undo: null,
+        inboxId: question.id,
+      });
+      const checkCard = raiseBuilderCheck(ctx, {
+        workstreamId: beside,
+        projectId: engine.project.id,
+        taskTitle: task.title,
+        baseHead: 'a'.repeat(40),
+        head: 'b'.repeat(40),
+        commits: [],
+        evalLines: [],
+      });
+      for (const to of ['STARTING', 'RUNNING', 'VERIFYING', 'WAITING_HUMAN'] as const)
+        transitionWorkstream(ctx, beside, { to, fence: null });
+      patchWorkstream(ctx, beside, null, {
+        nextAction: { kind: 'builder_review', inboxId: checkCard.id },
+      });
+      return { check: checkCard, assumed: question };
+    });
+    await recover();
+    expect(getWorkstreamRow(engine.store.db, beside)).toMatchObject({
+      state: 'HELD',
+      nextAction: { kind: 'builder_review', inboxId: check.id },
+    });
+    expect(assumed.id).not.toBe(check.id);
   });
 });

@@ -7786,7 +7786,7 @@ describe('without a gate command', () => {
       logger: silentLogger,
     });
 
-  /** Runs the lane to wherever it stops; a workstream that waits stays WAITING_HUMAN. */
+  /** Runs the lane to wherever it stops; a workstream that waits stays HELD. */
   const runToWait = async (id: Parameters<typeof ws>[0]) => {
     engine.launch(id);
     await engine.runner.idle();
@@ -7800,7 +7800,7 @@ describe('without a gate command', () => {
     const [card] = openChecks();
     expect(openChecks()).toHaveLength(1);
     expect(ws(id)).toMatchObject({
-      state: 'WAITING_HUMAN',
+      state: 'HELD',
       currentSessionId: null,
       nextAction: { kind: 'builder_review', inboxId: card?.id },
     });
@@ -7898,7 +7898,7 @@ describe('without a gate command', () => {
         expect(getTask(engine.store.db, task.id).status, name).toBe('done');
         expect(listInbox(engine.store.db, {}), name).toEqual([]);
       } else {
-        expect(ws(workstream.id).state, name).toBe('WAITING_HUMAN');
+        expect(ws(workstream.id).state, name).toBe('HELD');
         expect(openChecks(), name).toHaveLength(1);
         neverDone(workstream.id, task.id);
       }
@@ -7926,7 +7926,7 @@ describe('without a gate command', () => {
     waitsForTheBuilder(workstream.id, task);
   });
 
-  it('an implement step that is the last waits for the builder, and an answer to another card targeting it, given live or redelivered by recovery, or a restart, leaves it WAITING_HUMAN with one card and the same next action', async () => {
+  it('an implement step that is the last waits for the builder, and an answer to another card targeting it, given live or redelivered by recovery, or a restart, leaves it HELD with one card and the same next action', async () => {
     engine = await createTestEngine(
       { Alpha: [implement('op-nogate-0051')] },
       { gateCommand: null },
@@ -7938,7 +7938,7 @@ describe('without a gate command', () => {
     const sessions = engine.adapter.prompts.length;
     const stillWaiting = () => {
       expect(ws(workstream.id)).toMatchObject({
-        state: 'WAITING_HUMAN',
+        state: 'HELD',
         nextAction: before.nextAction,
       });
       expect(engine.adapter.prompts).toHaveLength(sessions);
@@ -7998,7 +7998,7 @@ describe('without a gate command', () => {
       expect(restart.parked).toEqual([workstream.id]);
       expect(restart.requeued).toEqual([]);
       expect(ws(workstream.id)).toMatchObject({
-        state: 'WAITING_HUMAN',
+        state: 'HELD',
         nextAction: before.nextAction,
       });
       expect(openChecks()).toHaveLength(1);
@@ -8028,12 +8028,12 @@ describe('without a gate command', () => {
     expect(ws(workstream.id)).toMatchObject({ state: 'QUEUED', nextAction: { kind: 'verify' } });
     expect(checkCards()).toEqual([]);
     await runToWait(workstream.id);
-    expect(ws(workstream.id).state).toBe('WAITING_HUMAN');
+    expect(ws(workstream.id).state).toBe('HELD');
     expect(checkCards()).toHaveLength(1);
     await recover();
     await recover();
     expect(checkCards()).toHaveLength(1);
-    expect(ws(workstream.id).state).toBe('WAITING_HUMAN');
+    expect(ws(workstream.id).state).toBe('HELD');
     neverDone(workstream.id, task.id);
   });
 
@@ -8122,10 +8122,7 @@ describe('without a gate command', () => {
       expect(getWorkstreamRow(engine.store.db, workstream.id).leaseOwner).toBeNull();
       expect(engine.adapter.prompts).toHaveLength(sessions);
       expect(checkCards().map((c) => c.state)).toEqual(['RESOLVED']);
-      expect(transitions(workstream.id).slice(-2)).toEqual([
-        'WAITING_HUMAN->VERIFYING',
-        'VERIFYING->DONE',
-      ]);
+      expect(transitions(workstream.id).slice(-2)).toEqual(['HELD->VERIFYING', 'VERIFYING->DONE']);
       expect(listEvidence(engine.store.db, workstream.id)).toEqual([]);
     });
 
@@ -8197,7 +8194,7 @@ describe('without a gate command', () => {
       expect(engine.adapter.prompts.at(-1)?.prompt).toContain(
         `The builder sent the work back: ${note}`,
       );
-      expect(ws(workstream.id).state).toBe('WAITING_HUMAN');
+      expect(ws(workstream.id).state).toBe('HELD');
       expect(openChecks()).toHaveLength(1);
       neverDone(workstream.id, task.id);
     });
