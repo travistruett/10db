@@ -219,8 +219,6 @@ const KindFields = {
   minimumRigor: z.enum(Rigor).nullable(),
   /** Review is never skipped. */
   alwaysReviewed: z.boolean(),
-  /** A send-back at the round limit fails the task rather than shipping it. */
-  failsAtLimit: z.boolean(),
   /** Placement puts the task in its own copy. */
   ownCopy: z.boolean(),
   /** A lane's proposal of this kind goes to the Inbox, not the Icebox. */
@@ -249,7 +247,6 @@ export const KindInput = z.object({
   description: KindFields.description.default(''),
   minimumRigor: KindFields.minimumRigor.default(null),
   alwaysReviewed: KindFields.alwaysReviewed.default(false),
-  failsAtLimit: KindFields.failsAtLimit.default(false),
   ownCopy: KindFields.ownCopy.default(false),
   toInbox: KindFields.toInbox.default(false),
   addsSteps: KindFields.addsSteps.default([]),
