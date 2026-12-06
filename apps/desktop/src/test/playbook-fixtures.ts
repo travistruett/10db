@@ -97,7 +97,6 @@ export function kindDto(over: Partial<KindDto> & { key: string }): KindDto {
     description: '',
     minimumRigor: null,
     alwaysReviewed: false,
-    failsAtLimit: false,
     ownCopy: false,
     toInbox: false,
     addsSteps: [],

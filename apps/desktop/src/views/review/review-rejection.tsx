@@ -19,7 +19,7 @@ export function ReviewRejection({ review }: { readonly review: ReviewCardDetail 
   return (
     <Stack gap="xs">
       <Text size="sm" fw={600}>{`${review.personaName || ROLE_LABEL[review.role]} found`}</Text>
-      <FindingsList findings={review.findings} />
+      <FindingsList findings={review.findings} structured={review.structured} />
       <FullReview summary={review.summary} />
     </Stack>
   );
