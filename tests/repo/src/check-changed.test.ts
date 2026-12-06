@@ -417,8 +417,8 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
         'pnpm exec prettier --check --ignore-unknown apps/x/src/a.ts apps/y/src/c.ts',
       );
       // One eslint per package: one process over several packages holds a TypeScript program for
-      // each of them and runs out of memory.
-      expect(commands.filter((c) => c.startsWith('pnpm exec eslint'))).toEqual([
+      // each of them and runs out of memory. Packages lint two at a time, so the order is not fixed.
+      expect(commands.filter((c) => c.startsWith('pnpm exec eslint')).sort()).toEqual([
         'pnpm exec eslint --max-warnings=0 --no-warn-ignored apps/x/src/a.ts',
         'pnpm exec eslint --max-warnings=0 --no-warn-ignored apps/y/src/c.ts',
       ]);
