@@ -90,6 +90,16 @@ describe('classifySql', () => {
       Additive,
     ],
     ['a statement the allowlist does not name', 'CREATE TABLE a (id text) AS SELECT 1', Unknown],
+    ['a table built from a query', 'CREATE TABLE t (a int) AS SELECT 1', Unknown],
+    ['a table that inherits', 'CREATE TABLE t (a int) INHERITS (p);', Unknown],
+    ['a partitioned table', 'CREATE TABLE t (a int) PARTITION BY RANGE (a);', Unknown],
+    ['a STRICT table', 'CREATE TABLE t (a int) STRICT, WITHOUT ROWID;', Additive],
+    ['a partial index', 'CREATE INDEX i ON t (a) WHERE b = 1;', Unknown],
+    [
+      'a breakpoint with a drop on its line',
+      'CREATE TABLE t (a int);\n--> statement-breakpoint DROP TABLE y;',
+      Unknown,
+    ],
     ['a bracketed identifier', 'CREATE TABLE [t] (a int);', Unknown],
     ['an additive and a risky statement', 'CREATE TABLE a (id text);\nDROP TABLE b;', Risky],
   ])('%s is %s', (_name, sql, want) => {
