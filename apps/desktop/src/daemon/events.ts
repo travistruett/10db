@@ -59,6 +59,7 @@ import { designCheckKeys, screenKeys } from './screen-queries';
 import { skipKeys } from './skip-queries';
 import { attachmentKeys } from './task-attachment-queries';
 import { evalMarkerKeys } from './evals-queries';
+import { reportKeys } from './report-queries';
 import { watchpointKeys } from './watchpoint-queries';
 import { statusKeys } from './status-queries';
 import {
@@ -182,12 +183,18 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
     shapeKeys.startCountsAll,
   ],
   // A session's span says which tasks ran that day.
-  session: [...WORK, humanTouchKeys.all],
+  session: [...WORK, humanTouchKeys.all, reportKeys.all],
   claim: [...WORK, CANDIDATES],
   handoff: WORK,
   // A run's watchpoint reading is an evidence row, so its For You section follows it.
   // A covered suite's marker is one too.
-  evidence: [...WORK, watchpointKeys.hits, watchpointKeys.allStats, evalMarkerKeys.all],
+  evidence: [
+    ...WORK,
+    watchpointKeys.hits,
+    watchpointKeys.allStats,
+    evalMarkerKeys.all,
+    reportKeys.all,
+  ],
   // An account pause moves workstreams, which send their own events.
   account: [accountKeys.all, modelKeys.all],
   // A card opening or closing names the runs it targets (`workstreamIds`), which are patched in the run lists.
@@ -199,6 +206,7 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
     cardTypesKeys.all,
     acceptanceFiguresKeys.all,
     watchpointKeys.allStats,
+    reportKeys.all,
   ],
   app_setting: [
     queryKeys.keepAwake,
@@ -206,6 +214,7 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
     queryKeys.agentSkill,
     watchpointKeys.all,
     capacityKey,
+    reportKeys.all,
   ],
   // Settings › People lists people and the routes each answers; Question Routing and a task's question routes
   // name them. Step plans, which only the batch sheet shows, are not read from people; they follow personas,

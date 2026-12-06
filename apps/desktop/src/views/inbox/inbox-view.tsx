@@ -8,12 +8,15 @@ import {
   lastInboxSearch,
   withoutFilters,
   withoutQuery,
+  rememberSelected,
   withoutTask,
+  withReport,
   withState,
 } from './inbox-search';
 import { InboxShortcuts } from './inbox-shortcuts';
 import { InboxTaskDrawer } from './inbox-task-drawer';
 import { OpenInbox } from './open-inbox';
+import { ReportView } from './report-view';
 
 /** The content's title: the list the panel shows. */
 const STATE_TITLES: Record<InboxListState, string> = {
@@ -35,13 +38,15 @@ export function InboxView() {
   const state = search.state ?? InboxListState.Open;
   // The rail opens the Inbox as it was left, with no task's drawer over it.
   useEffect(() => {
-    lastInboxSearch.set(withoutTask(search));
+    lastInboxSearch.set(withReport(withoutTask(search), false));
   }, [search]);
 
   const clearFilters = (): void => {
     void navigate({ search: withoutFilters(withoutQuery(search)), replace: true });
   };
 
+  // The Report covers the panel and its content; Open's keys and drafts are not live under it.
+  const reporting = search.report === true;
   const content = (() => {
     switch (state) {
       case InboxListState.Open:
@@ -52,6 +57,9 @@ export function InboxView() {
             onClearFilters={clearFilters}
             onHelp={() => {
               setHelpOpen(true);
+            }}
+            onOpenReport={() => {
+              void navigate({ search: withReport(search, true) });
             }}
           />
         );
@@ -67,6 +75,39 @@ export function InboxView() {
         );
     }
   })();
+
+  const drawer =
+    search.task === undefined ? null : (
+      <InboxTaskDrawer
+        taskId={search.task}
+        onClose={() => {
+          void navigate({ search: withoutTask(search), replace: true });
+        }}
+      />
+    );
+
+  if (reporting)
+    return (
+      <>
+        <ReportView
+          active={search.task === undefined}
+          onBack={() => {
+            void navigate({ search: withReport(search, false) });
+          }}
+          onOpenCard={(id) => {
+            // A single card's row is keyed by its id, so Open lands on it.
+            rememberSelected(InboxListState.Open, id);
+            void navigate({
+              search: withReport(withState(search, InboxListState.Open), false),
+            });
+          }}
+          onOpenTask={(task) => {
+            void navigate({ search: { ...search, task }, replace: true });
+          }}
+        />
+        {drawer}
+      </>
+    );
 
   return (
     <>
@@ -92,14 +133,7 @@ export function InboxView() {
         onListHost={setListHost}
       />
       {content}
-      {search.task === undefined ? null : (
-        <InboxTaskDrawer
-          taskId={search.task}
-          onClose={() => {
-            void navigate({ search: withoutTask(search), replace: true });
-          }}
-        />
-      )}
+      {drawer}
     </>
   );
 }

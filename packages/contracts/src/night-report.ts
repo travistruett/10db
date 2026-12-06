@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AccountId, ProjectId, TaskId } from './ids';
+import { AccountId, InboxItemId, ProjectId, TaskId } from './ids';
 
 /**
  * `GET /night-report`: a window of the builder's choosing. A date (`2026-11-28`) is local midnight; a full timestamp
@@ -112,13 +112,19 @@ export const NightReportProject = z.object({
 });
 export type NightReportProject = z.infer<typeof NightReportProject>;
 
-/** A card the report names: the project it is in and its title. */
-export const NightReportCardLine = z.object({ project: z.string(), title: z.string() });
+/** A card the report names: the project it is in, its title and the card itself. */
+export const NightReportCardLine = z.object({
+  project: z.string(),
+  title: z.string(),
+  inboxItemId: InboxItemId.optional(),
+});
 export type NightReportCardLine = z.infer<typeof NightReportCardLine>;
 
 /** What a lane assumed when it asked, and how it stands. */
 export const NightReportAssumption = z.object({
   project: z.string(),
+  /** The task whose lane assumed it; the report links to it. */
+  taskId: TaskId.optional(),
   question: z.string(),
   /** The option the lane went ahead on; null when it assumed none. */
   assumed: z.string().nullable(),

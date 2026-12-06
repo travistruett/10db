@@ -135,6 +135,8 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     machineFacts: none,
     status: () => ({ lines: [], busy: null }),
     nightReport: none,
+    report: none,
+    markReportRead: none,
     admission: () => ({
       holds: [],
       freeBytes: null,

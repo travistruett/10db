@@ -3,6 +3,10 @@ import type {
   ListReach,
   NightReportDto,
   NightReportQuery,
+  ReportDto,
+  ReportQuery,
+  ReportReadDto,
+  ReportReadInput,
   StatusDto,
   AgentSkillInfo,
   AgentSkillStatus,
@@ -1073,6 +1077,10 @@ export interface ApiServices extends PlanRecordServices {
   status(): StatusDto;
   /** The night report for a window (the last night when none is named); also saved as a Markdown file. */
   nightReport(query: NightReportQuery): Promise<NightReportDto>;
+  /** The rolling Report the Inbox pins: what changed since the builder last looked, or in 24 hours or 7 days. */
+  report(query: ReportQuery): ReportDto;
+  /** Marks the Report read as of now. */
+  markReportRead(input: ReportReadInput): ReportReadDto;
   /** Whether lanes decide routine permissions with Claude Code's auto mode; read when each session starts. */
   lanePermissions(): LanePermissionsDto;
   setLanePermissions(autoMode: boolean): LanePermissionsDto;
