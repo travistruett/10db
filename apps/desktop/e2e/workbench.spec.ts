@@ -790,6 +790,8 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
       r.request().method() === 'POST' &&
       /\/review-links\/[^/]+\/notes\/sent$/.test(new URL(r.url()).pathname),
   );
+  // While the composer checks the notes are still open, Send is off and Enter sends nothing.
+  await expect(settings.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
   await message.press('Meta+Enter');
   await expect(notes).toHaveCount(0);
   await expect(settings.getByText('from Mark', { exact: true })).toBeVisible();

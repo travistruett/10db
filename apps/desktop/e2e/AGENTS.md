@@ -90,6 +90,15 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   `e2e-first-run`, sorts after `e2e`, which `loop.spec.ts` and the specs after it open. Every spec adds its own
   project, and ends with nothing open that a later spec would read: Factory lists every project.
 - **A keyboard drag's move and drop keys are sent again until they show.** dnd-kit's sensor listens for them only from a timer that the pick-up starts, so a key sent before the timer fires is lost (`loop.spec.ts`). The pick-up is handled on the card itself and is sent once.
+- **A reload or a page load waits for the write before it.** The Board moves a card before the daemon has the
+  move, and a load cancels a request still on its way, so the spec waits for the write's response
+  (`page.waitForResponse`) first (`loop.spec.ts`, `workbench.spec.ts`).
+- **A spec acts only on what has settled.** A key or click the app ignores in its current state is lost, not
+  queued: Enter in a composer whose Send is off sends nothing, and a click on a page whose rows are still
+  loading can land where a row has pushed the button from. The spec waits for the state the builder would
+  (Send enabled, no `Loading …` status) before acting.
+- **A reply's text is matched exactly.** The sessions announcer repeats a reply in its live region
+  ("Claude Code replied: …"), so a substring match finds two elements while it speaks.
 - **Seeding scripts** in `apps/daemon/scripts/seed-*.ts` write to the idle daemon's database for a state a lane
   would raise (a question card, a waiting question); they are the one place another process writes it.
 - `E2E_DAEMON_PORT` and `E2E_UI_PORT` fix the ports while debugging; `E2E_BOOK` points the daemon at another script book.

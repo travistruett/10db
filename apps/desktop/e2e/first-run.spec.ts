@@ -149,11 +149,16 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
     'page',
   );
   await openSwitcher();
-  await expect(page.getByRole('option', { name: new RegExp(PROJECT) })).toBeVisible();
+  // Anchored: the archived project's name starts with this one's.
+  await expect(page.getByRole('option', { name: new RegExp(`^${PROJECT} `) })).toBeVisible();
   await expect(archivedOption).toHaveCount(0);
   await page.keyboard.press('Escape');
 
   await page.goto('/settings/overview');
+  // The rows above the archived projects grow as each connection is read, moving Restore down the page,
+  // so it is clicked once none is still loading.
+  await expect(page.getByRole('button', { name: `Restore ${ARCHIVED}` })).toBeVisible();
+  await expect(page.getByRole('status', { name: /^Loading / })).toHaveCount(0);
   await page.getByRole('button', { name: `Restore ${ARCHIVED}` }).click();
   await expect(page.getByRole('button', { name: `Restore ${ARCHIVED}` })).toHaveCount(0);
   await openSwitcher();
