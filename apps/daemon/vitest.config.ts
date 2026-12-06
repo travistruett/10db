@@ -6,6 +6,9 @@ export default defineProject({
     ...localWorkerCap,
     name: 'daemon',
     environment: 'node',
+    // Files share one module graph per worker; a file that leaks state between tests runs in an
+    // isolated project instead.
+    isolate: false,
     // The delivery tests are their own project (vitest.delivery.config.ts): capped in workers and
     // run after this one.
     exclude: [...configDefaults.exclude, 'src/delivery/**'],

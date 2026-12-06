@@ -10,6 +10,9 @@ export default defineProject({
   test: {
     name: 'daemon-delivery',
     environment: 'node',
+    // Files share one module graph per worker; a file that leaks state between tests runs in an
+    // isolated project instead.
+    isolate: false,
     include: ['src/delivery/**/*.test.ts'],
     maxWorkers: 4,
     sequence: { groupOrder: 1 },
