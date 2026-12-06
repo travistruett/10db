@@ -14,7 +14,11 @@ export const SymptomKind = {
 export type SymptomKind = (typeof SymptomKind)[keyof typeof SymptomKind];
 
 /** The answers a cause card adds for the symptoms attached to it. */
-export const CauseChoice = { RetryDependency: 'Retry Dependency' } as const;
+export const CauseChoice = {
+  RetryDependency: 'Retry Dependency',
+  DropDependency: 'Drop Dependency',
+  CancelWaiting: 'Cancel Waiting Tasks',
+} as const;
 export type CauseChoice = (typeof CauseChoice)[keyof typeof CauseChoice];
 
 /** The detail key holding what is attached to a cause card. */
@@ -83,17 +87,47 @@ export function withHoldingUp(body: string, detail: Readonly<Record<string, Json
   ].join('\n');
 }
 
-const RETRY_DEPENDENCY: InboxOption = {
-  label: CauseChoice.RetryDependency,
-  description: 'Runs the failed task again, so the tasks waiting for it can start.',
-};
+/**
+ * `held` keeping only the keys in `keep` and their lines, or null when none is left. The shown lines are
+ * what the kept keys still have: a key past the shown lines has no line to bring back.
+ */
+export function withOnlySymptoms(
+  held: CauseSymptoms | null,
+  keep: ReadonlySet<string>,
+): CauseSymptoms | null {
+  if (held === null) return null;
+  const keys = held.keys.filter((key) => keep.has(key));
+  return keys.length === 0
+    ? null
+    : { keys, lines: held.lines.filter((line) => keep.has(line.key)) };
+}
 
-/** `options` with Retry Dependency among them when anything is attached to the card. */
+const CAUSE_OPTIONS: readonly InboxOption[] = [
+  {
+    label: CauseChoice.RetryDependency,
+    description: 'Runs the failed task again, so the tasks waiting for it can start.',
+  },
+  {
+    label: CauseChoice.DropDependency,
+    description:
+      'Lets the waiting tasks go on without it; one that needed its work fails and says so.',
+  },
+  {
+    label: CauseChoice.CancelWaiting,
+    description: 'Cancels every task waiting on it, and those waiting on them.',
+  },
+];
+
+/** `options` without the answers a cause card adds. */
+export function withoutCauseOptions(options: readonly InboxOption[]): InboxOption[] {
+  return options.filter((o) => !CAUSE_OPTIONS.some((c) => c.label === o.label));
+}
+
+/** `options` with the cause answers first when anything is attached to the card, else without them. */
 export function withCauseOptions(
   options: readonly InboxOption[],
   detail: Readonly<Record<string, Json>> | null,
 ): InboxOption[] {
-  if (causeSymptomsOf(detail) === null || options.some((o) => o.label === RETRY_DEPENDENCY.label))
-    return [...options];
-  return [RETRY_DEPENDENCY, ...options];
+  const rest = withoutCauseOptions(options);
+  return causeSymptomsOf(detail) === null ? rest : [...CAUSE_OPTIONS, ...rest];
 }

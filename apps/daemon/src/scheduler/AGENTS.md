@@ -5,7 +5,8 @@
   wait that can never end sets `endless`. An endless wait wins over whichever check passed the run over first:
   `found` asks `endlessWait` (an ended or self-waiting dependency, an ended batch, a claim a finished run holds)
   before it records a wait that can end, so full lanes or a busy Mac never hide it. A new endless reason is
-  added to `endlessWait` too. A run whose runner is still unwinding keeps the wait it had. The
+  added to `endlessWait` too. An ended dependency with an open card (`TickReads.carded`: its failure card or its
+  ended-prerequisite card) is not `endless`: it waits for the builder's answer there. A run whose runner is still unwinding keeps the wait it had. The
   existing notices stay as they were; the Board shows the wait only where there is no notice. A verifying
   run's wait for a gate slot or its batch's gate turn is kept there too, apart from the queued runs' waits so
   `retain` never forgets it: the runner records it (`gateSlot`, `gateTurn`) and ends it (`endGate`), and a wait
@@ -77,3 +78,5 @@
 - An answer that arrives while a waiting run's park is in flight ends the park `not_owed` after the files moved; the
   run keeps the folder and its start puts the work back. A waiting run with no lane branch gives up only its folder
   claim (`yieldFolderWhileWaiting`, from the park sweep when a waiter needs it, and at recovery) when its claims are clean.
+
+- **Criteria marks at admission.** On a run's first launch (`stepIndex` 0, next action `start`) the launch's write checks the task's criterion marks against what the project can do now (`reviseMarks`; `acceptance/criterion-marks.ts` `revalidateMarks`): `TickReads.verifierCaps` gives `pullRequestChecks` from the project's delivery and `judgeReady` from `SchedulerOptions.judgeReady`, which `daemon/start.ts` wires to `judge.ready('criteria_kind', { projectId })` (the scheduler never imports `judge/`; `branchSnapshot` awaits it once for each project with a first launch, so the launch itself stays synchronous). Marks that changed are written and listed in one task notice (`criteria-marks:<taskId>`, info). When the judge is ready and a criterion is still "not classified yet", `askCriteriaAgain` (sizing's `askAgain`) asks it after the write. A failure is logged and never stops the launch.

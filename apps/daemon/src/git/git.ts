@@ -622,6 +622,10 @@ export interface Git extends ChatGit {
    */
   push(repo: string, branch: string, net: NetworkCall): Promise<NetworkRun>;
   head(repo: string): Promise<string>;
+  /** The first parent of commit `rev`; null for a root commit or a rev that names no commit. */
+  parentOf(repo: string, rev: string): Promise<string | null>;
+  /** The tree object `rev` names; throws when `rev` names no commit. */
+  treeOf(repo: string, rev: string): Promise<string>;
   /**
    * The repository's own git dir and its common dir, both absolute and real. They are the same
    * directory except in a linked worktree, whose common dir is the main repository's.
@@ -5049,6 +5053,15 @@ export function createGit(opts: GitOptions = {}): Git {
     async head(repo) {
       const sha = await revParse(await pinned(repo), 'HEAD^{commit}');
       if (sha === null) throw new GitError(['rev-parse', 'HEAD'], 'HEAD names no commit', null);
+      return sha;
+    },
+    async parentOf(repo, rev) {
+      return rev.startsWith('-') ? null : revParse(await pinned(repo), `${rev}^1^{commit}`);
+    },
+    async treeOf(repo, rev) {
+      // A rev that starts with a dash would be read as an option by rev-parse.
+      const sha = rev.startsWith('-') ? null : await revParse(await pinned(repo), `${rev}^{tree}`);
+      if (sha === null) throw new GitError(['rev-parse', rev], `${rev} names no tree`, null);
       return sha;
     },
     async gitDirs(repo) {

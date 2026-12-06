@@ -1,20 +1,23 @@
 import {
   BatchState,
   DecisionRule,
-  QueueWaitKind,
   WorkstreamState,
   type BatchId,
+  type InboxItemId,
   type ProjectId,
   type TaskId,
   type WorkstreamDto,
   type WorkstreamId,
 } from '@10db/contracts';
 import {
+  endedPrerequisites,
   getAppSetting,
+  getInboxItem,
   getWorkstreamRow,
   isRuleAsking,
   listActiveProjects,
   listBatches,
+  listOpenByFoldKeyPrefix,
   listWorkstreams,
   queuedCopyBatchIds,
   setAppSetting,
@@ -26,8 +29,13 @@ import type { StateStore } from '../events';
 import {
   cardsResolvedByEvent,
   causeFor,
+  causeSymptomsOf,
+  ENDED_PREREQUISITE_KEY_PREFIX,
+  FAILED_CARD_KEY_PREFIX,
   flagCard,
+  openFailedCardFor,
   planAttach,
+  pruneCause,
   resolveStaleCards,
   SymptomKind,
   type InboxService,
@@ -38,6 +46,7 @@ import type { StallRestartResult } from '../runner';
 import type { QueueWaits } from '../scheduler';
 import { stallCard, stallCardOf, stallOutOfMovesFingerprint } from './card';
 import { liveGateOf } from './live-gate';
+import { settlePrerequisiteCards } from './prerequisite-cards';
 import { planStallOutOfMoves, raiseStallOutOfMoves } from './out-of-moves';
 import { markHung, readRestart } from './restart-record';
 import { StallFault, stallMove, StallMove } from './restart-rule';
@@ -238,27 +247,53 @@ export function createStallSweep(deps: {
       }
       queued.push({ run, title: run.taskTitle, wait });
     }
-    // A queued run waiting on a failed task whose failure card is open is listed on that card, and raises
-    // no Stuck card of its own, nor feeds a batch's.
+    // A run waiting on a failed task whose failure card is open is listed on that card, and raises no
+    // Stuck card of its own, nor feeds a batch's. What waits is read from the store: a restart, or a wait
+    // the scheduler shows as something else, changes nothing.
     const attaching: { readonly projectId: ProjectId; readonly symptom: Symptom }[] = [];
     const attachedKeys = new Set<string>();
-    const unattached = queued.filter(({ run, title, wait }) => {
-      const symptom: Symptom = {
-        kind: SymptomKind.Stuck,
-        foldKey: runStallKey(run.id),
-        line: title,
-        dependencyRunId:
-          wait.kind === QueueWaitKind.Dependency ? (wait.on?.workstreamId ?? null) : null,
-      };
-      const plan = planAttach(db, run.projectId, symptom);
-      if (plan === null) return true;
-      attachedKeys.add(symptom.foldKey);
-      if (plan.changed) attaching.push({ projectId: run.projectId, symptom });
-      return false;
-    });
-    if (attaching.length > 0)
+    const attachedRuns = new Set<WorkstreamId>();
+    const waitingOnCard = new Map<InboxItemId, Set<string>>();
+    for (const projectId of live) {
+      for (const ended of endedPrerequisites(db, projectId)) {
+        if (ended.ended !== 'failed' || ended.failedRunId === null) continue;
+        const failed = getWorkstreamRow(db, ended.failedRunId);
+        const card = openFailedCardFor(db, failed);
+        if (card === undefined) continue;
+        const keys = waitingOnCard.get(card.id) ?? new Set<string>();
+        waitingOnCard.set(card.id, keys);
+        for (const waiting of ended.waiting) {
+          const symptom: Symptom = {
+            kind: SymptomKind.Stuck,
+            foldKey: runStallKey(waiting.runId),
+            line: waiting.title,
+            dependencyRunId: ended.failedRunId,
+          };
+          keys.add(symptom.foldKey);
+          attachedKeys.add(symptom.foldKey);
+          attachedRuns.add(waiting.runId);
+          if (planAttach(db, projectId, symptom)?.changed === true)
+            attaching.push({ projectId, symptom });
+        }
+      }
+    }
+    // A prerequisite with no open failure card (cancelled, or its card closed) has a card of its own.
+    for (const projectId of live)
+      for (const id of settlePrerequisiteCards(deps.state, projectId)) {
+        attachedRuns.add(id);
+        attachedKeys.add(runStallKey(id));
+      }
+    const unattached = queued.filter(({ run }) => !attachedRuns.has(run.id));
+    // A line whose task stopped waiting goes off its card; the last one takes the answers with it.
+    const holding = listOpenByFoldKeyPrefix(db, FAILED_CARD_KEY_PREFIX)
+      .filter((card) => live.has(card.projectId))
+      .map((card) => getInboxItem(db, card.id))
+      .filter((card) => causeSymptomsOf(card.detail) !== null);
+    if (attaching.length > 0 || holding.length > 0)
       deps.state.write((ctx) => {
         for (const { projectId, symptom } of attaching) causeFor(ctx, projectId, symptom);
+        for (const card of holding)
+          pruneCause(ctx, getInboxItem(ctx.tx, card.id), waitingOnCard.get(card.id) ?? new Set());
       });
     const active = listWorkstreams(db, {
       states: [WorkstreamState.Starting, WorkstreamState.Running, WorkstreamState.Verifying],
@@ -366,6 +401,7 @@ export function createStallSweep(deps: {
     const current = new Set(stalls.map((s) => s.key));
     const closed = resolveStaleCards(db, deps.inbox, null, (when, item) =>
       when.event === 'stall_cleared' &&
+      !when.key.startsWith(ENDED_PREREQUISITE_KEY_PREFIX) &&
       live.has(item.projectId) &&
       !current.has(when.key) &&
       !unknown.has(when.key)

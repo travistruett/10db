@@ -84,12 +84,19 @@ export function usageLimitEnd(pause: AccountPause | null): Date | null {
       return pause.until;
     case AccountPauseReason.MonthlyCap:
     case AccountPauseReason.Refused:
+    case AccountPauseReason.Outage:
       return null;
   }
 }
 
-/** A pause with no end outranks one that ends; otherwise the later end wins. */
+/**
+ * A pause with no end outranks one that ends; otherwise the later end wins. An outage ranks below
+ * every other pause: it never replaces one, and any other replaces it.
+ */
 function outlasts(next: PauseRequest, current: AccountPause): boolean {
+  const nextOutage = next.reason === AccountPauseReason.Outage;
+  const currentOutage = current.reason === AccountPauseReason.Outage;
+  if (nextOutage !== currentOutage) return currentOutage;
   if (next.until === null) return current.until !== null;
   if (current.until === null) return false;
   return next.until > current.until;
@@ -192,6 +199,7 @@ export function createAccountPauses(opts: {
               break;
             case AccountPauseReason.UsageLimit:
             case AccountPauseReason.Refused:
+            case AccountPauseReason.Outage:
               break;
           }
         });
@@ -218,13 +226,14 @@ export function createAccountPauses(opts: {
             detail: card.detail,
           });
       }
-      // Only a usage limit stops running sessions; a capped or refused account lets them finish.
+      // Only a usage limit stops running sessions; a capped, refused or unreachable account lets them finish.
       switch (pause.reason) {
         case AccountPauseReason.UsageLimit:
           void opts.stopAccount(id);
           break;
         case AccountPauseReason.MonthlyCap:
         case AccountPauseReason.Refused:
+        case AccountPauseReason.Outage:
           break;
       }
     },

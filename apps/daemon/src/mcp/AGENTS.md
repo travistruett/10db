@@ -128,3 +128,4 @@
   (`oneWayDoor` or category `access`) writes the same card with no assumed option, keeps "Park the task" and answers
   `HOLD_NOTE`. `report_blocked` still refuses a run with no skipped call; the hold card for a one-way-door question
   is the held-run work that follows.
+- `complete_step` findings (`decisions/2026-12-05-a-review-finding-is-blocking-or-not-and-later-blockers-name-their-cause.md`): a review role sends `findings` (`StepFinding`), and `findingsRefusal` (`packages/contracts/src/review-rounds.ts`) refuses a rejection with no blocker, an approval with one, and from round 2 a blocker naming none of `earlier`, `fromFix` and `newRisk`. Its `followUps` are stored as non-blocking findings; no task is filed, so there is no filing cap or reworded-follow-up matching (`word-overlap.ts` is what proposal and not-now matching still read).

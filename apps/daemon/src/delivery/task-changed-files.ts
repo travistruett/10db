@@ -19,6 +19,7 @@ export async function taskChangedFiles(
       | 'keptRefs'
       | 'commitAt'
       | 'commitsSince'
+      | 'commitMessagesSince'
       | 'mergeBase'
       | 'isAncestor'
       | 'changedFilesSince'

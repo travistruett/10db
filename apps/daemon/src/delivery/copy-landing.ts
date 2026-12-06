@@ -4,6 +4,7 @@ import {
   CopyStep,
   CopyWait,
   InvalidError,
+  WorkstreamState,
   type BatchDto,
   type BatchId,
   type ProjectDto,
@@ -13,12 +14,14 @@ import {
   getBatch,
   getLocalCopy,
   getProject,
+  getWorkstreamRow,
   isLivePromoting,
   listOpenLocalCopies,
   patchLocalCopy,
   transitionBatch,
 } from '@10db/db';
 import { areaMatches } from '../guard';
+import { leftOut, members } from './batch-members';
 import type { BaseUpdate } from './base-update';
 import { shipCards, wrongBranchCard, type ShipFailure } from './cards';
 import {
@@ -29,6 +32,8 @@ import {
 } from './copy-landing-cards';
 import { retireCopy } from './copy-retire';
 import { attributeFolderEdits } from './folder-edits';
+import { readShipCheck } from './gate-fix';
+import { copyLandingDetails, recordLanding } from './landing-record';
 import type { DeliveryContext } from './context';
 import { shipCheck, type LocalCheck } from './local-check';
 import { resolveShipCards } from './stale-cards';
@@ -385,9 +390,23 @@ export function createCopyLanding(deps: CopyLandingDeps): CopyLanding {
     input: PromotionInput,
     signal: AbortSignal,
   ): Promise<Next> {
+    // Each finished run's landing is read before the write: it is git's work.
+    const finished = members(db, batch.id)
+      .filter((m) => m.state === WorkstreamState.Done && !leftOut(m))
+      .map((m) => getWorkstreamRow(db, m.id));
+    const details = await copyLandingDetails({ db, git: ctx.git }, finished, {
+      checkout: getBatch(db, batch.id).worktreePath ?? project.repoPath,
+      candidate: input.candidate,
+      check: readShipCheck(db, batch.id),
+    });
     ctx.state.write((w) => {
       transitionBatch(w, batch.id, { to: BatchState.Shipped, reason: 'landed in your folder' });
       patchLocalCopy(w, batch.id, { step: CopyStep.Landed, ...RELEASED });
+      recordLanding(w, [...details.keys()], (run) => {
+        const detail = details.get(run);
+        if (detail === undefined) throw new InvalidError('A landing has no detail for its run');
+        return detail;
+      });
     });
     ctx.logger.info({ batchId: batch.id, branch: batch.baseBranch }, 'batch landed');
     withdrawWaitCards(ctx, batch.projectId, batch.id);

@@ -1,4 +1,4 @@
-import type { BatchId } from '@10db/contracts';
+import { GateCheckDetail, type BatchId } from '@10db/contracts';
 import {
   deleteAppSetting,
   getAppSetting,
@@ -68,4 +68,37 @@ export function grantMore(
 /** Forgets the batch's gate fixes, once the batch ships or is abandoned. */
 export function clearGateFix(w: WriteContext, batchId: BatchId): void {
   deleteAppSetting(w, gateFixKey(batchId));
+}
+
+// What the batch's last full ship check judged and how it ran. It outlives a restart: a resumed copy
+// landing reads it, and it is cleared only when the batch ends, not with the batch's gate fixes.
+
+export const shipCheckKey = (batchId: BatchId): string => `ship_check.${batchId}`;
+
+/** The batch's last full ship check; unset or unreadable reads as none. */
+export function readShipCheck(db: DbReader, batchId: BatchId): GateCheckDetail | null {
+  // Read from the database: parsed, as at every boundary.
+  const stored = GateCheckDetail.safeParse(getAppSetting(db, shipCheckKey(batchId)));
+  return stored.success ? stored.data : null;
+}
+
+/** Records what the batch's full ship check judged, in place of the one before. */
+export function recordShipCheck(w: WriteContext, batchId: BatchId, detail: GateCheckDetail): void {
+  setAppSetting(w, shipCheckKey(batchId), detail);
+}
+
+/** Adds test files the check passed on rerun to its record; a batch with no record keeps none. */
+export function recordShipCheckFlakes(
+  w: WriteContext,
+  batchId: BatchId,
+  files: readonly string[],
+): void {
+  const cur = readShipCheck(w.tx, batchId);
+  if (cur !== null)
+    recordShipCheck(w, batchId, { ...cur, flaky: [...new Set([...cur.flaky, ...files])] });
+}
+
+/** Forgets the batch's ship check, once the batch ends. */
+export function clearShipCheck(w: WriteContext, batchId: BatchId): void {
+  deleteAppSetting(w, shipCheckKey(batchId));
 }

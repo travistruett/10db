@@ -62,6 +62,8 @@ const FAILED: Readonly<Record<WorkstreamFailure, string>> = {
   [WorkstreamFailure.GateFailed]: 'Its checks kept failing and ran out of fix attempts',
   [WorkstreamFailure.SessionFailed]: 'Its session kept crashing or could not start',
   [WorkstreamFailure.Blocked]: 'Its session stopped and said why it could not go on',
+  [WorkstreamFailure.HandoffLoop]:
+    'Its sessions kept handing off on their context without changing a file',
   [WorkstreamFailure.RetryLimit]: 'It ran out of fix attempts',
   [WorkstreamFailure.RejectedAtLimit]: 'A reviewer rejected the work with no fix attempts left',
   [WorkstreamFailure.NothingBuilt]: 'A reviewer rejected the work and there is nothing to ship',
