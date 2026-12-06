@@ -231,8 +231,7 @@ jobs:
       # Run even after an earlier step failed: these are the gate's format and lint, and a fix session
       # reads every failure at once.
       # Prettier's content cache: a file whose bytes and the config are unchanged is not checked again.
-      - if: ${{ !cancelled() }}
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules/.cache/prettier
           key: prettier-${{ hashFiles('pnpm-lock.yaml', 'prettier.config.js') }}-${{ github.sha }}
