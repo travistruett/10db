@@ -241,7 +241,7 @@ export const KindDto = z.object({
 export type KindDto = z.infer<typeof KindDto>;
 
 /** A kind as the builder writes it; the daemon gives it an id and its place in the list. */
-export const KindInput = z.object({
+export const KindInput = z.strictObject({
   key: HyphenatedKey,
   ...KindFields,
   description: KindFields.description.default(''),

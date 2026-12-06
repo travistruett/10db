@@ -216,7 +216,7 @@ test('a Standard task whose review still rejects after its last round fails with
   const main = page.getByRole('main');
   await expect(main.getByText('Reviewer found')).toBeVisible();
   await expect(main.getByText('The empty state still has no test.').first()).toBeVisible();
-  await expect(main.getByText(/^blocking$/i).first()).toBeVisible();
+  await expect(main.getByText('Blocking', { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('option', { name: new RegExp(`Task failed: ${title}`) })).toHaveCount(
     1,
   );

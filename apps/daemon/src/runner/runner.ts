@@ -3134,6 +3134,7 @@ export function createRunner(opts: RunnerOptions): Runner {
                 personaName: step.personaName,
                 at: opts.clock.now().toISOString(),
                 findings: parseFindings(wrote),
+                structured: [],
                 summary: wrote,
               }
             : undefined,
@@ -3182,6 +3183,7 @@ export function createRunner(opts: RunnerOptions): Runner {
                     location: f.location,
                     text: f.text,
                   })),
+                  structured: blockingFindings(result),
                   summary: result.summary,
                 }
               : undefined,

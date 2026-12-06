@@ -223,5 +223,6 @@
   "required": [
     "key",
     "label"
-  ]
+  ],
+  "additionalProperties": false
 }
