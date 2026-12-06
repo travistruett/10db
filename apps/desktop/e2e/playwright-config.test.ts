@@ -9,7 +9,7 @@ const WebServer = z.object({
 });
 const LoadedConfig = z.object({
   use: z.object({ baseURL: z.string() }),
-  webServer: z.array(WebServer).length(6),
+  webServer: z.array(WebServer).length(4),
 });
 type LoadedConfig = z.infer<typeof LoadedConfig>;
 
@@ -59,7 +59,7 @@ const held: Server[] = [];
 beforeEach(() => {
   vi.stubEnv('E2E_DAEMON_PORT', undefined);
   vi.stubEnv('E2E_UI_PORT', undefined);
-  for (const index of [1, 2]) {
+  for (const index of [1]) {
     vi.stubEnv(`E2E_DAEMON_PORT_${String(index)}`, undefined);
     vi.stubEnv(`E2E_UI_PORT_${String(index)}`, undefined);
   }
@@ -82,13 +82,13 @@ describe('the E2E Playwright config', () => {
     expect(await isFree(ui)).toBe(true);
   });
 
-  it('gives each of the three workers its own daemon, UI, data dir and ports', async () => {
+  it('gives each of the two workers its own daemon, UI, data dir and ports', async () => {
     const { webServer } = await loadConfig();
     const daemons = webServer.filter((_, index) => index % 2 === 0);
     const ports = webServer.map((server) => new URL(server.url).port);
-    expect(new Set(ports).size).toBe(6);
-    expect(new Set(daemons.map((server) => server.env['TENDB_DATA_DIR'])).size).toBe(3);
-    expect(new Set(daemons.map((server) => server.env['TENDB_WORKTREE_ROOT'])).size).toBe(3);
+    expect(new Set(ports).size).toBe(4);
+    expect(new Set(daemons.map((server) => server.env['TENDB_DATA_DIR'])).size).toBe(2);
+    expect(new Set(daemons.map((server) => server.env['TENDB_WORKTREE_ROOT'])).size).toBe(2);
   });
 
   it('points every daemon and UI reference at the chosen ports', async () => {
@@ -100,6 +100,7 @@ describe('the E2E Playwright config', () => {
     expect(config.use.baseURL).toBe(`http://localhost:${String(ui)}`);
     expect(daemonServer.url).toBe(`${daemonUrl}/health`);
     expect(daemonServer.env['TENDB_DEV_UI_ORIGIN']).toBe(config.use.baseURL);
+    expect(uiServer.command).toContain(`vite preview`);
     expect(uiServer.command).toContain(`--port ${String(ui)} --strictPort`);
     expect(uiServer.url).toBe(config.use.baseURL);
     expect(uiServer.env['VITE_DAEMON_URL']).toBe(daemonUrl);

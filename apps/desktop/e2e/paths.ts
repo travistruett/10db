@@ -15,7 +15,7 @@ export const E2E_DIR = join(
 );
 
 const WorkerEnv = z.object({
-  E2E_WORKERS: z.coerce.number().int().min(1).max(8).default(3),
+  E2E_WORKERS: z.coerce.number().int().min(1).max(8).default(2),
   // Playwright sets it in each worker process; the runner has none, which reads as the first worker.
   TEST_PARALLEL_INDEX: z.coerce.number().int().min(0).default(0),
 });

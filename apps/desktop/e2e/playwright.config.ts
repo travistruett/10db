@@ -92,11 +92,18 @@ export default defineConfig({
         },
       },
       {
-        command: `pnpm vite --port ${String(ports.ui)} --strictPort`,
+        // The built UI, not the dev server: nothing is transformed on first load or on each page load. The
+        // daemon's address and token are baked into the build, so each worker builds its own copy; vite
+        // preview serves it with the same page headers as the dev server (vite.config.ts). Development mode,
+        // because only a dev build reads the token from the environment (resolveConnection); this copy is
+        // never shipped.
+        command:
+          `NODE_ENV=development pnpm vite build --mode development --outDir ${resolve(dir, 'ui')} --emptyOutDir` +
+          ` && pnpm vite preview --outDir ${resolve(dir, 'ui')} --port ${String(ports.ui)} --strictPort`,
         cwd: DESKTOP_DIR,
         url: uiUrl,
         reuseExistingServer: false,
-        timeout: 60_000,
+        timeout: 180_000,
         gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
         env: { VITE_DAEMON_URL: daemonUrl, VITE_DAEMON_TOKEN: E2E_TOKEN },
       },
