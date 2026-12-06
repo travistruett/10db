@@ -1,0 +1,41 @@
+import { WatchpointChange, WatchpointFileStatus, WatchpointLoudness } from '@10db/contracts';
+import type { WatchpointDetail, WatchpointHit } from '@10db/contracts';
+import { describe, expect, it } from 'vitest';
+import { classifyHits } from './classify-hits';
+
+const hit = (sql: string): WatchpointHit => ({
+  watchpoint: {
+    key: 'migrations',
+    label: 'Migrations',
+    why: '',
+    guidance: '',
+    loudness: WatchpointLoudness.Ask,
+  },
+  files: [
+    {
+      path: 'db/0001.sql',
+      status: WatchpointFileStatus.Added,
+      added: 1,
+      removed: 0,
+      clipped: false,
+      patch: `diff --git a/db/0001.sql b/db/0001.sql\n@@ -0,0 +1 @@\n+${sql}\n`,
+    },
+  ],
+});
+
+describe('classifyHits', () => {
+  it('quiets an additive hit to Show only for a watchpoint that opted in', () => {
+    const detail: WatchpointDetail = {
+      hits: [hit('CREATE TABLE a (id text);'), hit('DROP TABLE b;')],
+      head: 'h',
+      skipped: null,
+    };
+    const optedIn = classifyHits(detail, [{ key: 'migrations', cardOnlyOnRisky: true }]);
+    expect(optedIn.hits.map((h) => [h.change, h.watchpoint.loudness])).toEqual([
+      [WatchpointChange.Additive, WatchpointLoudness.Show],
+      [WatchpointChange.Risky, WatchpointLoudness.Ask],
+    ]);
+    const asBefore = classifyHits(detail, [{ key: 'migrations', cardOnlyOnRisky: false }]);
+    expect(asBefore.hits.map((h) => h.watchpoint.loudness)).toEqual(['ask', 'ask']);
+  });
+});

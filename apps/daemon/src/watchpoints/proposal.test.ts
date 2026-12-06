@@ -29,6 +29,7 @@ const SCHEMA: Watchpoint = {
   knowledge: [],
   loudness: WatchpointLoudness.Ask,
   starter: null,
+  cardOnlyOnRisky: false,
 };
 
 describe('an agent-proposed watchpoint change', () => {

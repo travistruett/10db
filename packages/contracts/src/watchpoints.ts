@@ -53,6 +53,11 @@ export const Watchpoint = z.object({
   loudness: z.enum(WatchpointLoudness),
   /** The library key it came from, so a starter's later revision knows which watchpoints to touch. */
   starter: z.string().nullable().default(null),
+  /**
+   * Opt-in: a hit whose change is additive (`WatchpointChange`) acts as Show, an Activity notice with no card and no
+   * hold; risky and unknown hits keep the loudness. Off reads as before.
+   */
+  cardOnlyOnRisky: z.boolean().default(false),
 });
 export type Watchpoint = z.infer<typeof Watchpoint>;
 
@@ -195,6 +200,7 @@ export const STARTER_WATCHPOINTS: readonly Watchpoint[] = [
     knowledge: [],
     loudness: WatchpointLoudness.Ask,
     starter: 'migrations',
+    cardOnlyOnRisky: false,
   },
   {
     key: 'contracts',
@@ -208,6 +214,7 @@ export const STARTER_WATCHPOINTS: readonly Watchpoint[] = [
     knowledge: [],
     loudness: WatchpointLoudness.Show,
     starter: 'contracts',
+    cardOnlyOnRisky: false,
   },
   {
     key: 'prompts',
@@ -221,6 +228,7 @@ export const STARTER_WATCHPOINTS: readonly Watchpoint[] = [
     knowledge: [],
     loudness: WatchpointLoudness.Show,
     starter: 'prompts',
+    cardOnlyOnRisky: false,
   },
   {
     key: 'evals',
@@ -233,6 +241,7 @@ export const STARTER_WATCHPOINTS: readonly Watchpoint[] = [
     knowledge: [],
     loudness: WatchpointLoudness.Show,
     starter: 'evals',
+    cardOnlyOnRisky: false,
   },
   {
     key: 'agent-instructions',
@@ -246,6 +255,7 @@ export const STARTER_WATCHPOINTS: readonly Watchpoint[] = [
     knowledge: [],
     loudness: WatchpointLoudness.Show,
     starter: 'agent-instructions',
+    cardOnlyOnRisky: false,
   },
   {
     key: 'dependencies',
@@ -259,6 +269,7 @@ export const STARTER_WATCHPOINTS: readonly Watchpoint[] = [
     knowledge: [],
     loudness: WatchpointLoudness.Show,
     starter: 'dependencies',
+    cardOnlyOnRisky: false,
   },
   {
     key: 'indexes',
@@ -276,6 +287,7 @@ export const STARTER_WATCHPOINTS: readonly Watchpoint[] = [
     knowledge: [],
     loudness: WatchpointLoudness.Show,
     starter: 'indexes',
+    cardOnlyOnRisky: false,
   },
   {
     key: 'model-choice',
@@ -296,6 +308,7 @@ export const STARTER_WATCHPOINTS: readonly Watchpoint[] = [
     knowledge: [],
     loudness: WatchpointLoudness.Show,
     starter: 'model-choice',
+    cardOnlyOnRisky: false,
   },
   {
     key: 'design-principles',
@@ -310,6 +323,7 @@ export const STARTER_WATCHPOINTS: readonly Watchpoint[] = [
     knowledge: ['ui'],
     loudness: WatchpointLoudness.Show,
     starter: 'design-principles',
+    cardOnlyOnRisky: false,
   },
   {
     key: 'auth-and-permissions',
@@ -324,6 +338,7 @@ export const STARTER_WATCHPOINTS: readonly Watchpoint[] = [
     knowledge: ['auth'],
     loudness: WatchpointLoudness.Show,
     starter: 'auth-and-permissions',
+    cardOnlyOnRisky: false,
   },
 ];
 
@@ -378,6 +393,7 @@ export const STARTER_WATCHPOINT_REVISIONS: readonly {
       knowledge: [],
       loudness: WatchpointLoudness.Show,
       starter: 'migrations',
+      cardOnlyOnRisky: false,
     },
   },
   {
@@ -394,6 +410,7 @@ export const STARTER_WATCHPOINT_REVISIONS: readonly {
       knowledge: [],
       loudness: WatchpointLoudness.Show,
       starter: 'contracts',
+      cardOnlyOnRisky: false,
     },
   },
   {
@@ -410,6 +427,7 @@ export const STARTER_WATCHPOINT_REVISIONS: readonly {
       knowledge: [],
       loudness: WatchpointLoudness.Ask,
       starter: 'contracts',
+      cardOnlyOnRisky: false,
     },
   },
   {
@@ -426,6 +444,7 @@ export const STARTER_WATCHPOINT_REVISIONS: readonly {
       knowledge: [],
       loudness: WatchpointLoudness.Ask,
       starter: 'contracts',
+      cardOnlyOnRisky: false,
     },
   },
 ];
@@ -478,6 +497,16 @@ export function revisedWatchpoints(stored: readonly Watchpoint[], savedAt = 1): 
     return now === undefined ? entry : { ...entry, loudness: now.loudness, guidance: now.guidance };
   });
 }
+
+/** One watchpoint's last 14 days of cards and where they went, for its row in settings. */
+export const WatchpointCostDto = z.object({
+  key: z.string(),
+  /** Look cards that named it. */
+  cards: z.int().nonnegative(),
+  /** Cards the builder sent back for work. */
+  sentBack: z.int().nonnegative(),
+});
+export type WatchpointCostDto = z.infer<typeof WatchpointCostDto>;
 
 /** One watchpoint's last 30 days: tasks it hit, Look cards that named it, and those waved through. */
 export const WatchpointStatsDto = z.object({

@@ -113,6 +113,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /settings/watchpoints',
   'PUT /settings/watchpoints',
   'GET /settings/watchpoints/coverage',
+  'GET /settings/watchpoints/cost',
   // Runs calls the judge skipped, and can make them a routine.
   'GET /workstreams/:id/skips',
   'POST /workstreams/:id/skips/run',

@@ -1,0 +1,60 @@
+import { WatchpointChange } from '@10db/contracts';
+import { describe, expect, it } from 'vitest';
+import { classifySql } from './sql-change';
+
+const added = (body: string) => ({
+  status: 'A',
+  clipped: false,
+  patch: `diff --git a/m.sql b/m.sql\nnew file mode 100644\n--- /dev/null\n+++ b/m.sql\n@@ -0,0 +1,3 @@\n${body
+    .split('\n')
+    .map((l) => `+${l}`)
+    .join('\n')}\n`,
+});
+
+const { Risky, Additive, Unknown } = WatchpointChange;
+
+describe('classifySql', () => {
+  it.each([
+    [
+      'a new table and index',
+      'CREATE TABLE `notes` (\n\t`id` text PRIMARY KEY NOT NULL\n);\n--> statement-breakpoint\nCREATE INDEX `notes_idx` ON `notes` (`id`);',
+      Additive,
+    ],
+    ['a nullable column', 'ALTER TABLE `tasks` ADD `due` text;', Additive],
+    [
+      'a NOT NULL column with a default',
+      "ALTER TABLE `tasks` ADD `kind` text DEFAULT 'task' NOT NULL;",
+      Additive,
+    ],
+    ['a NOT NULL column with no default', 'ALTER TABLE `tasks` ADD `kind` text NOT NULL;', Risky],
+    ['a rename', 'ALTER TABLE `tasks` RENAME COLUMN `name` TO `title`;', Risky],
+    ['a drop', 'DROP TABLE `old_notes`;', Risky],
+    ['a type change', 'ALTER TABLE tasks ALTER COLUMN due TYPE integer;', Risky],
+    ['a backfill', "UPDATE tasks SET kind = 'task';", Risky],
+    ['a delete', 'DELETE FROM tasks WHERE done = 1;', Risky],
+    [
+      'a rebuild',
+      'PRAGMA foreign_keys=OFF;\nCREATE TABLE `__new_tasks` (`id` text);\nINSERT INTO `__new_tasks` SELECT `id` FROM `tasks`;\nPRAGMA foreign_keys=ON;',
+      Risky,
+    ],
+    [
+      'a statement no rule knows',
+      'CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1; END;',
+      Unknown,
+    ],
+    ['an additive and a risky statement', 'CREATE TABLE a (id text);\nDROP TABLE b;', Risky],
+  ])('%s is %s', (_name, sql, want) => {
+    expect(classifySql(added(sql))).toBe(want);
+  });
+
+  it('calls an edit that removes lines of a migration risky, and a clipped file unknown', () => {
+    const edited = {
+      status: 'M',
+      clipped: false,
+      patch:
+        'diff --git a/m.sql b/m.sql\n--- a/m.sql\n+++ b/m.sql\n@@ -1 +1 @@\n-ALTER TABLE a ADD b text;\n+ALTER TABLE a ADD c text;\n',
+    };
+    expect(classifySql(edited)).toBe(Risky);
+    expect(classifySql({ ...edited, clipped: true })).toBe(Unknown);
+  });
+});
