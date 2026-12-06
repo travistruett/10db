@@ -24,3 +24,7 @@ lane's start can't interleave.
   reservation) before the chat's held message, which `chat/service.ts` parks as a waiter. `takenOverChats` skips
   archived chats, so an archived chat never holds.
 - A session on a branch with a worktree holds nothing in the builder's checkout: its terminal and its turns take no hold. Only a reading, choosing or Here session, or a branch with no worktree on disk, does (`takeover/service.ts` `holdsCheckout`).
+
+## Put-back of saved work at a run's start (code in `delivery/`)
+
+- `kept-work-start.ts`: A run of a task with saved Workbench work (`kept-work-start.ts`, call 33) has the work back before its session begins, never before it holds its lane and claims: `putBackAtStart` (the runner's `putBackSaved`) awaits one put-back through `DeliveryContext.putBack` (`putBackKeptWork`) in the batch's cut queue, in Your folder under `reserveGitWhenFree`. It writes nothing for a run not Starting, of a batch not open, held by a pass, or with nothing saved. In Your folder only the files its claims own go back (`PutBackHolding`, `holdsOwner`); the others stay saved and the thread names each with its owning claim. The scheduler's `createKeptWorkGate` says no only while a park of the task is moving files. The saved work's ref goes once a batch holding its finished run ships or lands, or a run with no batch is done (`subscribeKeptWorkLanding`).
