@@ -1696,7 +1696,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     // The gates running now, this one included: an idle second slot takes no cores from the first.
     const share = coreShare(availableParallelism(), lanes, Math.max(1, gateSlots.busy));
     logger.info(
-      { budget: share, busyLanes: lanes, gateSlots: gateSlots.limit, loadavg: loadavg() },
+      { budget: share, busyLanes: lanes, gatesRunning: gateSlots.busy, loadavg: loadavg() },
       'gave a sandbox its core budget',
     );
     return { share, readCheckoutFile: readRepoConfigFileIn };
@@ -1987,12 +1987,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const gateCost = (request: GateRequest): GateCost | null =>
     request.project.id === undefined
       ? null
-      : gateCostOf(
-          state.db,
-          request.project.id,
-          request.command,
-          coreShare(availableParallelism(), busyLanes(), gateSlots.busy + 1),
-        );
+      : gateCostOf(state.db, request.project.id, request.command);
   const gateLoad = (): number => loadavg()[0] ?? 0;
   // A suite's live arm, run only when the builder presses Run: the unslotted runner (a paid eval never
   // holds or waits for a gate slot), its processes in a ledger. What a crash left is stopped here, after
