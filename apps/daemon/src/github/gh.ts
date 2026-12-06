@@ -149,7 +149,8 @@ export interface RequiredChecks {
 
 /**
  * What a followed pull request's repository query says of it: `status` is null when GitHub has none
- * there, `required` and `queued` are null when it is not open or that part could not be read.
+ * there, `required` is null when it is neither open nor merged, `queued` when it is not open, and either
+ * when that part could not be read. A merged pull request's required checks are those of the head that merged.
  */
 export type WatchedPullRequest =
   | {
@@ -612,15 +613,16 @@ const PrStatusView = z.object({
   reviewDecision: z.string().nullish(),
   isDraft: z.boolean().nullish().transform(nullIfAbsent),
   baseRefName: z.string().nullish().transform(nullIfAbsent),
-  /**
-   * GitHub's auto-merge request: an object while auto-merge is on, null while it is off. A read
-   * without the field (an older gh) leaves it unknown, which never counts as on.
-   */
-  mergedAt: z.string().nullish().transform(nullIfAbsent),
+  /** When it merged; a value that is not an ISO time reads as none, so the landing waits for a clear one. */
+  mergedAt: z.iso.datetime().nullish().catch(null).transform(nullIfAbsent),
   mergeCommit: z
     .object({ oid: z.string() })
     .nullish()
     .transform((commit) => commit?.oid ?? null),
+  /**
+   * GitHub's auto-merge request: an object while auto-merge is on, null while it is off. A read
+   * without the field (an older gh) leaves it unknown, which never counts as on.
+   */
   autoMergeRequest: z
     .unknown()
     .transform((request): boolean | null => (request === undefined ? null : request !== null)),
@@ -916,6 +918,12 @@ async function readAlone(
     if (error instanceof GhError && error.kind === GhFailure.Failed) return { error };
     throw error;
   }
+  if (status?.state === PrState.Merged)
+    return {
+      status,
+      required: await unread(gh.prRequiredChecks(input, call)),
+      queued: null,
+    };
   if (status?.state !== PrState.Open) return { status, required: null, queued: null };
   return {
     status,
@@ -1076,10 +1084,13 @@ export function createGh(
             else {
               const status = statusOf(parsed.data);
               const open = status.state === PrState.Open;
+              const readsChecks = open || status.state === PrState.Merged;
               read.set(url, {
                 status,
                 required:
-                  open && fields.required !== null ? requiredChecksOf(args, fields.required) : null,
+                  readsChecks && fields.required !== null
+                    ? requiredChecksOf(args, fields.required)
+                    : null,
                 queued: open ? fields.inMergeQueue : null,
               });
             }

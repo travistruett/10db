@@ -5,7 +5,6 @@ import {
   RequiredChecksState,
   WorkstreamState,
   type BatchDto,
-  type GateCheckDetail,
   type LandedPullRequest,
   type LandingDetail,
   type RequiredChecksDto,
@@ -13,6 +12,7 @@ import {
 } from '@10db/contracts';
 import {
   getBatch,
+  getProject,
   getWorkstreamRow,
   landingOf,
   listShippedBatchIdsSince,
@@ -23,14 +23,24 @@ import type { Git } from '../git';
 import { leftOut, members } from './batch-members';
 import { fixesOf } from './ci-stop';
 import { landingDetailOf, reviewReadingOf, workTipOf } from './landing-record';
-import { ownWork } from './run-commits';
+import { ownWork, runCommits } from './run-commits';
 
 // What a merged pull request records for its runs: the merge commit, the head its required checks
 // judged, and whether those checks passed. Merged with the required checks passing is verified.
 
-/** The runs of the root batch and its fix batches that finished and have no landing row yet. */
+/**
+ * The shipped fix batches that landed on the root's own pull request: a closed or failed fix batch's
+ * runs never land.
+ */
+function shippedFixesOf(db: DbReader, root: BatchDto): BatchDto[] {
+  return fixesOf(db, root).filter(
+    (fix) => fix.prUrl === root.prUrl && fix.state === BatchState.Shipped,
+  );
+}
+
+/** The runs of the root batch and its shipped fix batches that finished and have no landing row yet. */
 export function unlandedRuns(db: DbReader, root: BatchDto): WorkstreamId[] {
-  return [root, ...fixesOf(db, root)]
+  return [root, ...shippedFixesOf(db, root)]
     .flatMap((batch) => members(db, batch.id))
     .filter((run) => run.state === WorkstreamState.Done && !leftOut(run))
     .filter((run) => landingOf(db, run.id) === null)
@@ -38,25 +48,23 @@ export function unlandedRuns(db: DbReader, root: BatchDto): WorkstreamId[] {
 }
 
 /**
- * Whether the required checks were green on the head that merged. Failing or cancelled checks never
- * read green. A passing read counts only when it was of the merged head. Pending or unread checks
- * count only for a batch that merges by itself, which GitHub merges only once they pass; a read of no
- * required checks says nothing.
+ * Whether the required checks were green on the head that merged, from the read made with the merge.
+ * Failing or cancelled checks never read green. A passing read counts only when it was of the merged
+ * head. Pending or unread checks are not green: a merge that bypassed them, or auto-merge, is no proof
+ * they passed. A base with no required checks says nothing.
  */
 export function requiredGreenOf(
   required: RequiredChecksDto | null,
-  input: { readonly autoMerge: boolean; readonly headSha: string },
+  input: { readonly headSha: string },
 ): boolean | null {
-  const byItself = input.autoMerge ? true : null;
-  if (required === null) return byItself;
+  if (required === null) return false;
   switch (required.state) {
     case RequiredChecksState.Failing:
     case RequiredChecksState.Cancelled:
+    case RequiredChecksState.Pending:
       return false;
     case RequiredChecksState.Passing:
-      return required.head === input.headSha ? true : byItself;
-    case RequiredChecksState.Pending:
-      return byItself;
+      return required.head === input.headSha;
     case RequiredChecksState.None:
       return null;
   }
@@ -68,6 +76,8 @@ export async function pullRequestLandingDetails(
   runs: readonly WorkstreamId[],
   input: {
     readonly root: BatchDto;
+    /** The required checks as the read with the merge found them, at the merged head; null when unread. */
+    readonly required: RequiredChecksDto | null;
     readonly read: {
       readonly url: string;
       readonly headSha: string;
@@ -77,7 +87,7 @@ export async function pullRequestLandingDetails(
   },
 ): Promise<Map<WorkstreamId, LandingDetail>> {
   const { root, read } = input;
-  const required: RequiredChecksDto = root.prRequired ?? {
+  const required: RequiredChecksDto = input.required ?? {
     state: RequiredChecksState.None,
     failing: [],
     pending: [],
@@ -90,25 +100,11 @@ export async function pullRequestLandingDetails(
     mergedAt: read.mergedAt,
     required,
   };
-  const check: GateCheckDetail = {
-    head: read.headSha,
-    baseTip: null,
-    tree: null,
-    durationMs: 0,
-    queuedMs: null,
-    timedOut: false,
-    phases: null,
-    flaky: [],
-    quarantined: [],
-  };
-  const requiredGreen = requiredGreenOf(root.prRequired, {
-    autoMerge: root.autoMerge,
-    headSha: read.headSha,
-  });
+  const requiredGreen = requiredGreenOf(input.required, { headSha: read.headSha });
   const out = new Map<WorkstreamId, LandingDetail>();
   for (const id of runs) {
     const row = getWorkstreamRow(deps.db, id);
-    const { workTip, unreadable } = await workTipOfBatch(deps, row, root);
+    const { workTip, unreadable } = await workTipOfRun(deps, row, root, read.headSha);
     out.set(
       id,
       landingDetailOf({
@@ -120,7 +116,7 @@ export async function pullRequestLandingDetails(
         review: reviewReadingOf(row.steps),
         workTip,
         workUnreadable: unreadable,
-        check,
+        check: null,
         checkGreen: null,
         requiredGreen,
         pr,
@@ -131,19 +127,25 @@ export async function pullRequestLandingDetails(
 }
 
 /**
- * The run's newest own commit, read from the batch's worktree while it exists. Once the worktree is
- * gone the run's commits are not read, and what the review judged is not compared with them.
+ * The run's newest own commit: read from its batch's worktree while it exists, and otherwise from the
+ * project's repository up to the head that merged, since a shipped batch retires its worktree. A read
+ * git can't make is unreadable, never a skipped comparison.
  */
-async function workTipOfBatch(
+async function workTipOfRun(
   deps: { readonly db: DbReader; readonly git: Git },
   row: WorkstreamRow,
-  batch: BatchDto,
+  root: BatchDto,
+  headSha: string,
 ): Promise<{ readonly workTip: string | null; readonly unreadable: boolean }> {
-  const checkout = getBatch(deps.db, batch.id).worktreePath;
-  if (checkout === null) return { workTip: null, unreadable: false };
-  const base = row.baseHead ?? batch.baseSha;
+  const own = row.batchId === null ? root : getBatch(deps.db, row.batchId);
+  const base = row.baseHead ?? own.baseSha ?? root.baseSha;
   if (base === null) return { workTip: null, unreadable: true };
-  return workTipOf(() => ownWork(deps, row, checkout, base));
+  if (own.worktreePath !== null) {
+    const checkout = own.worktreePath;
+    return workTipOf(() => ownWork(deps, row, checkout, base));
+  }
+  const repoPath = getProject(deps.db, row.projectId).repoPath;
+  return workTipOf(() => runCommits(deps, row, repoPath, base, headSha));
 }
 
 /** How long after it shipped a merged pull request is still read for a landing it has no row for. */
@@ -162,12 +164,7 @@ export function mergedAwaitingLanding(db: DbReader, nowMs: number): BatchDto[] {
     if (root.ciFixOf !== null || root.prUrl === null || root.pr?.state !== PullRequestState.Merged)
       continue;
     if (unlandedRuns(db, root).length === 0) continue;
-    out.push(
-      root,
-      ...fixesOf(db, root).filter(
-        (fix) => fix.prUrl === root.prUrl && fix.state === BatchState.Shipped,
-      ),
-    );
+    out.push(root, ...shippedFixesOf(db, root));
   }
   return out;
 }

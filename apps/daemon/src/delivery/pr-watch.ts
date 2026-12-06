@@ -418,17 +418,6 @@ export function createPrWatch(input: {
         batch,
         `GitHub has no pull request at ${batch.prUrl ?? '(none)'} that gh can see. It, or its repository, may be deleted or closed to gh's account.`,
       );
-    // Merged, but GitHub has not named the merge commit: unknown for one more round, so the watch reads
-    // it again (a merged read is final) and the landing is recorded with its merge commit.
-    if (
-      read.state === PrState.Merged &&
-      (read.mergeSha === null || read.mergedAt === null) &&
-      batch.pr?.state !== PullRequestState.Merged
-    )
-      return unknown(
-        batch,
-        'GitHub reports the pull request merged but has not named its merge commit yet.',
-      );
     return {
       state: STATE_OF[read.state],
       checks: read.checks,
@@ -451,6 +440,12 @@ export function createPrWatch(input: {
     /** The failing checks the card names; empty when the base's card covers every one. */
     cardChecks: readonly FailingCheckDto[] = next.failingChecks,
   ): void {
+    // A merge is final: a failed or empty read after it never takes the batch back to the watched list.
+    if (
+      next.state !== PullRequestState.Merged &&
+      getBatch(write.tx, batch.id).pr?.state === PullRequestState.Merged
+    )
+      return;
     recordPullRequestStatus(write, batch.id, next);
     if (!cards) return;
     const wasChecks = batch.pr?.checks ?? null;
@@ -1537,6 +1532,7 @@ export function createPrWatch(input: {
   async function mergedLandings(
     root: BatchDto,
     read: PullRequestStatus | null,
+    required: RequiredChecks | null,
   ): Promise<Map<WorkstreamId, LandingDetail> | null> {
     if (read?.state !== PrState.Merged) return null;
     const { headSha, mergeSha, mergedAt } = read;
@@ -1546,6 +1542,7 @@ export function createPrWatch(input: {
       if (runs.length === 0) return null;
       return await pullRequestLandingDetails({ db: ctx.state.db, git: ctx.git }, runs, {
         root: getBatch(ctx.state.db, root.id),
+        required: required === null ? null : { ...requiredOf(required), head: headSha },
         read: { url: read.url, headSha, mergeSha, mergedAt },
       });
     } catch (error) {
@@ -1632,7 +1629,14 @@ export function createPrWatch(input: {
       const queue = found.queued;
       // The checks GitHub requires of an open pull request's base; null (not open, or unread) leaves
       // what the root holds. A pull request the queue removed reads as a failed required check.
-      const required = followQueue(root, read, found.required, queue);
+      const required = followQueue(
+        root,
+        read,
+        read?.state === PrState.Open ? found.required : null,
+        queue,
+      );
+      // A merged pull request's checks as the read with the merge found them, for its landing only.
+      const mergedRequired = read?.state === PrState.Merged ? found.required : null;
       noteFlaky(root, read, required);
       // The failing checks 10db ran again once and waits on: no fix, and no card names them yet.
       let held: ReadonlySet<string> = new Set();
@@ -1681,7 +1685,7 @@ export function createPrWatch(input: {
       // An empty list holds the card back: it is raised if the rerun fails again.
       if (held.size > 0)
         cardChecks = (cardChecks ?? read?.failingChecks ?? []).filter((c) => !held.has(c.name));
-      const landings = await mergedLandings(root, read);
+      const landings = await mergedLandings(root, read, mergedRequired);
       ctx.state.write((write) => {
         for (const batch of members) {
           record(write, batch, answer(batch, read), batch.id === root.id, cardChecks);

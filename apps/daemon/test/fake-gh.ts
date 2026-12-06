@@ -234,7 +234,10 @@ export class FakeGh implements Gh {
         const one = { repo: input.repo, url };
         found.set(url, {
           status,
-          required: open ? await unread(this.prRequiredChecks(one)) : null,
+          required:
+            open || status?.state === PrState.Merged
+              ? await unread(this.prRequiredChecks(one))
+              : null,
           queued: open ? await unread(this.prInMergeQueue(one)) : null,
         });
       } catch (error) {
