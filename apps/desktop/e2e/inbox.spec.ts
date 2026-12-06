@@ -721,6 +721,7 @@ test('a held run asks to go on, the Board shows it waiting with no Start, and Ru
   page,
 }) => {
   const title = 'Held on a blocked call';
+  const dependentTitle = 'Waits behind the held call';
   execFileSync(
     'pnpm',
     [
@@ -728,12 +729,22 @@ test('a held run asks to go on, the Board shows it waiting with no Start, and Ru
       'tsx',
       'scripts/seed-held-run.ts',
       resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({ projectId, title }),
+      JSON.stringify({ projectId, title, dependentTitle }),
     ],
     { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
   );
   await page.goto('/board');
-  await expect(page.getByText('Waits on your answer to Needs you to go on').first()).toBeVisible();
+  await expect(
+    page.getByText('Waiting on your answer to "Needs you to go on').first(),
+  ).toBeVisible();
+  // The task behind it waits on the same one card and raises no Stuck card of its own.
+  await expect(
+    page.getByText(`which waits on your answer to "Needs you to go on: ${title}"`).first(),
+  ).toBeVisible();
+  // Its drawer reads Waits on You, not a gray Held.
+  await page.getByText(title, { exact: true }).first().click();
+  await expect(page.getByText('Waits on You', { exact: true }).first()).toBeVisible();
+  await page.keyboard.press('Escape');
   // Its card is the only way on: the task's menu offers no Start.
   await page.getByRole('button', { name: `Actions for ${title}` }).click();
   await expect(page.getByRole('menuitem', { name: 'Start', exact: true })).toHaveCount(0);
@@ -749,7 +760,8 @@ test('a held run asks to go on, the Board shows it waiting with no Start, and Ru
   await expect(row).toHaveCount(0);
 
   await page.goto('/board');
-  await expect(page.getByText('Waits on your answer to Needs you to go on')).toHaveCount(0);
+  await expect(page.getByText('Waiting on your answer to "Needs you to go on')).toHaveCount(0);
+  await expect(page.getByText('which waits on your answer to')).toHaveCount(0);
   // The run left HELD and went back to work; the engine has no script for it, so it may already have
   // failed by the time the Board is read, which is why this reads the run and not its column.
   await expect
