@@ -25,9 +25,8 @@ import {
   Title,
   UnstyledButton,
 } from '@mantine/core';
-import { useHotkeys } from '@mantine/hooks';
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useMarkReportRead, useReport } from '../../daemon/report-queries';
 import { TitleRow } from '../../shell/title-row';
 
@@ -416,15 +415,17 @@ export function ReportView({
   const [window, setWindow] = useState<ReportWindowKind>(ReportWindowKind.SinceRead);
   const report = useReport(window);
   const markRead = useMarkReportRead();
-  useHotkeys([
-    [
-      'Escape',
-      () => {
-        if (active) onBack();
-      },
-      { preventDefault: false },
-    ],
-  ]);
+  // A listener of its own: the window switch's radio keeps focus after a click, and a hotkey hook skips keys from inputs.
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && !event.defaultPrevented) onBack();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [active, onBack]);
   return (
     <>
       <TitleRow
