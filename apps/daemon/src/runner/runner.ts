@@ -35,6 +35,7 @@ import {
   FixFresh,
   FixBy,
   FIX_ATTEMPT_LIMIT,
+  MAX_STEP_FINDINGS,
   MAX_STEP_SUMMARY,
   InboxKind,
   CARD_OPENS,
@@ -256,6 +257,7 @@ import {
   PackReason,
   recordPlanPacked,
   RESULT_NUDGE,
+  reviserNotes,
   type TakenWhileQueued,
 } from '../briefing';
 import {
@@ -322,7 +324,10 @@ import {
   secondReviewRequested,
   shipAnywayOffered,
   diffOfRanges,
+  filesOfCommits,
   filesOfRanges,
+  newestOwnCommit,
+  ownWork,
   runCommits,
   sharesBatchWorktree,
   fileFlakyTests,
@@ -1546,6 +1551,9 @@ function turnMessageFirst(reader: DbReader, taskId: TaskId, action: NextAction):
 /** A review that ends without a verdict is rerun once by itself; a second such ending fails the task. */
 const NO_VERDICT_ENDINGS_ALLOWED = 2;
 
+/** The most files of a fix's commits a later review round is told of. */
+const MAX_FIX_FILES = 200;
+
 /** Reads the stop reason afresh: a stop can land at any await, which narrowing cannot see. */
 function stopRequested(ctl: { readonly stopReason: StopReason | null }): StopReason | null {
   return ctl.stopReason;
@@ -1597,6 +1605,7 @@ export function createRunner(opts: RunnerOptions): Runner {
   const frames = opts.frames ?? createLiveFrames();
   const laneLive = opts.laneLive ?? createLiveRegistry();
   const db = opts.state.db;
+  const ownDeps = { db, git: opts.git };
   const projectMcpReader = createProjectMcpReader({
     state: opts.state,
     inbox: opts.inbox,
@@ -2041,7 +2050,7 @@ export function createRunner(opts: RunnerOptions): Runner {
   async function changedFilesOf(row: WorkstreamRow, checkout: string): Promise<string[] | null> {
     if (row.baseHead === null) return null;
     try {
-      const { ranges } = await ownWork(row, checkout, row.baseHead);
+      const { ranges } = await ownWork(ownDeps, row, checkout, row.baseHead);
       return await filesOfRanges(opts.git, checkout, ranges);
     } catch (err) {
       opts.logger.warn(
@@ -2240,7 +2249,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       return null;
     if (row.baseHead === null) return 'the changes could not be read';
     try {
-      const { ranges } = await ownWork(row, checkout, row.baseHead);
+      const { ranges } = await ownWork(ownDeps, row, checkout, row.baseHead);
       const changes = await diffOfRanges(opts.git, checkout, ranges, FORCED_REVIEW_DIFF_BYTES);
       return forcedReview(
         kindsOfTask(getTask(db, row.taskId).kinds, listKinds(db)),
@@ -2268,7 +2277,7 @@ export function createRunner(opts: RunnerOptions): Runner {
   ): Promise<TestValueFlag[]> {
     if (row.baseHead === null) return [];
     try {
-      const { head, commits } = await ownWork(row, checkout, row.baseHead);
+      const { head, commits } = await ownWork(ownDeps, row, checkout, row.baseHead);
       return await judgeNewTests(
         {
           git: opts.git,
@@ -2346,7 +2355,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     ctl.acceptAbort = reading;
     if (ctl.stopReason !== null && ctl.stopReason !== 'paused') reading.abort();
     try {
-      const { ranges } = await ownWork(row, checkout, row.baseHead);
+      const { ranges } = await ownWork(ownDeps, row, checkout, row.baseHead);
       const diff = await diffOfRanges(opts.git, checkout, ranges, ACCEPTANCE_DIFF_CAP * 4);
       const decisions = getJudgeConfig(db).decisions;
       const read = await checkAcceptance(
@@ -2404,7 +2413,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     try {
       const base = getWorkstreamRow(db, id).baseHead;
       if (base === null) throw new Error('the task has no base to read its changes from');
-      const { head, ranges } = await ownWork(row, checkout, base);
+      const { head, ranges } = await ownWork(ownDeps, row, checkout, base);
       const read: WatchpointChangeReader = (only, maxBytes) =>
         diffOfRanges(opts.git, checkout, ranges, maxBytes, only === null ? undefined : { only });
       detail = await watchpointHitsAfter({
@@ -2613,7 +2622,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     try {
       const base = getWorkstreamRow(db, id).baseHead;
       if (base === null) throw new Error('the task has no base to read its changes from');
-      const { head, ranges } = await ownWork(row, checkout, base);
+      const { head, ranges } = await ownWork(ownDeps, row, checkout, base);
       const files = await filesOfRanges(opts.git, checkout, ranges);
       const matched = matchedSuites(files, snapshot.suites);
       const headAt = await opts.git.commitTimeOf(checkout, head).catch(() => null);
@@ -3094,6 +3103,25 @@ export function createRunner(opts: RunnerOptions): Runner {
     const floorSession = (sessionId: SessionId) =>
       (listSessions(db, id).find((x) => x.id === sessionId)?.sequence ?? 0) > step.sessionFloor;
     const recorded = step.result !== null && floorSession(step.result.sessionId);
+    // The run's newest own commit the verdict judged, so a later round is shown what the fix changed.
+    if (recorded && REVIEW_ROLES.includes(step.role) && step.result?.verdict != null) {
+      let head: string | null = null;
+      try {
+        if (row.baseHead !== null)
+          head = newestOwnCommit(await ownWork(ownDeps, row, checkoutOf(db, row), row.baseHead));
+      } catch (err) {
+        opts.logger.warn({ workstreamId: id, err }, "could not read the run's newest commit");
+      }
+      if (head !== null)
+        opts.state.write((ctx) => {
+          const current = getWorkstreamRow(ctx.tx, id);
+          patchWorkstream(ctx, id, ctl.fence, {
+            steps: current.steps.map((s, i) =>
+              i === current.stepIndex && s.result ? { ...s, result: { ...s.result, head } } : s,
+            ),
+          });
+        });
+    }
     const earlierMove = recorded
       ? moveAfter(row.steps, row.stepIndex)
       : moveAfter(
@@ -3270,6 +3298,18 @@ export function createRunner(opts: RunnerOptions): Runner {
                     ...s.result,
                     verdict: Verdict.Reject,
                     summary: withWarningFindings(s.result.summary, warned, MAX_STEP_SUMMARY),
+                    // The same warnings as structured blockers, which are what the fix and the next round read.
+                    findings: [
+                      ...[...warned].map(([path, note]) => ({
+                        blocking: true,
+                        location: path.slice(0, 300),
+                        text: `WARNING ${path}: ${note}`.slice(0, 600),
+                        earlier: null,
+                        fromFix: false,
+                        newRisk: null,
+                      })),
+                      ...(s.result.findings ?? []),
+                    ].slice(0, MAX_STEP_FINDINGS),
                   },
                 }
               : s,
@@ -4699,13 +4739,31 @@ export function createRunner(opts: RunnerOptions): Runner {
       sharesBatchWorktree(db, row, checkout)
     ) {
       try {
-        changeUnderReview = changeUnderReviewBrief(await ownWork(row, checkout, baseHead));
+        changeUnderReview = changeUnderReviewBrief(await ownWork(ownDeps, row, checkout, baseHead));
       } catch (err) {
         opts.logger.warn(
           { workstreamId: id, err },
           "could not read the run's commits for its review brief",
         );
         changeUnderReview = changeUnderReviewBrief(null);
+      }
+    }
+    // A later review round is shown the run's own commits since the round before it judged, and the files
+    // each changed. Per-commit diffs, never a range, so a merge of the base is not taken for the fix.
+    let fix: { readonly commits: readonly string[]; readonly files: readonly string[] } | null =
+      null;
+    const judgedHead = step.earlier.filter((r) => r.verdict === Verdict.Reject).at(-1)?.head;
+    if (REVIEW_ROLES.includes(step.role) && judgedHead !== undefined) {
+      try {
+        const own = (await ownWork(ownDeps, row, checkout, baseHead)).commits;
+        const commits = own.slice(own.indexOf(judgedHead) + 1);
+        if (commits.length > 0 && own.includes(judgedHead))
+          fix = {
+            commits,
+            files: await filesOfCommits(ownDeps, row, checkout, commits, MAX_FIX_FILES),
+          };
+      } catch (err) {
+        opts.logger.warn({ workstreamId: id, err }, "could not read the fix's own commits");
       }
     }
     const prompt = buildSessionPrompt({
@@ -4791,11 +4849,12 @@ export function createRunner(opts: RunnerOptions): Runner {
       watchpoints: setupPass === null ? watchpointBuild : null,
       watchpointReview,
       changeUnderReview,
+      fix,
       revisedBy: reviser
         ? {
             role: reviser.role,
             personaName: reviser.personaName,
-            ...(reviser.result ? { notes: findingNotes(reviser.result.summary) } : {}),
+            ...(reviser.result ? { notes: reviserNotes(reviser.result) } : {}),
           }
         : null,
       evidence,
@@ -6860,18 +6919,6 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
-   * The run's own commits from `base` to the checkout's head, and the ranges of history they make up.
-   * A run on a lane branch reads to the lane's tip, which the checkout's head does not carry.
-   */
-  async function ownWork(row: WorkstreamRow, checkout: string, base: string) {
-    const lane = laneBranchOf(row);
-    const head =
-      (lane === null ? null : await opts.git.branchTip(checkout, lane.lane)) ??
-      (await opts.git.head(checkout));
-    return { head, ...(await runCommits({ db, git: opts.git }, row, checkout, base, head)) };
-  }
-
-  /**
    * How many commits the run made itself, or null when git can't say: a lane branch that is gone reads as
    * unknown, not as no commits, so a run is never failed as "nothing built" on a missing ref.
    */
@@ -6881,7 +6928,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       const checkout = checkoutOf(db, row);
       const lane = laneBranchOf(row);
       if (lane !== null && (await opts.git.branchTip(checkout, lane.lane)) === null) return null;
-      const { commits } = await ownWork(row, checkout, row.baseHead);
+      const { commits } = await ownWork(ownDeps, row, checkout, row.baseHead);
       return commits.length;
     } catch (err) {
       opts.logger.warn(
@@ -6897,6 +6944,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     try {
       const head = await opts.git.head(checkout);
       const { ranges } = await ownWork(
+        ownDeps,
         row,
         checkout,
         getWorkstreamRow(db, row.id).baseHead ?? head,
@@ -6925,7 +6973,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       const inWorktree = checkout !== getProject(db, row.projectId).repoPath;
       // A worktree's base is read again: the gate's base update moves the task's base.
       const base = (inWorktree ? getWorkstreamRow(db, row.id).baseHead : row.baseHead) ?? head;
-      const { ranges } = await ownWork(row, checkout, base);
+      const { ranges } = await ownWork(ownDeps, row, checkout, base);
       const files = await filesOfRanges(opts.git, checkout, ranges);
       const own = inWorktree
         ? files
@@ -6944,7 +6992,7 @@ export function createRunner(opts: RunnerOptions): Runner {
   async function checkFacts(row: WorkstreamRow, checkout: string) {
     const head = await opts.git.head(checkout);
     const baseHead = row.baseHead ?? head;
-    const { commits } = await ownWork(row, checkout, baseHead);
+    const { commits } = await ownWork(ownDeps, row, checkout, baseHead);
     return { baseHead, head, commits: [...commits] };
   }
 
@@ -6989,7 +7037,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     if (shipsPullRequest) return false;
     try {
       const head = await opts.git.head(checkout);
-      const { ranges } = await ownWork(row, checkout, row.baseHead ?? head);
+      const { ranges } = await ownWork(ownDeps, row, checkout, row.baseHead ?? head);
       return guardrailHits(await filesOfRanges(opts.git, checkout, ranges)).length > 0;
     } catch (err) {
       opts.logger.warn(
@@ -7705,7 +7753,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       hosts: result.blockedHosts,
     });
     const head = await opts.git.head(checkout);
-    const own = await ownWork(row, checkout, row.baseHead ?? head);
+    const own = await ownWork(ownDeps, row, checkout, row.baseHead ?? head);
     const commitShas = [...own.commits];
     // A cancel that landed while git was read must not be overwritten by the verdict.
     if (stopRequested(ctl) === 'cancelled') {
@@ -7729,7 +7777,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       // What the full check judged: a lane's check reads the folder's files on top of the base, so it
       // names the lane's work tip and the base's tip and no tree; any other check names HEAD's tree.
       detail: {
-        head: gateLane === null ? head : (own.ranges.at(-1)?.head ?? null),
+        head: gateLane === null ? head : newestOwnCommit(own),
         baseTip: baseTipBefore,
         tree: gateLane === null ? await opts.git.treeOf(checkout, head).catch(() => null) : null,
         durationMs: fullRun.durationMs,

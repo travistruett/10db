@@ -1,7 +1,7 @@
 import { clipText, ProposalKind } from '@10db/contracts';
 import type { AnsweredNoCandidate } from '@10db/db';
 import { ProposalChoice } from '../inbox';
-import { wordOverlap } from './follow-up-match';
+import { wordOverlap } from './word-overlap';
 
 /** The share of words two titles must have in common for one proposal to ask for the other's work again. */
 const SAME_WORK_TITLE = 0.4;
