@@ -1,0 +1,1 @@
+export { recordAssumption } from './record';

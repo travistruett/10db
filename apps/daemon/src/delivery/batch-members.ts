@@ -4,6 +4,7 @@ import {
   latestPerTask,
   McpToolName,
   TaskStatus,
+  WorkstreamFailure,
   WorkstreamState,
   type BatchId,
   type WorkstreamDto,
@@ -16,6 +17,7 @@ import {
   listWorkstreams,
   type DbReader,
 } from '@10db/db';
+import { secondReviewRejected } from './second-review';
 
 /**
  * A failed member its task started over from: the task's current workstream is another, so nothing
@@ -38,6 +40,19 @@ export function committed(db: DbReader, member: WorkstreamDto): boolean {
  */
 export function leftOut(member: WorkstreamDto): boolean {
   return member.state === WorkstreamState.Failed && member.notice?.key === LEFT_OUT_NOTICE_KEY;
+}
+
+/**
+ * Whether the batch ships without this run on its own, with no builder to answer: a run a reviewer
+ * rejected with no round left, once 10db's second review of it ran and rejected it too. Each case here
+ * is one more way a run can end without a decision the builder still owes.
+ */
+export function leavesOutBySelf(db: DbReader, member: WorkstreamDto): boolean {
+  return (
+    member.state === WorkstreamState.Failed &&
+    member.failureKind === WorkstreamFailure.RejectedAtLimit &&
+    secondReviewRejected(db, member)
+  );
 }
 
 /**

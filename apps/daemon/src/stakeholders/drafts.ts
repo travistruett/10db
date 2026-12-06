@@ -28,13 +28,14 @@ import {
   openSends,
   sendForCard,
   setInboxRecipients,
+  assumptionOfCard,
   targetTaskIds,
   updateInboxItem,
   type DbReader,
   type WriteContext,
 } from '@10db/db';
 import type { Logger } from '../log';
-import { composeSlackQuestion } from './compose';
+import { composeSlackQuestion, type ComposeInput } from './compose';
 import { scanOutbound } from './outbound-scan';
 import { projectSlack } from './slack-workspaces';
 import { fallbackHandles } from './triage';
@@ -51,6 +52,12 @@ export interface DraftDeps {
   readonly log: Logger;
   /** The composer, replaceable only so a failure to compose can be exercised. */
   readonly compose?: typeof composeSlackQuestion;
+}
+
+/** A lane's question the run did not wait on says so to the person it is sent to. */
+function assumptionOf(db: DbReader, card: InboxItemDto): Pick<ComposeInput, 'assumption'> {
+  const row = assumptionOfCard(db, card.id);
+  return row === undefined ? {} : { assumption: { assumed: row.assumed } };
 }
 
 const LIVE_SEND: readonly SendState[] = [SendState.Draft, SendState.Sending, SendState.Sent];
@@ -112,6 +119,7 @@ export function previewDraft(
     goalTitle: context.goalTitle,
     builderName: context.builderName,
     recipientNames: people.map((p) => p.name),
+    ...assumptionOf(db, card),
   });
   return { text, hits: hitsFor(card, text) };
 }
@@ -161,6 +169,7 @@ export function draftFor(
       goalTitle: deps.goalTitle,
       builderName: deps.builderName,
       recipientNames: recipients.map((p) => p.name),
+      ...assumptionOf(ctx.tx, card),
     });
     message = { text, hits: hitsFor(card, text) };
   } catch (error) {

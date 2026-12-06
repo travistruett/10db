@@ -104,6 +104,11 @@
   a prerequisite naming a `10db/lane/<id>` resolves to that branch's owner with no judge (`ownerNamedIn`). A task 10db
   filed as a prerequisite (`autoFiledPrerequisiteOf` reads its first line) files no further prerequisite: its proposals
   share one card on the chain's root, fold key `prerequisite-chain:<root>` (`prerequisiteRoot`, `joinProposalCard`).
+- `capabilityRefusalFor` (`tools.ts`) refuses a prerequisite `propose` (title and body), a `wait_on_prerequisite`
+  (`why`) and a `report_blocked` (`reason`) whose own text asks for a review by another model, the full gate or the
+  builder (`capability-gaps.ts` table, confirmed by `capability-judge.ts`; `report_blocked` only on the judge's
+  yes). It throws or answers with `capabilityRefusal`'s words, posts one `capability-refused:<task>:<gap>` notice and
+  records no tool op (`decisions/2026-12-05-a-lane-call-asking-for-what-no-lane-can-do-is-refused.md`).
 - `propose` of a `new_task` that is not a prerequisite first asks `findProposalRepeat` (`proposal-match.ts`, the
   judge's `proposal_match`) whether it repeats the project's open tasks (the proposing lane's own excluded), landed tasks of the lane's goal or tracker issue, or
   waiting proposals with an open card. The answer is checked again inside the write; a match that no longer holds raises the
@@ -121,4 +126,11 @@
   judge's `proposal_match` choosing a `declined_N` candidate (`findProposalRepeat`, which compares only those when the
   proposal joins no open work). The match is made across the two kinds, so a reworded change to the task's settings is
   held by an earlier Not Now on a new task, and the other way round. Different work is raised as before.
+- `ask_human` in a lane (`deps.awayFor` set) never waits (`decisions/2026-12-05-a-lane-question-becomes-a-recorded-assumption.md`).
+  An assumable question needs `assume` (an option label) and `undo`, else it throws `InvalidError` with the fix. One
+  write raises the card (`InboxService.raiseQuestion`, the insert `ask` also makes, with `foldPerLane` and `noPark`; its `afterCommit` starts triage and the Slack send), records the assumption
+  (`assumptions/`) and stores the result by `opId`, so a replay returns it and raises nothing. An unassumable one
+  (`oneWayDoor` or category `access`) writes the same card with no assumed option, keeps "Park the task" and answers
+  `HOLD_NOTE`. `report_blocked` still refuses a run with no skipped call; the hold card for a one-way-door question
+  is the held-run work that follows.
 - `complete_step` findings (`decisions/2026-12-05-a-review-finding-is-blocking-or-not-and-later-blockers-name-their-cause.md`): a review role sends `findings` (`StepFinding`), and `findingsRefusal` (`packages/contracts/src/review-rounds.ts`) refuses a rejection with no blocker, an approval with one, and from round 2 a blocker naming none of `earlier`, `fromFix` and `newRisk`. Its `followUps` are stored as non-blocking findings; no task is filed, so there is no filing cap or reworded-follow-up matching (`word-overlap.ts` is what proposal and not-now matching still read).

@@ -45,6 +45,7 @@ import {
   type Effort,
   type ConnectableService,
   BatchId,
+  BatchState,
   PassCopyState,
   QueueWaitKind,
   type PassId,
@@ -89,6 +90,7 @@ import {
   listPermissionRules,
   listActiveProjects,
   listLivePasses,
+  listBatchIds,
   listWorkstreamIdsInBatches,
   passOfBatch,
   listProjects,
@@ -303,6 +305,7 @@ import {
   resolveRerunFailedCards,
   resolveOverBatchCards,
   resolveShippedReviewCards,
+  settleLeftOutByReviewCards,
   runSecondReviews,
   closeGoneMergedWorktreeCards,
   createHandMadeFolderLook,
@@ -409,7 +412,6 @@ import {
   createGateCrashes,
   createGateCrashSweep,
   isPassLocalhostCard,
-  leftWithBuilder,
   PassLocalhostChoice,
   pictureSignInCardOpen,
   raiseNoSignInOffer,
@@ -1423,12 +1425,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     afterRouted: (id) => {
       const after = state.write((ctx) => draftOnOpen(ctx, getInboxItem(ctx.tx, id), draftOpts));
       // Read after the draft, which hands a person's card back to the builder for want of Slack. A
-      // card that now goes to someone else parks its sessions; one left with the builder waits live,
-      // except in a lane nobody watches, which answers at once.
-      const routed = getInboxItem(state.db, id);
-      if (routedAway(routed)) runner?.parkFor(id);
-      else if (leftWithBuilder(routed))
-        inbox.answerAwayWaits(id, (sessionId) => live.get(sessionId)?.away !== undefined);
+      // card that now goes to someone else parks its sessions; one left with the builder waits live.
+      // A lane nobody watches waits on no card, so it has no session to park.
+      if (routedAway(getInboxItem(state.db, id))) runner?.parkFor(id);
       after?.();
     },
   });
@@ -3178,6 +3177,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         },
         batchId,
       );
+      // The batch ships without a run its review stopped once nothing else holds it up.
+      try {
+        shipper.checkBatch(batchId);
+      } catch (error) {
+        logger.warn(
+          { err: error, batchId },
+          'could not check the batch for a run its review stopped',
+        );
+      }
     });
   };
   // A change that landed has what a session could still prove filed as fix tasks, and what only the builder can try
@@ -3246,6 +3254,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
       const batchId = BatchId.safeParse(event.entityId);
       if (batchId.success) {
+        if (getBatch(state.db, batchId.data).state === BatchState.Shipped)
+          state.write((w) => {
+            settleLeftOutByReviewCards(w, batchId.data);
+          });
         settleLanded(listWorkstreamIdsInBatches(state.db, [batchId.data]));
         reviewRejectedAgain(batchId.data);
       }
@@ -3555,6 +3567,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     logger: logger.child({ component: 'delivery' }),
     worktrees: { ctx: delivery, root: worktreeRoot },
   });
+  // A batch whose last run settled just before the daemon stopped has had no event since: its due
+  // second reviews start, and it ships without a run a review stopped, now.
+  for (const id of listBatchIds(state.db, [BatchState.Open])) reviewRejectedAgain(id);
   // The batches' recovery has stopped the gates the last daemon left: the checks recovery's Ready
   // turns asked for may run now.
   beginTurnChecks();
