@@ -437,8 +437,8 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await expect(page).toHaveURL(/\/factory\?.*task=/);
   // Each criterion says who checks it and when, from the moment the task was written: the one only the builder
   // can try is theirs, after it lands.
-  const checkers = taskDrawer.getByRole('list', { name: 'Who checks each criterion' });
-  await expect(checkers.getByRole('listitem').filter({ hasText: DEVICE_CRITERION })).toContainText(
+  const promises = taskDrawer.getByRole('list', { name: 'What it promises' });
+  await expect(promises.getByRole('listitem').filter({ hasText: DEVICE_CRITERION })).toContainText(
     'You · after it lands',
   );
   // What the build wrote last is on the card under its own phase, apart from the review's verdict.

@@ -6,16 +6,7 @@ import {
   type Rigor,
   type TaskKind,
 } from '@10db/contracts';
-import {
-  Badge,
-  Group,
-  List,
-  MultiSelect,
-  Select,
-  Text,
-  Tooltip,
-  type SelectProps,
-} from '@mantine/core';
+import { Badge, MultiSelect, Select, Text, Tooltip, type SelectProps } from '@mantine/core';
 import { criterionMarkLabel } from './criterion-mark-label';
 import { useKinds } from '../../daemon/kind-queries';
 import { useProjects } from '../../daemon/queries';
@@ -102,26 +93,14 @@ export function KindSources({ value }: { readonly value: readonly TaskKind[] }) 
   );
 }
 
-/** Who checks each acceptance criterion and when; the mark's reason is the label's tooltip. Advice, never a block. */
-export function CriterionMarks({ marks }: { readonly marks: readonly CriterionMark[] }) {
-  if (marks.length === 0) return null;
+/** Who checks one acceptance criterion and when; the mark's reason is the label's tooltip. Advice, never a block. */
+export function CriterionMarkBadge({ mark }: { readonly mark: CriterionMark }) {
   return (
-    <List size="xs" spacing={4} listStyleType="none" aria-label="Who checks each criterion">
-      {marks.map((mark) => (
-        <List.Item key={mark.criterion}>
-          <Group gap="xs" wrap="nowrap" align="flex-start">
-            <Text size="xs" c="dimmed" style={{ flex: 1 }}>
-              {mark.criterion}
-            </Text>
-            <Tooltip label={mark.why} withArrow multiline maw={280}>
-              <Badge variant="light" color="gray" size="sm" tt="none" style={{ flexShrink: 0 }}>
-                {criterionMarkLabel(mark)}
-              </Badge>
-            </Tooltip>
-          </Group>
-        </List.Item>
-      ))}
-    </List>
+    <Tooltip label={mark.why} withArrow multiline maw={280}>
+      <Badge variant="light" color="gray" size="sm" tt="none" style={{ flexShrink: 0 }}>
+        {criterionMarkLabel(mark)}
+      </Badge>
+    </Tooltip>
   );
 }
 

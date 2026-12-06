@@ -98,7 +98,7 @@ import { canRunNext } from './run-next';
 import { QuestionRoutesLine } from './question-routes-line';
 import { rigorSourceLine } from './sizing-source';
 import {
-  CriterionMarks,
+  CriterionMarkBadge,
   EffortPinSelect,
   KindSources,
   KindsSelect,
@@ -436,10 +436,24 @@ export function TaskDrawer({
                 <Stack gap="xs">
                   <SectionLabel>What It Promises</SectionLabel>
                   {task.acceptanceCriteria.length > 0 ? (
-                    <List size="sm" spacing={2}>
-                      {task.acceptanceCriteria.map((line, index) => (
-                        <List.Item key={`${String(index)}:${line}`}>{line}</List.Item>
-                      ))}
+                    <List size="sm" spacing={2} aria-label="What it promises">
+                      {task.acceptanceCriteria.map((line, index) => {
+                        const mark = task.criterionMarks.find((m) => m.criterion === line);
+                        return (
+                          <List.Item key={`${String(index)}:${line}`}>
+                            {mark === undefined ? (
+                              line
+                            ) : (
+                              <Group gap="xs" wrap="nowrap" align="flex-start">
+                                <Text size="sm" style={{ flex: 1 }}>
+                                  {line}
+                                </Text>
+                                <CriterionMarkBadge mark={mark} />
+                              </Group>
+                            )}
+                          </List.Item>
+                        );
+                      })}
                     </List>
                   ) : null}
                 </Stack>
@@ -548,7 +562,6 @@ export function TaskDrawer({
                   setCriteria(e.currentTarget.value);
                 }}
               />
-              <CriterionMarks marks={task.criterionMarks} />
               <KindsSelect
                 label="Kinds"
                 description="What the work touches."
