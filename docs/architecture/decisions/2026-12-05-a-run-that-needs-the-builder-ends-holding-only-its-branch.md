@@ -15,8 +15,10 @@
     skipped calls (`skippedBody`, marked listed so the run-end card does not list them again), and the
     `HeldChoice` answers.
 - **What HELD keeps and frees.** The worktree and branch stay. The lane is freed at once. Claims are released by
-  `yieldClaimsWhileWaiting` only when the run has no commits on a lane branch and nothing uncommitted sits under
-  them, so a held run never hands uncommitted files to another run; otherwise it keeps them.
+  `yieldClaimsWhileWaiting` only when the run has no commits on a lane branch or its batch's branch and nothing
+  uncommitted sits under them, so a held run never hands uncommitted files to another run. A sibling that took
+  the claims of a held run with commits on the shared batch branch could edit the same lines, and the run's
+  leave-out or answer would then collide; keeping them costs throughput while the run waits.
 - **A run on a lane branch owes a park** (`ParkReason.Held`) when a waiter needs Your folder: its files go to
   its lane branch and its claims are released, and its relaunch puts them back through the park's existing
   put-back. A run held for the builder's check (`builder_review`) is never parked, as before.

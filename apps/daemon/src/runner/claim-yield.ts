@@ -23,6 +23,7 @@ import {
 } from '@10db/db';
 import {
   checkoutOf,
+  committedByRun,
   folderOwners,
   laneBranchOf,
   otherTasksRuns,
@@ -236,6 +237,10 @@ export async function yieldClaimsWhileWaiting(
   if (!waiting(before) || passHoldingTask(db, getTask(db, before.taskId))) return false;
   // A run with commits on its lane branch has unlanded work in the folder, under its claims.
   if (await holdsLaneWork(db, deps.git, before).catch(() => true)) return false;
+  // A run with commits on its batch's branch has unshipped work there: a sibling that took its claims
+  // could edit the same lines, and its release or leave-out would collide with them.
+  if (endedOnBranch(before) && before.batchId !== null && committedByRun(db, before).size > 0)
+    return false;
   // A checkout git can't read is not known to be clean: nothing is released.
   const dirty = await claimedChanges(db, deps.git, before).catch(() => null);
   if (dirty === null || dirty.length > 0) return false;

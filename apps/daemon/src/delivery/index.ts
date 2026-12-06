@@ -193,6 +193,7 @@ export { checkoutChanges, workstreamChanges } from './workstream-changes';
 export {
   diffOfRanges,
   filesOfCommits,
+  committedByRun,
   filesOfRanges,
   newestOwnCommit,
   ownChangedPaths,

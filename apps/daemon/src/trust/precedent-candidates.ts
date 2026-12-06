@@ -15,6 +15,7 @@ import {
   getWorkstreamRow,
   listDoubtSkips,
   listUnclearLimitCalls,
+  wasHeldBlocked,
   type DbReader,
 } from '@10db/db';
 import type { CommittedReader } from '../folders';
@@ -142,7 +143,7 @@ const newestFirst = (a: Occurrence, b: Occurrence): number => b.at.localeCompare
  * The kinds of command 10db's judge keeps doubting in the project's last `PRECEDENT_WINDOW_DAYS`: its own
  * skips with no limit named, and its calls that went to the second opinion, grouped by program key (`copy`
  * scope when every call of the key ran in a copy). A key is kept at `PRECEDENT_MIN_SKIPS` calls in
- * `PRECEDENT_MIN_RUNS` runs, when a run failed `blocked` with it among the skips, or when the builder approved
+ * `PRECEDENT_MIN_RUNS` runs, when a run failed or was held `blocked` with it among the skips, or when the builder approved
  * one of its skips with Run these now. A skip of Claude's auto mode never counts: only 10db's judge's rows are
  * read. It does not drop keys that have a precedent row; the card's write does, inside the write.
  */
@@ -163,7 +164,8 @@ export async function precedentCandidates(
   const blockedRun = (id: WorkstreamId): boolean => {
     const known = failedBlocked.get(id);
     if (known !== undefined) return known;
-    const blocked = getWorkstreamRow(db, id).failureKind === WorkstreamFailure.Blocked;
+    const blocked =
+      getWorkstreamRow(db, id).failureKind === WorkstreamFailure.Blocked || wasHeldBlocked(db, id);
     failedBlocked.set(id, blocked);
     return blocked;
   };

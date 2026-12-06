@@ -90,12 +90,18 @@ export function holdOnBranch(
 /**
  * The card of a run that needs the builder to go on and has no question of its own: why it stopped, and
  * the calls it skipped that its step could not do without. The skips it shows are marked listed, so the
- * run-end skipped card does not list them again.
+ * run-end skipped card does not list them again. `again` raises it anew after its card was closed unanswered.
  */
-export function raiseHeldCard(ctx: WriteContext, run: WorkstreamRow, reason: string): InboxItemDto {
+export function raiseHeldCard(
+  ctx: WriteContext,
+  run: WorkstreamRow,
+  reason: string,
+  again = false,
+): InboxItemDto {
   const task = getTask(ctx.tx, run.taskId);
   const last = lastListed(ctx.tx, run.id);
-  const skips = listSkipsForWorkstream(ctx.tx, run.id, last ?? undefined);
+  // A card raised again lists the calls the closed one listed, which are marked listed already.
+  const skips = listSkipsForWorkstream(ctx.tx, run.id, again ? undefined : (last ?? undefined));
   const skipIds = approvableOf(skips).map((s) => s.id);
   const shown = skippedBody(skips, []);
   const item = flagCard(ctx, {
