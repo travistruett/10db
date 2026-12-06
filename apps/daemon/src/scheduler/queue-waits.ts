@@ -199,9 +199,11 @@ function fit(line: string): string {
   return line.length <= QUEUE_WAIT_LINE_MAX ? line : `${line.slice(0, QUEUE_WAIT_LINE_MAX - 1)}…`;
 }
 
-/** The batch states a run's batch never opens from, so a run waiting in it waits for ever. */
+/**
+ * The batch states a run's batch never opens from, so a run waiting in it waits for ever. A failed
+ * batch is not one: the builder's Retry on its card reopens it.
+ */
 const ENDED_BATCH: ReadonlySet<string> = new Set([
-  BatchState.Failed,
   BatchState.Abandoned,
   BatchState.Shipped,
   BatchState.Closed,
@@ -308,12 +310,15 @@ export const queueWait = {
    */
   copy: (batch: BatchDto | null, holders?: readonly CopyHolder[]): FoundWait => {
     const ended = batch !== null && ENDED_BATCH.has(batch.state);
+    const failed = batch !== null && batch.state === BatchState.Failed;
     const turn = holders === undefined ? null : copyTurnWords(holders);
     return {
       kind: QueueWaitKind.Copy,
-      line: ended
-        ? `on a batch that is ${batch.state.toLowerCase()} and will not open again`
-        : (turn ?? 'for its batch to open'),
+      line: failed
+        ? 'for you to retry its failed batch, on the batch’s card'
+        : ended
+          ? `on a batch that is ${batch.state.toLowerCase()} and will not open again`
+          : (turn ?? 'for its batch to open'),
       endless: ended,
       on: null,
     };
