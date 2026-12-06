@@ -19,6 +19,7 @@ import {
   NotFoundError,
   PrincipleDraft,
   ProposalKind,
+  requireHarness,
   QUESTION_CATEGORY_HINTS,
   QuestionCategory,
   BuilderOwns,
@@ -57,6 +58,8 @@ import {
 import {
   addPrerequisite,
   activeClaims,
+  getAccountRow,
+  getSession,
   countStepToolOps,
   dependencyWaits,
   findOpenByFoldKey,
@@ -176,11 +179,19 @@ import {
 import { queuedBehind } from './claim-deadlock-pairs';
 import { parkOnClaim } from './claim-parks';
 import { reportClaimDeadlock } from './claim-deadlock-report';
+import {
+  capabilityGapIn,
+  capabilityRefusal,
+  type GapCovers,
+  type GapTool,
+} from './capability-gaps';
+import { confirmCapabilityGap } from './capability-judge';
 import { ownerNamedIn, resolveLaneOwner } from './lane-owner';
 import { heldNote, overlappingNotNow } from './not-now-match';
 import { holdOnCard, readCardTextDependsOn } from './prerequisite-holds';
 import { findProposalRepeat, type ProposalRepeat } from './proposal-match';
 import type { Judge } from '../judge';
+import { capabilitiesOf } from '../sessions';
 import { createPlanToolHandlers, PLAN_TOOL_DESCRIPTIONS } from './plan-tools';
 import { judgeReportedRoutes, judgeStories } from './report-pages';
 import { scanOutbound } from '../stakeholders';
@@ -582,6 +593,58 @@ export function createToolHandlers(
     if (refusal !== null) throw new InvalidError(refusal);
   }
 
+  /** What already covers a request for a review, the gate or the builder in this run. */
+  function gapCovers(): GapCovers {
+    const { workstream } = context();
+    const review = workstream.steps.find((step) => step.role === StepRole.Review);
+    const session = getSession(db, sessionId);
+    const account = getAccountRow(db, session.accountId);
+    return {
+      reviewStep: review !== undefined,
+      otherReviewModel:
+        review !== undefined && review.model !== session.model ? review.model : null,
+      subagents: capabilitiesOf(
+        { kind: account.kind, harness: requireHarness(account) },
+        session.model,
+      ).subagents,
+    };
+  }
+
+  /**
+   * The words refusing a call whose lane-written text asks for what no lane or 10db can do, or null to let it
+   * through. The phrase table must find a gap and the judge confirm it; with no judge the table alone decides,
+   * except for `report_blocked`, where nothing is refused so a step that is really blocked still stops. A
+   * refusal posts a task notice, which is how a false one shows up, and records no tool op, so a replayed opId
+   * is judged again.
+   */
+  async function capabilityRefusalFor(
+    text: string,
+    tool: GapTool,
+    nothing: 'filed' | 'recorded',
+  ): Promise<string | null> {
+    const gap = capabilityGapIn(text, tool);
+    if (gap === null) return null;
+    const verdict = await confirmCapabilityGap(
+      { judge: deps.judge, logger: deps.log },
+      { text, gap, workstreamId },
+    );
+    if (verdict === 'denied' || (verdict === 'no_judge' && tool === 'report_blocked')) return null;
+    const { task } = context();
+    const words = capabilityRefusal(gap, gapCovers());
+    deps.state.write((ctx) => {
+      postNotice(ctx, {
+        tier: CardTier.Notice,
+        projectId: task.projectId,
+        taskId: task.id,
+        key: `capability-refused:${task.id}:${gap}`,
+        tone: 'info',
+        line: `${task.title}: a request no lane can do was refused`,
+        body: `A lane's ${tool} call was refused: ${words}\n\nWhat it wrote: ${text.slice(0, 400)}`,
+      });
+    });
+    return `${words} Nothing was ${nothing}.`;
+  }
+
   /**
    * Brings the base into the task's branch before the migrations hazard just granted counts, so a
    * migration the task generates is numbered after the base's latest. Null once it may have the hazard;
@@ -814,9 +877,17 @@ export function createToolHandlers(
               },
             )
           : Promise.resolve(null);
-      const repeatOf = Promise.all([ownerNamed, judged]).then(
-        ([owner, found]): ProposalRepeat | null =>
-          owner === null ? found : { kind: 'task', taskId: owner, callId: null },
+      // A prerequisite that asks for a review by another model, the full gate or the builder's answer is
+      // refused here: no lane or task can do it.
+      const gapRefused: Promise<string | null> =
+        input.kind === ProposalKind.NewTask && input.prerequisite === true
+          ? capabilityRefusalFor(`${input.title}\n${input.body}`, 'propose', 'filed')
+          : Promise.resolve(null);
+      const repeatOf = Promise.all([ownerNamed, judged, gapRefused]).then(
+        ([owner, found, refusal]): ProposalRepeat | null => {
+          if (refusal !== null) throw new InvalidError(refusal);
+          return owner === null ? found : { kind: 'task', taskId: owner, callId: null };
+        },
       );
       return repeatOf.then((repeat) =>
         deps.state.write((ctx) => {
@@ -1737,6 +1808,9 @@ export function createToolHandlers(
       const named = [input.taskId, input.branch, input.commit].filter((n) => n !== undefined);
       if (named.length !== 1)
         return refused('Name the prerequisite with exactly one of taskId, branch and commit.');
+      // Only what the lane wrote is checked: never the named task's own text, which the builder may have written.
+      const gapRefusal = await capabilityRefusalFor(input.why, 'wait_on_prerequisite', 'recorded');
+      if (gapRefusal !== null) return refused(gapRefusal);
       let prerequisiteId = input.taskId;
       if (prerequisiteId === undefined) {
         const ref =
@@ -1958,26 +2032,29 @@ export function createToolHandlers(
       );
     },
 
-    report_blocked: (input) => {
+    report_blocked: async (input) => {
       const away = deps.awayFor?.(sessionId);
       if (away === undefined)
-        return Promise.resolve({
+        return {
           ok: false,
           message: 'report_blocked is for tasks nobody is watching.',
-        });
+        };
       const skipped = listSkipsForWorkstream(db, workstreamId).some(
         (skip) => skip.kind !== SkipKind.Question,
       );
       if (!skipped)
-        return Promise.resolve({
+        return {
           ok: false,
           message: 'Nothing was skipped in this run; finish the step or hand off.',
-        });
+        };
+      // Refused only when a judge confirms the gap: with none, a step that is really blocked still stops.
+      const gapRefusal = await capabilityRefusalFor(input.reason, 'report_blocked', 'recorded');
+      if (gapRefusal !== null) return { ok: false, message: gapRefusal };
       away.block(input.reason);
-      return Promise.resolve({
+      return {
         ok: true,
         message: 'The step will end failed when this turn ends.',
-      });
+      };
     },
 
     write_handoff: async ({ opId, ...content }) => {
