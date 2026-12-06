@@ -61,6 +61,7 @@ import {
   BY_ANSWER,
   CardTier,
   decidedByBuilder,
+  decidedByRule,
   type InboxService,
 } from '../inbox';
 import type { Logger } from '../log';
@@ -355,25 +356,15 @@ export async function raiseSkippedCard(
       markListed(ctx, workstreamId, through, failed.id, configHead);
       return;
     }
-    const item = flagCard(ctx, {
+    // A listing with no call to run and no config to approve offers only Dismiss, which does no work: it is
+    // a status that shows in Activity and the night report, not an ask.
+    const tells = skipIds.length === 0 && !listsConfig;
+    const card = {
       projectId: row.projectId,
       workstreamId: null,
-      tier: CardTier.Ask,
       urgency: Urgency.Normal,
-      closesWhen: BY_ANSWER,
-      decision: decidedByBuilder(BuilderOwns.Guardrails),
       title: `Skipped while you were away: ${task.title}`,
       body: withEvals(ctx.tx, workstreamId, skippedBody(skips, written)),
-      options:
-        skipIds.length === 0
-          ? [DISMISS]
-          : [
-              ...runOptions(
-                skips,
-                followUpStart(sourceStateOf(ctx.tx, workstreamId)).kind === 'wait',
-              ),
-              DISMISS,
-            ],
       recommendation: null,
       detail: {
         [SKIPPED_DETAIL]: workstreamId,
@@ -381,7 +372,33 @@ export async function raiseSkippedCard(
         ...(listsConfig ? { [CONFIG_DETAIL]: true } : {}),
       },
       foldKey: `skipped:${workstreamId}:${through ?? 'none'}:${configHead ?? 'none'}`,
-    });
+    };
+    const item = tells
+      ? flagCard(ctx, {
+          ...card,
+          tier: CardTier.Status,
+          closesWhen: {
+            by: 'withdrawn',
+            when: 'the task finishes or is abandoned (closeFinishedSkippedCards)',
+          },
+          decision: decidedByRule(),
+        })
+      : flagCard(ctx, {
+          ...card,
+          tier: CardTier.Ask,
+          closesWhen: BY_ANSWER,
+          decision: decidedByBuilder(BuilderOwns.Guardrails),
+          options:
+            skipIds.length === 0
+              ? [DISMISS]
+              : [
+                  ...runOptions(
+                    skips,
+                    followUpStart(sourceStateOf(ctx.tx, workstreamId)).kind === 'wait',
+                  ),
+                  DISMISS,
+                ],
+        });
     markListed(ctx, workstreamId, through, item.id, configHead);
   });
 }

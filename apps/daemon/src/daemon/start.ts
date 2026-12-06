@@ -1605,6 +1605,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     log: logger,
     dir: join(opts.dataDir, 'night-reports'),
     machineLaneCap: () => capacitySettings(state.db).machineLaneCap,
+    notice: (input) => {
+      inbox.notice(input);
+    },
   });
   // Holds that pause work and end by themselves show as a line in the app's header, not as Inbox cards.
   const status = createStatusService({
