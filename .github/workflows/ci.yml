@@ -85,7 +85,6 @@ jobs:
           # tests/repo runs here: the hook and policy tests spawn gitleaks, actionlint, zizmor and
           # lefthook, and mise-action creates shims only for installed tools.
           install_args: node pnpm gitleaks actionlint zizmor lefthook
-      - run: pnpm install --frozen-lockfile
       # Vitest's module cache is keyed by file content and invalidated by the lockfile; a miss only
       # costs the transform it would have done anyway.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -93,6 +92,7 @@ jobs:
           path: node_modules/.vitest-cache
           key: vitest-${{ matrix.shard }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
           restore-keys: vitest-${{ matrix.shard }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - run: pnpm install --frozen-lockfile
       - run: bash scripts/gate.sh
       - if: failure()
         run: for f in .gate/*.log; do echo "::group::$f"; cat "$f"; echo "::endgroup::"; done
