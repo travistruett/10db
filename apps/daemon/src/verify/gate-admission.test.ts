@@ -1,11 +1,14 @@
+import { mintId } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { admitGate, HEAVY_GATE_SECONDS, type GateCost } from './gate-admission';
 import { createGateSlots, type GateSlot } from './gate-slots';
 
-const light: GateCost = { projectId: 'a', wallSeconds: 60 };
-const lightElsewhere: GateCost = { projectId: 'b', wallSeconds: 90 };
-const heavy: GateCost = { projectId: 'b', wallSeconds: HEAVY_GATE_SECONDS };
-const unmeasured: GateCost = { projectId: 'b', wallSeconds: null };
+const projectA = mintId('Project');
+const projectB = mintId('Project');
+const light: GateCost = { projectId: projectA, wallSeconds: 60 };
+const lightElsewhere: GateCost = { projectId: projectB, wallSeconds: 90 };
+const heavy: GateCost = { projectId: projectB, wallSeconds: HEAVY_GATE_SECONDS };
+const unmeasured: GateCost = { projectId: projectB, wallSeconds: null };
 const calm = { cores: 10, load: 3 };
 
 describe('admitGate', () => {

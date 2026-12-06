@@ -4,7 +4,7 @@ import type { ProjectId } from '@10db/contracts';
 /** What a gate is expected to cost the machine, for deciding whether it may run beside another. */
 export interface GateCost {
   /** The project the gate belongs to; two gates of one project never run together. */
-  readonly projectId: string;
+  readonly projectId: ProjectId;
   /**
    * Typical wall seconds of a passing run of the same command in the project, the units the history is
    * recorded in. Null with no passing run recorded.
