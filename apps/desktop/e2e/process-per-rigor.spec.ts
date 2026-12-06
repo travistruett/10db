@@ -105,6 +105,10 @@ test('a rigor row shows its process in its drawer, and an edit changes the row h
     drawer.getByRole('radiogroup', { name: 'Review Rounds' }).getByRole('radio', { name: '1' }),
   ).toBeChecked();
 
+  // Settings search finds a setting in the other scope and opens its section.
+  await drawer.getByRole('button', { name: 'Done' }).click();
+  await expect(drawer).toBeHidden();
+
   // Every kind fails at the review limit, so a kind has no switch for it.
   await main.getByRole('tab', { name: 'Kinds' }).click();
   await page.getByRole('button', { name: 'Add Kind' }).click();
@@ -113,9 +117,6 @@ test('a rigor row shows its process in its drawer, and an edit changes the row h
   await expect(kindDrawer.getByRole('switch', { name: 'Fails at the Round Limit' })).toHaveCount(0);
   await page.keyboard.press('Escape');
 
-  // Settings search finds a setting in the other scope and opens its section.
-  await drawer.getByRole('button', { name: 'Done' }).click();
-  await expect(drawer).toBeHidden();
   const search = page.getByRole('textbox', { name: 'Search settings' });
   await search.fill('base branch');
   await page.getByRole('button', { name: /^Base Branch/ }).click();
