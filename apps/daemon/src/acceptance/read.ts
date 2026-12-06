@@ -7,6 +7,7 @@ import {
   MeasurementKind,
   measurementOf,
   NOT_MET_NOTE,
+  ownedMeasureOf,
   UNCLEAR_NOTE,
   UNREAD_NOTE,
   type AcceptanceCriterionResult,
@@ -17,6 +18,9 @@ import { proofNeedsHands } from './hands';
 const FLOOR_MIN = 0.5;
 
 const ACCEPTED_NOTE = 'accepted by the builder';
+
+/** What a criterion 10db times itself reads before its change lands. */
+const OWNED_MEASURE_NOTE = '10db measures this at landing';
 
 /** What `unasked` says when the check saw only a likelihood of unrequested behaviour, never what it is. */
 export const UNASKED_NO_DETAIL = "The change may do something the task didn't ask for.";
@@ -100,7 +104,8 @@ function unmeasuredNote(criterion: string, report: string | null): string | null
  * - unclear, and settling it needs the builder's product call (`product` at the floor): a product call.
  * A missing `desk` or `product` answer sets nothing.
  *
- * Before any of that, a criterion that asks for a measurement and is not accepted reads not met, whatever the
+ * Before any of that, a criterion that bounds the landing's own check (`ownedMeasureOf`) reads unread: 10db times it
+ * at landing. A criterion that asks for another measurement and is not accepted reads not met, whatever the
  * judge said, unless the build's report records its values, method and place.
  */
 export function readAcceptance(input: {
@@ -129,6 +134,9 @@ export function readAcceptance(input: {
   return input.criteria.map((criterion) => {
     if (input.accepted.has(criterion))
       return result(criterion, AcceptanceVerdict.Met, ACCEPTED_NOTE);
+    // A duration of the landing's own check is timed by 10db when the change lands, so no lane or judge reads it.
+    if (input.measurements !== null && ownedMeasureOf(criterion) !== null)
+      return result(criterion, AcceptanceVerdict.Unread, OWNED_MEASURE_NOTE);
     const unmeasured =
       input.measurements === null ? null : unmeasuredNote(criterion, input.measurements.report);
     if (unmeasured !== null) {

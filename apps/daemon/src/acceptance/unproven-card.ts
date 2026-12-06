@@ -10,6 +10,9 @@ import {
 import { fixRoundOf, getWorkstreamRow, unprovenFollowUpOf, type WriteContext } from '@10db/db';
 import { CardTier, decidedByBuilder, flagCard, OutOfMovesKind, outOfMovesFields } from '../inbox';
 
+/** Why the card is raised: the fix tasks are spent, the fix was cancelled, or a measurement was not met at landing. */
+export type UnprovenWhy = 'rounds_spent' | 'fix_cancelled' | 'measured';
+
 /** One card per run and round, so a fix cancelled after Spend More Attempts raises a new one. */
 export const unprovenCardKey = (workstreamId: WorkstreamId, round: number): string =>
   `unproven:${workstreamId}:${String(round)}`;
@@ -21,12 +24,13 @@ function titleOf(input: {
   readonly taskTitle: string;
   readonly results: readonly AcceptanceCriterionResult[];
   readonly attempts: number;
-  readonly why: 'rounds_spent' | 'fix_cancelled';
+  readonly why: UnprovenWhy;
 }): string {
   const first = clipText(input.results[0]?.criterion ?? input.taskTitle, TITLE_ROOM);
   const task = clipText(input.taskTitle, TITLE_ROOM);
-  if (input.why === 'fix_cancelled') return `The fix for "${first}" on ${task} was cancelled`;
   const more = input.results.length > 1 ? ` and ${String(input.results.length - 1)} more` : '';
+  if (input.why === 'measured') return `10db measured "${first}"${more} on ${task}: not met`;
+  if (input.why === 'fix_cancelled') return `The fix for "${first}" on ${task} was cancelled`;
   return `10db couldn't prove "${first}"${more} on ${task} after ${String(input.attempts)} attempts`;
 }
 
@@ -43,7 +47,7 @@ export function raiseUnprovenOutOfMoves(
     readonly taskTitle: string;
     readonly results: readonly AcceptanceCriterionResult[];
     readonly attempts: number;
-    readonly why: 'rounds_spent' | 'fix_cancelled';
+    readonly why: UnprovenWhy;
   },
 ): void {
   const round =
@@ -56,10 +60,11 @@ export function raiseUnprovenOutOfMoves(
     workstreamId: input.workstreamId,
     subject: input.taskTitle,
   });
-  const lead =
-    input.why === 'fix_cancelled'
-      ? 'The fix task for these checks was cancelled, so they are still unproven:'
-      : `10db filed fix tasks for these checks, and they are still unproven after ${String(input.attempts)} attempts:`;
+  const lead = {
+    fix_cancelled: 'The fix task for these checks was cancelled, so they are still unproven:',
+    rounds_spent: `10db filed fix tasks for these checks, and they are still unproven after ${String(input.attempts)} attempts:`,
+    measured: 'These measurements are not met by the numbers taken when the change landed:',
+  }[input.why];
   flagCard(ctx, {
     projectId: input.projectId,
     workstreamId: input.workstreamId,

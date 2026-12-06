@@ -3,6 +3,7 @@ import {
   CriterionStanding,
   deferredProof,
   EvidenceKind,
+  ownedMeasureOf,
   StepRole,
   TaskStatus,
   Verdict,
@@ -39,6 +40,7 @@ export function provableCriteria(criteria: readonly string[]): string[] {
 
 /**
  * The provable criteria `results` leave unread: absent from them or read as unread, and not accepted by the builder.
+ * A criterion 10db times at landing is never one: no read before the landing can settle it.
  */
 export function unreadProvable(input: {
   readonly criteria: readonly string[];
@@ -49,6 +51,7 @@ export function unreadProvable(input: {
   return provableCriteria(input.criteria).filter(
     (c) =>
       !input.accepted.has(c) &&
+      ownedMeasureOf(c) === null &&
       (read.get(c) ?? AcceptanceVerdict.Unread) === AcceptanceVerdict.Unread,
   );
 }

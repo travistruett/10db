@@ -270,6 +270,44 @@ test('a product call reads as the builder’s call, and an unproven out of moves
   await page.getByRole('radio', { name: /Give Up/ }).click();
   await page.getByRole('button', { name: /^Send Answer/ }).click();
   await expect(unprovenRow).toHaveCount(0);
+
+  // A measurement 10db timed at landing and found over its bound: the card shows the numbers, not attempts.
+  const measured =
+    '10db measured "The full gate finishes in under 15 minutes" on Speed up the gate: not met';
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-question-card.ts',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({
+        projectId,
+        title: measured,
+        body: 'Seeded for the measurement check.',
+        unproven: {
+          criteria: [
+            'The full gate finishes in under 15 minutes: the full check took 20m 0s, limit 15m 0s, on abcdef012',
+          ],
+          attempts: 1,
+          measured: true,
+        },
+      }),
+    ],
+    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  );
+  await page.goto(inboxUrl(''));
+  const measuredRow = rowsOf(page).filter({ hasText: measured });
+  await measuredRow.click();
+  await page.getByRole('button', { name: 'Details' }).click();
+  await expect(
+    page
+      .getByRole('region', { name: 'Details' })
+      .getByText('the full check took 20m 0s, limit 15m 0s'),
+  ).toBeVisible();
+  await page.getByRole('radio', { name: /Give Up/ }).click();
+  await page.getByRole('button', { name: /^Send Answer/ }).click();
+  await expect(measuredRow).toHaveCount(0);
 });
 
 test('a builder card opens with its four lines and plain buttons, on the desktop and a phone', async ({

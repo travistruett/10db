@@ -19,6 +19,7 @@ import {
   insertInboxItem,
   insertTask,
   insertWorkstream,
+  listEvidence,
   listInbox,
   listQaChecklist,
   seedProject,
@@ -227,6 +228,70 @@ describe('the sweep of changes that landed', () => {
     for (const id of chain().slice(0, 3))
       expect(getTask(state.db, id).acceptanceCriteria).not.toContain(LANE);
     expect(getTask(state.db, task.id).acceptanceCriteria).toEqual([HANDS]);
+  });
+
+  // Value: protects=a measurement criterion is credited only by 10db's numbers at landing;
+  // fails_when=an owned criterion over its bound reads met, or a measurement not met files a fix task
+  // instead of one card; why_new=the landing sweep decides credit (core); no_claim=lane-measured numbers
+  // are true
+  it('reads an owned measurement at landing: over its bound writes one row and one card, no fix task', () => {
+    const GATE = 'The full gate finishes in under 15 minutes';
+    const project = seedProject(base);
+    const task = base.write((ctx) =>
+      insertTask(ctx, project.id, {
+        title: 'Speed up the gate',
+        acceptanceCriteria: [GATE],
+        areas: ['api'],
+      }),
+    ).value;
+    const run = landRun(task.id, GATE);
+    base.write((ctx) =>
+      insertEvidence(ctx, {
+        workstreamId: run,
+        kind: EvidenceKind.Landing,
+        command: null,
+        exitCode: null,
+        summary: 'Landed',
+        logPath: null,
+        commitShas: ['abcdef0123456789'],
+        detail: {
+          route: 'copy',
+          landedSha: 'abcdef0123456789',
+          checkedSha: 'abcdef0123456789',
+          matchesCheck: true,
+          approvedSha: null,
+          workTip: null,
+          check: {
+            head: null,
+            baseTip: null,
+            tree: null,
+            durationMs: 1_200_000,
+            queuedMs: null,
+            timedOut: false,
+            phases: null,
+            flaky: [],
+            quarantined: [],
+          },
+          checkGreen: true,
+          pr: null,
+          verified: true,
+          unverifiedWhy: null,
+        },
+      }),
+    );
+    expect(sweep(run)).toEqual({ steps: 0, followUps: 0, cards: 1 });
+    expect(sweep(run)).toEqual({ steps: 0, followUps: 0, cards: 0 });
+    const rows = listEvidence(state.db, run).filter((e) => e.kind === EvidenceKind.Acceptance);
+    const last = rows.at(-1);
+    expect(rows).toHaveLength(2);
+    expect(last?.kind === EvidenceKind.Acceptance ? last.detail : null).toMatchObject({
+      atLanding: true,
+      reviewFollows: false,
+      criteria: [{ criterion: GATE, verdict: AcceptanceVerdict.NotMet }],
+    });
+    expect(unprovenCards()).toHaveLength(1);
+    expect(unprovenCards()[0]?.body).toContain('the full check took 20m 0s, limit 15m 0s');
+    expect(followUpChainOf(state.db, task.id)).toHaveLength(1);
   });
 
   it('still files a fix for a landed run whose last acceptance read was a send-back', () => {

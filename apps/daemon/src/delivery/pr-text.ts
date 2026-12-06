@@ -249,6 +249,8 @@ export interface MeasuredCriterion {
   readonly task: string;
   readonly criterion: string;
   readonly record: MeasurementRecord | null;
+  /** 10db times it itself when the change lands, so no session records it. */
+  readonly byTenDb?: boolean;
 }
 
 /** A session's words on one line, unable to close the section's markers. */
@@ -278,7 +280,7 @@ function measurementsSection(measured: readonly MeasuredCriterion[]): string {
   const blocks = measured.map((m) =>
     [
       `**${recorded(m.criterion)}**${severalTasks ? ` (${recorded(m.task)})` : ''}`,
-      ...recordLines(m.record),
+      ...(m.byTenDb === true ? ['- Measured by 10db at landing'] : recordLines(m.record)),
     ].join('\n'),
   );
   return [
