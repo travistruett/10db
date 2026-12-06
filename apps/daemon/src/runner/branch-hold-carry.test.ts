@@ -6,6 +6,7 @@ import {
   getWorkstream,
   getWorkstreamRow,
   listWorkstreams,
+  patchWorkstream,
   transitionBatch,
   transitionWorkstream,
 } from '@10db/db';
@@ -82,5 +83,60 @@ describe('carrying a held run into a new batch', () => {
     expect(carried.attempt).toBe(2);
     expect(carried.steps.map((s) => s.role)).toEqual(run.steps.map((s) => s.role));
     expect(carried.nextAction).toEqual({ kind: 'start' });
+  });
+
+  // Value: protects=a plan answer's step move reaches a held plan run only when the run moves; fails_when=an
+  // answer whose carry did not start (a failure, or a restart before it) leaves the held row already on Build,
+  // so the next Approve skips Build; why_new=escaped bug: review round 1 of the plan-approval hold;
+  // no_claim=the in-place path or the send-back note.
+  it('leaves a held plan run on its plan step until its carry starts', async () => {
+    const first = h.starter.startTask(h.addTask('Beta').id);
+    await h.jobs.idle();
+    const [run] = listWorkstreams(h.store.db, { batchId: first.id });
+    const step = run?.steps[0];
+    if (!run || !step) throw new Error('no run');
+    const planned = [
+      { ...step, role: 'plan', status: 'done' },
+      { ...step, role: 'implement', status: 'pending' },
+    ] as typeof run.steps;
+    const building = planned.map((x, i) => (i === 1 ? { ...x, status: 'running' as const } : x));
+    h.state.write((ctx) => {
+      const card = raiseHeldCard(ctx, getWorkstreamRow(ctx.tx, run.id), 'The plan is ready.');
+      transitionWorkstream(ctx, run.id, {
+        to: WorkstreamState.Held,
+        fence: null,
+        patch: { nextAction: { kind: 'plan_approval', inboxId: card.id } },
+        reason: 'waiting on its branch for the builder to approve the plan',
+      });
+      patchWorkstream(ctx, run.id, null, { steps: planned, stepIndex: 0 });
+      transitionBatch(ctx, first.id, { to: 'SHIPPING' });
+      transitionBatch(ctx, first.id, { to: 'SHIPPED' });
+    });
+    const approve = () =>
+      h.state.write((ctx) =>
+        requeueHeld(
+          { starter: h.starter, onLaneFreed: () => undefined, onCarryFailed: () => undefined },
+          ctx,
+          run.id,
+          { kind: 'start' },
+          'the builder approved the plan',
+          0,
+          { steps: building, stepIndex: 1 },
+        ),
+      );
+
+    // The first answer commits and its carry never starts (a restart, or startTask throwing).
+    approve();
+    expect(getWorkstream(h.store.db, run.id)).toMatchObject({ state: 'HELD', stepIndex: 0 });
+
+    // The next answer carries the run on at Build.
+    approve()();
+    await h.jobs.idle();
+    const carried = getWorkstream(
+      h.store.db,
+      getTask(h.store.db, run.taskId).workstreamId ?? run.id,
+    );
+    expect(carried.id).not.toBe(run.id);
+    expect(carried.stepIndex).toBe(1);
   });
 });

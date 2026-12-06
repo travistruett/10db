@@ -1711,7 +1711,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           projectId: row.projectId,
           taskTitle: getTask(ctx.tx, row.taskId).title,
           plan: planOf(row),
-          reason: `Your answer could not carry this task on: ${error instanceof Error ? error.message : String(error)}`,
+          reason: `the last answer could not carry this task on (${error instanceof Error ? error.message : String(error)})`,
         });
         patchWorkstream(ctx, id, null, { nextAction: { kind: 'plan_approval', inboxId: card.id } });
         return;
@@ -1904,8 +1904,8 @@ export function createRunner(opts: RunnerOptions): Runner {
     } = {},
   ): void {
     const reason = failure.reason;
-    // A workstream waiting for the builder reaches FAILED through VERIFYING, as it reaches DONE.
-    if (row.state === S.WaitingHuman)
+    // A workstream waiting for the builder, or held, reaches FAILED through VERIFYING, as it reaches DONE.
+    if (row.state === S.WaitingHuman || row.state === S.Held)
       transitionWorkstream(ctx, id, { to: S.Verifying, fence, reason });
     transitionWorkstream(ctx, id, {
       to: S.Failed,
@@ -2946,19 +2946,6 @@ export function createRunner(opts: RunnerOptions): Runner {
     const to = row.stepIndex + 1;
     const next = row.steps[to];
     if (!next) throw new ConflictError(`Workstream ${row.id} has no step to start after its plan`);
-    // The step moves while the run is still held; `requeueHeld` then queues it in place or carries it.
-    patchWorkstream(ctx, row.id, null, {
-      steps: advanceSteps(row.steps, row.stepIndex, to, entryFor(ctx, row.id)),
-      stepIndex: to,
-      model: next.model,
-      effort: next.effort,
-    });
-    ctx.emit({
-      type: EventType.StepChanged,
-      entityType: 'workstream',
-      entityId: row.id,
-      data: { stepIndex: to, role: next.role },
-    });
     // The plan send-backs were the builder's; Build starts with its whole gate budget.
     return requeueHeld(
       heldDeps,
@@ -2967,6 +2954,10 @@ export function createRunner(opts: RunnerOptions): Runner {
       carryingUndelivered(ctx.tx, row.id, actionEntering(ctx, row, to)),
       'the builder approved the plan',
       0,
+      {
+        steps: advanceSteps(row.steps, row.stepIndex, to, entryFor(ctx, row.id)),
+        stepIndex: to,
+      },
     );
   }
 
@@ -9272,8 +9263,6 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (!target) throw new ConflictError(`Workstream ${id} has no plan step to run again`);
       if (attempt > opts.limits.maxFixAttempts) {
         const reason = `The builder sent the plan back ${String(attempt)} times, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${note}`;
-        // A held run reaches FAILED through VERIFYING, as a waiting one does.
-        transitionWorkstream(ctx, id, { to: S.Verifying, fence: null, reason });
         failIn(
           ctx,
           id,
@@ -9307,18 +9296,6 @@ export function createRunner(opts: RunnerOptions): Runner {
       );
       if (up.moved && target.profileId)
         recordProfileOutcome(ctx, target.profileId, { firstPass: false, escalated: true });
-      patchWorkstream(ctx, id, null, {
-        steps: sendBackSteps(row.steps, row.stepIndex, targetIndex, up.step, entryFor(ctx, id)),
-        stepIndex: targetIndex,
-        model: up.step.model,
-        effort: up.step.effort,
-      });
-      ctx.emit({
-        type: EventType.StepChanged,
-        entityType: 'workstream',
-        entityId: id,
-        data: { stepIndex: targetIndex, role: target.role, sentBackBy: 'builder' },
-      });
       return requeueHeld(
         heldDeps,
         ctx,
@@ -9330,6 +9307,10 @@ export function createRunner(opts: RunnerOptions): Runner {
         }),
         'the builder sent the plan back',
         attempt,
+        {
+          steps: sendBackSteps(row.steps, row.stepIndex, targetIndex, up.step, entryFor(ctx, id)),
+          stepIndex: targetIndex,
+        },
       );
     },
     approveCheck(ctx, id) {
@@ -9393,7 +9374,6 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (attempt > opts.limits.maxFixAttempts) {
         // The builder keeps sending the same run back with nothing changing: the failure card takes over.
         const reason = `The builder sent the work back ${String(attempt)} times, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${how.note}`;
-        transitionWorkstream(ctx, id, { to: S.Verifying, fence: null, reason });
         failIn(ctx, id, null, row, { kind: WorkstreamFailure.RetryLimit, reason });
         return () => {
           flagFailed(row, reason, undefined, undefined, true);
