@@ -1178,19 +1178,7 @@ function holdReasons(
     .orderBy(asc(schema.events.seq))
     .all();
   // A later hold overrides an earlier one.
-  const reasons = new Map(changes.flatMap((c) => (c.reason === null ? [] : [[c.id, c.reason]])));
-  // A run that ended holding only its branch says which card it waits on.
-  for (const run of runs) {
-    if (run?.state !== WorkstreamState.Held) continue;
-    if (run.nextAction.kind !== 'held' && run.nextAction.kind !== 'plan_approval') continue;
-    const card = db
-      .select({ title: schema.inboxItems.title })
-      .from(schema.inboxItems)
-      .where(eq(schema.inboxItems.id, run.nextAction.inboxId))
-      .get();
-    if (card !== undefined) reasons.set(run.id, `Waits on your answer to ${card.title}`);
-  }
-  return reasons;
+  return new Map(changes.flatMap((c) => (c.reason === null ? [] : [[c.id, c.reason]])));
 }
 
 /** The facts of one task, read with a few queries of its own. */

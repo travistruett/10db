@@ -9,6 +9,6 @@ Startup recovery (`recover.ts`) runs once, before the scheduler. Its rules for w
   restart. A run found STARTING again at the next one is held with one card (`inbox/start-hold-card.ts`); a clean
   shutdown clears the list. `startTask` closes the card when it queues the held run again.
 - A HELD run with next action `held` (it ended holding only its branch) is kept and charged no attempt. Its card is
-  raised again when it was closed unanswered (a withdrawn one-way-door question becomes a held card naming it), and
+  raised again when it was closed for any reason, an answer whose carry never wrote its run included (a withdrawn one-way-door question becomes a held card naming it), and
   `yieldClaimsWhileWaiting` runs again since the restart may have found its tree clean.
 - A run left in `WAITING_HUMAN` by an earlier daemon is upgraded at start, in one write before any other path reads it (`upgradeWaitingRun`): with an open `question` card it becomes `held` (`one_way_door`) on that card, taking the provider session from its `answer` or `resume`; `builder_review` and `plan_approval` become `HELD` keeping their action and card (raised again when closed); a pass page and `base_red` are left; any other action is left to its owner with one warn log. Claims go through `yieldClaimsWhileWaiting`, so uncommitted files stay the run's.
