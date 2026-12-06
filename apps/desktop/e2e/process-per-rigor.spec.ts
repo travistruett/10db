@@ -148,7 +148,9 @@ test('a Critical task waits for the plan to be approved, then builds and finishe
 
   // A held run holds no lane: the board says what the task waits on.
   await page.goto('/board');
-  await expect(page.getByText('Waits on you: answer its card in the Inbox').first()).toBeVisible();
+  await expect(
+    page.getByText(`Waiting on your answer to "Plan ready for you to approve: ${title}"`).first(),
+  ).toBeVisible();
   await openPage(page, '/inbox', projectId);
   await openPlanCard(page, title, planText);
 
