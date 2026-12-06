@@ -142,7 +142,7 @@ test('routes a question to someone outside Slack from its card, and the table sh
   await reviewLinks.getByRole('button', { name: 'Connect This Mac' }).click();
   await expect(reviewLinks.getByText(/http works only for a router on this Mac/)).toBeVisible();
   // The bar's sharing icon shows once Tailscale is there to read, and its card holds the Share switch, off. Whether
-  // the switch waits on the certificate depends on whether inbox.spec asked for one first in this shard's daemon.
+  // the switch waits on the certificate depends on whether inbox-phone.spec asked for one first in this shard's daemon.
   await page.getByRole('button', { name: /^Remote access: (not set up|off)$/ }).click();
   const remoteCard = page.getByRole('group', { name: 'Remote access' });
   await expect(remoteCard.getByRole('switch', { name: 'Remote access' })).not.toBeChecked();
