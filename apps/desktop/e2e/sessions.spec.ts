@@ -653,6 +653,8 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   page,
   request,
 }) => {
+  // Seven plan rounds against the real daemon take 1.4 to 2 minutes on CI's webkit shard, at the default limit.
+  test.setTimeout(300_000);
   const projectId = await createProject(request, 'sessions-plan', [
     { name: 'repo', globs: ['**'], role: 'page', route: '/people' },
   ]);
