@@ -579,17 +579,19 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     ).entries;
   const yoursBefore = await readYours();
   await page.goto('/settings/all-watchpoints');
-  await page
-    .getByRole('radiogroup', { name: 'When Prompts matches' })
-    .getByText('Ask', { exact: true })
-    .click();
+  // When It Matches is a select whose options say what each mode gets you.
+  await page.getByRole('combobox', { name: 'When Prompts matches' }).click();
+  await expect(page.getByRole('option', { name: /^Hold/ })).toContainText(
+    'the merge waits for your answer',
+  );
+  await page.getByRole('option', { name: /^Ask/ }).click();
   await expect
     .poll(async () => (await readYours()).find((w) => w.key === 'prompts')?.loudness)
     .toBe('ask');
   // The row says where its hits go, what it cost in 14 days, and offers the opt-in to card only on risky changes.
   const promptsRow = page.getByRole('row', { name: /Prompts/ });
   await expect(promptsRow.getByTestId('ladder-where')).toHaveText(
-    'Ask me: its own card in the Inbox',
+    'A card in your Inbox. The task doesn’t wait for it.',
   );
   await expect(promptsRow.getByTestId('ladder-cost')).toContainText(/card/);
   // Prompts has no risky-or-additive rule table, so it offers no switch; Migrations does.
@@ -606,29 +608,31 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     .getByRole('navigation', { name: 'Settings sections' })
     .getByRole('link', { name: 'Watchpoints', exact: true })
     .click();
-  const promptsHere = page.getByRole('radiogroup', { name: 'When Prompts matches' });
+  const promptsHere = page.getByRole('combobox', { name: 'When Prompts matches' });
   // A row that follows All Projects shows All Projects' choice; there is no separate Default.
-  await expect(promptsHere.getByRole('radio', { name: 'Ask', exact: true })).toBeChecked();
+  await expect(promptsHere).toHaveValue('Ask');
   // The Matches column counts what each watchpoint covers in the checkout: the run's file landed under Greetings.
   await expect(
     page.getByRole('row', { name: /Greetings/ }).getByText(/^[1-9]\d* files?$/),
   ).toBeVisible();
   // The project's Review watchpoint says where its hits go.
   const reviewRow = page.getByRole('row', { name: /Greeting Check/ });
-  await expect(reviewRow.getByRole('radio', { name: 'Review', exact: true })).toBeChecked();
-  await expect(reviewRow.getByTestId('ladder-where')).toContainText(
-    'a fresh reviewer checks it; you get a card only if it doubts',
+  await expect(reviewRow.getByRole('combobox')).toHaveValue('Review');
+  await expect(reviewRow.getByTestId('ladder-where')).toHaveText(
+    'A fresh reviewer checks it. You get a card only if it doubts.',
   );
   await reviewRow.screenshot({
     path: resolve(E2E_DIR, 'review-row.png'),
   });
   await expectAccessible(page, 'project watchpoints, dark');
-  await promptsHere.getByText('Off', { exact: true }).click();
+  await promptsHere.click();
+  await page.getByRole('option', { name: /^Off/ }).click();
   await expect
     .poll(async () => (await readHere()).find((e) => e.key === 'prompts'))
     .toEqual({ key: 'prompts', off: true });
   // Picking All Projects' choice again goes back to following it.
-  await promptsHere.getByText('Ask', { exact: true }).click();
+  await promptsHere.click();
+  await page.getByRole('option', { name: /^Ask/ }).click();
   await expect.poll(async () => (await readHere()).some((e) => e.key === 'prompts')).toBe(false);
   // The project page changed only the project's entries: your list is as All Projects left it.
   expect((await readYours()).find((w) => w.key === 'prompts')?.loudness).toBe('ask');
@@ -755,11 +759,11 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   const lookTitle = page.getByText(`Greetings, Greeting Doubt: ${TASK}`);
   await lookTitle.first().click();
   // The doubting Review watch is on the same card, led by the reviewer's words; the cleared one is not.
+  const doubt = page.getByRole('region', { name: 'Reviewer on Greeting Doubt' });
+  await expect(doubt).toContainText('Reviewer is not sure');
+  await expect(doubt.getByText('Unsure the greeting wording is friendly.')).toBeVisible();
   await expect(
-    page.getByText('Reviewer is not sure. Unsure the greeting wording is friendly.').first(),
-  ).toBeVisible();
-  await expect(
-    page.getByText('The text reads curt; check it against the voice guide.').first(),
+    doubt.getByText('The text reads curt; check it against the voice guide.'),
   ).toBeVisible();
   // The bar says what the answers do; the card's body already names the areas.
   await expect(
@@ -806,7 +810,7 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await open(page, 'Inbox');
   await page.getByRole('button', { name: /^Open the Report/ }).click();
   await expect(page.getByText('Greeting Check').first()).toBeVisible();
-  await expect(page.getByText(/Reviewer: clean\. Only adds a greeting file\./)).toBeVisible();
+  await expect(page.getByText('Reviewer cleared it: Only adds a greeting file.')).toBeVisible();
   await page.screenshot({
     path: resolve(E2E_DIR, 'review-cleared.png'),
   });

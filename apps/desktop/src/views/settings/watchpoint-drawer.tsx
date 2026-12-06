@@ -24,6 +24,7 @@ import {
 import { useEffect, useState } from 'react';
 import { useJudgeStatus } from '../../daemon/judge-queries';
 import { SurfaceDrawer } from '../../shell/surface-drawer';
+import { rungOf } from './watchpoint-ladder';
 import { LoudnessControl } from './watchpoint-loudness';
 import { lines } from './list-drafts';
 import { PathMeanings } from './table-cells';
@@ -328,10 +329,7 @@ export function WatchpointDrawer({
             change({ knowledge });
           }}
         />
-        <Input.Wrapper
-          label="When It Matches"
-          description="Show puts it in the task's For You and the pull request. Ask also leaves one Inbox card per task. Hold holds the pull request until you answer Merge."
-        >
+        <Input.Wrapper label="When It Matches">
           <LoudnessControl
             mt={6}
             size="sm"
@@ -341,6 +339,9 @@ export function WatchpointDrawer({
               change({ loudness });
             }}
           />
+          <Text size="xs" c="dimmed" mt={6}>
+            {rungOf(draft.loudness)?.gets}
+          </Text>
         </Input.Wrapper>
         {invalid ? (
           <Alert color="red" title="Check the watchpoint">

@@ -187,7 +187,9 @@ describe('code layout', () => {
       'inbox-empty.tsx': "an empty list's Clear Filters",
       'inbox-row-item.tsx': "a list row's Dismiss, over the row",
       'pass-ready-row.tsx': "a pass's pages, each with its own Commit on its line",
-      'report-view.tsx': 'the Report is a summary, not a card: its lines link to a card or a task',
+      'report-parts.tsx':
+        "the Report's lines, each with one Open Card or View Task, not a card's answers",
+      'report-view.tsx': "the Report's Back to Inbox and Mark Read, in its title row",
       'stakeholder-extras.tsx':
         'Copy for, Reply To and Withdraw, each beside the message it acts on',
       'system-card-list.tsx': "10db's own cards, never answered: each fix sits by its reason",

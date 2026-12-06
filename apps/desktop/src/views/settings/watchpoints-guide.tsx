@@ -1,5 +1,8 @@
+import { WatchpointLoudness } from '@10db/contracts';
+import type { ReactNode } from 'react';
 import { PageGuide, type PageGuideHandle } from '../../shell/page-guide';
 import { HelpHint, type HelpOption } from './help-hint';
+import { LADDER, OFF_RUNG } from './watchpoint-ladder';
 import {
   ChangedFilePicture,
   FoldChip,
@@ -60,19 +63,18 @@ export function WatchpointsGuide({
   );
 }
 
-const SHOW: HelpOption = {
-  label: 'Show',
-  line: "The change waits in the task's For You and its pull request.",
-  picture: <FoldChip loudness="Show" />,
+/** The stills beside the rungs that leave something to see: Show's fold and Ask's card. */
+const PICTURES: Partial<Record<WatchpointLoudness, ReactNode>> = {
+  [WatchpointLoudness.Show]: <FoldChip loudness="Show" />,
+  [WatchpointLoudness.Ask]: <LookChip />,
 };
 
-const ASK: HelpOption = {
-  label: 'Ask',
-  line: 'Show, and one Look card in the Inbox for each task.',
-  picture: <LookChip />,
-};
+const RUNGS: readonly HelpOption[] = LADDER.map((rung) => {
+  const picture = PICTURES[rung.value];
+  return { label: rung.label, line: rung.gets, ...(picture === undefined ? {} : { picture }) };
+});
 
-/** The When It Matches column's card: every option the control offers, and what each does. */
+/** The When It Matches column's card: every mode the control offers, quietest first, and what each gets you. */
 export function WhenItMatchesHelp({
   guide,
   scope,
@@ -83,19 +85,11 @@ export function WhenItMatchesHelp({
   return (
     <HelpHint
       label="When It Matches"
-      title="When It Matches"
+      title="When a task changes a watched file"
       options={
         scope === null
-          ? [SHOW, ASK]
-          : [
-              {
-                label: 'Default',
-                line: 'Uses your All Projects choice, shown after Default.',
-              },
-              SHOW,
-              ASK,
-              { label: 'Off', line: `Not watched in ${scope.project}.` },
-            ]
+          ? RUNGS
+          : [...RUNGS, { label: OFF_RUNG.label, line: OFF_RUNG.gets(scope.project) }]
       }
       guide={guide.opener}
     />

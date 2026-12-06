@@ -167,8 +167,8 @@ export function LibraryItems({
 const WATCHPOINT_COLUMNS = {
   label: { title: 'Watchpoint' },
   globs: { title: 'Matches' },
-  // Wide enough for its header and its info button at the window's 1200 px; the control itself is narrower.
-  loudness: { title: 'When It Matches', width: 184 },
+  // Wide enough for its header and info button, and two short lines of what the mode gets under the select.
+  loudness: { title: 'When It Matches', width: 236 },
   actions: { title: '', width: 90 },
 } as const;
 

@@ -919,10 +919,8 @@ test('a watchpoint set to Hold in Settings raises a held Look card that offers M
     // Settings offers Hold, and the list keeps it.
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/settings/all-watchpoints');
-    await page
-      .getByRole('radiogroup', { name: 'When Migrations matches' })
-      .getByText('Hold', { exact: true })
-      .click();
+    await page.getByRole('combobox', { name: 'When Migrations matches' }).click();
+    await page.getByRole('option', { name: /^Hold/ }).click();
     await expect.poll(loudnessOf).toBe('hold');
 
     // The card a run's reading raises for a held pull request, written for a task of this project.

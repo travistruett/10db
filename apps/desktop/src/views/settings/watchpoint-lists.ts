@@ -38,6 +38,7 @@ export function keyFor(name: string, taken: ReadonlySet<string>): string {
 export const ProjectChoice = {
   Default: 'default',
   Show: WatchpointLoudness.Show,
+  Review: WatchpointLoudness.Review,
   Ask: WatchpointLoudness.Ask,
   Hold: WatchpointLoudness.Hold,
   Off: 'off',
@@ -108,7 +109,7 @@ export function choiceOf(row: ProjectRow): ProjectChoice | WatchpointLoudness {
 
 /**
  * The project's entries after a When It Matches choice on one of the builder's: Default drops the project's
- * entry, Off writes an `off`, and Show, Ask or Hold keeps a copy at that loudness (the project's own copy, if it has one).
+ * entry, Off writes an `off`, and a loudness keeps a copy at that loudness (the project's own copy, if it has one).
  */
 export function withChoice(
   entries: readonly ProjectWatchpointEntry[],
