@@ -89,6 +89,7 @@ function testKind(decision: string): JudgeTestKind {
     case JudgeDecision.CrossesLimitSecond:
     case JudgeDecision.Acceptance:
     case JudgeDecision.AcceptanceSecond:
+    case JudgeDecision.CriteriaKind:
     case JudgeDecision.WatchpointQuestion:
     case JudgeDecision.WatchpointRead:
     case JudgeDecision.OwnershipTest:

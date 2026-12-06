@@ -133,7 +133,7 @@ import { createFolderHold } from '../folder-hold';
 import { KEEP_NOT_OFFERED, recordBreak } from '../mcp';
 import { createQueueWaits, createScheduler } from '../scheduler';
 import { GATE_FILES_POLL_MS } from './gate-foreign-hold';
-import { insertPlannedWorkstream, planForStart, startTaskWithPlan } from '../team';
+import { insertPlannedWorkstream, planForStart } from '../team';
 import { setProjectLiveSystems } from '../trust';
 import { createInboxService } from '../inbox';
 import {
@@ -3388,141 +3388,6 @@ describe('flows', () => {
 
   describe('when the reviewer rejects an ordinary task at the retry limit', () => {
     const FINAL =
-      '1. BLOCKING src/api/a.txt:3 the card hides what the reviewer found.\n   Show it.\n2. NOTE the empty state has no test.';
-    // The first implement turn commits, so the run has work to ship when the review rejects it.
-    const round = (n: number) => [
-      n === 1 ? [write('src/api/a.txt'), commit('op-flow-0501', ['src/api/a.txt']), turn] : [turn],
-      [reject(`op-flow-05${String(n)}0`, n === 4 ? FINAL : `1. NOTE round ${String(n)}`), turn],
-    ];
-    const shipped = async () => {
-      engine = await createTestEngine({ Alpha: [...[1, 2, 3, 4].flatMap(round)] });
-      // Three rounds, so the fourth rejection is the one at the limit.
-      engine.state.write((ctx) =>
-        setPlaybook(ctx, null, { rows: [{ rigor: 'standard', reviewRounds: 3 }] }),
-      );
-      const { task, workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
-      await until(workstream.id, (s) => s === 'DONE' || s === 'FAILED');
-      return { task, workstream };
-    };
-    const filedFor = (taskId: string) =>
-      listTasks(engine.store.db, engine.project.id).filter((t) => t.id !== taskId);
-
-    it('ships the task as an approved one is, without failing it, and files the last rejection as one Ready task that names the original', async () => {
-      const { task, workstream } = await shipped();
-      expect(ws(workstream.id)).toMatchObject({ state: 'DONE', failureReason: null });
-      expect(getTask(engine.store.db, task.id).status).toBe('done');
-      expect(step(workstream.id, 1)).toMatchObject({
-        status: 'done',
-        result: { verdict: 'reject' },
-      });
-      expect(activeClaims(engine.store.db, workstream.id)).toEqual([]);
-      expect(listInbox(engine.store.db, { states: ['OPEN'] })).toEqual([]);
-      // Only the send-backs before the limit count.
-      expect(step(workstream.id, 1)?.sentBack).toBe(3);
-      expect(reviewRounds(ws(workstream.id).steps)).toHaveLength(4);
-      const [filed, ...rest] = filedFor(task.id);
-      expect(rest).toEqual([]);
-      expect(filed).toMatchObject({
-        status: 'open',
-        boardColumnId: null,
-        boardStatus: 'ready',
-        landing: task.landing,
-        areas: task.areas,
-      });
-      expect(filed?.description).toContain(task.title);
-      expect(filed?.description).toContain(task.id);
-      expect(filed?.description).toContain(FINAL);
-      expect(filed?.description).not.toContain('round 3');
-      expect(filed?.acceptanceCriteria).toHaveLength(2);
-      expect(step(workstream.id, 1)?.shippedAtLimit).toEqual({
-        followUpTaskId: filed?.id,
-        followUpTitle: filed?.title,
-      });
-    });
-
-    it('files no follow-up of a follow-up that ships at the limit too, and raises one card instead', async () => {
-      const again = (n: number) => [
-        n === 1
-          ? [write('src/api/b.txt'), commit('op-flow-0601', ['src/api/b.txt']), turn]
-          : [turn],
-        [
-          reject(`op-flow-06${String(n)}0`, `1. BLOCKING the scope is wrong, round ${String(n)}`),
-          turn,
-        ],
-      ];
-      engine = await createTestEngine({
-        Alpha: [...[1, 2, 3, 4].flatMap(round)],
-        'Resolve the open findings of "Alpha"': [...[1, 2, 3, 4].flatMap(again)],
-      });
-      engine.state.write((ctx) =>
-        setPlaybook(ctx, null, { rows: [{ rigor: 'standard', reviewRounds: 3 }] }),
-      );
-      const { task, workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
-      await until(workstream.id, (s) => s === 'DONE' || s === 'FAILED');
-      const [filed] = filedFor(task.id);
-      if (filed === undefined) throw new Error('no follow-up filed');
-      const followUp = startTaskWithPlan(engine.state, filed.id);
-      await until(followUp.id, (s) => s === 'DONE' || s === 'FAILED', 20);
-      expect(ws(followUp.id)).toMatchObject({ state: 'DONE', failureReason: null });
-      expect(filedFor(task.id).filter((t) => t.id !== filed.id)).toEqual([]);
-      expect(step(followUp.id, 1)?.shippedAtLimit).toBeUndefined();
-      const cards = listInbox(engine.store.db, { states: ['OPEN'] }).filter(
-        (item) =>
-          item.kind === InboxKind.Flag && item.targets.some((t) => t.workstreamId === followUp.id),
-      );
-      expect(cards).toHaveLength(1);
-      expect(cards[0]?.title).toBe('Still open after round 2: Alpha');
-      expect(cards[0]?.body).toContain('Round 2');
-    });
-
-    describe('when a QA step follows the review', () => {
-      const plan = {
-        do: 'mcp' as const,
-        tool: 'complete_step',
-        args: { opId: 'op-flow-0570', summary: '1. Put it in src/api/a.txt.', verdict: null },
-      };
-      it('files one follow-up when QA sends the work back and the review rejects past its limit again', async () => {
-        const LATER = '1. BLOCKING src/api/a.txt:9 the card still hides what the reviewer found.';
-        const QA_SENT_BACK = '1. BLOCKING src/api/a.txt:1 the empty state crashes.';
-        engine = await createTestEngine({
-          Alpha: [
-            [plan, turn],
-            // Round 1 of the review, then its rejection past the limit that ships, then QA sends the work
-            // back, the review rejects past its limit once more, and QA approves.
-            [write('src/api/a.txt'), commit('op-flow-0580', ['src/api/a.txt']), turn],
-            [reject('op-flow-0591', '1. NOTE round 1'), turn],
-            [turn],
-            [reject('op-flow-0592', FINAL), turn],
-            [reject('op-flow-0593', QA_SENT_BACK), turn],
-            [turn],
-            [reject('op-flow-0594', LATER), turn],
-            [approve('op-flow-0595'), turn],
-          ],
-        });
-        engine.state.write((ctx) =>
-          setPlaybook(ctx, null, { rows: [{ rigor: 'critical', reviewRounds: 1 }] }),
-        );
-        const { task, workstream } = engine.addTask('Alpha', ['api'], [], {
-          flow: 'full',
-          criteria: 4,
-        });
-        await until(workstream.id, (s) => s === 'DONE' || s === 'FAILED');
-        expect(ws(workstream.id)).toMatchObject({ state: 'DONE', failureReason: null });
-        const [filed, ...rest] = filedFor(task.id);
-        expect(rest).toEqual([]);
-        expect(step(workstream.id, 2)?.shippedAtLimit).toEqual({
-          followUpTaskId: filed?.id,
-          followUpTitle: filed?.title,
-        });
-        // The follow-up is still unstarted, so what the review found the second time joins it.
-        expect(filed?.description).toContain(FINAL);
-        expect(filed?.description).toContain(LATER);
-      });
-    });
-  });
-
-  describe('when the reviewer keeps rejecting a task that must not ship with open findings', () => {
-    const FINAL =
       '1. BLOCKING src/api/a.txt:3 the card hides what the reviewer found.\n   Show it.';
     const round = (n: number) => [
       n === 1 ? [write('src/api/a.txt'), commit('op-flow-0401', ['src/api/a.txt']), turn] : [turn],
@@ -3540,23 +3405,18 @@ describe('flows', () => {
       engine.state.write((ctx) =>
         setPlaybook(ctx, null, { rows: [{ rigor: 'standard', reviewRounds: 3 }] }),
       );
-      // A kind of its own that fails at the limit, so the task stays on the Standard steps the script runs.
-      engine.state.write((ctx) => {
-        insertKind(ctx, { key: 'no-open-findings', label: 'No open findings', failsAtLimit: true });
-      });
-      const { workstream } = engine.addTask('Alpha', ['api'], [], {
-        flow: 'standard',
-        kinds: ['no-open-findings'],
-      });
+      const { workstream, task } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
       await until(workstream.id, (s) => s === 'FAILED');
-      return workstream;
+      return { workstream, task };
     };
 
     it('fails after the fix limit with a flag that carries the last review’s findings, keeps every round, and a retry hands the findings to the implement step', async () => {
-      const workstream = await failed();
+      const { workstream, task } = await failed();
+      // Nothing ships and no task is filed for the findings.
+      expect(listTasks(engine.store.db, engine.project.id).map((t) => t.id)).toEqual([task.id]);
       expect(ws(workstream.id)).toMatchObject({
         state: 'FAILED',
-        failureReason: 'The review step rejected the work and the review rounds (3) are used up',
+        failureReason: 'The review step still has 1 blocking finding after 3 review rounds',
         failureKind: 'rejected_at_limit',
       });
       const card = listInbox(engine.store.db, { states: ['OPEN'] }).find((i) => i.kind === 'flag');
@@ -3566,13 +3426,7 @@ describe('flows', () => {
         role: 'review',
         personaName: 'Reviewer',
         at: detail.at,
-        findings: [
-          {
-            severity: 'BLOCKING',
-            location: 'src/api/a.txt:3',
-            text: 'BLOCKING src/api/a.txt:3 the card hides what the reviewer found.',
-          },
-        ],
+        findings: [{ severity: 'BLOCKING', location: null, text: FINAL }],
         summary: FINAL,
       });
       // Every round the reviewer gave is kept.

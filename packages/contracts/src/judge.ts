@@ -55,6 +55,11 @@ export const JudgeDecision = {
   Acceptance: 'acceptance',
   /** Acceptance: the same questions, asked of a stronger model, for a criterion the first call left unclear or not met. */
   AcceptanceSecond: 'acceptance_second',
+  /**
+   * Acceptance: before any change exists, whether each criterion a rule left open can be judged from a change, is
+   * better judged by the builder at a desk, or needs the builder's product call. Marks who checks it and when.
+   */
+  CriteriaKind: 'criteria_kind',
   /** Watchpoints: does a run's change do what a watchpoint's question asks about, in the files its rules left open? */
   WatchpointQuestion: 'watchpoint_question',
   /**
@@ -143,6 +148,12 @@ const ACCEPTANCE_SECOND_DECISION: JudgeDecisionConfig = {
   floor: 0.7,
 };
 
+/** Criteria marks are advice, so the decision ships on, with the acceptance second call's model and floor. */
+const CRITERIA_KIND_DECISION: JudgeDecisionConfig = {
+  ...ACCEPTANCE_SECOND_DECISION,
+  enabled: true,
+};
+
 /** A watchpoint's question ships switched off and in shadow: its answer is logged and kept, and acts on nothing. */
 const WATCHPOINT_QUESTION_DECISION: JudgeDecisionConfig = { ...DEFAULT_DECISION, enabled: false };
 
@@ -171,6 +182,7 @@ export const JudgeConfig = z.object({
     [JudgeDecision.AcceptanceSecond]: JudgeDecisionConfig.default({
       ...ACCEPTANCE_SECOND_DECISION,
     }),
+    [JudgeDecision.CriteriaKind]: JudgeDecisionConfig.default({ ...CRITERIA_KIND_DECISION }),
     [JudgeDecision.WatchpointQuestion]: JudgeDecisionConfig.default({
       ...WATCHPOINT_QUESTION_DECISION,
     }),
@@ -206,6 +218,7 @@ export const DEFAULT_JUDGE_CONFIG: JudgeConfig = {
     [JudgeDecision.TestValue]: { ...DEFAULT_DECISION },
     [JudgeDecision.Acceptance]: { ...ACCEPTANCE_DECISION },
     [JudgeDecision.AcceptanceSecond]: { ...ACCEPTANCE_SECOND_DECISION },
+    [JudgeDecision.CriteriaKind]: { ...CRITERIA_KIND_DECISION },
     [JudgeDecision.WatchpointQuestion]: { ...WATCHPOINT_QUESTION_DECISION },
     [JudgeDecision.WatchpointRead]: { ...WATCHPOINT_READ_DECISION },
     [JudgeDecision.OwnershipTest]: { ...DEFAULT_DECISION },
@@ -293,6 +306,7 @@ export const JudgeConfigPatch = z
         [JudgeDecision.TestValue]: JudgeDecisionConfigPatch,
         [JudgeDecision.Acceptance]: JudgeDecisionConfigPatch,
         [JudgeDecision.AcceptanceSecond]: JudgeDecisionConfigPatch,
+        [JudgeDecision.CriteriaKind]: JudgeDecisionConfigPatch,
         [JudgeDecision.WatchpointQuestion]: JudgeDecisionConfigPatch,
         [JudgeDecision.WatchpointRead]: JudgeDecisionConfigPatch,
         [JudgeDecision.OwnershipTest]: JudgeDecisionConfigPatch,

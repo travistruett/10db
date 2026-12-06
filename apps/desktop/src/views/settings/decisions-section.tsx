@@ -36,7 +36,12 @@ const ASK_A_MODEL = 'Let a Model Make These Calls';
  */
 const EVERY_DECISION: readonly AskedDecision[] = Object.values(JudgeDecision)
   .filter(isAskedDecision)
-  .filter((d) => d !== JudgeDecision.CrossesLimitSecond && d !== JudgeDecision.AcceptanceSecond);
+  .filter(
+    (d) =>
+      d !== JudgeDecision.CrossesLimitSecond &&
+      d !== JudgeDecision.AcceptanceSecond &&
+      d !== JudgeDecision.CriteriaKind,
+  );
 
 const DecisionsTab = { Setup: 'setup', Recent: 'recent', Rules: 'rules' } as const;
 type DecisionsTab = (typeof DecisionsTab)[keyof typeof DecisionsTab];

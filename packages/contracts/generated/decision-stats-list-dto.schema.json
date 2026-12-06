@@ -32,6 +32,7 @@
               "test_value",
               "acceptance",
               "acceptance_second",
+              "criteria_kind",
               "watchpoint_question",
               "watchpoint_read",
               "ownership_test",

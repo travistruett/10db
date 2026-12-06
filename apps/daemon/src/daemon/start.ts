@@ -2,6 +2,8 @@ import { createEvalCandidateList } from './eval-candidate-list';
 import {
   applyAcceptanceAnswer,
   createUnprovenMoves,
+  markByJudge,
+  markByRules,
   recentlyLandedRuns,
   settleFixTaskSource,
   settleLandedRuns,
@@ -2145,6 +2147,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     clock,
     log: logger.child({ component: 'sizing' }),
     joiningProblem: (taskId) => starter.joiningProblem(taskId),
+    classifyCriteria: { byRules: markByRules, byJudge: markByJudge },
   });
   answerStartCard = createStartCardAnswers({ state, starter });
   answerLostMigrationsCard = createLostMigrationsAnswers(delivery);

@@ -175,3 +175,43 @@ test('Send Back needs a note, and with one plans again', async ({ page, request 
     page.getByRole('list', { name: 'Done tasks' }).getByRole('listitem', { name: title }),
   ).toBeVisible();
 });
+
+test('a Standard task whose review still rejects after its last round fails with one card naming the finding', async ({
+  page,
+  request,
+}) => {
+  const title = 'Reject the standard task';
+  const projectId = await createProject(request, 'prr-rejected');
+  const created = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
+    headers: auth,
+    data: {
+      title,
+      acceptanceCriteria: ['the file is written'],
+      areas: ['repo'],
+      rigor: 'standard',
+    },
+  });
+  expect(created.ok()).toBe(true);
+  const started = await request.post(
+    `${daemonUrl}/tasks/${Id.parse(await created.json()).id}/start`,
+    { headers: auth },
+  );
+  expect(started.ok()).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openPage(page, '/inbox', projectId);
+
+  // Build, a review that rejects, the fix, and a review that rejects again with the one round used up:
+  // the run stops with the review's finding on one card, and nothing is filed or shipped.
+  const row = page.getByRole('option', { name: new RegExp(`Task failed: ${title}`) });
+  await row.click();
+  const main = page.getByRole('main');
+  await expect(main.getByText('Reviewer found')).toBeVisible();
+  await expect(main.getByText('The empty state still has no test.').first()).toBeVisible();
+  await expect(page.getByRole('option', { name: new RegExp(`Task failed: ${title}`) })).toHaveCount(
+    1,
+  );
+  await page.getByRole('link', { name: /^Board/ }).click();
+  await expect(
+    page.getByRole('list', { name: 'Done tasks' }).getByRole('listitem', { name: title }),
+  ).toHaveCount(0);
+});
