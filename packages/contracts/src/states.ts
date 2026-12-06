@@ -439,6 +439,8 @@ export const WorkstreamFailure = {
    * failure reason is its own; the calls 10db skipped in the run are on the failed card's detail.
    */
   Blocked: 'blocked',
+  /** Sessions kept handing off on their context without changing a file or committing, even with room raised once. */
+  HandoffLoop: 'handoff_loop',
   /** The step ran out of fix attempts: uncommitted changes, merge conflicts or the builder's send-backs. */
   RetryLimit: 'retry_limit',
   /** A reviewer rejected the work with no fix attempt left. */

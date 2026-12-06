@@ -374,6 +374,43 @@
                 "kind",
                 "inboxId"
               ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "held"
+                },
+                "cause": {
+                  "type": "string",
+                  "enum": [
+                    "blocked",
+                    "one_way_door"
+                  ]
+                },
+                "inboxId": {
+                  "type": "string",
+                  "pattern": "^inb_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                },
+                "providerSessionId": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "cause",
+                "inboxId",
+                "providerSessionId"
+              ]
             }
           ]
         },
@@ -688,6 +725,74 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "findings": {
+                        "maxItems": 30,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "blocking": {
+                              "type": "boolean"
+                            },
+                            "location": {
+                              "default": null,
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 300
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "text": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 600
+                            },
+                            "earlier": {
+                              "default": null,
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "fromFix": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "newRisk": {
+                              "default": null,
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "security",
+                                    "data_loss"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "blocking",
+                            "text"
+                          ]
+                        }
+                      },
+                      "head": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -820,6 +925,74 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "findings": {
+                      "maxItems": 30,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "blocking": {
+                            "type": "boolean"
+                          },
+                          "location": {
+                            "default": null,
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 300
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "text": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 600
+                          },
+                          "earlier": {
+                            "default": null,
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "fromFix": {
+                            "default": false,
+                            "type": "boolean"
+                          },
+                          "newRisk": {
+                            "default": null,
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "security",
+                                  "data_loss"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "blocking",
+                          "text"
+                        ]
+                      }
+                    },
+                    "head": {
+                      "type": "string"
                     }
                   },
                   "required": [

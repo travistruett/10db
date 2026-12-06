@@ -130,6 +130,7 @@ export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDt
     guestDocker: false,
     guestBrowserHosts: [],
     guestAdapter: { ...DEFAULT_GUEST_ADAPTER },
+    authoringPrompts: [],
     provider: Provider.Claude,
     createdAt: ctx.now,
     updatedAt: ctx.now,
@@ -153,6 +154,7 @@ export function toProjectDto(row: typeof schema.projects.$inferSelect): ProjectD
     ...row,
     icon: StoredIcon.parse(row.icon),
     guestAdapter: StoredGuestAdapter.parse(row.guestAdapter ?? {}),
+    authoringPrompts: [],
   };
 }
 

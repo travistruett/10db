@@ -42,6 +42,56 @@
                   "type": "string"
                 }
               },
+              "criterionMarks": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "criterion": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "verifier": {
+                      "type": "string",
+                      "enum": [
+                        "judge",
+                        "pull_request_checks",
+                        "ten_db_measures",
+                        "builder",
+                        "nobody"
+                      ]
+                    },
+                    "phase": {
+                      "type": "string",
+                      "enum": [
+                        "run",
+                        "landing",
+                        "after_landing"
+                      ]
+                    },
+                    "why": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "by": {
+                      "type": "string",
+                      "enum": [
+                        "rules",
+                        "judge"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "criterion",
+                    "verifier",
+                    "phase",
+                    "why",
+                    "by"
+                  ]
+                }
+              },
               "criteriaCount": {
                 "type": "number"
               },
@@ -861,6 +911,74 @@
                                     ],
                                     "additionalProperties": false
                                   }
+                                },
+                                "findings": {
+                                  "maxItems": 30,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "blocking": {
+                                        "type": "boolean"
+                                      },
+                                      "location": {
+                                        "default": null,
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "maxLength": 300
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "text": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 600
+                                      },
+                                      "earlier": {
+                                        "default": null,
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": 1,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "fromFix": {
+                                        "default": false,
+                                        "type": "boolean"
+                                      },
+                                      "newRisk": {
+                                        "default": null,
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "enum": [
+                                              "security",
+                                              "data_loss"
+                                            ]
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "blocking",
+                                      "text"
+                                    ]
+                                  }
+                                },
+                                "head": {
+                                  "type": "string"
                                 }
                               },
                               "required": [
@@ -993,6 +1111,74 @@
                                   ],
                                   "additionalProperties": false
                                 }
+                              },
+                              "findings": {
+                                "maxItems": 30,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "blocking": {
+                                      "type": "boolean"
+                                    },
+                                    "location": {
+                                      "default": null,
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 300
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "text": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 600
+                                    },
+                                    "earlier": {
+                                      "default": null,
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": 1,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "fromFix": {
+                                      "default": false,
+                                      "type": "boolean"
+                                    },
+                                    "newRisk": {
+                                      "default": null,
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "security",
+                                            "data_loss"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "blocking",
+                                    "text"
+                                  ]
+                                }
+                              },
+                              "head": {
+                                "type": "string"
                               }
                             },
                             "required": [

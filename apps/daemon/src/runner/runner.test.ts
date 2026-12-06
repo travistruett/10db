@@ -63,6 +63,7 @@ import {
   type TaskId,
   type WatchpointHit,
   type WorkstreamId,
+  blockingFindings,
 } from '@10db/contracts';
 import {
   acquireLease,
@@ -667,6 +668,10 @@ describe('runner', () => {
       opId,
       summary: given === 'approve' ? 'Looks right.' : '1. The empty state has no test.',
       verdict: given,
+      findings:
+        given === 'approve'
+          ? []
+          : [{ blocking: true, text: 'The empty state has no test.', fromFix: true }],
     },
   });
 
@@ -2964,7 +2969,12 @@ describe('flows', () => {
   const reject = (opId: string, notes = '1. The empty state has no test.') => ({
     do: 'mcp' as const,
     tool: 'complete_step',
-    args: { opId, summary: notes, verdict: 'reject' },
+    args: {
+      opId,
+      summary: notes,
+      verdict: 'reject',
+      findings: [{ blocking: true, text: notes.slice(0, 600), fromFix: true }],
+    },
   });
   const implement = (opId: string) => [
     write('src/api/a.txt', opId),
@@ -3179,6 +3189,7 @@ describe('flows', () => {
         opId,
         summary: 'Looks right.',
         verdict: 'approve',
+        findings: [{ blocking: false, text: 'The empty state has no test.' }],
         watchpointNotes: [{ path: PROMPT, note: '⚠ the prompt now contradicts the rule above it' }],
       },
     });
@@ -3212,6 +3223,8 @@ describe('flows', () => {
       const [first] = step(workstream.id, 1)?.earlier ?? [];
       expect(step(workstream.id, 1)?.sentBack).toBe(1);
       expect(first).toMatchObject({ verdict: 'reject' });
+      // A finding the reviewer sent does not hide the warning: it is a blocker the fix and round 2 read.
+      expect((first ? blockingFindings(first) : []).map((f) => f.location)).toEqual([PROMPT]);
       expect(first?.summary).toContain(
         `1. WARNING ${PROMPT}: the prompt now contradicts the rule above it`,
       );
@@ -3295,55 +3308,38 @@ describe('flows', () => {
       );
     });
 
-    it('files a follow-up once when a later review session under the same opId words it differently', async () => {
-      // A session that reuses an opId writes its follow-ups afresh, without the first one's text.
-      const withFollowUps = (
-        verdict: 'approve' | 'reject',
-        followUps: { title: string; description: string }[],
-      ) => ({
-        do: 'mcp' as const,
-        tool: 'complete_step',
-        args: { opId: 'op-review-reworded', summary: 'Notes.', verdict, followUps },
-      });
+    it('records a review follow-up as a non-blocking finding and files no task', async () => {
       engine = await createTestEngine({
         Alpha: [
           implement('op-flow-0031'),
           [
-            withFollowUps('reject', [
-              {
-                title: 'The review card names the findings it was raised for',
-                description: 'The card body is empty when the notes have no numbering.',
+            {
+              do: 'mcp' as const,
+              tool: 'complete_step',
+              args: {
+                opId: 'op-review-follow-up',
+                summary: 'Notes.',
+                verdict: 'approve',
+                followUps: [
+                  {
+                    title: 'The review card names the findings it was raised for',
+                    description: 'The card body is empty when the notes have no numbering.',
+                  },
+                ],
               },
-            ]),
-            turn,
-          ],
-          implement('op-flow-0032'),
-          [
-            withFollowUps('approve', [
-              {
-                title: 'The review card lists the findings it was raised for',
-                description: 'An empty card body when notes are not numbered.',
-              },
-              {
-                title: 'The sandbox profile allows a write nobody asked for',
-                description: 'Seatbelt lets the lane write outside its copy.',
-              },
-            ]),
+            },
             turn,
           ],
         ],
       });
       const { workstream, task } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
       await until(workstream.id, (s) => s === 'DONE');
-      expect(ws(workstream.id).state).toBe('DONE');
-      expect(
-        listTasks(engine.store.db, engine.project.id)
-          .filter((t) => t.id !== task.id)
-          .map((t) => t.title)
-          .sort(),
-      ).toEqual([
-        'The review card names the findings it was raised for',
-        'The sandbox profile allows a write nobody asked for',
+      expect(listTasks(engine.store.db, engine.project.id).map((t) => t.id)).toEqual([task.id]);
+      expect(step(workstream.id, 1)?.result?.findings?.map((f) => [f.blocking, f.text])).toEqual([
+        [
+          false,
+          'The review card names the findings it was raised for: The card body is empty when the notes have no numbering.',
+        ],
       ]);
     });
   });

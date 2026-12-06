@@ -209,6 +209,7 @@ export function createAccountService(deps: {
             break;
           }
           case AccountPauseReason.Refused:
+          case AccountPauseReason.Outage:
             deps.pauses.resume(id, { only: held.reason });
             deps.onSaved();
             break;

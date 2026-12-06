@@ -1,14 +1,17 @@
 import {
   AcceptanceVerdict,
   asksForMeasurement,
+  blockingFindings,
   COPY_ID_VARIABLE,
   COPY_NAME_VARIABLE,
   EvidenceKind,
   findingNotes,
   JudgeKind,
   MeasurementField,
+  nonBlockingFindings,
   REQUEST_READ_TOOL,
   REVIEW_ROLES,
+  reviewRound,
   SkipKind,
   ToolAccess,
   type AppUrl,
@@ -51,6 +54,12 @@ interface StepBrief {
 
 const PLAN_FIRST =
   'Plan first: before you edit a file, plan with the planning skill and record the plan with mcp__10db__complete_step (summary only). Then build it. If the plan changes, call it again with the new plan.';
+
+/** What a later review round is shown of the fix. */
+interface FixBrief {
+  readonly commits: readonly string[];
+  readonly files: readonly string[];
+}
 
 interface PriorResult {
   readonly role: StepRole;
@@ -130,6 +139,8 @@ export interface PromptInput {
    * commits, with the rest of the branch out of scope. Null for a run whose branch is its own.
    */
   readonly changeUnderReview?: string | null;
+  /** A later review round: the run's own commits since the round before it judged, and the files they changed. */
+  readonly fix?: FixBrief | null;
   readonly revisedBy: {
     readonly role: StepRole;
     readonly personaName: string;
@@ -932,6 +943,7 @@ export function briefedFromHandoff(
     case 'base_red':
     case 'plan_approval':
     case 'pass_review':
+    case 'held':
       return false;
   }
 }
@@ -1096,6 +1108,8 @@ function actionSection(input: PromptInput): string {
       return 'The builder is reading the plan; there is nothing to do until they answer.';
     case 'pass_review':
       return 'The builder is looking at the page; there is nothing to do until they write.';
+    case 'held':
+      return 'The run is held on a card only the builder can answer; there is nothing to do until they do.';
     case 'revise': {
       const by = input.revisedBy
         ? `The ${input.revisedBy.role} step (${input.revisedBy.personaName})`
@@ -1115,36 +1129,69 @@ function actionSection(input: PromptInput): string {
   }
 }
 
-const FOLLOW_UPS_ELSEWHERE =
-  '(It also filed follow-up tasks. They are separate tasks: do not do them in this one.)';
+/**
+ * What a fix is told of a rejection: its numbered blocking findings, then the ones that do not block.
+ * A rejection stored without structured findings is its notes.
+ */
+export function reviserNotes(result: StepResult): string {
+  if (result.findings === undefined || result.findings.length === 0)
+    return findingNotes(result.summary);
+  const lines = [numberedBlockers(result)];
+  const rest = nonBlockingFindings(result);
+  if (rest.length > 0)
+    lines.push(
+      '',
+      'Not blocking (fix only if trivial):',
+      ...rest.map((f) => `- ${f.location ? `${f.location} ` : ''}${f.text}`),
+    );
+  return lines.join('\n');
+}
 
-const FOLLOW_UP_HOW =
-  'Title each follow-up as an outcome (what is true when it is done) and describe what you saw and where; 10db files it as a task in the Icebox column and names it in your result.';
+/** The numbered list of blocking findings a reviewer or a fixer is shown, by the numbers `earlier` names. */
+function numberedBlockers(result: StepResult): string {
+  return blockingFindings(result)
+    .map((f, n) => `${String(n + 1)}. ${f.location ? `${f.location} ` : ''}${f.text}`)
+    .join('\n');
+}
 
 /**
- * What a review role is told about its round. The first round lists every blocking finding at once;
- * a later round checks only the newest rejection (it already holds the older findings that were
- * still open) plus what the fix broke, and files anything else it sees as a follow-up task.
+ * What a review role is told about its round. The first round lists every blocking finding at once and
+ * sorts the rest as not blocking; a later round checks only the newest rejection's blockers (it already
+ * holds the older findings that were still open) plus what the fix's own commits broke.
  */
-function roundSection(step: StepBrief, earlierResults: readonly StepResult[]): string[] {
+function roundSection(
+  step: StepBrief,
+  earlierResults: readonly StepResult[],
+  fix: FixBrief | null,
+): string[] {
   if (!REVIEW_ROLES.includes(step.role)) return [];
   const rejections = earlierResults.filter((r) => r.verdict === Verdict.Reject);
   const latest = rejections.at(-1);
   if (!latest) {
     return [
       '',
-      `This is round 1 of your step. If you reject, list every blocking finding you can see in one rejection, as numbered notes, so the fix can address them together. A real problem that does not block goes in the followUps list of mcp__10db__complete_step instead, not in the rejection. ${FOLLOW_UP_HOW}`,
+      'This is round 1 of your step. List every blocking finding you can see in one rejection, each in the findings of mcp__10db__complete_step with blocking: true, so the fix can address them together. A real problem that does not block goes in findings with blocking: false. Reject if and only if at least one finding blocks.',
     ];
   }
-  return [
+  const lines = [
     '',
-    `This is round ${String(rejections.length + 1)} of your step: the work was sent back after your last rejection. Check only whether each earlier finding is fixed, and what the fix's own changes broke. Do not read the whole change again for new problems.`,
+    `This is round ${String(reviewRound({ earlier: earlierResults }))} of your step: the work was sent back after your last rejection. Check only whether each earlier blocking finding is fixed, and what the fix's own changes broke. Do not read the whole change again for new problems.`,
     '',
-    'Findings from your earlier rounds (check only these):',
-    findingNotes(latest.summary),
-    '',
-    `Reject only for an earlier finding that is still not fixed or for something the fix's own changes broke, and number each one. A finding that is new and that the fix did not cause does not reject the work: put it in the followUps list of mcp__10db__complete_step. ${FOLLOW_UP_HOW} If every earlier finding is fixed and the fix broke nothing, approve.`,
+    'Blocking findings from your earlier rounds (check only these):',
+    latest.findings === undefined || latest.findings.length === 0
+      ? findingNotes(latest.summary)
+      : numberedBlockers(latest),
   ];
+  if (fix !== null)
+    lines.push(
+      '',
+      `The fix's own commits: ${fix.commits.join(', ')}; files: ${fix.files.join(', ')}.`,
+    );
+  lines.push(
+    '',
+    'Mark a blocker with `earlier` (its number above), with `fromFix: true`, or, for a new security or data-loss problem, with `newRisk`. Anything else you see is `blocking: false`. If every earlier finding is fixed and the fix broke nothing, approve.',
+  );
+  return lines;
 }
 
 /** Evidence the run could not produce is not a defect: the reviewer lists it, and the work can pass with it. */
@@ -1284,8 +1331,6 @@ function stepSection(input: PromptInput): string[] {
       const verdict = prior.result.verdict ? `: ${VERDICT_LABEL[prior.result.verdict]}` : '';
       const notes = findingNotes(prior.result.summary);
       lines.push(`--- ${prior.role} (${prior.personaName})${verdict}`, notes);
-      // The follow-ups it filed are tasks of their own, so they are not this task's to do.
-      if (notes !== prior.result.summary) lines.push(FOLLOW_UPS_ELSEWHERE);
       lines.push('---');
     }
   }
@@ -1298,7 +1343,7 @@ function stepSection(input: PromptInput): string[] {
       : '';
     lines.push('', `Your previous result${verdict}:`, input.previousResult.summary);
   }
-  lines.push(...roundSection(step, input.earlierResults));
+  lines.push(...roundSection(step, input.earlierResults, input.fix ?? null));
   if ((step.role === StepRole.Review || step.role === StepRole.Qa) && input.changeUnderReview)
     lines.push('', input.changeUnderReview);
   lines.push(...reviewFactsSection(step.role, input.reviewFacts));

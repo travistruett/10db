@@ -35,6 +35,7 @@ const CAUSES: Record<WorkstreamFailure, { readonly side: FailureSide; readonly l
   },
   [WorkstreamFailure.GateFailed]: { side: FailureSide.Task, line: "Cause: the task's own work." },
   [WorkstreamFailure.Blocked]: { side: FailureSide.Task, line: "Cause: the task's own work." },
+  [WorkstreamFailure.HandoffLoop]: { side: FailureSide.Task, line: "Cause: the task's own work." },
   [WorkstreamFailure.RetryLimit]: { side: FailureSide.Task, line: "Cause: the task's own work." },
   [WorkstreamFailure.RejectedAtLimit]: {
     side: FailureSide.Task,
