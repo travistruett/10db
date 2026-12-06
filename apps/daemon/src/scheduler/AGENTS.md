@@ -77,3 +77,4 @@
 - An answer that arrives while a waiting run's park is in flight ends the park `not_owed` after the files moved; the
   run keeps the folder and its start puts the work back. A waiting run with no lane branch gives up only its folder
   claim (`yieldFolderWhileWaiting`, from the park sweep when a waiter needs it, and at recovery) when its claims are clean.
+- `queueWait.account('unreachable')` ("for its account, which 10db can't reach; it checks again every few minutes") replaces 'blocked' and 'unable to start sessions' while `AccountRuntime.pauseOf(account)` is an `Outage` pause (`accounts/outage-breaker.ts`).

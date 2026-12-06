@@ -205,7 +205,8 @@ export function createAccountPauses(opts: {
         });
       }
       const card = at.card;
-      if (card) {
+      // An outage that did not take hold (a cap or refusal outlasts it) posts nothing.
+      if (card && (armed || pause.reason !== AccountPauseReason.Outage)) {
         const item = opts.inbox.flag({
           projectId: at.projectId,
           workstreamId: null,

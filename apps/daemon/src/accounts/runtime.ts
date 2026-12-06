@@ -23,7 +23,8 @@ import { moveTargets, projectsWithWork } from './moves';
 import { usageLimitEnd, type AccountPause, type AccountPauses, type PauseRequest } from './pauses';
 import { unready } from './readiness';
 import { closeSettledCards } from './stale-cards';
-import { createStartFailures } from './start-failures';
+import type { OutageBreaker } from './outage-breaker';
+import type { StartFailures } from './start-failures';
 
 /** What the scheduler and the runner ask about an account before and after a session. */
 export interface AccountRuntime {
@@ -49,6 +50,8 @@ export interface AccountRuntime {
    */
   closeIdleStartCards(waiting: (accountId: AccountId, projectId: ProjectId) => boolean): number;
   isPaused(accountId: AccountId): boolean;
+  /** The pause that holds the account now, whatever its reason; null when none does. */
+  pauseOf(accountId: AccountId): AccountPause | null;
   /** It was saved: a cap or refusal pause ends (never an outage pause), and the next check decides again. */
   saved(accountId: AccountId, answering?: InboxItemId): void;
 }
@@ -59,12 +62,15 @@ export function createAccountRuntime(opts: {
   readonly inbox: InboxService;
   readonly pauses: AccountPauses;
   readonly defaultPauseMs: number;
+  /** The account's card for starts that failed before their prompt; the breaker closes it when it pauses. */
+  readonly startFailures: Pick<StartFailures, 'failed' | 'clean' | 'closeUnlessWaiting'>;
+  readonly outages: Pick<OutageBreaker, 'noted' | 'holds'>;
 }): AccountRuntime {
   const db = opts.state.db;
   // Projects already given the cap card of the account's current cap pause, so a card the builder
   // dismissed is not raised again while the pause lasts.
   const capCarded = new Map<AccountId, Set<ProjectId>>();
-  const startFailures = createStartFailures({ db, inbox: opts.inbox });
+  const { startFailures, outages } = opts;
 
   /** A cap pause holds every project on the account; each gets its own card (accounts spec §6). */
   function ensureCapCard(account: AccountRow, projectId: ProjectId, pause: PauseRequest): void {
@@ -204,13 +210,19 @@ export function createAccountRuntime(opts: {
       }
     },
     startFailed: (account, projectId, input) => {
-      startFailures.failed(account, projectId, input);
+      outages.noted(account, projectId);
+      // While the breaker probes or holds the account, it owns the card: an ask would be withdrawn again.
+      startFailures.failed(account, projectId, {
+        cause: input.cause,
+        asks: input.asks && !outages.holds(account.id),
+      });
     },
     startedClean: (account) => {
       startFailures.clean(account);
     },
     closeIdleStartCards: (waiting) => startFailures.closeUnlessWaiting(waiting),
     isPaused: (accountId) => opts.pauses.pausedFor(accountId) !== null,
+    pauseOf: (accountId) => opts.pauses.pausedFor(accountId),
     saved(accountId, answering) {
       // A ready account no longer needs the cards that asked the builder to make it ready.
       if (!unready(getAccountRow(db, accountId)))

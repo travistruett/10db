@@ -1,4 +1,5 @@
 import {
+  AccountPauseReason,
   BatchState,
   ClaimKind,
   CopyStep,
@@ -121,7 +122,7 @@ export interface SchedulerOptions {
     /** Closes a pass task's warm session, freeing its lane, unless a message waits for it. */
     closeWarm(id: WorkstreamId): Promise<void>;
   };
-  readonly accounts: Pick<AccountRuntime, 'blocked' | 'isPaused'> &
+  readonly accounts: Pick<AccountRuntime, 'blocked' | 'isPaused' | 'pauseOf'> &
     Pick<AccountPreparer, 'prepare'> & {
       /**
        * A session may start on this ready account: its model list is read if it is a day old. Asked once per
@@ -893,7 +894,14 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       // A session that failed before its prompt waits 1, 5, then 15 minutes; the builder's Run Next skips it.
       const startsAfter = ws.runNextAt === null ? reads.startsAfter(ws.id) : null;
       if (startsAfter !== null && startsAfter > opts.clock.now()) {
-        found(ws.id, queueWait.account('unable to start sessions'));
+        found(
+          ws.id,
+          queueWait.account(
+            opts.accounts.pauseOf(account.id)?.reason === AccountPauseReason.Outage
+              ? 'unreachable'
+              : 'unable to start sessions',
+          ),
+        );
         continue;
       }
       if (opts.modelWait?.holds(account.id)) {
@@ -912,13 +920,17 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       }
       if (!open.has(account.id)) {
         const asked = `${account.id}:${project.id}`;
+        const heldWhy = (): 'unreachable' | 'blocked' =>
+          opts.accounts.pauseOf(account.id)?.reason === AccountPauseReason.Outage
+            ? 'unreachable'
+            : 'blocked';
         if (blockedThisTick.has(asked)) {
-          found(ws.id, queueWait.account('blocked'));
+          found(ws.id, queueWait.account(heldWhy()));
           continue;
         }
         if (opts.accounts.blocked(account, project.id) !== null) {
           blockedThisTick.add(asked);
-          found(ws.id, queueWait.account('blocked'));
+          found(ws.id, queueWait.account(heldWhy()));
           continue;
         }
         opts.accounts.readList?.(account.id);

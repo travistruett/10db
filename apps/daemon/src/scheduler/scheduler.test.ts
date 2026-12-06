@@ -64,6 +64,7 @@ import { seedSpend, tempDir, waitFor, type TempDir } from '../../test/fixtures';
 import {
   createAccountPauses,
   createAccountRuntime,
+  createStartFailures,
   createModelListWait,
   MODEL_LIST_WAIT_MS,
   type AccountPauses,
@@ -141,7 +142,15 @@ beforeEach(() => {
     logger: silentLogger,
     onReleased: () => undefined,
   });
-  accounts = createAccountRuntime({ state, clock, inbox, pauses, defaultPauseMs: 30 * 60_000 });
+  accounts = createAccountRuntime({
+    state,
+    clock,
+    inbox,
+    pauses,
+    defaultPauseMs: 30 * 60_000,
+    startFailures: createStartFailures({ db: state.db, inbox }),
+    outages: { noted: () => undefined, holds: () => false },
+  });
   launched = [];
   closed = [];
   running = new Set();

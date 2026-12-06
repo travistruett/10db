@@ -18,3 +18,5 @@ export { createAutoCeiling, isChecked, type AutoCeiling } from './auto-ceiling';
 export { ceilingLimit, limitShare, type LimitShareState } from './limit-share';
 export { createPlanMeter, weightedTokens } from './plan-meter';
 export { createAgentTrial } from './agent-trial';
+export { createOutageBreaker, type OutageBreaker } from './outage-breaker';
+export { createStartFailures } from './start-failures';
