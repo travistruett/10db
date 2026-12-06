@@ -24,4 +24,9 @@ export {
   type ChainTask,
 } from './verified';
 export { acceptanceBrief } from './review-brief';
-export { markByJudge, markByRules } from './criterion-marks';
+export {
+  markByJudge,
+  markByRules,
+  revalidateMarks,
+  type VerifierCapabilities,
+} from './criterion-marks';

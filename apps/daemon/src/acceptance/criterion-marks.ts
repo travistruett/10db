@@ -4,6 +4,8 @@ import {
   CriterionVerifier,
   DeferredProof,
   deferredProof,
+  NO_JUDGE_WHY,
+  NOT_CLASSIFIED_YET,
   type CriterionMark,
 } from '@10db/contracts';
 import { proofNeedsHands } from './hands';
@@ -124,4 +126,41 @@ export function markByJudge(criterion: string, p: CriterionReading, floor: numbe
     "10db's judge reads the change against it during the run",
     'judge',
   );
+}
+
+const noJudgeMark = (criterion: string): CriterionMark =>
+  mark(criterion, CriterionVerifier.Builder, CriterionPhase.AfterLanding, NO_JUDGE_WHY, 'rules');
+
+const unreadMark = (criterion: string): CriterionMark =>
+  mark(criterion, CriterionVerifier.Judge, CriterionPhase.Run, NOT_CLASSIFIED_YET, 'rules');
+
+const sameMark = (a: CriterionMark, b: CriterionMark): boolean =>
+  a.verifier === b.verifier && a.phase === b.phase && a.why === b.why && a.by === b.by;
+
+/**
+ * The marks of a task's criteria as they stand with `caps`, for the launch to write: a rule mark is made again, a
+ * criterion with no mark gets one, a mark of a criterion the task no longer has is dropped, and the judge's reading
+ * stands only while a judge is ready. With none, such a criterion is the builder's to read; when one is ready again it
+ * waits to be read ("not classified yet"). `changed` is each mark that is new or differs from what it was.
+ */
+export function revalidateMarks(
+  marks: readonly CriterionMark[],
+  criteria: readonly string[],
+  caps: VerifierCapabilities,
+): { readonly marks: CriterionMark[]; readonly changed: CriterionMark[] } {
+  const was = new Map(marks.map((m) => [m.criterion, m]));
+  const next: CriterionMark[] = [];
+  const changed: CriterionMark[] = [];
+  for (const criterion of new Set(criteria)) {
+    const before = was.get(criterion);
+    const placed = markByRules(criterion, caps);
+    let now: CriterionMark;
+    if (placed !== null) now = placed;
+    else if (!caps.judgeReady) now = noJudgeMark(criterion);
+    else if (before === undefined || before.why === NO_JUDGE_WHY) now = unreadMark(criterion);
+    else now = before;
+    next.push(now);
+    if (before === undefined || !sameMark(before, now)) changed.push(now);
+  }
+  return { marks: next, changed };
 }

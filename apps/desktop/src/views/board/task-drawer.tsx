@@ -97,7 +97,13 @@ import { ordinal, runNextNote } from './queue-place';
 import { canRunNext } from './run-next';
 import { QuestionRoutesLine } from './question-routes-line';
 import { rigorSourceLine } from './sizing-source';
-import { EffortPinSelect, KindSources, KindsSelect, RigorSelect } from './task-fields';
+import {
+  CriterionMarks,
+  EffortPinSelect,
+  KindSources,
+  KindsSelect,
+  RigorSelect,
+} from './task-fields';
 import { canCancelRun } from './task-cancel';
 import { holdOption, isHeld, type HoldOption } from './task-hold';
 import { holdsSavedWorkOnly, isSpent } from './task-spent';
@@ -542,6 +548,7 @@ export function TaskDrawer({
                   setCriteria(e.currentTarget.value);
                 }}
               />
+              <CriterionMarks marks={task.criterionMarks} />
               <KindsSelect
                 label="Kinds"
                 description="What the work touches."

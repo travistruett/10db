@@ -27,6 +27,7 @@ import {
   InvalidError,
   InboxItemId,
   JUDGE_TIMEOUT_MS,
+  JudgeDecision,
   noOpenRouterSync,
   PROTOCOL_VERSION,
   RoutedBy,
@@ -2986,6 +2987,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const createdScheduler = createScheduler({
     state,
     folderHold,
+    judgeReady: (projectId) => judge.ready(JudgeDecision.CriteriaKind, { projectId }),
+    askCriteriaAgain: (taskId) => {
+      sizing.askAgain(taskId);
+    },
     runner: createdRunner,
     accounts: {
       ...accounts,

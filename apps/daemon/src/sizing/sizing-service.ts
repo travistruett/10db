@@ -7,6 +7,8 @@ import {
   JUDGE_TIMEOUT_MS,
   JudgeDecision,
   JudgeOutcome,
+  NO_JUDGE_WHY,
+  NOT_CLASSIFIED_YET,
   RigorSource,
   TaskId,
   TaskKindSource,
@@ -50,7 +52,6 @@ import {
   criteriaFingerprint,
   criteriaRequest,
   marksFromAnswer,
-  NOT_CLASSIFIED_YET,
   type CriteriaCapabilities,
   type CriteriaClassifier,
   type CriteriaTask,
@@ -88,6 +89,8 @@ export interface SizingService {
    * stopped. Run once when the daemon starts, for tasks made while it was down.
    */
   sweep(): void;
+  /** Asks the judge again about the task's criteria still "not classified yet". Never throws. */
+  askAgain(taskId: TaskId): void;
   /** Stops listening for task events and cuts the calls in flight short. */
   stop(): void;
 }
@@ -415,13 +418,21 @@ export function createSizingService(deps: SizingDeps): SizingService {
 
   /** The mark a criterion no rule placed carries until the judge reads it, or when none will. */
   function unplacedMark(criterion: string, owed: boolean): CriterionMark {
-    return {
-      criterion,
-      verifier: CriterionVerifier.Judge,
-      phase: CriterionPhase.Run,
-      why: owed ? NOT_CLASSIFIED_YET : 'no judge classified it: read during the run',
-      by: 'rules',
-    };
+    return owed
+      ? {
+          criterion,
+          verifier: CriterionVerifier.Judge,
+          phase: CriterionPhase.Run,
+          why: NOT_CLASSIFIED_YET,
+          by: 'rules',
+        }
+      : {
+          criterion,
+          verifier: CriterionVerifier.Builder,
+          phase: CriterionPhase.AfterLanding,
+          why: NO_JUDGE_WHY,
+          by: 'rules',
+        };
   }
 
   /**
@@ -496,6 +507,48 @@ export function createSizingService(deps: SizingDeps): SizingService {
     });
   }
 
+  /**
+   * Asks the judge again about the criteria still "not classified yet", for a task whose marks stand: the
+   * launch calls it when it finds the judge ready. Marks the judge already placed are left alone.
+   */
+  function askAgain(taskId: TaskId): void {
+    try {
+      if (!criteriaJudgeAvailable(taskId)) return;
+      const task = getTask(deps.state.db, taskId);
+      const fingerprint = criterionMarksFingerprint(deps.state.db, taskId);
+      if (task.status !== TaskStatus.Open || fingerprint === null) return;
+      const open = criterionMarksOf(deps.state.db, taskId)
+        .filter((m) => m.by === 'rules' && m.why === NOT_CLASSIFIED_YET)
+        .map((m) => m.criterion);
+      if (open.length === 0) return;
+      criteriaInflight.get(taskId)?.abort();
+      const controller = new AbortController();
+      criteriaInflight.set(taskId, controller);
+      judgeCriteria(
+        {
+          task: {
+            taskId,
+            projectId: task.projectId,
+            title: task.title,
+            description: task.description,
+            criteria: task.acceptanceCriteria,
+          },
+          fingerprint,
+          open,
+        },
+        controller,
+      )
+        .catch((error: unknown) => {
+          deps.log.error({ err: error, taskId }, "could not classify a task's criteria");
+        })
+        .finally(() => {
+          if (criteriaInflight.get(taskId) === controller) criteriaInflight.delete(taskId);
+        });
+    } catch (error) {
+      deps.log.error({ err: error, taskId }, "could not classify a task's criteria");
+    }
+  }
+
   /** Classifies a task's criteria: rules now, the judge's reading after. A failure here never fails sizing. */
   function classifyCriteriaOf(taskId: TaskId, opts: { force: boolean; judge: boolean }): void {
     try {
@@ -545,6 +598,7 @@ export function createSizingService(deps: SizingDeps): SizingService {
         });
       });
     },
+    askAgain,
     sweep() {
       const since = deps.clock.now().getTime() - SWEEP_JUDGES_WITHIN_MS;
       for (const { id, createdAt } of listUnsizedTasks(deps.state.db)) {

@@ -10,9 +10,6 @@ import type { AssessAnswer, Judge, NoulQuestion } from '../judge';
 
 type AssessRequest = Parameters<Judge['assess']>[0];
 
-/** The reason on a mark whose criterion the judge has yet to read. */
-export const NOT_CLASSIFIED_YET = 'not classified yet';
-
 /** What the project can do about a criterion; the same shape the classifier's rules read. */
 export interface CriteriaCapabilities {
   readonly pullRequestChecks: boolean;
@@ -35,13 +32,16 @@ export interface CriteriaClassifier {
   byJudge(criterion: string, reading: CriteriaReading, floor: number): CriterionMark;
 }
 
-/** What a task's marks are made for: its criteria and what the project can do about them. */
+/**
+ * What a task's marks are made for: its criteria and whether the project reads pull request checks. Whether a
+ * judge is ready is not in it: the launch revalidates that.
+ */
 export function criteriaFingerprint(
   criteria: readonly string[],
   caps: CriteriaCapabilities,
 ): string {
   return createHash('sha256')
-    .update(JSON.stringify([criteria, caps.pullRequestChecks, caps.judgeReady]))
+    .update(JSON.stringify([criteria, caps.pullRequestChecks]))
     .digest('hex');
 }
 
