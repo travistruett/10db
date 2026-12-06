@@ -53,5 +53,5 @@
 - `band.ts` holds all token-band rules. Resume and handoff rules:
   `decisions/2026-11-30-lanes-on-a-1m-window-hand-off-at-a-checkpoint.md`. Measures:
   `docs/architecture/db-storage.md`.
-- A lane check's evidence `detail`: lane tip, base tip, `tree: null`.
+- A lane check's evidence `detail`: lane tip, base tip, `tree: null`; `landThenDone` records the landing (`laneLandingDetail`).
 - Three context or unasked hand-offs in a row with no changed file and no commit relax the next session; a fourth fails the run `HandoffLoop` (`noProgressMove`, from `handoffsOfStep`; progress is a new commit or changed files differing from the last).

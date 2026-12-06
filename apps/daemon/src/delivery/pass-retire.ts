@@ -65,6 +65,10 @@ export async function retirePassCopy(
   if (!tornDown) return 'kept';
   // A copy that never reached `ready` holds nothing of the builder's: its worktree goes whatever it holds.
   const outcome = await retireWorktree(ctx, pass.batchId, !facts.everReady);
+  // The pass is over whether or not its worktree stays: nothing reads its ship check again.
+  ctx.state.write((w) => {
+    clearShipCheck(w, pass.batchId);
+  });
   if (outcome.kind === 'kept' || outcome.kind === 'untrusted') return 'kept';
   await finishPassRetirement(ctx, passId);
   return 'gone';

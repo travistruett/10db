@@ -21,7 +21,7 @@ import {
 import type { Git } from '../git';
 import { checkoutOf } from './checkout';
 import { laneBranchOf } from './lane-branch';
-import { newestOwnCommit, ownWork } from './run-commits';
+import { newestOwnCommit, ownWork, type RunCommits } from './run-commits';
 
 // What a run's landing records: the commit that reached the base, what its check judged, and whether
 // the landing is verified (`landingVerdict`). One landing row per run and landed commit.
@@ -33,19 +33,48 @@ const WHY_WORDS: Readonly<Record<UnverifiedWhy, string>> = {
   [UnverifiedWhy.BaseMoved]: 'the base moved after its check',
   [UnverifiedWhy.RequiredNotGreen]: 'required checks were not green',
   [UnverifiedWhy.ChangedAfterApproval]: 'work changed after it was approved',
+  [UnverifiedWhy.ChangedAfterCheck]: 'work changed after its check',
+  [UnverifiedWhy.ReviewRejected]: 'its newest review rejected it',
 };
 
-/**
- * The run's newest own commit its newest approving Review or QA step judged; null with no approving
- * review, or one that named no commit.
- */
-export function approvedHeadOf(steps: readonly WorkstreamStep[]): string | null {
-  const reviewed = steps.filter(
-    (step) =>
-      (step.role === StepRole.Review || step.role === StepRole.Qa) &&
-      step.result?.verdict === Verdict.Approve,
-  );
-  return reviewed.at(-1)?.result?.head ?? null;
+/** What the run's newest Review or QA step said: no review, a rejection, or an approval of a commit. */
+export interface ReviewReading {
+  /** The commit an approval judged; null with no approval or an approval that named none. */
+  readonly approvedSha: string | null;
+  readonly rejected: boolean;
+  /** An approval named no commit, so what it judged is unknown (not the same as no review). */
+  readonly unreadable: boolean;
+}
+
+export function reviewReadingOf(steps: readonly WorkstreamStep[]): ReviewReading {
+  const newest = steps
+    .filter(
+      (step) =>
+        (step.role === StepRole.Review || step.role === StepRole.Qa) &&
+        step.result?.verdict != null,
+    )
+    .at(-1);
+  const result = newest?.result;
+  if (result === undefined || result === null)
+    return { approvedSha: null, rejected: false, unreadable: false };
+  if (result.verdict === Verdict.Reject)
+    return { approvedSha: null, rejected: true, unreadable: false };
+  return {
+    approvedSha: result.head ?? null,
+    rejected: false,
+    unreadable: result.head === undefined,
+  };
+}
+
+/** The run's newest own commit at landing: none (null, readable), or unreadable when git failed. */
+async function workTipOf(
+  read: () => Promise<RunCommits>,
+): Promise<{ readonly workTip: string | null; readonly unreadable: boolean }> {
+  try {
+    return { workTip: newestOwnCommit(await read()), unreadable: false };
+  } catch {
+    return { workTip: null, unreadable: true };
+  }
 }
 
 /** The landing detail for what the parts say: the verdict is read from them, never passed in. */
@@ -53,24 +82,46 @@ export function landingDetailOf(input: {
   readonly route: LandingRoute;
   readonly landedSha: string;
   readonly checkedSha: string | null;
-  readonly matchesCheck: boolean | null;
-  readonly approvedSha: string | null;
+  /** The landing stands on the base the check stood on, and the work that landed is the work it judged. */
+  readonly baseMatches: boolean | null;
+  readonly workChecked: boolean | null;
+  readonly review: ReviewReading;
   readonly workTip: string | null;
+  readonly workUnreadable: boolean;
   readonly check: GateCheckDetail | null;
   readonly checkGreen: boolean | null;
   readonly noCheck?: boolean;
 }): LandingDetail {
-  const { noCheck, ...rest } = input;
   const verdict = landingVerdict({
     route: input.route,
     checkGreen: input.checkGreen,
-    matchesCheck: input.matchesCheck,
+    matchesCheck: input.baseMatches,
+    workChecked: input.workChecked,
     requiredGreen: null,
-    approvedSha: input.approvedSha,
+    approvedSha: input.review.approvedSha,
     workTip: input.workTip,
-    ...(noCheck === undefined ? {} : { noCheck }),
+    reviewRejected: input.review.rejected,
+    unreadable: input.review.unreadable || input.workUnreadable,
+    ...(input.noCheck === undefined ? {} : { noCheck: input.noCheck }),
   });
-  return { ...rest, pr: null, verified: verdict.verified, unverifiedWhy: verdict.why };
+  return {
+    route: input.route,
+    landedSha: input.landedSha,
+    checkedSha: input.checkedSha,
+    matchesCheck:
+      input.baseMatches === false || input.workChecked === false
+        ? false
+        : input.baseMatches === true && input.workChecked === true
+          ? true
+          : null,
+    approvedSha: input.review.approvedSha,
+    workTip: input.workTip,
+    check: input.check,
+    checkGreen: input.checkGreen,
+    pr: null,
+    verified: verdict.verified,
+    unverifiedWhy: verdict.why,
+  };
 }
 
 /**
@@ -131,26 +182,23 @@ export async function laneLandingDetail(
   const checkout = checkoutOf(deps.db, row);
   const read = laneCheckOf(deps.db, row.id);
   const parent = await deps.git.parentOf(checkout, landedSha).catch(() => null);
-  const workTip =
+  const { workTip, unreadable } =
     lane === null
-      ? null
-      : await ownWork(deps, row, checkout, lane.base)
-          .then(newestOwnCommit)
-          .catch(() => null);
+      ? { workTip: null, unreadable: true }
+      : await workTipOf(() => ownWork(deps, row, checkout, lane.base));
   const baseTip = read?.check?.baseTip ?? null;
   const checkedHead = read?.check?.head ?? null;
   return landingDetailOf({
     route: LandingRoute.Lane,
     landedSha,
     checkedSha: checkedHead,
-    // Both must hold: the landing sits on the base the check stood on, and the work that landed is the
-    // work the check judged (a commit made after the check is not covered by it). Unknown otherwise.
-    matchesCheck:
-      parent === null || baseTip === null || checkedHead === null || workTip === null
-        ? null
-        : parent === baseTip && checkedHead === workTip,
-    approvedSha: approvedHeadOf(row.steps),
+    // The landing sits on the base the check stood on, and the work that landed is the work the check
+    // judged (a commit made after the check is not covered by it). Unknown inputs stay unknown.
+    baseMatches: parent === null || baseTip === null ? null : parent === baseTip,
+    workChecked: checkedHead === null || workTip === null ? null : checkedHead === workTip,
+    review: reviewReadingOf(row.steps),
     workTip,
+    workUnreadable: unreadable,
     check: read?.check ?? null,
     checkGreen: read?.green ?? null,
     noCheck: read === null,
@@ -174,18 +222,21 @@ export async function copyLandingDetails(
 ): Promise<Map<WorkstreamId, LandingDetail>> {
   const out = new Map<WorkstreamId, LandingDetail>();
   for (const row of runs) {
-    const workTip = await ownWork(deps, row, input.checkout, row.baseHead ?? input.candidate)
-      .then(newestOwnCommit)
-      .catch(() => null);
+    const { workTip, unreadable } = await workTipOf(() =>
+      ownWork(deps, row, input.checkout, row.baseHead ?? input.candidate),
+    );
     out.set(
       row.id,
       landingDetailOf({
         route: LandingRoute.Copy,
         landedSha: input.candidate,
         checkedSha: input.check?.head ?? null,
-        matchesCheck: input.check === null ? null : input.check.head === input.candidate,
-        approvedSha: approvedHeadOf(row.steps),
+        // A fast-forward stands on the base by construction; the check on record must judge this commit.
+        baseMatches: input.check === null ? null : true,
+        workChecked: input.check === null ? null : input.check.head === input.candidate,
+        review: reviewReadingOf(row.steps),
         workTip,
+        workUnreadable: unreadable,
         check: input.check,
         checkGreen: true,
       }),

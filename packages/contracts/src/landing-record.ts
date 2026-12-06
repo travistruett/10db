@@ -14,6 +14,10 @@ export const UnverifiedWhy = {
   BaseMoved: 'base_moved',
   RequiredNotGreen: 'required_not_green',
   ChangedAfterApproval: 'changed_after_approval',
+  /** The work that landed is not the work its check judged: a commit came after the check. */
+  ChangedAfterCheck: 'changed_after_check',
+  /** The run's newest review rejected its work, and it reached Done anyway. */
+  ReviewRejected: 'review_rejected',
 } as const;
 export type UnverifiedWhy = (typeof UnverifiedWhy)[keyof typeof UnverifiedWhy];
 
@@ -56,25 +60,33 @@ export function landingVerdict(input: {
   readonly checkGreen: boolean | null;
   /** The project has no check to run (a loop run's steps stood in for it). */
   readonly noCheck?: boolean;
+  /** The landing stands on the base the check stood on; null when that is not known. */
   readonly matchesCheck: boolean | null;
+  /** The work that landed is the work the check judged; null when that is not known. */
+  readonly workChecked?: boolean | null;
   readonly requiredGreen: boolean | null;
   readonly approvedSha: string | null;
   readonly workTip: string | null;
+  /** The newest review rejected the work. */
+  readonly reviewRejected?: boolean;
+  /** What the review judged or what landed could not be read: never taken as no commits or no review. */
+  readonly unreadable?: boolean;
 }): { readonly verified: boolean; readonly why: UnverifiedWhy | null } {
   const no = (why: UnverifiedWhy) => ({ verified: false, why });
   if (input.noCheck === true) return no(UnverifiedWhy.NoCheck);
   if (input.checkGreen === false) return no(UnverifiedWhy.CheckRed);
   switch (input.route) {
     case LandingRoute.Copy:
-      // A fast-forward of the candidate: it matches when the check on record judged that commit.
-      if (input.checkGreen === null || input.matchesCheck === null)
-        return no(UnverifiedWhy.CheckUnknown);
-      if (!input.matchesCheck) return no(UnverifiedWhy.BaseMoved);
-      break;
     case LandingRoute.Lane:
-      if (input.checkGreen === null || input.matchesCheck === null)
+      if (
+        input.checkGreen === null ||
+        input.matchesCheck === null ||
+        input.workChecked === null ||
+        input.workChecked === undefined
+      )
         return no(UnverifiedWhy.CheckUnknown);
       if (!input.matchesCheck) return no(UnverifiedWhy.BaseMoved);
+      if (!input.workChecked) return no(UnverifiedWhy.ChangedAfterCheck);
       break;
     case LandingRoute.PullRequest:
       if (input.checkGreen === null || input.requiredGreen === null)
@@ -82,6 +94,8 @@ export function landingVerdict(input: {
       if (!input.requiredGreen) return no(UnverifiedWhy.RequiredNotGreen);
       break;
   }
+  if (input.unreadable === true) return no(UnverifiedWhy.CheckUnknown);
+  if (input.reviewRejected === true) return no(UnverifiedWhy.ReviewRejected);
   if (input.approvedSha !== null && input.workTip !== null && input.approvedSha !== input.workTip)
     return no(UnverifiedWhy.ChangedAfterApproval);
   return { verified: true, why: null };
