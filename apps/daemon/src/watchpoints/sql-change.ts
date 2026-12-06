@@ -79,8 +79,13 @@ const ADDITIVE = [
 function classifyStatement(statement: string): WatchpointChange {
   if (RISKY.some((rule) => rule.test(statement))) return WatchpointChange.Risky;
   if (!ADDITIVE.some((rule) => rule.test(statement))) return WatchpointChange.Unknown;
-  const addsColumn = statement.startsWith('ALTER TABLE');
-  return addsColumn && /\bNOT NULL\b/.test(statement) && !/\bDEFAULT\b/.test(statement)
+  const column = new RegExp(String.raw`^ALTER TABLE ${NAME} ADD (?:COLUMN )?${NAME} (.*)$`).exec(
+    statement,
+  );
+  if (column === null) return WatchpointChange.Additive;
+  // NOT NULL is safe only when the existing rows get a value: a default after the type that is not NULL.
+  const defaulted = /(?:^| )DEFAULT (?!NULL\b)\S/.test(column[1] ?? '');
+  return /\bNOT NULL\b/.test(column[1] ?? '') && !defaulted
     ? WatchpointChange.Risky
     : WatchpointChange.Additive;
 }
@@ -104,7 +109,8 @@ export function classifySql(file: {
   if (added === null || added.length === 0) return WatchpointChange.Unknown;
   const verdicts = added.map(classifyStatement);
   if (verdicts.includes(WatchpointChange.Risky)) return WatchpointChange.Risky;
-  return verdicts.includes(WatchpointChange.Unknown)
+  // An edit to a migration that already exists never runs where it already ran, so appended statements aren't safe.
+  return verdicts.includes(WatchpointChange.Unknown) || file.status !== 'A'
     ? WatchpointChange.Unknown
     : WatchpointChange.Additive;
 }

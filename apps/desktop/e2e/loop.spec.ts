@@ -573,9 +573,14 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     'Ask me: its own card in the Inbox',
   );
   await expect(promptsRow.getByTestId('ladder-cost')).toContainText(/card/);
-  await promptsRow.getByRole('switch', { name: 'Card only on risky changes for Prompts' }).click();
+  // Prompts has no risky-or-additive rule table, so it offers no switch; Migrations does.
+  await expect(promptsRow.getByRole('switch')).toHaveCount(0);
+  await page
+    .getByRole('row', { name: /Migrations/ })
+    .getByRole('switch', { name: 'Card only on risky changes for Migrations' })
+    .click();
   await expect
-    .poll(async () => (await readYours()).find((w) => w.key === 'prompts')?.cardOnlyOnRisky)
+    .poll(async () => (await readYours()).find((w) => w.key === 'migrations')?.cardOnlyOnRisky)
     .toBe(true);
   await chooseScope(page, 'This Project');
   await page

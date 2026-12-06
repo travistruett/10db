@@ -20,12 +20,11 @@ function exportedNames(text: string): string[] {
         .filter((n) => n !== '');
 }
 
-const WIDENS = /\.(?:optional|nullable|nullish|default)\(/;
-
 /**
  * What a change to a TypeScript contract file (zod schemas, interfaces, `as const` objects) does to those who depend on
- * it. Risky: an export, field, enum member or literal that was removed or renamed, or a field that stopped being
- * optional. Additive: a new export or a new optional field. Anything else it can't place is unknown.
+ * it. Additive is earned narrowly: a file of pure additions where each added declaration is a wholly new export or a new
+ * optional field (`?:` or `.optional()`). Any removed line makes the file at most unknown, and risky where a rule sees
+ * it (an export, field, enum member or literal gone, or a field that stopped being optional). Anything else is unknown.
  */
 export function classifyContract(file: {
   readonly status: string;
@@ -41,65 +40,52 @@ export function classifyContract(file: {
   const lines = diffLines(file.patch);
   const added = lines.filter((l) => l.sign === '+');
   const removed = lines.filter((l) => l.sign === '-');
+  if (removed.length > 0) return removedVerdict(added, removed);
+  let inNewExport = file.status === 'A';
+  let sawExport = false;
+  for (const l of added) {
+    if (!NOISE.test(l.text)) {
+      if (exportedNames(l.text).length > 0) {
+        inNewExport = true;
+        sawExport = true;
+      } else if (!inNewExport) {
+        const field = FIELD.exec(l.text);
+        const optional = field !== null && (field[2] === '?' || l.text.includes('.optional('));
+        if (!optional) return WatchpointChange.Unknown;
+        sawExport = true;
+      }
+    }
+    if (l.runEnd) inNewExport = file.status === 'A';
+  }
+  return sawExport ? WatchpointChange.Additive : WatchpointChange.Unknown;
+}
+
+function removedVerdict(
+  added: readonly DiffLine[],
+  removed: readonly DiffLine[],
+): WatchpointChange {
   const addedExports = new Set(added.flatMap((l) => exportedNames(l.text)));
   const addedFields = new Map<string, DiffLine>();
   for (const l of added) {
     const field = FIELD.exec(l.text)?.[1];
     if (field !== undefined) addedFields.set(field, l);
   }
-  const addedLiterals = new Set(added.map((l) => LITERAL.exec(l.text)?.[1]).filter(Boolean));
-  const verdicts: WatchpointChange[] = [];
-  const consumed = new Set<DiffLine>();
+  const addedLiterals = new Set(added.map((l) => LITERAL.exec(l.text)?.[1]));
   for (const l of removed) {
     const names = exportedNames(l.text);
     const field = FIELD.exec(l.text);
     const literal = LITERAL.exec(l.text)?.[1];
     if (names.length > 0) {
-      if (names.some((n) => !addedExports.has(n))) verdicts.push(WatchpointChange.Risky);
-      else consumed.add(l);
+      if (names.some((n) => !addedExports.has(n))) return WatchpointChange.Risky;
     } else if (field?.[1] !== undefined) {
       const now = addedFields.get(field[1]);
-      if (now === undefined) verdicts.push(WatchpointChange.Risky);
-      else {
-        consumed.add(now);
-        consumed.add(l);
-        const wasOptional = field[2] === '?' || l.text.includes('.optional(');
-        const isOptional = FIELD.exec(now.text)?.[2] === '?' || now.text.includes('.optional(');
-        if (wasOptional && !isOptional) verdicts.push(WatchpointChange.Risky);
-        else if (!wasOptional && isOptional) verdicts.push(WatchpointChange.Additive);
-        else if (l.text.trim() !== now.text.trim()) verdicts.push(WatchpointChange.Unknown);
-      }
-    } else if (literal !== undefined) {
-      if (addedLiterals.has(literal)) consumed.add(l);
-      else verdicts.push(WatchpointChange.Risky);
-    } else if (!NOISE.test(l.text)) verdicts.push(WatchpointChange.Unknown);
-  }
-  // A block of added lines that opens with a new export is that export's body.
-  let inNewExport = file.status === 'A';
-  for (const l of added) {
-    if (consumed.has(l) || NOISE.test(l.text)) {
-      if (l.runEnd) inNewExport = file.status === 'A';
-      continue;
+      if (now === undefined) return WatchpointChange.Risky;
+      const wasOptional = field[2] === '?' || l.text.includes('.optional(');
+      const isOptional = FIELD.exec(now.text)?.[2] === '?' || now.text.includes('.optional(');
+      if (wasOptional && !isOptional) return WatchpointChange.Risky;
+    } else if (literal !== undefined && !addedLiterals.has(literal)) {
+      return WatchpointChange.Risky;
     }
-    const names = exportedNames(l.text);
-    if (names.length > 0) {
-      if (!removed.some((r) => exportedNames(r.text).some((n) => names.includes(n)))) {
-        verdicts.push(WatchpointChange.Additive);
-        inNewExport = true;
-      }
-    } else if (inNewExport) {
-      verdicts.push(WatchpointChange.Additive);
-    } else {
-      const field = FIELD.exec(l.text);
-      if (field !== null && (field[2] === '?' || WIDENS.test(l.text))) {
-        verdicts.push(WatchpointChange.Additive);
-      } else verdicts.push(WatchpointChange.Unknown);
-    }
-    if (l.runEnd) inNewExport = file.status === 'A';
   }
-  if (verdicts.length === 0) return WatchpointChange.Unknown;
-  if (verdicts.includes(WatchpointChange.Risky)) return WatchpointChange.Risky;
-  return verdicts.includes(WatchpointChange.Unknown)
-    ? WatchpointChange.Unknown
-    : WatchpointChange.Additive;
+  return WatchpointChange.Unknown;
 }

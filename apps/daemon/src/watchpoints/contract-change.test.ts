@@ -31,7 +31,53 @@ describe('classifyContract', () => {
     [
       'a field made optional',
       ['-  due: z.iso.datetime(),', '+  due: z.iso.datetime().optional(),'],
-      Additive,
+      Unknown,
+    ],
+    [
+      'a type change that is also optional',
+      ['-  due: z.string(),', '+  due: z.number().optional(),'],
+      Unknown,
+    ],
+    [
+      'a new nullable field',
+      ['   id: TaskId,', '+  due: z.string().nullable(),', '   title: z.string(),'],
+      Unknown,
+    ],
+    [
+      'a new required field',
+      ['   id: TaskId,', '+  due: z.string(),', '   title: z.string(),'],
+      Unknown,
+    ],
+    [
+      'a union narrowed on its export line',
+      ["-export type Kind = 'a' | 'b';", "+export type Kind = 'a';"],
+      Unknown,
+    ],
+    [
+      'a z.enum that shrank',
+      ["-export const Kind = z.enum(['a', 'b']);", "+export const Kind = z.enum(['a']);"],
+      Unknown,
+    ],
+    [
+      'a const whose value changed',
+      ['-export const MAX = 80;', '+export const MAX = 40;'],
+      Unknown,
+    ],
+    [
+      'a function that gained a parameter',
+      ['-export function pick(a: string) {', '+export function pick(a: string, b: number) {'],
+      Unknown,
+    ],
+    [
+      'a field moved to another object',
+      [
+        '-  due: z.string(),',
+        ' });',
+        ' ',
+        ' export const Other = z.object({',
+        '+  due: z.string(),',
+      ],
+      Unknown,
     ],
     ['a removed field', ['   id: TaskId,', '-  title: z.string(),', '   due: z.string(),'], Risky],
     [

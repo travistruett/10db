@@ -498,6 +498,17 @@ export function revisedWatchpoints(stored: readonly Watchpoint[], savedAt = 1): 
   });
 }
 
+/**
+ * Whether 10db has a risky-or-additive rule table for what a watchpoint covers: the Migrations and Contracts starters
+ * and any watchpoint whose globs reach only `.sql` files or TypeScript files under a contracts folder. Only such a
+ * watchpoint can use "card only on risky changes"; for any other the option would do nothing.
+ */
+export function hasChangeClassifier(w: Pick<Watchpoint, 'key' | 'starter' | 'globs'>): boolean {
+  const named = ['migrations', 'contracts'];
+  if (named.includes(w.starter ?? w.key)) return true;
+  return w.globs.every((g) => g.endsWith('.sql') || /\/contracts\/.*\.ts$/.test(g));
+}
+
 /** One watchpoint's last 14 days of cards and where they went, for its row in settings. */
 export const WatchpointCostDto = z.object({
   key: z.string(),

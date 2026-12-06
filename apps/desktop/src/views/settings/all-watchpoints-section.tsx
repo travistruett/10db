@@ -1,4 +1,5 @@
 import {
+  hasChangeClassifier,
   STARTER_WATCHPOINTS,
   WatchpointCoverageState,
   type Watchpoint,
@@ -260,7 +261,7 @@ export function AllWatchpointsSection() {
             label={row.label}
             loudness={row.loudness}
             cost={costs?.find((c) => c.key === row.key)}
-            onlyRisky={row.cardOnlyOnRisky}
+            onlyRisky={hasChangeClassifier(row) ? row.cardOnlyOnRisky : null}
             disabled={set.isPending}
             onOnlyRiskyChange={(cardOnlyOnRisky) => {
               void save(withItem(list, { ...row, cardOnlyOnRisky }), () => undefined);

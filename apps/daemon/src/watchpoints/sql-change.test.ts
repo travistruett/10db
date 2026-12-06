@@ -27,6 +27,12 @@ describe('classifySql', () => {
       Additive,
     ],
     ['a NOT NULL column with no default', 'ALTER TABLE `tasks` ADD `kind` text NOT NULL;', Risky],
+    ['a NOT NULL column named default', 'ALTER TABLE `tasks` ADD `default` text NOT NULL;', Risky],
+    [
+      'a NOT NULL column with DEFAULT NULL',
+      'ALTER TABLE `tasks` ADD `kind` text NOT NULL DEFAULT NULL;',
+      Risky,
+    ],
     ['a rename', 'ALTER TABLE `tasks` RENAME COLUMN `name` TO `title`;', Risky],
     ['a drop', 'DROP TABLE `old_notes`;', Risky],
     ['a type change', 'ALTER TABLE tasks ALTER COLUMN due TYPE integer;', Risky],
@@ -88,6 +94,16 @@ describe('classifySql', () => {
     ['an additive and a risky statement', 'CREATE TABLE a (id text);\nDROP TABLE b;', Risky],
   ])('%s is %s', (_name, sql, want) => {
     expect(classifySql(added(sql))).toBe(want);
+  });
+
+  it('calls statements appended to an existing migration unknown', () => {
+    const appended = {
+      status: 'M',
+      clipped: false,
+      patch:
+        'diff --git a/m.sql b/m.sql\n--- a/m.sql\n+++ b/m.sql\n@@ -3 +3,2 @@\n ALTER TABLE a ADD b text;\n+ALTER TABLE a ADD c text;\n',
+    };
+    expect(classifySql(appended)).toBe(Unknown);
   });
 
   it('calls an edit that removes lines of a migration risky, and a clipped file unknown', () => {

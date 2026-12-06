@@ -1,3 +1,4 @@
+import { hasChangeClassifier } from '@10db/contracts';
 import type { ProjectDto, ProjectWatchpointEntry, Watchpoint } from '@10db/contracts';
 import { Alert, Box, Button, Group, Stack, Text } from '@mantine/core';
 import { IconEye } from '@tabler/icons-react';
@@ -184,7 +185,11 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
               label={row.shown.label}
               loudness={row.shown.loudness}
               cost={costs?.find((c) => c.key === row.key)}
-              onlyRisky={row.yours === null ? row.shown.cardOnlyOnRisky : null}
+              onlyRisky={
+                row.yours === null && hasChangeClassifier(row.shown)
+                  ? row.shown.cardOnlyOnRisky
+                  : null
+              }
               disabled={set.isPending}
               onOnlyRiskyChange={(cardOnlyOnRisky) => {
                 void save(withItem(entries, { ...row.shown, cardOnlyOnRisky }), () => undefined);

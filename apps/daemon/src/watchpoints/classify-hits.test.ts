@@ -52,7 +52,11 @@ describe('classifyHits', () => {
   it('is additive only when every file was classed: an unclassed file keeps the loudness', () => {
     const sql = 'CREATE TABLE a (id text);';
     const detail: WatchpointDetail = {
-      hits: [hit(sql, ['db/seed.ts']), hit(sql, ['db/meta/0001_snapshot.json'])],
+      hits: [
+        hit(sql, ['db/seed.ts']),
+        hit(sql, ['db/meta/0001_snapshot.json']),
+        hit(sql, ['packages/contracts/generated/x.schema.json']),
+      ],
       head: 'h',
       skipped: null,
     };
@@ -60,6 +64,22 @@ describe('classifyHits', () => {
     expect(out.hits.map((h) => [h.change, h.watchpoint.loudness])).toEqual([
       [WatchpointChange.Unknown, WatchpointLoudness.Ask],
       [WatchpointChange.Additive, WatchpointLoudness.Show],
+      [WatchpointChange.Additive, WatchpointLoudness.Show],
     ]);
+  });
+
+  it('marks a hit unknown, keeping the reading, when its class cannot be read', () => {
+    const bad = { ...hit('CREATE TABLE a (id text);'), files: null } as unknown as WatchpointHit;
+    const seen: string[] = [];
+    const out = classifyHits(
+      { hits: [bad, hit('CREATE TABLE a (id text);')], head: 'h', skipped: null },
+      [{ key: 'migrations', cardOnlyOnRisky: true }],
+      (key) => seen.push(key),
+    );
+    expect(out.hits.map((h) => h.change)).toEqual([
+      WatchpointChange.Unknown,
+      WatchpointChange.Additive,
+    ]);
+    expect(seen).toEqual(['migrations']);
   });
 });
