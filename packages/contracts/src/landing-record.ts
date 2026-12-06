@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { RequiredChecksDto } from './batches';
+import { RequiredChecksDto } from './required-checks';
 import { GateCheckDetail } from './gate-check';
 
 /** How a run's work reached the base. */
@@ -66,9 +66,10 @@ export function landingVerdict(input: {
   if (input.checkGreen === false) return no(UnverifiedWhy.CheckRed);
   switch (input.route) {
     case LandingRoute.Copy:
-      if (input.checkGreen === null) return no(UnverifiedWhy.CheckUnknown);
-      // A fast-forward of the checked candidate: what landed is what was checked.
-      if (input.matchesCheck === false) return no(UnverifiedWhy.BaseMoved);
+      // A fast-forward of the candidate: it matches when the check on record judged that commit.
+      if (input.checkGreen === null || input.matchesCheck === null)
+        return no(UnverifiedWhy.CheckUnknown);
+      if (!input.matchesCheck) return no(UnverifiedWhy.BaseMoved);
       break;
     case LandingRoute.Lane:
       if (input.checkGreen === null || input.matchesCheck === null)

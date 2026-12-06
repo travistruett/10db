@@ -138,11 +138,17 @@ export async function laneLandingDetail(
           .then(newestOwnCommit)
           .catch(() => null);
   const baseTip = read?.check?.baseTip ?? null;
+  const checkedHead = read?.check?.head ?? null;
   return landingDetailOf({
     route: LandingRoute.Lane,
     landedSha,
-    checkedSha: read?.check?.head ?? null,
-    matchesCheck: parent === null || baseTip === null ? null : parent === baseTip,
+    checkedSha: checkedHead,
+    // Both must hold: the landing sits on the base the check stood on, and the work that landed is the
+    // work the check judged (a commit made after the check is not covered by it). Unknown otherwise.
+    matchesCheck:
+      parent === null || baseTip === null || checkedHead === null || workTip === null
+        ? null
+        : parent === baseTip && checkedHead === workTip,
     approvedSha: approvedHeadOf(row.steps),
     workTip,
     check: read?.check ?? null,
@@ -155,7 +161,7 @@ export async function laneLandingDetail(
  * What a copy landing records for each of the batch's finished runs. The landing is a fast-forward to
  * the candidate the check ran on, so it matches that check: unless the check on record judged another
  * commit (a ship that ran no check of its own leaves an older record), which does not vouch for this one.
- * A landing whose check is not on record (written before checks kept it) was gated all the same.
+ * A check not on record cannot vouch for it.
  */
 export async function copyLandingDetails(
   deps: { readonly db: DbReader; readonly git: Git },
@@ -176,8 +182,8 @@ export async function copyLandingDetails(
       landingDetailOf({
         route: LandingRoute.Copy,
         landedSha: input.candidate,
-        checkedSha: input.check?.head ?? input.candidate,
-        matchesCheck: input.check === null ? true : input.check.head === input.candidate,
+        checkedSha: input.check?.head ?? null,
+        matchesCheck: input.check === null ? null : input.check.head === input.candidate,
         approvedSha: approvedHeadOf(row.steps),
         workTip,
         check: input.check,

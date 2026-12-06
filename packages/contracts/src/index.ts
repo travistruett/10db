@@ -7,6 +7,7 @@ export * from './deferred-proof';
 export * from './measured-proof';
 export * from './auto-ceiling';
 export * from './batches';
+export * from './required-checks';
 export * from './benchmarks';
 export * from './builder-mcp-tools';
 export * from './board';
