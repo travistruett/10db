@@ -16,6 +16,7 @@ export const ProjectView = z.looseObject({
   repoPath: z.string(),
   areas: z.array(z.looseObject({ name: z.string(), globs: z.array(z.string()) })),
   defaultRigor: z.unknown(),
+  flakeQuarantineAfter: z.unknown(),
   gateCommand: z.unknown(),
   changedCheckCommand: z.unknown(),
   precheckCommand: z.unknown(),

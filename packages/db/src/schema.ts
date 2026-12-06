@@ -3403,6 +3403,29 @@ export const unprovenFollowUps = sqliteTable('unproven_follow_ups', {
 });
 
 /**
+ * How many checks a test file has flaked in, kept for the "Fix flaky test file" task 10db filed for it. Written only
+ * by the daemon's flaky-test path, so a task a lane files with the same title and words is no record: a project's
+ * quarantine reads this table, never a title or a description. Gone with the task.
+ */
+export const flakyTestFiles = sqliteTable('flaky_test_files', {
+  taskId: text('task_id')
+    .$type<TaskId>()
+    .primaryKey()
+    .references(() => tasks.id, { onDelete: 'cascade' }),
+  projectId: text('project_id')
+    .$type<ProjectId>()
+    .notNull()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  file: text('file').notNull(),
+  flakes: integer('flakes').notNull(),
+  /** The task whose check flaked last. */
+  lastSourceTaskId: text('last_source_task_id')
+    .$type<TaskId>()
+    .references(() => tasks.id, { onDelete: 'set null' }),
+  updatedAt: updatedAt(),
+});
+
+/**
  * The task an acceptance check filed `taskId` to finish: what the builder sent back from an acceptance card, or an
  * unproven-checks fix. A stored link, so editing the task's words never detaches it. Gone with either task.
  */

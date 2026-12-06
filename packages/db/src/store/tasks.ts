@@ -1310,29 +1310,6 @@ export function getTasks(db: DbReader, ids: readonly TaskId[]): TaskDto[] {
   });
 }
 
-/** The open tasks of a project whose title starts with `prefix`: id, title and description only. */
-export function listOpenTasksTitled(
-  db: DbReader,
-  projectId: ProjectId,
-  prefix: string,
-): { readonly id: TaskId; readonly title: string; readonly description: string }[] {
-  return db
-    .select({
-      id: schema.tasks.id,
-      title: schema.tasks.title,
-      description: schema.tasks.description,
-    })
-    .from(schema.tasks)
-    .where(
-      and(
-        eq(schema.tasks.projectId, projectId),
-        eq(schema.tasks.status, TaskStatus.Open),
-        sql`substr(${schema.tasks.title}, 1, length(${prefix})) = ${prefix}`,
-      ),
-    )
-    .all();
-}
-
 /**
  * The titles of a project's tasks that are not done or removed, newest first, and how many there are in all: what
  * a Radar run is told is on the builder's Board, without building each task's whole DTO.

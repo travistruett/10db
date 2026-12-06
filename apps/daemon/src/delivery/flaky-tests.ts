@@ -6,6 +6,8 @@ import {
   listTasks,
   moveTask,
   patchTask,
+  startFlakeCount,
+  addFlake,
   type WriteContext,
 } from '@10db/db';
 import type { GateResult } from '../verify';
@@ -117,9 +119,9 @@ function flakeEntries(tests: readonly FlakyTest[], source: TaskDto): string {
 /** Heads each flake after a file's first in its task's description, which is how they are counted. */
 const FLAKED_AGAIN = 'Flaked again';
 
-/** How many checks the file has flaked in, by its task's `description`; a fresh task counts 1. */
-export function flakeCountOf(description: string): number {
-  return description.split('\n').filter((line) => line.startsWith(FLAKED_AGAIN)).length + 1;
+/** How many checks the file has flaked in once the one being filed is added to `description`. */
+function flakesWithThisOne(description: string): number {
+  return description.split('\n').filter((line) => line.startsWith(FLAKED_AGAIN)).length + 2;
 }
 
 /**
@@ -143,14 +145,22 @@ export function fileFlakyTests(
   for (const [file, flakes] of byFile) {
     const existing = open.find((t) => t.title === flakyTitle(file));
     if (!existing) {
-      insertFollowUpTask(ctx, sourceId, {
+      const filed = insertFollowUpTask(ctx, sourceId, {
         title: flakyTitle(file),
         description: `A test in ${file} failed in a check and passed when 10db ran the file again, so the check went on. Flaked once so far. First failure:\n${flakeEntries(flakes, source)}\n\n10db files one task per test file: a later flake of this file is added here while this task is open, and one that finds the task still in the Icebox moves it out and starts it.`,
         acceptanceCriteria: [`${file} passes on its first run, under load too, with no rerun`],
       });
+      // The count a flake policy reads is kept here, never in the task's words, which a lane can write.
+      startFlakeCount(ctx, {
+        taskId: filed.id,
+        projectId: source.projectId,
+        file,
+        sourceTaskId: sourceId,
+      });
       continue;
     }
-    const count = String(flakeCountOf(existing.description) + 1);
+    addFlake(ctx, existing.id, sourceId);
+    const count = String(flakesWithThisOne(existing.description));
     patchTask(ctx, existing.id, {
       description: `${existing.description}\n\n${FLAKED_AGAIN} (${count} times so far):\n${flakeEntries(flakes, source)}`,
     });

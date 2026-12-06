@@ -409,6 +409,7 @@ const projectSettings: Command = async ([ref], deps) => {
     account: account(p.accountId),
     fallbackAccount: account(p.fallbackAccountId),
     defaultRigor: p.defaultRigor,
+    flakeQuarantineAfter: p.flakeQuarantineAfter,
     maxLanes: p.maxLanes,
     workspaceMode: p.workspaceMode,
     sandbox: { loopback: p.sandboxLoopback, docker: p.sandboxDocker },

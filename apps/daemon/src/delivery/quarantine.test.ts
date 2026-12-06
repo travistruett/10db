@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { flakeCountOf } from './flaky-tests';
 import { passesUnderQuarantine } from './quarantine';
 
 // Value: protects=only quarantined files pass a red check, never in their fix's run, only under the policy;
@@ -13,12 +12,5 @@ describe('quarantine rules', () => {
     expect(passesUnderQuarantine(failing('a.test.ts', 'b.test.ts'), set)).toBe(true);
     expect(passesUnderQuarantine(failing('a.test.ts', 'c.test.ts'), set)).toBe(false);
     expect(passesUnderQuarantine([], set)).toBe(false);
-  });
-
-  it('counts a fresh flaky task as one flake and each later entry as one more', () => {
-    expect(flakeCountOf('A test failed.')).toBe(1);
-    expect(
-      flakeCountOf('x\n\nFlaked again (2 times so far):\n- y\n\nFlaked again (3 times so far):'),
-    ).toBe(3);
   });
 });
