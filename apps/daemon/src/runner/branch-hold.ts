@@ -3,7 +3,6 @@ import {
   BuilderOwns,
   ConflictError,
   endedOnBranch,
-  InboxState,
   LEFT_OUT_NOTICE_KEY,
   Urgency,
   WorkstreamState as S,
@@ -150,11 +149,6 @@ export function raiseHeldCard(
   return item;
 }
 
-/** Whether the held run's card was closed without an answer: dismissed, withdrawn or expired. */
-export function closedUnanswered(card: Pick<InboxItemDto, 'state' | 'answer'>): boolean {
-  return card.state !== InboxState.Open && card.answer === null;
-}
-
 export interface RequeueHeldDeps {
   /** What carrying a run into a new batch needs; absent only where no batch is ever cut. */
   readonly starter?: Pick<BatchStarter, 'refuseStart' | 'startTask'> | undefined;
@@ -223,12 +217,22 @@ export function requeueHeld(
     nextAction: withoutSession(ctx.tx, row, next),
     attempt: attempt ?? row.attempt,
     revert: kept?.covers.includes(id) ? kept.revert : null,
+    onDropped: () => {
+      failed(new Error('The new batch did not take the task'));
+    },
+  };
+  // A start that fails reports once, whether it throws or is dropped later.
+  let reported = false;
+  const failed = (error: unknown): void => {
+    if (reported) return;
+    reported = true;
+    deps.onCarryFailed(id, error);
   };
   return () => {
     try {
       starter.startTask(row.taskId, { carry });
     } catch (error) {
-      deps.onCarryFailed(id, error);
+      failed(error);
       return;
     }
     deps.onLaneFreed();

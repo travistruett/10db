@@ -2,6 +2,7 @@ import {
   ACTIVE_STATES,
   PassState,
   EventType,
+  InboxState,
   WorkstreamFailure,
   WorkstreamState as S,
   type InboxItemId,
@@ -54,7 +55,6 @@ import {
 import type { Logger } from '../log';
 import type { Clock } from '../clock';
 import {
-  closedUnanswered,
   outstandingFixEvidence,
   liveCheckCard,
   livePlanCard,
@@ -190,30 +190,33 @@ export async function recoverOnStartup(opts: {
       clearLease(ctx, ws.id);
     });
     // A run that ended holding only its branch keeps its card, raised again when it was closed
-    // unanswered, and lets go of its claims if the restart finds nothing uncommitted under them. It is
+    // for any reason (an answer whose carry never wrote its run included), and lets go of its claims if the restart finds nothing uncommitted under them. It is
     // charged no attempt.
     if (row.state === S.Held && row.nextAction.kind === 'held') {
       const held = row.nextAction;
       const card = getInboxItem(db, held.inboxId);
-      const inboxId = closedUnanswered(card)
-        ? opts.state.write((ctx) => {
-            // A withdrawn question has no card to answer: the held card names it, and the run no
-            // longer waits on a question's delivery.
-            const raised = raiseHeldCard(
-              ctx,
-              getWorkstreamRow(ctx.tx, ws.id),
-              held.cause === 'one_way_door'
-                ? `The question "${card.title}" was withdrawn before it was answered.`
-                : // The reason is the closed card's first paragraph; its skips are listed again.
-                  (card.body.split('\n\n')[0] ?? 'The run stopped and reported it was blocked.'),
-              true,
-            );
-            patchWorkstream(ctx, ws.id, null, {
-              nextAction: { ...held, cause: 'blocked', inboxId: raised.id },
-            });
-            return raised.id;
-          })
-        : held.inboxId;
+      const inboxId =
+        card.state !== InboxState.Open
+          ? opts.state.write((ctx) => {
+              // A withdrawn question has no card to answer: the held card names it, and the run no
+              // longer waits on a question's delivery.
+              const raised = raiseHeldCard(
+                ctx,
+                getWorkstreamRow(ctx.tx, ws.id),
+                held.cause === 'one_way_door'
+                  ? card.answer === null
+                    ? `The question "${card.title}" was withdrawn before it was answered.`
+                    : `Your answer to "${card.title}" did not carry the task on.`
+                  : // The reason is the closed card's first paragraph; its skips are listed again.
+                    (card.body.split('\n\n')[0] ?? 'The run stopped and reported it was blocked.'),
+                true,
+              );
+              patchWorkstream(ctx, ws.id, null, {
+                nextAction: { ...held, cause: 'blocked', inboxId: raised.id },
+              });
+              return raised.id;
+            })
+          : held.inboxId;
       opts.logger.info({ workstreamId: ws.id, inboxId }, 'still held on its branch');
       await yieldClaimsWhileWaiting(opts, ws.id, inboxId).catch(() => false);
       report.parked.push(ws.id);
