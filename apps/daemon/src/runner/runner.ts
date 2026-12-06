@@ -1720,6 +1720,22 @@ export function createRunner(opts: RunnerOptions): Runner {
         patchWorkstream(ctx, id, null, { nextAction: { kind: 'plan_approval', inboxId: card.id } });
         return;
       }
+      if (row.state === S.Held && row.nextAction.kind === 'builder_review') {
+        // A check run stays held on a new check card; the old one closed with the answer.
+        const card = raiseBuilderCheck(ctx, {
+          workstreamId: id,
+          projectId: row.projectId,
+          taskTitle: getTask(ctx.tx, row.taskId).title,
+          baseHead: row.baseHead ?? 'unknown',
+          head: 'unknown',
+          commits: [],
+          evalLines: coverageLinesOf(ctx.tx, id),
+        });
+        patchWorkstream(ctx, id, null, {
+          nextAction: { kind: 'builder_review', inboxId: card.id },
+        });
+        return;
+      }
       if (row.state !== S.Held || row.nextAction.kind !== 'held') return;
       const card = raiseHeldCard(
         ctx,
@@ -9524,6 +9540,7 @@ export function createRunner(opts: RunnerOptions): Runner {
                 entryFor(ctx, id),
               ),
               stepIndex: targetIndex,
+              sentBackBy: 'builder',
             }
           : undefined,
       );

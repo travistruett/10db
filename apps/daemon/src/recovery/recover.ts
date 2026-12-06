@@ -19,6 +19,7 @@ import {
   deleteAppSetting,
   endSession,
   getAppSetting,
+  assumptionOfCard,
   getInboxItem,
   getProject,
   getTask,
@@ -124,7 +125,19 @@ async function upgradeWaitingRun(
   const db = opts.state.db;
   const kind = row.nextAction.kind;
   if (kind === 'pass_review' || kind === 'base_red') return false;
-  const question = openItemsForWorkstream(db, row.id).find((i) => i.kind === 'question');
+  // A run waiting on its check or plan card keeps that card: an open question beside it is an assumed one the
+  // run went on from. Only a question card with no assumption row is a pre-upgrade wait, the one the next
+  // action names first.
+  const question =
+    kind === 'builder_review' || kind === 'plan_approval'
+      ? undefined
+      : openItemsForWorkstream(db, row.id)
+          .filter((i) => i.kind === 'question' && assumptionOfCard(db, i.id) === undefined)
+          .sort(
+            (a, b) =>
+              Number('inboxId' in row.nextAction && row.nextAction.inboxId === b.id) -
+              Number('inboxId' in row.nextAction && row.nextAction.inboxId === a.id),
+          )[0];
   if (question === undefined && kind !== 'builder_review' && kind !== 'plan_approval') {
     opts.logger.warn(
       { workstreamId: row.id, nextAction: kind },
@@ -137,9 +150,9 @@ async function upgradeWaitingRun(
     question === undefined && kind === 'builder_review' && !liveCheckCard(db, row.id)
       ? await readCheckFacts(opts.git, db, row)
       : null;
-  const { next, after } = opts.state.write((ctx) => {
+  const next = opts.state.write((ctx) => {
     const current = getWorkstreamRow(ctx.tx, row.id);
-    const next = ((): NextAction => {
+    const next = ((): Extract<NextAction, { inboxId: InboxItemId }> => {
       if (question !== undefined) {
         const via =
           current.nextAction.kind === 'answer' || current.nextAction.kind === 'resume'
@@ -174,17 +187,18 @@ async function upgradeWaitingRun(
         });
       return { kind: 'plan_approval', inboxId: card.id };
     })();
-    const after = holdOnBranch(opts, ctx, row.id, null, {
+    // Claims are yielded below, awaited, so recovery returns with them settled.
+    holdOnBranch(opts, ctx, row.id, null, {
       next,
       reason: 'daemon restarted: held on its branch for the builder',
     });
-    return { next, after };
+    return next;
   });
   opts.logger.info(
     { workstreamId: row.id, held: next, was: kind },
     'upgraded to held on its branch',
   );
-  after();
+  await yieldClaimsWhileWaiting(opts, row.id, next.inboxId).catch(() => false);
   return true;
 }
 

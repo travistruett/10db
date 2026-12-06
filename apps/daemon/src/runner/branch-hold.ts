@@ -152,6 +152,8 @@ export function raiseHeldCard(
 export interface HeldStepMove {
   readonly steps: WorkstreamStep[];
   readonly stepIndex: number;
+  /** Who sent the work back, named on the step change; absent when the answer is not a send back. */
+  readonly sentBackBy?: 'builder';
 }
 
 export interface RequeueHeldDeps {
@@ -227,7 +229,11 @@ export function requeueHeld(
         type: EventType.StepChanged,
         entityType: 'workstream',
         entityId: id,
-        data: { stepIndex: moved.stepIndex, role: movedStep?.role ?? null },
+        data: {
+          stepIndex: moved.stepIndex,
+          role: movedStep?.role ?? null,
+          ...(moved.sentBackBy === undefined ? {} : { sentBackBy: moved.sentBackBy }),
+        },
       });
     return () => {
       deps.onLaneFreed();

@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { InboxKind } from '@10db/contracts';
 import {
   acquireClaims,
+  getTask,
+  insertAssumption,
   activeClaims,
   approvedCallKeys,
   getWorkstream,
@@ -24,6 +26,7 @@ import { createGit } from '../git';
 import { silentLogger } from '../log';
 import { recoverOnStartup, systemProcesses } from '../recovery';
 import type { FakeScriptBook } from '../sessions';
+import { raiseBuilderCheck } from './builder-check';
 import { yieldClaimsWhileWaiting } from './claim-yield';
 
 type FakeStep = FakeScriptBook[string][number][number];
@@ -256,5 +259,57 @@ describe('a run left in WAITING_HUMAN by an earlier daemon', () => {
       state: 'QUEUED',
       nextAction: { kind: 'answer', inboxId: card.id, providerSessionId: 'prov-1' },
     });
+
+    // A finished run waiting on its check keeps that card though an older assumed question is still open.
+    const beside = engine.addTask('Alpha').workstream.id;
+    const { check, assumed } = engine.state.write((ctx) => {
+      const task = getTask(ctx.tx, getWorkstreamRow(ctx.tx, beside).taskId);
+      const question = insertInboxItem(ctx, {
+        projectId: engine.project.id,
+        kind: 'question',
+        title: 'Which colour?',
+        body: '',
+        options: [{ label: 'Blue', description: '' }],
+        recommendation: null,
+        category: 'product',
+        urgency: 'normal',
+        detail: null,
+        foldKey: null,
+        targets: [{ workstreamId: beside, sessionId: null }],
+      });
+      insertAssumption(ctx, {
+        projectId: engine.project.id,
+        taskId: task.id,
+        workstreamId: beside,
+        category: 'product',
+        topic: null,
+        question: 'Which colour?',
+        options: ['Blue'],
+        assumed: 'Blue',
+        undo: null,
+        inboxId: question.id,
+      });
+      const checkCard = raiseBuilderCheck(ctx, {
+        workstreamId: beside,
+        projectId: engine.project.id,
+        taskTitle: task.title,
+        baseHead: 'a'.repeat(40),
+        head: 'b'.repeat(40),
+        commits: [],
+        evalLines: [],
+      });
+      for (const to of ['STARTING', 'RUNNING', 'VERIFYING', 'WAITING_HUMAN'] as const)
+        transitionWorkstream(ctx, beside, { to, fence: null });
+      patchWorkstream(ctx, beside, null, {
+        nextAction: { kind: 'builder_review', inboxId: checkCard.id },
+      });
+      return { check: checkCard, assumed: question };
+    });
+    await recover();
+    expect(getWorkstreamRow(engine.store.db, beside)).toMatchObject({
+      state: 'HELD',
+      nextAction: { kind: 'builder_review', inboxId: check.id },
+    });
+    expect(assumed.id).not.toBe(check.id);
   });
 });

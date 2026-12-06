@@ -213,9 +213,11 @@ export function blockedReason(input: BlockedInput): BlockedReason {
       if (endedOnBranch(run))
         return {
           why:
-            run.heldTitle === null
-              ? 'Held on its branch, waiting on your answer'
-              : `Waiting on your answer to "${run.heldTitle}"`,
+            run.nextAction.kind === 'builder_review'
+              ? 'Waiting for you to approve the work'
+              : run.heldTitle === null
+                ? 'Held on its branch, waiting on your answer'
+                : `Waiting on your answer to "${run.heldTitle}"`,
           next: 'Answer its card in the Inbox',
         };
       return {
