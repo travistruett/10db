@@ -1,11 +1,12 @@
 import {
   CriterionMark,
+  TaskStatus,
   EventType,
   type CriterionMark as CriterionMarkType,
   type ProjectId,
   type TaskId,
 } from '@10db/contracts';
-import { asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 
@@ -91,4 +92,45 @@ export function criterionMarksOfProject(
     byTask.set(row.taskId, list);
   }
   return byTask;
+}
+
+/** The fingerprint the task's marks were made for; null when it has none. */
+export function criterionMarksFingerprint(db: DbReader, taskId: TaskId): string | null {
+  return (
+    db
+      .select({ fingerprint: schema.criterionMarks.fingerprint })
+      .from(schema.criterionMarks)
+      .where(eq(schema.criterionMarks.taskId, taskId))
+      .get()?.fingerprint ?? null
+  );
+}
+
+/**
+ * Open tasks with acceptance criteria whose marks were never set, or hold one the judge still owes an answer for
+ * (a mark by rules with `owedWhy` as its reason), oldest first, each with when it was made.
+ */
+export function listTasksNeedingMarks(
+  db: DbReader,
+  owedWhy: string,
+): { id: TaskId; createdAt: string }[] {
+  const owed = db
+    .select({ id: schema.criterionMarks.taskId })
+    .from(schema.criterionMarks)
+    .where(and(eq(schema.criterionMarks.by, 'rules'), eq(schema.criterionMarks.why, owedWhy)));
+  const marked = db.select({ id: schema.criterionMarks.taskId }).from(schema.criterionMarks);
+  const open = db
+    .select({
+      id: schema.tasks.id,
+      createdAt: schema.tasks.createdAt,
+      criteria: schema.tasks.acceptanceCriteria,
+    })
+    .from(schema.tasks)
+    .where(eq(schema.tasks.status, TaskStatus.Open))
+    .orderBy(asc(schema.tasks.createdAt), asc(schema.tasks.id))
+    .all();
+  const owedIds = new Set(owed.all().map((r) => r.id));
+  const markedIds = new Set(marked.all().map((r) => r.id));
+  return open
+    .filter((t) => t.criteria.length > 0 && (owedIds.has(t.id) || !markedIds.has(t.id)))
+    .map(({ id, createdAt }) => ({ id, createdAt }));
 }

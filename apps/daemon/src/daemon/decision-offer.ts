@@ -45,11 +45,14 @@ export function defaultDecisionModel(
 
 /** The decisions that are a stronger second read of an earlier one. */
 type SecondOpinionDecision =
-  typeof JudgeDecision.CrossesLimitSecond | typeof JudgeDecision.AcceptanceSecond;
+  | typeof JudgeDecision.CrossesLimitSecond
+  | typeof JudgeDecision.AcceptanceSecond
+  | typeof JudgeDecision.CriteriaKind;
 
 const SECOND_OPINIONS: readonly SecondOpinionDecision[] = [
   JudgeDecision.CrossesLimitSecond,
   JudgeDecision.AcceptanceSecond,
+  JudgeDecision.CriteriaKind,
 ];
 
 function isSecondOpinion(decision: string): decision is SecondOpinionDecision {
@@ -67,9 +70,9 @@ export function defaultSecondOpinionModel(
   decision: SecondOpinionDecision,
 ): string | null {
   if (account.kind === AccountKind.OpenRouter)
-    return decision === JudgeDecision.AcceptanceSecond
-      ? OPENROUTER_ACCEPTANCE_SECOND_MODEL
-      : OPENROUTER_SECOND_OPINION_MODEL;
+    return decision === JudgeDecision.CrossesLimitSecond
+      ? OPENROUTER_SECOND_OPINION_MODEL
+      : OPENROUTER_ACCEPTANCE_SECOND_MODEL;
   return tierModel(db, account, ModelTier.Balanced);
 }
 

@@ -142,6 +142,7 @@ export function serveJudge(initial: {
             test_value: merged(JudgeDecision.TestValue),
             acceptance: merged(JudgeDecision.Acceptance),
             acceptance_second: merged(JudgeDecision.AcceptanceSecond),
+            criteria_kind: merged(JudgeDecision.CriteriaKind),
             watchpoint_question: merged(JudgeDecision.WatchpointQuestion),
             watchpoint_read: merged(JudgeDecision.WatchpointRead),
             ownership_test: merged(JudgeDecision.OwnershipTest),
