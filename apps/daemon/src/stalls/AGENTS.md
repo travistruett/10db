@@ -23,12 +23,16 @@ The watchdog (`decisions/2026-11-25-queue-waits-live-in-the-scheduler.md`).
   `stall_kept:<key>` and the sweep skips that batch for one `batchMovingMs`, so the closed card is not raised again
   at the next look. The sweep writes the same setting at each look while a wait card is open, so the quiet period
   starts over when the wait card closes instead of counting the time behind it.
-- A queued run whose Dependency wait names a run with an open failure card (`planAttach`, `inbox/cause.ts`) raises no
-  Stuck card and feeds no batch Stuck card: `sweep.ts` takes it out of the queued runs before `findStalls` and lists
-  it on that failure card in one write (`causeFor`: "Holding up: N tasks", Retry Dependency). A repeat writes
-  nothing. An open Stuck card of such a run closes with `STALL_ATTACHED_REASON`. The line lives in the failure
-  card's detail, so it dies with the card; the next sweep then raises the run's own Stuck card if it still waits.
-  Retry Dependency on the failure card retries its run (`createStallCardAnswers`).
+- A queued or paused run of an open task whose prerequisite failed, with the prerequisite's failure card open,
+  raises no Stuck card and feeds no batch Stuck card. `sweep.ts` reads them from the store
+  (`endedPrerequisites`, not the scheduler's wait, so a restart or a paused account changes nothing), takes
+  them out of the queued runs before `findStalls`, and lists each on that failure card in one write (`causeFor`:
+  "Holding up: N tasks"). Each open failure card with lines then gets `pruneCause` with the runs still
+  waiting, so a line goes when its task stops waiting. A repeat writes nothing. An open Stuck card of such a
+  run closes with `STALL_ATTACHED_REASON`. If the failure card closes, the next sweep raises the run's own
+  Stuck card if it still waits. On the failure card, `createStallCardAnswers` handles Retry Dependency (retries
+  its run), Drop Dependency (`dropPrerequisite`, wired in `start.ts` with the `waits-on` cards withdrawn in the
+  same write) and Cancel Waiting Tasks (`waitingChain`, deepest first).
 - Silence is counted from `countFrom` at the earliest: the later of the sweep's creation (the daemon's start,
   so a resumed run is not blamed for the time the daemon was down) and the last sweep that found
   `admission.held()` (load, low disk or an update's drain), so a STARTING run waiting for the hold to clear is

@@ -118,7 +118,7 @@ export {
 } from './trusted-writes';
 export { blockedBySetup, failureCauseLine } from './failure-cause';
 export { CauseChoice, causeSymptomsOf } from './cause-detail';
-export { causeFor, planAttach, SymptomKind, type Symptom } from './cause';
+export { causeFor, planAttach, pruneCause, SymptomKind, type Symptom } from './cause';
 export { createGateCrashes, type GateCrashes } from './gate-crash-reports';
 export { createGateCrashSweep } from './gate-crash-sweep';
 export { createGateCrashAnswers } from './gate-crash-answers';
@@ -128,6 +128,7 @@ export {
   failedCardTaskId,
   flagFailedRun,
   noteOnFailedCard,
+  openFailedCardFor,
   openFailedCardTitle,
   withdrawFailedCard,
 } from './failed-card';

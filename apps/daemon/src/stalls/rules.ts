@@ -17,7 +17,7 @@ import { STALL, STALL_MINUTE_MS, UNCOUNTED_WAITS } from './thresholds';
 export const StallAction = {
   CancelRun: 'Cancel Run',
   RetryDependency: CauseChoice.RetryDependency,
-  CancelWaiting: 'Cancel Waiting Tasks',
+  CancelWaiting: CauseChoice.CancelWaiting,
   AbandonBatch: 'Abandon Batch',
   KeepWaiting: 'Keep Waiting',
 } as const;
