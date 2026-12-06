@@ -158,7 +158,8 @@ instead of guessing.
 - **Join** starts a task inside an open batch (`join <task> <batch>`), so related work lands in one PR. The daemon
   answers before it checks, so a refusal shows later on the Board and in the Inbox.
 - **Close** a failed task the user has given up on; `--release-dependents` frees the tasks waiting on it. It ends
-  the task for good, so only when asked.
+  the task for good, so only when asked. On a failure card, answer Drop Dependency or Cancel Waiting Tasks only
+  when the builder asks, as for `--release-dependents`.
 - **Ship** an open batch and **abandon** one only when the user asks, as the batch's Ship and Abandon buttons do.
   Read `batches` first.
 - **Inbox cards** (`inbox` lists them, `answer <id> <choice> [note]` answers one) you answer for the builder are recorded as an agent's. Accepting or dropping an acceptance

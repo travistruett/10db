@@ -5,7 +5,8 @@
   wait that can never end sets `endless`. An endless wait wins over whichever check passed the run over first:
   `found` asks `endlessWait` (an ended or self-waiting dependency, an ended batch, a claim a finished run holds)
   before it records a wait that can end, so full lanes or a busy Mac never hide it. A new endless reason is
-  added to `endlessWait` too. A run whose runner is still unwinding keeps the wait it had. The
+  added to `endlessWait` too. An ended dependency with an open card (`TickReads.carded`: its failure card or its
+  ended-prerequisite card) is not `endless`: it waits for the builder's answer there. A run whose runner is still unwinding keeps the wait it had. The
   existing notices stay as they were; the Board shows the wait only where there is no notice. A verifying
   run's wait for a gate slot or its batch's gate turn is kept there too, apart from the queued runs' waits so
   `retain` never forgets it: the runner records it (`gateSlot`, `gateTurn`) and ends it (`endGate`), and a wait
