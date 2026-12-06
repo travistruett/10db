@@ -3,6 +3,7 @@ import {
   CriterionStanding,
   deferredProof,
   EvidenceKind,
+  OWNED_MEASURE_NOTE,
   StepRole,
   TaskStatus,
   Verdict,
@@ -39,6 +40,7 @@ export function provableCriteria(criteria: readonly string[]): string[] {
 
 /**
  * The provable criteria `results` leave unread: absent from them or read as unread, and not accepted by the builder.
+ * A criterion 10db times at landing (its unread note says so) is never one: no read before the landing settles it.
  */
 export function unreadProvable(input: {
   readonly criteria: readonly string[];
@@ -46,9 +48,13 @@ export function unreadProvable(input: {
   readonly results: readonly AcceptanceCriterionResult[];
 }): string[] {
   const read = new Map(input.results.map((r) => [r.criterion, r.verdict]));
+  const owned = new Set(
+    input.results.filter((r) => r.note === OWNED_MEASURE_NOTE).map((r) => r.criterion),
+  );
   return provableCriteria(input.criteria).filter(
     (c) =>
       !input.accepted.has(c) &&
+      !owned.has(c) &&
       (read.get(c) ?? AcceptanceVerdict.Unread) === AcceptanceVerdict.Unread,
   );
 }

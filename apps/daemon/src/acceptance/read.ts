@@ -7,6 +7,9 @@ import {
   MeasurementKind,
   measurementOf,
   NOT_MET_NOTE,
+  OWNED_MEASURE_NOTE,
+  ownedMeasureOf,
+  type OwnedScope,
   UNCLEAR_NOTE,
   UNREAD_NOTE,
   type AcceptanceCriterionResult,
@@ -100,7 +103,8 @@ function unmeasuredNote(criterion: string, report: string | null): string | null
  * - unclear, and settling it needs the builder's product call (`product` at the floor): a product call.
  * A missing `desk` or `product` answer sets nothing.
  *
- * Before any of that, a criterion that asks for a measurement and is not accepted reads not met, whatever the
+ * Before any of that, a criterion 10db can time at landing (`ownedMeasureOf`: the gate's own duration, or a phase of its last check)
+ * reads unread: 10db times it then. A criterion that asks for another measurement and is not accepted reads not met, whatever the
  * judge said, unless the build's report records its values, method and place.
  */
 export function readAcceptance(input: {
@@ -120,7 +124,11 @@ export function readAcceptance(input: {
    * The build's report of this attempt, which holds each measurement criterion to its numbers; null reads the
    * judge's answers alone, as the judge log records them.
    */
-  measurements: { readonly report: string | null } | null;
+  measurements: {
+    readonly report: string | null;
+    /** What 10db can time at landing in the project; null when nothing, so no measurement is owned. */
+    readonly ownedScope: OwnedScope | null;
+  } | null;
 }): AcceptanceCriterionResult[] {
   const f2 = clamped(input.secondFloor);
   const asked = new Set(
@@ -129,6 +137,12 @@ export function readAcceptance(input: {
   return input.criteria.map((criterion) => {
     if (input.accepted.has(criterion))
       return result(criterion, AcceptanceVerdict.Met, ACCEPTED_NOTE);
+    // A duration of the landing's own check is timed by 10db when the change lands, so no lane or judge reads it.
+    if (
+      input.measurements !== null &&
+      ownedMeasureOf(criterion, input.measurements.ownedScope) !== null
+    )
+      return result(criterion, AcceptanceVerdict.Unread, OWNED_MEASURE_NOTE);
     const unmeasured =
       input.measurements === null ? null : unmeasuredNote(criterion, input.measurements.report);
     if (unmeasured !== null) {

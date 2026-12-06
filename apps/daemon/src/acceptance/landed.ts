@@ -1,11 +1,18 @@
 import {
+  AcceptanceVerdict,
+  asksForMeasurement,
   BatchState,
+  CANNOT_TIME_PREFIX,
   BuilderOwns,
   builderOwnsOf,
   EvidenceKind,
   InboxAnswerRefused,
   type AcceptanceCriterionResult,
+  type LandingDetail,
   InboxKind,
+  OWNED_MEASURE_NOTE,
+  ownedMeasureMet,
+  ownedMeasureOf,
   PullRequestState,
   TaskStatus,
   WorkstreamState,
@@ -22,7 +29,9 @@ import {
   getWorkstreamRow,
   hasCardByFoldKey,
   insertAcceptanceFollowUp,
+  insertEvidence,
   itemsForWorkstreamOfKind,
+  landingOf,
   listInPlaceDoneWorkstreamIdsSince,
   listShippedBatchIdsSince,
   listWorkstreamIdsInBatches,
@@ -37,7 +46,8 @@ import type { OutOfMovesMoves } from '../inbox';
 import { acceptedCriteria } from './card';
 import { tryItStep } from './hands';
 import { unprovenResults } from './read';
-import { raiseUnprovenOutOfMoves, unprovenCardKey } from './unproven-card';
+import { ownedScopeOf } from './owned-scope';
+import { measuredCardKey, raiseUnprovenOutOfMoves, unprovenCardKey } from './unproven-card';
 
 /** A change gets its original attempt and at most two fix tasks, so three rounds in all. */
 export const MAX_FIX_ROUNDS = 3;
@@ -105,6 +115,65 @@ function openUnprovenResults(
   );
 }
 
+/**
+ * The criteria the run's landing row left unread because 10db could not time them (no check on the landing, no
+ * phase summary, or no such phase): setup, never proof, which the builder is told once.
+ */
+function untimedAtLanding(db: DbReader, workstreamId: WorkstreamId): AcceptanceCriterionResult[] {
+  const newest = newestEvidenceOfKind(db, workstreamId, EvidenceKind.Acceptance);
+  if (newest?.kind !== EvidenceKind.Acceptance || newest.detail?.atLanding !== true) return [];
+  const named = new Set(getTask(db, getWorkstreamRow(db, workstreamId).taskId).acceptanceCriteria);
+  const accepted = acceptedCriteria(db, workstreamId);
+  return newest.detail.criteria.filter(
+    (r) =>
+      r.verdict === AcceptanceVerdict.Unread &&
+      r.note.startsWith(CANNOT_TIME_PREFIX) &&
+      named.has(r.criterion) &&
+      !accepted.has(r.criterion),
+  );
+}
+
+/**
+ * Writes the acceptance row of a landing: the run's last read with each criterion 10db was to time (its result
+ * says "10db measures this at landing") replaced by the landing's numbers (`ownedMeasureMet`). It copies
+ * `reviewFollows` and `sentBack` as they were, so the rest of the sweep reads the row as it read the one before.
+ * One row per landing: a run whose newest row is already the landing's is left as it is.
+ */
+function readAtLanding(
+  ctx: WriteContext,
+  workstreamId: WorkstreamId,
+  landing: LandingDetail,
+): void {
+  const newest = newestEvidenceOfKind(ctx.tx, workstreamId, EvidenceKind.Acceptance);
+  const prior = newest?.kind === EvidenceKind.Acceptance ? newest.detail : null;
+  if (prior === null) return;
+  const accepted = acceptedCriteria(ctx.tx, workstreamId);
+  const timed = (r: AcceptanceCriterionResult): boolean =>
+    r.note === OWNED_MEASURE_NOTE && !accepted.has(r.criterion);
+  if (!prior.criteria.some(timed)) return;
+  const criteria = prior.criteria.map((r) =>
+    timed(r) ? ownedMeasureMet(r.criterion, landing) : r,
+  );
+  const notMet = criteria.filter((c) => c.verdict === AcceptanceVerdict.NotMet).length;
+  insertEvidence(ctx, {
+    workstreamId,
+    kind: EvidenceKind.Acceptance,
+    command: null,
+    exitCode: null,
+    summary: `${String(notMet)} of ${String(criteria.length)} criteria not met at landing`,
+    logPath: null,
+    commitShas: [landing.landedSha],
+    detail: {
+      criteria,
+      unasked: prior.unasked,
+      sentBack: prior.sentBack,
+      reviewFollows: prior.reviewFollows,
+      tryIt: false,
+      atLanding: true,
+    },
+  });
+}
+
 /** What a sweep of one run did. */
 interface Settled {
   readonly steps: number;
@@ -119,6 +188,9 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
   const row = getWorkstreamRow(ctx.tx, workstreamId);
   const task = getTask(ctx.tx, row.taskId);
 
+  const landing = landingOf(ctx.tx, workstreamId);
+  if (landing !== null) readAtLanding(ctx, workstreamId, landing);
+
   const steps = hasCardByFoldKey(ctx.tx, row.projectId, tryItFoldKey(workstreamId))
     ? 0
     : addQaChecklistSteps(ctx, {
@@ -129,14 +201,44 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
         steps: task.acceptanceCriteria.flatMap((c) => tryItStep(c) ?? []),
       });
 
-  const results = openUnprovenResults(ctx.tx, workstreamId);
-  if (results.length === 0) return { ...NOTHING, steps };
-  const open = results.map((r) => r.criterion);
-
+  const everyResult = openUnprovenResults(ctx.tx, workstreamId);
+  const untimed = untimedAtLanding(ctx.tx, workstreamId);
+  if (everyResult.length === 0 && untimed.length === 0) return { ...NOTHING, steps };
   const follow = unprovenFollowUpOf(ctx.tx, workstreamId);
+
+  // A measurement still open at landing (10db's own numbers over the bound, one it could not time, or one the lane
+  // did not prove) opens one card, per run and landed commit, listing every open check, and files no fix task: one
+  // live thing per run. Once a fix task exists the cards are the fix path's: a cancelled fix raises its own.
+  const scope = ownedScopeOf(ctx.tx, row.projectId);
+  const owned = (criterion: string): boolean => ownedMeasureOf(criterion, scope) !== null;
+  if (
+    follow === null &&
+    (untimed.length > 0 ||
+      everyResult.some((r) => owned(r.criterion) || asksForMeasurement(r.criterion)))
+  ) {
+    const key = measuredCardKey(workstreamId, landing?.landedSha ?? null);
+    if (hasCardByFoldKey(ctx.tx, row.projectId, key)) return { ...NOTHING, steps };
+    raiseUnprovenOutOfMoves(ctx, {
+      workstreamId,
+      projectId: row.projectId,
+      taskTitle: task.title,
+      results: [...everyResult, ...untimed],
+      attempts: fixRoundOf(ctx.tx, task.id),
+      why:
+        untimed.length === 0 && everyResult.every((r) => owned(r.criterion))
+          ? 'measured'
+          : 'open_at_landing',
+      foldKey: key,
+    });
+    return { ...NOTHING, steps, cards: 1 };
+  }
+  if (everyResult.length === 0) return { ...NOTHING, steps };
+  const cancelled =
+    follow !== null &&
+    (follow.taskId === null || getTask(ctx.tx, follow.taskId).status === TaskStatus.Cancelled);
+  const results = everyResult;
+  const open = results.map((r) => r.criterion);
   if (follow !== null) {
-    const cancelled =
-      follow.taskId === null || getTask(ctx.tx, follow.taskId).status === TaskStatus.Cancelled;
     if (
       !cancelled ||
       hasCardByFoldKey(ctx.tx, row.projectId, unprovenCardKey(workstreamId, follow.round))
@@ -248,7 +350,10 @@ export function createUnprovenMoves(
     },
     dropUnproven: (id) => {
       state.write((ctx) => {
-        const open = openUnprovenResults(ctx.tx, id).map((r) => r.criterion);
+        // A measurement 10db could not time reads unread, not unproven: Drop takes it off too, or the run never verifies.
+        const open = [...openUnprovenResults(ctx.tx, id), ...untimedAtLanding(ctx.tx, id)].map(
+          (r) => r.criterion,
+        );
         const chain: TaskId[] = followUpChainOf(ctx.tx, getWorkstreamRow(ctx.tx, id).taskId);
         for (const taskId of chain) dropTaskCriteria(ctx, taskId, open);
       });
