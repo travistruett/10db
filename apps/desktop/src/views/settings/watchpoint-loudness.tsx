@@ -1,5 +1,6 @@
 import { WatchpointLoudness } from '@10db/contracts';
 import {
+  Box,
   Group,
   Select,
   Stack,
@@ -8,16 +9,16 @@ import {
   type MantineSpacing,
   type SelectProps,
 } from '@mantine/core';
-import { IconCheck, type Icon } from '@tabler/icons-react';
-import { LADDER, OFF_RUNG } from './watchpoint-ladder';
+import { IconCheck } from '@tabler/icons-react';
+import { LADDER, LadderMeter, OFF_RUNG } from './watchpoint-ladder';
 import { ProjectChoice } from './watchpoint-lists';
 
-/** One option of the ladder's select: its name, what the builder gets and its mark. */
+/** One option of the ladder's select: its name, what the builder gets and how far up the ladder it is. */
 interface LadderOption {
   readonly value: string;
   readonly label: string;
   readonly gets: string;
-  readonly mark: Icon;
+  readonly level: number;
 }
 
 const LADDER_OPTIONS: readonly LadderOption[] = LADDER;
@@ -45,14 +46,15 @@ function LadderSelect({
   readonly disabled: boolean;
 }) {
   const byValue = new Map(options.map((o) => [o.value, o]));
-  const Mark = byValue.get(value)?.mark;
+  const level = byValue.get(value)?.level;
   const renderOption: SelectProps['renderOption'] = ({ option, checked }) => {
     const rung = byValue.get(option.value);
     if (rung === undefined) return option.label;
-    const OptionMark = rung.mark;
     return (
       <Group gap={10} wrap="nowrap" align="flex-start" flex={1}>
-        <OptionMark size={16} stroke={1.5} aria-hidden style={{ flex: 'none', marginTop: 2 }} />
+        <Box mt={4}>
+          <LadderMeter level={rung.level} />
+        </Box>
         <Stack gap={0} style={{ minWidth: 0, flex: 1 }}>
           <Text size="sm" fw={600}>
             {rung.label}
@@ -76,11 +78,12 @@ function LadderSelect({
       aria-label={ariaLabel}
       allowDeselect={false}
       withCheckIcon={false}
-      leftSection={Mark === undefined ? null : <Mark size={16} stroke={1.5} aria-hidden />}
+      leftSection={level === undefined ? null : <LadderMeter level={level} />}
       data={options.map((o) => ({ value: o.value, label: o.label }))}
       value={value}
       renderOption={renderOption}
-      comboboxProps={{ width: 320, position: 'bottom-start' }}
+      maxDropdownHeight={400}
+      comboboxProps={{ width: 340, position: 'bottom-start' }}
       styles={{ input: { cursor: 'pointer' } }}
       onChange={(next) => {
         if (next !== null) onPick(next);
@@ -158,7 +161,7 @@ export function ProjectChoiceControl({
           value: ProjectChoice.Off,
           label: OFF_RUNG.label,
           gets: OFF_RUNG.gets(project),
-          mark: OFF_RUNG.mark,
+          level: OFF_RUNG.level,
         },
       ]}
       value={value === ProjectChoice.Default ? defaultLoudness : value}

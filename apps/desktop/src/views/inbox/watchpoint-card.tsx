@@ -13,6 +13,7 @@ import { CardSurface } from './card-surface';
 import { decisionLine } from './decision-line';
 import classes from './inbox-card.module.css';
 import { PullRequestLink } from './pull-request-link';
+import { ReviewerNote, bodyWithoutReviews, reviewedWatchpoints } from './reviewer-note';
 import { useCardAnswer } from './use-card-answer';
 import { useViewTaskButton } from './view-task';
 
@@ -65,7 +66,8 @@ function Verdicts({ rows }: { readonly rows: WatchpointCardDetail['watchpoints']
 }
 
 /**
- * A change that hit a watchpoint set to ask or hold: the daemon's summary, then the folds of the run's reading
+ * A change that hit a watchpoint set to ask or hold, or one a reviewer passed on: each reviewer's words first, set
+ * apart from the watch's own text, then the daemon's summary, then the folds of the run's reading
  * (read live, so the reviewer's check shows once it ends). An ask card is answered Looks Right or sent back with a
  * note, which files a follow-up task, and the run never waits on it. A card that holds a pull request (`held`)
  * names its link and each watchpoint's verdict, and is answered Merge, which lets the pull request merge, or Send
@@ -91,15 +93,20 @@ export function WatchpointCard({
   // A detail that does not parse is today's card: the daemon wrote it, and a stale one only loses the held parts.
   const parsed = WatchpointCardDetail.safeParse(item.detail);
   const held = parsed.success ? parsed.data.held : undefined;
+  const reviewed = parsed.success ? reviewedWatchpoints(parsed.data.watchpoints) : [];
+  const body = bodyWithoutReviews(item.body, reviewed);
   const prUrl = held?.prUrl ?? null;
 
   return (
     <CardSurface framed={framed}>
       <Stack gap={framed ? 'sm' : 'md'} className={framed ? undefined : classes['content']}>
         {header}
-        {item.body === '' ? null : (
+        {reviewed.map((r) => (
+          <ReviewerNote key={r.label} label={r.label} review={r.review} />
+        ))}
+        {body === '' ? null : (
           <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-            {item.body}
+            {body}
           </Text>
         )}
         {prUrl === null ? null : <PullRequestLink url={prUrl} />}

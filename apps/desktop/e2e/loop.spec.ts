@@ -759,11 +759,11 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   const lookTitle = page.getByText(`Greetings, Greeting Doubt: ${TASK}`);
   await lookTitle.first().click();
   // The doubting Review watch is on the same card, led by the reviewer's words; the cleared one is not.
+  const doubt = page.getByRole('region', { name: 'Reviewer on Greeting Doubt' });
+  await expect(doubt).toContainText('Reviewer is not sure');
+  await expect(doubt.getByText('Unsure the greeting wording is friendly.')).toBeVisible();
   await expect(
-    page.getByText('Reviewer is not sure. Unsure the greeting wording is friendly.').first(),
-  ).toBeVisible();
-  await expect(
-    page.getByText('The text reads curt; check it against the voice guide.').first(),
+    doubt.getByText('The text reads curt; check it against the voice guide.'),
   ).toBeVisible();
   // The bar says what the answers do; the card's body already names the areas.
   await expect(
