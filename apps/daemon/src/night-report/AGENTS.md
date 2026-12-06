@@ -27,10 +27,9 @@ The night report: what 10db did over a window, computed from its own store. `GET
   plan use per account sums the window's sessions by account. A Claude plan shows its share of the plan's limit; a
   keyed or Bedrock account shows tokens and dollars marked "no plan limit"; a Codex plan shows Codex tokens.
   Asks are counted apart from statuses and rule cards in `asksByKind` and `otherCardsByKind`.
-- **One notice per saved window.** `report({ save: 'true' })` (the 08:00 job, the start catch-up, the CLI) posts one
-  Activity notice under the key `night-report:<since>_<until>` (`morning-notice.ts`), once: a window whose notice
-  exists posts none, and the start catch-up posts a notice the file outlived. The line is the counts and the body
-  names the saved file; a notice carries no link, so the path is text.
+- **The Inbox's Report** (`../report/AGENTS.md`) is where the builder reads these sections: the same `morningSections`, over a
+  rolling window. The 08:00 notice is retired; the saved file (`save=true`, the CLI's `report`, the 08:00 job and the
+  start catch-up) stays for the CLI and for keeping, and posts nothing.
 - **Card diet.** A card with no choice that does work is not an ask. A failed Radar run is a notice
   (`radar-run-failed` in `daemon/notice-sweep.ts`); a Slack picture post a retry can clear and a skipped listing
   with nothing to run are statuses. Stay asks: a Slack failure a retry cannot fix (revoked token, missing scope,

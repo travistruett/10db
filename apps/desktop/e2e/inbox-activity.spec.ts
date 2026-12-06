@@ -243,27 +243,130 @@ test('a deleted empty branch shows in the Factory Activity drawer, and Open and 
   expect(await badgeText()).toBe(settled);
 });
 
-test('saving the night report posts one notice in Activity and raises no card', async ({
+const ReportCounts = z.object({
+  counts: z.object({
+    decisions: z.number(),
+    worthKnowing: z.number(),
+    routine: z.number(),
+  }),
+});
+
+async function reportCounts(
+  request: APIRequestContext,
+  window: string,
+): Promise<z.infer<typeof ReportCounts>['counts']> {
+  const response = await request.get(`${daemonUrl}/report?window=${window}`, {
+    headers: auth,
+    maxRetries: 2,
+  });
+  return ReportCounts.parse(await response.json()).counts;
+}
+
+async function createTask(request: APIRequestContext, title: string): Promise<string> {
+  const task = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
+    headers: auth,
+    data: { title, acceptanceCriteria: ['it is done'], areas: ['docs'] },
+  });
+  expect(task.ok()).toBe(true);
+  return Created.parse(await task.json()).id;
+}
+
+test('the Inbox pins a rolling Report row; it opens full width and Mark Read resets it', async ({
+  page,
   request,
 }) => {
+  // The night report's file is still saved on request, but it posts nothing: the Report is where the builder reads it.
   const openBefore = await openTotal(request);
   const saved = await request.get(`${daemonUrl}/night-report?save=true`, {
     headers: auth,
     maxRetries: 2,
   });
   expect(saved.ok()).toBe(true);
-  const reportLines = async (): Promise<string[]> => {
-    const response = await request.get(`${daemonUrl}/activity/page`, {
-      headers: auth,
-      maxRetries: 2,
-    });
-    return Notices.parse(await response.json())
-      .rows.filter((row) => row.line.startsWith('Night report: '))
-      .map((row) => row.body);
-  };
-  await expect.poll(reportLines, { timeout: 30_000 }).toHaveLength(1);
-  expect((await reportLines())[0]).toContain('The full report is saved at ');
+  const response = await request.get(`${daemonUrl}/activity/page`, {
+    headers: auth,
+    maxRetries: 2,
+  });
+  expect(
+    Notices.parse(await response.json()).rows.filter((row) =>
+      row.line.startsWith('Night report: '),
+    ),
+  ).toHaveLength(0);
   expect(await openTotal(request)).toBe(openBefore);
+
+  // Two finished tasks read the Migrations watchpoint: one risky, one that only adds a table.
+  const before = await reportCounts(request, 'since_read');
+  const risky = await createTask(request, 'Drop the legacy column');
+  const additive = await createTask(request, 'Add the greeting table');
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-watchpoint-readings.ts',
+      join(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({
+        readings: [
+          { taskId: risky, change: 'risky', path: 'db/migrations/0002_drop_legacy.sql' },
+          { taskId: additive, change: 'additive', path: 'db/migrations/0001_greeting.sql' },
+        ],
+      }),
+    ],
+    { cwd: resolve(DESKTOP_DIR, '../daemon'), stdio: 'inherit' },
+  );
+  const after = await reportCounts(request, 'since_read');
+  expect(after.worthKnowing).toBe(before.worthKnowing + 1);
+  expect(after.routine).toBe(before.routine + 1);
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await toolsAreInstalled(page);
+  await page.goto('/inbox');
+  const row = page.getByRole('button', { name: /^Open the Report/ });
+  await expect(row).toContainText('Since you last looked');
+  await expect(row).toContainText(`${String(after.worthKnowing)} worth knowing`);
+  await expect(row).toContainText(`${String(after.routine)} routine`);
+  await row.screenshot({ path: join(E2E_DIR, 'report-row.png') });
+  await page.screenshot({ path: join(E2E_DIR, 'report-in-inbox.png') });
+
+  // Selecting it opens the Report over the list, full width.
+  await row.click();
+  await expect(
+    page.getByRole('heading', { name: 'What changed in your load-bearing parts' }),
+  ).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Inbox panel' })).toHaveCount(0);
+  await expect(page.getByText('Drop the legacy column')).toBeVisible();
+  // The additive reading is folded to a count until opened.
+  await expect(page.getByText('Add the greeting table')).toBeHidden();
+  await page
+    .getByRole('button', { name: /routine change/ })
+    .first()
+    .click();
+  await expect(page.getByText('Add the greeting table')).toBeVisible();
+  await expectAccessible(page, 'report, dark');
+  await page.screenshot({ path: join(E2E_DIR, 'report.png') });
+
+  // Esc goes back to the list.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('region', { name: 'Inbox panel' })).toBeVisible();
+  await expect(row).toBeVisible();
+
+  // Mark Read resets what it says; the 24-hour window still holds the readings.
+  await row.click();
+  await page.getByRole('button', { name: 'Mark Read' }).click();
+  await expect
+    .poll(async () => {
+      const counts = await reportCounts(request, 'since_read');
+      return [counts.worthKnowing, counts.routine];
+    })
+    .toEqual([0, 0]);
+  await expect(page.getByText('Drop the legacy column')).toHaveCount(0);
+  await page.getByText('24 Hours', { exact: true }).click();
+  await expect(page.getByText('Drop the legacy column')).toBeVisible();
+  await page.screenshot({ path: join(E2E_DIR, 'report-24-hours.png') });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('region', { name: 'Inbox panel' })).toBeVisible();
+  const read = await reportCounts(request, 'since_read');
+  if (read.decisions === 0) await expect(row).toHaveCount(0);
+  else await expect(row).toContainText('Since you last looked');
 });
 
 test('a Radar run that ends without a report is a notice in Activity, never a card in Open', async ({

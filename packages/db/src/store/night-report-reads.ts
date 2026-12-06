@@ -3,6 +3,7 @@ import {
   InboxState,
   type AccountId,
   type BatchId,
+  type InboxItemId,
   type ProjectId,
   type TaskId,
   type WorkstreamId,
@@ -104,12 +105,14 @@ export interface NightReportInputs {
   /** What the lanes assumed in the window when they asked a question. */
   readonly assumptions: readonly {
     projectId: ProjectId;
+    taskId: TaskId;
     question: string;
     assumed: string | null;
     outcome: string;
   }[];
   /** The asks open now: what the builder still has to decide, and what only their hands can fix. */
   readonly openAsks: readonly {
+    id: InboxItemId;
     projectId: ProjectId;
     title: string;
     urgency: string;
@@ -142,12 +145,17 @@ const isAsk = (tier: string | null, decider: string | null): boolean =>
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 const num = (value: unknown): number | null => (typeof value === 'number' ? value : null);
 
-export function readNightReportInputs(
+/** What the morning sections read: the cards and assumptions of the window, the asks open now and the accounts' use. */
+export type MorningInputs = Pick<
+  NightReportInputs,
+  'projects' | 'cards' | 'assumptions' | 'openAsks' | 'accountUse'
+>;
+
+/** Reads only what `morningSections` needs, so the Report never replays the runs' history. */
+export function readMorningInputs(
   db: DbReader,
   window: { since: string; until: string },
-): NightReportInputs {
-  const lookback = new Date(Date.parse(window.since) - LOOKBACK_DAYS * DAY_MS).toISOString();
-
+): MorningInputs {
   const projects = db
     .select({
       id: schema.projects.id,
@@ -157,6 +165,101 @@ export function readNightReportInputs(
     })
     .from(schema.projects)
     .all();
+  const cardRows = db
+    .select({
+      projectId: schema.inboxItems.projectId,
+      kind: schema.inboxItems.kind,
+      foldKey: schema.inboxItems.foldKey,
+      title: schema.inboxItems.title,
+      tier: schema.inboxItems.tier,
+      decider: sql<
+        string | null
+      >`coalesce(${schema.inboxItems.decider}, json_extract(${schema.inboxItems.detail}, '$.decider'))`,
+      createdAt: schema.inboxItems.createdAt,
+    })
+    .from(schema.inboxItems)
+    .where(
+      and(
+        isNotNull(schema.inboxItems.createdAt),
+        gte(schema.inboxItems.createdAt, window.since),
+        sql`${schema.inboxItems.createdAt} < ${window.until}`,
+      ),
+    )
+    .all();
+  const cards = cardRows.map(({ tier, decider, ...card }) => ({
+    ...card,
+    ask: isAsk(tier, decider),
+  }));
+
+  const assumptions = db
+    .select({
+      projectId: schema.assumptions.projectId,
+      taskId: schema.assumptions.taskId,
+      question: schema.assumptions.question,
+      assumed: schema.assumptions.assumed,
+      outcome: schema.assumptions.outcome,
+    })
+    .from(schema.assumptions)
+    .where(
+      and(
+        gte(schema.assumptions.createdAt, window.since),
+        sql`${schema.assumptions.createdAt} < ${window.until}`,
+      ),
+    )
+    .orderBy(schema.assumptions.createdAt)
+    .all();
+
+  const openAsks = db
+    .select({
+      id: schema.inboxItems.id,
+      projectId: schema.inboxItems.projectId,
+      title: schema.inboxItems.title,
+      urgency: schema.inboxItems.urgency,
+      tier: schema.inboxItems.tier,
+      decider: sql<
+        string | null
+      >`coalesce(${schema.inboxItems.decider}, json_extract(${schema.inboxItems.detail}, '$.decider'))`,
+      owns: sql<string | null>`json_extract(${schema.inboxItems.detail}, '$.owns')`,
+    })
+    .from(schema.inboxItems)
+    .where(eq(schema.inboxItems.state, InboxState.Open))
+    .orderBy(schema.inboxItems.createdAt)
+    .all()
+    .filter((row) => isAsk(row.tier, row.decider))
+    .map(({ id, projectId, title, urgency, owns }) => ({ id, projectId, title, urgency, owns }));
+
+  const accountUse = db
+    .select({
+      accountId: schema.sessions.accountId,
+      label: schema.accounts.label,
+      kind: schema.accounts.kind,
+      sessions: sql<number>`count(*)`,
+      limitShare: sql<number>`coalesce(sum(${schema.sessions.limitShare}), 0)`,
+      tokens: sql<number>`coalesce(sum(${schema.sessions.inputTokens} + ${schema.sessions.outputTokens}), 0)`,
+      costUsd: sql<number>`coalesce(sum(${schema.sessions.costUsd}), 0)`,
+    })
+    .from(schema.sessions)
+    .innerJoin(schema.accounts, eq(schema.sessions.accountId, schema.accounts.id))
+    .where(
+      and(
+        gte(schema.sessions.startedAt, window.since),
+        sql`${schema.sessions.startedAt} < ${window.until}`,
+      ),
+    )
+    .groupBy(schema.sessions.accountId)
+    .all();
+
+  return { projects, cards, assumptions, openAsks, accountUse };
+}
+
+export function readNightReportInputs(
+  db: DbReader,
+  window: { since: string; until: string },
+): NightReportInputs {
+  const lookback = new Date(Date.parse(window.since) - LOOKBACK_DAYS * DAY_MS).toISOString();
+  const morning = readMorningInputs(db, window);
+  const { projects } = morning;
+
   const tasks = db
     .select({
       id: schema.tasks.id,
@@ -346,87 +449,7 @@ export function readNightReportInputs(
       shippedAt: b.state === 'SHIPPED' ? (shippedAt.get(b.id) ?? updatedAt) : null,
     }));
 
-  const cardRows = db
-    .select({
-      projectId: schema.inboxItems.projectId,
-      kind: schema.inboxItems.kind,
-      foldKey: schema.inboxItems.foldKey,
-      title: schema.inboxItems.title,
-      tier: schema.inboxItems.tier,
-      decider: sql<
-        string | null
-      >`coalesce(${schema.inboxItems.decider}, json_extract(${schema.inboxItems.detail}, '$.decider'))`,
-      createdAt: schema.inboxItems.createdAt,
-    })
-    .from(schema.inboxItems)
-    .where(
-      and(
-        isNotNull(schema.inboxItems.createdAt),
-        gte(schema.inboxItems.createdAt, window.since),
-        sql`${schema.inboxItems.createdAt} < ${window.until}`,
-      ),
-    )
-    .all();
-  const cards = cardRows.map(({ tier, decider, ...card }) => ({
-    ...card,
-    ask: isAsk(tier, decider),
-  }));
-
-  const assumptions = db
-    .select({
-      projectId: schema.assumptions.projectId,
-      question: schema.assumptions.question,
-      assumed: schema.assumptions.assumed,
-      outcome: schema.assumptions.outcome,
-    })
-    .from(schema.assumptions)
-    .where(
-      and(
-        gte(schema.assumptions.createdAt, window.since),
-        sql`${schema.assumptions.createdAt} < ${window.until}`,
-      ),
-    )
-    .orderBy(schema.assumptions.createdAt)
-    .all();
-
-  const openAsks = db
-    .select({
-      projectId: schema.inboxItems.projectId,
-      title: schema.inboxItems.title,
-      urgency: schema.inboxItems.urgency,
-      tier: schema.inboxItems.tier,
-      decider: sql<
-        string | null
-      >`coalesce(${schema.inboxItems.decider}, json_extract(${schema.inboxItems.detail}, '$.decider'))`,
-      owns: sql<string | null>`json_extract(${schema.inboxItems.detail}, '$.owns')`,
-    })
-    .from(schema.inboxItems)
-    .where(eq(schema.inboxItems.state, InboxState.Open))
-    .orderBy(schema.inboxItems.createdAt)
-    .all()
-    .filter((row) => isAsk(row.tier, row.decider))
-    .map(({ projectId, title, urgency, owns }) => ({ projectId, title, urgency, owns }));
-
-  const accountUse = db
-    .select({
-      accountId: schema.sessions.accountId,
-      label: schema.accounts.label,
-      kind: schema.accounts.kind,
-      sessions: sql<number>`count(*)`,
-      limitShare: sql<number>`coalesce(sum(${schema.sessions.limitShare}), 0)`,
-      tokens: sql<number>`coalesce(sum(${schema.sessions.inputTokens} + ${schema.sessions.outputTokens}), 0)`,
-      costUsd: sql<number>`coalesce(sum(${schema.sessions.costUsd}), 0)`,
-    })
-    .from(schema.sessions)
-    .innerJoin(schema.accounts, eq(schema.sessions.accountId, schema.accounts.id))
-    .where(
-      and(
-        gte(schema.sessions.startedAt, window.since),
-        sql`${schema.sessions.startedAt} < ${window.until}`,
-      ),
-    )
-    .groupBy(schema.sessions.accountId)
-    .all();
+  const { cards, assumptions, openAsks, accountUse } = morning;
 
   return {
     projects,
