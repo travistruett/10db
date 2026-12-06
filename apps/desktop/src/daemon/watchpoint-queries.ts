@@ -1,5 +1,6 @@
 import {
   ProjectWatchpointsDto,
+  WatchpointCostDto,
   WatchpointCoverageDto,
   WatchpointHitsDto,
   WatchpointStatsDto,
@@ -20,6 +21,8 @@ export const watchpointKeys = {
   /** Every project's last 30 days: a run's reading or a card's answer refetches them. */
   allStats: ['watchpoints', 'stats'],
   stats: (id: ProjectId) => ['watchpoints', 'stats', id] as const,
+  /** Each watchpoint's last 14 days of cards: an answer refetches it. */
+  cost: ['watchpoints', 'cost'],
   /** Every count: a landed one refetches them all. */
   allCoverage: ['watchpoints', 'coverage'],
   /** The files each watchpoint covers: one project's, or All Projects' when no id. */
@@ -105,6 +108,16 @@ export function useWatchpointStats(projectId: ProjectId) {
         await client.projects[':projectId'].watchpoints.stats.$get({ param: { projectId } }),
         z.array(WatchpointStatsDto),
       ),
+  });
+}
+
+/** Each watchpoint's Look cards of the last 14 days across the projects, and how many were sent back. */
+export function useWatchpointCost() {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: watchpointKeys.cost,
+    queryFn: async () =>
+      readJson(await client.settings.watchpoints.cost.$get(), z.array(WatchpointCostDto)),
   });
 }
 

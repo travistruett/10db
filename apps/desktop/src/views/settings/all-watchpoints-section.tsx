@@ -1,4 +1,5 @@
 import {
+  hasChangeClassifier,
   STARTER_WATCHPOINTS,
   WatchpointCoverageState,
   type Watchpoint,
@@ -11,6 +12,7 @@ import { useState } from 'react';
 import {
   useSetYourWatchpoints,
   useWatchpointCoverage,
+  useWatchpointCost,
   useYourWatchpoints,
 } from '../../daemon/watchpoint-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
@@ -26,6 +28,7 @@ import { WatchpointMatches, WatchpointName } from './watchpoint-cells';
 import { WatchpointDrawer } from './watchpoint-drawer';
 import { refusal, useJustAdded, useWatchpointEditing } from './watchpoint-editing';
 import { coverageLookup, withItem, withoutKey } from './watchpoint-lists';
+import { LadderNote } from './watchpoint-ladder';
 import { LoudnessControl } from './watchpoint-loudness';
 import { WATCHPOINTS_GUIDE, WatchpointsGuide, WhenItMatchesHelp } from './watchpoints-guide';
 
@@ -174,6 +177,7 @@ export function AllWatchpointsSection() {
   const yours = useYourWatchpoints();
   const set = useSetYourWatchpoints();
   const countFor = coverageLookup(useWatchpointCoverage(null));
+  const costs = useWatchpointCost().data;
   const added = useJustAdded();
   const edit = useWatchpointEditing<Watchpoint>((w) => w.label);
   const [removing, setRemoving] = useState<Watchpoint | null>(null);
@@ -251,6 +255,16 @@ export function AllWatchpointsSection() {
             value={row.loudness}
             onChange={(loudness) => {
               void save(withItem(list, { ...row, loudness }), () => undefined);
+            }}
+          />
+          <LadderNote
+            label={row.label}
+            loudness={row.loudness}
+            cost={costs?.find((c) => c.key === row.key)}
+            onlyRisky={hasChangeClassifier(row) ? row.cardOnlyOnRisky : null}
+            disabled={set.isPending}
+            onOnlyRiskyChange={(cardOnlyOnRisky) => {
+              void save(withItem(list, { ...row, cardOnlyOnRisky }), () => undefined);
             }}
           />
         </Box>

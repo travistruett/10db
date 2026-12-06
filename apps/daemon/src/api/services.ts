@@ -158,6 +158,7 @@ import type {
   ProjectWatchpoints,
   WatchpointHitsDto,
   WatchpointCoverageDto,
+  WatchpointCostDto,
   WatchpointStatsDto,
   YourWatchpoints,
   KeepAwakeStatus,
@@ -1050,6 +1051,8 @@ export interface ApiServices extends PlanRecordServices {
   yourWatchpointCoverage(): Promise<WatchpointCoverageDto>;
   /** Each watchpoint's last 30 days in the project: tasks hit, cards raised and waved through. */
   watchpointStats(projectId: ProjectId): WatchpointStatsDto[];
+  /** Each watchpoint's Look cards of the last 14 days across the projects, and how many were sent back. */
+  watchpointCost(): WatchpointCostDto[];
   /** Settings › Agent skill: the shipped skill's switch, installed copy and links. */
   agentSkill(): AgentSkillStatus;
   setAgentSkill(enabled: boolean): AgentSkillStatus;
