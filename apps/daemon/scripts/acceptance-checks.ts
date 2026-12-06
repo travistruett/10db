@@ -106,11 +106,11 @@ export async function runAcceptanceChecks(input: {
       "SELECT count(*) AS n FROM workstreams w WHERE w.state = 'DONE' AND NOT EXISTS (SELECT 1 FROM evidence e WHERE e.workstream_id = w.id AND e.kind = 'gate' AND e.exit_code = 0)",
     );
     const handoffs = count('SELECT count(*) AS n FROM handoffs');
-    // A Board task nobody watches is answered at once and its question kept.
+    // A lane never waits on a question: it goes ahead on an assumption, which is recorded with its card.
     const answered =
       count(
         "SELECT count(*) AS n FROM inbox_items WHERE kind = 'question' AND state = 'RESOLVED'",
-      ) + count("SELECT count(*) AS n FROM skipped_actions WHERE kind = 'question'");
+      ) + count('SELECT count(*) AS n FROM assumptions');
     const recoveries = count("SELECT count(*) AS n FROM events WHERE type = 'recovery.step'");
     const dupOps = count(
       'SELECT count(*) AS n FROM (SELECT workstream_id, op_id FROM tool_ops GROUP BY workstream_id, op_id HAVING count(*) > 1)',
@@ -202,7 +202,7 @@ export async function runAcceptanceChecks(input: {
       check(
         'question answered',
         answered >= 1,
-        `${String(answered)} question(s) answered: card(s) resolved, or answered at once`,
+        `${String(answered)} question(s) answered: card(s) resolved, or assumed and gone ahead`,
       ),
       check(
         'recovered after kill -9',
