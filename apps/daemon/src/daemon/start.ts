@@ -701,6 +701,7 @@ import {
   createEvalSuggester,
   subscribeEvalAssessment,
 } from '../evals';
+import { droppingWrite } from './release-dependents';
 import { createServices } from './services';
 import {
   allSandboxRootsOf,
@@ -2264,6 +2265,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     retry: (id) => {
       starter.retry(id);
+      scheduler?.requestTick();
+    },
+    dropPrerequisite: (id) => {
+      state.write((ctx) => {
+        droppingWrite(ctx, id);
+      });
       scheduler?.requestTick();
     },
     abandon: (id) => {

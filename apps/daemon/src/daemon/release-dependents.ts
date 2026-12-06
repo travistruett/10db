@@ -1,5 +1,11 @@
 import type { ClosedTaskDto, ReleaseDependentsInput, TaskId } from '@10db/contracts';
-import { getTask, type ClosedTask, type ReleaseOption, type WriteContext } from '@10db/db';
+import {
+  dropPrerequisite,
+  getTask,
+  type ClosedTask,
+  type ReleaseOption,
+  type WriteContext,
+} from '@10db/db';
 import { withdrawPrerequisiteCards } from '../inbox';
 
 /**
@@ -30,4 +36,19 @@ export function releasingWrite(
     });
   }
   return { ...task, released: [...released] };
+}
+
+/**
+ * Drops the prerequisite's edges to its open dependents in the caller's write, and withdraws the cards
+ * saying each of them waits on it, so no card keeps saying a task waits for something it no longer
+ * waits on. The prerequisite itself is left as it is.
+ */
+export function droppingWrite(ctx: WriteContext, prerequisiteId: TaskId): void {
+  const { projectId } = getTask(ctx.tx, prerequisiteId);
+  for (const dependent of dropPrerequisite(ctx, prerequisiteId))
+    withdrawPrerequisiteCards(ctx, {
+      projectId,
+      taskId: dependent.id,
+      prerequisiteIds: [prerequisiteId],
+    });
 }

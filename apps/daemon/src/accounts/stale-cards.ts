@@ -87,6 +87,7 @@ export function closePauseCards(
         break;
       case AccountPauseReason.MonthlyCap:
       case AccountPauseReason.Refused:
+      case AccountPauseReason.Outage:
         updateInboxItem(ctx, item.id, { state: InboxState.Resolved });
         break;
     }
