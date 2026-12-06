@@ -233,6 +233,7 @@ describe('a shipping batch past the stall threshold', () => {
       state,
       cancel: () => Promise.resolve(),
       retry: () => undefined,
+      dropPrerequisite: () => undefined,
       abandon: () => undefined,
       log: silentLogger,
     });
