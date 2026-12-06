@@ -4,8 +4,6 @@ import {
   ConflictError,
   endedOnBranch,
   EventType,
-  InboxState,
-  LEFT_OUT_NOTICE_KEY,
   Urgency,
   WorkstreamState as S,
   type InboxItemDto,
@@ -18,6 +16,7 @@ import {
   clearLease,
   getBatch,
   getTask,
+  getWorkstream,
   getWorkstreamRow,
   lastListed,
   latestHandoffForStep,
@@ -28,9 +27,9 @@ import {
   type WorkstreamRow,
   type WriteContext,
 } from '@10db/db';
-import { approvableOf, keptRevertOf, skippedBody, type BatchStarter } from '../delivery';
+import { approvableOf, keptRevertOf, leftOut, skippedBody, type BatchStarter } from '../delivery';
 import type { StateStore } from '../events';
-import { BY_ANSWER, CardTier, decidedByBuilder, flagCard } from '../inbox';
+import { BY_ANSWER, CardTier, decidedByBuilder, flagCard, heldCardKey } from '../inbox';
 import type { Logger } from '../log';
 import { yieldClaimsWhileWaiting, type ClaimGit } from './claim-yield';
 import type { AfterCommit } from './runner';
@@ -46,9 +45,6 @@ export type HeldChoice = (typeof HeldChoice)[keyof typeof HeldChoice];
 /** The detail keys of a held card: the run it holds, and the skipped calls Run These Now approves. */
 export const HELD_RUN_DETAIL = 'heldRun';
 export const HELD_SKIPS_DETAIL = 'skipIds';
-
-/** The card's fold key: a run has one live held card. */
-const heldCardKey = (id: WorkstreamId): string => `held:${id}`;
 
 export interface BranchHoldDeps {
   readonly state: StateStore;
@@ -152,11 +148,6 @@ export function raiseHeldCard(
   return item;
 }
 
-/** Whether the held run's card was closed without an answer: dismissed, withdrawn or expired. */
-export function closedUnanswered(card: Pick<InboxItemDto, 'state' | 'answer'>): boolean {
-  return card.state !== InboxState.Open && card.answer === null;
-}
-
 /** Where a release moves the run's steps: applied only when the run moves, never to the held row. */
 export interface HeldStepMove {
   readonly steps: WorkstreamStep[];
@@ -190,9 +181,9 @@ function withoutSession(db: DbReader, row: WorkstreamRow, next: NextAction): Nex
  * from the base with the run's steps, step and `next` (from its handoff, never its provider session),
  * and the held run ends as "carried on in a new run" in the write that inserts the new one. A start
  * that refuses or throws leaves it held, and a card says why. Every release of a held run goes through
- * here. `attempt` is the run's count after a send back, kept on either path. `moved` is the step move of a plan
- * answer: it reaches the run only when it moves (the in-place transition, or the carried run's insert), so a
- * carry that fails leaves the held row as it was.
+ * here. `attempt` is the run's count after a send back, kept on either path. `moved` is the step move of a
+ * plan answer: it reaches the run only when it moves (the in-place transition, or the carried run's insert),
+ * so a carry that fails leaves the held row as it was.
  */
 export function requeueHeld(
   deps: RequeueHeldDeps,
@@ -207,11 +198,11 @@ export function requeueHeld(
   const movedStep = moved?.steps[moved.stepIndex];
   if (!endedOnBranch(row)) throw new ConflictError(`Workstream ${id} is not held on its branch`);
   const batch = row.batchId === null ? null : getBatch(ctx.tx, row.batchId);
-  // A ship without the run, once it has run, leaves its notice; one that is queued or running has moved the batch on.
+  // A ship that left the run out has moved the batch on and put the notice on the run.
   const open =
     batch === null ||
     ((batch.state === BatchState.Open || batch.state === BatchState.Cutting) &&
-      row.notice?.key !== LEFT_OUT_NOTICE_KEY);
+      !leftOut(getWorkstream(ctx.tx, id)));
   if (open) {
     transitionWorkstream(ctx, id, {
       to: S.Queued,
@@ -254,12 +245,22 @@ export function requeueHeld(
     nextAction: withoutSession(ctx.tx, row, next),
     attempt: attempt ?? row.attempt,
     revert: kept?.covers.includes(id) ? kept.revert : null,
+    onDropped: () => {
+      failed(new Error('The new batch did not take the task'));
+    },
+  };
+  // A start that fails reports once, whether it throws or is dropped later.
+  let reported = false;
+  const failed = (error: unknown): void => {
+    if (reported) return;
+    reported = true;
+    deps.onCarryFailed(id, error);
   };
   return () => {
     try {
       starter.startTask(row.taskId, { carry });
     } catch (error) {
-      deps.onCarryFailed(id, error);
+      failed(error);
       return;
     }
     deps.onLaneFreed();

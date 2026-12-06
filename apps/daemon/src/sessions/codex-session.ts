@@ -488,26 +488,16 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     );
   };
 
-  /**
-   * A sign-in whose usage read names no workspace is refused: the identity is the email and the
-   * workspace, so the email alone matches nothing.
-   */
-  const noWorkspaceRefusal = (): StartRefused => {
-    const message = `Codex reported a ChatGPT sign-in with no workspace for account "${spec.account.label}", so it can't be checked against the confirmed one`;
-    return new StartRefused(SessionEndReason.AccountRefused, `${message}. ${NO_PROMPT}`, {
-      problem: AccountProblem.IdentityMismatch,
-      message,
-      seenIdentity: null,
-    });
-  };
-
   const verifyAccount = async (): Promise<void> => {
     let seen;
     try {
       seen = await readSeenAccount(askAccount, false);
     } catch (error) {
       if (error instanceof AccountUnread) return failUnreadAccount(error);
-      if (error instanceof AccountProbeError) throw noWorkspaceRefusal();
+      // A usage read that names no workspace is an unread account, not a mismatch: the start waits, and the
+      // breaker's own probe makes the same read and decides whether the account is down.
+      if (error instanceof AccountProbeError)
+        return failUnreadAccount(new AccountUnread(error.message));
       throw error;
     }
     const refusal = checkAccount(spec.account, seen);

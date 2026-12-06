@@ -9,5 +9,5 @@ Startup recovery (`recover.ts`) runs once, before the scheduler. Its rules for w
   restart. A run found STARTING again at the next one is held with one card (`inbox/start-hold-card.ts`); a clean
   shutdown clears the list. `startTask` closes the card when it queues the held run again.
 - A HELD run with next action `held` (it ended holding only its branch) is kept and charged no attempt. Its card is
-  raised again when it was closed unanswered (a withdrawn one-way-door question becomes a held card naming it), and
+  raised again when it was closed for any reason, an answer whose carry never wrote its run included (a withdrawn one-way-door question becomes a held card naming it), and
   `yieldClaimsWhileWaiting` runs again since the restart may have found its tree clean.

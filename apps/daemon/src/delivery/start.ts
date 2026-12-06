@@ -212,7 +212,10 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
   function forgetOwn(taskIds: Iterable<TaskId>): void {
     for (const id of taskIds) {
       ownStarts.delete(id);
+      const carry = carries.get(id);
       carries.delete(id);
+      // A start dropped before it wrote the carried run leaves the held run waiting on a closed card.
+      carry?.onDropped();
     }
   }
 
@@ -250,7 +253,9 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
   ): WorkstreamDto {
     const carry = carries.get(taskId);
     carries.delete(taskId);
-    const carried = carry !== undefined && endCarriedRun(w, carry) ? carry : undefined;
+    if (carry !== undefined && !endCarriedRun(w, carry))
+      throw new ConflictError('The held run is not held any more: nothing to carry on');
+    const carried = carry;
     const run =
       joins && batchId !== null
         ? insertJoinedWorkstream(w, taskId, plan, batchId, startOpts)

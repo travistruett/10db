@@ -29,6 +29,8 @@ export interface CarriedRun {
   readonly attempt: number;
   /** The revert still on the old batch's branch that covers the run, told to its first session. */
   readonly revert: string | null;
+  /** Called when the start is dropped before it wrote the run (a refused join, a restart): the held run needs its card. */
+  readonly onDropped: () => void;
 }
 
 /**

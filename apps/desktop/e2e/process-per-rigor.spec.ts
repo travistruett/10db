@@ -108,6 +108,15 @@ test('a rigor row shows its process in its drawer, and an edit changes the row h
   // Settings search finds a setting in the other scope and opens its section.
   await drawer.getByRole('button', { name: 'Done' }).click();
   await expect(drawer).toBeHidden();
+
+  // Every kind fails at the review limit, so a kind has no switch for it.
+  await main.getByRole('tab', { name: 'Kinds' }).click();
+  await page.getByRole('button', { name: 'Add Kind' }).click();
+  const kindDrawer = page.getByRole('dialog', { name: 'Add Kind' });
+  await expect(kindDrawer.getByRole('switch', { name: 'Always Reviewed' })).toBeVisible();
+  await expect(kindDrawer.getByRole('switch', { name: 'Fails at the Round Limit' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
   const search = page.getByRole('textbox', { name: 'Search settings' });
   await search.fill('base branch');
   await page.getByRole('button', { name: /^Base Branch/ }).click();
@@ -139,9 +148,7 @@ test('a Critical task waits for the plan to be approved, then builds and finishe
 
   // A held run holds no lane: the board says what the task waits on.
   await page.goto('/board');
-  await expect(
-    page.getByText(`Waits on your answer to Plan ready for you to approve: ${title}`).first(),
-  ).toBeVisible();
+  await expect(page.getByText('Waits on you: answer its card in the Inbox').first()).toBeVisible();
   await openPage(page, '/inbox', projectId);
   await openPlanCard(page, title, planText);
 
@@ -215,6 +222,7 @@ test('a Standard task whose review still rejects after its last round fails with
   const main = page.getByRole('main');
   await expect(main.getByText('Reviewer found')).toBeVisible();
   await expect(main.getByText('The empty state still has no test.').first()).toBeVisible();
+  await expect(main.getByText('Blocking', { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('option', { name: new RegExp(`Task failed: ${title}`) })).toHaveCount(
     1,
   );

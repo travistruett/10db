@@ -1,6 +1,7 @@
 import {
   type Answerer,
   clipText,
+  endedOnBranch,
   EventType,
   INBOX_OPTION_LABEL_MAX,
   InboxState,
@@ -14,6 +15,7 @@ import {
   type InboxKind,
   type InboxOption,
   type InboxTarget,
+  type NextAction,
   type PersonId,
   type ProjectId,
   type ProposalId,
@@ -21,6 +23,7 @@ import {
   type TaskId,
   type Urgency,
   type WorkstreamId,
+  type WorkstreamState,
   RoutedBy,
 } from '@10db/contracts';
 import { and, asc, desc, eq, inArray, notInArray, sql, type SQL } from 'drizzle-orm';
@@ -529,6 +532,23 @@ export function openItemsForWorkstream(db: DbReader, workstreamId: WorkstreamId)
       .orderBy(asc(schema.inboxItems.createdAt), asc(schema.inboxItems.id))
       .all(),
   );
+}
+
+/**
+ * The live card of a run that ended holding only its branch: the one its next action names. Null for
+ * any other run, and for one whose card is no longer live.
+ */
+export function liveHeldCard(
+  db: DbReader,
+  run: {
+    readonly id: WorkstreamId;
+    readonly state: WorkstreamState;
+    readonly nextAction: NextAction;
+  },
+): InboxItemDto | null {
+  if (!endedOnBranch(run) || !('inboxId' in run.nextAction)) return null;
+  const { inboxId } = run.nextAction;
+  return openItemsForWorkstream(db, run.id).find((item) => item.id === inboxId) ?? null;
 }
 
 /** The cards of one kind that target the workstream and that the builder answered, oldest first. */

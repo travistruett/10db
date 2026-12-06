@@ -13,3 +13,9 @@ What a lane assumed when it asked a question, and how the answer compared.
 - `unassumedQuestionOf(db, id)` is the question a run assumed nothing for (a one-way door or an access question):
   its open card, else an answer already on it. `report_blocked` accepts a run that has one, and a run's turn end
   holds on it (`runner/branch-hold.ts`).
+
+## Answers
+
+- `applyAssumptionAnswer` runs inside the write that records an answer (`onAssumptionAnswer` on the inbox service): the assumed option is `kept`; another option is `overridden` and files a change task; no assumption and the run already ended files it as `answered`; "Park the task" is `unanswered`.
+- A change task is a normal task started like a skip follow-up, in the source's batch, from the base, or after its pull request lands (`change-start.ts`, run in the follow-up starter's pass). A failed source gets it as a dependent.
+- `fileUnheldAnswers` runs when a run turns DONE or FAILED; `settleClosedAssumptions` runs at start and on each inbox change, and settles any open assumption whose card closed without it. Both are idempotent.

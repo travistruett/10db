@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import {
   ACTIVE_STATES,
   AreaRole,
+  endedOnBranch,
   JudgeDecision,
   powersDecisions,
   JudgeOutcome,
@@ -793,6 +794,11 @@ export function createServices(deps: {
     const read = await deps.evals.read(projectId, getProject(db, projectId).repoPath);
     return { ...read, assessment: deps.evalsAssessor.status(projectId) };
   }
+  /** The task's latest run when it ended holding only its branch, else null. */
+  const heldRunOf = (taskId: TaskId): WorkstreamId | null => {
+    const run = latestWorkstreamOf(db, taskId);
+    return run !== undefined && endedOnBranch(run) ? run.id : null;
+  };
   return {
     listProjects: () => listProjectViews(db),
     listArchivedProjects: () => listArchivedProjects(db),
@@ -1638,10 +1644,21 @@ export function createServices(deps: {
       });
       return { limit: input.limit };
     },
-    removeTask: (id, input) =>
-      deps.state.write((ctx) => releasingWrite(ctx, id, input, removeTaskFromBoard)),
-    removeTaskDiscardingSavedWork: (id, input) =>
-      deps.discardKeptWorkWith(id, (ctx) => releasingWrite(ctx, id, input, removeTaskFromBoard)),
+    removeTask(id, input) {
+      const held = heldRunOf(id);
+      const closed = deps.state.write((ctx) => releasingWrite(ctx, id, input, removeTaskFromBoard));
+      // The run's card closes through the inbox service, as any cancelled run's does.
+      if (held !== null) deps.inbox.cancelForWorkstream(held);
+      return closed;
+    },
+    async removeTaskDiscardingSavedWork(id, input) {
+      const held = heldRunOf(id);
+      const closed = await deps.discardKeptWorkWith(id, (ctx) =>
+        releasingWrite(ctx, id, input, removeTaskFromBoard),
+      );
+      if (held !== null) deps.inbox.cancelForWorkstream(held);
+      return closed;
+    },
     getTask: (id) => getTask(db, id),
     getWorkstream: (id) => getWorkstream(db, id),
     closeTask: (id, input) => deps.state.write((ctx) => releasingWrite(ctx, id, input, closeTask)),

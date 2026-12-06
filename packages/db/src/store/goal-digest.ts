@@ -1,6 +1,7 @@
 import {
   ACTIVE_STATES,
   BatchState,
+  endedOnBranch,
   GoalStatus,
   InboxState,
   LANE_STATES,
@@ -401,7 +402,9 @@ function teamOf(tasks: readonly TaskRow[], facts: Facts): DigestTeamMember[] {
   const team: DigestTeamMember[] = [];
   for (const task of tasks) {
     const ws = facts.latest.get(task.id)?.workstream;
-    if (!ws || ws.state === WorkstreamState.Queued || ws.state === WorkstreamState.Held) continue;
+    if (!ws || ws.state === WorkstreamState.Queued) continue;
+    // A run the builder held before it began has no team; one held on its branch worked.
+    if (ws.state === WorkstreamState.Held && !endedOnBranch(ws)) continue;
     for (const step of ws.steps) {
       const key = `${step.personaName}\0${step.model}\0${step.effort}`;
       if (seen.has(key)) continue;

@@ -79,3 +79,7 @@ The watchdog (`decisions/2026-11-25-queue-waits-live-in-the-scheduler.md`).
   `app_settings` (`stall_restarts`) and `forgetEndedRestarts` drops a terminal run's; `notices.ts` posts the
   restart's notice (rule `stuck-run`, undo `final`). The sweep writes a restart record and a card, never a requeue
   itself: the runner does that, in one write with the record and notice.
+- A queued run waiting on a task held on its branch (`dependencyWaits` `heldOn`) raises no Stuck card: the sweep
+  lists it on the held run's one card through `planAttach`, as it lists a run waiting on a failed task, without the
+  cause answers (a held card has its own), and takes it off when the wait ends. The scheduler's wait line names the
+  card and is not endless.
