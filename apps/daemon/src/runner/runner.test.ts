@@ -207,12 +207,7 @@ import {
   waitFor,
   type TempDir,
 } from '../../test/fixtures';
-import {
-  createTestEngine,
-  routeQuestionsAway,
-  triageHeld,
-  type TestEngine,
-} from '../../test/engine';
+import { createTestEngine, waitOnQuestion, type TestEngine } from '../../test/engine';
 import { bundleJson, inlineBodies, parseBundle } from '../../test/plan-bundle-fixture';
 import { importBundle, planImportChanges } from '../plan-record';
 import { failedRepoCheck } from '../../test/fixtures';
@@ -240,23 +235,8 @@ const commit = (opId: string, paths: string[]) => ({
   args: { opId, paths, message: `Commit ${opId}` },
 });
 const turn = { do: 'turn_complete' as const };
-const askShip = {
-  do: 'tool' as const,
-  toolName: 'AskUserQuestion',
-  input: {
-    questions: [
-      {
-        question: 'Ship it?',
-        header: 'Ship',
-        options: [
-          { label: 'Yes', description: '' },
-          { label: 'No', description: '' },
-        ],
-        multiSelect: false,
-      },
-    ],
-  },
-};
+/** Holds a session where a question would, until the test says the answer came. */
+const askShip = { do: 'await_signal' as const, name: 'answered' };
 
 const curl = {
   do: 'tool' as const,
@@ -1116,10 +1096,9 @@ describe('runner', () => {
         [write('src/api/a.txt'), commit('op-park-0001', ['src/api/a.txt']), turn],
       ],
     });
-    routeQuestionsAway(engine);
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
-    const card = await waitFor(openCard);
+    const { item: card } = await waitOnQuestion(engine, workstream.id);
     expect(ws(workstream.id).state).toBe('WAITING_HUMAN');
 
     engine.clock.advance(10 * 60_000);
@@ -1155,10 +1134,9 @@ describe('runner', () => {
         [write('src/api/a.txt'), commit('op-pin-0001', ['src/api/a.txt']), turn],
       ],
     });
-    routeQuestionsAway(engine);
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
-    const card = await waitFor(openCard);
+    const { item: card } = await waitOnQuestion(engine, workstream.id);
     engine.clock.advance(10 * 60_000);
     await engine.runner.idle();
     expect(getWorkstreamRow(engine.store.db, workstream.id).branch).toBe('main');
@@ -1241,10 +1219,9 @@ describe('runner', () => {
 
     it('cancels a run already parked in WAITING_HUMAN with no session, and never requeues it', async () => {
       engine = await createTestEngine(parkedBook(askHuman));
-      routeQuestionsAway(engine);
       const { task, workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
       engine.launch(workstream.id);
-      const card = await waitFor(openCard);
+      const { item: card } = await waitOnQuestion(engine, workstream.id);
       engine.clock.advance(10 * 60_000);
       await engine.runner.idle();
       expect(ws(workstream.id)).toMatchObject({
@@ -1258,19 +1235,14 @@ describe('runner', () => {
     });
   });
 
-  it('delivers a live answer to the same session, going STARTING -> RUNNING -> WAITING_HUMAN -> RUNNING', async () => {
-    engine = await createTestEngine(
-      {
-        Alpha: [[askShip, write('src/api/a.txt'), commit('op-live-0001', ['src/api/a.txt']), turn]],
-      },
-      {},
-      {},
-      triageHeld(),
-    );
-    routeQuestionsAway(engine);
+  it('goes STARTING -> RUNNING -> WAITING_HUMAN -> RUNNING in one session when the wait ends', async () => {
+    engine = await createTestEngine({
+      Alpha: [[askShip, write('src/api/a.txt'), commit('op-live-0001', ['src/api/a.txt']), turn]],
+    });
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
-    engine.inbox.answer((await waitFor(openCard)).id, { choice: 'Yes' });
+    engine.inbox.answer((await waitOnQuestion(engine, workstream.id)).item.id, { choice: 'Yes' });
+    engine.adapter.signal('answered');
     await engine.runner.idle();
     expect(ws(workstream.id)).toMatchObject({ state: 'DONE', recoveryAttempts: 0 });
     expect(transitions(workstream.id).slice(0, 4)).toEqual([
@@ -1280,12 +1252,6 @@ describe('runner', () => {
       'WAITING_HUMAN->RUNNING',
     ]);
     expect(listSessions(engine.store.db, workstream.id)).toHaveLength(1);
-    expect(engine.adapter.observations).toContainEqual(
-      expect.objectContaining({
-        kind: 'tool_allowed',
-        detail: { toolName: 'AskUserQuestion', answers: { 'Ship it?': 'Yes' } },
-      }),
-    );
   });
 
   it('keeps an answer that arrives while the parked session is still stopping', async () => {
@@ -1295,10 +1261,9 @@ describe('runner', () => {
         [write('src/api/a.txt'), commit('op-grace-0001', ['src/api/a.txt']), turn],
       ],
     });
-    routeQuestionsAway(engine);
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
-    const card = await waitFor(openCard);
+    const { item: card } = await waitOnQuestion(engine, workstream.id);
     engine.clock.advance(10 * 60_000);
     engine.inbox.answer(card.id, { choice: 'Yes' });
     await engine.runner.idle();
@@ -1658,7 +1623,7 @@ describe('runner', () => {
       readonly baselines: readonly (number | null)[];
     }
     const answerParked = async (id: Id) => {
-      const card = await waitFor(openCard);
+      const { item: card } = await waitOnQuestion(engine, id);
       engine.clock.advance(10 * 60_000);
       await engine.runner.idle();
       engine.inbox.answer(card.id, { choice: 'Yes' });
@@ -1772,7 +1737,6 @@ describe('runner', () => {
           { Alpha: sessions },
           { handoffPct: 12, nudgePct: 90, ...(gateCommand ? { gateCommand } : {}) },
         );
-        routeQuestionsAway(engine);
         const { workstream } = engine.addTask('Alpha');
         engine.launch(workstream.id);
         await drive(workstream.id);
@@ -2211,8 +2175,7 @@ describe('runner', () => {
         ] as const
       ).entries()) {
         if (i > 0) await engine.close();
-        engine = await createTestEngine({ Alpha: [[askShip, turn]] }, {}, {}, triageHeld());
-        routeQuestionsAway(engine);
+        engine = await createTestEngine({ Alpha: [[askShip, turn]] });
         let first = true;
         // The timer's stop is swallowed so the script runs on to turn_complete and a normal end, as a real adapter can.
         interceptStart((h) => ({
@@ -2220,6 +2183,7 @@ describe('runner', () => {
           stop: () => {
             if (!first) return h.stop();
             first = false;
+            engine.adapter.signal('answered');
             const card = openCard();
             if (answerEarly && card) engine.inbox.answer(card.id, { choice: 'Yes' });
             return Promise.resolve();
@@ -2227,7 +2191,7 @@ describe('runner', () => {
         }));
         const { workstream } = engine.addTask('Alpha');
         engine.launch(workstream.id);
-        const card = await waitFor(openCard);
+        const { item: card } = await waitOnQuestion(engine, workstream.id);
         engine.clock.advance(10 * 60_000);
         await engine.runner.idle();
 
@@ -2256,7 +2220,6 @@ describe('runner', () => {
             [write('src/api/a.txt'), commit('op-slow-0001', ['src/api/a.txt']), turn],
           ],
         });
-        routeQuestionsAway(engine);
         let release: () => void = () => undefined;
         const released = new Promise<void>((r) => {
           release = r;
@@ -2271,7 +2234,7 @@ describe('runner', () => {
         }));
         const { workstream } = engine.addTask('Alpha');
         engine.launch(workstream.id);
-        const card = await waitFor(openCard);
+        const { item: card } = await waitOnQuestion(engine, workstream.id);
         expect(ws(workstream.id).state).toBe('WAITING_HUMAN');
 
         const stopping = act();
@@ -2294,7 +2257,6 @@ describe('runner', () => {
 
     it('ends the session and frees it for a parked answer when the loop fails while waiting', async () => {
       engine = await createTestEngine({ Alpha: [[askShip, { do: 'hang' }]] });
-      routeQuestionsAway(engine);
       let fail: (error: Error) => void = () => undefined;
       const failed = new Promise<never>((_resolve, reject) => {
         fail = reject;
@@ -2314,7 +2276,7 @@ describe('runner', () => {
       }));
       const { workstream } = engine.addTask('Alpha');
       engine.launch(workstream.id);
-      const card = await waitFor(openCard);
+      const { item: card } = await waitOnQuestion(engine, workstream.id);
       fail(new Error('disk I/O error'));
       await engine.runner.idle();
 
@@ -2352,11 +2314,10 @@ describe('runner', () => {
       'carries %s into the next session when the answered session crashes before it starts',
       async (_name, ask, choice, finalScript, promptText) => {
         engine = await createTestEngine({ Alpha: [[ask, turn], [crash], finalScript] });
-        routeQuestionsAway(engine);
         secondSessionNeverStarts();
         const { workstream } = engine.addTask('Alpha');
         engine.launch(workstream.id);
-        const card = await waitFor(openCard);
+        const { item: card } = await waitOnQuestion(engine, workstream.id);
         engine.clock.advance(10 * 60_000);
         await engine.runner.idle();
         engine.inbox.answer(card.id, { choice });

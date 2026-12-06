@@ -7,7 +7,7 @@ import {
   type WorkstreamStep,
 } from '@10db/contracts';
 import type { AccountRow } from '@10db/db';
-import { chooseModel, type ChooseInput } from '../routing';
+import { chooseModel, type ChooseInput } from './choose-model';
 
 /**
  * What choosing again needs besides what the account offers: the step's task and project, and the effort and

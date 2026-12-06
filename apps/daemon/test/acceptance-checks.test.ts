@@ -37,20 +37,18 @@ const BOOK: FakeScriptBook = {
   Beta: [
     [
       {
-        do: 'tool',
-        toolName: 'AskUserQuestion',
-        input: {
-          questions: [
-            {
-              question: 'Which greeting?',
-              header: 'Greeting',
-              options: [
-                { label: 'Hello', description: '' },
-                { label: 'Howdy', description: '' },
-              ],
-              multiSelect: false,
-            },
+        do: 'mcp',
+        tool: 'ask_human',
+        args: {
+          opId: 'op-b-ask01',
+          category: 'design',
+          question: 'Which greeting?',
+          options: [
+            { label: 'Hello', description: '' },
+            { label: 'Howdy', description: '' },
           ],
+          assume: 'Hello',
+          undo: 'Change the greeting back',
         },
       },
       {
@@ -107,7 +105,7 @@ beforeAll(async () => {
     await api.post(`/tasks/${task.id}/start`, WorkstreamDto);
   }
   // Beta asks a question and then calls a repo MCP tool. Nobody watches a Board task, so the
-  // question is answered at once and the tool call skipped, both kept (T4).
+  // question is answered by going ahead on an assumption and the tool call skipped, both kept.
   await waitForAsync(async () => {
     const all = await api.get('/workstreams?active=false', z.array(WorkstreamSummaryDto));
     return all.length === 2 && all.every((w) => w.state === 'DONE') ? all : undefined;

@@ -30,7 +30,8 @@
         "watchpoint_question",
         "watchpoint_read",
         "ownership_test",
-        "proposal_match"
+        "proposal_match",
+        "capability_gap"
       ]
     },
     "model": {

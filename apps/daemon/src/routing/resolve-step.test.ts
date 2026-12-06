@@ -10,7 +10,7 @@ import {
   type WorkstreamStep,
 } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { offeredProfiles } from '../routing';
+import { offeredProfiles } from './index';
 import { resolveStep, type StepContext } from './resolve-step';
 
 const NOW = '2026-11-07T12:00:00.000Z';
