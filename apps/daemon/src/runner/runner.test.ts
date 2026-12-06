@@ -3388,50 +3388,6 @@ describe('flows', () => {
 
   describe('when the reviewer rejects an ordinary task at the retry limit', () => {
     const FINAL =
-      '1. BLOCKING src/api/a.txt:3 the card hides what the reviewer found.\n   Show it.\n2. NOTE the empty state has no test.';
-    // The first implement turn commits, so the run has work to ship when the review rejects it.
-    const round = (n: number) => [
-      n === 1 ? [write('src/api/a.txt'), commit('op-flow-0501', ['src/api/a.txt']), turn] : [turn],
-      [reject(`op-flow-05${String(n)}0`, n === 4 ? FINAL : `1. NOTE round ${String(n)}`), turn],
-    ];
-    const shipped = async () => {
-      engine = await createTestEngine({ Alpha: [...[1, 2, 3, 4].flatMap(round)] });
-      // Three rounds, so the fourth rejection is the one at the limit.
-      engine.state.write((ctx) =>
-        setPlaybook(ctx, null, { rows: [{ rigor: 'standard', reviewRounds: 3 }] }),
-      );
-      const { task, workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
-      await until(workstream.id, (s) => s === 'DONE' || s === 'FAILED');
-      return { task, workstream };
-    };
-    const filedFor = (taskId: string) =>
-      listTasks(engine.store.db, engine.project.id).filter((t) => t.id !== taskId);
-
-    it('fails the run with one card that carries the blocking finding, and files no task', async () => {
-      const { task, workstream } = await shipped();
-      expect(ws(workstream.id)).toMatchObject({
-        state: 'FAILED',
-        failureKind: 'rejected_at_limit',
-        failureReason: 'The review step still has 1 blocking finding after 3 review rounds',
-      });
-      expect(getTask(engine.store.db, task.id).status).not.toBe('done');
-      expect(step(workstream.id, 1)?.shippedAtLimit).toBeUndefined();
-      // Only the send-backs before the limit count.
-      expect(step(workstream.id, 1)?.sentBack).toBe(3);
-      expect(reviewRounds(ws(workstream.id).steps)).toHaveLength(4);
-      const cards = listInbox(engine.store.db, { states: ['OPEN'] }).filter(
-        (i) => i.kind === 'flag',
-      );
-      expect(cards).toHaveLength(1);
-      const findings = ReviewCardDetail.parse(cards[0]?.detail?.['reviewRejection']).findings;
-      expect(findings.map((f) => f.severity)).toEqual(['BLOCKING']);
-      expect(findings[0]?.text).toContain('the card hides');
-      expect(filedFor(task.id)).toEqual([]);
-    });
-  });
-
-  describe('when the reviewer keeps rejecting a task that must not ship with open findings', () => {
-    const FINAL =
       '1. BLOCKING src/api/a.txt:3 the card hides what the reviewer found.\n   Show it.';
     const round = (n: number) => [
       n === 1 ? [write('src/api/a.txt'), commit('op-flow-0401', ['src/api/a.txt']), turn] : [turn],
@@ -3449,20 +3405,15 @@ describe('flows', () => {
       engine.state.write((ctx) =>
         setPlaybook(ctx, null, { rows: [{ rigor: 'standard', reviewRounds: 3 }] }),
       );
-      // A kind of its own that fails at the limit, so the task stays on the Standard steps the script runs.
-      engine.state.write((ctx) => {
-        insertKind(ctx, { key: 'no-open-findings', label: 'No open findings', failsAtLimit: true });
-      });
-      const { workstream } = engine.addTask('Alpha', ['api'], [], {
-        flow: 'standard',
-        kinds: ['no-open-findings'],
-      });
+      const { workstream, task } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
       await until(workstream.id, (s) => s === 'FAILED');
-      return workstream;
+      return { workstream, task };
     };
 
     it('fails after the fix limit with a flag that carries the last review’s findings, keeps every round, and a retry hands the findings to the implement step', async () => {
-      const workstream = await failed();
+      const { workstream, task } = await failed();
+      // Nothing ships and no task is filed for the findings.
+      expect(listTasks(engine.store.db, engine.project.id).map((t) => t.id)).toEqual([task.id]);
       expect(ws(workstream.id)).toMatchObject({
         state: 'FAILED',
         failureReason: 'The review step still has 1 blocking finding after 3 review rounds',

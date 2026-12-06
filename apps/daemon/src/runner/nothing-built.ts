@@ -1,4 +1,4 @@
-import { blockingFindings, clipText, type StepResult } from '@10db/contracts';
+import { blockingFindings, clipText, findingBody, type StepResult } from '@10db/contracts';
 
 /** How much of the blocker the card's title carries. */
 const BLOCKER_CHARS = 140;
@@ -11,6 +11,10 @@ export function blockerLine(text: string | undefined): string | null {
 
 /** What a run that built nothing records as its failure: the blocker, said plainly. */
 export function nothingBuiltReason(result: StepResult): string {
-  const blocker = blockerLine(blockingFindings(result)[0]?.text);
+  const [first] = blockingFindings(result);
+  // An older row's finding is its notes' headline, severity word and location included.
+  const blocker = blockerLine(
+    first === undefined ? undefined : findingBody({ severity: 'BLOCKING', ...first }),
+  );
   return `Nothing was built: ${blocker ?? 'the review rejected the run and it made no changes'}`;
 }

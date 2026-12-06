@@ -2697,8 +2697,7 @@ export function createRunner(opts: RunnerOptions): Runner {
   /**
    * Whether an approving step has only Markdown to show for it, so that a QA step after it has no behavior to
    * exercise. Known only after implement, from the paths the commits touched, so it is read before the write
-   * that ends the step, and only when the plan as it stands has a QA step next. A rejection that ships at the
-   * round limit hands over to QA as an approval does (`shipping`).
+   * that ends the step, and only when the plan as it stands has a QA step next.
    */
   async function qaSkippedForDocs(
     id: WorkstreamId,
@@ -2922,8 +2921,12 @@ export function createRunner(opts: RunnerOptions): Runner {
     }
     const ended = opts.state.write((ctx) => {
       countFinished(ctx, step);
-      // A warning on a watched file reaches here only when no round was left to send the work back with it.
-      if (step.role === StepRole.Review || step.role === StepRole.Qa) {
+      // A warning on a watched file reaches here only when no round was left to send the work back with it. A loop
+      // run raises no card: it has no builder to ask.
+      if (
+        (step.role === StepRole.Review || step.role === StepRole.Qa) &&
+        !isLoopRun(ctx.tx, started)
+      ) {
         const task = getTask(ctx.tx, started.taskId);
         raiseWarnedLookCard(ctx, {
           workstreamId: id,
@@ -3146,7 +3149,8 @@ export function createRunner(opts: RunnerOptions): Runner {
         if (atRoundLimit(step.sentBack, rounds)) {
           const result = step.result;
           const commits = await ownCommitCount(row);
-          const blocking = result ? blockingFindings(result).length : 0;
+          // An older row's rejection may carry no parsable finding; it still has the blocker the reviewer wrote.
+          const blocking = result ? Math.max(1, blockingFindings(result).length) : 1;
           fail(
             id,
             ctl.fence,
