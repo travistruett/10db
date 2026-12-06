@@ -76,7 +76,7 @@ describe('groupReadings', () => {
     expect(group(rows, UNREAD_KEY)?.listed).toHaveLength(1);
   });
 
-  it('shows a task once, by its newest run, and only runs read in the window', () => {
+  it('shows a task once, by its newest run, unless an older run was risky, and only runs read in the window', () => {
     const older = row({
       workstreamId: 'w1' as WorkstreamId,
       runCreatedAt: '2026-12-06T01:00:00.000Z',
@@ -93,7 +93,10 @@ describe('groupReadings', () => {
       at: '2026-12-05T10:00:00.000Z',
     });
     const migrations = group([older, newer, stale]);
-    expect(migrations?.listed).toHaveLength(0);
+    // The older run's risky reading is not hidden by a newer run's additive one.
+    expect(migrations?.listed.map((r) => r.workstreamId)).toEqual(['w1']);
     expect(migrations?.additive.map((r) => r.workstreamId)).toEqual(['w2']);
+    const twoAdditive = group([{ ...older, hits: [hit()] }, newer]);
+    expect(twoAdditive?.additive.map((r) => r.workstreamId)).toEqual(['w2']);
   });
 });

@@ -19,26 +19,40 @@ interface Window {
 }
 
 /**
- * Which readings the Report shows. A task counts once, by its newest run. A run's current reading is its newest one
+ * Which readings the Report shows. A task counts once, by its newest run, unless an older run's reading is risky, unclassed or unreadable. A run's current reading is its newest one
  * that was read at all (as the landing hold reads it: a later skipped or unreadable reading never hides an earlier
  * one), and when its newest reading is such a one the run also shows an unknown "couldn't read the changes" line. A
  * run counts when its newest reading was taken in the window.
  */
+function hidesSomething(run: readonly ReportEvidenceRow[]): boolean {
+  if (run[run.length - 1]?.unreadable === true) return true;
+  const readable = [...run].reverse().find((r) => !r.unreadable);
+  return readable?.hits.some((h) => h.change !== WatchpointChange.Additive) ?? false;
+}
+
 function currentReadings(
   rows: readonly ReportEvidenceRow[],
   window: Window,
 ): ReportEvidenceRow[][] {
   const runs = new Map<string, ReportEvidenceRow[]>();
   for (const row of rows) runs.set(row.workstreamId, [...(runs.get(row.workstreamId) ?? []), row]);
-  const newestRunOfTask = new Map<string, ReportEvidenceRow[]>();
+  // Runs of one task collapse to the newest, unless an older one's current reading holds something the builder
+  // should see: a risky or unclassed hit, or a reading that could not be read.
+  const byTask = new Map<string, ReportEvidenceRow[][]>();
   for (const run of runs.values()) {
     const first = run[0];
-    if (first === undefined) continue;
-    const kept = newestRunOfTask.get(first.taskId)?.[0];
-    if (kept === undefined || first.runCreatedAt > kept.runCreatedAt)
-      newestRunOfTask.set(first.taskId, run);
+    if (first !== undefined) byTask.set(first.taskId, [...(byTask.get(first.taskId) ?? []), run]);
   }
-  return [...newestRunOfTask.values()].filter((run) => {
+  const kept: ReportEvidenceRow[][] = [];
+  for (const taskRuns of byTask.values()) {
+    const sorted = [...taskRuns].sort((x, y) =>
+      (y[0]?.runCreatedAt ?? '').localeCompare(x[0]?.runCreatedAt ?? ''),
+    );
+    sorted.forEach((run, index) => {
+      if (index === 0 || hidesSomething(run)) kept.push(run);
+    });
+  }
+  return kept.filter((run) => {
     const newest = run[run.length - 1];
     return newest !== undefined && newest.at >= window.since && newest.at < window.until;
   });

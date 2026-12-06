@@ -41,6 +41,15 @@ const WINDOWS: readonly ReportWindowKind[] = Object.values(ReportWindowKind);
 const windowOf = (value: string): ReportWindowKind =>
   WINDOWS.find((w) => w === value) ?? ReportWindowKind.SinceRead;
 
+const NON_TEXT_INPUTS: ReadonlySet<string> = new Set(['radio', 'checkbox', 'button']);
+
+/** Whether the key was typed in a text field, where Esc belongs to the field, not the Report. */
+function typesText(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || target instanceof HTMLTextAreaElement) return true;
+  return target instanceof HTMLInputElement && !NON_TEXT_INPUTS.has(target.type);
+}
+
 const plural = (n: number, one: string, many: string): string => (n === 1 ? one : many);
 
 function Tile({
@@ -419,7 +428,7 @@ export function ReportView({
   useEffect(() => {
     if (!active) return;
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape' && !event.defaultPrevented) onBack();
+      if (event.key === 'Escape' && !event.defaultPrevented && !typesText(event.target)) onBack();
     };
     document.addEventListener('keydown', onKey);
     return () => {
