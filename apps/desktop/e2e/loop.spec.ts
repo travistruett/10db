@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type Response } from '@playwright/test';
 import { z } from 'zod';
 import { E2E_DATA, E2E_DIR, E2E_REPO, E2E_TOKEN } from './paths';
 import { daemonUrl } from './daemon-url';
@@ -90,6 +90,14 @@ async function expectFullyShown(text: Locator): Promise<void> {
       element.scrollWidth > element.clientWidth + 1,
   );
   expect(clipped).toBe(false);
+}
+
+/** The daemon's answer to a card's move. */
+function moveAnswer(response: Response): boolean {
+  return (
+    response.request().method() === 'POST' &&
+    /\/tasks\/[^/]+\/move$/.test(new URL(response.url()).pathname)
+  );
 }
 
 /**
@@ -318,11 +326,15 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   // A drop shows as the card turning solid. Space on a card that has dropped would pick it up again, so
   // the drop is sent again only while the card is still faded.
   const inFlight = ready.getByRole('listitem', { name: TASK, exact: true });
+  // The card moves before the daemon has the move, and a reload cancels a request still on its way, so
+  // the reload waits for the daemon's answer.
+  const dropped = page.waitForResponse(moveAnswer);
   await expect(async () => {
     await page.keyboard.press('Space');
     await expect(inFlight).toHaveCSS('opacity', '1', { timeout: 2_000 });
   }).toPass({ timeout: 20_000 });
   await expect(ready.getByRole('listitem').nth(0)).toHaveAccessibleName(TASK);
+  expect((await dropped).ok()).toBe(true);
   await page.reload();
   await expect(
     page.getByRole('list', { name: 'Ready tasks' }).getByRole('listitem').nth(0),
@@ -348,8 +360,10 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   // Park the other task from its menu and plan it again; parking survives a reload.
   const iceboxList = page.getByRole('list', { name: 'Icebox tasks' });
   await page.getByRole('button', { name: `Actions for ${OTHER}` }).click();
+  const parked = page.waitForResponse(moveAnswer);
   await page.getByRole('menuitem', { name: 'Move to Icebox' }).click();
   await expect(iceboxList.getByRole('listitem', { name: OTHER })).toBeVisible();
+  expect((await parked).ok()).toBe(true);
   await page.reload();
   await expect(
     page.getByRole('list', { name: 'Icebox tasks' }).getByRole('listitem', { name: OTHER }),
