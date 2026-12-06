@@ -1,8 +1,8 @@
 import {
+  BatchState,
   BuilderOwns,
   ConflictError,
   endedOnBranch,
-  InboxState,
   Urgency,
   WorkstreamState as S,
   type InboxItemDto,
@@ -12,15 +12,20 @@ import {
 } from '@10db/contracts';
 import {
   clearLease,
+  getBatch,
   getTask,
+  getWorkstream,
+  getWorkstreamRow,
   lastListed,
+  latestHandoffForStep,
   listSkipsForWorkstream,
   markListed,
   transitionWorkstream,
+  type DbReader,
   type WorkstreamRow,
   type WriteContext,
 } from '@10db/db';
-import { approvableOf, skippedBody } from '../delivery';
+import { approvableOf, keptRevertOf, leftOut, skippedBody, type BatchStarter } from '../delivery';
 import type { StateStore } from '../events';
 import { BY_ANSWER, CardTier, decidedByBuilder, flagCard, heldCardKey } from '../inbox';
 import type { Logger } from '../log';
@@ -28,15 +33,16 @@ import { yieldClaimsWhileWaiting, type ClaimGit } from './claim-yield';
 import type { AfterCommit } from './runner';
 
 /** The answers of the card a held run waits on. */
-const HeldChoice = {
+export const HeldChoice = {
   RunTheseNow: 'Run These Now',
   SendBack: 'Send Back',
   Cancel: 'Cancel the Task',
 } as const;
+export type HeldChoice = (typeof HeldChoice)[keyof typeof HeldChoice];
 
 /** The detail keys of a held card: the run it holds, and the skipped calls Run These Now approves. */
-const HELD_RUN_DETAIL = 'heldRun';
-const HELD_SKIPS_DETAIL = 'skipIds';
+export const HELD_RUN_DETAIL = 'heldRun';
+export const HELD_SKIPS_DETAIL = 'skipIds';
 
 export interface BranchHoldDeps {
   readonly state: StateStore;
@@ -140,7 +146,92 @@ export function raiseHeldCard(
   return item;
 }
 
-/** Whether the held run's card was closed without an answer: dismissed, withdrawn or expired. */
-export function closedUnanswered(card: Pick<InboxItemDto, 'state' | 'answer'>): boolean {
-  return card.state !== InboxState.Open && card.answer === null;
+export interface RequeueHeldDeps {
+  /** What carrying a run into a new batch needs; absent only where no batch is ever cut. */
+  readonly starter?: Pick<BatchStarter, 'refuseStart' | 'startTask'> | undefined;
+  readonly onLaneFreed: () => void;
+  /** A carry that did not start leaves the run held: raises its card anew, saying why. */
+  readonly onCarryFailed: (id: WorkstreamId, error: unknown) => void;
+}
+
+/** A next action that starts a session in a new worktree: it never resumes the held run's provider session. */
+function withoutSession(db: DbReader, row: WorkstreamRow, next: NextAction): NextAction {
+  if (next.kind === 'resume') {
+    const latest = latestHandoffForStep(db, row);
+    return latest ? { kind: 'continue_from_handoff', handoffId: latest.id } : { kind: 'start' };
+  }
+  if (next.kind === 'answer' || next.kind === 'fix' || next.kind === 'feedback')
+    return { ...next, providerSessionId: null };
+  return next;
+}
+
+/**
+ * Releases a held run: back to the queue in place while its batch is open and has not left the run out,
+ * otherwise carried into a new batch. The carry is checked first (`refuseStart`, which throws what a
+ * start would refuse), so a refusal rolls the caller's write back and the run stays held on its card.
+ * The run stays held through the answer's write: after the commit the task starts in a new batch cut
+ * from the base with the run's steps, step and `next` (from its handoff, never its provider session),
+ * and the held run ends as "carried on in a new run" in the write that inserts the new one. A start
+ * that refuses or throws leaves it held, and a card says why. Every release of a held run goes through
+ * here. `attempt` is the run's count after a send back, kept on either path.
+ */
+export function requeueHeld(
+  deps: RequeueHeldDeps,
+  ctx: WriteContext,
+  id: WorkstreamId,
+  next: NextAction,
+  reason: string,
+  attempt?: number,
+): AfterCommit {
+  const row = getWorkstreamRow(ctx.tx, id);
+  if (!endedOnBranch(row)) throw new ConflictError(`Workstream ${id} is not held on its branch`);
+  const batch = row.batchId === null ? null : getBatch(ctx.tx, row.batchId);
+  // A ship that left the run out has moved the batch on and put the notice on the run.
+  const open =
+    batch === null ||
+    ((batch.state === BatchState.Open || batch.state === BatchState.Cutting) &&
+      !leftOut(getWorkstream(ctx.tx, id)));
+  if (open) {
+    transitionWorkstream(ctx, id, {
+      to: S.Queued,
+      fence: null,
+      patch: { nextAction: next, ...(attempt === undefined ? {} : { attempt }) },
+      reason,
+    });
+    return () => {
+      deps.onLaneFreed();
+    };
+  }
+  const starter = deps.starter;
+  if (starter === undefined)
+    throw new ConflictError('This run can only go on in a new batch, and none can be cut here');
+  starter.refuseStart(row.taskId, undefined, id);
+  const kept = keptRevertOf(ctx.tx, batch);
+  const carry = {
+    from: id,
+    steps: row.steps,
+    stepIndex: row.stepIndex,
+    nextAction: withoutSession(ctx.tx, row, next),
+    attempt: attempt ?? row.attempt,
+    revert: kept?.covers.includes(id) ? kept.revert : null,
+    onDropped: () => {
+      failed(new Error('The new batch did not take the task'));
+    },
+  };
+  // A start that fails reports once, whether it throws or is dropped later.
+  let reported = false;
+  const failed = (error: unknown): void => {
+    if (reported) return;
+    reported = true;
+    deps.onCarryFailed(id, error);
+  };
+  return () => {
+    try {
+      starter.startTask(row.taskId, { carry });
+    } catch (error) {
+      failed(error);
+      return;
+    }
+    deps.onLaneFreed();
+  };
 }

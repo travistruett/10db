@@ -28,6 +28,7 @@ import {
   type EvidenceDto,
   AssumptionOutcome,
   HoldCause,
+  SkippedActionId,
   ConflictError,
   currentStep,
   EventType,
@@ -162,6 +163,8 @@ import {
   handoffsOfStep,
   insertDeviation,
   insertEvidence,
+  approveSkips,
+  assumptionOfCard,
   insertPassTurn,
   insertSession,
   setKeepReason,
@@ -364,6 +367,7 @@ import {
   waitForUnownedFix,
   type BaseUpdate,
   type BaseUpdates,
+  type BatchStarter,
   type DeliveryJobs,
   type FlakyTest,
   type GateBlame,
@@ -383,7 +387,7 @@ import {
 } from '../environment';
 import { createPassGitSession, type Git } from '../git';
 import { unassumedQuestionOf } from '../assumptions';
-import { holdOnBranch, raiseHeldCard } from './branch-hold';
+import { HELD_SKIPS_DETAIL, holdOnBranch, raiseHeldCard, requeueHeld } from './branch-hold';
 import { claimedChanges as claimedChangesOf, yieldClaimsWhileWaiting } from './claim-yield';
 import {
   anotherWritersRound,
@@ -713,6 +717,8 @@ export interface RunnerOptions {
   /** Told when a step finds no model profile for its account, so the scheduler leaves that account's work alone. */
   readonly modelWait?: Pick<ModelListWait, 'hold'>;
   readonly git: Git;
+  /** Carries a held run into a new batch when its own cannot take it back (`requeueHeld`). */
+  readonly starter?: Pick<BatchStarter, 'refuseStart' | 'startTask'>;
   /** The daemon's delivery jobs, which a pass task's kept work is written beside. */
   readonly jobs: DeliveryJobs;
   readonly gate: GateRunner;
@@ -922,6 +928,18 @@ export interface Runner {
    * is not waiting for its check. The result runs once that write has committed.
    */
   approveCheck(ctx: WriteContext, id: WorkstreamId): AfterCommit;
+  /**
+   * The builder answered a held run's card: Run These Now approves the skipped calls its card lists and
+   * queues it again to go on; a note sends it back to fix with the note as evidence, counted against the
+   * fix attempts. Runs inside the answer's write (`requeueHeld`: in place or carried into a new batch,
+   * refused with the start's refusal), and throws `ConflictError` for a run that is not held on a
+   * `held` card. The result runs once that write has committed.
+   */
+  releaseHeld(
+    ctx: WriteContext,
+    id: WorkstreamId,
+    how: { readonly kind: 'approved' } | { readonly kind: 'note'; readonly note: string },
+  ): AfterCommit;
   /**
    * The builder sent the work back with a note: the step that did the work restarts to fix it, counted
    * against the fix attempts like a failed gate, and the workstream fails past them. Runs inside the
@@ -1682,6 +1700,40 @@ export function createRunner(opts: RunnerOptions): Runner {
         ?.providerSessionId ?? null
     );
   }
+
+  /**
+   * A held run whose release could not go on, still held: a new card says why, in the place of the one
+   * the builder answered. Does nothing when the run is no longer held.
+   */
+  function raiseHeldAgain(id: WorkstreamId, error: unknown): void {
+    opts.state.write((ctx) => {
+      const row = getWorkstreamRow(ctx.tx, id);
+      if (row.state !== S.Held || row.nextAction.kind !== 'held') return;
+      const card = raiseHeldCard(
+        ctx,
+        row,
+        `Your answer could not carry this task on: ${error instanceof Error ? error.message : String(error)}`,
+        true,
+      );
+      patchWorkstream(ctx, id, null, {
+        nextAction: { ...row.nextAction, cause: HoldCause.Blocked, inboxId: card.id },
+      });
+    });
+  }
+
+  const heldDeps = {
+    starter: opts.starter,
+    onLaneFreed: () => {
+      opts.onLaneFreed();
+    },
+    onCarryFailed: (id: WorkstreamId, error: unknown): void => {
+      opts.logger.warn(
+        { workstreamId: id, err: error instanceof Error ? error.message : String(error) },
+        'a held run could not be carried on',
+      );
+      raiseHeldAgain(id, error);
+    },
+  };
 
   function freshAction(reader: DbReader, id: WorkstreamId): NextAction {
     const latest = latestHandoffForStep(reader, getWorkstreamRow(reader, id));
@@ -8960,6 +9012,48 @@ export function createRunner(opts: RunnerOptions): Runner {
     },
     deliverParkedAnswer(target, item) {
       const row = getWorkstreamRow(db, target.workstreamId);
+      // A one-way-door question's answer releases the run held on it; any other held card has its own answers.
+      if (row.state === S.Held) {
+        if (
+          row.nextAction.kind !== 'held' ||
+          row.nextAction.cause !== HoldCause.OneWayDoor ||
+          row.nextAction.inboxId !== item.id
+        )
+          return;
+        const held = row.nextAction;
+        const next: NextAction = {
+          kind: 'answer',
+          inboxId: item.id,
+          providerSessionId: held.providerSessionId,
+        };
+        let after: AfterCommit;
+        try {
+          after = opts.state.write((ctx) => {
+            const question = assumptionOfCard(ctx.tx, item.id);
+            const released = requeueHeld(
+              heldDeps,
+              ctx,
+              row.id,
+              carryingUndelivered(ctx.tx, row.id, next),
+              'answer arrived',
+            );
+            if (question !== undefined)
+              settleAssumption(ctx, question.id, {
+                outcome: AssumptionOutcome.Delivered,
+                answer: item.answer?.choice ?? null,
+                changeTaskId: null,
+              });
+            return released;
+          });
+        } catch (error) {
+          // The answer is stored and its card closes, so only a refused carry raises a card saying why.
+          if (!(error instanceof ConflictError || error instanceof InvalidError)) throw error;
+          raiseHeldAgain(row.id, error);
+          return;
+        }
+        after();
+        return;
+      }
       if (row.state !== S.WaitingHuman || row.currentSessionId !== null) return;
       // The workstream waits for the builder's check or plan approval, not for this card; only that
       // card's own answer moves it. A Ready pass page waits for the builder's next message.
@@ -9292,6 +9386,67 @@ export function createRunner(opts: RunnerOptions): Runner {
       return () => {
         opts.onLaneFreed();
       };
+    },
+    releaseHeld(ctx, id, how) {
+      const row = getWorkstreamRow(ctx.tx, id);
+      if (row.state !== S.Held || row.nextAction.kind !== 'held')
+        throw new ConflictError(`Workstream ${id} is not held on a card`);
+      const held = row.nextAction;
+      if (how.kind === 'approved') {
+        const listed = z
+          .array(SkippedActionId)
+          .catch([])
+          .parse(getInboxItem(ctx.tx, held.inboxId).detail?.[HELD_SKIPS_DETAIL]);
+        approveSkips(ctx, row.taskId, listed);
+        const next: NextAction =
+          held.providerSessionId === null
+            ? freshAction(ctx.tx, id)
+            : {
+                kind: 'resume',
+                providerSessionId: held.providerSessionId,
+                reason: 'the builder approved the skipped calls',
+              };
+        return requeueHeld(
+          heldDeps,
+          ctx,
+          id,
+          carryingUndelivered(ctx.tx, id, next),
+          'the builder approved the skipped calls',
+        );
+      }
+      const attempt = row.attempt + 1;
+      if (attempt > opts.limits.maxFixAttempts) {
+        // The builder keeps sending the same run back with nothing changing: the failure card takes over.
+        const reason = `The builder sent the work back ${String(attempt)} times, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${how.note}`;
+        transitionWorkstream(ctx, id, { to: S.Verifying, fence: null, reason });
+        failIn(ctx, id, null, row, { kind: WorkstreamFailure.RetryLimit, reason });
+        return () => {
+          flagFailed(row, reason, undefined, undefined, true);
+          opts.onLaneFreed();
+        };
+      }
+      const evidence = insertEvidence(ctx, {
+        workstreamId: id,
+        kind: 'builder',
+        command: null,
+        exitCode: null,
+        summary: how.note,
+        logPath: null,
+        commitShas: checkedCommits(ctx.tx, id),
+      });
+      // Counted against the fix attempts like any send back, in place or in the carried run.
+      return requeueHeld(
+        heldDeps,
+        ctx,
+        id,
+        carryingUndelivered(ctx.tx, id, {
+          kind: 'fix',
+          evidenceId: evidence.id,
+          providerSessionId: held.providerSessionId,
+        }),
+        'the builder sent the work back',
+        attempt,
+      );
     },
     sendBack(ctx, id, note) {
       const row = getWorkstreamRow(ctx.tx, id);

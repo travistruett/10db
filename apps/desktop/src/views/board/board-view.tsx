@@ -80,7 +80,7 @@ import {
 } from './task-state';
 import { canStart, TaskCardMenu } from './task-card-menu';
 import { canCancelRun } from './task-cancel';
-import { holdOption, isHeld } from './task-hold';
+import { heldOnCard, holdOption, isHeld } from './task-hold';
 import { isSpent } from './task-spent';
 import { CancelRunModal } from './cancel-run-modal';
 import { ReleaseDependentsModal, waitingOn, type WaitingTask } from './release-dependents-modal';
@@ -306,7 +306,10 @@ function BoardColumns({
   // What the card says about a Start: asked and on its way, or refused and why.
   const noteOf = (task: TaskDto) => {
     const { workstream: ws, batch } = runOf(task);
-    return actions.note(task, canStart(task, ws?.state, shippedAnywayAndClosed(ws, batch)));
+    return actions.note(
+      task,
+      canStart(task, ws?.state, shippedAnywayAndClosed(ws, batch), heldOnCard(ws)),
+    );
   };
   const drop = (taskId: TaskId, target: DropTarget) => {
     // A card moved past the drawn ones is drawn where it lands, rather than vanishing below them.
@@ -476,6 +479,7 @@ function BoardColumns({
                 <TaskCardMenu
                   task={task}
                   latest={ws?.state}
+                  onItsCard={heldOnCard(ws)}
                   shippedAnywayClosed={shippedAnywayAndClosed(ws, batch)}
                   // A pass's page is held and stopped from the Workbench (Take Out), never from here.
                   hold={passPage ? null : holdOption(task, ws)}

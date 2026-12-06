@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { InboxKind } from '@10db/contracts';
 import {
   activeClaims,
+  approvedCallKeys,
   getWorkstream,
   getWorkstreamRow,
   insertBatch,
@@ -76,7 +77,7 @@ async function blockedLane(extra: readonly FakeStep[], commits = true) {
       patch: { branch: 'batch/one', baseSha: 'x' },
     });
   });
-  const { workstream } = engine.addTask('Alpha', ['api'], [], undefined, batch.id);
+  const { task, workstream } = engine.addTask('Alpha', ['api'], [], undefined, batch.id);
   engine.launch(workstream.id);
   await engine.runner.idle();
   const tip = () =>
@@ -84,7 +85,7 @@ async function blockedLane(extra: readonly FakeStep[], commits = true) {
       env: isolatedGitEnv(),
       encoding: 'utf8',
     }).trim();
-  return { id: workstream.id, tip };
+  return { id: workstream.id, taskId: task.id, tip };
 }
 
 const heldCards = () =>
@@ -111,7 +112,7 @@ const recover = () =>
 // recovery; replaces a FAILED that rescues counted; no_claim=a lane-branch run's park (scheduler tests).
 describe('a run that reports itself blocked', () => {
   it('ends HELD on its branch and frees its claims once its tree is clean', async () => {
-    const { id, tip } = await blockedLane([], false);
+    const { id, taskId, tip } = await blockedLane([], false);
     const before = tip();
     expect(getWorkstream(engine.store.db, id)).toMatchObject({
       state: 'HELD',
@@ -132,6 +133,14 @@ describe('a run that reports itself blocked', () => {
     });
     expect(heldCards()).toHaveLength(1);
     expect(tip()).toBe(before);
+
+    // Run These Now approves the skipped call and queues the run again to go on.
+    engine.state.write((ctx) => engine.runner.releaseHeld(ctx, id, { kind: 'approved' }))();
+    expect(getWorkstreamRow(engine.store.db, id)).toMatchObject({
+      state: 'QUEUED',
+      nextAction: { kind: 'resume' },
+    });
+    expect(approvedCallKeys(engine.store.db, taskId)).toHaveLength(1);
   });
 
   it('keeps its claims while it has commits on its batch branch, even with a clean tree', async () => {
