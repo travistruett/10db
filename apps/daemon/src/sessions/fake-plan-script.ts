@@ -298,3 +298,28 @@ export function scriptedShapeBehaviour(): FakeShapeBehaviour {
     }
   };
 }
+
+/** The watchpoint whose hit the scripted reviewer doubts; every other watchpoint it clears. */
+export const SCRIPTED_DOUBT_LABEL = 'Greeting Doubt';
+
+/**
+ * What a fresh watchpoint reviewer on the fake adapter answers, for the e2e: clean for every watchpoint but the one
+ * labelled `SCRIPTED_DOUBT_LABEL`, which it doubts, with notes. It echoes the nonce the prompt asks for, as a real
+ * reviewer must. Null for a prompt that is not a reviewer's, which is left to the fake's own answer.
+ */
+export function scriptedReviewerAnswer(prompt: string): string | null {
+  const nonce = /"nonce": "([0-9a-f]+)"/.exec(prompt)?.[1];
+  if (!prompt.includes('You are a reviewer with no stake in this work') || nonce === undefined)
+    return null;
+  const label = /^Label: (.*)$/m.exec(prompt)?.[1];
+  return JSON.stringify(
+    label === SCRIPTED_DOUBT_LABEL
+      ? {
+          nonce,
+          verdict: 'doubt',
+          reason: 'Unsure the greeting wording is friendly.',
+          notes: 'The text reads curt; check it against the voice guide.',
+        }
+      : { nonce, verdict: 'clean', reason: 'Only adds a greeting file.' },
+  );
+}
