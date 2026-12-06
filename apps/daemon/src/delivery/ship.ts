@@ -29,6 +29,7 @@ import {
   type ProjectDto,
   type ProjectId,
   type TaskDto,
+  type InboxItemId,
   type WorkstreamDto,
   type WorkstreamId,
   type TaskId,
@@ -46,7 +47,6 @@ import {
   getTask,
   insertTask,
   getWorkstream,
-  forgetGrantedClaimOps,
   getWorkstreamRow,
   listBatches,
   listEvidence,
@@ -97,7 +97,6 @@ import {
   superseded,
 } from './batch-members';
 import { settleBranch } from './branch-cleanup';
-import { laneBranchOf } from './lane-branch';
 import { copyIdForBatch } from './copy-id';
 import { startConflictResolve, type ResolveStart } from './conflict-resolve';
 import { endSupersededResolves } from './conflict-resolve-end';
@@ -300,6 +299,11 @@ export interface ShipperDeps extends DeliveryContext {
    * its next round.
    */
   readonly holdShips?: () => boolean;
+  /**
+   * Lets go of a held run's claims once nothing uncommitted sits under them (`yieldClaimsWhileWaiting`):
+   * asked for each run a leave-out reverted, so the dirty-tree rule decides what it keeps.
+   */
+  readonly yieldHeldClaims?: (id: WorkstreamId, inboxId: InboxItemId) => Promise<unknown>;
   /**
    * Resolves what a failed ship gate in the project's own folder names and who can settle it, which
    * `gateBlame` reads. Absent, every failure there is read as the batch's own, as a failure in a
@@ -3007,13 +3011,8 @@ export function createShipper(deps: ShipperDeps): Shipper {
         }
         // Every failed member's commits are gone now, so no attempt's are left for its notice to warn of.
         clearBatchNotice(w, batchId, NOTICE_KEY.supersededAttempt);
-        // A held run keeps its card as it is: the answer that moves it is still the builder's. Its
-        // commits are reverted, so nothing under its claims is left to protect: they go.
-        for (const run of failed.filter((m) => endedOnBranch(m) && !gone.has(m.id))) {
-          if (laneBranchOf(getWorkstreamRow(w.tx, run.id)) !== null) continue;
-          releaseClaims(w, run.id);
-          forgetGrantedClaimOps(w, run.id);
-        }
+        // A run answered meanwhile had its commits reverted but is no longer left out: the card says so.
+        if (gone.size > 0) return false;
         for (const run of failed.filter((m) => !endedOnBranch(m)))
           for (const item of openItemsForWorkstream(w.tx, run.id)) {
             if (item.detail?.[BATCH_CARD_DETAIL] === undefined) continue;
@@ -3035,6 +3034,17 @@ export function createShipper(deps: ShipperDeps): Shipper {
         return true;
       });
       if (moved) {
+        // Its commits are reverted, so the claims go unless an uncommitted edit still sits under them.
+        for (const run of failed) {
+          const card = endedOnBranch(run) ? run.nextAction : null;
+          if (deps.yieldHeldClaims !== undefined && card !== null && 'inboxId' in card)
+            void deps.yieldHeldClaims(run.id, card.inboxId).catch((error: unknown) => {
+              deps.logger.warn(
+                { batchId, workstreamId: run.id, err: detailOf(error) },
+                'could not let go of the claims of a run left out of its batch',
+              );
+            });
+        }
         if (!stopped()) resume(batchId);
         return;
       }
