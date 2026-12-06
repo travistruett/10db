@@ -156,10 +156,10 @@ describe('carrying a held run into a new batch', () => {
     const [run] = listWorkstreams(h.store.db, { batchId: first.id });
     const step = run?.steps[0];
     if (!run || !step) throw new Error('no run');
-    const planned = [
+    const planned: typeof run.steps = [
       { ...step, role: 'plan', status: 'done' },
       { ...step, role: 'implement', status: 'pending' },
-    ] as typeof run.steps;
+    ];
     const building = planned.map((x, i) => (i === 1 ? { ...x, status: 'running' as const } : x));
     h.state.write((ctx) => {
       const card = raiseHeldCard(ctx, getWorkstreamRow(ctx.tx, run.id), 'The plan is ready.');

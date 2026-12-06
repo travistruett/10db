@@ -212,7 +212,10 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
    */
   const ownStarts = new Set<TaskId>();
 
-  /** Tasks whose carried run was dropped by a refused or failed start: a start now plans them afresh. */
+  /**
+   * Tasks whose carried run was dropped by a refused or failed start, or ended into a batch still being
+   * cut: a start now plans them afresh unless the cut succeeds.
+   */
   const lostCarry = new Set<TaskId>();
 
   /** A refused start's card; for a carried task it says the carried place is gone and Start plans afresh. */
@@ -269,7 +272,8 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
 
   /**
    * A planned run, or, where its task is being carried on, the run that takes the held run's place: the
-   * held run ends in this write, so a refused or interrupted start leaves it held.
+   * held run ends in this write. Into a CUTTING batch, a cut that is then refused cancels the new run too,
+   * so the task is marked in `lostCarry` until the cut succeeds and the refusal's card says the place is gone.
    */
   function insertRun(
     w: WriteContext,
@@ -284,6 +288,12 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     if (carry !== undefined && !endCarriedRun(w, carry))
       throw new ConflictError('The held run is not held any more: nothing to carry on');
     const carried = carry;
+    if (
+      carried !== undefined &&
+      batchId !== null &&
+      getBatch(w.tx, batchId).state === BatchState.Cutting
+    )
+      lostCarry.add(taskId);
     const run =
       joins && batchId !== null
         ? insertJoinedWorkstream(w, taskId, plan, batchId, startOpts)
@@ -1269,6 +1279,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         { batchId, projectId: project.id, branch, baseSha, repo },
         'batch branch cut',
       );
+      for (const id of plans.keys()) lostCarry.delete(id);
       resolveStartCards(db, ctx.inbox, project.id, plans.keys());
       ctx.onWorkQueued();
     } catch (error) {

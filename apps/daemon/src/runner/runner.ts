@@ -3424,10 +3424,12 @@ export function createRunner(opts: RunnerOptions): Runner {
       );
       const card = question === undefined ? undefined : getInboxItem(ctx.tx, question.inboxId);
       if (question !== undefined && card?.answer != null) {
-        // The answer landed before the turn ended: it is delivered, not held.
+        // The answer landed before the turn ended: it is delivered, not held. The state machine has no
+        // direct edge from a live turn to the queue; the run passes through the limit pause, never
+        // through a wait on the builder.
         if (run.state === S.Running || run.state === S.HandingOff)
           transitionWorkstream(ctx, id, {
-            to: S.WaitingHuman,
+            to: S.PausedLimit,
             fence,
             reason: `answered ${card.id}`,
           });
