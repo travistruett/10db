@@ -1,5 +1,6 @@
 import {
   WorkstreamState as S,
+  type EvidenceId,
   type NextAction,
   type WorkstreamId,
   type WorkstreamStep,
@@ -63,32 +64,7 @@ export function shapeCarriedRun(w: WriteContext, id: WorkstreamId, carry: Carrie
   let nextAction = carry.nextAction;
   if (carry.revert !== null && step !== undefined) {
     setWorkstreamNotice(w, id, revertedWorkNotice(carry.revert));
-    const told = revertedWorkNote(carry.revert, step);
-    if (nextAction.kind === 'fix') {
-      // The builder's note and the revert reach the session as one.
-      const earlier = getEvidence(w.tx, nextAction.evidenceId);
-      const note = insertEvidence(w, {
-        workstreamId: id,
-        kind: 'builder',
-        command: null,
-        exitCode: null,
-        summary: [earlier.summary, told].filter((p) => p !== '').join('\n\n'),
-        logPath: null,
-        commitShas: [],
-      });
-      nextAction = { kind: 'fix', evidenceId: note.id, providerSessionId: null };
-    } else if (nextAction.kind === 'start' || nextAction.kind === 'continue_from_handoff') {
-      const note = insertEvidence(w, {
-        workstreamId: id,
-        kind: 'builder',
-        command: null,
-        exitCode: null,
-        summary: told,
-        logPath: null,
-        commitShas: [],
-      });
-      nextAction = { kind: 'fix', evidenceId: note.id, providerSessionId: null };
-    }
+    nextAction = withRevertTold(w, id, carry.revert, step, nextAction);
   }
   patchWorkstream(w, id, null, {
     steps: [...carry.steps],
@@ -97,4 +73,48 @@ export function shapeCarriedRun(w: WriteContext, id: WorkstreamId, carry: Carrie
     attempt: carry.attempt,
     ...(step === undefined ? {} : { model: step.model, effort: step.effort }),
   });
+}
+
+/**
+ * A run answered while its commits were being left out of the batch went back to the queue in place,
+ * and its branch now has them reverted: its drawer says so, and a session not yet started is told as a
+ * retry's is. One already running is not, since nothing reaches a live session.
+ */
+export function tellRevertedRun(w: WriteContext, id: WorkstreamId, revert: string): void {
+  const row = getWorkstreamRow(w.tx, id);
+  setWorkstreamNotice(w, id, revertedWorkNotice(revert));
+  const step = row.steps[row.stepIndex];
+  if (step === undefined || row.state !== S.Queued) return;
+  const nextAction = withRevertTold(w, id, revert, step, row.nextAction);
+  if (nextAction !== row.nextAction) patchWorkstream(w, id, null, { nextAction });
+}
+
+/** `nextAction` with the revert told to the session it starts, where that session can be told. */
+function withRevertTold(
+  w: WriteContext,
+  id: WorkstreamId,
+  revert: string,
+  step: WorkstreamStep,
+  nextAction: NextAction,
+): NextAction {
+  const told = revertedWorkNote(revert, step);
+  const note = (summary: string): EvidenceId =>
+    insertEvidence(w, {
+      workstreamId: id,
+      kind: 'builder',
+      command: null,
+      exitCode: null,
+      summary,
+      logPath: null,
+      commitShas: [],
+    }).id;
+  if (nextAction.kind === 'fix') {
+    // The builder's note and the revert reach the session as one.
+    const earlier = getEvidence(w.tx, nextAction.evidenceId);
+    const evidenceId = note([earlier.summary, told].filter((p) => p !== '').join('\n\n'));
+    return { kind: 'fix', evidenceId, providerSessionId: null };
+  }
+  if (nextAction.kind === 'start' || nextAction.kind === 'continue_from_handoff')
+    return { kind: 'fix', evidenceId: note(told), providerSessionId: null };
+  return nextAction;
 }

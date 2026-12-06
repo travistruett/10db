@@ -3426,12 +3426,6 @@ export function createRunner(opts: RunnerOptions): Runner {
       const card = question === undefined ? undefined : getInboxItem(ctx.tx, question.inboxId);
       if (question !== undefined && card?.answer != null) {
         // The answer landed before the turn ended: it is delivered, not held.
-        if (run.state === S.Running)
-          transitionWorkstream(ctx, id, {
-            to: S.WaitingHuman,
-            fence,
-            reason: `answered ${card.id}`,
-          });
         transitionWorkstream(ctx, id, {
           to: S.Queued,
           fence,

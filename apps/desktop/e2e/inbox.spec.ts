@@ -15,6 +15,7 @@ import { E2E_DATA, E2E_DIR, E2E_TOKEN } from './paths';
 import { openNewPlan } from './new-plan-session';
 import { test } from './routed-test';
 import { auth, createProject } from './shape-project';
+import { selectProject } from './select-project';
 import { fakeTauriShell } from './tauri-window';
 import { freeLoopbackPort, startTlsStandIn, type TlsStandIn } from './tls-standin';
 
@@ -734,9 +735,7 @@ test('a held run asks to go on, the Board shows it waiting with no Start, and Ru
     { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
   );
   // The Board shows the remembered project, else the first by name; other specs in the shard add projects.
-  await page.addInitScript((id) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-  }, projectId);
+  await selectProject(page, projectId);
   await page.goto('/board');
   await expect(
     page.getByText('Waiting on your answer to "Needs you to go on').first(),

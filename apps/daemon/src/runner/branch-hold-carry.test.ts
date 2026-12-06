@@ -156,10 +156,10 @@ describe('carrying a held run into a new batch', () => {
     const [run] = listWorkstreams(h.store.db, { batchId: first.id });
     const step = run?.steps[0];
     if (!run || !step) throw new Error('no run');
-    const planned = [
+    const planned: typeof run.steps = [
       { ...step, role: 'plan', status: 'done' },
       { ...step, role: 'implement', status: 'pending' },
-    ] as typeof run.steps;
+    ];
     const building = planned.map((x, i) => (i === 1 ? { ...x, status: 'running' as const } : x));
     h.state.write((ctx) => {
       const card = raiseHeldCard(ctx, getWorkstreamRow(ctx.tx, run.id), 'The plan is ready.');
@@ -199,5 +199,52 @@ describe('carrying a held run into a new batch', () => {
     );
     expect(carried.id).not.toBe(run.id);
     expect(carried.stepIndex).toBe(1);
+  });
+
+  // Value: protects=a held run whose batch failed while it was still in it stays in that batch, with its
+  // commits on the batch's branch, when the builder answers its card; fails_when=the run is carried into
+  // a new batch from the base without its commits, leaving them on the old branch for a Retry to ship;
+  // why_new=escaped bug: review of the held-run carry; no_claim=the scheduler's wait line or the Retry itself.
+  it('keeps a held run in its failed batch, queued, when the builder answers', async () => {
+    const first = h.starter.startTask(h.addTask('Gamma').id);
+    await h.jobs.idle();
+    const [run] = listWorkstreams(h.store.db, { batchId: first.id });
+    if (!run) throw new Error('no run');
+    h.state.write((ctx) => {
+      const card = raiseHeldCard(ctx, getWorkstreamRow(ctx.tx, run.id), 'It needs the network.');
+      transitionWorkstream(ctx, run.id, {
+        to: WorkstreamState.Held,
+        fence: null,
+        patch: {
+          nextAction: {
+            kind: 'held',
+            cause: 'blocked',
+            inboxId: card.id,
+            providerSessionId: 'old',
+          },
+        },
+        reason: 'the step reported it was blocked',
+      });
+      transitionBatch(ctx, first.id, { to: 'FAILED' });
+    });
+
+    h.state.write((ctx) =>
+      requeueHeld(
+        { starter: h.starter, onLaneFreed: () => undefined, onCarryFailed: () => undefined },
+        ctx,
+        run.id,
+        { kind: 'start' },
+        'the builder approved the skipped calls',
+      ),
+    )();
+    await h.jobs.idle();
+
+    expect(getWorkstream(h.store.db, run.id)).toMatchObject({
+      state: WorkstreamState.Queued,
+      batchId: first.id,
+    });
+    expect(listWorkstreams(h.store.db, { batchId: first.id })).toHaveLength(1);
+    expect(getTask(h.store.db, run.taskId).workstreamId).toBe(run.id);
+    expect(getBatch(h.store.db, first.id).state).toBe('FAILED');
   });
 });
