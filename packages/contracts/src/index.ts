@@ -65,6 +65,7 @@ export * from './review';
 export * from './pick-fence';
 export * from './stream-ticket';
 export * from './ids';
+export * from './gate-check';
 export * from './gate-verdicts';
 export * from './github';
 export * from './judge';
