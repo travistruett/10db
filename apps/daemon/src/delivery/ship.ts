@@ -5,6 +5,7 @@ import {
   phasesOf,
   BatchState,
   ConflictError,
+  endedOnBranch,
   NotFoundError,
   COPY_NEEDS_REVIEW,
   EvidenceKind,
@@ -195,6 +196,7 @@ import { shipCheck, type LocalCheck } from './local-check';
 import {
   gateNotices,
   keptRunNotices,
+  heldLeftOutNotices,
   leftOutNotices,
   mergeNotices,
   migrationNotices,
@@ -2382,17 +2384,26 @@ export function createShipper(deps: ShipperDeps): Shipper {
   }
 
   /**
-   * The runs a review stopped that the batch leaves out on its own now: it is open, everything else has
-   * settled, one run is Done, and no left-out card holds it for the builder (a revert that conflicted, would
-   * bring markers back, met uncommitted changes or stopped after it was made). Empty when any of it fails.
+   * The runs a review stopped, or that ended held on their branch, that the batch leaves out on its own now:
+   * it is open, everything else has settled, one run is Done, and no left-out card holds it for the builder
+   * (a revert that conflicted, would bring markers back, met uncommitted changes or stopped after it was
+   * made). Empty when any of it fails. With `failedShip` a failed run may remain, as Ship anyway ships it.
    */
-  function leavingBySelf(reader: DbReader, batchId: BatchId): WorkstreamId[] {
+  function leavingBySelf(reader: DbReader, batchId: BatchId, failedShip = false): WorkstreamId[] {
     const batch = batchOrNull(reader, batchId);
     if (batch?.state !== BatchState.Open || batch.passId != null) return [];
     const current = members(reader, batchId);
     const rest = current.filter((m) => !leftOut(m) && !leavesOutBySelf(reader, m));
-    if (shipReadiness(rest.map((m) => m.state)) !== ShipReadiness.Ready) return [];
-    if (!current.some((m) => m.state === WorkstreamState.Done)) return [];
+    // Ship anyway ships a failed run's work with the batch, so its leave-out waits only on what is unsettled.
+    const readiness = shipReadiness(rest.map((m) => m.state));
+    if (
+      readiness === ShipReadiness.Blocked ||
+      (readiness === ShipReadiness.ShipAnyway && !failedShip)
+    )
+      return [];
+    const ships = (m: WorkstreamDto): boolean =>
+      m.state === WorkstreamState.Done || (failedShip && m.state === WorkstreamState.Failed);
+    if (!current.some(ships)) return [];
     const stopped = findOpenByFoldKey(reader, batch.projectId, leftOutFoldKey(batchId));
     if (stopped?.detail?.[LEFT_OUT_HELD_DETAIL] === true) return [];
     return current.filter((m) => !leftOut(m) && leavesOutBySelf(reader, m)).map((m) => m.id);
@@ -2681,21 +2692,32 @@ export function createShipper(deps: ShipperDeps): Shipper {
     given: KeptRevert | null,
     signal: AbortSignal,
     cardsStayFor: ReadonlySet<WorkstreamId>,
+    failedShip = false,
   ): Promise<void> {
-    // The runs a review stopped, left out with no answer from the builder. The job runs after it was
-    // queued, so what qualified then is read again, and a job that no longer does says nothing.
+    // The runs a review stopped, or held on their branch, left out with no answer from the builder. The
+    // job runs after it was queued, so what qualified then is read again, and a job that no longer does
+    // says nothing.
     const bySelf = cardsStayFor.size > 0;
-    const leaving = bySelf ? leavingBySelf(db, batchId) : runs;
+    const leaving = bySelf ? leavingBySelf(db, batchId, failedShip) : runs;
     const [workstreamId] = leaving;
     if (workstreamId === undefined || (bySelf && (signal.aborted || deps.holdShips?.()))) return;
-    const stay: ReadonlySet<WorkstreamId> = bySelf ? new Set(leaving) : cardsStayFor;
+    // The builder's Ship without it on a failed run leaves out the held runs too: their cards stay.
+    const heldOut = bySelf
+      ? []
+      : members(db, batchId)
+          .filter((m) => !leftOut(m) && endedOnBranch(m) && leavesOutBySelf(db, m))
+          .map((m) => m.id);
+    const stay: ReadonlySet<WorkstreamId> = bySelf ? new Set(leaving) : new Set(heldOut);
     const batch = getBatch(db, batchId);
     const earlier = given ?? keptRevertOf(db, batch);
     const member = getWorkstream(db, workstreamId);
     // A function, so a check after an await is not narrowed away by the one before it.
     const stopped = (): boolean => signal.aborted;
     const failed = members(db, batchId).filter(
-      (m) => m.state === WorkstreamState.Failed && !leftOut(m) && (!bySelf || stay.has(m.id)),
+      (m) =>
+        (m.state === WorkstreamState.Failed || endedOnBranch(m)) &&
+        !leftOut(m) &&
+        (bySelf ? stay.has(m.id) : m.state === WorkstreamState.Failed || stay.has(m.id)),
     );
     // An earlier Ship without it may have left the answered run out already; its gate failed since.
     const titles = failed.length > 0 ? failed.map((m) => m.taskTitle) : [member.taskTitle];
@@ -2769,7 +2791,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
     const unfinished = unfinishedWork(batch);
     const refusal: { readonly why: string; readonly answerable: boolean } | null = !answerable
       ? { why: `the work is ${batch.state.toLowerCase()}`, answerable: false }
-      : member.state !== WorkstreamState.Failed
+      : member.state !== WorkstreamState.Failed && !endedOnBranch(member)
         ? {
             why: `${member.taskTitle} is ${member.state.toLowerCase()}, not failed`,
             answerable: false,
@@ -2897,7 +2919,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
           shas,
           message: [
             `revert: leave out ${named}`,
-            `10db reverted ${String(shas.length)} commit${shas.length === 1 ? '' : 's'} of ${named}, which failed in this batch, because ${bySelf ? 'a reviewer rejected it twice' : 'the builder chose Ship without it'}:`,
+            `10db reverted ${String(shas.length)} commit${shas.length === 1 ? '' : 's'} of ${named}, which ${failed.every(endedOnBranch) ? 'is held on its branch' : 'failed'} in this batch, because ${bySelf ? (failed.every(endedOnBranch) ? 'the rest of the batch was ready and its card waits on the builder' : 'a reviewer rejected it twice or it waits on the builder') : 'the builder chose Ship without it'}:`,
             commits.flatMap((c) => c.shas.map((sha) => `- ${sha} (${c.run.taskTitle})`)).join('\n'),
           ].join('\n\n'),
         });
@@ -2934,21 +2956,24 @@ export function createShipper(deps: ShipperDeps): Shipper {
       const moved = deps.state.write((w) => {
         const now = getBatch(w.tx, batchId);
         if (now.state !== BatchState.Open && now.state !== BatchState.Failed) return false;
-        for (const { run, shas: own, covered, coveredBy, prior } of commits)
+        for (const { run, shas: own, covered, coveredBy, prior } of commits) {
+          const says = endedOnBranch(run) ? heldLeftOutNotices : leftOutNotices;
           setWorkstreamNotice(
             w,
             run.id,
             revert !== null && own.length > 0
-              ? leftOutNotices.reverted(own.length + covered, revert)
+              ? says.reverted(own.length + covered, revert)
               : coveredBy !== null
-                ? leftOutNotices.reverted(covered, coveredBy)
+                ? says.reverted(covered, coveredBy)
                 : prior !== null
-                  ? leftOutNotices.alreadyReverted(prior)
-                  : leftOutNotices.nothingToRevert(),
+                  ? says.alreadyReverted(prior)
+                  : says.nothingToRevert(),
           );
+        }
         // Every failed member's commits are gone now, so no attempt's are left for its notice to warn of.
         clearBatchNotice(w, batchId, NOTICE_KEY.supersededAttempt);
-        for (const run of failed)
+        // A held run keeps its card as it is: the answer that moves it is still the builder's.
+        for (const run of failed.filter((m) => !endedOnBranch(m)))
           for (const item of openItemsForWorkstream(w.tx, run.id)) {
             if (item.detail?.[BATCH_CARD_DETAIL] === undefined) continue;
             if (stay.has(run.id)) leaveOutByReviewCard(w, item, batch, stays);
@@ -3660,7 +3685,20 @@ export function createShipper(deps: ShipperDeps): Shipper {
       const batch = getBatch(db, batchId);
       const unfinished = unfinishedWork(batch);
       if (unfinished) throw unfinished;
-      return ship(batchId);
+      // A run held on its branch is no part of what the builder ships anyway: it is left out first,
+      // its card staying, and the leave-out then ships the batch.
+      const heldRuns = members(db, batchId)
+        .filter((m) => !leftOut(m) && endedOnBranch(m) && leavesOutBySelf(db, m))
+        .map((m) => m.id);
+      if (heldRuns.length === 0 || batch.state !== BatchState.Open) return ship(batchId);
+      refuseUntilReviewedAgain(batch);
+      refuseWhileHeld(batch);
+      deps.jobs.run(jobKey(batch, JobQueue.Ship), (signal) =>
+        deps.git.operation(() =>
+          leaveOut(batchId, heldRuns, null, signal, new Set(heldRuns), true),
+        ),
+      );
+      return batch;
     },
     shipWithout(batchId, workstreamId, kept) {
       const batch = getBatch(db, batchId);

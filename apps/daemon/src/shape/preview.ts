@@ -5,6 +5,7 @@ import {
   ShapeProposalState,
   TaskSize,
   Delivery,
+  endedOnBranch,
   TaskStatus,
   WorkstreamState,
   type ProjectId,
@@ -117,7 +118,7 @@ function existingItems(
 ): ScheduleItem[] {
   const items: ScheduleItem[] = [];
   const workstreams = listWorkstreams(db, { states: ACTIVE_STATES, projectId }).filter(
-    (ws) => ws.state !== WorkstreamState.Held,
+    (ws) => ws.state !== WorkstreamState.Held || endedOnBranch(ws),
   );
   const active = new Set(workstreams.map((ws) => ws.taskId));
   // Sizes are read only for the conversations that made a running or queued task (through
@@ -156,7 +157,11 @@ function existingItems(
       hours: Math.max(0, (derived.get(task.id) ?? medianHours) - soFar),
       areas: task.areas,
       dependsOn: task.dependsOn.filter((id) => active.has(id)),
-      existing: ws.state === WorkstreamState.Queued ? 'queued' : 'running',
+      // A run held on its branch takes no lane until its answer puts it back in the queue.
+      existing:
+        ws.state === WorkstreamState.Queued || ws.state === WorkstreamState.Held
+          ? 'queued'
+          : 'running',
     });
   }
   return items;

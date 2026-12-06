@@ -326,6 +326,15 @@ export const queueWait = {
     const dep = deps.find(stuck) ?? deps[0];
     if (dep === undefined) return null;
     const onCard = dep.ended !== null && carded(dep.taskId);
+    // A prerequisite held on its branch waits on the builder's answer to its one card: the wait
+    // can end, so it is not endless and no card of its own is raised for it.
+    if (dep.heldOn !== null && dep.heldTitle !== null)
+      return {
+        kind: QueueWaitKind.Dependency,
+        line: `for ${dep.title}, which waits on your answer to "${dep.heldTitle}"`,
+        endless: false,
+        on: { taskId: dep.taskId, workstreamId: dep.heldRunId },
+      };
     const line =
       dep.ended === null
         ? dep.landing

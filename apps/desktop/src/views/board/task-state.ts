@@ -1,5 +1,6 @@
 import {
   BatchState,
+  endedOnBranch,
   FIX_ATTEMPT_LIMIT,
   INSTALL_REPAIRED_NOTICE_KEY,
   LEFT_OUT_NOTICE_KEY,
@@ -574,7 +575,10 @@ function stateOf(
       };
     }
     case S.Held:
-      return { line: 'Held: not in the queue', color: 'gray' };
+      // A run held on its branch waits on its card; one the builder held is only out of the queue.
+      return endedOnBranch(workstream)
+        ? { line: 'Waits on you: answer its card in the Inbox', color: 'orange' }
+        : { line: 'Held: not in the queue', color: 'gray' };
     case S.Starting:
     case S.Running:
     case S.HandingOff:

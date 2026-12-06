@@ -1,5 +1,6 @@
 import {
   BoardStatus,
+  endedOnBranch,
   TaskStatus,
   WorkstreamState,
   type TaskId,
@@ -95,8 +96,10 @@ function groupOf(
     case S.PausedLimit:
     case S.TakenOver:
       return LiveGroup.Running;
-    case S.Queued:
     case S.Held:
+      // A run held on its branch waits on the builder's answer.
+      return endedOnBranch(ws) ? LiveGroup.NeedsYou : LiveGroup.Waiting;
+    case S.Queued:
       return LiveGroup.Waiting;
     case S.Done:
       // A run that finished with its pull request still open is in review, never done (DESIGN.md, Goals).

@@ -10,6 +10,8 @@ import {
   columnNameKey,
   ConflictError,
   DEFAULT_BOARD_COLUMN,
+  endedOnBranch,
+  InboxState,
   Delivery,
   effectiveRigor,
   EventType,
@@ -38,6 +40,7 @@ import {
   WorkstreamState,
   type BatchId,
   type GoalId,
+  type InboxItemId,
   type KindDto,
   type BoardColumnId,
   type CiStopped,
@@ -83,7 +86,9 @@ import { isLocalCopy, queuedCopyBatchIds } from './local-copies';
 import { getProposal } from './knowledge';
 import { getProject } from './projects';
 import type { DbReader, WriteContext } from './store';
-import { patchWorkstream, transitionWorkstream } from './workstreams';
+import { releaseClaims } from './claims';
+import { liveHeldCard, openItemsForWorkstream, updateInboxItem } from './inbox';
+import { clearLease, patchWorkstream, transitionWorkstream } from './workstreams';
 
 export interface BoardStatusInput {
   readonly taskStatus: TaskStatus;
@@ -973,6 +978,11 @@ export interface DependencyWait {
   readonly ended: 'failed' | 'cancelled' | null;
   /** Its latest run, when that run failed. */
   readonly failedRunId: WorkstreamId | null;
+  /** The live card of its latest run when that run ended holding only its branch: the wait is on the answer. */
+  readonly heldOn: InboxItemId | null;
+  /** That held run and the title of its card, when `heldOn`. */
+  readonly heldRunId: WorkstreamId | null;
+  readonly heldTitle: string | null;
 }
 
 /** Each dependency of the task that is not done (`dependenciesDone`), with what it waits for. */
@@ -993,7 +1003,16 @@ export function dependencyWaits(db: DbReader, taskId: TaskId): DependencyWait[] 
       .limit(1)
       .get()?.batchId ?? null;
   return deps.flatMap(({ id, status, title }): DependencyWait[] => {
-    const base = { taskId: id, title, landing: false, landingBatchId: null, failedRunId: null };
+    const base = {
+      taskId: id,
+      title,
+      landing: false,
+      landingBatchId: null,
+      failedRunId: null,
+      heldOn: null,
+      heldRunId: null,
+      heldTitle: null,
+    };
     if (status === TaskStatus.Done) {
       const landing = landingBatch(db, id, ownBatchId);
       return landing === null
@@ -1006,6 +1025,11 @@ export function dependencyWaits(db: DbReader, taskId: TaskId): DependencyWait[] 
     if (latest?.state === WorkstreamState.Cancelled) return [{ ...base, ended: 'cancelled' }];
     if (latest?.state === WorkstreamState.Failed)
       return [{ ...base, ended: 'failed', failedRunId: latest.id }];
+    const card = latest === undefined ? null : liveHeldCard(db, latest);
+    if (latest !== undefined && card !== null)
+      return [
+        { ...base, ended: null, heldOn: card.id, heldRunId: latest.id, heldTitle: card.title },
+      ];
     return [{ ...base, ended: null }];
   });
 }
@@ -1600,16 +1624,20 @@ function removeFromBoard(ctx: WriteContext, id: TaskId, release: boolean): Close
  * the latest, since a task can start again after a run that ended. This one rule is the goal digest's
  * reading of a goal as not started and Remove Draft Goal's refusal, so the offer and the refusal agree.
  */
-export function startedRun<Run extends { readonly id: WorkstreamId; readonly state: string }>(
-  db: DbReader,
-  runs: readonly Run[],
-): Run | undefined {
-  const notBegun: readonly string[] = [
+export function startedRun<
+  Run extends {
+    readonly id: WorkstreamId;
+    readonly state: WorkstreamState;
+    readonly nextAction: NextAction;
+  },
+>(db: DbReader, runs: readonly Run[]): Run | undefined {
+  const notBegun: readonly WorkstreamState[] = [
     WorkstreamState.Queued,
     WorkstreamState.Held,
     WorkstreamState.Cancelled,
   ];
-  const begun = runs.find((run) => !notBegun.includes(run.state));
+  // A run that ended holding its branch ran: only a hold the builder set before it started never did.
+  const begun = runs.find((run) => !notBegun.includes(run.state) || endedOnBranch(run));
   if (begun) return begun;
   const cancelled = runs.filter((run) => run.state === WorkstreamState.Cancelled);
   if (cancelled.length === 0) return undefined;
@@ -1636,7 +1664,11 @@ export function cancelNeverStartedTask(ctx: WriteContext, id: TaskId): TaskDto {
   const task = getTask(ctx.tx, id);
   if (task.status === TaskStatus.Cancelled) return task;
   const runs = ctx.tx
-    .select({ id: schema.workstreams.id, state: schema.workstreams.state })
+    .select({
+      id: schema.workstreams.id,
+      state: schema.workstreams.state,
+      nextAction: schema.workstreams.nextAction,
+    })
     .from(schema.workstreams)
     .where(eq(schema.workstreams.taskId, id))
     .all();
@@ -1687,8 +1719,11 @@ function removeUnstarted(
   const task = getTask(ctx.tx, id);
   if (task.status === TaskStatus.Cancelled) return { task, released: [] };
   const run = latestRun(ctx.tx, id);
-  // A held run never ran, so it goes with its task; any other run belongs to the workstream's own cancel.
+  // A run the builder held before it began never ran, so it goes with its task; any other run belongs
+  // to the workstream's own cancel. A run held on its branch did run: it is cancelled as the run cancel
+  // path cancels it, with its claims released and its card withdrawn.
   const held = run?.state === WorkstreamState.Held ? run : undefined;
+  const onBranch = held !== undefined && endedOnBranch(held);
   const refusedRun =
     refusedStart && run?.state === WorkstreamState.Cancelled && !hadSession(ctx.tx, run.id);
   if (task.status !== TaskStatus.Open || (run && !held && !refusedRun && !spent)) {
@@ -1733,6 +1768,12 @@ function removeUnstarted(
       fence: null,
       reason: 'removed by the builder',
     });
+  if (held && onBranch) {
+    releaseClaims(ctx, held.id);
+    clearLease(ctx, held.id);
+    for (const item of openItemsForWorkstream(ctx.tx, held.id))
+      updateInboxItem(ctx, item.id, { state: InboxState.Cancelled });
+  }
   return { task: retireTask(ctx, id), released };
 }
 
@@ -1843,7 +1884,11 @@ function latestPullRequest(
 
 function latestRun(db: DbReader, taskId: TaskId) {
   return db
-    .select({ id: schema.workstreams.id, state: schema.workstreams.state })
+    .select({
+      id: schema.workstreams.id,
+      state: schema.workstreams.state,
+      nextAction: schema.workstreams.nextAction,
+    })
     .from(schema.workstreams)
     .where(eq(schema.workstreams.taskId, taskId))
     .orderBy(desc(schema.workstreams.createdAt), desc(schema.workstreams.id))

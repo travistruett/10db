@@ -7,6 +7,7 @@ import {
   DecisionId,
   DecisionWrite,
   DomainError,
+  endedOnBranch,
   InboxState,
   KnowledgeListQuery,
   KnowledgeReason,
@@ -89,9 +90,25 @@ export function createBuilderTools(
     task.workstreamId !== null && task.status === TaskStatus.Open
       ? services.getWorkstream(task.workstreamId).state
       : null;
-  /** Whether the task is open, on the Board and not parked, and its latest run is set aside. */
-  const isHeld = (task: TaskDto): boolean =>
-    task.boardColumnId === null && latestRunState(task) === WorkstreamState.Held;
+  /**
+   * Whether the task is open, on the Board and not parked, and its latest run is set aside by the
+   * builder. A run held on its branch is not: it moves by its card, which a start refuses.
+   */
+  const isHeld = (task: TaskDto): boolean => {
+    if (
+      task.boardColumnId !== null ||
+      task.workstreamId === null ||
+      task.status !== TaskStatus.Open
+    )
+      return false;
+    const run = services.getWorkstream(task.workstreamId);
+    return run.state === WorkstreamState.Held && !endedOnBranch(run);
+  };
+  /** Whether the task is open and its latest run ended holding only its branch. */
+  const isHeldOnBranch = (task: TaskDto): boolean =>
+    task.workstreamId !== null &&
+    task.status === TaskStatus.Open &&
+    endedOnBranch(services.getWorkstream(task.workstreamId));
   /** Whether the task is open and on the Board, and its latest run failed. */
   const hasFailedRun = (task: TaskDto): boolean =>
     task.boardColumnId === null && latestRunState(task) === WorkstreamState.Failed;
@@ -230,6 +247,11 @@ export function createBuilderTools(
       const task = services.getTask(taskId);
       // A held task already started once: the Board's Start queues its run again, so this does too.
       const held = isHeld(task);
+      if (isHeldOnBranch(task))
+        throw new DomainError(
+          'conflict',
+          `Task ${task.title} is held on its branch: answer its card in the Inbox`,
+        );
       // Starting over is the one start a failed task gets here. Its dependencies are checked below,
       // before anything is abandoned: local delivery starts the task with no checks of its own.
       const startingOver = fresh === true && hasFailedRun(task);
