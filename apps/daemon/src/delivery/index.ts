@@ -52,6 +52,7 @@ export {
 } from './context';
 export { createDeliveryJobs, jobKey, JobQueue, type DeliveryJobs } from './jobs';
 export { createBatchStarter, type BatchStarter } from './start';
+export { keptRevertOf } from './left-out-settle';
 export { subscribeCopyQueue } from './copy-queue';
 export { copySlots, type CopyHolder, type CopySlots } from './copy-slots';
 export {

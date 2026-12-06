@@ -4,6 +4,7 @@ import {
   ConflictError,
   endedOnBranch,
   InboxState,
+  LEFT_OUT_NOTICE_KEY,
   Urgency,
   WorkstreamState as S,
   type InboxItemDto,
@@ -16,16 +17,16 @@ import {
   getBatch,
   getTask,
   getWorkstreamRow,
-  insertSystemNotice,
-  releaseClaims,
   lastListed,
+  latestHandoffForStep,
   listSkipsForWorkstream,
   markListed,
   transitionWorkstream,
+  type DbReader,
   type WorkstreamRow,
   type WriteContext,
 } from '@10db/db';
-import { approvableOf, laneBranchOf, skippedBody, type BatchStarter } from '../delivery';
+import { approvableOf, keptRevertOf, skippedBody, type BatchStarter } from '../delivery';
 import type { StateStore } from '../events';
 import { BY_ANSWER, CardTier, decidedByBuilder, flagCard } from '../inbox';
 import type { Logger } from '../log';
@@ -158,15 +159,30 @@ export interface RequeueHeldDeps {
   /** What carrying a run into a new batch needs; absent only where no batch is ever cut. */
   readonly starter?: Pick<BatchStarter, 'refuseStart' | 'startTask'> | undefined;
   readonly onLaneFreed: () => void;
+  /** A carry that did not start leaves the run held: raises its card anew, saying why. */
+  readonly onCarryFailed: (id: WorkstreamId, error: unknown) => void;
+}
+
+/** A next action that starts a session in a new worktree: it never resumes the held run's provider session. */
+function withoutSession(db: DbReader, row: WorkstreamRow, next: NextAction): NextAction {
+  if (next.kind === 'resume') {
+    const latest = latestHandoffForStep(db, row);
+    return latest ? { kind: 'continue_from_handoff', handoffId: latest.id } : { kind: 'start' };
+  }
+  if (next.kind === 'answer' || next.kind === 'fix' || next.kind === 'feedback')
+    return { ...next, providerSessionId: null };
+  return next;
 }
 
 /**
- * Releases a held run: back to the queue in place while its batch is open, otherwise carried into a new
- * batch. The carry is checked first (`refuseStart`, which throws what a start would refuse), so a refusal
- * rolls the caller's write back and the run stays held on its open card. The held run is then cancelled
- * as "carried on in a new run", and after the commit the task starts in a new batch cut from the base
- * with the run's steps, step and `next`, so a plan already approved is not planned again. Every
- * release of a held run goes through here.
+ * Releases a held run: back to the queue in place while its batch is open and has not left the run out,
+ * otherwise carried into a new batch. The carry is checked first (`refuseStart`, which throws what a
+ * start would refuse), so a refusal rolls the caller's write back and the run stays held on its card.
+ * The run stays held through the answer's write: after the commit the task starts in a new batch cut
+ * from the base with the run's steps, step and `next` (from its handoff, never its provider session),
+ * and the held run ends as "carried on in a new run" in the write that inserts the new one. A start
+ * that refuses or throws leaves it held, and a card says why. Every release of a held run goes through
+ * here. `attempt` is the run's count after a send back, kept on either path.
  */
 export function requeueHeld(
   deps: RequeueHeldDeps,
@@ -174,15 +190,21 @@ export function requeueHeld(
   id: WorkstreamId,
   next: NextAction,
   reason: string,
+  attempt?: number,
 ): AfterCommit {
   const row = getWorkstreamRow(ctx.tx, id);
   if (!endedOnBranch(row)) throw new ConflictError(`Workstream ${id} is not held on its branch`);
   const batch = row.batchId === null ? null : getBatch(ctx.tx, row.batchId);
-  if (batch === null || batch.state === BatchState.Open || batch.state === BatchState.Cutting) {
+  // A ship without the run, once it has run, leaves its notice; one that is queued or running has moved the batch on.
+  const open =
+    batch === null ||
+    ((batch.state === BatchState.Open || batch.state === BatchState.Cutting) &&
+      row.notice?.key !== LEFT_OUT_NOTICE_KEY);
+  if (open) {
     transitionWorkstream(ctx, id, {
       to: S.Queued,
       fence: null,
-      patch: { nextAction: next },
+      patch: { nextAction: next, ...(attempt === undefined ? {} : { attempt }) },
       reason,
     });
     return () => {
@@ -192,26 +214,23 @@ export function requeueHeld(
   const starter = deps.starter;
   if (starter === undefined)
     throw new ConflictError('This run can only go on in a new batch, and none can be cut here');
-  starter.refuseStart(row.taskId, batch.id);
-  transitionWorkstream(ctx, id, {
-    to: S.Cancelled,
-    fence: null,
-    patch: { currentSessionId: null },
-    reason: 'carried on in a new run',
-  });
-  if (laneBranchOf(getWorkstreamRow(ctx.tx, id)) === null) releaseClaims(ctx, id);
-  clearLease(ctx, id);
-  insertSystemNotice(ctx, row.taskId, 'The held run was carried on in a new run in a new batch.');
+  starter.refuseStart(row.taskId, undefined, id);
+  const kept = keptRevertOf(ctx.tx, batch);
+  const carry = {
+    from: id,
+    steps: row.steps,
+    stepIndex: row.stepIndex,
+    nextAction: withoutSession(ctx.tx, row, next),
+    attempt: attempt ?? row.attempt,
+    revert: kept?.covers.includes(id) ? kept.revert : null,
+  };
   return () => {
-    starter.startTask(row.taskId, {
-      carry: {
-        from: id,
-        steps: row.steps,
-        stepIndex: row.stepIndex,
-        nextAction: next,
-        revert: null,
-      },
-    });
+    try {
+      starter.startTask(row.taskId, { carry });
+    } catch (error) {
+      deps.onCarryFailed(id, error);
+      return;
+    }
     deps.onLaneFreed();
   };
 }

@@ -1458,7 +1458,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     log: logger,
     onFeedbackAnswerInWrite: applyFeedbackAnswer,
     onFlagAnswerInWrite: (ctx, item, answer) => {
-      const held = runner === null ? undefined : applyHeldAnswer(runner, ctx, item, answer);
+      const held = applyHeldAnswer(runner, ctx, item, answer, logger);
       const retried = answerReporterCard(ctx, item, answer);
       applyPrecedentConflictAnswer(ctx, item, answer);
       // Let It Act or Keep Asking Me on the watchpoint read's card is stored for its project in this write.

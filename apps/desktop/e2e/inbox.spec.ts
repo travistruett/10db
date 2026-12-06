@@ -734,6 +734,10 @@ test('a held run asks to go on, the Board shows it waiting with no Start, and Ru
   );
   await page.goto('/board');
   await expect(page.getByText('Waits on your answer to Needs you to go on').first()).toBeVisible();
+  // Its card is the only way on: the task's menu offers no Start.
+  await page.getByRole('button', { name: `Actions for ${title}` }).click();
+  await expect(page.getByRole('menuitem', { name: 'Start', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
 
   await page.goto(inboxUrl(''));
   const row = rowsOf(page).filter({ hasText: `Needs you to go on: ${title}` });
@@ -746,6 +750,23 @@ test('a held run asks to go on, the Board shows it waiting with no Start, and Ru
 
   await page.goto('/board');
   await expect(page.getByText('Waits on your answer to Needs you to go on')).toHaveCount(0);
+  // The run left HELD and went back to work; the engine has no script for it, so it may already have
+  // failed by the time the Board is read, which is why this reads the run and not its column.
+  await expect
+    .poll(async () => {
+      const runs = z.array(z.looseObject({ taskTitle: z.string(), state: z.string() }));
+      const states = await Promise.all(
+        ['true', 'false'].map(async (active) =>
+          runs.parse(
+            await (
+              await page.request.get(`${daemonUrl}/workstreams?active=${active}`, { headers: auth })
+            ).json(),
+          ),
+        ),
+      );
+      return states.flat().find((run) => run.taskTitle === title)?.state ?? 'MISSING';
+    })
+    .not.toMatch(/^(HELD|MISSING)$/);
 });
 
 test('a cancelled prerequisite puts its waiting task on one card, and Drop Dependency lets it go on', async ({

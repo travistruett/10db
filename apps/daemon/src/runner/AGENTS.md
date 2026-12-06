@@ -58,5 +58,5 @@
 - A step that called `report_blocked` ends its turn `blocked` and its run HELD on its branch (`holdOnBranch`;
   `decisions/2026-12-05-a-run-that-needs-the-builder-ends-holding-only-its-branch.md`). An unassumed question is its
   card, else `raiseHeldCard`. Every release goes through `requeueHeld`: in place while the batch
-  is open, else the run is cancelled and `startTask({ carry })` carries its steps into a new batch. Answers:
+  is open and has not left it out, else `startTask({ carry })` carries it into a new batch. Answers:
   `applyHeldAnswer`, `releaseHeld`, `deliverParkedAnswer`.

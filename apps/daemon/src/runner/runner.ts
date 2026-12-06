@@ -1697,6 +1697,40 @@ export function createRunner(opts: RunnerOptions): Runner {
     );
   }
 
+  /**
+   * A held run whose release could not go on, still held: a new card says why, in the place of the one
+   * the builder answered. Does nothing when the run is no longer held.
+   */
+  function raiseHeldAgain(id: WorkstreamId, error: unknown): void {
+    opts.state.write((ctx) => {
+      const row = getWorkstreamRow(ctx.tx, id);
+      if (row.state !== S.Held || row.nextAction.kind !== 'held') return;
+      const card = raiseHeldCard(
+        ctx,
+        row,
+        `Your answer could not carry this task on: ${error instanceof Error ? error.message : String(error)}`,
+        true,
+      );
+      patchWorkstream(ctx, id, null, {
+        nextAction: { ...row.nextAction, cause: HoldCause.Blocked, inboxId: card.id },
+      });
+    });
+  }
+
+  const heldDeps = {
+    starter: opts.starter,
+    onLaneFreed: () => {
+      opts.onLaneFreed();
+    },
+    onCarryFailed: (id: WorkstreamId, error: unknown): void => {
+      opts.logger.warn(
+        { workstreamId: id, err: error instanceof Error ? error.message : String(error) },
+        'a held run could not be carried on',
+      );
+      raiseHeldAgain(id, error);
+    },
+  };
+
   function freshAction(reader: DbReader, id: WorkstreamId): NextAction {
     const latest = latestHandoffForStep(reader, getWorkstreamRow(reader, id));
     return latest ? { kind: 'continue_from_handoff', handoffId: latest.id } : { kind: 'start' };
@@ -8956,12 +8990,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           after = opts.state.write((ctx) => {
             const question = assumptionOfCard(ctx.tx, item.id);
             const released = requeueHeld(
-              {
-                starter: opts.starter,
-                onLaneFreed: () => {
-                  opts.onLaneFreed();
-                },
-              },
+              heldDeps,
               ctx,
               row.id,
               carryingUndelivered(ctx.tx, row.id, next),
@@ -8976,17 +9005,9 @@ export function createRunner(opts: RunnerOptions): Runner {
             return released;
           });
         } catch (error) {
-          // The answer is stored and its card closes, so a refused carry raises a held card that says why.
-          opts.state.write((ctx) => {
-            const card = raiseHeldCard(
-              ctx,
-              getWorkstreamRow(ctx.tx, row.id),
-              `Your answer could not carry this task on: ${error instanceof Error ? error.message : String(error)}`,
-            );
-            patchWorkstream(ctx, row.id, null, {
-              nextAction: { ...held, cause: HoldCause.Blocked, inboxId: card.id },
-            });
-          });
+          // The answer is stored and its card closes, so only a refused carry raises a card saying why.
+          if (!(error instanceof ConflictError || error instanceof InvalidError)) throw error;
+          raiseHeldAgain(row.id, error);
           return;
         }
         after();
@@ -9330,12 +9351,6 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (row.state !== S.Held || row.nextAction.kind !== 'held')
         throw new ConflictError(`Workstream ${id} is not held on a card`);
       const held = row.nextAction;
-      const deps = {
-        starter: opts.starter,
-        onLaneFreed: () => {
-          opts.onLaneFreed();
-        },
-      };
       if (how.kind === 'approved') {
         const listed = z
           .array(SkippedActionId)
@@ -9351,7 +9366,7 @@ export function createRunner(opts: RunnerOptions): Runner {
                 reason: 'the builder approved the skipped calls',
               };
         return requeueHeld(
-          deps,
+          heldDeps,
           ctx,
           id,
           carryingUndelivered(ctx.tx, id, next),
@@ -9378,8 +9393,9 @@ export function createRunner(opts: RunnerOptions): Runner {
         logPath: null,
         commitShas: checkedCommits(ctx.tx, id),
       });
-      const after = requeueHeld(
-        deps,
+      // Counted against the fix attempts like any send back, in place or in the carried run.
+      return requeueHeld(
+        heldDeps,
         ctx,
         id,
         carryingUndelivered(ctx.tx, id, {
@@ -9388,11 +9404,8 @@ export function createRunner(opts: RunnerOptions): Runner {
           providerSessionId: held.providerSessionId,
         }),
         'the builder sent the work back',
+        attempt,
       );
-      // Counted against the fix attempts like any send back; in place, on this run.
-      if (getWorkstreamRow(ctx.tx, id).state === S.Queued)
-        patchWorkstream(ctx, id, null, { attempt });
-      return after;
     },
     sendBack(ctx, id, note) {
       const row = getWorkstreamRow(ctx.tx, id);

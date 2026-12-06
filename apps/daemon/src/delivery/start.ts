@@ -20,7 +20,6 @@ import {
   type BatchDto,
   type BatchId,
   type LandingGroupId,
-  type NextAction,
   type ProjectDto,
   type ProjectId,
   type StepPlanDto,
@@ -28,7 +27,6 @@ import {
   type TaskId,
   type WorkstreamDto,
   type WorkstreamId,
-  type WorkstreamStep,
 } from '@10db/contracts';
 import {
   deleteCuttingBatch,
@@ -38,7 +36,6 @@ import {
   getProject,
   getTask,
   getWorkstream,
-  patchWorkstream,
   getWorkstreamRow,
   insertBatch,
   getLocalCopy,
@@ -69,7 +66,7 @@ import {
   retryWorkstream,
 } from '../team';
 import { batchBranchName } from './branch-name';
-import type { KeptRevert } from './batch-card';
+import { endCarriedRun, shapeCarriedRun, type CarriedRun } from './carried-run';
 import { planCancelledKept } from './cancelled-kept';
 import { forTasks, startCards, wrongBranchCard, type CardText, type StartRequest } from './cards';
 import { withdrawWaitCards } from './copy-landing-cards';
@@ -110,16 +107,6 @@ export interface StartOptions {
   readonly carry?: CarriedRun;
 }
 
-/** What a run that was held and could not go on in its own batch brings into the batch it is carried to. */
-export interface CarriedRun {
-  readonly from: WorkstreamId;
-  readonly steps: readonly WorkstreamStep[];
-  readonly stepIndex: number;
-  readonly nextAction: NextAction;
-  /** The revert still on the old batch's branch that covers the run, told to its first session. */
-  readonly revert: KeptRevert | null;
-}
-
 export interface BatchStarter {
   /**
    * Starts the tasks by each one's placement: the tasks in Your folder join the project's OPEN shared
@@ -152,11 +139,13 @@ export interface BatchStarter {
   /** What `refuseIfJoining` would refuse with, for a caller that reports refusals together. */
   joiningProblem(taskId: TaskId): string | null;
   /**
-   * Throws what `startTask` would refuse, as if the batch `ending` had already ended, and writes
-   * nothing (a refusal's card is raised as the start's own would be). Starting over checks this
-   * before it abandons the failed attempt's batch, so a refused start leaves that batch as it was.
+   * Throws what `startTask` would refuse, as if the batch `ending` (when given) had already ended, and
+   * writes nothing (a refusal's card is raised as the start's own would be). Starting over checks this
+   * before it abandons the failed attempt's batch, so a refused start leaves that batch as it was. A
+   * held run's answer checks it before it commits with `carrying` the run the start carries on, so a
+   * refused carry leaves the run held on its card.
    */
-  refuseStart(taskId: TaskId, ending: BatchId): void;
+  refuseStart(taskId: TaskId, ending: BatchId | undefined, carrying?: WorkstreamId): void;
   /**
    * Why this task cannot be a separate copy, or null: its process has no review step, its areas name the
    * `deps` hazard, it lands off the base, or the project has no gate command or has copies off. A start
@@ -221,7 +210,10 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     ownStarts.delete(taskId) ? { selfStarted: true } : {};
 
   function forgetOwn(taskIds: Iterable<TaskId>): void {
-    for (const id of taskIds) ownStarts.delete(id);
+    for (const id of taskIds) {
+      ownStarts.delete(id);
+      carries.delete(id);
+    }
   }
 
   /** Runs a start with its tasks marked when 10db made it by itself; a refusal forgets the marks it set. */
@@ -238,28 +230,33 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     }
   }
 
-  /** The held run each task is being carried on from, until the run it starts in a new batch is written. */
+  /**
+   * The held run each task is being carried on from, until the run it starts in a new batch is written
+   * or the start is refused (`forgetOwn`): a join writes after `startTask` has returned.
+   */
   const carries = new Map<TaskId, CarriedRun>();
 
-  /** A planned run, or the carried run's own place where the task is being carried on. */
+  /**
+   * A planned run, or, where its task is being carried on, the run that takes the held run's place: the
+   * held run ends in this write, so a refused or interrupted start leaves it held.
+   */
   function insertRun(
     w: WriteContext,
     taskId: TaskId,
     plan: StepPlanDto,
     batchId: BatchId | null,
     startOpts: { readonly selfStarted?: boolean },
+    joins = false,
   ): WorkstreamDto {
-    const run = insertPlannedWorkstream(w, taskId, plan, batchId, startOpts);
     const carry = carries.get(taskId);
-    if (carry === undefined) return run;
     carries.delete(taskId);
-    const step = carry.steps[carry.stepIndex];
-    patchWorkstream(w, run.id, null, {
-      steps: [...carry.steps],
-      stepIndex: carry.stepIndex,
-      nextAction: carry.nextAction,
-      ...(step === undefined ? {} : { model: step.model, effort: step.effort }),
-    });
+    const carried = carry !== undefined && endCarriedRun(w, carry) ? carry : undefined;
+    const run =
+      joins && batchId !== null
+        ? insertJoinedWorkstream(w, taskId, plan, batchId, startOpts)
+        : insertPlannedWorkstream(w, taskId, plan, batchId, startOpts);
+    if (carried === undefined) return run;
+    shapeCarriedRun(w, run.id, carried);
     return getWorkstream(w.tx, run.id);
   }
 
@@ -1047,7 +1044,15 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     throw new UnfinishedDependenciesError(`${card.title}. ${card.body}`);
   }
 
-  function checkStartable(project: ProjectDto, task: TaskDto): void {
+  /**
+   * Refuses a task that cannot start now. `carrying` is the held run the start carries on, the one
+   * running state a start accepts: that run ends in the write that inserts its successor.
+   */
+  function checkStartable(
+    project: ProjectDto,
+    task: TaskDto,
+    carrying: WorkstreamId | undefined = carries.get(task.id)?.from,
+  ): void {
     if (task.projectId !== project.id)
       throw new InvalidError(`Task ${task.title} belongs to another project`);
     if (task.status !== TaskStatus.Open)
@@ -1059,7 +1064,11 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       );
     if (joining.has(task.id)) throw joiningRefusal(task);
     const latest = task.workstreamId ? getWorkstreamRow(db, task.workstreamId) : null;
-    if (latest && ACTIVE_STATES.includes(latest.state))
+    if (
+      latest &&
+      ACTIVE_STATES.includes(latest.state) &&
+      !(latest.id === carrying && latest.state === WorkstreamState.Held)
+    )
       throw new ConflictError(`Task ${task.title} is already running`);
     // Checked here too, before the cut, so a pass task never leaves a fresh branch checked out.
     const pass = passHoldingTask(db, task);
@@ -1287,7 +1296,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       if (reopening) {
         const opened = await reopenWhenWhole(ctx, batchId, 'a fix task joined', signal, (w) => {
           for (const [taskId, plan] of plans)
-            insertJoinedWorkstream(w, taskId, plan, batchId, own(taskId));
+            insertRun(w, taskId, plan, batchId, own(taskId), true);
         });
         if (opened) resolveStartCards(db, ctx.inbox, project.id, plans.keys());
         else
@@ -1311,8 +1320,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
           if (goal) throw new GoalJoinStaleError();
           throw new ConflictError(`Batch "${now.title}" is ${now.state.toLowerCase()} now`);
         }
-        for (const [taskId, plan] of plans)
-          insertJoinedWorkstream(w, taskId, plan, batchId, own(taskId));
+        for (const [taskId, plan] of plans) insertRun(w, taskId, plan, batchId, own(taskId), true);
       });
       resolveStartCards(db, ctx.inbox, project.id, plans.keys());
       ctx.onWorkQueued();
@@ -1336,17 +1344,19 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         const [batch] = startBatch(task.projectId, { title: task.title, taskIds: [taskId] }, opts);
         if (!batch) throw new InvalidError(`Task ${task.title} did not start`);
         return batch;
-      } finally {
+      } catch (error) {
+        // A refused start writes nothing, so the held run stays and nothing is carried.
         carries.delete(taskId);
+        throw error;
       }
     },
     refuseIfJoining,
     joiningProblem,
     copyUnfit,
-    refuseStart(taskId, ending) {
+    refuseStart(taskId, ending, carrying) {
       const task = getTask(db, taskId);
       const project = getProject(db, task.projectId);
-      checkStartable(project, task);
+      checkStartable(project, task, carrying);
       if (isCopyTask(project, task)) {
         // A task that cannot be a copy starts in Your folder, so nothing here refuses it.
         if (copyUnfit(project, task) === null) refuseLocalCopy(project, task);
