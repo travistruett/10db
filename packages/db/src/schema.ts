@@ -1664,6 +1664,7 @@ export const kinds = sqliteTable('kinds', {
   description: text('description').notNull().default(''),
   minimumRigor: text('minimum_rigor').$type<Rigor>(),
   alwaysReviewed: integer('always_reviewed', { mode: 'boolean' }).notNull().default(false),
+  // Unread: every kind fails at the review limit. The column stays so no migration is needed.
   failsAtLimit: integer('fails_at_limit', { mode: 'boolean' }).notNull().default(false),
   ownCopy: integer('own_copy', { mode: 'boolean' }).notNull().default(false),
   toInbox: integer('to_inbox', { mode: 'boolean' }).notNull().default(false),

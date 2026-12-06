@@ -14,7 +14,6 @@ import { ControlSize } from '../../shell/control-size';
 function switchesOf(kind: KindDto): string[] {
   return [
     kind.alwaysReviewed ? 'Always Reviewed' : null,
-    kind.failsAtLimit ? 'Fails at Limit' : null,
     kind.ownCopy ? 'Own Copy' : null,
     kind.toInbox ? 'Inbox' : null,
   ].filter((word) => word !== null);
