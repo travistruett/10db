@@ -42,6 +42,7 @@ import {
   type Effort,
   type ConnectableService,
   BatchId,
+  BatchState,
   PassCopyState,
   QueueWaitKind,
   type PassId,
@@ -86,6 +87,7 @@ import {
   listPermissionRules,
   listActiveProjects,
   listLivePasses,
+  listBatchIds,
   listWorkstreamIdsInBatches,
   passOfBatch,
   listProjects,
@@ -3152,6 +3154,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         },
         batchId,
       );
+      // The batch ships without a run its review stopped once nothing else holds it up.
+      shipper.checkBatch(batchId);
     });
   };
   // A change that landed has what a session could still prove filed as fix tasks, and what only the builder can try
@@ -3529,6 +3533,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     logger: logger.child({ component: 'delivery' }),
     worktrees: { ctx: delivery, root: worktreeRoot },
   });
+  // A batch whose last run settled just before the daemon stopped has had no event since: its due
+  // second reviews start, and it ships without a run a review stopped, now.
+  for (const id of listBatchIds(state.db, [BatchState.Open])) reviewRejectedAgain(id);
   // The batches' recovery has stopped the gates the last daemon left: the checks recovery's Ready
   // turns asked for may run now.
   beginTurnChecks();

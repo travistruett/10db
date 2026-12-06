@@ -37,6 +37,7 @@ import {
   listOpenLocalCopies,
   clearBatchNotice,
   clearLease,
+  findOpenByFoldKey,
   getBatch,
   getProject,
   getTask,
@@ -76,12 +77,19 @@ import {
 import type { Judge } from '../judge';
 import { askOwnershipShadow } from '../ownership';
 import { commitAdaptsMerge, insertPlannedWorkstream, planForStart, revertOfRun } from '../team';
-import { raiseGateHostCards, withdrawCard, type GateCrashes } from '../inbox';
+import { raiseGateHostCards, rewordCard, withdrawCard, type GateCrashes } from '../inbox';
 import { takeFoundHostsReading } from '../registries';
 import { BlockedRun, gateTimeoutFor, type GateResult, type GateRunner } from '../verify';
 import { gateNote, type BaseUpdate, type BaseUpdates } from './base-update';
-import { BATCH_CARD_DETAIL, type KeptRevert } from './batch-card';
-import { committed, leftOut, members, replacementRefused, superseded } from './batch-members';
+import { BATCH_CARD_DETAIL, leftOutByReviewOptions, type KeptRevert } from './batch-card';
+import {
+  committed,
+  leavesOutBySelf,
+  leftOut,
+  members,
+  replacementRefused,
+  superseded,
+} from './batch-members';
 import { settleBranch } from './branch-cleanup';
 import { copyIdForBatch } from './copy-id';
 import { startConflictResolve, type ResolveStart } from './conflict-resolve';
@@ -2260,7 +2268,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
   function considerShipping(batchId: BatchId, keepCancelled: boolean): void {
     // The batch stays open; the check that follows the drain ships it.
     if (deps.holdShips?.()) return;
-    const found = { cancelled: false };
+    const found = { cancelled: false, leaving: [] as WorkstreamId[] };
     const moved = deps.state.write((w) => {
       const batch = getBatch(w.tx, batchId);
       if (batch.state !== BatchState.Open) return false;
@@ -2280,8 +2288,19 @@ export function createShipper(deps: ShipperDeps): Shipper {
         setBatchNotice(w, batchId, supersededNotices.refusedStart(refused));
       else clearBatchNotice(w, batchId, NOTICE_KEY.supersededAttempt);
       // The builder chose to ship without a left-out run, and its commits are gone: it holds nothing up.
-      const held = current.filter((m) => !leftOut(m)).map((m) => m.state);
+      // A run a reviewer rejected twice holds nothing up either: the batch leaves it out on its own.
+      const held = current
+        .filter((m) => !leftOut(m) && !leavesOutBySelf(w.tx, m))
+        .map((m) => m.state);
       if (shipReadiness(held) !== ShipReadiness.Ready) return false;
+      const leaving = current.filter((m) => !leftOut(m) && leavesOutBySelf(w.tx, m));
+      if (leaving.length > 0) {
+        // A revert that conflicted once is the builder's to settle: its card stays until they answer.
+        const settled = findOpenByFoldKey(w.tx, batch.projectId, leftOutFoldKey(batchId));
+        if (settled === undefined && current.some((m) => m.state === WorkstreamState.Done))
+          found.leaving = leaving.map((m) => m.id);
+        return false;
+      }
       if (
         keepCancelled &&
         held.length > 0 &&
@@ -2299,15 +2318,33 @@ export function createShipper(deps: ShipperDeps): Shipper {
       return true;
     });
     if (moved) resume(batchId);
+    else if (found.leaving.length > 0) leaveOutBySelf(batchId, found.leaving);
     else if (found.cancelled)
       deps.jobs.run(jobKey(getBatch(db, batchId), JobQueue.Ship), (signal) =>
         deps.git.operation(() => keepCancelledWork(batchId, signal)),
       );
   }
 
+  /** Batches whose leave-out of review-stopped runs is queued or running, so one job is queued at a time. */
+  const leavingOut = new Set<BatchId>();
+
+  /** Queues the leave-out of the runs a review stopped, in the ship queue, as the builder's answer would. */
+  function leaveOutBySelf(batchId: BatchId, runs: readonly WorkstreamId[]): void {
+    if (leavingOut.has(batchId)) return;
+    leavingOut.add(batchId);
+    deps.jobs.run(jobKey(getBatch(db, batchId), JobQueue.Ship), async (signal) => {
+      try {
+        await deps.git.operation(() => leaveOut(batchId, runs, null, signal, new Set(runs)));
+      } finally {
+        leavingOut.delete(batchId);
+      }
+    });
+  }
+
   /** The refusal while a member still runs, waits or is queued; null once every member settled or failed. */
   function unfinishedWork(batch: BatchDto): ConflictError | null {
-    const current = members(db, batch.id);
+    // A run the batch leaves out on its own is not unfinished work.
+    const current = members(db, batch.id).filter((m) => !leavesOutBySelf(db, m));
     if (shipReadiness(current.map((m) => m.state)) !== ShipReadiness.Blocked) return null;
     const blockers = current
       .filter((m) => !isTerminal(m.state))
@@ -2567,10 +2604,15 @@ export function createShipper(deps: ShipperDeps): Shipper {
    */
   async function leaveOut(
     batchId: BatchId,
-    workstreamId: WorkstreamId,
+    runs: readonly WorkstreamId[],
     given: KeptRevert | null,
     signal: AbortSignal,
+    cardsStayFor: ReadonlySet<WorkstreamId>,
   ): Promise<void> {
+    const [workstreamId] = runs;
+    if (workstreamId === undefined) return;
+    // The runs a review stopped, left out with no answer from the builder.
+    const bySelf = cardsStayFor.size > 0;
     const batch = getBatch(db, batchId);
     const earlier = given ?? keptRevertOf(db, batch);
     const member = getWorkstream(db, workstreamId);
@@ -2778,7 +2820,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
           shas,
           message: [
             `revert: leave out ${named}`,
-            `10db reverted ${String(shas.length)} commit${shas.length === 1 ? '' : 's'} of ${named}, which failed in this batch, because the builder chose Ship without it:`,
+            `10db reverted ${String(shas.length)} commit${shas.length === 1 ? '' : 's'} of ${named}, which failed in this batch, because ${bySelf ? 'a reviewer rejected it twice' : 'the builder chose Ship without it'}:`,
             commits.flatMap((c) => c.shas.map((sha) => `- ${sha} (${c.run.taskTitle})`)).join('\n'),
           ].join('\n\n'),
         });
@@ -2811,6 +2853,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
       // From here a stop of the daemon changes nothing: the revert commit is on the branch, so the
       // notice and the move are written whatever the signal says. The ship itself is what a stopping
       // daemon leaves queued, and a restart resumes a SHIPPING batch.
+      const stays = kept();
       const moved = deps.state.write((w) => {
         const now = getBatch(w.tx, batchId);
         if (now.state !== BatchState.Open && now.state !== BatchState.Failed) return false;
@@ -2829,15 +2872,30 @@ export function createShipper(deps: ShipperDeps): Shipper {
         // Every failed member's commits are gone now, so no attempt's are left for its notice to warn of.
         clearBatchNotice(w, batchId, NOTICE_KEY.supersededAttempt);
         for (const run of failed)
-          for (const item of openItemsForWorkstream(w.tx, run.id))
-            if (item.detail?.[BATCH_CARD_DETAIL] !== undefined) withdrawCard(w, item.id);
+          for (const item of openItemsForWorkstream(w.tx, run.id)) {
+            if (item.detail?.[BATCH_CARD_DETAIL] === undefined) continue;
+            if (!cardsStayFor.has(run.id)) withdrawCard(w, item.id);
+            else
+              rewordCard(
+                w,
+                item.id,
+                `Batch "${batch.title}" shipped without this run: ${
+                  stays === null
+                    ? 'it left no commits on the branch'
+                    : `its commits are reverted by ${stays.slice(0, 9)}`
+                }. Start the task again from its drawer to run it in a new batch.\n\n${item.body}`,
+                { options: leftOutByReviewOptions() },
+              );
+          }
         // The notices hold the revert now. Left open, this card would outlive them until the batch
         // shipped, naming an older revert than the one a later answer writes.
         withdrawIn(w, batch.projectId, [leftOutFoldKey(batchId)]);
         transitionBatch(w, batchId, {
           to: BatchState.Shipping,
           patch: { failure: null },
-          reason: `shipped without ${named} by the builder`,
+          reason: bySelf
+            ? `shipped without ${named}: a reviewer rejected it twice`
+            : `shipped without ${named} by the builder`,
         });
         return true;
       });
@@ -3556,7 +3614,9 @@ export function createShipper(deps: ShipperDeps): Shipper {
         );
       refuseWhileHeld(batch);
       deps.jobs.run(jobKey(batch, JobQueue.Ship), (signal) =>
-        deps.git.operation(() => leaveOut(batchId, workstreamId, kept ?? null, signal)),
+        deps.git.operation(() =>
+          leaveOut(batchId, [workstreamId], kept ?? null, signal, new Set()),
+        ),
       );
       return batch;
     },

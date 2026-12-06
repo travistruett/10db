@@ -23,7 +23,8 @@ import type { Logger } from '../log';
 
 // What reaches the builder spec §3, "Shipping work that failed review": a reviewer's rejection that used up its
 // rounds is reviewed again, once the rest of the batch has settled and a later task may have fixed the finding.
-// Ship Anyway is offered only when that second review rejects the work too.
+// Ship Anyway is offered only when that second review rejects the work too. When it does, the batch does not wait
+// for it: once the rest has settled it ships without the run (`leavesOutBySelf`), and the run's card says so.
 //
 // `runSecondReviews` runs from `daemon/start.ts` after the failing write's own card is raised. It records the
 // request (`second_review.<id>` in `app_settings`) and calls `starter.retry(id, undefined, { reviewOnly: true })`:

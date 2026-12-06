@@ -88,6 +88,20 @@ const REVERTED_OPTIONS: readonly InboxOption[] = [
 ];
 
 /**
+ * The options of a review-stopped run's card once its batch has shipped without it: nothing the batch
+ * could still do is left, and Retry is refused for a run of a batch that shipped.
+ */
+export function leftOutByReviewOptions(): InboxOption[] {
+  return [
+    {
+      label: BatchCardChoice.Later,
+      description:
+        'Leave the card. The batch shipped without this run: start the task again from its drawer to run it in a new batch',
+    },
+  ];
+}
+
+/**
  * The failed-workstream card's options and detail when the workstream runs in a batch (spec §4).
  * `revert` is the revert commit an earlier Ship without it left on the branch: the answer reads what
  * it undid from the branch, and needs this only so the cards it raises keep saying the revert is
