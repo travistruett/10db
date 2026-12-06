@@ -412,7 +412,6 @@ import {
   createGateCrashes,
   createGateCrashSweep,
   isPassLocalhostCard,
-  leftWithBuilder,
   PassLocalhostChoice,
   pictureSignInCardOpen,
   raiseNoSignInOffer,
@@ -1426,12 +1425,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     afterRouted: (id) => {
       const after = state.write((ctx) => draftOnOpen(ctx, getInboxItem(ctx.tx, id), draftOpts));
       // Read after the draft, which hands a person's card back to the builder for want of Slack. A
-      // card that now goes to someone else parks its sessions; one left with the builder waits live,
-      // except in a lane nobody watches, which answers at once.
-      const routed = getInboxItem(state.db, id);
-      if (routedAway(routed)) runner?.parkFor(id);
-      else if (leftWithBuilder(routed))
-        inbox.answerAwayWaits(id, (sessionId) => live.get(sessionId)?.away !== undefined);
+      // card that now goes to someone else parks its sessions; one left with the builder waits live.
+      // A lane nobody watches waits on no card, so it has no session to park.
+      if (routedAway(getInboxItem(state.db, id))) runner?.parkFor(id);
       after?.();
     },
   });

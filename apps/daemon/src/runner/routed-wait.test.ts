@@ -9,7 +9,6 @@ import {
   insertPerson,
   listInbox,
   listSessions,
-  listSkipsForWorkstream,
   setInboxRecipients,
   setRoutingRules,
 } from '@10db/db';
@@ -18,6 +17,7 @@ import {
   createTestEngine,
   routeQuestionsAway,
   triageHeld,
+  waitOnQuestion,
   type TestEngine,
 } from '../../test/engine';
 import { waitFor } from '../../test/fixtures';
@@ -31,22 +31,10 @@ afterEach(async () => {
 });
 
 const ws = (id: WorkstreamId) => getWorkstream(engine.store.db, id);
-const openCard = () => listInbox(engine.store.db, { states: ['OPEN'] })[0];
 const turn: FakeStep = { do: 'turn_complete' };
 
-const askHuman = (category: string, opId: string): FakeStep => ({
-  do: 'mcp',
-  tool: 'ask_human',
-  args: {
-    opId,
-    category,
-    question: 'Charge tax?',
-    options: [
-      { label: 'Yes', description: '' },
-      { label: 'No', description: '' },
-    ],
-  },
-});
+/** Holds a session where a question would, until the test says the answer came. */
+const waits: FakeStep = { do: 'await_signal', name: 'answered' };
 /** Mark and Ana, with an area route for `category` on the `api` area that the engine's tasks claim. */
 function routeTo(category: string, handles: ('mark' | 'ana')[], areaScoped = true) {
   const person = (handle: string, name: string, userId: string) =>
@@ -73,11 +61,11 @@ const oneAsk = (...first: FakeStep[]): FakeScriptBook => ({ Alpha: [[...first, t
 
 describe('a question routed to someone else', () => {
   it('parks the session at once, and the answer requeues it with the answer in its prompt', async () => {
-    engine = await createTestEngine(oneAsk(askHuman('product', 'op-routed-ask-1')));
+    engine = await createTestEngine(oneAsk(waits));
     routeTo('product', ['mark']);
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
-    const card = await waitFor(openCard);
+    const { item: card } = await waitOnQuestion(engine, workstream.id, 'product');
     await engine.runner.idle();
 
     expect(card.assignees).toEqual(['mark']);
@@ -93,31 +81,12 @@ describe('a question routed to someone else', () => {
     expect(engine.adapter.prompts[1]?.prompt).toContain('Answer: Yes');
   });
 
-  // T4 call 21: a lane nobody watches never waits on the builder; a question for them is answered at once.
-  it('answers a builder question at once, while another category routes to someone', async () => {
-    engine = await createTestEngine(oneAsk(askHuman('engineering', 'op-builder-ask-1')));
-    routeTo('product', ['mark']);
-    const { workstream } = engine.addTask('Alpha');
-    engine.launch(workstream.id);
-    await engine.runner.idle();
-    expect(listInbox(engine.store.db, {})).toEqual([]);
-    expect(listSkipsForWorkstream(engine.store.db, workstream.id)).toMatchObject([
-      { toolName: 'ask_human', summary: 'Charge tax?', kind: 'question' },
-    ]);
-    expect(ws(workstream.id).state).toBe('DONE');
-  });
-
   it('parks a session already waiting on a card triage has yet to route when it asks a second, routed question', async () => {
-    engine = await createTestEngine(
-      oneAsk(askHuman('engineering', 'op-builder-ask-2')),
-      {},
-      {},
-      triageHeld(),
-    );
+    engine = await createTestEngine(oneAsk(waits), {}, {}, triageHeld());
     routeQuestionsAway(engine);
     const { task, workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
-    const first = await waitFor(openCard);
+    const { item: first } = await waitOnQuestion(engine, workstream.id);
     expect(ws(workstream.id).currentSessionId).not.toBeNull();
     const session = await waitFor(() => listSessions(engine.store.db, workstream.id)[0]);
     const observer = engine.live.get(session.id)?.observer;
@@ -164,16 +133,11 @@ describe('a question routed to someone else', () => {
 
 describe('Runner.parkFor', () => {
   it('parks a live session waiting on a card triage has yet to route', async () => {
-    engine = await createTestEngine(
-      oneAsk(askHuman('engineering', 'op-park-for-0001')),
-      {},
-      {},
-      triageHeld(),
-    );
+    engine = await createTestEngine(oneAsk(waits), {}, {}, triageHeld());
     routeQuestionsAway(engine);
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
-    const card = await waitFor(openCard);
+    const { item: card } = await waitOnQuestion(engine, workstream.id, 'product');
     expect(ws(workstream.id).currentSessionId).not.toBeNull();
     engine.runner.parkFor(card.id);
     await engine.runner.idle();
@@ -188,7 +152,7 @@ describe('Runner.parkFor', () => {
 describe('a question the judge routes after the lane asked', () => {
   it('parks the session once triage sends the card to someone else', async () => {
     engine = await createTestEngine(
-      oneAsk(askHuman('product', 'op-triage-park-01')),
+      oneAsk(waits),
       {},
       {},
       {
@@ -217,7 +181,7 @@ describe('a question the judge routes after the lane asked', () => {
     routeTo('product', ['mark'], false);
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
-    const card = await waitFor(openCard);
+    const { item: card } = await waitOnQuestion(engine, workstream.id, 'product');
     await waitFor(() => (ws(workstream.id).currentSessionId === null ? true : undefined));
     expect(listInbox(engine.store.db, {}).find((c) => c.id === card.id)).toMatchObject({
       routedBy: 'judge',
@@ -230,107 +194,6 @@ describe('a question the judge routes after the lane asked', () => {
   });
 });
 
-// T4 call 21: a question no rule sends to a person is the builder's, so a lane nobody watches answers it.
-describe('a question no route sends to a person', () => {
-  it('is answered at once in a lane, with no card left for triage', async () => {
-    engine = await createTestEngine(
-      oneAsk(askHuman('product', 'op-triage-builder1')),
-      {},
-      {},
-      { openRouter: { fetch: () => Promise.resolve(new Response('{}', { status: 500 })) } },
-    );
-    // Only a topic route: the question is left to triage, which can name nobody.
-    const mark = engine.store.write((ctx) =>
-      insertPerson(ctx, {
-        handle: 'mark',
-        name: 'Mark',
-        slack: [{ teamId: 'T1', userId: 'U1', sendMode: 'review', dailyLimit: 10 }],
-      }),
-    ).value;
-    engine.store.write((ctx) =>
-      setRoutingRules(ctx, engine.project.id, {
-        rules: [{ category: null, area: null, topic: 'billing', personId: mark.id }],
-      }),
-    );
-    const { workstream } = engine.addTask('Alpha');
-    engine.launch(workstream.id);
-    await engine.runner.idle();
-    expect(listInbox(engine.store.db, {})).toEqual([]);
-    expect(listSkipsForWorkstream(engine.store.db, workstream.id)).toMatchObject([
-      { toolName: 'ask_human', kind: 'question' },
-    ]);
-  });
-});
-
-/** The judge's triage answer: one route's choice, or nobody, sure of it. */
-const triageSays = (choice: string) => ({
-  openRouter: {
-    fetch: () =>
-      Promise.resolve(
-        new Response(
-          JSON.stringify({
-            model: 'typesafe/jev-1.13',
-            answers: {
-              decision: {
-                type: 'choice',
-                choice,
-                confidence: 0.9,
-                probabilities: { [choice]: 0.95 },
-              },
-            },
-            usage: { cost: 0 },
-          }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        ),
-      ),
-  },
-});
-
-describe('a lane question triage keeps with the builder', () => {
-  it.each([['ask_human', askHuman('product', 'op-triage-kept-01'), 'product', 'Charge tax?']])(
-    '%s is answered at once, listed, and its card withdrawn',
-    async (toolName, ask, category, question) => {
-      engine = await createTestEngine(oneAsk(ask), {}, {}, triageSays('nobody'));
-      routeTo(category, ['mark'], false);
-      const { workstream } = engine.addTask('Alpha');
-      engine.launch(workstream.id);
-      await engine.runner.idle();
-
-      expect(ws(workstream.id).state).toBe('DONE');
-      expect(listInbox(engine.store.db, { states: ['OPEN'] })).toEqual([]);
-      expect(listSkipsForWorkstream(engine.store.db, workstream.id)).toMatchObject([
-        { toolName, summary: question, kind: 'question' },
-      ]);
-    },
-  );
-});
-
-/** A project-wide route for `category` to Tess, who has no Slack, so her card goes back to the builder. */
-function routeToNoSlack(category: string): void {
-  engine.state.write((ctx) => {
-    const tess = insertPerson(ctx, { handle: 'tess', name: 'Tess' });
-    setRoutingRules(ctx, engine.project.id, {
-      rules: [{ category: category as 'product', area: null, personId: tess.id }],
-    });
-  });
-}
-
-// A lane nobody watches never waits on the builder: a card handed back to them for want of Slack is answered at once.
-describe('a lane question routed to a person with no Slack', () => {
-  it('ask_human, by a rule is answered at once, listed, and its card withdrawn', async () => {
-    engine = await createTestEngine(oneAsk(askHuman('product', 'op-no-slack-rule1')));
-    routeToNoSlack('product');
-    const { workstream } = engine.addTask('Alpha');
-    engine.launch(workstream.id);
-    await waitFor(() => ws(workstream.id).state === 'DONE');
-
-    expect(listInbox(engine.store.db, { states: ['OPEN'] })).toEqual([]);
-    expect(listSkipsForWorkstream(engine.store.db, workstream.id)).toMatchObject([
-      { kind: 'question' },
-    ]);
-  });
-});
-
 describe('a task cancelled while its question waits for triage', () => {
   it('cancels the card, and the judge answering later only leaves pending', async () => {
     let release: () => void = () => undefined;
@@ -338,7 +201,7 @@ describe('a task cancelled while its question waits for triage', () => {
       release = resolve;
     });
     engine = await createTestEngine(
-      oneAsk(askHuman('product', 'op-cancel-triage1')),
+      oneAsk(waits),
       {},
       {},
       {
@@ -367,7 +230,7 @@ describe('a task cancelled while its question waits for triage', () => {
     routeTo('product', ['mark'], false);
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
-    const card = await waitFor(openCard);
+    const { item: card } = await waitOnQuestion(engine, workstream.id, 'product');
     expect(card.routedBy).toBe('triage_pending');
 
     await engine.runner.cancel(workstream.id);
@@ -387,14 +250,8 @@ describe('a task cancelled while its question waits for triage', () => {
 describe('a task waiting on a person', () => {
   it('lets go of clean claims for another task, keeps claims over its own edits, and asks again on the answer', async () => {
     engine = await createTestEngine({
-      Alpha: [
-        [{ do: 'await_signal', name: 'alpha-asks' }, askHuman('product', 'op-yield-ask-1'), turn],
-        [turn],
-      ],
-      Gamma: [
-        [{ do: 'await_signal', name: 'edited' }, askHuman('product', 'op-yield-ask-2'), turn],
-        [turn],
-      ],
+      Alpha: [[waits, turn], [turn]],
+      Gamma: [[waits, turn], [turn]],
     });
     routeTo('product', ['mark'], false);
     const alpha = engine.addTask('Alpha');
@@ -405,11 +262,10 @@ describe('a task waiting on a person', () => {
     await waitFor(() => getTaskStartDirt(engine.store.db, gamma.task.id) !== null);
     mkdirSync(join(engine.repoPath, 'src/ui'), { recursive: true });
     writeFileSync(join(engine.repoPath, 'src/ui/draft.ts'), 'wip');
-    engine.adapter.signal('edited');
+    await waitOnQuestion(engine, gamma.workstream.id, 'product');
     await waitFor(() => ws(gamma.workstream.id).state === 'WAITING_HUMAN');
     // Alpha asks the same question, which is the one card, after Gamma's claims were weighed.
-    engine.adapter.signal('alpha-asks');
-    const card = await waitFor(openCard);
+    const { item: card } = await waitOnQuestion(engine, alpha.workstream.id, 'product');
     await engine.runner.idle();
 
     await waitFor(() => activeClaims(engine.store.db, alpha.workstream.id).length === 0);

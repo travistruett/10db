@@ -78,19 +78,17 @@ import {
 import { readCheckoutText, type ToolDecision, type ToolRequest } from '../sessions';
 import { AGENT_NAME, closedReason } from './card-reason';
 import {
-  answerAway,
   callKey,
   grantCallSummary,
   grantTargetOf,
   isGrantedCall,
   projectGrantedCalls,
-  routedToPerson,
+  LANE_ASK_ANSWER,
   skipMessage,
   type LimitAt,
   type SkipRecorder,
 } from '../trust';
 import { foundHostReason } from './gate-host-card';
-import { leftWithBuilder } from './builder-card';
 import type { LimitNotes } from './hook-judge';
 import {
   GRANT_CALL_DETAIL,
@@ -100,7 +98,7 @@ import {
   NOTE_NEEDED_DETAIL,
 } from './limit-card';
 import { readCardFoldKeyFor, secretReadCardFoldKey } from './read-card-fold';
-import { AnsweredAwayError, ParkedError, type InboxService } from './service';
+import { ParkedError, type InboxService } from './service';
 
 export interface WaitObserver {
   onWaitStart(item: InboxItemDto): void;
@@ -548,17 +546,9 @@ export function createPermissionBroker(
       };
     }
     const answers: Record<string, string> = {};
-    const away = ctx.unattended;
-    if (
-      away !== undefined &&
-      !routedToPerson(
-        deps.state.db,
-        { id: away.taskId, projectId: ctx.projectId },
-        { category: QuestionCategory.Other, topic: null },
-      )
-    ) {
-      for (const q of parsed.data.questions)
-        answers[q.question] = answerAway(away, req.toolName, q.question);
+    // A lane nobody watches asks with ask_human, which records what it assumed; no card is raised here.
+    if (ctx.unattended !== undefined) {
+      for (const q of parsed.data.questions) answers[q.question] = LANE_ASK_ANSWER;
       return { behavior: 'allow', updatedInput: { ...req.input, answers } };
     }
     for (const q of parsed.data.questions) {
@@ -576,19 +566,7 @@ export function createPermissionBroker(
         detail: null,
         signal: ctx.signal,
       });
-      // A rule's person with no Slack leaves the card with the builder, whom this lane never waits on.
-      if (away !== undefined && leftWithBuilder(getInboxItem(deps.state.db, item.id)))
-        deps.inbox.answerAwayWaits(item.id, (waiting) => waiting === ctx.sessionId);
-      let result;
-      try {
-        result = await wait(item, answer);
-      } catch (error) {
-        // The question was left with the builder, and nobody watches this task.
-        if (!(error instanceof AnsweredAwayError) || away === undefined) throw error;
-        ctx.observer.onWaitEnd(item);
-        answers[q.question] = answerAway(away, req.toolName, q.question);
-        continue;
-      }
+      const result = await wait(item, answer);
       answers[q.question] = result.note ? `${result.choice} (${result.note})` : result.choice;
     }
     return { behavior: 'allow', updatedInput: { ...req.input, answers } };
