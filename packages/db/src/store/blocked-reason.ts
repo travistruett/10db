@@ -26,6 +26,8 @@ export interface BlockedInput {
     readonly failureKind: WorkstreamFailure | null;
     /** The reason recorded when the run was last held; null when none was. */
     readonly holdReason: string | null;
+    /** The title of the live card a run held on its branch waits on; null when it has none. */
+    readonly heldTitle: string | null;
   };
   readonly batch: {
     readonly state: BatchState;
@@ -211,9 +213,9 @@ export function blockedReason(input: BlockedInput): BlockedReason {
       if (endedOnBranch(run))
         return {
           why:
-            reason === null
+            run.heldTitle === null
               ? 'Held on its branch, waiting on your answer'
-              : reason.charAt(0).toUpperCase() + reason.slice(1),
+              : `Waiting on your answer to "${run.heldTitle}"`,
           next: 'Answer its card in the Inbox',
         };
       return {

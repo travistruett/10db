@@ -11,7 +11,6 @@ import {
   ConflictError,
   DEFAULT_BOARD_COLUMN,
   endedOnBranch,
-  InboxState,
   Delivery,
   effectiveRigor,
   EventType,
@@ -87,7 +86,7 @@ import { getProposal } from './knowledge';
 import { getProject } from './projects';
 import type { DbReader, WriteContext } from './store';
 import { releaseClaims } from './claims';
-import { liveHeldCard, openItemsForWorkstream, updateInboxItem } from './inbox';
+import { liveHeldCard } from './inbox';
 import { clearLease, patchWorkstream, transitionWorkstream } from './workstreams';
 
 export interface BoardStatusInput {
@@ -1132,6 +1131,8 @@ interface TaskFacts {
   readonly inPass: boolean;
   /** Why the latest run was held; null when it is not held or no reason was recorded. */
   readonly holdReason: string | null;
+  /** The title of the live card a run held on its branch waits on. */
+  readonly heldTitle: string | null;
   readonly criterionMarks: readonly CriterionMark[];
 }
 
@@ -1201,6 +1202,7 @@ function taskFacts(db: DbReader, row: typeof schema.tasks.$inferSelect): TaskFac
     latest,
     inPass: passHolds(db, row.passId),
     holdReason: (latest && holdReasons(db, [latest]).get(latest.id)) ?? null,
+    heldTitle: (latest && liveHeldCard(db, latest)?.title) ?? null,
     criterionMarks: criterionMarksOf(db, row.id),
   };
 }
@@ -1208,7 +1210,7 @@ function taskFacts(db: DbReader, row: typeof schema.tasks.$inferSelect): TaskFac
 function toTaskDto(
   row: typeof schema.tasks.$inferSelect,
   inputs: RigorInputs,
-  { dependsOn, depsDone, latest, inPass, holdReason, criterionMarks }: TaskFacts,
+  { dependsOn, depsDone, latest, inPass, holdReason, heldTitle, criterionMarks }: TaskFacts,
 ): TaskDto {
   const boardStatus = deriveBoardStatus({
     taskStatus: row.status,
@@ -1227,7 +1229,7 @@ function toTaskDto(
           taskStatus: row.status,
           parked: row.boardColumnId !== null,
           workspaceMode: row.workspaceMode,
-          run: { ...latest, holdReason },
+          run: { ...latest, holdReason, heldTitle },
           batch:
             latest.batchState === null
               ? null
@@ -1439,6 +1441,7 @@ function projectTaskFacts(
       latest,
       inPass: passState !== undefined && passHoldsTasks(passState),
       holdReason: (latest && heldWith.get(latest.id)) ?? null,
+      heldTitle: (latest && liveHeldCard(db, latest)?.title) ?? null,
       criterionMarks: marksOf.get(row.id) ?? [],
     };
   };
@@ -1721,7 +1724,7 @@ function removeUnstarted(
   const run = latestRun(ctx.tx, id);
   // A run the builder held before it began never ran, so it goes with its task; any other run belongs
   // to the workstream's own cancel. A run held on its branch did run: it is cancelled as the run cancel
-  // path cancels it, with its claims released and its card withdrawn.
+  // path cancels it: claims released, lease cleared; the daemon withdraws its card.
   const held = run?.state === WorkstreamState.Held ? run : undefined;
   const onBranch = held !== undefined && endedOnBranch(held);
   const refusedRun =
@@ -1769,10 +1772,9 @@ function removeUnstarted(
       reason: 'removed by the builder',
     });
   if (held && onBranch) {
-    releaseClaims(ctx, held.id);
+    // A lane run's claims cover its files in Your folder: its owed park puts them out, then releases.
+    if (held.laneBranch === null) releaseClaims(ctx, held.id);
     clearLease(ctx, held.id);
-    for (const item of openItemsForWorkstream(ctx.tx, held.id))
-      updateInboxItem(ctx, item.id, { state: InboxState.Cancelled });
   }
   return { task: retireTask(ctx, id), released };
 }
@@ -1888,6 +1890,7 @@ function latestRun(db: DbReader, taskId: TaskId) {
       id: schema.workstreams.id,
       state: schema.workstreams.state,
       nextAction: schema.workstreams.nextAction,
+      laneBranch: schema.workstreams.laneBranch,
     })
     .from(schema.workstreams)
     .where(eq(schema.workstreams.taskId, taskId))

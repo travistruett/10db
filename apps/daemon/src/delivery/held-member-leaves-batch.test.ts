@@ -155,6 +155,40 @@ describe('a run held on its branch', () => {
     expect(h.cards().map((card) => card.title)).toContain('Needs you to go on: Gamma');
   });
 
+  it('is left out first by Ship anyway, which still ships the failed run, and by a plain ship', async () => {
+    const { batchId, runs } = await batchOf(['Alpha', 'Beta', 'Gamma']);
+    const [a, b, c] = runs;
+    if (!a || !b || !c) throw new Error('three runs expected');
+    await commitOf(a, 'src/alpha.txt');
+    await commitOf(b, 'src/beta.txt');
+    await commitOf(c, 'src/gamma.txt');
+    h.settle(b.id, 'FAILED');
+    holdOnBranch(c.id);
+
+    h.shipper.shipAnyway(batchId);
+    await h.jobs.idle();
+
+    expect(getBatch(h.store.db, batchId).state).toBe('SHIPPED');
+    expect(existsSync(join(h.project.repoPath, 'src/beta.txt'))).toBe(true);
+    expect(existsSync(join(h.project.repoPath, 'src/gamma.txt'))).toBe(false);
+    expect(getWorkstream(h.store.db, c.id).state).toBe('HELD');
+  });
+
+  it('is not shipped with its commits by the API ship of an open batch', async () => {
+    const { batchId, runs } = await batchOf(['Alpha', 'Beta']);
+    const [a, b] = runs;
+    if (!a || !b) throw new Error('two runs expected');
+    await commitOf(a, 'src/alpha.txt');
+    await commitOf(b, 'src/beta.txt');
+    holdOnBranch(b.id);
+
+    h.shipper.ship(batchId);
+    await h.jobs.idle();
+
+    expect(getBatch(h.store.db, batchId).state).toBe('SHIPPED');
+    expect(existsSync(join(h.project.repoPath, 'src/beta.txt'))).toBe(false);
+  });
+
   it('is waited on by its dependents through its one card, which their stall attaches to', async () => {
     const alpha = inCopy('Alpha');
     const started = h.starter.startTask(alpha.id);
