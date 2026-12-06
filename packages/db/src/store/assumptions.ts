@@ -185,16 +185,16 @@ export function unheldAnswersOfRun(db: DbReader, id: WorkstreamId): AssumptionDt
 }
 
 /**
- * A task's overrides that filed no change task because the task's run was still open and not landed:
- * the builder's answer waits for the run's next session to be told it. Oldest first.
+ * Overrides that filed no change task because the task's run was still open and not landed, and that
+ * no implement session has been told of yet, oldest first; one task's, or every task's.
  */
-export function pendingOverridesOfTask(db: DbReader, taskId: TaskId): AssumptionDto[] {
+export function pendingOverrides(db: DbReader, taskId?: TaskId): AssumptionDto[] {
   return db
     .select()
     .from(schema.assumptions)
     .where(
       and(
-        eq(schema.assumptions.taskId, taskId),
+        ...(taskId === undefined ? [] : [eq(schema.assumptions.taskId, taskId)]),
         eq(schema.assumptions.outcome, AssumptionOutcome.Overridden),
         isNull(schema.assumptions.changeTaskId),
       ),

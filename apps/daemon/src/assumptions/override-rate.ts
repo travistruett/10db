@@ -32,8 +32,10 @@ export function authoringPrompts(rows: readonly AssumptionDto[], now: Date): Aut
   const since = now.getTime() - OVERRIDE_WINDOW_DAYS * DAY_MS;
   const classes = new Map<string, Tally>();
   for (const row of rows) {
-    if (row.outcome !== AssumptionOutcome.Kept && row.outcome !== AssumptionOutcome.Overridden)
-      continue;
+    const overridden =
+      row.outcome === AssumptionOutcome.Overridden ||
+      row.outcome === AssumptionOutcome.OverriddenTold;
+    if (row.outcome !== AssumptionOutcome.Kept && !overridden) continue;
     if (row.answeredAt === null || Date.parse(row.answeredAt) < since) continue;
     const key = JSON.stringify([row.category, row.topic]);
     let tally = classes.get(key);
@@ -42,7 +44,7 @@ export function authoringPrompts(rows: readonly AssumptionDto[], now: Date): Aut
       classes.set(key, tally);
     }
     tally.answered += 1;
-    if (row.outcome === AssumptionOutcome.Overridden) tally.overridden += 1;
+    if (overridden) tally.overridden += 1;
   }
   return [...classes.values()]
     .filter(
