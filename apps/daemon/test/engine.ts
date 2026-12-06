@@ -383,7 +383,6 @@ export async function createTestEngine(
   const startGate = createStartGate();
   let runner: Runner | null = null;
   let answerAccountCard: ((item: InboxItemDto, answer: InboxAnswer) => void) | null = null;
-  // As start.ts wires it: "Park the task" stops the run as a cancel from the Board does.
   // As start.ts wires it: the failure card's Retry, Drop and Cancel Waiting answers.
   const stallAnswers = createStallCardAnswers({
     state,
@@ -402,6 +401,7 @@ export async function createTestEngine(
     abandon: () => undefined,
     log: silentLogger,
   });
+  // As start.ts wires it: "Park the task" stops the run as a cancel from the Board does.
   const parkAnswers = createParkAnswers({
     state,
     cancel: (id) => {

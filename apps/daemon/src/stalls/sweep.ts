@@ -10,8 +10,8 @@ import {
   type WorkstreamId,
 } from '@10db/contracts';
 import {
-  getAppSetting,
   endedPrerequisites,
+  getAppSetting,
   getInboxItem,
   getWorkstreamRow,
   isRuleAsking,
