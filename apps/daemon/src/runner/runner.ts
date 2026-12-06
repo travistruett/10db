@@ -567,6 +567,7 @@ import {
   acceptanceBrief,
   acceptanceMove,
   acceptedCriteria,
+  ownedScopeOf,
   checkAcceptance,
   needsAcceptanceRead,
   noteDeferredCriteria,
@@ -2467,6 +2468,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           diff,
           gate,
           report: thisAttemptsReport(now.steps[now.stepIndex]),
+          ownedScope: ownedScopeOf(db, task.projectId),
           workstreamId: id,
           taskId: row.taskId,
         },
@@ -4957,6 +4959,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         : null,
       evidence,
       ...(reviewFacts ? { reviewFacts } : {}),
+      ownedScope: ownedScopeOf(db, row.projectId),
       recovery:
         action.kind === 'resume'
           ? { reason: action.reason, lastOp: latestToolOp(db, id)?.opId ?? null }
@@ -7469,6 +7472,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           diff,
           gate: { command: gate?.command ?? '', summary: gate?.summary ?? '' },
           report: thisAttemptsReport(row.steps.findLast((s) => s.role === StepRole.Implement)),
+          ownedScope: ownedScopeOf(db, task.projectId),
           workstreamId: id,
           taskId: row.taskId,
         },

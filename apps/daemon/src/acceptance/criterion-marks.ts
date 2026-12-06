@@ -6,6 +6,8 @@ import {
   deferredProof,
   NO_JUDGE_WHY,
   NOT_CLASSIFIED_YET,
+  ownedMeasureOf,
+  type OwnedScope,
   UNREAD_DURING_RUN_WHY,
   type CriterionMark,
 } from '@10db/contracts';
@@ -15,6 +17,8 @@ import { proofNeedsHands } from './hands';
 export interface VerifierCapabilities {
   readonly pullRequestChecks: boolean;
   readonly judgeReady: boolean;
+  /** What 10db can time at landing in the project; null when nothing. */
+  readonly ownedScope: OwnedScope | null;
 }
 
 /** The most characters a mark's `why` may carry. */
@@ -71,7 +75,15 @@ export function markByRules(criterion: string, caps: VerifierCapabilities): Crit
       'recorded as unproven',
       'rules',
     );
-  // No measure is owned by 10db yet, so a measurement is always the lane's to record and the judge's to read.
+  if (ownedMeasureOf(criterion, caps.ownedScope) !== null)
+    return mark(
+      criterion,
+      CriterionVerifier.TenDbMeasures,
+      CriterionPhase.Landing,
+      "10db times the landing's check itself when the change lands",
+      'rules',
+    );
+  // Any other measurement is the lane's to record and the judge's to read.
   if (asksForMeasurement(criterion))
     return mark(
       criterion,

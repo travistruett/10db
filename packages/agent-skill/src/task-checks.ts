@@ -95,6 +95,14 @@ export function deferredCriterionWarnings(draft: unknown): string[] {
   });
 }
 
+/**
+ * What a project's recent answers say about kinds of question the builder keeps settling another way
+ * than the lane guessed. Advice at authoring time; the task is made either way.
+ */
+export function authoringPromptWarnings(project: ProjectView): string[] {
+  return project.authoringPrompts.map((p) => p.line);
+}
+
 /** Every reason a patch would not apply: TaskPatch's own rules and the live kinds. Empty when it is fine. */
 export function patchProblems(patch: unknown, kinds: readonly KindView[]): string[] {
   const out = unknownKinds(patch, kinds);

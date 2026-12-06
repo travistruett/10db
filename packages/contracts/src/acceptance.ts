@@ -44,11 +44,19 @@ export const AcceptanceDetail = z.object({
    * ones only they can check, and the card says what to do. False on every other acceptance card.
    */
   tryIt: z.boolean().default(false),
+  /**
+   * True on the row 10db wrote when the change landed: it copies the run's last read and replaces each
+   * measurement criterion 10db times itself with the landing's numbers.
+   */
+  atLanding: z.boolean().exactOptional(),
 });
 export type AcceptanceDetail = z.infer<typeof AcceptanceDetail>;
 
 /** What the acceptance check read, before the run's move and the plan around it are known. */
-export type AcceptanceRead = Omit<AcceptanceDetail, 'sentBack' | 'reviewFollows' | 'tryIt'>;
+export type AcceptanceRead = Omit<
+  AcceptanceDetail,
+  'sentBack' | 'reviewFollows' | 'tryIt' | 'atLanding'
+>;
 
 /**
  * The answers to an acceptance card: accept the criteria without proof, send the work back with a note, or drop

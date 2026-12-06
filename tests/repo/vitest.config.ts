@@ -6,6 +6,9 @@ export default defineProject({
     ...localWorkerCap,
     name: 'repo',
     environment: 'node',
+    // Files share one module graph per worker; a file that leaks state between tests runs in an
+    // isolated project instead.
+    isolate: false,
     include: ['src/**/*.test.ts'],
     setupFiles: ['../git-isolation.setup.ts'],
     // These tests spawn real shell scripts and git; under the full gate's load one can pass

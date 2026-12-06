@@ -320,6 +320,7 @@ for (const c of sample) {
     {
       task: { title: c.title, why: c.why, description: c.description },
       criteria: c.criteria,
+      ownedScope: null,
       accepted: new Set(),
       diff,
       gate: c.gate,

@@ -4,6 +4,7 @@ import {
   EvidenceKind,
   InboxKind,
   InboxState,
+  OWNED_MEASURE_NOTE,
   WorkstreamState,
   type AcceptanceDetail,
   type TaskId,
@@ -19,6 +20,7 @@ import {
   insertInboxItem,
   insertTask,
   insertWorkstream,
+  listEvidence,
   listInbox,
   listQaChecklist,
   seedProject,
@@ -129,6 +131,67 @@ function landRun(
   return run.id;
 }
 
+/** A run that landed with a gate check: its read before landing left `criterion` for 10db to time, then its landing. */
+function landTimed(taskId: TaskId, criterion: string, withCheck = true): WorkstreamId {
+  const run = landRun(taskId, criterion);
+  // The run's own read, before it landed: 10db times this criterion at landing.
+  base.write((ctx) =>
+    insertEvidence(ctx, {
+      workstreamId: run,
+      kind: EvidenceKind.Acceptance,
+      command: null,
+      exitCode: null,
+      summary: 'Acceptance',
+      logPath: null,
+      commitShas: [],
+      detail: {
+        criteria: [{ criterion, verdict: AcceptanceVerdict.Unread, note: OWNED_MEASURE_NOTE }],
+        unasked: null,
+        sentBack: false,
+        reviewFollows: false,
+        tryIt: false,
+      },
+    }),
+  );
+  base.write((ctx) =>
+    insertEvidence(ctx, {
+      workstreamId: run,
+      kind: EvidenceKind.Landing,
+      command: null,
+      exitCode: null,
+      summary: 'Landed',
+      logPath: null,
+      commitShas: ['abcdef0123456789'],
+      detail: {
+        route: 'copy',
+        landedSha: 'abcdef0123456789',
+        checkedSha: 'abcdef0123456789',
+        matchesCheck: true,
+        approvedSha: null,
+        workTip: null,
+        check: withCheck
+          ? {
+              head: null,
+              baseTip: null,
+              tree: null,
+              durationMs: 1_200_000,
+              queuedMs: null,
+              timedOut: false,
+              phases: null,
+              flaky: [],
+              quarantined: [],
+            }
+          : null,
+        checkGreen: true,
+        pr: null,
+        verified: true,
+        unverifiedWhy: null,
+      },
+    }),
+  );
+  return run;
+}
+
 const unprovenCards = () =>
   listInbox(state.db, { states: [InboxState.Open] }).filter(
     (c) => c.kind === InboxKind.Flag && c.detail?.['outOfMoves'] !== undefined,
@@ -227,6 +290,73 @@ describe('the sweep of changes that landed', () => {
     for (const id of chain().slice(0, 3))
       expect(getTask(state.db, id).acceptanceCriteria).not.toContain(LANE);
     expect(getTask(state.db, task.id).acceptanceCriteria).toEqual([HANDS]);
+  });
+
+  // Value: protects=a measurement criterion is credited only by 10db's numbers at landing;
+  // fails_when=an owned criterion over its bound reads met, or a measurement not met files a fix task
+  // instead of one card; why_new=the landing sweep decides credit (core); no_claim=lane-measured numbers
+  // are true
+  it('reads an owned measurement at landing: over its bound writes one row and one card, no fix task', () => {
+    const GATE = 'The full gate finishes in under 15 minutes';
+    const project = seedProject(base);
+    const task = base.write((ctx) =>
+      insertTask(ctx, project.id, {
+        title: 'Speed up the gate',
+        acceptanceCriteria: [GATE],
+        areas: ['api'],
+      }),
+    ).value;
+    const run = landTimed(task.id, GATE);
+    expect(sweep(run)).toEqual({ steps: 0, followUps: 0, cards: 1 });
+    expect(sweep(run)).toEqual({ steps: 0, followUps: 0, cards: 0 });
+    const rows = listEvidence(state.db, run).filter((e) => e.kind === EvidenceKind.Acceptance);
+    const last = rows.at(-1);
+    expect(rows).toHaveLength(3);
+    expect(last?.kind === EvidenceKind.Acceptance ? last.detail : null).toMatchObject({
+      atLanding: true,
+      reviewFollows: false,
+      criteria: [{ criterion: GATE, verdict: AcceptanceVerdict.NotMet }],
+    });
+    expect(unprovenCards()).toHaveLength(1);
+    expect(unprovenCards()[0]?.title).toContain('10db measured');
+    expect(unprovenCards()[0]?.body).toContain('the full check took 20m 0s, limit 15m 0s');
+    expect(followUpChainOf(state.db, task.id)).toHaveLength(1);
+
+    // The builder spends more attempts, then the fix is cancelled: its own card is raised, not lost behind the
+    // measurement's.
+    const [first] = unprovenCards();
+    if (first === undefined) throw new Error('no card');
+    inbox.answer(first.id, { choice: OutOfMovesChoice.More }, Answerer.Builder);
+    const fix = followUpChainOf(state.db, task.id)[1];
+    if (fix === undefined) throw new Error('no fix task');
+    state.write((ctx) => cancelNeverStartedTask(ctx, fix));
+    expect(settleFixTaskSource({ state, log: { warn: noop } }, fix)).toEqual({
+      steps: 0,
+      followUps: 0,
+      cards: 1,
+    });
+    expect(unprovenCards()).toHaveLength(1);
+
+    // A criterion 10db could not time (no check on its landing) is not left with no one: one card says why.
+    const other = base.write((ctx) =>
+      insertTask(ctx, project.id, {
+        title: 'Speed up the gate again',
+        acceptanceCriteria: [GATE],
+        areas: ['api'],
+      }),
+    ).value;
+    const untimed = landTimed(other.id, GATE, false);
+    expect(sweep(untimed)).toEqual({ steps: 0, followUps: 0, cards: 1 });
+    expect(sweep(untimed)).toEqual({ steps: 0, followUps: 0, cards: 0 });
+    expect(unprovenCards()).toHaveLength(2);
+    const untimedCard = unprovenCards().find((c) =>
+      c.body.includes("10db can't time the full check"),
+    );
+    if (untimedCard === undefined) throw new Error('no untimed card');
+
+    // Drop takes the untimed measurement off the task, so the run is not left unverified for good.
+    inbox.answer(untimedCard.id, { choice: OutOfMovesChoice.Drop }, Answerer.Builder);
+    expect(getTask(state.db, other.id).acceptanceCriteria).toEqual([]);
   });
 
   it('still files a fix for a landed run whose last acceptance read was a send-back', () => {

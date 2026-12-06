@@ -6,6 +6,9 @@ export default defineProject({
     ...localWorkerCap,
     name: 'harness',
     environment: 'node',
+    // Files share one module graph per worker; a file that leaks state between tests runs in an
+    // isolated project instead.
+    isolate: false,
     setupFiles: ['../../tests/git-isolation.setup.ts'],
   },
 });

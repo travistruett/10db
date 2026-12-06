@@ -1,6 +1,8 @@
 import {
   AcceptanceVerdict,
   asksForMeasurement,
+  ownedMeasureOf,
+  type OwnedScope,
   blockingFindings,
   COPY_ID_VARIABLE,
   COPY_NAME_VARIABLE,
@@ -86,6 +88,8 @@ export interface PromptInput {
   /** How the brief carries the Plan and knowledge; absent pastes them whole. */
   readonly brief?: LaneBrief;
   readonly task: Pick<TaskDto, 'title' | 'description' | 'acceptanceCriteria'>;
+  /** What 10db can time at landing in the project; absent or null when nothing. */
+  readonly ownedScope?: OwnedScope | null;
   readonly claims: readonly { readonly kind: ClaimKind; readonly name: string }[];
   /** Claims other tasks took while this one was queued, each named by the taking task's title. */
   readonly taken?: readonly TakenWhileQueued[];
@@ -1246,11 +1250,28 @@ const MEASUREMENT_RECORD = [
 
 /**
  * What a build, Review or QA step is told of the criteria that ask for a measurement: such a criterion is met by
- * recorded numbers only, and one a lane can't measure is unmet, with why. Nothing for a task with none.
+ * recorded numbers only, and one a lane can't measure is unmet, with why. A duration of the landing's own check is
+ * timed by 10db when the change lands, so a session neither measures it nor rejects for it. Nothing for a task with
+ * none.
  */
-function measurementSection(role: StepRole, criteria: readonly string[]): string[] {
-  const measured = criteria.filter(asksForMeasurement);
-  if (measured.length === 0) return [];
+function measurementSection(
+  role: StepRole,
+  criteria: readonly string[],
+  ownedScope: OwnedScope | null,
+): string[] {
+  if (role !== StepRole.Implement && role !== StepRole.Review && role !== StepRole.Qa) return [];
+  const asked = criteria.filter(asksForMeasurement);
+  const owned = criteria.filter((c) => ownedMeasureOf(c, ownedScope) !== null);
+  const measured = asked.filter((c) => ownedMeasureOf(c, ownedScope) === null);
+  const ownedLines =
+    owned.length === 0
+      ? []
+      : [
+          '',
+          "10db times these at landing, on the landing's own check; don't measure them, and don't reject for them:",
+          bullets(owned),
+        ];
+  if (measured.length === 0) return ownedLines;
   const notMeasured = `\`${MeasurementField.NotMeasured}: <why>\``;
   const head = ['', 'These acceptance criteria ask for a measurement:', bullets(measured)];
   if (role === StepRole.Implement)
@@ -1259,13 +1280,14 @@ function measurementSection(role: StepRole, criteria: readonly string[]): string
       'Each is met only by numbers you took: restating it, or saying it was done, leaves it unmet. Record each near the start of your final message, with a blank line after each record:',
       MEASUREMENT_RECORD,
       `Where you cannot measure one (a sandbox limit, a tool only the Mac has), write its first line and ${notMeasured} instead. Never estimate a value or give one you did not take. 10db reads only the latest build session's final message, and copies the record into the pull request: repeat it in every later session of this step, and put it in a handoff.`,
+      ...ownedLines,
     ];
-  if (role !== StepRole.Review && role !== StepRole.Qa) return [];
   return [
     ...head,
     "Each is met only by a record of its numbers, method and where it ran, in the implementer's report or in your notes, in this shape:",
     MEASUREMENT_RECORD,
     `Check the numbers themselves against what the criterion asks (both sides of a before and after, any ratio it names). A criterion restated, or called done with no numbers, is not met, nor is one its numbers do not satisfy. If you take a measurement yourself, record it in your notes in that shape. Reject when a record is missing or falls short and a lane could have taken the measurement. When a lane cannot (${notMeasured}, with a reason that holds), say the criterion is not met and why: never mark it met. That alone does not reject the work, even where you are told to reject any criterion not met.`,
+    ...ownedLines,
   ];
 }
 
@@ -1355,7 +1377,9 @@ function stepSection(input: PromptInput): string[] {
       '',
       qaBrowserSection(input.browser === true, input.qaAppCommand, input.qaBuilderApp),
     );
-  lines.push(...measurementSection(step.role, input.task.acceptanceCriteria));
+  lines.push(
+    ...measurementSection(step.role, input.task.acceptanceCriteria, input.ownedScope ?? null),
+  );
   const firstRound = !input.earlierResults.some((r) => r.verdict === Verdict.Reject);
   if (step.role === StepRole.Review && firstRound && input.testValue)
     lines.push('', input.testValue);

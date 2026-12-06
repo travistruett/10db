@@ -23,6 +23,7 @@ export {
   type ChainTask,
 } from './verified';
 export { acceptanceBrief } from './review-brief';
+export { ownedScopeOf } from './owned-scope';
 export {
   markByJudge,
   markByRules,
