@@ -191,7 +191,7 @@ import type { ShapeToolsFor } from './shape-tools';
 import type { ReviewerRuns } from '../shape';
 import type { SignInSetup } from './sign-in-setup-tool';
 import type { ToolImages } from './tool-images';
-import { recordAssumption } from '../assumptions';
+import { recordAssumption, unassumedQuestionOf } from '../assumptions';
 import { ASSUMED_NOTE, HOLD_NOTE, type AwayLane } from '../trust';
 
 function ownScope(task: TaskDto): TaskScope {
@@ -1988,15 +1988,17 @@ export function createToolHandlers(
       const skipped = listSkipsForWorkstream(db, workstreamId).some(
         (skip) => skip.kind !== SkipKind.Question,
       );
-      if (!skipped)
+      if (!skipped && unassumedQuestionOf(db, workstreamId) === undefined)
         return Promise.resolve({
           ok: false,
-          message: 'Nothing was skipped in this run; finish the step or hand off.',
+          message:
+            'Nothing was skipped and no question is open without an option to go ahead with; finish the step or hand off.',
         });
       away.block(input.reason);
       return Promise.resolve({
         ok: true,
-        message: 'The step will end failed when this turn ends.',
+        message:
+          'The run will wait on its branch for the builder; its lane is freed when this turn ends.',
       });
     },
 

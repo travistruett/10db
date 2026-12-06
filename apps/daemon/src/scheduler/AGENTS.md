@@ -40,7 +40,9 @@
   launch write calls `clearParks`, and a park past `CLAIM_PARK_REPORT_MS` (an hour) posts one Inbox line naming
   the runs and the claim.
 - A lane run's claims cover its files in Your folder, so a lane run that is not running and holds claims owes a park
-  (`owed-park.ts` `owedPark`: database only; reasons failed, cancelled, prerequisite, claim_wait, yield, taken). After
+  (`owed-park.ts` `owedPark`: database only; reasons failed, cancelled, prerequisite, claim_wait, yield, taken, held; a run that ended holding only its
+  branch with `held` or `plan_approval` owes `held` when a waiter needs Your folder, and one with `builder_review`
+  is never parked). After
   each tick's launches the park sweep (`createParkSweep`) collects the holders waiting runs need (`awaitedClaims`
   and this tick's claim conflicts) and starts `parkLane` for each owed run in the background under the task's
   `keptWork.parking` gate, which holds the task's launches until the park ends. A `held` park keeps its claims and is

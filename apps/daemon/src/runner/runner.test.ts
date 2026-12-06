@@ -3939,17 +3939,15 @@ describe('a step that ends with changes in its claims', () => {
           commit('op-retry-0001', ['src/api/a.txt']),
           // An untracked secret in the run's area, which no take-out may commit or remove.
           write('src/api/.env.local', 'API_KEY=kept-out'),
-          // Skipped, sent out to the network, so the step can say it was blocked.
+          // Skipped, sent out to the network; the session is then refused, so the run fails.
           { do: 'tool', toolName: 'Bash', input: { command: 'curl -s https://example.com' } },
-          { do: 'mcp', tool: 'report_blocked', args: { reason: 'The checks could not start.' } },
-          turn,
+          { do: 'billing_refused', message: 'The account is out of credit.' },
         ],
         [
           write('src/api/b.txt'),
           commit('op-retry-0002', ['src/api/b.txt']),
           { do: 'tool', toolName: 'Bash', input: { command: 'curl -s https://example.com' } },
-          { do: 'mcp', tool: 'report_blocked', args: { reason: 'The checks could not start.' } },
-          turn,
+          { do: 'billing_refused', message: 'The account is out of credit.' },
         ],
         [turn],
       ],
@@ -3987,7 +3985,7 @@ describe('a step that ends with changes in its claims', () => {
     engine.launch(workstream.id);
     await engine.runner.idle();
     await engine.jobs.idle();
-    expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'blocked' });
+    expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'session_failed' });
     // A failed run's branch holds its work, so no sweep takes it.
     await sweepLandedLaneBranches(sweeper, engine.project.id);
     expect(laneRefs()).toBe(`refs/heads/${lane}`);
@@ -4023,7 +4021,7 @@ describe('a step that ends with changes in its claims', () => {
 
     // The retried run fails again: both its commits are on its branch, and neither file stays.
     await retry(workstream.id);
-    expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'blocked' });
+    expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'session_failed' });
     expect(repoGit('rev-parse', 'HEAD')).toBe(builders);
     expect([inFolder('src/api/a.txt'), inFolder('src/api/b.txt')]).toEqual([false, false]);
     const second = repoGit('rev-parse', lane);
@@ -4090,8 +4088,7 @@ describe('a step that ends with changes in its claims', () => {
   it("a failed run's take-out leaves another unfinished lane's committed file in Your folder", async () => {
     const blocked = [
       { do: 'tool', toolName: 'Bash', input: { command: 'curl -s https://example.com' } },
-      { do: 'mcp', tool: 'report_blocked', args: { reason: 'The checks could not start.' } },
-      turn,
+      { do: 'billing_refused', message: 'The account is out of credit.' },
     ] as const;
     engine = await createTestEngine({
       Alpha: [
@@ -4117,7 +4114,7 @@ describe('a step that ends with changes in its claims', () => {
     engine.launch(alpha.id);
     await engine.runner.idle();
     await engine.jobs.idle();
-    expect(ws(alpha.id)).toMatchObject({ state: 'FAILED', failureKind: 'blocked' });
+    expect(ws(alpha.id)).toMatchObject({ state: 'FAILED', failureKind: 'session_failed' });
     // Beta commits on its lane, then stays unfinished with its file in Your folder and no claim over
     // it, as a run sent back to the queue is.
     const beta = engine.addTask('Beta', ['api'], [], { flow: 'quick' }).workstream;
@@ -4163,8 +4160,7 @@ describe('a step that ends with changes in its claims', () => {
   it("a step is not sent back for another unfinished lane's committed file in its area", async () => {
     const blocked = [
       { do: 'tool', toolName: 'Bash', input: { command: 'curl -s https://example.com' } },
-      { do: 'mcp', tool: 'report_blocked', args: { reason: 'The checks could not start.' } },
-      turn,
+      { do: 'billing_refused', message: 'The account is out of credit.' },
     ] as const;
     engine = await createTestEngine({
       Alpha: [
@@ -4190,7 +4186,7 @@ describe('a step that ends with changes in its claims', () => {
     engine.launch(alpha.id);
     await engine.runner.idle();
     await engine.jobs.idle();
-    expect(ws(alpha.id)).toMatchObject({ state: 'FAILED', failureKind: 'blocked' });
+    expect(ws(alpha.id)).toMatchObject({ state: 'FAILED', failureKind: 'session_failed' });
     // Beta commits on its lane, then stays unfinished with its file in Your folder and no claim over
     // it, as a run sent back to the queue is.
     const beta = engine.addTask('Beta', ['api'], [], { flow: 'quick' }).workstream;
@@ -4232,8 +4228,7 @@ describe('a step that ends with changes in its claims', () => {
           write('src/api/a.txt'),
           commit('op-hold-0001', ['src/api/a.txt']),
           { do: 'tool', toolName: 'Bash', input: { command: 'curl -s https://example.com' } },
-          { do: 'mcp', tool: 'report_blocked', args: { reason: 'The checks could not start.' } },
-          turn,
+          { do: 'billing_refused', message: 'The account is out of credit.' },
         ],
       ],
       Beta: [[write('src/api/new.txt'), commit('op-hold-0002', ['src/api/new.txt']), turn]],
@@ -4256,7 +4251,7 @@ describe('a step that ends with changes in its claims', () => {
     );
     engine.launch(alpha.id);
     await engine.runner.idle();
-    expect(ws(alpha.id)).toMatchObject({ state: 'FAILED', failureKind: 'blocked' });
+    expect(ws(alpha.id)).toMatchObject({ state: 'FAILED', failureKind: 'session_failed' });
     let refused: unknown = null;
     try {
       engine.launch(beta.id);
@@ -4362,14 +4357,9 @@ describe('a step that ends with changes in its claims', () => {
   // no_claim=the card's answers act correctly on the newest run (batch-card tests cover those)
   it("folds every failed run of a task into the task's one failed card, which closes when a later run finishes", async () => {
     const blocked = [
-      // Skipped, sent out to the network, so the step can say it was blocked.
+      // Skipped, sent out to the network; the session is then refused, so the run fails.
       { do: 'tool' as const, toolName: 'Bash', input: { command: 'curl -s https://example.com' } },
-      {
-        do: 'mcp' as const,
-        tool: 'report_blocked',
-        args: { reason: 'The checks could not start.' },
-      },
-      turn,
+      { do: 'billing_refused' as const, message: 'The account is out of credit.' },
     ];
     // Each run's first session reads the book's first script, so the book changes before the run that works.
     const book: FakeScriptBook = { Alpha: [blocked] };

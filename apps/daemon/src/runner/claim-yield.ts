@@ -1,4 +1,10 @@
-import { ClaimKind, type InboxItemId, type WorkstreamId, WorkstreamState } from '@10db/contracts';
+import {
+  ClaimKind,
+  endedOnBranch,
+  type InboxItemId,
+  type WorkstreamId,
+  WorkstreamState,
+} from '@10db/contracts';
 import {
   activeClaims,
   getProject,
@@ -219,11 +225,13 @@ export async function yieldClaimsWhileWaiting(
 ): Promise<boolean> {
   const db = deps.state.db;
   const waiting = (row: WorkstreamRow): boolean =>
-    row.state === WorkstreamState.WaitingHuman &&
     row.currentSessionId === null &&
-    // A run held on a red base waits on the card the same way; the base fix may need its areas.
-    (row.nextAction.kind === 'answer' || row.nextAction.kind === 'base_red') &&
-    row.nextAction.inboxId === inboxId;
+    (row.state === WorkstreamState.WaitingHuman
+      ? // A run held on a red base waits on the card the same way; the base fix may need its areas.
+        (row.nextAction.kind === 'answer' || row.nextAction.kind === 'base_red') &&
+        row.nextAction.inboxId === inboxId
+      : // A run that ended holding only its branch waits on its one card.
+        endedOnBranch(row) && 'inboxId' in row.nextAction && row.nextAction.inboxId === inboxId);
   const before = getWorkstreamRow(db, id);
   if (!waiting(before) || passHoldingTask(db, getTask(db, before.taskId))) return false;
   // A run with commits on its lane branch has unlanded work in the folder, under its claims.

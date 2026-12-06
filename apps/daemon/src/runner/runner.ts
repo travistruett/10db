@@ -25,6 +25,8 @@ import {
   type WatchpointDetail,
   effectiveWatchpoints,
   type EvidenceDto,
+  AssumptionOutcome,
+  HoldCause,
   ConflictError,
   currentStep,
   EventType,
@@ -140,6 +142,7 @@ import {
   getEvidence,
   BUILDER_HANDLE,
   getInboxItem,
+  settleAssumption,
   getPersona,
   getJudgeConfig,
   getProject,
@@ -373,6 +376,8 @@ import {
   accountAgentOf,
 } from '../environment';
 import { createPassGitSession, type Git } from '../git';
+import { unassumedQuestionOf } from '../assumptions';
+import { holdOnBranch, raiseHeldCard } from './branch-hold';
 import { claimedChanges as claimedChangesOf, yieldClaimsWhileWaiting } from './claim-yield';
 import {
   anotherWritersRound,
@@ -985,6 +990,12 @@ type Outcome =
   | {
       readonly kind: 'parked';
       readonly inboxId: InboxItemId;
+      readonly providerSessionId: string | null;
+    }
+  | {
+      /** The step reported it can't go on without the builder (a skipped call, a one-way-door question). */
+      readonly kind: 'blocked';
+      readonly reason: string;
       readonly providerSessionId: string | null;
     }
   | {
@@ -3306,6 +3317,73 @@ export function createRunner(opts: RunnerOptions): Runner {
       );
   }
 
+  /**
+   * A step that reported it can't go on ends its turn holding only its branch. An open one-way-door
+   * question is the card it waits on; with none, a held card says why and lists the skipped calls. A
+   * question already answered sends the run straight back with the answer, as `park` does.
+   */
+  function holdBlocked(
+    id: WorkstreamId,
+    fence: number,
+    outcome: Extract<Outcome, { kind: 'blocked' }>,
+  ): void {
+    const afterCommit = opts.state.write((ctx) => {
+      const run = getWorkstreamRow(ctx.tx, id);
+      const question = unassumedQuestionOf(ctx.tx, id);
+      const card = question === undefined ? undefined : getInboxItem(ctx.tx, question.inboxId);
+      if (question !== undefined && card?.answer != null) {
+        // The answer landed before the turn ended: it is delivered, not held.
+        if (run.state === S.Running || run.state === S.HandingOff)
+          transitionWorkstream(ctx, id, {
+            to: S.WaitingHuman,
+            fence,
+            reason: `answered ${card.id}`,
+          });
+        transitionWorkstream(ctx, id, {
+          to: S.Queued,
+          fence,
+          patch: {
+            nextAction: {
+              kind: 'answer',
+              inboxId: card.id,
+              providerSessionId: outcome.providerSessionId,
+            },
+          },
+          reason: 'answered while ending its turn',
+        });
+        clearLease(ctx, id);
+        settleAssumption(ctx, question.id, {
+          outcome: AssumptionOutcome.Delivered,
+          answer: card.answer.choice,
+          changeTaskId: null,
+        });
+        return null;
+      }
+      const next: NextAction =
+        question === undefined
+          ? {
+              kind: 'held',
+              cause: HoldCause.Blocked,
+              inboxId: raiseHeldCard(ctx, run, outcome.reason).id,
+              providerSessionId: outcome.providerSessionId,
+            }
+          : {
+              kind: 'held',
+              cause: HoldCause.OneWayDoor,
+              inboxId: question.inboxId,
+              providerSessionId: outcome.providerSessionId,
+            };
+      return holdOnBranch(
+        { state: opts.state, git: opts.git, logger: opts.logger },
+        ctx,
+        id,
+        fence,
+        { next, reason: outcome.reason.slice(0, 200) },
+      );
+    });
+    afterCommit?.();
+  }
+
   /** Back to the queue with the next action as it was, and the lease released. */
   const taskTitleOf = (workstreamId: WorkstreamId): string =>
     getTask(db, getWorkstreamRow(db, workstreamId).taskId).title;
@@ -3491,6 +3569,9 @@ export function createRunner(opts: RunnerOptions): Runner {
       }
       case 'parked':
         park(id, ctl.fence, outcome.inboxId, outcome.providerSessionId);
+        return;
+      case 'blocked':
+        holdBlocked(id, ctl.fence, outcome);
         return;
       case 'closed':
         // Only a pass task's session closes; one that is no longer a page's is retried as after a crash.
@@ -6179,11 +6260,10 @@ export function createRunner(opts: RunnerOptions): Runner {
             // hold, a builder message or a stop has the turn end as it would.
             if (ctl.blockedReason !== null) {
               // The reason is the session's own: a skip let it report, but need not be its cause. The
-              // skipped calls go on the failed card's detail (`blockedEvidence`), folded behind a link.
+              // run ends holding its branch, and the skipped calls go on its held card.
               st.outcome = {
-                kind: 'refused',
-                failure: WorkstreamFailure.Blocked,
-                message: `The ${step.role} step stopped and reported it was blocked: ${ctl.blockedReason.replace(/[\s.]+$/, '')}.`,
+                kind: 'blocked',
+                reason: `The ${step.role} step stopped and reported it was blocked: ${ctl.blockedReason.replace(/[\s.]+$/, '')}.`,
                 providerSessionId: st.providerSessionId,
               };
               await handle.stop();
