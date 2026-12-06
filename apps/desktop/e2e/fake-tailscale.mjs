@@ -6,7 +6,10 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const FAKE_FQDN = 'mac.e2e.ts.net';
-const STATE = join(import.meta.dirname, '..', 'test-results', 'fake-tailscale-serve.json');
+// Each e2e daemon names its own file; without one the mapping is kept in test-results.
+const STATE =
+  process.env.E2E_FAKE_TAILSCALE_STATE ??
+  join(import.meta.dirname, '..', 'test-results', 'fake-tailscale-serve.json');
 
 function readServe() {
   try {
