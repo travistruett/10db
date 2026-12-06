@@ -3007,7 +3007,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       cancelNow(id, ctl.fence);
       return 'stop';
     }
-    const planHold: { after: AfterCommit | null } = { after: null };
+    const holdAfter: { after: AfterCommit | null } = { after: null };
     const ended = opts.state.write((ctx) => {
       countFinished(ctx, step);
       // A warning on a watched file reaches here only when no round was left to send the work back with it. A loop
@@ -3064,7 +3064,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           // A plan that would have gone ahead is a card only because the rule asks.
           if (asking && planGate(row.steps, to, false).kind === 'ahead')
             recordRuleMark(ctx, row.projectId, DecisionRule.PlanGoesAhead, RuleMark.SentUp);
-          planHold.after = holdForPlanApproval(
+          holdAfter.after = holdForPlanApproval(
             ctx,
             id,
             ctl.fence,
@@ -3094,7 +3094,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       }
       patchWorkstream(ctx, id, ctl.fence, { steps: stepsAdvanced(ctx, row, -1) });
       if (facts) {
-        waitForBuilder(ctx, id, ctl.fence, row, facts);
+        holdAfter.after = waitForBuilder(ctx, id, ctl.fence, row, facts);
         return { outcome: 'stop' as const, qaSkipped };
       }
       // The workflow has no RUNNING -> DONE edge; a read-only step changed no code, so no second step check.
@@ -3110,7 +3110,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       markDone(ctx, id, ctl.fence, row, doneReason(qaSkipped));
       return { outcome: 'stop' as const, qaSkipped };
     });
-    planHold.after?.();
+    holdAfter.after?.();
     if (ended.qaSkipped)
       opts.logger.info({ workstreamId: id }, 'skipping the QA step: only docs changed');
     if (ended.outcome === 'land') {
@@ -7088,8 +7088,9 @@ export function createRunner(opts: RunnerOptions): Runner {
 
   /**
    * The last step of a task whose project has no gate is done, but nothing has checked it: the
-   * workstream waits for the builder on a `check` card, still holding its claims, with no session and
-   * no lease. Only the builder's answer completes it.
+   * workstream ends holding only its branch on a `check` card, with no session and no lease. Only the
+   * builder's answer completes it. A run on a lane branch keeps its claims (its work is still on the lane);
+   * any other run lets go of them once nothing uncommitted sits under them.
    */
   function waitForBuilder(
     ctx: WriteContext,
@@ -7097,7 +7098,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     fence: number,
     row: WorkstreamRow,
     facts: { baseHead: string; head: string; commits: readonly string[] },
-  ): void {
+  ): AfterCommit {
     const card = raiseBuilderCheck(ctx, {
       workstreamId: id,
       projectId: row.projectId,
@@ -7107,13 +7108,10 @@ export function createRunner(opts: RunnerOptions): Runner {
     });
     if (getWorkstreamRow(ctx.tx, id).state !== S.Verifying)
       transitionWorkstream(ctx, id, { to: S.Verifying, fence, reason: 'steps complete' });
-    transitionWorkstream(ctx, id, {
-      to: S.WaitingHuman,
-      fence,
-      patch: { nextAction: { kind: 'builder_review', inboxId: card.id }, currentSessionId: null },
-      reason: 'no gate command: waiting for the builder to check the work',
+    return holdOnBranch({ state: opts.state, git: opts.git, logger: opts.logger }, ctx, id, fence, {
+      next: { kind: 'builder_review', inboxId: card.id },
+      reason: 'no gate command: waiting on its branch for the builder to check the work',
     });
-    clearLease(ctx, id);
   }
 
   /**
@@ -7174,6 +7172,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     // Shutdown stopped it during the reads (the safety net's included), or a stop cut the acceptance check
     // short: record nothing, and the step ends again.
     if (acceptance === ACCEPTANCE_STOPPED || leavesStateAlone(stopRequested(ctl))) return;
+    const noGateHold: { after: AfterCommit | null } = { after: null };
     const landing = opts.state.write((ctx): 'land' | null => {
       recordEvalCoverage(ctx, id, evalCoverage);
       // Planned again first: a rigor changed while the session ran decides whether a step follows, and a
@@ -7214,7 +7213,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           steps: advanceSteps(net.steps, current.stepIndex, -1, entryFor(ctx, id)),
         });
       if (!lands) {
-        waitForBuilder(ctx, id, ctl.fence, current, facts);
+        noGateHold.after = waitForBuilder(ctx, id, ctl.fence, current, facts);
         return null;
       }
       transitionWorkstream(ctx, id, {
@@ -7227,6 +7226,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       markDone(ctx, id, ctl.fence, current, NO_GATE_VERIFIED_BY_STEPS);
       return null;
     });
+    noGateHold.after?.();
     if (landing === 'land') await landThenDone(id, ctl.fence, NO_GATE_VERIFIED_BY_STEPS);
   }
 
@@ -9074,12 +9074,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (row.state !== S.WaitingHuman || row.currentSessionId !== null) return;
       // The workstream waits for the builder's check, not for this card; only that
       // card's own answer moves it. A Ready pass page waits for the builder's next message.
-      if (
-        row.nextAction.kind === 'builder_review' ||
-        row.nextAction.kind === 'base_red' ||
-        row.nextAction.kind === 'pass_review'
-      )
-        return;
+      if (row.nextAction.kind === 'base_red' || row.nextAction.kind === 'pass_review') return;
       const providerSessionId =
         row.nextAction.kind === 'answer' ? row.nextAction.providerSessionId : null;
       opts.state.write((ctx) =>
@@ -9486,6 +9481,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         // The failure sits on the step the work was sent back to, so a retry restarts it with the note
         // on that step's own model and effort.
         const failedTarget = targetIndex === null ? undefined : row.steps[targetIndex];
+        transitionWorkstream(ctx, id, { to: S.Verifying, fence: null, reason });
         failIn(
           ctx,
           id,
@@ -9526,29 +9522,27 @@ export function createRunner(opts: RunnerOptions): Runner {
         : null;
       if (up?.moved && target?.profileId)
         recordProfileOutcome(ctx, target.profileId, { firstPass: false, escalated: true });
-      transitionWorkstream(ctx, id, {
-        to: S.Queued,
-        fence: null,
-        patch: {
-          nextAction: { kind: 'fix', evidenceId: evidence.id, providerSessionId: null },
-          attempt,
-          ...(up && target && targetIndex !== null
-            ? {
-                steps: sendBackSteps(
-                  row.steps,
-                  row.stepIndex,
-                  targetIndex,
-                  up.step,
-                  entryFor(ctx, id),
-                ),
-                stepIndex: targetIndex,
-                model: up.step.model,
-                effort: up.step.effort,
-              }
-            : {}),
-        },
-        reason: 'the builder sent the work back',
-      });
+      // The step that did the work takes the note, on its escalated profile: the run is held, so its steps
+      // are patched first and `requeueHeld` queues it, or carries it into a new batch, with them.
+      if (up && target && targetIndex !== null)
+        patchWorkstream(ctx, id, null, {
+          steps: sendBackSteps(row.steps, row.stepIndex, targetIndex, up.step, entryFor(ctx, id)),
+          stepIndex: targetIndex,
+          model: up.step.model,
+          effort: up.step.effort,
+        });
+      const released = requeueHeld(
+        heldDeps,
+        ctx,
+        id,
+        carryingUndelivered(ctx.tx, id, {
+          kind: 'fix',
+          evidenceId: evidence.id,
+          providerSessionId: null,
+        }),
+        'the builder sent the work back',
+        attempt,
+      );
       if (target && targetIndex !== null)
         ctx.emit({
           type: EventType.StepChanged,
@@ -9556,10 +9550,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           entityId: id,
           data: { stepIndex: targetIndex, role: target.role, sentBackBy: 'builder' },
         });
-      clearLease(ctx, id);
-      return () => {
-        opts.onLaneFreed();
-      };
+      return released;
     },
   };
   return runner;

@@ -91,10 +91,10 @@ export function checkedCommits(db: DbReader, workstreamId: WorkstreamId): string
   return Array.isArray(commits) ? commits.filter((c) => typeof c === 'string') : [];
 }
 
-/** True while the workstream waits on its check card: no session, no lane, only the builder can move it. */
+/** True while the workstream is held on its check card: no session, no lane, only the builder can move it. */
 export function waitsForCheck(row: WorkstreamRow): boolean {
   return (
-    row.state === WorkstreamState.WaitingHuman &&
+    row.state === WorkstreamState.Held &&
     row.currentSessionId === null &&
     row.nextAction.kind === 'builder_review'
   );
