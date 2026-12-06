@@ -50,14 +50,14 @@ export function unlandedRuns(db: DbReader, root: BatchDto): WorkstreamId[] {
 /**
  * Whether the required checks were green on the head that merged, from the read made with the merge.
  * Failing or cancelled checks never read green. A passing read counts only when it was of the merged
- * head. Pending or unread checks are not green: a merge that bypassed them, or auto-merge, is no proof
- * they passed. A base with no required checks says nothing.
+ * head. Pending checks are not green: a merge that bypassed them, or auto-merge, is no proof they
+ * passed. Checks that could not be read, or a base with none required, say nothing.
  */
 export function requiredGreenOf(
   required: RequiredChecksDto | null,
   input: { readonly headSha: string },
 ): boolean | null {
-  if (required === null) return false;
+  if (required === null) return null;
   switch (required.state) {
     case RequiredChecksState.Failing:
     case RequiredChecksState.Cancelled:
@@ -145,7 +145,11 @@ async function workTipOfRun(
     return workTipOf(() => ownWork(deps, row, checkout, base));
   }
   const repoPath = getProject(deps.db, row.projectId).repoPath;
-  return workTipOf(() => runCommits(deps, row, repoPath, base, headSha));
+  const read = await workTipOf(() => runCommits(deps, row, repoPath, base, headSha));
+  // No own commit found for a run a review approved at a commit: the work is unknown, not absent.
+  if (read.workTip === null && reviewReadingOf(row.steps).approvedSha !== null)
+    return { workTip: null, unreadable: true };
+  return read;
 }
 
 /** How long after it shipped a merged pull request is still read for a landing it has no row for. */

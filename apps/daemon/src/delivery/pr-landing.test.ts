@@ -25,7 +25,7 @@ describe('requiredGreenOf', () => {
     expect(requiredGreenOf(read(RequiredChecksState.Pending), input)).toBe(false);
     expect(requiredGreenOf(read(RequiredChecksState.Failing), input)).toBe(false);
     expect(requiredGreenOf(read(RequiredChecksState.Cancelled), input)).toBe(false);
-    expect(requiredGreenOf(null, input)).toBe(false);
+    expect(requiredGreenOf(null, input)).toBeNull();
     expect(requiredGreenOf(read(RequiredChecksState.None), input)).toBeNull();
   });
 });
