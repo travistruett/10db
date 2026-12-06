@@ -411,28 +411,27 @@ describe('a batch that ended while the daemon was down', () => {
 
 describe('what keeps the checkout where it is', () => {
   it('a workstream RUNNING in the project when the batch is abandoned', async () => {
-    for (const state of ['RUNNING'] as const) {
-      h = createDeliveryHarness();
-      const batch = await openBatch('ABANDONED');
-      const other = h.addTask('Elsewhere', { areas: ['ui'] });
-      const ws = h.state.write((c) =>
-        insertWorkstream(c, other.id, { first: { model: 'claude-sonnet-5-5', effort: 'medium' } }),
-      );
-      h.settle(ws.id, state);
-      await endLive(batch, 'ABANDONED');
-      expect.soft(where().branch, state).toBe(batch.branch);
-      expect
-        .soft(
-          h
-            .cards()
-            .filter((c) => c.title.startsWith('Your checkout'))
-            .map((c) => c.title),
-          state,
-        )
-        .toEqual([
-          `Your checkout stays on ${batch.branch ?? ''}: work is running in ${h.project.name}`,
-        ]);
-    }
+    const state = 'RUNNING';
+    h = createDeliveryHarness();
+    const batch = await openBatch('ABANDONED');
+    const other = h.addTask('Elsewhere', { areas: ['ui'] });
+    const ws = h.state.write((c) =>
+      insertWorkstream(c, other.id, { first: { model: 'claude-sonnet-5-5', effort: 'medium' } }),
+    );
+    h.settle(ws.id, state);
+    await endLive(batch, 'ABANDONED');
+    expect.soft(where().branch, state).toBe(batch.branch);
+    expect
+      .soft(
+        h
+          .cards()
+          .filter((c) => c.title.startsWith('Your checkout'))
+          .map((c) => c.title),
+        state,
+      )
+      .toEqual([
+        `Your checkout stays on ${batch.branch ?? ''}: work is running in ${h.project.name}`,
+      ]);
   });
 
   it('its branch checked out in another worktree, which git would refuse to check out twice', async () => {

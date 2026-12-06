@@ -711,7 +711,7 @@ describe('finishSignOff', () => {
     }
   });
 
-  it('refuses a run whose session is live or taken over, and writes nothing', () => {
+  it('refuses a run whose session is live, and writes nothing', () => {
     for (const { from, path } of [{ from: 'RUNNING', path: [S.Starting, S.Running] }]) {
       const run = runIn(path);
       expect

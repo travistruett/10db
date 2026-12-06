@@ -244,8 +244,8 @@ plus `created_at` and `updated_at`.
 ### 5.1 States
 
 ```
-QUEUED → STARTING → RUNNING ⇄ HANDING_OFF → VERIFYING → DONE
-side: WAITING_HUMAN · PAUSED_LIMIT · RECOVERING · TAKEN_OVER · FAILED · CANCELLED
+QUEUED → STARTING → RUNNING → VERIFYING → DONE (a RUNNING run asked to hand off carries a flag)
+side: WAITING_HUMAN · PAUSED_LIMIT · FAILED · CANCELLED (recovery goes back to QUEUED)
 QUEUED ⇄ HELD (a queued run that has not run, set aside by the builder; built)
 ```
 
@@ -313,7 +313,7 @@ Handoff contents:
   3. When the terminal exits, the builder clicks "hand back".
   4. 10db reconciles git state.
   5. Managed mode resumes.
-- **Recovery** (state `RECOVERING`):
+- **Recovery** (the run goes back to `QUEUED`):
   1. Fence off orphaned processes.
   2. Reconcile git status and HEAD.
   3. Find the last acknowledged tool operation.

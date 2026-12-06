@@ -3490,7 +3490,7 @@ export function createRunner(opts: RunnerOptions): Runner {
 
   function requeue(id: WorkstreamId, ctl: Control, pausedFor: string, queuedFor: string): void {
     opts.state.write((ctx) => {
-      // The state machine has no shorter way back to the queue.
+      // Going back to the queue by way of PAUSED_LIMIT keeps the pause on the run's record.
       transitionWorkstream(ctx, id, { to: S.PausedLimit, fence: ctl.fence, reason: pausedFor });
       transitionWorkstream(ctx, id, { to: S.Queued, fence: ctl.fence, reason: queuedFor });
       clearLease(ctx, id);

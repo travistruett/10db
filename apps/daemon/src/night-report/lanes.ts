@@ -12,6 +12,8 @@ const ACTIVE: ReadonlySet<string> = new Set([
   WorkstreamState.Starting,
   WorkstreamState.Running,
   WorkstreamState.Verifying,
+  // Replayed events from before the upgrade still name this state, which a run now holds as a flag on RUNNING.
+  'HANDING_OFF',
 ]);
 
 /** Waits no free lane could fix: something else has to happen first. */
