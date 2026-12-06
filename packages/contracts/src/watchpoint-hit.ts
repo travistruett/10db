@@ -2,8 +2,16 @@ import { z } from 'zod';
 import { EvalDefinitionHit } from './eval-definition-change';
 import { BatchId } from './ids';
 
-/** How loudly a watchpoint tells the builder: shown in the task, asked about in the Inbox, or held before merge. */
-export const WatchpointLoudness = { Show: 'show', Ask: 'ask', Hold: 'hold' } as const;
+/**
+ * How loudly a watchpoint tells the builder: shown in the task, checked by a fresh reviewer who raises a card only when
+ * it doubts, asked about in the Inbox, or held before merge.
+ */
+export const WatchpointLoudness = {
+  Show: 'show',
+  Review: 'review',
+  Ask: 'ask',
+  Hold: 'hold',
+} as const;
 export type WatchpointLoudness = (typeof WatchpointLoudness)[keyof typeof WatchpointLoudness];
 
 /**
@@ -108,6 +116,35 @@ export const WatchpointRead = z.object({
 });
 export type WatchpointRead = z.infer<typeof WatchpointRead>;
 
+/** What a fresh reviewer made of a hit; `unavailable` is a reviewer that could not answer, never a model's choice. */
+export const ReviewerVerdict = {
+  Clean: 'clean',
+  Doubt: 'doubt',
+  OneWayDoor: 'one_way_door',
+  Unavailable: 'unavailable',
+} as const;
+export type ReviewerVerdict = (typeof ReviewerVerdict)[keyof typeof ReviewerVerdict];
+
+/** The most characters of a reviewer's reason and notes a reading keeps. */
+export const MAX_REVIEWER_REASON = 400;
+export const MAX_REVIEWER_NOTES = 2000;
+
+/** A reviewer's answer: its verdict, a one-line reason, and for a doubt or a one-way door what it saw. */
+export const ReviewerAnswer = z.object({
+  verdict: z.enum(ReviewerVerdict),
+  reason: z.string().min(1).max(MAX_REVIEWER_REASON),
+  notes: z.string().max(MAX_REVIEWER_NOTES).optional(),
+});
+export type ReviewerAnswer = z.infer<typeof ReviewerAnswer>;
+
+/** The reviewer's answer on one hit of a watchpoint set to Review, kept on the reading. */
+export const WatchpointReview = ReviewerAnswer.extend({
+  key: z.string(),
+  /** The account and model that answered; absent when no session started. */
+  by: z.object({ account: z.string(), model: z.string() }).optional(),
+});
+export type WatchpointReview = z.infer<typeof WatchpointReview>;
+
 /**
  * A watchpoint's question as the judge answered it in shadow: the files whose hunks it read (of those its globs cover
  * and no line settled), how many more it was not shown, and the probability of yes, null when no answer came.
@@ -134,6 +171,8 @@ export const WatchpointDetail = z.object({
   shadow: z.array(WatchpointShadow).optional(),
   /** The judge's read of each hit, when one was taken; absent on a row from before reads. */
   reads: z.array(WatchpointRead).optional(),
+  /** The fresh reviewer's answer on each hit of a watchpoint set to Review; absent on a row from before reviewers. */
+  reviews: z.array(WatchpointReview).optional(),
 });
 export type WatchpointDetail = z.infer<typeof WatchpointDetail>;
 
@@ -192,6 +231,8 @@ export const WatchpointCardDetail = z.object({
       label: z.string(),
       /** What the judge read of the hit, when it was read. */
       verdict: z.enum(WatchpointReadVerdict).optional(),
+      /** Set when a fresh reviewer passed the hit to the builder: what it made of it, with its reason and notes. */
+      review: ReviewerAnswer.optional(),
       /** The hash of the diff the card showed; Merge approves that diff only. */
       hash: z.string().optional(),
     }),

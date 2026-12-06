@@ -50,6 +50,7 @@ import {
   WatchpointFileStatus,
   WatchpointLoudness,
   WatchpointReadVerdict,
+  ReviewerVerdict,
   YourMcpSource,
   yourMcpServerKey,
   AccountCardChoice,
@@ -5253,6 +5254,64 @@ describe('a worktree batch two tasks share', () => {
     expect(looks().map((item) => item.detail)).toMatchObject([
       { watchpoints: [{ key: 'clean', label: 'clean' }] },
     ]);
+  });
+
+  it("a Review hit a fresh reviewer cleared is a notice with its reason, and one it doubted or could not answer is the Ask card with the reviewer's words", async () => {
+    engine = await createTestEngine({});
+    const { workstream } = engine.addTask('Alpha', ['api']);
+    const task = getTask(engine.store.db, workstream.taskId);
+    const hit = (key: string): WatchpointHit => ({
+      watchpoint: {
+        key,
+        label: key,
+        why: 'why',
+        guidance: 'check',
+        loudness: WatchpointLoudness.Review,
+      },
+      files: [
+        {
+          path: `src/api/${key}.ts`,
+          status: WatchpointFileStatus.Added,
+          added: 1,
+          removed: 0,
+          patch: '',
+          clipped: false,
+        },
+      ],
+    });
+    const announce = (reviews: { key: string; verdict: ReviewerVerdict; reason: string }[]) => {
+      engine.state.write((ctx) => {
+        announceWatchpointReading(ctx, {
+          workstreamId: workstream.id,
+          projectId: engine.project.id,
+          taskId: task.id,
+          taskTitle: task.title,
+          detail: { hits: reviews.map((r) => hit(r.key)), reviews, head: 'h', skipped: null },
+          landing: null,
+        });
+      });
+    };
+    const looks = () =>
+      listInbox(engine.store.db, {}).filter((item) => item.kind === InboxKind.Watchpoint);
+
+    announce([{ key: 'tidy', verdict: ReviewerVerdict.Clean, reason: 'only adds a file' }]);
+    expect(looks()).toEqual([]);
+    expect(noticesPosted(engine.store.db)).toMatchObject([
+      { key: `watchpoint:${workstream.id}`, line: 'Alpha touched tidy' },
+    ]);
+
+    announce([
+      { key: 'tidy', verdict: ReviewerVerdict.Clean, reason: 'only adds a file' },
+      { key: 'risky', verdict: ReviewerVerdict.Doubt, reason: 'drops nothing, but unsure' },
+    ]);
+    expect(looks().map((item) => item.detail)).toMatchObject([
+      { watchpoints: [{ key: 'risky', review: { verdict: ReviewerVerdict.Doubt } }] },
+    ]);
+    expect(looks()[0]?.body).toContain('Reviewer is not sure. drops nothing, but unsure');
+
+    // A reading no reviewer answered fails closed to the same card, and says so.
+    announce([{ key: 'risky', verdict: ReviewerVerdict.Unavailable, reason: 'signed out' }]);
+    expect(looks()[0]?.body).toContain("The reviewer couldn't answer: signed out");
   });
 
   it('a clean read the builder sent back keeps the read in shadow after its week and raises one card, and the answer acts on it', async () => {

@@ -33,6 +33,12 @@ export {
 } from './notes';
 export { askWatchpointQuestions, questionDiff } from './question';
 export { holdingHits, readWatchpointHits } from './read';
+export {
+  MAX_REVIEWER_PRINCIPLES,
+  ReviewerUnavailableError,
+  reviewWatchpointHits,
+  type ReviewerAsk,
+} from './reviewer';
 export { projectReadActs, watchpointReadRow } from './read-agreement';
 export { applyReadAllowedAnswer } from './read-disagreement-card';
 export type { QuestionCandidates } from './covers';

@@ -153,6 +153,14 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
         loudness: 'ask',
       },
       {
+        key: 'greeting-check',
+        label: 'Greeting Check',
+        why: 'A second pair of eyes on the greeting.',
+        globs: ['src/greeting/**'],
+        guidance: 'Check the file only adds a greeting.',
+        loudness: 'review',
+      },
+      {
         key: 'evals',
         label: 'Evals',
         why: 'A lowered bar hides a regression.',
@@ -457,11 +465,13 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   // check and the hunk, kept with the run.
   const forYou = taskDrawer.getByTestId('for-you');
   await expect(forYou.getByText('For You', { exact: true })).toBeVisible();
-  // An ask watchpoint's fold starts open.
-  await expect(forYou.getByText('Adds the greeting file the gate looks for.')).toBeVisible();
-  await expect(forYou.getByText('✓ A plain text file, as the gate expects.')).toBeVisible();
-  await expect(forYou.getByText('src/greeting/hello.txt')).toBeVisible();
-  await expect(forYou.getByText('added line 1: hello')).toBeAttached();
+  // An ask watchpoint's fold starts open; the Review watchpoint on the same file shows it again beside it.
+  await expect(
+    forYou.getByText('Adds the greeting file the gate looks for.').first(),
+  ).toBeVisible();
+  await expect(forYou.getByText('✓ A plain text file, as the gate expects.').first()).toBeVisible();
+  await expect(forYou.getByText('src/greeting/hello.txt').first()).toBeVisible();
+  await expect(forYou.getByText('added line 1: hello').first()).toBeAttached();
   // Evals sits beside it: the suite the change touched hasn't run since, with its live command to copy.
   const evals = taskDrawer.getByTestId('eval-coverage');
   await expect(evals.getByText('Greeting tone')).toBeVisible();
@@ -594,6 +604,15 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await expect(
     page.getByRole('row', { name: /Greetings/ }).getByText(/^[1-9]\d* files?$/),
   ).toBeVisible();
+  // The project's Review watchpoint says where its hits go.
+  const reviewRow = page.getByRole('row', { name: /Greeting Check/ });
+  await expect(reviewRow.getByRole('radio', { name: 'Review', exact: true })).toBeChecked();
+  await expect(reviewRow.getByTestId('ladder-where')).toContainText(
+    'a fresh reviewer checks it; you get a card only if it doubts',
+  );
+  await reviewRow.screenshot({
+    path: '/Users/travistruett/Agents/scratch/10db/2026-12-05/build/agents/reviewer-rung/review-row.png',
+  });
   await expectAccessible(page, 'project watchpoints, dark');
   await promptsHere.getByText('Off', { exact: true }).click();
   await expect
@@ -604,7 +623,7 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await expect.poll(async () => (await readHere()).some((e) => e.key === 'prompts')).toBe(false);
   // The project page changed only the project's entries: your list is as All Projects left it.
   expect((await readYours()).find((w) => w.key === 'prompts')?.loudness).toBe('ask');
-  expect((await readHere()).map((e) => e.key)).toEqual(['greetings', 'evals']);
+  expect((await readHere()).map((e) => e.key)).toEqual(['greetings', 'greeting-check', 'evals']);
   // Later specs run under your list, so it goes back to how it was.
   const restored = await request.put(`${daemonUrl}/settings/watchpoints`, {
     headers: watchAuth,
@@ -745,8 +764,8 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await whatToChange.press('Escape');
   await expect(whatToChange).toBeHidden();
   await expect(page.getByRole('button', { name: 'Send Back', exact: true })).toBeFocused();
-  await expect(page.getByText('Adds the greeting file the gate looks for.')).toBeVisible();
-  await expect(page.getByText('added line 1: hello')).toBeAttached();
+  await expect(page.getByText('Adds the greeting file the gate looks for.').first()).toBeVisible();
+  await expect(page.getByText('added line 1: hello').first()).toBeAttached();
   await page.getByRole('button', { name: 'Looks Right', exact: true }).click();
   await expect(lookTitle).toHaveCount(0);
   const looked = await request.get(`${daemonUrl}/projects/${projectId}/knowledge`, {
@@ -759,6 +778,19 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     .parse(await looked.json())
     .items.map((item) => `${item.question} ${item.choice}`);
   expect(lookedAt).toContain(`Did the changes to Greetings in «${TASK}» look right? Looks right`);
+
+  // The cleared hit is in Activity with the reviewer's reason.
+  await page.goto(`/factory?project=${projectId}`);
+  await page.getByRole('button', { name: 'Activity', exact: true }).click();
+  const cleared = page
+    .getByRole('dialog', { name: 'Activity' })
+    .getByRole('button', { name: /touched .*Greeting Check/ });
+  await expect(cleared).toBeVisible();
+  await cleared.click();
+  await expect(page.getByText('Reviewer: clean. Only adds a greeting file.')).toBeVisible();
+  await page.screenshot({
+    path: '/Users/travistruett/Agents/scratch/10db/2026-12-05/build/agents/reviewer-rung/review-cleared.png',
+  });
 
   // A locked card's reason is reachable from the keyboard, not only on hover.
   await open(page, 'Board');

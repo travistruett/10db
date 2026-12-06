@@ -36,7 +36,8 @@ export function readVerdict(input: {
   readonly floor: number;
 }): WatchpointReadVerdict | null {
   if (input.loudness === WatchpointLoudness.Hold) return WatchpointReadVerdict.Hold;
-  if (input.loudness === WatchpointLoudness.Show) return null;
+  if (input.loudness === WatchpointLoudness.Show || input.loudness === WatchpointLoudness.Review)
+    return null;
   if (!input.asked) return WatchpointReadVerdict.Unread;
   if (!input.answered || input.partial) return WatchpointReadVerdict.Doubt;
   const { meets, destructive, floor } = input;
@@ -227,7 +228,9 @@ export async function readWatchpointHits(
     hits.flatMap((hit): Promise<WatchpointRead>[] => {
       const key = hit.watchpoint.key;
       switch (hit.watchpoint.loudness) {
+        // A Review hit is read by a fresh reviewer (`reviewer.ts`), not by the judge.
         case WatchpointLoudness.Show:
+        case WatchpointLoudness.Review:
           return [];
         case WatchpointLoudness.Hold:
           return [

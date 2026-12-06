@@ -160,6 +160,13 @@ function chooseAdapter(): AgentAdapter | ((logger: Logger) => AgentAdapter) {
     const fake = new FakeAdapter(loadFakeScriptBook(env.TENDB_FAKE_SCRIPTS));
     // A Shape conversation on the fake answers deterministically, so the e2e can drive it.
     fake.shapeBehaviour = scriptedShapeBehaviour();
+    // A watchpoint reviewer on the fake answers clean, so the e2e can see a cleared hit; every other question is
+    // left unanswered, as the fake has it.
+    const unanswered = fake.answer;
+    fake.answer = (ask) =>
+      ask.prompt.includes('You are a reviewer with no stake in this work')
+        ? Promise.resolve('{"verdict":"clean","reason":"Only adds a greeting file."}')
+        : unanswered(ask);
     return fake;
   }
   // Through the daemon's own logger: one shared daemon.log, which the live acceptance checks read.
