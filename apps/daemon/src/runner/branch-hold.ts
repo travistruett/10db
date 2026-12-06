@@ -28,19 +28,18 @@ import { yieldClaimsWhileWaiting, type ClaimGit } from './claim-yield';
 import type { AfterCommit } from './runner';
 
 /** The answers of the card a held run waits on. */
-export const HeldChoice = {
+const HeldChoice = {
   RunTheseNow: 'Run These Now',
   SendBack: 'Send Back',
   Cancel: 'Cancel the Task',
 } as const;
-export type HeldChoice = (typeof HeldChoice)[keyof typeof HeldChoice];
 
 /** The detail keys of a held card: the run it holds, and the skipped calls Run These Now approves. */
-export const HELD_RUN_DETAIL = 'heldRun';
-export const HELD_SKIPS_DETAIL = 'skipIds';
+const HELD_RUN_DETAIL = 'heldRun';
+const HELD_SKIPS_DETAIL = 'skipIds';
 
 /** The card's fold key: a run has one live held card. */
-export const heldCardKey = (id: WorkstreamId): string => `held:${id}`;
+const heldCardKey = (id: WorkstreamId): string => `held:${id}`;
 
 export interface BranchHoldDeps {
   readonly state: StateStore;
@@ -121,6 +120,16 @@ export function raiseHeldCard(ctx: WriteContext, run: WorkstreamRow, reason: str
       { label: HeldChoice.Cancel, description: 'Stop the task' },
     ],
     recommendation: null,
+    brief: {
+      happened: `${task.title} stopped and is held on its branch.`.slice(0, 200),
+      yours:
+        'Only you can say whether a call 10db skipped runs: 10db never guesses at a call that crosses a limit.',
+      did: [
+        'Kept the work on its branch and freed its lane.',
+        ...(skipIds.length === 0 ? [] : ['Listed the calls it skipped.']),
+      ],
+      ifLeft: 'The task stays held here until you answer.',
+    },
     detail: { [HELD_RUN_DETAIL]: run.id, [HELD_SKIPS_DETAIL]: skipIds },
     foldKey: heldCardKey(run.id),
   });
