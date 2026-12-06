@@ -1,19 +1,14 @@
 import {
   BuilderOwns,
-  CARD_RESOLUTION,
   clipText,
-  InboxState,
   TaskId,
   Urgency,
   WorkstreamId,
-  type CardResolution,
   type InboxItemDto,
   type ProjectId,
 } from '@10db/contracts';
 import {
   findOpenByFoldKey,
-  getInboxItem,
-  updateInboxItem,
   type DbReader,
   type EndedPrerequisite,
   type Json,
@@ -24,12 +19,13 @@ import { CardTier, decidedByBuilder } from './card-tier';
 import {
   CAUSE_LINES_SHOWN,
   CAUSE_SYMPTOMS,
+  causeSymptomsOf,
   withCauseOptions,
   withHoldingUp,
   type CauseSymptoms,
 } from './cause-detail';
 import { FAILED_CARD_KEY_PREFIX } from './failed-card';
-import { flagCard } from './service';
+import { flagCard, resolveCard } from './service';
 
 /** The fold key prefix of every ended-prerequisite card. */
 export const ENDED_PREREQUISITE_KEY_PREFIX = 'prerequisite-ended:';
@@ -59,7 +55,7 @@ const runKey = (runId: WorkstreamId): string => `stuck:run:${runId}`;
 /**
  * Raises, in the caller's write, the one card for a prerequisite that ended: its title counts the tasks
  * waiting, its body lists them ("Holding up") and its answers are the cause answers. A repeat that says
- * the same changes nothing, so the pass may call it on every look.
+ * the same changes nothing, so the pass may call it on every look; one that says more updates the card.
  */
 export function raiseEndedPrerequisiteCard(
   ctx: WriteContext,
@@ -68,11 +64,16 @@ export function raiseEndedPrerequisiteCard(
   const { ended } = input;
   const count = ended.waiting.length;
   const name = ended.prerequisite.title;
+  const key = endedPrerequisiteKey(ended.prerequisite.id);
+  // A line keeps the time it was first listed, so a repeat that says the same writes nothing.
+  const earlier = causeSymptomsOf(findOpenByFoldKey(ctx.tx, input.projectId, key)?.detail);
+  const listedAt = (runKeyOf: string): string =>
+    earlier?.lines.find((l) => l.key === runKeyOf)?.at ?? ctx.now;
   const symptoms: CauseSymptoms = {
     keys: ended.waiting.map((w) => runKey(w.runId)),
     lines: ended.waiting
       .slice(0, CAUSE_LINES_SHOWN)
-      .map((w) => ({ key: runKey(w.runId), line: w.title, at: ctx.now })),
+      .map((w) => ({ key: runKey(w.runId), line: w.title, at: listedAt(runKey(w.runId)) })),
   };
   const detail: Record<string, Json> = {
     [ENDED_PREREQUISITE]: {
@@ -88,7 +89,6 @@ export function raiseEndedPrerequisiteCard(
       : `${name} failed, and its failure card is closed.`,
     detail,
   );
-  const key = endedPrerequisiteKey(ended.prerequisite.id);
   return flagCard(ctx, {
     projectId: input.projectId,
     workstreamId: null,
@@ -108,7 +108,6 @@ export function raiseEndedPrerequisiteCard(
     options: withCauseOptions([], detail),
     detail,
     foldKey: key,
-    refresh: true,
   });
 }
 
@@ -118,13 +117,7 @@ export function closeEndedPrerequisiteCard(
   card: Pick<InboxItemDto, 'id'>,
   reason: string,
 ): void {
-  const item = getInboxItem(ctx.tx, card.id);
-  if (item.state !== InboxState.Open) return;
-  const resolution: CardResolution = { by: '10db', reason };
-  updateInboxItem(ctx, item.id, {
-    state: InboxState.Resolved,
-    detail: { ...item.detail, [CARD_RESOLUTION]: resolution },
-  });
+  resolveCard(ctx, card.id, reason);
 }
 
 /** Whether an open card, the failure card or the ended-prerequisite card, speaks for what waits on the task. */

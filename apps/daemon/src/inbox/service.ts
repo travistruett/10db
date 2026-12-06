@@ -448,6 +448,17 @@ export function rewordCard(
     updateInboxItem(ctx, id, { body, ...card });
 }
 
+/** `InboxService.resolve`'s write, inside the caller's transaction: closes an open card as resolved by 10db. */
+export function resolveCard(ctx: WriteContext, id: InboxItemId, reason: string): InboxItemDto {
+  const item = getInboxItem(ctx.tx, id);
+  if (item.state !== InboxState.Open) return item;
+  const resolution: CardResolution = { by: '10db', reason };
+  return updateInboxItem(ctx, id, {
+    state: InboxState.Resolved,
+    detail: { ...item.detail, [CARD_RESOLUTION]: resolution },
+  });
+}
+
 /** `InboxService.withdraw`'s write, inside the caller's transaction. */
 export function withdrawCard(ctx: WriteContext, id: InboxItemId): void {
   if (getInboxItem(ctx.tx, id).state === InboxState.Open)
@@ -1425,15 +1436,7 @@ export function createInboxService(deps: {
     },
 
     resolve(id, reason) {
-      return deps.state.write((ctx) => {
-        const item = getInboxItem(ctx.tx, id);
-        if (item.state !== InboxState.Open) return item;
-        const resolution: CardResolution = { by: '10db', reason };
-        return updateInboxItem(ctx, id, {
-          state: InboxState.Resolved,
-          detail: { ...item.detail, [CARD_RESOLUTION]: resolution },
-        });
-      });
+      return deps.state.write((ctx) => resolveCard(ctx, id, reason));
     },
 
     redeliver(id) {
