@@ -208,6 +208,8 @@ type AskInput = AskOwner & {
   readonly topic?: string;
   /** Nothing waits on the card, so it offers no "Park the task" choice. */
   readonly noPark?: boolean;
+  /** Runs in the write once a new card exists and before it is routed or drafted, so a draft can read what it adds. */
+  readonly onCreated?: (ctx: WriteContext, card: InboxItemDto) => void;
 };
 
 /** The detail key naming the Plan conversation whose session asked a card. */
@@ -1115,6 +1117,7 @@ export function createInboxService(deps: {
         passPage,
         pendingTriage: judgeCanTriage(ctx.tx),
       });
+      input.onCreated?.(ctx, created);
       return done(
         created,
         created.kind === InboxKind.Question ? deps.onQuestionOpened?.(ctx, created) : undefined,

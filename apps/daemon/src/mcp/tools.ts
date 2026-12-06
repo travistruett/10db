@@ -1,3 +1,4 @@
+import type { InboxItemId } from '@10db/contracts';
 import {
   AreaRole,
   CardDecider,
@@ -701,6 +702,18 @@ export function createToolHandlers(
           );
         const assumed = assumable ? (assume ?? null) : null;
         const signal = new AbortController().signal;
+        const assumption = (inboxId: InboxItemId) => ({
+          projectId: project.id,
+          taskId: away.taskId,
+          workstreamId,
+          category: input.category,
+          topic: input.topic ?? null,
+          question: input.question,
+          options: input.options.map((option) => option.label),
+          assumed,
+          undo: undo === '' ? null : undo,
+          inboxId,
+        });
         const { afterCommit, result } = deps.state.write((ctx) => {
           const raised = deps.inbox.raiseQuestion(ctx, {
             ...card,
@@ -714,19 +727,13 @@ export function createToolHandlers(
             signal,
             foldPerLane: true,
             noPark: assumed !== null,
+            // The row exists before the card is drafted for a stakeholder, whose message reads it.
+            onCreated: (inner, created) => {
+              recordAssumption(inner, assumption(created.id));
+            },
           });
-          recordAssumption(ctx, {
-            projectId: project.id,
-            taskId: away.taskId,
-            workstreamId,
-            category: input.category,
-            topic: input.topic ?? null,
-            question: input.question,
-            options: input.options.map((option) => option.label),
-            assumed,
-            undo: undo === '' ? null : undo,
-            inboxId: raised.item.id,
-          });
+          // A card folded into the lane's open identical one already has its row: this returns it.
+          recordAssumption(ctx, assumption(raised.item.id));
           const out =
             assumed === null
               ? { inboxId: raised.item.id, answer: HOLD_NOTE, note: null, assumed: false }

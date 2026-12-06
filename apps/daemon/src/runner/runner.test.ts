@@ -1140,7 +1140,7 @@ describe('runner', () => {
     });
   });
 
-  it('delivers a live answer to the same session, going STARTING -> RUNNING -> WAITING_HUMAN -> RUNNING', async () => {
+  it('goes STARTING -> RUNNING -> WAITING_HUMAN -> RUNNING in one session when the wait ends', async () => {
     engine = await createTestEngine({
       Alpha: [[askShip, write('src/api/a.txt'), commit('op-live-0001', ['src/api/a.txt']), turn]],
     });

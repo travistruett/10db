@@ -487,7 +487,7 @@ const WEB_JUDGED_SENTENCE =
   "WebSearch and WebFetch go to auto mode's judge, which refuses a fetch that would send the project's code or secrets out; if auto mode isn't running for your model, they wait on a card.";
 
 const CLAUDE_HOSTS_RULE =
-  "A command that reaches a network host outside the project's allowed domains is refused, with no prompt. If you need one, ask the builder with AskUserQuestion.";
+  "A command that reaches a network host outside the project's allowed domains is refused, with no prompt. If you need one, ask with ask_human (category access).";
 
 const READ_INSTRUCTIONS_RULE =
   "Read the repository's agent instructions first: `AGENTS.md`, or `CLAUDE.md` where the repo uses it.";
