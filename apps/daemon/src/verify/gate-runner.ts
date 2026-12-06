@@ -120,6 +120,20 @@ export interface GateRequest {
    * command: lane time counts the gate from here, not from when it began waiting (Shape spec §8).
    */
   readonly onStarted?: () => void;
+  /**
+   * Called by `limitGates` once the gate holds its slot, before `beforeStart`, with what the wait and the
+   * machine looked like: so a trial of more slots can be read from the runs it served.
+   */
+  readonly onSlot?: (slot: GateSlotFacts) => void;
+}
+
+/** How a gate's slot came: the wait for it, and the machine as the gate began. */
+export interface GateSlotFacts {
+  readonly slotWaitMs: number;
+  /** The one-minute load average as the gate got its slot. */
+  readonly loadAtStart: number;
+  /** Gates already running when it got its slot. */
+  readonly gatesRunning: number;
 }
 
 export interface GateRunner {

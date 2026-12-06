@@ -21,6 +21,8 @@ export type CopyAppResult =
   | {
       readonly ok: true;
       readonly appUrl: AppUrl;
+      /** Milliseconds from running the command to reading the address it printed: the stack's start-to-ready time. */
+      readonly readyMs: number;
       /**
        * Only for a run given `app.onSpawn`: removes the run's sandbox temp dir, which the app it left
        * running still uses. Call it once those processes are ended.
@@ -80,6 +82,7 @@ export async function runCopyApp(
   const command = project.copyAppCommand;
   if (command === null)
     return { ok: false, problem: 'The project has no copy app command', output: '' };
+  const startedAt = deps.now();
   const dir = browserDir(deps.dataDir, project.id);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const logPath = join(dir, `copy-app-${String(deps.now())}.log`);
@@ -152,5 +155,5 @@ export async function runCopyApp(
       output: '',
       ...kept,
     };
-  return { ok: true, appUrl, ...kept };
+  return { ok: true, appUrl, readyMs: Math.max(0, deps.now() - startedAt), ...kept };
 }

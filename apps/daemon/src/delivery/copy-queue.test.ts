@@ -1,4 +1,11 @@
-import { BatchState, CopyStep, WorkstreamState, type BatchId, type TaskDto } from '@10db/contracts';
+import {
+  BatchState,
+  CopyStep,
+  mintId,
+  WorkstreamState,
+  type BatchId,
+  type TaskDto,
+} from '@10db/contracts';
 import {
   addPrerequisite,
   copiesAtWorkOf,
@@ -11,6 +18,7 @@ import {
   patchProject,
   patchTask,
   transitionBatch,
+  transitionWorkstream,
   unfinishedCopyOf,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -141,6 +149,38 @@ describe("a local project's copy tasks wait their turn", () => {
     expect(getBatch(h.store.db, prerequisite.id).state).toBe(BatchState.Open);
     expect(getBatch(h.store.db, first.id).state).toBe(BatchState.Open);
     expect(getLocalCopy(h.store.db, unrelated.id)?.step).toBe(CopyStep.Queued);
+  });
+
+  it('frees the slot of a copy whose run ended holding only its branch, and keeps that copy', async () => {
+    const alpha = inCopy('Alpha');
+    const first = h.starter.startTask(alpha.id);
+    await h.jobs.idle();
+    const second = h.starter.startTask(inCopy('Beta').id);
+    expect(getLocalCopy(h.store.db, second.id)?.step).toBe(CopyStep.Queued);
+
+    const alphaRun = runOf(alpha);
+    h.state.write((w) => {
+      transitionWorkstream(w, alphaRun.id, {
+        to: WorkstreamState.Held,
+        fence: null,
+        patch: {
+          nextAction: {
+            kind: 'held',
+            cause: 'blocked',
+            inboxId: mintId('InboxItem'),
+            providerSessionId: null,
+          },
+        },
+      });
+    });
+    h.starter.advanceCopyQueue();
+    await h.jobs.idle();
+
+    // The held copy stays as it was; only its slot went to the next copy.
+    expect(getBatch(h.store.db, first.id).state).toBe(BatchState.Open);
+    expect(getLocalCopy(h.store.db, first.id)?.step).toBe(CopyStep.Open);
+    expect(getBatch(h.store.db, second.id).state).toBe(BatchState.Open);
+    expect(copiesAtWorkOf(h.store.db, h.project.id)).toHaveLength(2);
   });
 
   it('puts a dependent of a waiting task in the same waiting copy', async () => {
