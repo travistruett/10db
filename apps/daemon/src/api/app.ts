@@ -3525,6 +3525,7 @@ export function createApp(deps: ApiDeps) {
       (c) => c.json(deps.services.setOffsiteBackup(c.req.valid('json').folder)),
     )
     .get('/settings/watchpoints', (c) => c.json(deps.services.yourWatchpoints()))
+    .get('/settings/watchpoints/cost', (c) => c.json(deps.services.watchpointCost()))
     .get('/settings/watchpoints/coverage', async (c) =>
       c.json(await deps.services.yourWatchpointCoverage()),
     )

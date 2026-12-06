@@ -1,3 +1,4 @@
+import { hasChangeClassifier } from '@10db/contracts';
 import type { ProjectDto, ProjectWatchpointEntry, Watchpoint } from '@10db/contracts';
 import { Alert, Box, Button, Group, Stack, Text } from '@mantine/core';
 import { IconEye } from '@tabler/icons-react';
@@ -7,6 +8,7 @@ import {
   useProjectWatchpoints,
   useSetProjectWatchpoints,
   useWatchpointCoverage,
+  useWatchpointCost,
   useWatchpointStats,
   useYourWatchpoints,
 } from '../../daemon/watchpoint-queries';
@@ -36,6 +38,7 @@ import {
   withoutKey,
   type ProjectRow,
 } from './watchpoint-lists';
+import { LadderNote } from './watchpoint-ladder';
 import { LoudnessControl, ProjectChoiceControl } from './watchpoint-loudness';
 import { WATCHPOINTS_GUIDE, WatchpointsGuide, WhenItMatchesHelp } from './watchpoints-guide';
 
@@ -65,6 +68,7 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
   const yours = useYourWatchpoints();
   const here = useProjectWatchpoints(project.id);
   const stats = useWatchpointStats(project.id).data;
+  const costs = useWatchpointCost().data;
   const countFor = coverageLookup(useWatchpointCoverage(project.id));
   const added = useJustAdded();
   const set = useSetProjectWatchpoints(project.id);
@@ -173,6 +177,22 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
               defaultLoudness={row.yours.loudness}
               onChange={(choice) => {
                 void save(withChoice(entries, row, pickedChoice(row, choice)), () => undefined);
+              }}
+            />
+          )}
+          {isOffHere(row) ? null : (
+            <LadderNote
+              label={row.shown.label}
+              loudness={row.shown.loudness}
+              cost={costs?.find((c) => c.key === row.key)}
+              onlyRisky={
+                row.yours === null && hasChangeClassifier(row.shown)
+                  ? row.shown.cardOnlyOnRisky
+                  : null
+              }
+              disabled={set.isPending}
+              onOnlyRiskyChange={(cardOnlyOnRisky) => {
+                void save(withItem(entries, { ...row.shown, cardOnlyOnRisky }), () => undefined);
               }}
             />
           )}

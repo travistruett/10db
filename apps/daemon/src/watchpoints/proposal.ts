@@ -94,6 +94,7 @@ function describe(w: Watchpoint): string[] {
     ...(w.why === '' ? [] : [`Why it matters, shown to every lane: ${quoted(w.why)}`]),
     ...(w.guidance === '' ? [] : [`What to check, shown to every lane: ${quoted(w.guidance)}`]),
     ...(w.question === null ? [] : [`Judge's question: ${quoted(w.question)}`]),
+    `Card only on risky changes: ${w.cardOnlyOnRisky ? 'yes, additive changes go to Activity with no card' : 'no'}`,
     ...(w.knowledge.length === 0 ? [] : [`Knowledge topics: ${w.knowledge.join(', ')}`]),
   ];
 }

@@ -592,6 +592,7 @@ import {
   announceWatchpointReading,
   loopReviewReason,
   quietForLoop,
+  classifyHits,
   raiseWarnedLookCard,
   warningsIn,
   warningsOnHits,
@@ -2538,6 +2539,18 @@ export function createRunner(opts: RunnerOptions): Runner {
             taskId: row.taskId,
           });
         },
+      });
+      // Each hit is classed risky or additive; a watchpoint that opted into "card only on risky changes" quiets its
+      // additive hits to Show before they are read, so no judge is asked and no card is raised.
+      detail = classifyHits(detail, watchpoints, (key, error) => {
+        opts.logger.warn(
+          {
+            workstreamId: id,
+            watchpoint: key,
+            err: error instanceof Error ? error.message : String(error),
+          },
+          'a watchpoint hit could not be classed risky or additive; it keeps its loudness',
+        );
       });
       // Each Ask hit is read and the read is kept on the reading. It acts (holds a pull request, or is a notice with no
       // card) only once the project's shadow week is over and no clean read was sent back; until then it is asked in

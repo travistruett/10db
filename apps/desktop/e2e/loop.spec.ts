@@ -13,7 +13,9 @@ import { selectProject } from './select-project';
 const Runs = z.array(z.object({ id: z.string(), taskTitle: z.string() }));
 const Changes = z.object({ commits: z.array(z.string()) });
 const Capacity = z.object({ gateSlots: z.number() });
-const YourWatchpoints = z.array(z.looseObject({ key: z.string(), loudness: z.string() }));
+const YourWatchpoints = z.array(
+  z.looseObject({ key: z.string(), loudness: z.string(), cardOnlyOnRisky: z.boolean().optional() }),
+);
 const ProjectEntries = z.object({
   entries: z.array(z.looseObject({ key: z.string(), off: z.literal(true).optional() })),
 });
@@ -565,6 +567,21 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await expect
     .poll(async () => (await readYours()).find((w) => w.key === 'prompts')?.loudness)
     .toBe('ask');
+  // The row says where its hits go, what it cost in 14 days, and offers the opt-in to card only on risky changes.
+  const promptsRow = page.getByRole('row', { name: /Prompts/ });
+  await expect(promptsRow.getByTestId('ladder-where')).toHaveText(
+    'Ask me: its own card in the Inbox',
+  );
+  await expect(promptsRow.getByTestId('ladder-cost')).toContainText(/card/);
+  // Prompts has no risky-or-additive rule table, so it offers no switch; Migrations does.
+  await expect(promptsRow.getByRole('switch')).toHaveCount(0);
+  await page
+    .getByRole('row', { name: /Migrations/ })
+    .getByRole('switch', { name: 'Card only on risky changes for Migrations' })
+    .click();
+  await expect
+    .poll(async () => (await readYours()).find((w) => w.key === 'migrations')?.cardOnlyOnRisky)
+    .toBe(true);
   await chooseScope(page, 'This Project');
   await page
     .getByRole('navigation', { name: 'Settings sections' })

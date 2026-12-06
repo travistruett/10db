@@ -104,6 +104,7 @@ import {
   listKinds,
   humanTouchDays,
   inboxCardTypes,
+  watchpointCost,
   watchpointStats,
   rigorFigures,
   acceptanceFigures,
@@ -1350,6 +1351,7 @@ export function createServices(deps: {
         coverageSubjects(yours),
       );
     },
+    watchpointCost: () => watchpointCost(db, deps.clock.now()),
     watchpointStats: (projectId) => {
       getProject(db, projectId);
       return watchpointStats(db, projectId, deps.clock.now());

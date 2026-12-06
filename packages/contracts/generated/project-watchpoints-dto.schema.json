@@ -81,6 +81,10 @@
               "null"
             ]
           },
+          "cardOnlyOnRisky": {
+            "default": false,
+            "type": "boolean"
+          },
           "from": {
             "type": "string",
             "enum": [
@@ -182,6 +186,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "cardOnlyOnRisky": {
+                "default": false,
+                "type": "boolean"
               }
             },
             "required": [

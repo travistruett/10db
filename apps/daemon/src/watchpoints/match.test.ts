@@ -29,6 +29,7 @@ const watchpoint = (key: string, globs: string[], over: Partial<Watchpoint> = {}
   knowledge: [],
   loudness: WatchpointLoudness.Show,
   starter: null,
+  cardOnlyOnRisky: false,
   ...over,
 });
 
