@@ -29,7 +29,8 @@ import {
   EventType,
   type EvalDefinitionChangedData,
   type SessionActivityData,
-  findingNotes,
+  findingBody,
+  blockingFindings,
   atRoundLimit,
   FixFresh,
   FixBy,
@@ -154,9 +155,6 @@ import {
   handoffsOfStep,
   insertDeviation,
   insertEvidence,
-  appendRetryLimitFindings,
-  insertRetryLimitFollowUp,
-  retryLimitSourceOf,
   insertPassTurn,
   insertSession,
   setKeepReason,
@@ -205,7 +203,6 @@ import {
   transitionWorkstream,
   updateSessionUsage,
   priceSessionAtListing,
-  type RetryLimitFindings,
   type SessionRow,
   type WorkstreamRow,
   type WriteContext,
@@ -544,8 +541,8 @@ import { checkedCommits, raiseBuilderCheck, waitsForCheck } from './builder-chec
 import { checkCoverage, coverageNote, type CheckCoverage } from './check-coverage';
 import { planGate, planOf, raisePlanApproval, waitsForPlanApproval } from './plan-approval';
 import { outstandingFixEvidence } from './fix-evidence';
-import { builtNothing, shipsAtRetryLimit } from './limit-ship';
-import { nothingBuiltBlocker, nothingBuiltReason } from './nothing-built';
+import { builtNothing } from './built-nothing';
+import { blockerLine, nothingBuiltReason } from './nothing-built';
 import {
   ACCEPTANCE_DIFF_CAP,
   AcceptanceMove,
@@ -554,7 +551,6 @@ import {
   acceptedCriteria,
   checkAcceptance,
   needsAcceptanceRead,
-  noteFindingsFollowUp,
   noteDeferredCriteria,
   productCalls,
   raiseProductCallCard,
@@ -601,7 +597,6 @@ import {
   type LaneMessages,
 } from './lane-messages';
 import { PASS_TURN_DETAIL } from './pass-check';
-import { raiseRepeatFindings } from './repeat-findings-card';
 import {
   endTurnSteps,
   finishEndedTurn,
@@ -1279,15 +1274,6 @@ interface SafetyNet {
   readonly qaDropped: boolean;
 }
 
-/**
- * A rejection that used up the review rounds and ships: its findings, and the task this one was filed to
- * fix at that task's own limit (null when it was filed some other way).
- */
-interface AtLimit {
-  readonly found: RetryLimitFindings;
-  readonly parent: TaskDto | null;
-}
-
 /** The causes 10db itself asks a session to hand off for. */
 type AskCause =
   typeof HandoffCause.Context | typeof HandoffCause.Band | typeof HandoffCause.Account;
@@ -1895,7 +1881,8 @@ export function createRunner(opts: RunnerOptions): Runner {
             workstreamId: row.id,
           })
         : null;
-    const blocker = builtNothingKind && review ? nothingBuiltBlocker(review.summary) : null;
+    const blocker =
+      builtNothingKind && review?.findings[0] ? blockerLine(findingBody(review.findings[0])) : null;
     const options = oom?.options ?? batch?.options;
     // Where a lane run's work went is added to the card by its take-out, once it has moved it: only
     // then is it known whether there is a lane branch to name.
@@ -2718,52 +2705,16 @@ export function createRunner(opts: RunnerOptions): Runner {
     ctl: Control,
     row: WorkstreamRow,
     step: WorkstreamStep,
-    shipping = step.result?.verdict === Verdict.Approve,
   ): Promise<boolean> {
-    if (step.role !== StepRole.Review || !shipping || row.baseHead === null) return false;
+    if (step.role !== StepRole.Review || row.baseHead === null) return false;
     const now = withCurrentPlan(db, id, ctl.accountId);
     if (now.steps[now.stepIndex + 1]?.role !== StepRole.Qa) return false;
     return changesOnlyMarkdown(row, checkoutOf(db, row));
   }
 
-  /**
-   * The steps once the current one is done and step `to` entered (-1: none). A rejection at the
-   * round limit (`atLimit`) files its findings as a follow-up task in the same write and names it on
-   * the step. A task that is itself a retry-limit follow-up (`atLimit.parent`) files none: its findings
-   * go on one Inbox card, so the follow-ups stop at one level.
-   */
-  function stepsAdvanced(
-    ctx: WriteContext,
-    row: WorkstreamRow,
-    to: number,
-    atLimit: AtLimit | null,
-  ): WorkstreamStep[] {
-    const steps = advanceSteps(row.steps, row.stepIndex, to, entryFor(ctx, row.id));
-    if (!atLimit) return steps;
-    // A step that already shipped at its limit keeps its follow-up: a later rejection of the same step, after
-    // QA sent the work back, adds to it while it is unstarted and files no second one.
-    const earlier = row.steps[row.stepIndex]?.shippedAtLimit;
-    if (earlier !== undefined) {
-      appendRetryLimitFindings(ctx, earlier.followUpTaskId, atLimit.found);
-      return steps;
-    }
-    if (atLimit.parent !== null) {
-      raiseRepeatFindings(ctx, {
-        task: getTask(ctx.tx, row.taskId),
-        parent: atLimit.parent,
-        workstreamId: row.id,
-        found: atLimit.found,
-      });
-      return steps;
-    }
-    const followUp = insertRetryLimitFollowUp(ctx, row.taskId, atLimit.found);
-    // The acceptance card raised before this review names the follow-up, so Needs Work files no second one.
-    noteFindingsFollowUp(ctx, row.id, { title: followUp.title });
-    return steps.map((s, i) =>
-      i === row.stepIndex
-        ? { ...s, shippedAtLimit: { followUpTaskId: followUp.id, followUpTitle: followUp.title } }
-        : s,
-    );
+  /** The steps once the current one is done and step `to` entered (-1: none). */
+  function stepsAdvanced(ctx: WriteContext, row: WorkstreamRow, to: number): WorkstreamStep[] {
+    return advanceSteps(row.steps, row.stepIndex, to, entryFor(ctx, row.id));
   }
 
   /**
@@ -2853,7 +2804,6 @@ export function createRunner(opts: RunnerOptions): Runner {
     planAt: number,
     planStep: WorkstreamStep,
     reason: string,
-    atLimit: AtLimit | null,
   ): void {
     const evidence = insertEvidence(ctx, {
       workstreamId: id,
@@ -2866,7 +2816,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     });
     patchWorkstream(ctx, id, ctl.fence, {
       steps: sendBackSteps(
-        stepsAdvanced(ctx, row, -1, atLimit),
+        stepsAdvanced(ctx, row, -1),
         row.stepIndex,
         planAt,
         planStep,
@@ -2940,8 +2890,7 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
-   * A read-only step approved the work, or its rejection used up the review rounds and ships it
-   * (`atLimit`, which files its findings as a follow-up task in the same write). The steps are planned
+   * A read-only step approved the work. The steps are planned
    * again inside the write, and only then is the move chosen from them: the next step runs, or the work is
    * done (DONE, or waiting for the builder's check when the project has no gate). `skipQa` drops a QA step
    * that follows when only docs changed.
@@ -2953,7 +2902,6 @@ export function createRunner(opts: RunnerOptions): Runner {
     step: WorkstreamStep,
     ending: {
       readonly reason: (qaSkipped: boolean) => string;
-      readonly atLimit: AtLimit | null;
       readonly skipQa: boolean;
     },
   ): Promise<'next' | 'stop'> {
@@ -2974,12 +2922,8 @@ export function createRunner(opts: RunnerOptions): Runner {
     }
     const ended = opts.state.write((ctx) => {
       countFinished(ctx, step);
-      // A warning on a watched file reaches here only when no round was left to send the work back with it. A loop
-      // run raises no card: the retry-limit follow-up holds the reviewer's findings.
-      if (
-        (step.role === StepRole.Review || step.role === StepRole.Qa) &&
-        !isLoopRun(ctx.tx, started)
-      ) {
+      // A warning on a watched file reaches here only when no round was left to send the work back with it.
+      if (step.role === StepRole.Review || step.role === StepRole.Qa) {
         const task = getTask(ctx.tx, started.taskId);
         raiseWarnedLookCard(ctx, {
           workstreamId: id,
@@ -3021,28 +2965,21 @@ export function createRunner(opts: RunnerOptions): Runner {
             ).reviewRounds;
         const gate = planGate(row.steps, to, asking, loop ? { replansLeft } : undefined);
         if (gate.kind === 'replan' && planStep !== undefined) {
-          sendPlanBack(ctx, id, ctl, row, planAt, planStep, gate.reason, ending.atLimit);
+          sendPlanBack(ctx, id, ctl, row, planAt, planStep, gate.reason);
           return { outcome: 'next' as const, qaSkipped };
         }
         if (gate.kind === 'card') {
           // A plan that would have gone ahead is a card only because the rule asks.
           if (asking && planGate(row.steps, to, false).kind === 'ahead')
             recordRuleMark(ctx, row.projectId, DecisionRule.PlanGoesAhead, RuleMark.SentUp);
-          parkForPlanApproval(
-            ctx,
-            id,
-            ctl.fence,
-            row,
-            stepsAdvanced(ctx, row, -1, ending.atLimit),
-            gate,
-          );
+          parkForPlanApproval(ctx, id, ctl.fence, row, stepsAdvanced(ctx, row, -1), gate);
           return { outcome: 'stop' as const, qaSkipped };
         }
         postPlanAhead(ctx, row, loop && planGate(row.steps, to, false).kind !== 'ahead');
       }
       if (next) {
         patchWorkstream(ctx, id, ctl.fence, {
-          steps: stepsAdvanced(ctx, row, to, ending.atLimit),
+          steps: stepsAdvanced(ctx, row, to),
           stepIndex: to,
           nextAction: actionEntering(ctx, row, to),
           model: next.model,
@@ -3056,7 +2993,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         });
         return { outcome: 'next' as const, qaSkipped };
       }
-      patchWorkstream(ctx, id, ctl.fence, { steps: stepsAdvanced(ctx, row, -1, ending.atLimit) });
+      patchWorkstream(ctx, id, ctl.fence, { steps: stepsAdvanced(ctx, row, -1) });
       if (facts) {
         waitForBuilder(ctx, id, ctl.fence, row, facts);
         return { outcome: 'stop' as const, qaSkipped };
@@ -3196,7 +3133,6 @@ export function createRunner(opts: RunnerOptions): Runner {
         return finishApproved(id, ctl, row, step, {
           reason: (qaSkipped) =>
             `${step.role} approved${qaSkipped ? '; QA skipped: only docs changed' : ''}`,
-          atLimit: null,
           skipQa: docsOnly,
         });
       case 'send_back': {
@@ -3210,53 +3146,29 @@ export function createRunner(opts: RunnerOptions): Runner {
         if (atRoundLimit(step.sentBack, rounds)) {
           const result = step.result;
           const commits = await ownCommitCount(row);
-          if (
-            result &&
-            shipsAtRetryLimit({
-              role: step.role,
-              kinds: kindsOfTask(task.kinds, listKinds(db)),
-              evidence: listEvidence(db, id),
-              commits,
-            })
-          ) {
-            const found = {
-              role: step.role === StepRole.Qa ? 'QA' : step.role,
-              notes: findingNotes(result.summary),
-            };
-            // The step that filed this task names it in the write that filed it, so it reads here.
-            const parent = retryLimitSourceOf(db, row.taskId);
-            const filedAs =
-              parent === null
-                ? 'shipped with its findings filed as a follow-up task'
-                : `shipped; its findings repeat those of "${parent.title}", on one Inbox card`;
-            // The move an approval would get: a step that follows (QA after review) still runs. One
-            // that rejects there is past the limit too, so it ships the same way with its own follow-up.
-            // A change of Markdown files alone skips QA here as it does after an approval.
-            return finishApproved(id, ctl, row, step, {
-              reason: (qaSkipped) =>
-                `${step.role} rejected the work and the review rounds (${String(rounds)}) are used up; ${filedAs}${qaSkipped ? '; QA skipped: only docs changed' : ''}`,
-              atLimit: { found, parent },
-              skipQa: await qaSkippedForDocs(id, ctl, row, step, true),
-            });
-          }
+          const blocking = result ? blockingFindings(result).length : 0;
           fail(
             id,
             ctl.fence,
             result && builtNothing({ role: step.role, commits })
               ? {
                   kind: WorkstreamFailure.NothingBuilt,
-                  reason: nothingBuiltReason(result.summary),
+                  reason: nothingBuiltReason(result),
                 }
               : {
                   kind: WorkstreamFailure.RejectedAtLimit,
-                  reason: `The ${step.role} step rejected the work and the review rounds (${String(rounds)}) are used up`,
+                  reason: `The ${step.role} step still has ${String(blocking)} blocking finding${blocking === 1 ? '' : 's'} after ${String(rounds)} review round${rounds === 1 ? '' : 's'}`,
                 },
             result
               ? {
                   role: step.role,
                   personaName: step.personaName,
                   at: result.at,
-                  findings: parseFindings(result.summary),
+                  findings: blockingFindings(result).map((f) => ({
+                    severity: 'BLOCKING',
+                    location: f.location,
+                    text: f.text,
+                  })),
                   summary: result.summary,
                 }
               : undefined,

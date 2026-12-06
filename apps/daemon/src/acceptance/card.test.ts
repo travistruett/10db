@@ -23,8 +23,6 @@ import {
   acceptedCriteria,
   applyAcceptanceAnswer,
   noteDeferredCriteria,
-  noteFindingsFollowUp,
-  PRODUCT_CALL_OPTIONS,
   raiseProductCallCard,
 } from './card';
 
@@ -152,16 +150,6 @@ describe('an acceptance card', () => {
     const open = listInbox(state.db, { states: [InboxState.Open] });
     expect(open).toHaveLength(1);
     expect(open[0]?.body).toContain('another call');
-  });
-
-  it('leaves a product call exactly as the builder was asked when review findings are filed', () => {
-    const { ws, card } = raise('the copy reads right');
-    expect(card.options).toEqual(PRODUCT_CALL_OPTIONS);
-    state.write((ctx) => {
-      noteFindingsFollowUp(ctx, ws.workstream.id, { title: 'Fix the review findings' });
-    });
-    const after = listInbox(state.db, { states: [InboxState.Open] });
-    expect(after).toEqual([card]);
   });
 
   it('notes a criterion left to later as a dated reminder on the task, and asks nothing', () => {
