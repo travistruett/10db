@@ -7463,6 +7463,10 @@ export function createRunner(opts: RunnerOptions): Runner {
     const request: GateRequest = {
       beforeStart: async () => {
         opts.gateWaits?.endGate(id);
+        // The wait for the slot is over: the stall sweep's idle clock starts here, not at the session's end.
+        opts.state.write((ctx) => {
+          patchWorkstream(ctx, id, ctl.fence, { lastActivityAt: ctx.now });
+        });
         if (!clearToStart()) return false;
         // Read once the gate holds its turn and slot: a base that moved while it waited is the one it stands on.
         baseTipBefore =
@@ -7514,6 +7518,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         queuedMs = Math.max(0, opts.clock.now().getTime() - queueBegan);
         opts.logger.info({ workstreamId: id, command: gateCommand, logPath }, 'gate started');
         opts.state.write((ctx) => {
+          patchWorkstream(ctx, id, ctl.fence, { lastActivityAt: ctx.now });
           ctx.emit({
             type: EventType.GateStarted,
             entityType: 'workstream',
@@ -7660,7 +7665,11 @@ export function createRunner(opts: RunnerOptions): Runner {
     );
     await recording.catch(() => undefined);
     opts.state.write((ctx) => {
-      patchWorkstream(ctx, id, ctl.fence, { gatePid: null, gatePidStart: null });
+      patchWorkstream(ctx, id, ctl.fence, {
+        gatePid: null,
+        gatePidStart: null,
+        lastActivityAt: ctx.now,
+      });
       if (gateStarted)
         ctx.emit({
           type: EventType.GateFinished,
