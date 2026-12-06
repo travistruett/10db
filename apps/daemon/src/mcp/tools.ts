@@ -19,7 +19,6 @@ import {
   NotFoundError,
   PrincipleDraft,
   ProposalKind,
-  requireHarness,
   QUESTION_CATEGORY_HINTS,
   QuestionCategory,
   BuilderOwns,
@@ -58,8 +57,6 @@ import {
 import {
   addPrerequisite,
   activeClaims,
-  getAccountRow,
-  getSession,
   countStepToolOps,
   dependencyWaits,
   findOpenByFoldKey,
@@ -179,19 +176,14 @@ import {
 import { queuedBehind } from './claim-deadlock-pairs';
 import { parkOnClaim } from './claim-parks';
 import { reportClaimDeadlock } from './claim-deadlock-report';
-import {
-  capabilityGapIn,
-  capabilityRefusal,
-  type GapCovers,
-  type GapTool,
-} from './capability-gaps';
+import { capabilityGapIn, capabilityRefusal, type GapTool } from './capability-gaps';
+import { gapCoversOf } from './capability-covers';
 import { confirmCapabilityGap } from './capability-judge';
 import { ownerNamedIn, resolveLaneOwner } from './lane-owner';
 import { heldNote, overlappingNotNow } from './not-now-match';
 import { holdOnCard, readCardTextDependsOn } from './prerequisite-holds';
 import { findProposalRepeat, type ProposalRepeat } from './proposal-match';
 import type { Judge } from '../judge';
-import { capabilitiesOf } from '../sessions';
 import { createPlanToolHandlers, PLAN_TOOL_DESCRIPTIONS } from './plan-tools';
 import { judgeReportedRoutes, judgeStories } from './report-pages';
 import { scanOutbound } from '../stakeholders';
@@ -593,23 +585,6 @@ export function createToolHandlers(
     if (refusal !== null) throw new InvalidError(refusal);
   }
 
-  /** What already covers a request for a review, the gate or the builder in this run. */
-  function gapCovers(): GapCovers {
-    const { workstream } = context();
-    const review = workstream.steps.find((step) => step.role === StepRole.Review);
-    const session = getSession(db, sessionId);
-    const account = getAccountRow(db, session.accountId);
-    return {
-      reviewStep: review !== undefined,
-      otherReviewModel:
-        review !== undefined && review.model !== session.model ? review.model : null,
-      subagents: capabilitiesOf(
-        { kind: account.kind, harness: requireHarness(account) },
-        session.model,
-      ).subagents,
-    };
-  }
-
   /**
    * The words refusing a call whose lane-written text asks for what no lane or 10db can do, or null to let it
    * through. The phrase table must find a gap and the judge confirm it; with no judge the table alone decides,
@@ -624,14 +599,17 @@ export function createToolHandlers(
   ): Promise<string | null> {
     const gap = capabilityGapIn(text, tool);
     if (gap === null) return null;
-    const verdict = await confirmCapabilityGap(
-      { judge: deps.judge, logger: deps.log },
+    const judged = await confirmCapabilityGap(
+      { judge: deps.judge, logger: deps.log, db },
       { text, gap, workstreamId },
     );
-    if (verdict === 'denied' || (verdict === 'no_judge' && tool === 'report_blocked')) return null;
+    if (judged.verdict === 'denied' || (judged.verdict === 'no_judge' && tool === 'report_blocked'))
+      return null;
     const { task } = context();
-    const words = capabilityRefusal(gap, gapCovers());
+    const words = capabilityRefusal(gap, gapCoversOf(db, { workstreamId, sessionId }));
     deps.state.write((ctx) => {
+      if (judged.verdict === 'confirmed')
+        recordJudgeOutcome(ctx, judged.callId, JudgeOutcome.Acted);
       postNotice(ctx, {
         tier: CardTier.Notice,
         projectId: task.projectId,
@@ -854,41 +832,40 @@ export function createToolHandlers(
           );
         draft = parsed.data;
       }
-      // The judge is asked before the write, which can't wait on it; the write checks its answer still holds.
-      // A prerequisite that names the lane branch holding the work it asks for is the task that owns that
-      // branch, whatever its wording and whether or not a judge is on.
-      const ownerNamed: Promise<TaskId | null> =
-        input.kind === ProposalKind.NewTask && input.prerequisite === true
-          ? ownerNamedIn({ db, git: deps.git }, workstreamId, `${input.title}\n${input.body}`)
-          : Promise.resolve(null);
-      const judged: Promise<ProposalRepeat | null> =
-        input.kind === ProposalKind.NewTask || input.kind === ProposalKind.ChangeTask
-          ? findProposalRepeat(
-              { judge: deps.judge, db, log: deps.log },
-              {
-                projectId: project.id,
-                workstreamId,
-                ownTaskId: getWorkstreamRow(db, workstreamId).taskId,
-                ownScope: ownScope(getTask(db, getWorkstreamRow(db, workstreamId).taskId)),
-                title: input.title,
-                body: input.body,
-                openWork: input.kind === ProposalKind.NewTask,
-                prerequisite: input.prerequisite === true,
-              },
-            )
-          : Promise.resolve(null);
       // A prerequisite that asks for a review by another model, the full gate or the builder's answer is
-      // refused here: no lane or task can do it.
+      // refused first: no lane or task can do it, so nothing else about it is worth judging.
       const gapRefused: Promise<string | null> =
         input.kind === ProposalKind.NewTask && input.prerequisite === true
           ? capabilityRefusalFor(`${input.title}\n${input.body}`, 'propose', 'filed')
           : Promise.resolve(null);
-      const repeatOf = Promise.all([ownerNamed, judged, gapRefused]).then(
-        ([owner, found, refusal]): ProposalRepeat | null => {
-          if (refusal !== null) throw new InvalidError(refusal);
-          return owner === null ? found : { kind: 'task', taskId: owner, callId: null };
-        },
-      );
+      // The judge is asked before the write, which can't wait on it; the write checks its answer still holds.
+      // A prerequisite that names the lane branch holding the work it asks for is the task that owns that
+      // branch, whatever its wording and whether or not a judge is on.
+      const repeatOf = gapRefused.then(async (refusal): Promise<ProposalRepeat | null> => {
+        if (refusal !== null) throw new InvalidError(refusal);
+        const ownerNamed: Promise<TaskId | null> =
+          input.kind === ProposalKind.NewTask && input.prerequisite === true
+            ? ownerNamedIn({ db, git: deps.git }, workstreamId, `${input.title}\n${input.body}`)
+            : Promise.resolve(null);
+        const judged: Promise<ProposalRepeat | null> =
+          input.kind === ProposalKind.NewTask || input.kind === ProposalKind.ChangeTask
+            ? findProposalRepeat(
+                { judge: deps.judge, db, log: deps.log },
+                {
+                  projectId: project.id,
+                  workstreamId,
+                  ownTaskId: getWorkstreamRow(db, workstreamId).taskId,
+                  ownScope: ownScope(getTask(db, getWorkstreamRow(db, workstreamId).taskId)),
+                  title: input.title,
+                  body: input.body,
+                  openWork: input.kind === ProposalKind.NewTask,
+                  prerequisite: input.prerequisite === true,
+                },
+              )
+            : Promise.resolve(null);
+        const [owner, found] = await Promise.all([ownerNamed, judged]);
+        return owner === null ? found : { kind: 'task', taskId: owner, callId: null };
+      });
       return repeatOf.then((repeat) =>
         deps.state.write((ctx) => {
           const sourceId = insertSource(ctx, 'agent', { sessionId, workstreamId });

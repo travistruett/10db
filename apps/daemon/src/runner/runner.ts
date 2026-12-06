@@ -462,11 +462,11 @@ import {
   escalateStep,
   planAddedStep,
   planSteps,
+  resolveStep,
   resolveSteps,
   rowProcess,
   type PlanInput,
 } from '../routing';
-import { resolveStep } from './resolve-step';
 import {
   fileAccessJudge,
   laneWritableRoots,

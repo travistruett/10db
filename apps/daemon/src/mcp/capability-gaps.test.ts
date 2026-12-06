@@ -51,6 +51,39 @@ describe('capabilityGapIn', () => {
       'propose',
       null,
     ],
+    [
+      'the runtime of the full suite',
+      'Reduce the runtime of the full suite below ten minutes',
+      'propose',
+      null,
+    ],
+    [
+      'requirements for a subagent on Haiku',
+      'Document requirements for the code-reviewer subagent on Haiku',
+      'propose',
+      null,
+    ],
+    [
+      'getters for the review model setting',
+      'Add getters for the review model setting (opus/sonnet)',
+      'propose',
+      null,
+    ],
+    ['the full gate in CI', 'Run the full gate in CI', 'propose', null],
+    ['an Opus review page', 'Request analytics for the Opus review page', 'propose', null],
+    [
+      'routing reviews to models',
+      'Dispatch reviews to Opus or GPT-5 by file size',
+      'propose',
+      null,
+    ],
+    ['a GPT-5 summary output', 'Get a review of the GPT-5 summary output', 'propose', null],
+    [
+      'asking the user in a product title',
+      'Ask the user for a display name at sign-up',
+      'propose',
+      null,
+    ],
   ])('%s', (_name, text, tool, gap) => {
     expect(capabilityGapIn(text, tool)).toBe(gap);
   });
