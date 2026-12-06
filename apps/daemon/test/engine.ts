@@ -117,6 +117,8 @@ import {
 } from '../src/stakeholders';
 import type { SlackClient } from '../src/slack';
 import { createInboxService, createParkAnswers, type InboxService } from '../src/inbox';
+import { droppingWrite } from '../src/daemon/release-dependents';
+import { createStallCardAnswers } from '../src/stalls';
 import { silentLogger } from '../src/log';
 import { protectedPaths } from '../src/guard';
 import { createMcpHandler } from '../src/mcp';
@@ -420,6 +422,25 @@ export async function createTestEngine(
   const startGate = createStartGate();
   let runner: Runner | null = null;
   let answerAccountCard: ((item: InboxItemDto, answer: InboxAnswer) => void) | null = null;
+  // As start.ts wires it: the failure card's Retry, Drop and Cancel Waiting answers.
+  const stallAnswers = createStallCardAnswers({
+    state,
+    cancel: (id) => {
+      if (!runner) throw new RunnerNotStartedError();
+      return runner.cancel(id);
+    },
+    retry: (id) => {
+      retryWorkstream(state, id);
+    },
+    dropPrerequisite: (id) => {
+      state.write((ctx) => {
+        droppingWrite(ctx, id);
+      });
+    },
+    startPrerequisite: () => undefined,
+    abandon: () => undefined,
+    log: silentLogger,
+  });
   // As start.ts wires it: "Park the task" stops the run as a cancel from the Board does.
   const parkAnswers = createParkAnswers({
     state,
@@ -542,6 +563,7 @@ export async function createTestEngine(
     onFlagAnswer: (item, answer) => {
       runner?.retryTurn(item, answer);
       answerAccountCard?.(item, answer);
+      stallAnswers(item, answer);
     },
   });
   const slackConnections = createSlackConnections({ state, off: !setup.slack });

@@ -62,6 +62,19 @@
     limit, since only the builder's answer reaches them, and count it as the next round, so a second cancelled fix
     raises one new card; Drop takes the open criteria off every task of the chain (`followUpChainOf`).
 
+## Criterion marks (`criterion-marks.ts`)
+
+- Pure, and injected into sizing by `daemon/start.ts` (`classifyCriteria`), since sizing never imports `acceptance/`.
+  `markByRules` places a criterion by the closed tables, first match wins: a `deferredProof` pull-request-checks
+  criterion (10db reads the checks when the project delivers by pull request, else the builder after landing), a
+  `Later` one (builder, after landing), an `Unprovable` one (nobody), one that `asksForMeasurement` (the judge reads
+  the lane's record during the run; no measure is owned by 10db yet, so there is no `ten_db_measures` row), one that
+  `proofNeedsHands` (builder, QA checklist). Null leaves the criterion to the judge.
+- `markByJudge` reads the three answers the sizing service asks before any change exists (`judgeable_<n>`,
+  `desk_<n>`, `product_<n>`; `criteria_kind` decision): `product >= floor` is the builder during the run; `desk >=
+floor` with `judgeable < floor` is the builder after landing; anything else, a missing answer included, is the
+  judge during the run. A mark is advice: nothing waits on it.
+
 ## Verified (`verified.ts`, the rule for Linear Done)
 
 - `isVerified` (pure) is true only on a full read of a run: its newest gate passed, every Review and QA step approved
@@ -106,5 +119,5 @@
 ## What the card says
 
 - The card raised at the gate is the product-call card (`raiseProductCallCard`): kind `acceptance`, category `product`, declared Product and Taste, titled "Your call: <task>", worded "10db can't tell whether this is done without a call of yours:" with one line per call (`foundNote`), and closing "Say it is right as it is, that it is not needed, or what to change." Its detail lists only the calls, so Accept and Drop reach nothing else. A workstream has one live card; a second pass updates it. Its answers are the stored acceptance ones (Accept counts through `acceptedCriteria`, Drop takes the criteria off the task, Send Back files a follow-up), and the run lands whichever way it is left.
-- Cards raised before this stay answerable. Each open criterion on one is shown with what was found (`foundNote`; the notes in `read.ts` are plain sentences, and the older stored fallbacks are reworded when shown). When the run's review findings are filed as a follow-up task, `noteFindingsFollowUp` names it on the open card and drops Needs Work, which would file a second one. `resolveCoveredFindingCards` (`delivery/stale-cards.ts`) closes the card only when a task made after it carries every open criterion word for word; the review-findings follow-up carries the findings, not the criteria, so it never closes it.
-- A run with no commits that review rejected at the limit fails as `nothing_built` (`runner/limit-ship.ts`, `decisions/2026-11-30-a-run-that-built-nothing-never-ends-done.md`). An acceptance card raised before the review stays open until the builder answers it or a later task carries its criteria.
+- Cards raised before this stay answerable. Each open criterion on one is shown with what was found (`foundNote`; the notes in `read.ts` are plain sentences, and the older stored fallbacks are reworded when shown). `resolveCoveredFindingCards` (`delivery/stale-cards.ts`) closes the card only when a task made after it carries every open criterion word for word.
+- A run with no commits that review rejected at the limit fails as `nothing_built` (`runner/built-nothing.ts`, `decisions/2026-11-30-a-run-that-built-nothing-never-ends-done.md`). An acceptance card raised before the review stays open until the builder answers it or a later task carries its criteria.

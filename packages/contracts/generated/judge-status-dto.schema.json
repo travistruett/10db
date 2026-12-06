@@ -428,6 +428,33 @@
                 "floor"
               ]
             },
+            "criteria_kind": {
+              "default": {
+                "enabled": true,
+                "model": "anthropic/claude-sonnet-5.5",
+                "floor": 0.7
+              },
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "model": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "floor": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "enabled",
+                "model",
+                "floor"
+              ]
+            },
             "watchpoint_question": {
               "default": {
                 "enabled": false,

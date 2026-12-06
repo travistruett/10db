@@ -1,5 +1,13 @@
-import { Effort, type KindDto, type ProjectId, type Rigor, type TaskKind } from '@10db/contracts';
-import { MultiSelect, Select, Text, type SelectProps } from '@mantine/core';
+import {
+  Effort,
+  type CriterionMark,
+  type KindDto,
+  type ProjectId,
+  type Rigor,
+  type TaskKind,
+} from '@10db/contracts';
+import { Badge, MultiSelect, Select, Text, Tooltip, type SelectProps } from '@mantine/core';
+import { criterionMarkLabel } from './criterion-mark-label';
 import { useKinds } from '../../daemon/kind-queries';
 import { useProjects } from '../../daemon/queries';
 import { projectDefaultLabel, rigorOptions } from './rigor-options';
@@ -82,6 +90,17 @@ export function KindSources({ value }: { readonly value: readonly TaskKind[] }) 
         )
         .join(', ')}
     </Text>
+  );
+}
+
+/** Who checks one acceptance criterion and when; the mark's reason is the label's tooltip. Advice, never a block. */
+export function CriterionMarkBadge({ mark }: { readonly mark: CriterionMark }) {
+  return (
+    <Tooltip label={mark.why} withArrow multiline maw={280}>
+      <Badge variant="light" color="gray" size="sm" tt="none" style={{ flexShrink: 0 }}>
+        {criterionMarkLabel(mark)}
+      </Badge>
+    </Tooltip>
   );
 }
 

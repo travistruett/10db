@@ -85,7 +85,7 @@ export function testValueBrief(flags: readonly TestValueFlag[]): string | null {
       `- ${place(f.test)} "${f.test.name}": ${verdictText(f)} (confidence ${f.confidence.toFixed(2)})`,
   );
   return [
-    'A judge read the tests this change added against the tests beside them and would not keep these. It is input, not a finding: check each against the change, and reject for one only when you would reject for it without the judge. A real problem that does not block goes in the followUps list.',
+    'A judge read the tests this change added against the tests beside them and would not keep these. It is input, not a finding: check each against the change, and reject for one only when you would reject for it without the judge. A real problem that does not block goes in findings with blocking: false.',
     ...rows,
   ].join('\n');
 }

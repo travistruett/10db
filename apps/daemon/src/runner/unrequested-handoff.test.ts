@@ -156,6 +156,9 @@ describe('a handoff written below the threshold', () => {
             // A fresh session's first reading is its briefing's baseline; the second passes the line.
             { do: 'context', percentage: 5 },
             { do: 'context', percentage: 90 },
+            // A file written, not committed, so the head stays: the hand-offs with nothing changed would
+            // otherwise end the run, and the run of unasked ones starts again.
+            write('src/api/e.txt'),
             handOff('op-unreq-asked'),
             turn,
           ],

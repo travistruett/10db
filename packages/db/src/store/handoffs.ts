@@ -11,7 +11,7 @@ import {
   type StepPosition,
   type WorkstreamId,
 } from '@10db/contracts';
-import { and, desc, eq, gt } from 'drizzle-orm';
+import { and, asc, desc, eq, gt } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 
@@ -96,4 +96,42 @@ export function latestHandoffForStep(
     .limit(1)
     .get();
   return row?.handoff ?? null;
+}
+
+/** A handoff with the cause 10db recorded for it (null on one written before causes were kept) and its session's peak context. */
+export type StepHandoff = HandoffDto & {
+  readonly cause: HandoffCause | null;
+  readonly peakContextTokens: number | null;
+};
+
+/**
+ * The handoffs written in the step the workstream is on, oldest first (by sessions after the step's floor),
+ * and the last one written before it.
+ */
+export function handoffsOfStep(
+  db: DbReader,
+  ws: StepPosition & { readonly id: WorkstreamId },
+): { readonly before: StepHandoff | null; readonly inStep: readonly StepHandoff[] } {
+  // A retry starts the step's count again: its floor moves past the sessions before it.
+  const step = currentStep(ws);
+  const floor = Math.max(step.sessionFloor, step.retryFloor ?? 0);
+  const rows = db
+    .select({
+      handoff: schema.handoffs,
+      sequence: schema.sessions.sequence,
+      peak: schema.sessions.peakContextTokens,
+    })
+    .from(schema.handoffs)
+    .innerJoin(schema.sessions, eq(schema.sessions.id, schema.handoffs.sessionId))
+    .where(eq(schema.handoffs.workstreamId, ws.id))
+    .orderBy(asc(schema.sessions.sequence), asc(schema.handoffs.id))
+    .all()
+    .map((row) => ({
+      sequence: row.sequence,
+      handoff: { ...row.handoff, peakContextTokens: row.peak },
+    }));
+  return {
+    before: rows.filter((row) => row.sequence <= floor).at(-1)?.handoff ?? null,
+    inStep: rows.filter((row) => row.sequence > floor).map((row) => row.handoff),
+  };
 }

@@ -51,7 +51,6 @@ const NOT_YET_BRIEFED: Readonly<Record<string, number>> = {
   'apps/daemon/src/pass/move-copy.ts': 1,
   'apps/daemon/src/radar/report-notice.ts': 2,
   'apps/daemon/src/runner/pass-check.ts': 1,
-  'apps/daemon/src/runner/repeat-findings-card.ts': 1,
   'apps/daemon/src/runner/runner.ts': 1,
   'apps/daemon/src/stalls/card.ts': 1,
   'apps/daemon/src/watcher/watcher.ts': 4,

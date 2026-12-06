@@ -41,7 +41,7 @@ import {
   Verdict,
 } from './states';
 import { Rigor } from './rigor';
-import { ImplementationReport, MAX_STEP_SUMMARY } from './steps';
+import { ImplementationReport, MAX_STEP_FINDINGS, MAX_STEP_SUMMARY, StepFinding } from './steps';
 
 const OpId = z
   .string()
@@ -403,12 +403,19 @@ export const McpToolInputs = {
     watchpointNotes: WatchpointNotes.optional().describe(
       'Review and QA steps only: one entry per watchpoint file you checked, { path, note } with the note starting ✓ when it holds up or ⚠ when it does not, and why, at most 400 characters. Leave it out of a plan or plan review.',
     ),
+    findings: z
+      .array(StepFinding)
+      .max(MAX_STEP_FINDINGS)
+      .default([])
+      .describe(
+        "Review, plan review and QA steps only: every finding, sorted. Round 1: every blocker with blocking: true, and anything real that does not block with blocking: false. Round 2 on: a blocker names `earlier` (the number, counted over your earlier blocking findings, of the one it re-raises), sets fromFix: true when the fix's own changes caused it, or sets newRisk (security or data_loss) for a new problem of that kind; anything else you see is blocking: false. Reject if and only if at least one finding is blocking.",
+      ),
     followUps: z
       .array(FollowUpInput)
       .max(MAX_FOLLOW_UPS)
       .default([])
       .describe(
-        'Review, plan review and QA steps only: real problems that should not reject the work (on a later round, ones that are new and not caused by the fix). 10db files each as a task in the Icebox column and names it in your result.',
+        'Review, plan review and QA steps only: recorded as non-blocking findings; no task is filed. Prefer findings with blocking: false.',
       ),
     builderCalls: z
       .array(BuilderCall)

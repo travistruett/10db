@@ -3,7 +3,6 @@ import {
   cancelTask,
   createTestStore,
   insertAcceptanceFollowUp,
-  insertRetryLimitFollowUp,
   insertTask,
   insertWatchpointFollowUp,
   listTasks,
@@ -65,14 +64,6 @@ describe('linearLinkOf', () => {
     expect(linearLinkOf(store.db, second.id)?.followUpOf?.id).toBe(parent.id);
   });
 
-  it('gives a retry-limit follow-up its parent task and issue', () => {
-    const { store, parent } = linkedTask();
-    const filed = store.write((ctx) =>
-      insertRetryLimitFollowUp(ctx, parent.id, { role: 'review', notes: 'Nothing parseable' }),
-    ).value;
-    expect(linearLinkOf(store.db, filed.id)?.followUpOf?.id).toBe(parent.id);
-  });
-
   it('gives a follow-up of a task with no issue no link', () => {
     const test = createTestStore();
     close = test.close;
@@ -96,11 +87,8 @@ describe('linearLinkOf', () => {
       store.write((ctx) =>
         insertAcceptanceFollowUp(ctx, sourceId, { criteria: ['it works'], note: 'not yet' }),
       ).value;
-    // A chain to the issue, a retry-limit follow-up, a chain with no issue, and one whose source was cancelled.
+    // A chain to the issue, a chain with no issue, and one whose source was cancelled.
     followUp(followUp(parent.id).id);
-    store.write((ctx) =>
-      insertRetryLimitFollowUp(ctx, parent.id, { role: 'review', notes: 'Nothing parseable' }),
-    );
     followUp(plain('Plain').id);
     const gone = store.write((ctx) =>
       insertTask(ctx, project.id, {

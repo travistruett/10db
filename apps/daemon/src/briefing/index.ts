@@ -21,6 +21,7 @@ export {
   JUDGED_BRIEF_MARKS,
   passReviewPrompt,
   RESULT_NUDGE,
+  reviserNotes,
   type TakenWhileQueued,
 } from './prompts';
 export type { AttachmentsBrief } from './attachments-text';

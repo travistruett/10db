@@ -2,6 +2,8 @@ import {
   type AcceptanceDetail,
   type WatchpointDetail,
   type EvalCoverageDetail,
+  GateCheckDetail,
+  type LandingDetail,
   EventType,
   EvidenceKind,
   mintId,
@@ -27,9 +29,16 @@ interface NewEvidenceBase {
 /** A gate or agent check records its command and exit code; a note or `no_revert` record has neither; a browser record names its picture. */
 export type NewEvidence =
   | (NewEvidenceBase & {
-      readonly kind: typeof EvidenceKind.Gate | typeof EvidenceKind.Agent;
+      readonly kind: typeof EvidenceKind.Agent;
       readonly command: string;
       readonly exitCode: number;
+    })
+  | (NewEvidenceBase & {
+      readonly kind: typeof EvidenceKind.Gate;
+      readonly command: string;
+      readonly exitCode: number;
+      /** What the check judged and how it ran; absent when the caller has no reading of it. */
+      readonly detail?: GateCheckDetail | null;
     })
   | (NewEvidenceBase & {
       readonly kind: typeof EvidenceKind.Builder | typeof EvidenceKind.NoRevert;
@@ -53,6 +62,12 @@ export type NewEvidence =
       readonly command: null;
       readonly exitCode: null;
       readonly detail: AcceptanceDetail;
+    })
+  | (NewEvidenceBase & {
+      readonly kind: typeof EvidenceKind.Landing;
+      readonly command: null;
+      readonly exitCode: null;
+      readonly detail: LandingDetail;
     })
   | (NewEvidenceBase & {
       readonly kind: typeof EvidenceKind.Browser;
@@ -84,9 +99,13 @@ export function insertEvidence(ctx: WriteContext, input: NewEvidence): EvidenceD
   const row: EvidenceDto =
     input.kind === EvidenceKind.Acceptance ||
     input.kind === EvidenceKind.Watchpoint ||
-    input.kind === EvidenceKind.EvalCoverage
+    input.kind === EvidenceKind.EvalCoverage ||
+    input.kind === EvidenceKind.Landing
       ? { ...input, ...stamp }
-      : { ...input, ...stamp, detail: null };
+      : input.kind === EvidenceKind.Gate
+        ? // A detail that does not parse is dropped: a stored row that fails the contract would make every read of the run's evidence throw.
+          { ...input, ...stamp, detail: GateCheckDetail.safeParse(input.detail).data ?? null }
+        : { ...input, ...stamp, detail: null };
   ctx.tx
     .insert(schema.evidence)
     .values({ ...row, screenId: input.kind === EvidenceKind.Browser ? input.screenId : null })
@@ -98,6 +117,21 @@ export function insertEvidence(ctx: WriteContext, input: NewEvidence): EvidenceD
     data: { workstreamId: input.workstreamId, exitCode: input.exitCode, kind: input.kind },
   });
   return row;
+}
+
+/** The run's newest landing record, or null when nothing has landed for it. */
+export function landingOf(db: DbReader, id: WorkstreamId): LandingDetail | null {
+  const row = db
+    .select()
+    .from(schema.evidence)
+    .where(
+      and(eq(schema.evidence.workstreamId, id), eq(schema.evidence.kind, EvidenceKind.Landing)),
+    )
+    .orderBy(desc(schema.evidence.id))
+    .get();
+  if (!row) return null;
+  const parsed = parseRow(row);
+  return parsed.kind === EvidenceKind.Landing ? parsed.detail : null;
 }
 
 export function getEvidence(db: DbReader, id: EvidenceId): EvidenceDto {

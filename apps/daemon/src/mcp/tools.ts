@@ -9,11 +9,12 @@ import {
   DecisionRule,
   decisionDetail,
   EventType,
-  filedFollowUpLines,
-  FOLLOW_UPS_HEADING,
   InvalidError,
+  blockingFindings,
+  findingsRefusal,
   KnowledgeKindFilter,
   MAX_FOLLOW_UPS,
+  MAX_STEP_FINDINGS,
   MAX_STEP_SUMMARY,
   McpToolName,
   McpToolOutputs,
@@ -26,6 +27,8 @@ import {
   PROPOSAL_ATTACH_FILES,
   PROPOSAL_ATTACH_TASK_DETAIL,
   REVIEW_ROLES,
+  reviewRound,
+  Verdict,
   StoryStatus,
   refuseRigorBelowKinds,
   RigorBelowKindError,
@@ -172,7 +175,6 @@ import {
 import { queuedBehind } from './claim-deadlock-pairs';
 import { parkOnClaim } from './claim-parks';
 import { reportClaimDeadlock } from './claim-deadlock-report';
-import { matchEarlierFollowUps } from './follow-up-match';
 import { ownerNamedIn, resolveLaneOwner } from './lane-owner';
 import { heldNote, overlappingNotNow } from './not-now-match';
 import { holdOnCard, readCardTextDependsOn } from './prerequisite-holds';
@@ -368,21 +370,6 @@ function leavesIn(
   };
 }
 
-/**
- * What an earlier complete_step call said about a follow-up it filed, without the line naming the task it
- * was found in, which every follow-up of the step shares. Empty when the task row is gone.
- */
-function filedDescription(db: DbReader, taskId: TaskId): string {
-  try {
-    const description = getTask(db, taskId).description;
-    const at = description.indexOf('\n\n');
-    return at === -1 ? description : description.slice(at + 2);
-  } catch (error) {
-    if (error instanceof NotFoundError) return '';
-    throw error;
-  }
-}
-
 type In<K extends McpToolName> = z.output<(typeof McpToolInputs)[K]>;
 type Out<K extends McpToolName> = z.output<(typeof McpToolOutputs)[K]>;
 export type ToolHandlers = { [K in McpToolName]: (input: In<K>) => Promise<Out<K>> };
@@ -391,11 +378,7 @@ export type ToolHandlers = { [K in McpToolName]: (input: In<K>) => Promise<Out<K
  * How many tasks the workstream's current step has filed with no person involved: its file_follow_up
  * calls, and its propose calls that 10db filed to the Icebox itself (a card or a principle has no
  * taskId). The two share MAX_FOLLOW_UPS; a replayed opId is one record, so it counts once.
- * complete_step's followUps are deliberately not counted: they are a review's findings, its end
- * product, a separate allowance (decisions/2026-11-04-a-reviews-complete-step-follow-ups-are-outside-the-step-cap.md),
- * bounded at MAX_FOLLOW_UPS across all the step's complete_step calls by the list in its result
- * (decisions/2026-11-04-complete-step-follow-ups-are-bounded-per-step.md), and filed once under a
- * reused opId (decisions/2026-11-04-a-reused-complete-step-opid-files-no-follow-up-twice.md).
+ * complete_step files no task: a review's findings and followUps are stored on its result.
  */
 function stepFilings(
   db: Parameters<typeof countStepToolOps>[0],
@@ -425,11 +408,11 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
   record_decision:
     'Record a routine engineering decision you made within your authority, with its rationale.',
   propose:
-    "Propose a new task, a task change, a principle (with the principle field: statement, kind, topicKey, scope), or a watchpoint change (with the watchpoint field: scope and the entry to add, replace by key, or turn off; you never edit a watchpoint yourself). Proposals go to the builder; nothing changes until accepted, and you never confirm a principle yourself. A new task that repeats an open task, a finished task of your goal, or another lane's waiting proposal raises no card of its own: 10db adds it to that task's thread, or to that proposal's card, and the result's note says which. Exception: a small new-task proposal whose kinds ask for no card is filed to the Icebox by 10db itself, naming your task, with no Inbox card. Set kinds (the keys of what the work touches: security, auth, migration, dependency, schema, infra, ui, docs, or another the builder made) when the work has them, and joinsRunningBatch when it must join a batch that is running; a kind that asks for a card (security, auth, migration and dependency do) or a batch request raises the card. A step can have at most 10 tasks filed without a person, between this and file_follow_up; past that, a proposal raises the card. The followUps of complete_step (review roles) are a separate allowance: they do not count toward the 10 and the 10 does not block them. Set prerequisite on a new task your task cannot meet its criteria without, inside its goal: 10db files it once, whatever its size, with no card, or answers with the open task it repeats so you wait on that. Work already committed on another lane's branch (10db/lane/<id>) is not a task to propose: call wait_on_prerequisite with that branch or a commit on it. New scope outside the goal reaches the builder: say what it adds in the body and what it costs in costs. A planner on Core work (Careful or Critical) that wants its plan reviewed before Build proposes kind plan_review from its Plan step: 10db adds a Plan Review step after the plan, with no card.",
+    "Propose a new task, a task change, a principle (with the principle field: statement, kind, topicKey, scope), or a watchpoint change (with the watchpoint field: scope and the entry to add, replace by key, or turn off; you never edit a watchpoint yourself). Proposals go to the builder; nothing changes until accepted, and you never confirm a principle yourself. A new task that repeats an open task, a finished task of your goal, or another lane's waiting proposal raises no card of its own: 10db adds it to that task's thread, or to that proposal's card, and the result's note says which. Exception: a small new-task proposal whose kinds ask for no card is filed to the Icebox by 10db itself, naming your task, with no Inbox card. Set kinds (the keys of what the work touches: security, auth, migration, dependency, schema, infra, ui, docs, or another the builder made) when the work has them, and joinsRunningBatch when it must join a batch that is running; a kind that asks for a card (security, auth, migration and dependency do) or a batch request raises the card. A step can have at most 10 tasks filed without a person, between this and file_follow_up; past that, a proposal raises the card. Set prerequisite on a new task your task cannot meet its criteria without, inside its goal: 10db files it once, whatever its size, with no card, or answers with the open task it repeats so you wait on that. Work already committed on another lane's branch (10db/lane/<id>) is not a task to propose: call wait_on_prerequisite with that branch or a commit on it. New scope outside the goal reaches the builder: say what it adds in the body and what it costs in costs. A planner on Core work (Careful or Critical) that wants its plan reviewed before Build proposes kind plan_review from its Plan step: 10db adds a Plan Review step after the plan, with no card.",
   report_deviation:
     "Report a departure from the plan or a principle, with your signed reason. When 10db asks you to commit uncommitted paths that are not this task's work (another writer's edits in a shared checkout), name them in leaveUncommitted instead of committing them: 10db leaves them and stops sending your step back for them; it does so only in a checkout another writer shares (the builder's own, or a copy other tasks work in too), outside a Workbench pass. leftUncommitted says which it left, and when it left none of them, instruction says why.",
   file_follow_up:
-    'File work that does not fit this task as a separate task in the Icebox column, naming this task in its description. Use it when a design or docs change would grow past about 300 lines: stop at a coherent point and file each remaining section. One call per task; the builder decides when it starts. A step can file at most 10 (MAX_FOLLOW_UPS), counting small proposals 10db files by itself; after that the call is refused. The followUps of complete_step are not counted and are not refused by it.',
+    'File work that does not fit this task as a separate task in the Icebox column, naming this task in its description. Use it when a design or docs change would grow past about 300 lines: stop at a coherent point and file each remaining section. One call per task; the builder decides when it starts. A step can file at most 10 (MAX_FOLLOW_UPS), counting small proposals 10db files by itself; after that the call is refused.',
   request_claim:
     'Ask for an additional area or hazard claim before editing files in it. When another task holds it, this waits until it frees and returns granted: true, so do not carry on without it; the builder sees a card naming the holder and that you are waiting. A long wait answers granted: false with waiting: true before the call times out: call again with the same opId to keep waiting. granted: false with waiting: false means you did not get it: the builder or 10db made your task give up claims to end a deadlock (you no longer hold them), or, for the migrations hazard, your branch could not take its base first. Follow the instruction it returns.',
   install_dependencies:
@@ -451,7 +434,7 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
     "Change the rigor your own task runs at, when its size is not what it was filed as: a plan or build session only. The steps still to come follow the new rigor, and the builder is told why. You can't go below what the task's kinds ask for, can't change a rigor the builder set, and a Workbench page has none to change. A refusal comes back as the result, with what to do.",
   wait_on_prerequisite:
     "Say your task can't go on until another task lands: the task you filed with propose (prerequisite: true) or an existing task of this project that your work needs (for example one the plan names that is not built yet). When the work you need is already committed on another task's lane branch (10db/lane/<id>) that has not landed, give that branch, or a commit on it, instead of a taskId: 10db finds the task that owns it, so you never propose a task to land or recover another lane's work. That task becomes your task's dependency and leaves the Icebox, 10db starts it, and your run waits for it with no further session: commit what you have, write the handoff naming what is left, and end your turn. When it lands, your task starts again from your handoff. Call it instead of handing off to check whether the prerequisite landed. The builder is told what you wait on; nothing is checked against your acceptance criteria while you wait. A refusal comes back as the result, with what to do (a task of another project, a removed task, one that already waits on yours, or one that failed or was cancelled: the builder has its card, so hand off naming it).",
-  complete_step: `Finish a plan, plan-review, review or QA step: your plan or findings as the summary and, for a review, a verdict. The summary holds at most ${String(MAX_STEP_SUMMARY)} characters; a longer one is refused and must be rewritten. A review role may also send followUps; a step files at most 10 in all through complete_step, however many times you call it, and a call that would pass 10 is refused. They are not counted toward the per-step cap of 10 that propose and file_follow_up share. An implement step calls this only when its brief says to plan first: it records the plan (summary only), then builds; any other implement step ends by ending the turn.`,
+  complete_step: `Finish a plan, plan-review, review or QA step: your plan or findings as the summary and, for a review, a verdict. The summary holds at most ${String(MAX_STEP_SUMMARY)} characters; a longer one is refused and must be rewritten. A review, plan review or QA step also sends findings: every finding, each with blocking true or false (from round 2 a blocker names the earlier blocking finding it re-raises, sets fromFix, or sets newRisk for a new security or data-loss problem), and rejects if and only if one blocks. No task is filed for a finding; followUps are recorded as non-blocking findings. An implement step calls this only when its brief says to plan first: it records the plan (summary only), then builds; any other implement step ends by ending the turn.`,
 };
 
 /** How long `report_pages` waits for its stories' rehearsals before answering that they carry on. */
@@ -1810,7 +1793,7 @@ export function createToolHandlers(
                 }
               : {
                   waiting: true,
-                  message: `${prerequisite.title} is now this task's prerequisite, but it ${ended === 'failed' ? 'failed and waits for the builder on its own card' : 'was cancelled, so it lands only if the builder starts it again'}. Do not try to land or redo its work. ${lands}`,
+                  message: `${prerequisite.title} is now this task's prerequisite, but it ${ended === 'failed' ? 'failed' : 'was cancelled'}, so it lands only if the builder retries it: the tasks waiting on it are on one card in the Inbox, which can retry it, drop it or cancel them. Do not try to land or redo its work. ${lands}`,
                 };
           let start: TaskId | null = null;
           let reply = result;
@@ -1871,9 +1854,9 @@ export function createToolHandlers(
         const row = getWorkstreamRow(ctx.tx, workstreamId);
         const step = currentStep(row);
         if (step.role === StepRole.Implement && step.plansFirst === true) {
-          if (input.followUps.length > 0)
+          if (input.followUps.length > 0 || input.findings.length > 0)
             throw new InvalidError(
-              'Only a review, plan review or QA step files follow-up tasks; leave followUps out of your plan.',
+              'Only a review, plan review or QA step sends findings; leave findings and followUps out of your plan.',
             );
           const plan = { summary: input.summary, verdict: null, sessionId, at: ctx.now };
           patchWorkstream(ctx, workstreamId, null, {
@@ -1904,54 +1887,35 @@ export function createToolHandlers(
         const verdict = REVIEW_ROLES.includes(step.role) ? input.verdict : null;
         if (input.followUps.length > 0 && !REVIEW_ROLES.includes(step.role))
           throw new InvalidError(
-            'Only a review, plan review or QA step files follow-up tasks; leave followUps out of a plan.',
+            'Only a review, plan review or QA step sends follow-ups; leave followUps out of a plan.',
           );
-        // The step's result lists every follow-up it has filed. A later call replaces the notes but
-        // carries that list forward, and the list is what bounds the step: complete_step may file at
-        // most MAX_FOLLOW_UPS in all, however many times it is called or by which session.
-        const kept = filedFollowUpLines(step.result?.summary ?? '');
-        // An earlier session that used this opId has already filed its follow-ups. This call is a
-        // retry or a rerun of it, so a follow-up that repeats one of those, by its title or by its words
-        // when a session that never saw the first one's text reworded it, is that one: the reply names
-        // it again but it is not filed twice. Each earlier follow-up matches at most one input.
-        const alreadyFiled = earlier
-          ? McpToolOutputs.complete_step.parse(earlier.result).followUps
-          : [];
-        const repeats = matchEarlierFollowUps(
-          input.followUps,
-          alreadyFiled.map((f) => ({
-            title: f.title,
-            description: filedDescription(ctx.tx, f.taskId),
-          })),
-        );
-        const toFile = input.followUps.filter((_, n) => repeats[n] === -1);
-        // Only a call that files something is bounded. The list is read back from the notes, so notes that
-        // hold their own "Follow-up tasks filed:" lines can make it look longer than what was filed; a
-        // call that files nothing must still be able to replace such a result.
-        if (toFile.length > 0 && kept.length + toFile.length > MAX_FOLLOW_UPS)
-          throw new InvalidError(
-            `A step can file at most ${String(MAX_FOLLOW_UPS)} follow-up tasks through complete_step and this step's result already lists ${String(kept.length)}. Send at most ${String(Math.max(0, MAX_FOLLOW_UPS - kept.length))} followUps, and put the rest in your notes.`,
-          );
-        const newlyFiled = toFile.map((followUp) => {
-          const task = insertFollowUpTask(ctx, row.taskId, followUp);
-          return { taskId: task.id, title: task.title };
+        // A review's follow-ups are findings that do not block; no task is filed for them.
+        const rejections = step.earlier.filter((r) => r.verdict === Verdict.Reject);
+        const newestRejection = rejections.at(-1);
+        const refusal = findingsRefusal({
+          role: step.role,
+          verdict,
+          findings: input.findings,
+          round: reviewRound(step),
+          earlierBlockers: newestRejection ? blockingFindings(newestRejection).length : 0,
         });
-        // The stored reply keeps every filing under this opId, so a later reuse still matches them.
-        const filed = [...alreadyFiled, ...newlyFiled];
-        // The builder finds the follow-ups from the step's result, so they are written into it. Only
-        // this run's go in, which is what the check above bounds: a filing of a round before the step
-        // was entered again stays in the result that round left in `earlier`, and carrying it in
-        // could take the list past the bound and refuse a later call that files nothing.
-        const listed = [...kept, ...newlyFiled.map((f) => `- ${f.taskId} ${f.title}`)];
-        const summary =
-          listed.length === 0
-            ? input.summary
-            : [input.summary, '', FOLLOW_UPS_HEADING, ...listed].join('\n');
-        // Throwing here rolls back the tasks filed above.
-        if (summary.length > MAX_STEP_SUMMARY)
+        if (refusal !== null) throw new InvalidError(refusal);
+        const findings = [
+          ...input.findings,
+          ...input.followUps.map((followUp) => ({
+            blocking: false,
+            location: null,
+            text: `${followUp.title}: ${followUp.description}`.slice(0, 600),
+            earlier: null,
+            fromFix: false,
+            newRisk: null,
+          })),
+        ];
+        if (findings.length > MAX_STEP_FINDINGS)
           throw new InvalidError(
-            `Your notes and the list of follow-up tasks this step has filed, which 10db adds to them, are over ${String(MAX_STEP_SUMMARY)} characters; send shorter notes.`,
+            `A step records at most ${String(MAX_STEP_FINDINGS)} findings; send the most important ones.`,
           );
+        const summary = input.summary;
         // Only a Review or QA step reads a diff, so only theirs checks watchpoint files; a plan review's are dropped.
         const watchpointNotes =
           (step.role === StepRole.Review || step.role === StepRole.Qa) &&
@@ -1972,6 +1936,7 @@ export function createToolHandlers(
           at: ctx.now,
           ...(watchpointNotes === null ? {} : { watchpointNotes }),
           ...(builderCalls === null ? {} : { builderCalls }),
+          ...(findings.length === 0 ? {} : { findings }),
         };
         patchWorkstream(ctx, workstreamId, null, {
           steps: row.steps.map((s, i) => (i === row.stepIndex ? { ...s, result } : s)),
@@ -1984,10 +1949,12 @@ export function createToolHandlers(
             stepIndex: row.stepIndex,
             role: step.role,
             verdict,
-            followUps: newlyFiled.map((f) => f.taskId),
+            followUps: [],
+            blocking: findings.filter((f) => f.blocking).length,
+            nonBlocking: findings.filter((f) => !f.blocking).length,
           },
         });
-        const reply = { instruction: 'Recorded. End your turn now.', followUps: filed };
+        const reply = { instruction: 'Recorded. End your turn now.', followUps: [] };
         if (!earlier) return record('complete_step', input.opId, reply, ctx);
         replaceToolOp(ctx, {
           workstreamId,

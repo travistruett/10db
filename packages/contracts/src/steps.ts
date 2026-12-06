@@ -15,6 +15,28 @@ export const MAX_STEP_SUMMARY = 8000;
  */
 export const FOLLOW_UPS_HEADING = 'Follow-up tasks filed:';
 
+/** Most findings one review step may record. */
+export const MAX_STEP_FINDINGS = 30;
+
+/** The kind of new problem a round-2 blocker may report without naming an earlier finding. */
+export const NewRisk = { Security: 'security', DataLoss: 'data_loss' } as const;
+export type NewRisk = (typeof NewRisk)[keyof typeof NewRisk];
+
+/**
+ * One finding of a review, sorted by the reviewer into blocking or not. From round 2 a blocker says why it
+ * is in scope: it re-raises an earlier blocker (`earlier`, that blocker's number), the fix's own changes
+ * caused it (`fromFix`), or it is a new security or data-loss problem (`newRisk`).
+ */
+export const StepFinding = z.object({
+  blocking: z.boolean(),
+  location: z.string().max(300).nullable().default(null),
+  text: z.string().min(1).max(600),
+  earlier: z.int().min(1).nullable().default(null),
+  fromFix: z.boolean().default(false),
+  newRisk: z.enum(NewRisk).nullable().default(null),
+});
+export type StepFinding = z.infer<typeof StepFinding>;
+
 export const StepResult = z.object({
   summary: z.string().min(1).max(MAX_STEP_SUMMARY),
   verdict: z.enum(Verdict).nullable(),
@@ -29,6 +51,10 @@ export const StepResult = z.object({
    * doubt.
    */
   builderCalls: z.array(BuilderCall).max(MAX_BUILDER_CALLS).optional(),
+  /** A review's findings, each sorted into blocking or not. Absent on a result stored without them. */
+  findings: z.array(StepFinding).max(MAX_STEP_FINDINGS).optional(),
+  /** The run's newest own commit the review judged; absent when it had none or git failed. */
+  head: z.string().optional(),
 });
 export type StepResult = z.infer<typeof StepResult>;
 
