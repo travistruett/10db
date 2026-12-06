@@ -1,6 +1,7 @@
 import { ProjectId, SkipKind, SkipSource, WorkstreamState } from '@10db/contracts';
 import {
   createStore,
+  getProject,
   getWorkstreamRow,
   insertTask,
   openDatabase,
@@ -29,7 +30,7 @@ store.write((ctx) => {
     title: seed.title,
     why: 'Seeded for the held run check.',
     acceptanceCriteria: [`${seed.title} works as described`],
-    areas: ['repo'],
+    areas: [getProject(ctx.tx, seed.projectId).areas[0]?.name ?? 'repo'],
   });
   const run = insertPlannedWorkstream(ctx, task.id, planForStart(ctx.tx, task.id), null);
   recordSkip(ctx, {

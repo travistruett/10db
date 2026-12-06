@@ -717,6 +717,37 @@ test('a gate that crashed in two runs is one card with both lines, its first ans
   await expect(row).toHaveCount(0);
 });
 
+test('a held run asks to go on, the Board shows it waiting with no Start, and Run These Now puts it back in progress', async ({
+  page,
+}) => {
+  const title = 'Held on a blocked call';
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-held-run.ts',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({ projectId, title }),
+    ],
+    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  );
+  await page.goto('/board');
+  await expect(page.getByText('Waits on your answer to Needs you to go on').first()).toBeVisible();
+
+  await page.goto(inboxUrl(''));
+  const row = rowsOf(page).filter({ hasText: `Needs you to go on: ${title}` });
+  await row.click();
+  await page.getByRole('button', { name: 'Details' }).click();
+  await expect(page.getByText('curl -s https://example.com')).toBeVisible();
+  await page.getByRole('radio', { name: /Run These Now/ }).click();
+  await page.getByRole('button', { name: /^Send Answer/ }).click();
+  await expect(row).toHaveCount(0);
+
+  await page.goto('/board');
+  await expect(page.getByText('Waits on your answer to Needs you to go on')).toHaveCount(0);
+});
+
 test('a cancelled prerequisite puts its waiting task on one card, and Drop Dependency lets it go on', async ({
   request,
 }) => {
