@@ -643,6 +643,11 @@ export const ProjectInput = z
     defaultRigor: z.enum(Rigor).default(Rigor.Standard),
     /** The most a task may cost, in USD, compared with a profile's AA cost per task; null for no ceiling. */
     budgetCeiling: z.number().positive().nullable().default(null),
+    /**
+     * A vitest test file is set aside in 10db's own checks once its open flaky-test task counts this many
+     * flakes; null never sets one aside.
+     */
+    flakeQuarantineAfter: z.int().min(2).max(20).nullable().default(null),
     /** Dollars of 10db's own work a day on a metered account before its new sessions wait. */
     autoCeilingUsd: z.number().positive().default(AUTO_CEILING_DEFAULTS.usd),
     /** The share of a plan's limit (0 to 1) 10db's own work may use in a day before its new sessions wait. */
@@ -873,6 +878,8 @@ export const ProjectDto = z.object({
   humanWaitMinutes: z.int(),
   defaultRigor: z.enum(Rigor),
   budgetCeiling: z.number().nullable(),
+  /** A daemon without the policy answers none, which reads as never. */
+  flakeQuarantineAfter: z.int().nullable().default(null),
   autoCeilingUsd: z.number(),
   autoCeilingShare: z.number(),
   autoCeilingSessions: z.int(),
@@ -1002,6 +1009,7 @@ export const ProjectPatch = z
     defaultRigor: z.enum(Rigor),
     /** The most a task may cost, in USD, compared with a profile's AA cost per task; null for no ceiling. */
     budgetCeiling: z.number().positive().nullable(),
+    flakeQuarantineAfter: z.int().min(2).max(20).nullable(),
     autoCeilingUsd: z.number().positive(),
     autoCeilingShare: z.number().positive().max(1),
     autoCeilingSessions: z.int().min(1),

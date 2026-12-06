@@ -36,8 +36,8 @@ function endText(pause: AccountPauseDto): string {
 }
 
 /**
- * The account's pause, if it has one: why, since when and until when, with a Resume for a refused or
- * monthly-cap pause. A usage-limit pause shows when it ends and offers none.
+ * The account's pause, if it has one: why, since when and until when, with a Resume for a refused,
+ * monthly-cap or outage pause. A usage-limit pause shows when it ends and offers none.
  */
 export function AccountPause({ account }: { readonly account: AccountDto }) {
   const pauses = useAccountPauses();

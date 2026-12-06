@@ -1,4 +1,4 @@
-import { WorkstreamState } from '@10db/contracts';
+import { endedOnBranch, WorkstreamState } from '@10db/contracts';
 import { Box, UnstyledButton } from '@mantine/core';
 import type { ReactNode } from 'react';
 import type { RunWithSteps } from '../../daemon/run-steps';
@@ -25,7 +25,7 @@ export function doing(ws: RunWithSteps): string {
     case S.Queued:
       return ws.notice?.line ?? 'Waiting for a free lane';
     case S.Held:
-      return 'Held, not in the queue';
+      return endedOnBranch(ws) ? 'Waits on you' : 'Held, not in the queue';
     case S.PausedLimit:
       return 'Paused until the usage limit resets';
     case S.Recovering:

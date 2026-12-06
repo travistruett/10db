@@ -28,7 +28,7 @@ import {
 } from '@10db/db';
 import { approvableOf, keptRevertOf, skippedBody, type BatchStarter } from '../delivery';
 import type { StateStore } from '../events';
-import { BY_ANSWER, CardTier, decidedByBuilder, flagCard } from '../inbox';
+import { BY_ANSWER, CardTier, decidedByBuilder, flagCard, heldCardKey } from '../inbox';
 import type { Logger } from '../log';
 import { yieldClaimsWhileWaiting, type ClaimGit } from './claim-yield';
 import type { AfterCommit } from './runner';
@@ -44,9 +44,6 @@ export type HeldChoice = (typeof HeldChoice)[keyof typeof HeldChoice];
 /** The detail keys of a held card: the run it holds, and the skipped calls Run These Now approves. */
 export const HELD_RUN_DETAIL = 'heldRun';
 export const HELD_SKIPS_DETAIL = 'skipIds';
-
-/** The card's fold key: a run has one live held card. */
-const heldCardKey = (id: WorkstreamId): string => `held:${id}`;
 
 export interface BranchHoldDeps {
   readonly state: StateStore;

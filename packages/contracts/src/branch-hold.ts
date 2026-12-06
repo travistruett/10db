@@ -1,6 +1,9 @@
 import type { NextAction } from './entities';
 import { WorkstreamState } from './states';
 
+/** The next actions of a run that ended holding only its branch (`endedOnBranch`), for a query's `IN`. */
+export const BRANCH_HOLD_ACTIONS = ['held', 'builder_review', 'plan_approval'] as const;
+
 /**
  * A run that ended holding only its branch: state HELD, and a next action that names the one card
  * that moves it.

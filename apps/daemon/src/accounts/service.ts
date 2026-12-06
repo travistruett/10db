@@ -59,6 +59,7 @@ import {
 import { capStatus } from './cap';
 import { monthOf, monthWindow, usageWindow } from './month';
 import type { ListRefresh } from './list-refresh';
+import type { OutageBreaker } from './outage-breaker';
 import type { AccountPauses } from './pauses';
 import type { AccountRuntime } from './runtime';
 import type { StartGate } from './start-gate';
@@ -150,6 +151,7 @@ export function createAccountService(deps: {
   readonly startGate: StartGate;
   readonly runtime: Pick<AccountRuntime, 'saved'>;
   readonly pauses: Pick<AccountPauses, 'pausedFor' | 'resume'>;
+  readonly outages: Pick<OutageBreaker, 'probeNow'>;
   /** An account changed: the scheduler looks again. */
   onSaved(): void;
   /** An account was created: the model profiles are rebuilt for it from the catalogue already held. */
@@ -209,8 +211,13 @@ export function createAccountService(deps: {
             break;
           }
           case AccountPauseReason.Refused:
+            deps.pauses.resume(id, { only: held.reason });
+            deps.onSaved();
+            break;
           case AccountPauseReason.Outage:
             deps.pauses.resume(id, { only: held.reason });
+            // The builder overrides the breaker; one probe checks, and a bad one does not pause it again.
+            deps.outages.probeNow(row);
             deps.onSaved();
             break;
         }

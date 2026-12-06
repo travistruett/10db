@@ -113,6 +113,9 @@ export interface PullRequestStatus {
   readonly isDraft: boolean | null;
   /** The branch it targets; null when gh gives none. */
   readonly baseRef: string | null;
+  /** When it merged, and the commit the merge made on its base; null while it is not merged or gh gives none. */
+  readonly mergedAt: string | null;
+  readonly mergeSha: string | null;
 }
 
 export const MergeBlocked = { Conflicts: 'conflicts', Behind: 'behind' } as const;
@@ -146,7 +149,8 @@ export interface RequiredChecks {
 
 /**
  * What a followed pull request's repository query says of it: `status` is null when GitHub has none
- * there, `required` and `queued` are null when it is not open or that part could not be read.
+ * there, `required` is null when it is neither open nor merged, `queued` when it is not open, and either
+ * when that part could not be read. A merged pull request's required checks are those of the head that merged.
  */
 export type WatchedPullRequest =
   | {
@@ -609,6 +613,12 @@ const PrStatusView = z.object({
   reviewDecision: z.string().nullish(),
   isDraft: z.boolean().nullish().transform(nullIfAbsent),
   baseRefName: z.string().nullish().transform(nullIfAbsent),
+  /** When it merged; a value that is not an ISO time reads as none, so the landing waits for a clear one. */
+  mergedAt: z.iso.datetime().nullish().catch(null).transform(nullIfAbsent),
+  mergeCommit: z
+    .object({ oid: z.string() })
+    .nullish()
+    .transform((commit) => commit?.oid ?? null),
   /**
    * GitHub's auto-merge request: an object while auto-merge is on, null while it is off. A read
    * without the field (an older gh) leaves it unknown, which never counts as on.
@@ -808,6 +818,8 @@ function statusOf(view: z.output<typeof PrStatusView>): PullRequestStatus {
     checksFinishedAt: lastCheckFinishedAt(view.statusCheckRollup ?? []),
     isDraft: view.isDraft,
     baseRef: view.baseRefName,
+    mergedAt: view.mergedAt,
+    mergeSha: view.mergeCommit,
     ...summariseChecks(view.statusCheckRollup ?? []),
   };
 }
@@ -906,6 +918,12 @@ async function readAlone(
     if (error instanceof GhError && error.kind === GhFailure.Failed) return { error };
     throw error;
   }
+  if (status?.state === PrState.Merged)
+    return {
+      status,
+      required: await unread(gh.prRequiredChecks(input, call)),
+      queued: null,
+    };
   if (status?.state !== PrState.Open) return { status, required: null, queued: null };
   return {
     status,
@@ -1006,7 +1024,7 @@ export function createGh(
         '-R',
         repo,
         '--json',
-        'url,state,statusCheckRollup,headRefOid,mergeStateStatus,mergeable,reviewDecision,isDraft,baseRefName,autoMergeRequest',
+        'url,state,statusCheckRollup,headRefOid,mergeStateStatus,mergeable,reviewDecision,isDraft,baseRefName,autoMergeRequest,mergedAt,mergeCommit',
       ];
       const out = await exec(args, call);
       if (out.exitCode !== 0 && (NO_PR.test(out.stderr) || PR_NOT_FOUND.test(out.stderr)))
@@ -1066,10 +1084,13 @@ export function createGh(
             else {
               const status = statusOf(parsed.data);
               const open = status.state === PrState.Open;
+              const readsChecks = open || status.state === PrState.Merged;
               read.set(url, {
                 status,
                 required:
-                  open && fields.required !== null ? requiredChecksOf(args, fields.required) : null,
+                  readsChecks && fields.required !== null
+                    ? requiredChecksOf(args, fields.required)
+                    : null,
                 queued: open ? fields.inMergeQueue : null,
               });
             }

@@ -280,37 +280,54 @@ export const keptRunNotices = {
 };
 
 /**
- * What a failed task's drawer says once its batch shipped without it (Ship without it): the run
- * stays failed, and its work is not in the pull request.
+ * What a task's drawer says once its batch shipped without its run: the run stays as it was, and its
+ * work is not in the pull request. `happened` opens each body, `bringBack` closes the first two and
+ * `rerun` the last.
  */
-export const leftOutNotices = {
-  /** Its `count` commits on the batch's branch were undone in the one commit `revert`. */
-  reverted: (count: number, revert: string): Notice => ({
-    key: LEFT_OUT_NOTICE_KEY,
-    tone: 'info',
-    line: `Left out of the pull request: ${count === 1 ? 'its commit was' : `its ${String(count)} commits were`} reverted`,
-    body: `This run failed, and you chose Ship without it. 10db reverted ${count === 1 ? 'its commit' : `its ${String(count)} commits`} on the branch in one commit (${revert.slice(0, 9)}) before the work shipped, so the pull request has none of this task's changes and all of the finished tasks'.\n\nTo bring the work back, start the task again; it runs from the base, not from the reverted commits. Trying the task again keeps the revert on the branch and tells the session so; the task is in the pull request only if the retried run commits again.\n\n${revertCommitLine(revert)}`,
-  }),
-  /**
-   * The run's record names `revert`, which is still on the branch, but no revert on the branch lists
-   * a commit of the task and this answer reverted none of them. A run with a commit a revert lists
-   * gets `reverted` instead, naming that revert. Either kind of run may or may not have been retried,
-   * so the wording says nothing of a retry. The revert line is what a Retry reads to tell the session.
-   */
-  alreadyReverted: (revert: string): Notice => ({
-    key: LEFT_OUT_NOTICE_KEY,
-    tone: 'info',
-    line: 'Left out of the pull request: its commits were already reverted',
-    body: `This run failed, and you chose Ship without it. Its commits on the branch were reverted by an earlier answer (${revert.slice(0, 9)}) and none has been added since, so 10db reverted nothing more, and the pull request has none of this task's changes.\n\nTo bring the work back, start the task again; it runs from the base, not from the reverted commits. Trying the task again keeps the revert on the branch and tells the session so; the task is in the pull request only if the retried run commits again.\n\n${revertCommitLine(revert)}`,
-  }),
-  /** It had no commit on the branch, so the pull request already lacked its work. */
-  nothingToRevert: (): Notice => ({
-    key: LEFT_OUT_NOTICE_KEY,
-    tone: 'info',
-    line: 'Left out of the pull request: it had no commits to revert',
-    body: "This run failed, and you chose Ship without it. It had no commits on the branch that were still there, so 10db reverted nothing, and the pull request has none of this task's changes.\n\nTo run the task again, start it again.",
-  }),
-};
+function leftOutNoticeSet(happened: string, bringBack: string, rerun: string) {
+  return {
+    /** Its `count` commits on the batch's branch were undone in the one commit `revert`. */
+    reverted: (count: number, revert: string): Notice => ({
+      key: LEFT_OUT_NOTICE_KEY,
+      tone: 'info',
+      line: `Left out of the pull request: ${count === 1 ? 'its commit was' : `its ${String(count)} commits were`} reverted`,
+      body: `${happened} 10db reverted ${count === 1 ? 'its commit' : `its ${String(count)} commits`} on the branch in one commit (${revert.slice(0, 9)}) before the work shipped, so the pull request has none of this task's changes and all of the finished tasks'.\n\n${bringBack}\n\n${revertCommitLine(revert)}`,
+    }),
+    /**
+     * The run's record names `revert`, which is still on the branch, but no revert on the branch lists
+     * a commit of the task and this answer reverted none of them. A run with a commit a revert lists
+     * gets `reverted` instead, naming that revert. Either kind of run may or may not have been retried,
+     * so the wording says nothing of a retry. The revert line is what a Retry reads to tell the session.
+     */
+    alreadyReverted: (revert: string): Notice => ({
+      key: LEFT_OUT_NOTICE_KEY,
+      tone: 'info',
+      line: 'Left out of the pull request: its commits were already reverted',
+      body: `${happened} Its commits on the branch were reverted by an earlier answer (${revert.slice(0, 9)}) and none has been added since, so 10db reverted nothing more, and the pull request has none of this task's changes.\n\n${bringBack}\n\n${revertCommitLine(revert)}`,
+    }),
+    /** It had no commit on the branch, so the pull request already lacked its work. */
+    nothingToRevert: (): Notice => ({
+      key: LEFT_OUT_NOTICE_KEY,
+      tone: 'info',
+      line: 'Left out of the pull request: it had no commits to revert',
+      body: `${happened} It had no commits on the branch that were still there, so 10db reverted nothing, and the pull request has none of this task's changes.${rerun}`,
+    }),
+  };
+}
+
+/** A failed run the builder shipped without (Ship without it). */
+export const leftOutNotices = leftOutNoticeSet(
+  'This run failed, and you chose Ship without it.',
+  'To bring the work back, start the task again; it runs from the base, not from the reverted commits. Trying the task again keeps the revert on the branch and tells the session so; the task is in the pull request only if the retried run commits again.',
+  '\n\nTo run the task again, start it again.',
+);
+
+/** A run held on its branch, which its batch shipped without once the rest had settled. */
+export const heldLeftOutNotices = leftOutNoticeSet(
+  'This run is held on its branch, waiting on your answer, and the rest of its batch was ready, so the batch shipped without it.',
+  'Its card in the Inbox is still open. Answering it puts the run back in the queue in a new batch, and tells it of the revert.',
+  '',
+);
 
 /** How many unusable packages the notice names before it counts the rest. */
 const UNBUILT_SHOWN = 10;
@@ -567,6 +584,13 @@ export const gateNotices = {
     tone: 'info',
     line: 'The gate passed when 10db ran its failing test files again',
     body: `${flakeNote(tests)}\n\nEach test file has a task. It waits in the Icebox after the file's first flake; a flake that finds it there starts it.`,
+  }),
+  /** The failing test files are set aside by the project's flake policy, and the batch went on to ship. */
+  quarantinedPassed: (files: readonly string[]): Notice => ({
+    key: NOTICE_KEY.gateFlaky,
+    tone: 'info',
+    line: 'The gate passed: only quarantined test files failed',
+    body: `The shipping gate failed only in test files the project's flake policy sets aside: ${files.join(', ')}. Each has an open task that fixes it; the quarantine ends when it closes.`,
   }),
   /** The shipping gate failed on files another task can still settle: the ship waits and loses nothing. */
   heldOnFiles: (owner: string, paths: readonly string[]): Notice => ({

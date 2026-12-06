@@ -370,6 +370,8 @@ export const projects = sqliteTable('projects', {
   /** The rigor a task gets when nothing else sets one. */
   defaultRigor: text('default_rigor').$type<Rigor>().notNull().default('standard'),
   budgetCeiling: real('budget_ceiling'),
+  /** Flakes at which a vitest file is set aside in 10db's own checks; null never. */
+  flakeQuarantineAfter: integer('flake_quarantine_after'),
   /** Dollars of 10db's own work a day on a metered account before new sessions of it wait. */
   autoCeilingUsd: real('auto_ceiling_usd').notNull().default(10),
   /** Share of a plan's limit 10db's own work may use in a day before new sessions of it wait. */
@@ -1664,6 +1666,7 @@ export const kinds = sqliteTable('kinds', {
   description: text('description').notNull().default(''),
   minimumRigor: text('minimum_rigor').$type<Rigor>(),
   alwaysReviewed: integer('always_reviewed', { mode: 'boolean' }).notNull().default(false),
+  // Unread: every kind fails at the review limit. The column stays so no migration is needed.
   failsAtLimit: integer('fails_at_limit', { mode: 'boolean' }).notNull().default(false),
   ownCopy: integer('own_copy', { mode: 'boolean' }).notNull().default(false),
   toInbox: integer('to_inbox', { mode: 'boolean' }).notNull().default(false),
@@ -3398,6 +3401,26 @@ export const unprovenFollowUps = sqliteTable('unproven_follow_ups', {
     .references(() => tasks.id, { onDelete: 'set null' }),
   round: integer('round').notNull(),
   createdAt: createdAt(),
+});
+
+/**
+ * The tasks whose checks a test file has flaked in, kept for the "Fix flaky test file" task 10db filed for it. Written only
+ * by the daemon's flaky-test path, so a task a lane files with the same title and words is no record: a project's
+ * quarantine reads this table, never a title or a description. Gone with the task.
+ */
+export const flakyTestFiles = sqliteTable('flaky_test_files', {
+  taskId: text('task_id')
+    .$type<TaskId>()
+    .primaryKey()
+    .references(() => tasks.id, { onDelete: 'cascade' }),
+  projectId: text('project_id')
+    .$type<ProjectId>()
+    .notNull()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  file: text('file').notNull(),
+  /** The tasks whose checks flaked in the file, each once: one lane's repeats are one flake. */
+  sourceTaskIds: text('source_task_ids', { mode: 'json' }).$type<TaskId[]>().notNull(),
+  updatedAt: updatedAt(),
 });
 
 /**

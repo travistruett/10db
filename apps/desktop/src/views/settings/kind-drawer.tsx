@@ -53,7 +53,6 @@ interface Draft {
   readonly description: string;
   readonly minimumRigor: Rigor | null;
   readonly alwaysReviewed: boolean;
-  readonly failsAtLimit: boolean;
   readonly ownCopy: boolean;
   readonly toInbox: boolean;
   readonly impliedBy: readonly string[];
@@ -68,7 +67,6 @@ const EMPTY_DRAFT: Draft = {
   description: '',
   minimumRigor: null,
   alwaysReviewed: false,
-  failsAtLimit: false,
   ownCopy: false,
   toInbox: false,
   impliedBy: [],
@@ -103,16 +101,11 @@ function storedOverrides(overrides: Overrides): Overrides {
 }
 
 const SWITCHES: readonly {
-  readonly field: 'alwaysReviewed' | 'failsAtLimit' | 'ownCopy' | 'toInbox';
+  readonly field: 'alwaysReviewed' | 'ownCopy' | 'toInbox';
   readonly label: string;
   readonly about: string;
 }[] = [
   { field: 'alwaysReviewed', label: 'Always Reviewed', about: 'The review step is never skipped.' },
-  {
-    field: 'failsAtLimit',
-    label: 'Fails at the Round Limit',
-    about: 'A send-back at the round limit fails the task instead of shipping it.',
-  },
   {
     field: 'ownCopy',
     label: 'Works in Its Own Copy',
@@ -167,7 +160,6 @@ export function KindDrawer({
     description: draft.description,
     minimumRigor: draft.minimumRigor,
     alwaysReviewed: draft.alwaysReviewed,
-    failsAtLimit: draft.failsAtLimit,
     ownCopy: draft.ownCopy,
     toInbox: draft.toInbox,
     impliedBy: [...draft.impliedBy],

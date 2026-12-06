@@ -283,7 +283,7 @@ const DESCRIPTIONS: Record<BuilderToolName, string> = {
   [BuilderToolName.ListProjects]:
     'Lists 10db projects with their ids, areas (the names a task may use; the one marked catchAll holds every file that no other area holds, such as a new package or folder; role page is a screen of the app, with the route that shows it when one path does, and role shared is code pages share), hazards, isolate (the area and hazard names whose tasks get a separate copy), board columns (ids for move_task), default rigor and delivery mode.',
   [BuilderToolName.ListKinds]:
-    "Lists the kinds a task can have (security, auth, migration, ui and others the builder made), each with its key, what it means, the lowest rigor it allows and what it changes: always reviewed, fails at the retry limit, its own copy, and whether a proposal of it goes to the Inbox. Name a task's kinds by key in create_task and edit_task.",
+    "Lists the kinds a task can have (security, auth, migration, ui and others the builder made), each with its key, what it means, the lowest rigor it allows and what it changes: always reviewed, its own copy, and whether a proposal of it goes to the Inbox. Name a task's kinds by key in create_task and edit_task.",
   [BuilderToolName.ListTasks]:
     "Lists a project's open tasks with their status and board position. Finished and removed tasks are left out.",
   [BuilderToolName.ListGoals]:
