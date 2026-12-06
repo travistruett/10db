@@ -58,6 +58,7 @@ export * from './research-topics';
 export * from './review-links';
 export * from './lane-times';
 export * from './night-report-reads';
+export * from './report-reads';
 export * from './plan-record';
 export * from './shape-review';
 export * from './shape-shadow';

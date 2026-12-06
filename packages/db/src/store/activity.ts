@@ -210,20 +210,3 @@ export function latestProjectNoticeBody(
   const data = NoticePostedData.safeParse(row?.data);
   return data.success ? data.data.body : null;
 }
-
-/** Whether an app-level notice of `key` was ever posted: a job that posts it once checks before it does. */
-export function hasPostedAppNotice(db: DbReader, key: string): boolean {
-  const row = db
-    .select({ seq: events.seq })
-    .from(events)
-    .where(
-      and(
-        isPostedNotice,
-        eq(events.entityType, 'app'),
-        sql`json_extract(${events.data}, '$.key') = ${key}`,
-      ),
-    )
-    .limit(1)
-    .get();
-  return row !== undefined;
-}

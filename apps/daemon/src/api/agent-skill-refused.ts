@@ -21,6 +21,9 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
 
   // Credentials, and who can reach this Mac.
   // This Mac's sharing state and address; turning sharing on or off; whether it stays awake.
+  // The Inbox's rolling Report and its Mark Read are the builder's, in the 10db app.
+  'GET /report',
+  'POST /report/read',
   'GET /sharing',
   'PUT /sharing',
   'GET /sharing/power',

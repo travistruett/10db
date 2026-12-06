@@ -26,6 +26,8 @@ export interface InboxSearch {
   readonly since?: InboxSince;
   /** The task whose drawer is open over the Inbox (View Task). */
   readonly task?: TaskId;
+  /** The Report is open full width over the list. */
+  readonly report?: true;
 }
 
 /** Each key on its own, so one that does not parse is dropped and the rest stay. */
@@ -43,6 +45,7 @@ const InboxSearchKeys = z.object({
   person: PersonId.optional().catch(undefined),
   since: z.enum(InboxSince).optional().catch(undefined),
   task: TaskId.optional().catch(undefined),
+  report: z.literal(true).optional().catch(undefined),
 });
 
 /** The URL's search, narrowed to the keys the Inbox reads; each is kept only when it parses. */
@@ -107,6 +110,11 @@ export function withoutFilters(search: InboxSearch): InboxSearch {
 /** The search with its text removed. */
 export function withoutQuery(search: InboxSearch): InboxSearch {
   return withFilter(search, 'q', null);
+}
+
+/** The search with the Report open over the list, or closed when `open` is false. */
+export function withReport(search: InboxSearch, open: boolean): InboxSearch {
+  return inboxSearch({ ...search, report: open ? true : undefined });
 }
 
 /** The search with no task's drawer open. */

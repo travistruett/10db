@@ -1,0 +1,20 @@
+/* The pinned Report row: a tinted band with a left rule, so it reads as a summary and never as a card. */
+.row {
+  display: block;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--mantine-color-blue-5);
+  border-radius: 0 var(--mantine-radius-sm) var(--mantine-radius-sm) 0;
+  background: var(--mantine-color-default-hover);
+}
+
+.row:hover {
+  background: var(--mantine-color-default-border);
+}
+
+.mark {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--mantine-color-blue-4);
+}
