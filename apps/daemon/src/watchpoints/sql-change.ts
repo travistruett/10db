@@ -4,7 +4,7 @@ import { diffLines } from './diff-lines';
 /**
  * The statements of some SQL, upper-cased, with comments gone, identifiers unquoted and every string literal emptied,
  * split on the semicolons outside strings and comments. Null when the text can't be read unambiguously (an unterminated
- * string or comment, a dollar-quoted body, a backslash inside a string): the caller then fails closed.
+ * string or comment, a dollar quote, a bracketed identifier, a `#` comment, a nested comment, a backslash inside a string): the caller then fails closed.
  */
 function statementsOf(lines: readonly string[]): string[] | null {
   const text = lines.join('\n');
@@ -18,10 +18,12 @@ function statementsOf(lines: readonly string[]): string[] | null {
       i = end < 0 ? text.length : end;
     } else if (two === '/*') {
       const end = text.indexOf('*/', i + 2);
-      if (end < 0) return null;
+      // A comment that opens another is nested in some dialects, where its end is not the first `*/`.
+      if (end < 0 || text.slice(i + 2, end).includes('/*')) return null;
       current += ' ';
       i = end + 2;
-    } else if (two === '$$') {
+    } else if (ch === '$' || ch === '[' || ch === '#') {
+      // Dollar quotes, bracketed identifiers and `#` comments are dialect forms this scan doesn't model.
       return null;
     } else if (ch === "'" || ch === '"' || ch === '`') {
       let j = i + 1;

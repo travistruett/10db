@@ -53,6 +53,17 @@ describe('classifySql', () => {
       Risky,
     ],
     ['a string that never closes', "CREATE TABLE a (b text DEFAULT 'x);\nDROP TABLE y;", Unknown],
+    [
+      'a dollar-quoted block holding a drop',
+      'CREATE TABLE t (a int);\nDO $x$ BEGIN DROP TABLE y; END $x$;',
+      Unknown,
+    ],
+    [
+      'a nested comment hiding a drop',
+      'CREATE TABLE t (a int);\n/* /* */ DROP TABLE y; */',
+      Unknown,
+    ],
+    ['a bracketed identifier', 'CREATE TABLE [t] (a int);', Unknown],
     ['an additive and a risky statement', 'CREATE TABLE a (id text);\nDROP TABLE b;', Risky],
   ])('%s is %s', (_name, sql, want) => {
     expect(classifySql(added(sql))).toBe(want);
