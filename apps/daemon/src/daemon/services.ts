@@ -1379,7 +1379,7 @@ export function createServices(deps: {
     status: () => deps.status.current(),
     nightReport: (query) => deps.nightReport.report(query),
     report: (query) => deps.report.report(query),
-    markReportRead: () => deps.report.markRead(),
+    markReportRead: (input) => deps.report.markRead(input),
     lanePermissions: () => ({ autoMode: laneAutoMode(db) }),
     setLanePermissions(autoMode) {
       deps.state.write((ctx) => {

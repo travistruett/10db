@@ -6,6 +6,7 @@ import type {
   ReportDto,
   ReportQuery,
   ReportReadDto,
+  ReportReadInput,
   StatusDto,
   AgentSkillInfo,
   AgentSkillStatus,
@@ -1079,7 +1080,7 @@ export interface ApiServices extends PlanRecordServices {
   /** The rolling Report the Inbox pins: what changed since the builder last looked, or in 24 hours or 7 days. */
   report(query: ReportQuery): ReportDto;
   /** Marks the Report read as of now. */
-  markReportRead(): ReportReadDto;
+  markReportRead(input: ReportReadInput): ReportReadDto;
   /** Whether lanes decide routine permissions with Claude Code's auto mode; read when each session starts. */
   lanePermissions(): LanePermissionsDto;
   setLanePermissions(autoMode: boolean): LanePermissionsDto;

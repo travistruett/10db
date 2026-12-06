@@ -401,9 +401,7 @@ export function OpenInbox({
         ? null
         : createPortal(
             <>
-              {search.q === undefined && search.kind === undefined ? (
-                <ReportRow onOpen={onOpenReport} />
-              ) : null}
+              {!narrowed(search) ? <ReportRow onOpen={onOpenReport} /> : null}
               {listEmpty && panelOverContent ? empty : list}
             </>,
             listHost,

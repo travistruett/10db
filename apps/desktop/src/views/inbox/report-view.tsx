@@ -449,7 +449,7 @@ export function ReportView({
               size="xs"
               loading={markRead.isPending}
               onClick={() => {
-                markRead.mutate();
+                if (report.data !== undefined) markRead.mutate(report.data.until);
               }}
             >
               Mark Read

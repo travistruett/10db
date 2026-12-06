@@ -71,6 +71,13 @@ export const ReportDto = z.object({
 });
 export type ReportDto = z.infer<typeof ReportDto>;
 
-/** `POST /report/read`: the Report is read as of now; the next since-read window starts here. */
+/**
+ * `POST /report/read`: the Report is read up to `until`, the end of the window the builder was shown, so what landed
+ * while it was open stays unread. A later time than now is taken as now.
+ */
+export const ReportReadInput = z.object({ until: z.iso.datetime() });
+export type ReportReadInput = z.infer<typeof ReportReadInput>;
+
+/** What `POST /report/read` answers: where the next since-read window starts. */
 export const ReportReadDto = z.object({ lastReadAt: z.iso.datetime() });
 export type ReportReadDto = z.infer<typeof ReportReadDto>;

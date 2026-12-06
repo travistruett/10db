@@ -3,6 +3,7 @@ import {
   type ReportDto,
   type ReportQuery,
   type ReportReadDto,
+  type ReportReadInput,
 } from '@10db/contracts';
 import {
   getReportLastRead,
@@ -22,8 +23,8 @@ const FIRST_WINDOW_DAYS = 7;
 export interface ReportService {
   /** What changed in the window: watchpoint readings, and the night report's sections over the same window. */
   report(query: ReportQuery): ReportDto;
-  /** Marks the Report read as of now, so the since-read window starts again from here. */
-  markRead(): ReportReadDto;
+  /** Marks the Report read up to the end of the window shown, so the since-read window starts again from there. */
+  markRead(input: ReportReadInput): ReportReadDto;
 }
 
 export interface ReportDeps {
@@ -59,6 +60,7 @@ export function createReportService(deps: ReportDeps): ReportService {
       const names = new Map(inputs.projects.map((p) => [p.id, p.name]));
       const watchpoints = groupReadings(
         readWatchpointReadings(deps.state.db, window),
+        window,
         (id) => names.get(id) ?? id,
       );
       const listed = watchpoints.reduce((n, g) => n + g.listed.length, 0);
@@ -80,8 +82,16 @@ export function createReportService(deps: ReportDeps): ReportService {
         accounts: sections.accounts,
       };
     },
-    markRead() {
-      const lastReadAt = deps.clock.now().toISOString();
+    markRead(input) {
+      const now = deps.clock.now().getTime();
+      const previous = getReportLastRead(deps.state.db);
+      // Never past now, and never back before an earlier read.
+      const lastReadAt = new Date(
+        Math.max(
+          Math.min(Date.parse(input.until), now),
+          previous === null ? 0 : Date.parse(previous),
+        ),
+      ).toISOString();
       deps.state.write((ctx) => {
         setReportLastRead(ctx, lastReadAt);
       });

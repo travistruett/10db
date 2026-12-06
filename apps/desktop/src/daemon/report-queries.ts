@@ -24,7 +24,9 @@ export function useMarkReportRead() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async () => readJson(await client.report.read.$post(), ReportReadDto),
+    // The window's own end, so what landed while the Report was open stays unread.
+    mutationFn: async (until: string) =>
+      readJson(await client.report.read.$post({ json: { until } }), ReportReadDto),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: reportKeys.all }),
   });
 }
