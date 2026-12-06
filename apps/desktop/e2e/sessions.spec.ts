@@ -397,14 +397,14 @@ test('a session on a new branch: the first change asks, the move cuts a worktree
   await startSession(page, 'Edit on a branch');
 
   // The session read, then went to change a file: the bar asks, and the row says it needs the builder.
-  await expect(page.getByText('Reading the notes first.')).toBeVisible();
+  await expect(page.getByText('Reading the notes first.', { exact: true })).toBeVisible();
   await expect(workBar(page)).toBeVisible();
   await expect(page.getByText(/waiting for your choice/)).toBeVisible();
   await scan(page, [1280, 900], 'the work bar');
 
   // On a New Branch: the same conversation carries on in a worktree, which is the root of its edits.
   await workBar(page).getByRole('button', { name: 'A New Branch' }).click();
-  await expect(page.getByText('Wrote the notes.')).toBeVisible();
+  await expect(page.getByText('Wrote the notes.', { exact: true })).toBeVisible();
   await expect(workBar(page)).toHaveCount(0);
   const worktree = await worktreeOf(request, 'sessions-branch');
   expect(worktree).not.toBe(repo);
@@ -473,7 +473,7 @@ test('the question survives a reload, 1 answers it, and the next session offers 
   // The daemon holds the question, not the page: its restart is the daemon test's, since the e2e daemon
   // is the runner's to start and stop.
   await page.keyboard.press('1');
-  await expect(page.getByText('Wrote the later notes.')).toBeVisible();
+  await expect(page.getByText('Wrote the later notes.', { exact: true })).toBeVisible();
   await expect(sessionRow(page, /Choose after a reload/)).not.toHaveAttribute(
     'data-state',
     'needs_you',
@@ -483,7 +483,7 @@ test('the question survives a reload, 1 answers it, and the next session offers 
   // No other test sends this line: the fake counts a scripted line's sessions across the whole run, and
   // choosing uses both of a line's scripts.
   await startSession(page, 'Edit here');
-  await expect(page.getByText('Reading the todo list first.')).toBeVisible();
+  await expect(page.getByText('Reading the todo list first.', { exact: true })).toBeVisible();
   await expect(
     workBar(page).getByText(
       'You chose Your Checkout last time in this project. Press Enter to choose it again.',
@@ -491,7 +491,7 @@ test('the question survives a reload, 1 answers it, and the next session offers 
   ).toBeVisible();
   await expect(workBar(page)).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Wrote the todo list.')).toBeVisible();
+  await expect(page.getByText('Wrote the todo list.', { exact: true })).toBeVisible();
   await expect(workBar(page)).toHaveCount(0);
   await expect(page.getByText(/ · on main/)).toBeVisible();
 
@@ -513,7 +513,7 @@ test('Archive on a dirty worktree lists what would be lost, deletes it on the bu
   await startSession(page, 'Edit then archive');
   await expect(workBar(page)).toBeVisible();
   await workBar(page).getByRole('button', { name: 'A New Branch' }).click();
-  await expect(page.getByText('Wrote the dirty notes.')).toBeVisible();
+  await expect(page.getByText('Wrote the dirty notes.', { exact: true })).toBeVisible();
   const worktree = await worktreeOf(request, 'sessions-archive');
   writeFileSync(join(worktree, 'scratch.txt'), 'not committed\n');
   await page.reload();
