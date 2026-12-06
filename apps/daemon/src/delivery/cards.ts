@@ -2047,6 +2047,13 @@ export const LeftOutKept = z.object({
 });
 export type LeftOutKept = z.infer<typeof LeftOutKept>;
 
+/**
+ * The detail key of a left-out card that holds the batch for the builder: a revert that conflicted, would bring
+ * markers back, met uncommitted changes, or stopped after it was made. No automatic leave-out is tried again
+ * while one is open.
+ */
+export const LEFT_OUT_HELD_DETAIL = 'leftOutHeld';
+
 /** The fold key of a batch's left-out cards: one open at a time. */
 export const leftOutFoldKey = (batchId: BatchId): string => `left-out:${batchId}`;
 
@@ -2060,7 +2067,13 @@ function leftOutCard(
   batch: BatchDto,
   attempt: LeftOutAttempt,
   card: Pick<Card, 'title' | 'body'>,
+  holds = false,
 ): Card {
+  const fields = batchCardFields(
+    { id: attempt.workstreamId, batchId: batch.id },
+    attempt.revert,
+    attempt.covers,
+  );
   return {
     ...card,
     foldKey: leftOutFoldKey(batch.id),
@@ -2069,11 +2082,12 @@ function leftOutCard(
     urgency: Urgency.High,
     closesWhen: { by: 'event', when: { event: 'batch_shipped', batchId: batch.id } },
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-    ...batchCardFields(
-      { id: attempt.workstreamId, batchId: batch.id },
-      attempt.revert,
-      attempt.covers,
-    ),
+    ...(fields === null
+      ? {}
+      : {
+          options: fields.options,
+          detail: holds ? { ...fields.detail, [LEFT_OUT_HELD_DETAIL]: true } : fields.detail,
+        }),
   };
 }
 
@@ -2177,6 +2191,7 @@ export const leftOutCards = {
           title: `${names}: the revert is on the branch, but the work did not move on`,
           body: `${lead}The revert stays on ${branch}, and nothing was shipped. ${names} ${one ? 'is' : 'are'} still failed here, and ${its} drawer does not yet say the work was left out. When that is settled, answer Ship without it again on this card: 10db leaves out the commits this revert covers, so it reverts nothing more of them, writes the notices and moves the work on to ship. Ship anyway also ships the branch without ${its} changes, but leaves the revert unexplained in the drawer and the pull request.`,
         },
+        true,
       );
     const title = `${names}: the revert is on the branch`;
     if (state === BatchState.Abandoned)
@@ -2212,16 +2227,26 @@ export const leftOutCards = {
   },
   /** Later commits changed `paths` in ways that conflict with undoing the task's commits. */
   conflict: (batch: BatchDto, attempt: LeftOutAttempt, paths: readonly string[]): Card =>
-    leftOutCard(batch, attempt, {
-      title: `${leftOutSubject(attempt)}: reverting ${attempt.titles.length === 1 ? 'its' : 'their'} commits conflicts`,
-      body: `Ship without it reverts a failed task's commits on the work's branch before shipping, and later commits changed these files in ways that conflict with that:\n${listPaths(paths)}\n\n${leftOutBranch(attempt)} Resolve it on the branch (revert the commits by hand, or start a fix task on this work), then ${leftOutAgain(attempt)}`,
-    }),
+    leftOutCard(
+      batch,
+      attempt,
+      {
+        title: `${leftOutSubject(attempt)}: reverting ${attempt.titles.length === 1 ? 'its' : 'their'} commits conflicts`,
+        body: `Ship without it reverts a failed task's commits on the work's branch before shipping, and later commits changed these files in ways that conflict with that:\n${listPaths(paths)}\n\n${leftOutBranch(attempt)} Resolve it on the branch (revert the commits by hand, or start a fix task on this work), then ${leftOutAgain(attempt)}`,
+      },
+      true,
+    ),
   /** A commit being undone resolved the conflict markers of a merge of the base, now in `paths`. */
   markers: (batch: BatchDto, attempt: LeftOutAttempt, paths: readonly string[]): Card =>
-    leftOutCard(batch, attempt, {
-      title: `${leftOutSubject(attempt)}: ${attempt.titles.length === 1 ? 'its' : 'their'} commits resolved conflict markers`,
-      body: `Ship without it reverts a failed task's commits on the work's branch before shipping, and one of them resolved the conflict markers a merge of ${batch.baseBranch} left in these files, so undoing it would put the markers back:\n${listPaths(paths)}\n\n${leftOutBranch(attempt)} ${attempt.revert ? 'Resolve' : 'Retry the task, or resolve'} the conflict on the branch without its commits (start a fix task on this work), then ${leftOutAgain(attempt)}`,
-    }),
+    leftOutCard(
+      batch,
+      attempt,
+      {
+        title: `${leftOutSubject(attempt)}: ${attempt.titles.length === 1 ? 'its' : 'their'} commits resolved conflict markers`,
+        body: `Ship without it reverts a failed task's commits on the work's branch before shipping, and one of them resolved the conflict markers a merge of ${batch.baseBranch} left in these files, so undoing it would put the markers back:\n${listPaths(paths)}\n\n${leftOutBranch(attempt)} ${attempt.revert ? 'Resolve' : 'Retry the task, or resolve'} the conflict on the branch without its commits (start a fix task on this work), then ${leftOutAgain(attempt)}`,
+      },
+      true,
+    ),
   /** Something else stopped the revert: `why` is git's or 10db's own words. */
   failed: (batch: BatchDto, attempt: LeftOutAttempt, why: string): Card =>
     leftOutCard(batch, attempt, {
@@ -2230,8 +2255,13 @@ export const leftOutCards = {
     }),
   /** Uncommitted changes are in `paths`, which the revert writes. */
   blocked: (batch: BatchDto, attempt: LeftOutAttempt, paths: readonly string[]): Card =>
-    leftOutCard(batch, attempt, {
-      title: `${leftOutSubject(attempt)}: uncommitted changes are in the way`,
-      body: `Ship without it reverts a failed task's commits on the work's branch, which writes these files, and they have uncommitted changes:\n${listPaths(paths)}\n\n${leftOutBranch(attempt)} Commit or discard the changes, then ${leftOutAgain(attempt)}`,
-    }),
+    leftOutCard(
+      batch,
+      attempt,
+      {
+        title: `${leftOutSubject(attempt)}: uncommitted changes are in the way`,
+        body: `Ship without it reverts a failed task's commits on the work's branch, which writes these files, and they have uncommitted changes:\n${listPaths(paths)}\n\n${leftOutBranch(attempt)} Commit or discard the changes, then ${leftOutAgain(attempt)}`,
+      },
+      true,
+    ),
 };

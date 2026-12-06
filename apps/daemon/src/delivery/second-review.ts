@@ -4,6 +4,7 @@ import {
   latestPerTask,
   LEFT_OUT_NOTICE_KEY,
   WorkstreamFailure,
+  Verdict,
   WorkstreamState,
   type BatchId,
   type WorkstreamDto,
@@ -23,7 +24,8 @@ import type { Logger } from '../log';
 
 // What reaches the builder spec §3, "Shipping work that failed review": a reviewer's rejection that used up its
 // rounds is reviewed again, once the rest of the batch has settled and a later task may have fixed the finding.
-// Ship Anyway is offered only when that second review rejects the work too.
+// Ship Anyway is offered only when that second review rejects the work too. When it does, the batch does not wait
+// for it: once the rest has settled it ships without the run (`leavesOutBySelf`), and the run's card says so.
 //
 // `runSecondReviews` runs from `daemon/start.ts` after the failing write's own card is raised. It records the
 // request (`second_review.<id>` in `app_settings`) and calls `starter.retry(id, undefined, { reviewOnly: true })`:
@@ -37,12 +39,26 @@ const key = (id: WorkstreamId): string => `second_review.${id}`;
 
 /** Whether 10db has already asked for the run's second review, which is the only one it ever asks for. */
 export function secondReviewRequested(db: DbReader, id: WorkstreamId): boolean {
-  return getAppSetting(db, key(id)) === true;
+  const asked = getAppSetting(db, key(id));
+  return asked !== undefined && asked !== false;
+}
+
+/**
+ * Whether the second review ran and rejected the work again: a rejection recorded after the request was made.
+ * A request that was refused or never ran leaves the first rejection as the newest, and a record written before
+ * requests carried their time does not say, so neither counts.
+ */
+export function secondReviewRejected(db: DbReader, run: WorkstreamDto): boolean {
+  const asked = getAppSetting(db, key(run.id));
+  if (typeof asked !== 'string') return false;
+  return run.steps.some(
+    (step) => step.result?.verdict === Verdict.Reject && step.result.at > asked,
+  );
 }
 
 /** Records, in the write that sends the run back to its review, that the second review was asked for. */
 function requestSecondReview(ctx: WriteContext, id: WorkstreamId): void {
-  setAppSetting(ctx, key(id), true);
+  setAppSetting(ctx, key(id), ctx.now);
 }
 
 /** Forgets the record: the builder's own Retry starts the run's rounds over, so a later rejection is a first one. */
