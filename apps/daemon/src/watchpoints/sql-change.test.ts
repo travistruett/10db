@@ -68,6 +68,22 @@ describe('classifySql', () => {
       'CREATE TABLE t (a int);\n/*! DROP TABLE y */;',
       Unknown,
     ],
+    [
+      'a MariaDB executable comment holding a drop',
+      'CREATE TABLE t (a int);\n/*M! DROP TABLE y */;',
+      Unknown,
+    ],
+    [
+      'a double dash with no space, which MySQL reads as code',
+      'CREATE TABLE t (a int);\n--x DROP TABLE y;',
+      Unknown,
+    ],
+    [
+      'a drizzle migration with its breakpoints',
+      "CREATE TABLE `notes` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`kind` text DEFAULT 'note' NOT NULL\n);\n--> statement-breakpoint\nALTER TABLE `tasks` ADD `note_id` text REFERENCES notes(id);\n--> statement-breakpoint\nCREATE UNIQUE INDEX `notes_kind` ON `notes` (`kind`);",
+      Additive,
+    ],
+    ['a statement the allowlist does not name', 'CREATE TABLE a (id text) AS SELECT 1', Unknown],
     ['a bracketed identifier', 'CREATE TABLE [t] (a int);', Unknown],
     ['an additive and a risky statement', 'CREATE TABLE a (id text);\nDROP TABLE b;', Risky],
   ])('%s is %s', (_name, sql, want) => {

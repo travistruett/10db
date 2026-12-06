@@ -1,39 +1,35 @@
 import { WatchpointChange } from '@10db/contracts';
 import { diffLines } from './diff-lines';
 
+/** The line drizzle writes between a migration's statements. */
+const BREAKPOINT = '--> statement-breakpoint';
+
 /**
- * The statements of some SQL, upper-cased, with comments gone, identifiers unquoted and every string literal emptied,
- * split on the semicolons outside strings and comments. Null when the text can't be read unambiguously (an unterminated
- * string or comment, a dollar quote, a bracketed identifier, a `#` comment, a nested comment, a backslash inside a string): the caller then fails closed.
+ * The statements of some SQL, upper-cased, with `--` comments gone, identifiers unquoted and every string literal
+ * emptied, split on the semicolons outside strings. Null when the text can't be read unambiguously, so the caller
+ * fails closed: any `/*` (dialects disagree on what a block comment is), a `--` not followed by whitespace (MySQL reads
+ * it as code), a dollar quote, a bracketed identifier, a `#`, an unterminated string, or a backslash inside one.
  */
 function statementsOf(lines: readonly string[]): string[] | null {
   const text = lines.join('\n');
+  if (text.includes('/*')) return null;
   const out: string[] = [];
   let current = '';
   for (let i = 0; i < text.length;) {
     const ch = text.charAt(i);
-    const two = text.slice(i, i + 2);
-    if (two === '--') {
+    if (text.startsWith('--', i)) {
+      if (text.startsWith(BREAKPOINT, i)) i += BREAKPOINT.length;
+      else if (i + 2 < text.length && !/[ \t\r\n]/.test(text.charAt(i + 2))) return null;
+      else i += 2;
       const end = text.indexOf('\n', i);
       i = end < 0 ? text.length : end;
-    } else if (text.startsWith('/*!', i) || text.startsWith('/*+', i)) {
-      // A MySQL executable comment or a hint is code, not a comment.
-      return null;
-    } else if (two === '/*') {
-      const end = text.indexOf('*/', i + 2);
-      // A comment that opens another is nested in some dialects, where its end is not the first `*/`.
-      if (end < 0 || text.slice(i + 2, end).includes('/*')) return null;
-      current += ' ';
-      i = end + 2;
     } else if (ch === '$' || ch === '[' || ch === '#') {
-      // Dollar quotes, bracketed identifiers and `#` comments are dialect forms this scan doesn't model.
       return null;
     } else if (ch === "'" || ch === '"' || ch === '`') {
       let j = i + 1;
       let body = '';
       for (;;) {
-        if (j >= text.length) return null;
-        if (text.charAt(j) === '\\') return null;
+        if (j >= text.length || text.charAt(j) === '\\') return null;
         if (text.charAt(j) === ch) {
           if (text.charAt(j + 1) !== ch) break;
           body += ch;
@@ -67,22 +63,32 @@ const RISKY = [
   /__NEW_/,
 ];
 
+const NAME = String.raw`[\w.]+`;
+/** The only statements that count as additive; each must match whole. */
+const ADDITIVE = [
+  new RegExp(
+    String.raw`^CREATE TABLE (?:IF NOT EXISTS )?${NAME} \(.*\)(?: STRICT| WITHOUT ROWID|,)*$`,
+  ),
+  new RegExp(String.raw`^CREATE (?:UNIQUE )?INDEX (?:IF NOT EXISTS )?${NAME} ON ${NAME} ?\(.*\)$`),
+  // A column added to a table: nullable, or NOT NULL only with a default for the existing rows.
+  new RegExp(
+    String.raw`^ALTER TABLE ${NAME} ADD (?:COLUMN )?(?!CONSTRAINT|PRIMARY|FOREIGN|UNIQUE|CHECK|INDEX|KEY)${NAME} [^,]*$`,
+  ),
+];
+
 function classifyStatement(statement: string): WatchpointChange {
   if (RISKY.some((rule) => rule.test(statement))) return WatchpointChange.Risky;
-  const addColumn = /^ALTER TABLE \S+ ADD (?:COLUMN )?(?!CONSTRAINT|PRIMARY|FOREIGN|UNIQUE|CHECK)/;
-  if (addColumn.test(statement)) {
-    // A column that existing rows can't fill fails or rewrites the table.
-    return /\bNOT NULL\b/.test(statement) && !/\bDEFAULT\b/.test(statement)
-      ? WatchpointChange.Risky
-      : WatchpointChange.Additive;
-  }
-  if (/^CREATE (?:UNIQUE )?(?:VIRTUAL )?(?:TABLE|INDEX)\b/.test(statement)) {
-    return WatchpointChange.Additive;
-  }
-  return WatchpointChange.Unknown;
+  if (!ADDITIVE.some((rule) => rule.test(statement))) return WatchpointChange.Unknown;
+  const addsColumn = statement.startsWith('ALTER TABLE');
+  return addsColumn && /\bNOT NULL\b/.test(statement) && !/\bDEFAULT\b/.test(statement)
+    ? WatchpointChange.Risky
+    : WatchpointChange.Additive;
 }
 
-/** What a migration file's patch does to existing data: risky, additive, or unknown when a statement is not recognised. */
+/**
+ * What a migration file's patch does to existing data. Additive is an allowlist (new tables and indexes, a nullable or
+ * defaulted column); a statement it doesn't match is unknown, and the risky patterns only say which of the two.
+ */
 export function classifySql(file: {
   readonly status: string;
   readonly patch: string;
@@ -94,10 +100,9 @@ export function classifySql(file: {
   // Editing a migration that may have run is rewriting history.
   const removed = statementsOf(lines.filter((l) => l.sign === '-').map((l) => l.text));
   if (removed === null || removed.length > 0) return WatchpointChange.Risky;
-  const addedStatements = statementsOf(lines.filter((l) => l.sign === '+').map((l) => l.text));
-  if (addedStatements === null) return WatchpointChange.Unknown;
-  const verdicts = addedStatements.map(classifyStatement);
-  if (verdicts.length === 0) return WatchpointChange.Unknown;
+  const added = statementsOf(lines.filter((l) => l.sign === '+').map((l) => l.text));
+  if (added === null || added.length === 0) return WatchpointChange.Unknown;
+  const verdicts = added.map(classifyStatement);
   if (verdicts.includes(WatchpointChange.Risky)) return WatchpointChange.Risky;
   return verdicts.includes(WatchpointChange.Unknown)
     ? WatchpointChange.Unknown
