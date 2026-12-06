@@ -1,4 +1,5 @@
 import {
+  endedOnBranch,
   isTerminal,
   latestPerTask,
   WorkstreamState,
@@ -11,6 +12,7 @@ import {
   copiesAtWorkOf,
   dependencyWaits,
   getTask,
+  getWorkstreamRow,
   listWorkstreamPlaces,
   queuedCopiesOf,
   type DbReader,
@@ -70,6 +72,21 @@ function awaitedBy(
   return awaited;
 }
 
+/**
+ * A copy whose every unfinished run ended holding only its branch has no session, lane or process at
+ * work in it: its slot is free for another copy, and its worktree, branch and databases stay (nothing
+ * tears the copy down), so the answer that requeues a run finds the copy as it was.
+ */
+function heldOnBranch(db: DbReader, runs: readonly WorkstreamPlace[]): boolean {
+  const open = runs.filter((run) => !isTerminal(run.state));
+  return (
+    open.length > 0 &&
+    open.every(
+      (run) => run.state === WorkstreamState.Held && endedOnBranch(getWorkstreamRow(db, run.id)),
+    )
+  );
+}
+
 function holderOf(db: DbReader, batch: BatchDto, runs: readonly WorkstreamPlace[]): CopyHolder {
   const open = runs.filter((run) => !isTerminal(run.state));
   // A card on a run, a run set aside, or a failed copy with nothing left to run: the builder's move.
@@ -91,7 +108,8 @@ function holderOf(db: DbReader, batch: BatchDto, runs: readonly WorkstreamPlace[
  * Who takes the project's Most Tasks at Once among its local copies. A copy at work whose every
  * unfinished run waits on a task outside it lends its slot to that task: once the task's copy is at
  * work the two count once, so a chain of waits counts once. Until then the task is `owed` a copy,
- * which is cut though the limit is filled. A copy waiting on the builder keeps its slot, and no copy
+ * which is cut though the limit is filled. A copy waiting on the builder keeps its slot, unless every unfinished run in it ended holding
+ * only its branch (`heldOnBranch`), which frees it until a run is requeued; no copy
  * takes more than one lender's, so the copies at work never pass the limit plus the lenders.
  */
 export function copySlots(db: DbReader, projectId: ProjectId): CopySlots {
@@ -121,7 +139,7 @@ export function copySlots(db: DbReader, projectId: ProjectId): CopySlots {
     }
   }
   const holders = atWork
-    .filter(({ batch }) => !lent.has(batch.id))
+    .filter(({ batch, runs }) => !lent.has(batch.id) && !heldOnBranch(db, runs))
     .map(({ batch, runs }) => holderOf(db, batch, runs))
     .toSorted((a, b) => Number(b.waitsForBuilder) - Number(a.waitsForBuilder));
   return { holders, owed };

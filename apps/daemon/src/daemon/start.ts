@@ -681,7 +681,16 @@ import {
   type TakeoverSource,
 } from '../takeover';
 import { conversationRun, planConversationModel, routingInputs, seedTeam } from '../team';
-import { createGateRunner, createGateSlots, GatePriority, limitGates } from '../verify';
+import {
+  admitGate,
+  createGateRunner,
+  createGateSlots,
+  GatePriority,
+  gateCostOf,
+  limitGates,
+  type GateCost,
+  type GateRequest,
+} from '../verify';
 import { CLIENT_APP } from '../version';
 import { createWatcher, systemWatch, type WatchFn } from '../watcher';
 import { autoDocker } from './auto-docker';
@@ -1684,9 +1693,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // session or a gate starts.
   const coreBudget = (): CoreBudget => {
     const lanes = busyLanes();
-    const share = coreShare(availableParallelism(), lanes, gateSlots.limit);
+    // The gates running now, this one included: an idle second slot takes no cores from the first.
+    const share = coreShare(availableParallelism(), lanes, Math.max(1, gateSlots.busy));
     logger.info(
-      { budget: share, busyLanes: lanes, gateSlots: gateSlots.limit, loadavg: loadavg() },
+      { budget: share, busyLanes: lanes, gatesRunning: gateSlots.busy, loadavg: loadavg() },
       'gave a sandbox its core budget',
     );
     return { share, readCheckoutFile: readRepoConfigFileIn };
@@ -1968,7 +1978,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
   );
   // A limit saved in Settings › Capacity wins over `TENDB_GATE_SLOTS`, which wins over one at a time.
-  const gateSlots = createGateSlots(savedGateSlots(state.db) ?? limits.gateSlots);
+  // A second gate starts only beside a light one, with cores to spare and the load under the guard's.
+  const gateSlots = createGateSlots(
+    savedGateSlots(state.db) ?? limits.gateSlots,
+    (candidate, running) =>
+      admitGate(candidate, running, { cores: availableParallelism(), load: loadavg()[0] ?? 0 }),
+  );
+  const gateCost = (request: GateRequest): GateCost | null =>
+    request.project.id === undefined
+      ? null
+      : gateCostOf(state.db, request.project.id, request.command);
+  const gateLoad = (): number => loadavg()[0] ?? 0;
   // A suite's live arm, run only when the builder presses Run: the unslotted runner (a paid eval never
   // holds or waits for a gate slot), its processes in a ledger. What a crash left is stopped here, after
   // the ledger reap above and before any route serves.
@@ -2029,6 +2049,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       clock,
       logger: logger.child({ component: 'gate' }),
       coreBudget,
+      cost: gateCost,
+      load: gateLoad,
     }),
     gateHoldDeps,
   );
@@ -2041,6 +2063,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       logger: logger.child({ component: 'gate' }),
       hold: loadGuard,
       coreBudget,
+      cost: gateCost,
+      load: gateLoad,
     }),
     gateHoldDeps,
   );
@@ -2053,6 +2077,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     hold: loadGuard,
     priority: GatePriority.Advice,
     coreBudget,
+    cost: gateCost,
+    load: gateLoad,
   });
   guardrailAnswers = createGuardrailAnswers({
     state,
