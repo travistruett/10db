@@ -23,7 +23,8 @@ export function doing(ws: RunWithSteps): string {
     case S.Failed:
       return ws.failureReason ?? 'Failed';
     case S.Queued:
-      return ws.notice?.line ?? 'Waiting for a free lane';
+      // A notice says it in more words; else what the run waits for, as the Board's queue line has it.
+      return ws.notice?.line ?? (ws.wait ? `Waiting ${ws.wait.line}` : 'Waiting for a free lane');
     case S.Held:
       return 'Held, not in the queue';
     case S.PausedLimit:

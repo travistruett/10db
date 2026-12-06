@@ -9,7 +9,7 @@ export function formatMoment(iso: string): string {
   return MOMENT.format(new Date(iso));
 }
 
-const REASON_LABEL: Readonly<Record<AccountPauseReason, string>> = {
+export const REASON_LABEL: Readonly<Record<AccountPauseReason, string>> = {
   [AccountPauseReason.Refused]: 'Sessions Refused',
   [AccountPauseReason.MonthlyCap]: 'Monthly Cap Reached',
   [AccountPauseReason.UsageLimit]: 'Usage Limit Reached',
