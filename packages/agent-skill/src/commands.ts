@@ -55,6 +55,7 @@ import {
 } from './runs-commands';
 import { reportCommand } from './report-command';
 import {
+  authoringPromptWarnings,
   deferredCriterionWarnings,
   draftProblems,
   patchProblems,
@@ -454,6 +455,7 @@ const create: Command = async (args, deps) => {
     throw new TendbError(`The draft doesn't fit 10db's New Task rules:\n- ${found.join('\n- ')}`);
   }
   for (const warning of deferredCriterionWarnings(draft)) deps.out(`Warning: ${warning}`);
+  for (const warning of authoringPromptWarnings(p)) deps.out(`Warning: ${warning}`);
   if (dryRun) {
     deps.out(`DRY RUN: valid for project ${p.name}; would POST /projects/${id}/tasks with:`);
     print(deps, draft);

@@ -131,6 +131,15 @@ export function NewTaskForm({
             setDescription(e.currentTarget.value);
           }}
         />
+        {project.authoringPrompts.length > 0 ? (
+          <Stack gap={2} data-testid="authoring-prompts">
+            {project.authoringPrompts.map((prompt) => (
+              <Text key={`${prompt.category}/${prompt.topic ?? ''}`} size="xs" c="dimmed">
+                {prompt.line}
+              </Text>
+            ))}
+          </Stack>
+        ) : null}
         <Box>
           <LabelWithHelp label="Acceptance Criteria" htmlFor={criteriaId}>
             <Stack gap="xs">
