@@ -91,6 +91,7 @@ import {
   listBoardColumns,
   listEvidence,
   listTasks,
+  setTaskStatus,
   listInbox,
   listSessions,
   listSkipsForWorkstream,
@@ -119,6 +120,7 @@ import {
 import { readSkillBody } from '@10db/harness';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startWait } from './start-wait';
+import { fileFlakyTests } from '../delivery';
 import {
   BACKGROUND_DONE_NUDGE,
   BACKGROUND_DONE_NUDGE_READ_ONLY,
@@ -779,12 +781,26 @@ describe('runner', () => {
     async function flakyEngine(
       rerunExit: number,
       log = testLog,
-    ): Promise<{ commands: string[]; started: TaskId[] }> {
+    ): Promise<{ commands: string[]; started: TaskId[]; rerun: { exit: number } }> {
+      const rerun = { exit: rerunExit };
       const check = failedRepoCheck(log);
       const commands: string[] = [];
       const started: TaskId[] = [];
       engine = await createTestEngine(
-        { Alpha: [[turn]], Beta: [[turn]] },
+        {
+          Alpha: [[turn]],
+          Beta: [[turn]],
+          Gamma: [[turn]],
+          Delta: [[turn]],
+          Echo: [
+            [
+              write('src/api/src/a.test.ts', 'changed'),
+              commit('op-echo-001', ['src/api/src/a.test.ts']),
+              turn,
+            ],
+          ],
+          'Fix flaky test file src/a.test.ts': [[turn], [turn]],
+        },
         { gateCommand: 'make check-changed' },
         {
           gate: {
@@ -792,7 +808,7 @@ describe('runner', () => {
               commands.push(request.command);
               if (request.command === 'make check-changed')
                 return Promise.resolve(gateResult(check.exitCode, check.tail));
-              return Promise.resolve(gateResult(rerunExit, rerunExit === 0 ? 'ok' : 'still red'));
+              return Promise.resolve(gateResult(rerun.exit, rerun.exit === 0 ? 'ok' : 'still red'));
             },
           },
           startFlakyFix: (id) => {
@@ -801,7 +817,7 @@ describe('runner', () => {
         },
       );
       cpSync(join(check.checkout, '.gate'), join(engine.repoPath, '.gate'), { recursive: true });
-      return { commands, started };
+      return { commands, started, rerun };
     }
 
     it('goes on when the failing test files pass on one rerun: no fix session, no attempt used, the flake on the evidence, one Icebox task that a second task’s flake of the same file takes out and starts', async () => {
@@ -840,6 +856,80 @@ describe('runner', () => {
       expect(flaky[0]?.description).toContain('Beta');
       expect(flaky[0]?.boardColumnId).toBeNull();
       expect(started).toEqual([flaky[0]?.id]);
+    });
+
+    it('sets a test file aside only on 10db’s own count of its flakes under the project’s policy, never for a lane-filed lookalike task or in its own fix run', async () => {
+      const { commands, rerun } = await flakyEngine(0);
+      const fixTitle = 'Fix flaky test file src/a.test.ts';
+      engine.state.write((ctx) =>
+        patchProject(ctx, engine.project.id, { flakeQuarantineAfter: 2 }),
+      );
+      const run = async (title: string) => {
+        commands.length = 0;
+        const added = engine.addTask(title);
+        engine.launch(added.workstream.id);
+        await engine.runner.idle();
+        return added.workstream.id;
+      };
+      const evidenceOf = (id: WorkstreamId) => listEvidence(engine.store.db, id)[0];
+
+      // A task a lane filed with the title and words of a flaky-file task is no record of flakes.
+      const lookalike = engine.addTask(fixTitle);
+      engine.state.write((ctx) => {
+        patchTask(ctx, lookalike.task.id, {
+          description:
+            'Flaked once.\n\nFlaked again (2 times so far):\n\nFlaked again (3 times so far):',
+        });
+      });
+      const first = await run('Alpha');
+      expect(commands).toEqual(['make check-changed', 'pnpm exec vitest run src/a.test.ts']);
+      expect(evidenceOf(first)?.detail).toMatchObject({ quarantined: [] });
+      engine.state.write((ctx) => {
+        setTaskStatus(ctx, lookalike.task.id, 'done');
+      });
+
+      // 10db files its own task beside the lookalike. One task's flakes count once, however many of its
+      // checks flaked, so a second task's flake is needed before the file is set aside.
+      const alphaTask = getWorkstreamRow(engine.store.db, first).taskId;
+      engine.state.write((ctx) =>
+        fileFlakyTests(ctx, alphaTask, [
+          { file: 'src/a.test.ts', name: null, failure: 'again', timedOut: false },
+        ]),
+      );
+      await run('Beta');
+      expect(commands).toEqual(['make check-changed', 'pnpm exec vitest run src/a.test.ts']);
+
+      // Two tasks' flakes set the file aside: the next run passes with no rerun.
+      const delta = await run('Delta');
+      expect(commands).toEqual(['make check-changed']);
+      expect(ws(delta)).toMatchObject({ state: 'DONE', attempt: 0 });
+      expect(evidenceOf(delta)).toMatchObject({
+        exitCode: 0,
+        detail: { quarantined: ['src/a.test.ts'] },
+      });
+      expect(evidenceOf(delta)?.summary).toContain('passed: only quarantined test files failed');
+
+      // A run whose own commits changed the file sees its test red, quarantined or not.
+      const echo = await run('Echo');
+      expect(commands).toEqual(['make check-changed', 'pnpm exec vitest run src/a.test.ts']);
+      expect(evidenceOf(echo)?.detail).toMatchObject({ quarantined: [] });
+
+      // The file's own fix run sees its test red.
+      const fix = listTasks(engine.store.db, engine.project.id).find(
+        (t) => t.title === fixTitle && t.status === 'open',
+      );
+      if (!fix) throw new Error('no fix task');
+      rerun.exit = 1;
+      commands.length = 0;
+      const own = engine.state.write((ctx) =>
+        insertWorkstream(ctx, fix.id, {
+          first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+        }),
+      );
+      engine.launch(own.id);
+      await engine.runner.idle();
+      expect(commands).toEqual(['make check-changed', 'pnpm exec vitest run src/a.test.ts']);
+      expect(ws(own.id)).toMatchObject({ state: 'QUEUED', attempt: 1 });
     });
 
     it('is a real failure when the rerun fails too: the attempt is counted, a fix is queued, and no task is filed', async () => {

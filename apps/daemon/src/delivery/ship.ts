@@ -148,7 +148,8 @@ import {
   type DeliveryContext,
   type DeliveryLimits,
 } from './context';
-import { fileFlakyTests, rerunFlaky, type FlakyTest } from './flaky-tests';
+import { failedTestsOf, fileFlakyTests, rerunFlaky, type FlakyTest } from './flaky-tests';
+import { passesUnderQuarantine, quarantinedFiles } from './quarantine';
 import { gateFailureAction, failureSignature } from './gate-failure-action';
 import { gateBlame, type GateBlame, type GateFacts, type GateFactsInput } from './gate-blame';
 import { gateTailLines } from './gate-failures';
@@ -175,6 +176,7 @@ import {
   readGateFix,
   recordFix,
   recordShipCheck,
+  recordShipCheckQuarantined,
   recordShipCheckFlakes,
 } from './gate-fix';
 import {
@@ -1821,7 +1823,38 @@ export function createShipper(deps: ShipperDeps): Shipper {
     // A check that failed only in tests is run again on just the failing files, once, before any
     // card. A pass lets the batch ship with the flakes on record; a fail is the failure it was.
     let flakesPassed = false;
+    // Under the project's flake policy, a check red only in test files every member allows set aside
+    // passes with no rerun: a file one member's task fixes is out of the set for the whole batch.
+    let setAside: string[] = [];
     if (first.gate.exitCode !== 0) {
+      const failing = await failedTestsOf(checkout, first.gate.tail);
+      if (failing !== null) {
+        // The files the batch changed since its base are never set aside; unreadable means all of them.
+        const base = getBatch(db, batchId).baseSha;
+        const changed =
+          base === null
+            ? null
+            : await deps.git
+                .filesChangedBetween(checkout, base, await deps.git.head(checkout))
+                .catch(() => null);
+        const sets = members(db, batchId).map((m) =>
+          quarantinedFiles(db, project, getWorkstreamRow(db, m.id), changed),
+        );
+        const common = sets.reduce<ReadonlySet<string>>(
+          (a, b) => new Set([...a].filter((f) => b.has(f))),
+          sets[0] ?? new Set(),
+        );
+        if (passesUnderQuarantine(failing, common)) {
+          setAside = [...new Set(failing.map((t) => t.file))];
+          flakesPassed = true;
+          deps.state.write((w) => {
+            recordShipCheckQuarantined(w, batchId, setAside);
+          });
+          showNotice(deps.state, batchId, gateNotices.quarantinedPassed(setAside));
+        }
+      }
+    }
+    if (first.gate.exitCode !== 0 && !flakesPassed) {
       const flaky = await rerunFlaky({
         checkout,
         output: first.gate.tail,
