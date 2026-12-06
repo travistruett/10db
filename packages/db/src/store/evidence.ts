@@ -2,6 +2,7 @@ import {
   type AcceptanceDetail,
   type WatchpointDetail,
   type EvalCoverageDetail,
+  GateCheckDetail,
   EventType,
   EvidenceKind,
   mintId,
@@ -27,9 +28,16 @@ interface NewEvidenceBase {
 /** A gate or agent check records its command and exit code; a note or `no_revert` record has neither; a browser record names its picture. */
 export type NewEvidence =
   | (NewEvidenceBase & {
-      readonly kind: typeof EvidenceKind.Gate | typeof EvidenceKind.Agent;
+      readonly kind: typeof EvidenceKind.Agent;
       readonly command: string;
       readonly exitCode: number;
+    })
+  | (NewEvidenceBase & {
+      readonly kind: typeof EvidenceKind.Gate;
+      readonly command: string;
+      readonly exitCode: number;
+      /** What the check judged and how it ran; absent when the caller has no reading of it. */
+      readonly detail?: GateCheckDetail | null;
     })
   | (NewEvidenceBase & {
       readonly kind: typeof EvidenceKind.Builder | typeof EvidenceKind.NoRevert;
@@ -86,7 +94,10 @@ export function insertEvidence(ctx: WriteContext, input: NewEvidence): EvidenceD
     input.kind === EvidenceKind.Watchpoint ||
     input.kind === EvidenceKind.EvalCoverage
       ? { ...input, ...stamp }
-      : { ...input, ...stamp, detail: null };
+      : input.kind === EvidenceKind.Gate
+        ? // A detail that does not parse is dropped: a stored row that fails the contract would make every read of the run's evidence throw.
+          { ...input, ...stamp, detail: GateCheckDetail.safeParse(input.detail).data ?? null }
+        : { ...input, ...stamp, detail: null };
   ctx.tx
     .insert(schema.evidence)
     .values({ ...row, screenId: input.kind === EvidenceKind.Browser ? input.screenId : null })

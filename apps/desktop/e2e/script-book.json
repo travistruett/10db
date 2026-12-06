@@ -1183,5 +1183,25 @@
       { "do": "say", "text": "Wrote the discussion notes." },
       { "do": "turn_complete" }
     ]
+  ],
+  "Hold the cancelled prerequisite": [[{ "do": "hang" }]],
+  "Use the cancelled prerequisite": [
+    [
+      {
+        "do": "tool",
+        "toolName": "Write",
+        "input": { "file_path": "notes/dropped.txt", "content": "dropped\n" }
+      },
+      {
+        "do": "mcp",
+        "tool": "commit",
+        "args": {
+          "opId": "op-e2e-dropped",
+          "paths": ["notes/dropped.txt"],
+          "message": "Add notes/dropped.txt"
+        }
+      },
+      { "do": "turn_complete" }
+    ]
   ]
 }

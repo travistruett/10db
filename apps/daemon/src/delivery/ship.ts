@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   BatchFailure,
+  phasesOf,
   BatchState,
   ConflictError,
   COPY_NEEDS_REVIEW,
@@ -163,7 +164,15 @@ import {
   touchedBy,
   type GateStepFailure,
 } from './gate-failures';
-import { clearGateFix, grantMore, readGateFix, recordFix } from './gate-fix';
+import {
+  clearGateFix,
+  clearShipCheck,
+  grantMore,
+  readGateFix,
+  recordFix,
+  recordShipCheck,
+  recordShipCheckFlakes,
+} from './gate-fix';
 import {
   GATE_FIX_TITLE_PREFIX,
   gateFixCriterion,
@@ -461,9 +470,14 @@ export async function runGate(
     'gate',
     `batch-${batch.id}-${String(deps.clock.now().getTime())}.log`,
   );
+  const queueBegan = deps.clock.now().getTime();
+  let queuedMs: number | null = null;
+  let judged: { head: string | null; tree: string | null } | null = null;
   const result = await deps.gate.run({
     // Logged when the process begins: a gate held for load, or waiting for a slot, has not started.
     onStarted: () => {
+      // Clamped: a wall clock stepped back must not record a negative wait.
+      queuedMs = Math.max(0, deps.clock.now().getTime() - queueBegan);
       deps.logger.info({ batchId: batch.id, command: gateCommand, logPath }, 'gate started');
     },
     project,
@@ -479,7 +493,20 @@ export async function runGate(
     rules: listPermissionRules(deps.state.db, project.id, null),
     checkouts: allCheckouts(deps.state.db),
     signal,
-    beforeStart,
+    beforeStart: async () => {
+      if (!(await beforeStart())) return false;
+      // What the full check judges is what the checkout holds as the gate starts; a rerun of failing
+      // files is not the check, so it leaves the record alone.
+      if (command === undefined) {
+        const head = await deps.git.head(project.repoPath).catch(() => null);
+        judged = {
+          head,
+          tree:
+            head === null ? null : await deps.git.treeOf(project.repoPath, head).catch(() => null),
+        };
+      }
+      return true;
+    },
     onWaiting: (ahead) => {
       deps.logger.info(
         { batchId: batch.id, ahead },
@@ -511,6 +538,18 @@ export async function runGate(
       gatePidStart: null,
       ...(result.aborted ? {} : { gateExitCode: result.exitCode, gateLogPath: result.logPath }),
     });
+    if (judged !== null && !result.aborted)
+      recordShipCheck(w, batch.id, {
+        head: judged.head,
+        baseTip: null,
+        tree: judged.tree,
+        durationMs: result.durationMs,
+        queuedMs,
+        timedOut: result.timedOut,
+        phases: phasesOf(result.tail),
+        flaky: [],
+        quarantined: [],
+      });
     // The record a later gate's timeout reads: how long this command takes in this project, and
     // whether it ran past its deadline.
     if (!result.aborted)
@@ -900,6 +939,9 @@ export function createShipper(deps: ShipperDeps): Shipper {
     worktreePath: string | null,
     signal: AbortSignal,
   ): Promise<void> {
+    deps.state.write((w) => {
+      clearShipCheck(w, batchId);
+    });
     if (worktreePath !== null) {
       await retire(batchId);
       return;
@@ -927,6 +969,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
       'ship gate failed only in tests that passed when rerun; going on',
     );
     const again = deps.state.write((w) => {
+      recordShipCheckFlakes(w, batch.id, [...new Set(tests.map((t) => t.file))]);
       const [newest] = members(w.tx, batch.id).sort((a, b) =>
         a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0,
       );

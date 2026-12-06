@@ -62,6 +62,19 @@
     limit, since only the builder's answer reaches them, and count it as the next round, so a second cancelled fix
     raises one new card; Drop takes the open criteria off every task of the chain (`followUpChainOf`).
 
+## Criterion marks (`criterion-marks.ts`)
+
+- Pure, and injected into sizing by `daemon/start.ts` (`classifyCriteria`), since sizing never imports `acceptance/`.
+  `markByRules` places a criterion by the closed tables, first match wins: a `deferredProof` pull-request-checks
+  criterion (10db reads the checks when the project delivers by pull request, else the builder after landing), a
+  `Later` one (builder, after landing), an `Unprovable` one (nobody), one that `asksForMeasurement` (the judge reads
+  the lane's record during the run; no measure is owned by 10db yet, so there is no `ten_db_measures` row), one that
+  `proofNeedsHands` (builder, QA checklist). Null leaves the criterion to the judge.
+- `markByJudge` reads the three answers the sizing service asks before any change exists (`judgeable_<n>`,
+  `desk_<n>`, `product_<n>`; `criteria_kind` decision): `product >= floor` is the builder during the run; `desk >=
+floor` with `judgeable < floor` is the builder after landing; anything else, a missing answer included, is the
+  judge during the run. A mark is advice: nothing waits on it.
+
 ## Verified (`verified.ts`, the rule for Linear Done)
 
 - `isVerified` (pure) is true only on a full read of a run: its newest gate passed, every Review and QA step approved

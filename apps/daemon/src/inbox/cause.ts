@@ -1,6 +1,7 @@
 import {
   CardDecider,
   DecisionRule,
+  type InboxItemDto,
   type InboxItemId,
   type ProjectId,
   type WorkstreamId,
@@ -20,6 +21,7 @@ import {
   SymptomKind,
   withCauseOptions,
   withHoldingUp,
+  withOnlySymptoms,
   withSymptom,
 } from './cause-detail';
 import { openFailedCardFor } from './failed-card';
@@ -145,4 +147,29 @@ export function causeFor(
       },
     });
   return plan;
+}
+
+/**
+ * Takes the symptoms that are no longer waiting off a cause card: its `causeSymptoms`, the Holding-up
+ * block and the cause answers, in one write. With none left the block and the answers go and no notice
+ * is posted. A card that already says the same is not written.
+ */
+export function pruneCause(
+  ctx: WriteContext,
+  card: InboxItemDto,
+  waitingKeys: ReadonlySet<string>,
+): void {
+  const held = causeSymptomsOf(card.detail);
+  if (held === null) return;
+  const left = withOnlySymptoms(held, waitingKeys);
+  if (left !== null && left.keys.length === held.keys.length) return;
+  const rest = Object.fromEntries(
+    Object.entries(card.detail ?? {}).filter(([key]) => key !== CAUSE_SYMPTOMS),
+  );
+  const detail: Record<string, Json> = left === null ? rest : { ...rest, [CAUSE_SYMPTOMS]: left };
+  updateInboxItem(ctx, card.id, {
+    body: withHoldingUp(card.body, detail),
+    options: withCauseOptions(card.options, detail),
+    detail,
+  });
 }

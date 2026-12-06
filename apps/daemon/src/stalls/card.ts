@@ -8,8 +8,9 @@ import {
   type InboxAnswer,
   type InboxItemDto,
   type InboxOption,
+  type TaskId,
 } from '@10db/contracts';
-import { getWorkstreamRow, setAppSetting } from '@10db/db';
+import { getWorkstreamRow, setAppSetting, waitingChain } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import {
@@ -18,6 +19,7 @@ import {
   causeSymptomsOf,
   decidedByBuilder,
   decidedByRule,
+  endedPrerequisiteOf,
   OutOfMovesKind,
   STATUS_ESCALATES_AFTER_MS,
   outOfMovesEscalation,
@@ -251,6 +253,10 @@ export function createStallCardAnswers(deps: {
   readonly state: StateStore;
   cancel(id: WorkstreamId): Promise<void>;
   retry(id: WorkstreamId): void;
+  /** Deletes the edges that make the prerequisite's open dependents wait on it. */
+  dropPrerequisite(prerequisiteId: TaskId): void;
+  /** Starts the prerequisite as the Board does, for one whose run was cancelled. */
+  startPrerequisite(prerequisiteId: TaskId): void;
   abandon(id: BatchId): void;
   readonly log: Logger;
 }): (item: InboxItemDto, answer: InboxAnswer) => void {
@@ -264,15 +270,29 @@ export function createStallCardAnswers(deps: {
     if (item.kind !== InboxKind.Flag) return;
     const card = stallCardOf(item);
     if (card === null) {
-      // A failure card that lists waiting tasks offers Retry Dependency: the failed run is its target.
-      const failed = item.targets[0]?.workstreamId;
-      if (
-        answer.choice === CauseChoice.RetryDependency &&
-        causeSymptomsOf(item.detail) !== null &&
-        failed !== undefined
-      )
-        deps.retry(failed);
-      return;
+      // A cause card that lists waiting tasks offers the cause answers. A failure card's target is its
+      // failed run; an ended-prerequisite card names its prerequisite, and the failed run if it has one.
+      if (causeSymptomsOf(item.detail) === null) return;
+      const ended = endedPrerequisiteOf(item.detail);
+      const failed = ended?.failedRunId ?? item.targets[0]?.workstreamId ?? null;
+      const prerequisiteId =
+        ended?.prerequisiteTaskId ??
+        (failed === null ? null : getWorkstreamRow(deps.state.db, failed).taskId);
+      if (prerequisiteId === null) return;
+      switch (answer.choice) {
+        case CauseChoice.RetryDependency:
+          if (failed !== null) deps.retry(failed);
+          else deps.startPrerequisite(prerequisiteId);
+          return;
+        case CauseChoice.DropDependency:
+          deps.dropPrerequisite(prerequisiteId);
+          return;
+        case CauseChoice.CancelWaiting:
+          for (const id of [...waitingChain(deps.state.db, prerequisiteId)].reverse()) cancel(id);
+          return;
+        default:
+          return;
+      }
     }
     switch (answer.choice) {
       case StallAction.CancelRun:
