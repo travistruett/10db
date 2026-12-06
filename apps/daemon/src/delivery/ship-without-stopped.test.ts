@@ -1,15 +1,15 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  BuilderOwns,
   mintId,
+  Verdict,
   WorkstreamFailure,
   type TaskDto,
   type WorkstreamId,
 } from '@10db/contracts';
 import {
   getBatch,
-  getInboxItem,
+  getWorkstream,
   insertSkipFollowUp,
   insertToolOp,
   listWorkstreams,
@@ -19,9 +19,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { commitIn } from '../../test/delivery-worlds';
-import { decidedByBuilder } from '../inbox';
+import { flagFailedRun } from '../inbox';
 import { silentLogger } from '../log';
 import { batchCardFields } from './batch-card';
+import { settleLeftOutByReviewCards } from './left-out-by-review';
 import { runSecondReviews } from './second-review';
 
 let h: DeliveryHarness;
@@ -82,34 +83,59 @@ describe('a batch whose last run was stopped by its review', () => {
     h.state.write((w) => {
       patchWorkstream(w, b.id, null, { failureKind: WorkstreamFailure.RejectedAtLimit });
     });
-    const fields = batchCardFields({ id: b.id, batchId: batch.id });
-    if (!fields) throw new Error('a batch member gets card actions');
-    const card = h.inbox.flag({
-      tier: 'ask',
-      urgency: 'high',
-      closesWhen: { by: 'answer' },
-      decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-      projectId: h.project.id,
-      workstreamId: b.id,
-      title: 'Workstream failed: Beta',
-      body: 'The review rejected the work',
-      ...fields,
-    });
-
-    // The second review is asked for and rejects again: the run is still failed, and the record says so.
+    // The second review is asked for. A retry that never ran leaves the first rejection the newest, so the
+    // batch keeps waiting.
     runSecondReviews(
       { state: h.state, retryForReview: () => undefined, log: silentLogger },
       batch.id,
     );
     h.shipper.checkBatch(batch.id);
     await h.jobs.idle();
+    expect(getBatch(h.store.db, batch.id).state).toBe('OPEN');
+
+    // The review ran again and rejected the work again: the run's card is the one the runner raises.
+    const rejectedAt = new Date(Date.now() + 60_000).toISOString();
+    h.state.write((w) => {
+      const run = getWorkstream(w.tx, b.id);
+      patchWorkstream(w, b.id, null, {
+        steps: run.steps.map((step, i) =>
+          i === run.stepIndex
+            ? {
+                ...step,
+                result: {
+                  summary: '1. src/beta.txt:1 The empty state has no test.',
+                  verdict: Verdict.Reject,
+                  sessionId: mintId('Session'),
+                  at: rejectedAt,
+                },
+              }
+            : step,
+        ),
+      });
+      const fields = batchCardFields({ id: b.id, batchId: batch.id });
+      flagFailedRun(
+        w,
+        { id: b.id, taskId: b.taskId, projectId: h.project.id, batchId: batch.id },
+        { body: 'The review rejected the work', ...fields },
+      );
+    });
+    h.shipper.checkBatch(batch.id);
+    await h.jobs.idle();
 
     expect(getBatch(h.store.db, batch.id).state).toBe('SHIPPED');
     expect(existsSync(join(h.project.repoPath, 'src/alpha.txt'))).toBe(true);
     expect(existsSync(join(h.project.repoPath, 'src/beta.txt'))).toBe(false);
-    const kept = getInboxItem(h.store.db, card.id);
-    expect(kept.state).toBe('OPEN');
-    expect(kept.options.map((o) => o.label)).toEqual(['Later']);
-    expect(kept.body).toContain('shipped without this run');
+    const kept = h.only(h.cards());
+    expect(kept.options.map((o) => o.label)).not.toContain('Ship anyway');
+    expect(kept.options.map((o) => o.label)).not.toContain('Ship without it');
+    expect(kept.body).toContain('shipping without this run');
+
+    // Once it has shipped, the card says so and no longer offers Retry, which a shipped batch refuses.
+    h.state.write((w) => {
+      settleLeftOutByReviewCards(w, batch.id);
+    });
+    const after = h.only(h.cards());
+    expect(after.body).toContain('shipped without this run');
+    expect(after.options.map((o) => o.label)).not.toContain('Retry');
   });
 });

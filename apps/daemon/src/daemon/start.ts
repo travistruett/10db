@@ -304,6 +304,7 @@ import {
   resolveRerunFailedCards,
   resolveOverBatchCards,
   resolveShippedReviewCards,
+  settleLeftOutByReviewCards,
   runSecondReviews,
   closeGoneMergedWorktreeCards,
   createHandMadeFolderLook,
@@ -3169,7 +3170,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         batchId,
       );
       // The batch ships without a run its review stopped once nothing else holds it up.
-      shipper.checkBatch(batchId);
+      try {
+        shipper.checkBatch(batchId);
+      } catch (error) {
+        logger.warn(
+          { err: error, batchId },
+          'could not check the batch for a run its review stopped',
+        );
+      }
     });
   };
   // A change that landed has what a session could still prove filed as fix tasks, and what only the builder can try
@@ -3238,6 +3246,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
       const batchId = BatchId.safeParse(event.entityId);
       if (batchId.success) {
+        if (getBatch(state.db, batchId.data).state === BatchState.Shipped)
+          state.write((w) => {
+            settleLeftOutByReviewCards(w, batchId.data);
+          });
         settleLanded(listWorkstreamIdsInBatches(state.db, [batchId.data]));
         reviewRejectedAgain(batchId.data);
       }

@@ -5,6 +5,7 @@ import {
   phasesOf,
   BatchState,
   ConflictError,
+  NotFoundError,
   COPY_NEEDS_REVIEW,
   EvidenceKind,
   InvalidError,
@@ -59,6 +60,7 @@ import {
   setWorkstreamNotice,
   transitionBatch,
   transitionWorkstream,
+  type DbReader,
   type WriteContext,
 } from '@10db/db';
 import { pause as waitFor, type Clock } from '../clock';
@@ -78,11 +80,12 @@ import {
 import type { Judge } from '../judge';
 import { askOwnershipShadow } from '../ownership';
 import { commitAdaptsMerge, insertPlannedWorkstream, planForStart, revertOfRun } from '../team';
-import { raiseGateHostCards, rewordCard, withdrawCard, type GateCrashes } from '../inbox';
+import { raiseGateHostCards, withdrawCard, type GateCrashes } from '../inbox';
 import { takeFoundHostsReading } from '../registries';
 import { BlockedRun, gateTimeoutFor, type GateResult, type GateRunner } from '../verify';
 import { gateNote, type BaseUpdate, type BaseUpdates } from './base-update';
-import { BATCH_CARD_DETAIL, leftOutByReviewOptions, type KeptRevert } from './batch-card';
+import { BATCH_CARD_DETAIL, type KeptRevert } from './batch-card';
+import { leaveOutByReviewCard } from './left-out-by-review';
 import {
   committed,
   leavesOutBySelf,
@@ -113,6 +116,7 @@ import {
   autoMergeRefusedKey,
   detailOf,
   leftOutCards,
+  LEFT_OUT_HELD_DETAIL,
   leftOutFoldKey,
   type LeftOutAttempt,
   nothingToWaitFor,
@@ -2266,6 +2270,16 @@ export function createShipper(deps: ShipperDeps): Shipper {
     );
   }
 
+  /** The batch, or null when it is gone: a check that follows an event may run after its batch was deleted. */
+  function batchOrNull(reader: DbReader, batchId: BatchId): BatchDto | null {
+    try {
+      return getBatch(reader, batchId);
+    } catch (error) {
+      if (error instanceof NotFoundError) return null;
+      throw error;
+    }
+  }
+
   function checkBatch(batchId: BatchId): void {
     considerShipping(batchId, true);
   }
@@ -2311,10 +2325,13 @@ export function createShipper(deps: ShipperDeps): Shipper {
   function considerShipping(batchId: BatchId, keepCancelled: boolean): void {
     // The batch stays open; the check that follows the drain ships it.
     if (deps.holdShips?.()) return;
-    const found = { cancelled: false, leaving: [] as WorkstreamId[] };
+    const found: { cancelled: boolean; leaving: WorkstreamId[] } = {
+      cancelled: false,
+      leaving: [],
+    };
     const moved = deps.state.write((w) => {
-      const batch = getBatch(w.tx, batchId);
-      if (batch.state !== BatchState.Open) return false;
+      const batch = batchOrNull(w.tx, batchId);
+      if (batch?.state !== BatchState.Open) return false;
       // A pass's batch ships only when the pass closes: signing off its last page lands a commit and
       // nothing more (Workbench spec §5.5).
       if (batch.passId != null) return false;
@@ -2336,12 +2353,8 @@ export function createShipper(deps: ShipperDeps): Shipper {
         .filter((m) => !leftOut(m) && !leavesOutBySelf(w.tx, m))
         .map((m) => m.state);
       if (shipReadiness(held) !== ShipReadiness.Ready) return false;
-      const leaving = current.filter((m) => !leftOut(m) && leavesOutBySelf(w.tx, m));
-      if (leaving.length > 0) {
-        // A revert that conflicted once is the builder's to settle: its card stays until they answer.
-        const settled = findOpenByFoldKey(w.tx, batch.projectId, leftOutFoldKey(batchId));
-        if (settled === undefined && current.some((m) => m.state === WorkstreamState.Done))
-          found.leaving = leaving.map((m) => m.id);
+      if (current.some((m) => !leftOut(m) && leavesOutBySelf(w.tx, m))) {
+        found.leaving = leavingBySelf(w.tx, batchId);
         return false;
       }
       if (
@@ -2366,6 +2379,23 @@ export function createShipper(deps: ShipperDeps): Shipper {
       deps.jobs.run(jobKey(getBatch(db, batchId), JobQueue.Ship), (signal) =>
         deps.git.operation(() => keepCancelledWork(batchId, signal)),
       );
+  }
+
+  /**
+   * The runs a review stopped that the batch leaves out on its own now: it is open, everything else has
+   * settled, one run is Done, and no left-out card holds it for the builder (a revert that conflicted, would
+   * bring markers back, met uncommitted changes or stopped after it was made). Empty when any of it fails.
+   */
+  function leavingBySelf(reader: DbReader, batchId: BatchId): WorkstreamId[] {
+    const batch = batchOrNull(reader, batchId);
+    if (batch?.state !== BatchState.Open || batch.passId != null) return [];
+    const current = members(reader, batchId);
+    const rest = current.filter((m) => !leftOut(m) && !leavesOutBySelf(reader, m));
+    if (shipReadiness(rest.map((m) => m.state)) !== ShipReadiness.Ready) return [];
+    if (!current.some((m) => m.state === WorkstreamState.Done)) return [];
+    const stopped = findOpenByFoldKey(reader, batch.projectId, leftOutFoldKey(batchId));
+    if (stopped?.detail?.[LEFT_OUT_HELD_DETAIL] === true) return [];
+    return current.filter((m) => !leftOut(m) && leavesOutBySelf(reader, m)).map((m) => m.id);
   }
 
   /** Batches whose leave-out of review-stopped runs is queued or running, so one job is queued at a time. */
@@ -2652,17 +2682,20 @@ export function createShipper(deps: ShipperDeps): Shipper {
     signal: AbortSignal,
     cardsStayFor: ReadonlySet<WorkstreamId>,
   ): Promise<void> {
-    const [workstreamId] = runs;
-    if (workstreamId === undefined) return;
-    // The runs a review stopped, left out with no answer from the builder.
+    // The runs a review stopped, left out with no answer from the builder. The job runs after it was
+    // queued, so what qualified then is read again, and a job that no longer does says nothing.
     const bySelf = cardsStayFor.size > 0;
+    const leaving = bySelf ? leavingBySelf(db, batchId) : runs;
+    const [workstreamId] = leaving;
+    if (workstreamId === undefined || (bySelf && (signal.aborted || deps.holdShips?.()))) return;
+    const stay: ReadonlySet<WorkstreamId> = bySelf ? new Set(leaving) : cardsStayFor;
     const batch = getBatch(db, batchId);
     const earlier = given ?? keptRevertOf(db, batch);
     const member = getWorkstream(db, workstreamId);
     // A function, so a check after an await is not narrowed away by the one before it.
     const stopped = (): boolean => signal.aborted;
     const failed = members(db, batchId).filter(
-      (m) => m.state === WorkstreamState.Failed && !leftOut(m),
+      (m) => m.state === WorkstreamState.Failed && !leftOut(m) && (!bySelf || stay.has(m.id)),
     );
     // An earlier Ship without it may have left the answered run out already; its gate failed since.
     const titles = failed.length > 0 ? failed.map((m) => m.taskTitle) : [member.taskTitle];
@@ -2752,6 +2785,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
                 }
               : null;
     if (refusal) {
+      if (bySelf) return;
       notStarted(refusal.why, refusal.answerable);
       return;
     }
@@ -2917,18 +2951,8 @@ export function createShipper(deps: ShipperDeps): Shipper {
         for (const run of failed)
           for (const item of openItemsForWorkstream(w.tx, run.id)) {
             if (item.detail?.[BATCH_CARD_DETAIL] === undefined) continue;
-            if (!cardsStayFor.has(run.id)) withdrawCard(w, item.id);
-            else
-              rewordCard(
-                w,
-                item.id,
-                `Batch "${batch.title}" shipped without this run: ${
-                  stays === null
-                    ? 'it left no commits on the branch'
-                    : `its commits are reverted by ${stays.slice(0, 9)}`
-                }. Start the task again from its drawer to run it in a new batch.\n\n${item.body}`,
-                { options: leftOutByReviewOptions() },
-              );
+            if (stay.has(run.id)) leaveOutByReviewCard(w, item, batch, stays);
+            else withdrawCard(w, item.id);
           }
         // The notices hold the revert now. Left open, this card would outlive them until the batch
         // shipped, naming an older revert than the one a later answer writes.
