@@ -29,6 +29,7 @@ export default defineConfig({
       'packages/harness',
       'packages/agent-skill',
       'apps/daemon',
+      'apps/daemon/vitest.isolated.config.ts',
       'apps/daemon/vitest.delivery.config.ts',
       'apps/desktop',
       'apps/desktop/e2e',
