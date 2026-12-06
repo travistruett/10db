@@ -118,6 +118,14 @@ export {
 } from './trusted-writes';
 export { blockedBySetup, failureCauseLine } from './failure-cause';
 export { CauseChoice, causeSymptomsOf } from './cause-detail';
+export {
+  closeEndedPrerequisiteCard,
+  ENDED_PREREQUISITE_KEY_PREFIX,
+  endedPrerequisiteKey,
+  endedPrerequisiteOf,
+  prerequisiteHasCard,
+  raiseEndedPrerequisiteCard,
+} from './ended-prerequisite-card';
 export { causeFor, planAttach, pruneCause, SymptomKind, type Symptom } from './cause';
 export { createGateCrashes, type GateCrashes } from './gate-crash-reports';
 export { createGateCrashSweep } from './gate-crash-sweep';
