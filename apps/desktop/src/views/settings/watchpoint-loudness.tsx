@@ -1,23 +1,91 @@
 import { WatchpointLoudness } from '@10db/contracts';
 import {
-  Box,
-  SegmentedControl,
-  Tooltip,
+  Group,
+  Select,
+  Stack,
+  Text,
   type MantineSize,
   type MantineSpacing,
+  type SelectProps,
 } from '@mantine/core';
-import { LADDER, LADDER_WORDS } from './watchpoint-ladder';
+import { IconCheck, type Icon } from '@tabler/icons-react';
+import { LADDER, OFF_RUNG } from './watchpoint-ladder';
 import { ProjectChoice } from './watchpoint-lists';
 
-/** What each rung does, in the words the pages' info button uses. */
-export const LOUDNESS_WORDS = LADDER_WORDS;
+/** One option of the ladder's select: its name, what the builder gets and its mark. */
+interface LadderOption {
+  readonly value: string;
+  readonly label: string;
+  readonly gets: string;
+  readonly mark: Icon;
+}
 
-/** Says what Show, Ask and Hold do when the pointer rests on a When It Matches control. */
-function WithLoudnessWords({ children }: { readonly children: React.ReactNode }) {
+const LADDER_OPTIONS: readonly LadderOption[] = LADDER;
+
+/**
+ * The ladder as a select. Closed, it names the mode with its mark; open, it lists every mode quietest first, each
+ * with one line of what the builder gets, so the modes can be compared before one is picked. A segmented control
+ * showed only one-word names, so learning what each did meant hovering or clicking, and every click saved.
+ */
+function LadderSelect({
+  options,
+  value,
+  onPick,
+  ariaLabel,
+  mt,
+  size,
+  disabled,
+}: {
+  readonly options: readonly LadderOption[];
+  readonly value: string;
+  readonly onPick: (value: string) => void;
+  readonly ariaLabel: string;
+  readonly mt?: MantineSpacing | undefined;
+  readonly size: MantineSize;
+  readonly disabled: boolean;
+}) {
+  const byValue = new Map(options.map((o) => [o.value, o]));
+  const Mark = byValue.get(value)?.mark;
+  const renderOption: SelectProps['renderOption'] = ({ option, checked }) => {
+    const rung = byValue.get(option.value);
+    if (rung === undefined) return option.label;
+    const OptionMark = rung.mark;
+    return (
+      <Group gap={10} wrap="nowrap" align="flex-start" flex={1}>
+        <OptionMark size={16} stroke={1.5} aria-hidden style={{ flex: 'none', marginTop: 2 }} />
+        <Stack gap={0} style={{ minWidth: 0, flex: 1 }}>
+          <Text size="sm" fw={600}>
+            {rung.label}
+          </Text>
+          <Text size="xs" c="dimmed">
+            {rung.gets}
+          </Text>
+        </Stack>
+        {checked ? (
+          <IconCheck size={14} stroke={2} aria-hidden style={{ flex: 'none', marginTop: 4 }} />
+        ) : null}
+      </Group>
+    );
+  };
   return (
-    <Tooltip label={LOUDNESS_WORDS} multiline w={280} openDelay={400} withinPortal>
-      <Box display="inline-block">{children}</Box>
-    </Tooltip>
+    <Select
+      size={size}
+      w={size === 'xs' ? 136 : 200}
+      {...(mt === undefined ? {} : { mt })}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      allowDeselect={false}
+      withCheckIcon={false}
+      leftSection={Mark === undefined ? null : <Mark size={16} stroke={1.5} aria-hidden />}
+      data={options.map((o) => ({ value: o.value, label: o.label }))}
+      value={value}
+      renderOption={renderOption}
+      comboboxProps={{ width: 320, position: 'bottom-start' }}
+      styles={{ input: { cursor: 'pointer' } }}
+      onChange={(next) => {
+        if (next !== null) onPick(next);
+      }}
+    />
   );
 }
 
@@ -25,7 +93,7 @@ function isLoudness(value: string): value is WatchpointLoudness {
   return Object.values<string>(WatchpointLoudness).includes(value);
 }
 
-/** When It Matches for a watchpoint in its own list: Show, Ask or Hold. */
+/** When It Matches for a watchpoint in its own list: Show, Review, Ask or Hold. */
 export function LoudnessControl({
   value,
   onChange,
@@ -43,19 +111,17 @@ export function LoudnessControl({
   readonly disabled?: boolean;
 }) {
   return (
-    <WithLoudnessWords>
-      <SegmentedControl
-        size={size}
-        disabled={disabled}
-        {...(mt === undefined ? {} : { mt })}
-        aria-label={ariaLabel}
-        data={LADDER.map((rung) => ({ value: rung.value, label: rung.label }))}
-        value={value}
-        onChange={(next) => {
-          if (isLoudness(next)) onChange(next);
-        }}
-      />
-    </WithLoudnessWords>
+    <LadderSelect
+      options={LADDER_OPTIONS}
+      value={value}
+      ariaLabel={ariaLabel}
+      mt={mt}
+      size={size}
+      disabled={disabled}
+      onPick={(next) => {
+        if (isLoudness(next)) onChange(next);
+      }}
+    />
   );
 }
 
@@ -64,38 +130,44 @@ function isProjectChoice(value: string): value is ProjectChoice {
 }
 
 /**
- * When It Matches for one of the builder's watchpoints in a project: Show, Ask, Hold or Off, with the one that
+ * When It Matches for one of the builder's watchpoints in a project: Show, Review, Ask, Hold or Off, with the one that
  * applies here selected. A row that follows All Projects shows All Projects' choice, so there is no separate
  * Default; picking All Projects' choice again goes back to following it (the holder decides, `pickedChoice`).
  */
 export function ProjectChoiceControl({
   value,
   defaultLoudness,
+  project,
   onChange,
   ariaLabel,
   disabled = false,
 }: {
   readonly value: ProjectChoice | WatchpointLoudness;
   readonly defaultLoudness: WatchpointLoudness;
+  /** The project's name, for Off's line. */
+  readonly project: string;
   readonly onChange: (value: ProjectChoice) => void;
   readonly ariaLabel: string;
   readonly disabled?: boolean;
 }) {
   return (
-    <WithLoudnessWords>
-      <SegmentedControl
-        size="xs"
-        disabled={disabled}
-        aria-label={ariaLabel}
-        data={[
-          ...LADDER.map((rung) => ({ value: rung.value, label: rung.label })),
-          { value: ProjectChoice.Off, label: 'Off' },
-        ]}
-        value={value === ProjectChoice.Default ? defaultLoudness : value}
-        onChange={(next) => {
-          if (isProjectChoice(next)) onChange(next);
-        }}
-      />
-    </WithLoudnessWords>
+    <LadderSelect
+      options={[
+        ...LADDER_OPTIONS,
+        {
+          value: ProjectChoice.Off,
+          label: OFF_RUNG.label,
+          gets: OFF_RUNG.gets(project),
+          mark: OFF_RUNG.mark,
+        },
+      ]}
+      value={value === ProjectChoice.Default ? defaultLoudness : value}
+      ariaLabel={ariaLabel}
+      size="xs"
+      disabled={disabled}
+      onPick={(next) => {
+        if (isProjectChoice(next)) onChange(next);
+      }}
+    />
   );
 }

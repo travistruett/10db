@@ -329,9 +329,7 @@ test('the Inbox pins a rolling Report row; it opens full width and Mark Read res
 
   // Selecting it opens the Report over the list, full width.
   await row.click();
-  await expect(
-    page.getByRole('heading', { name: 'What changed in your load-bearing parts' }),
-  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Since you last looked' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Inbox panel' })).toHaveCount(0);
   await expect(page.getByText('Drop the legacy column')).toBeVisible();
   // The additive reading is folded to a count until opened.
