@@ -4,9 +4,14 @@ import {
   EvidenceKind,
   InboxKind,
   InboxState,
+  BatchState,
+  HoldCause,
+  LEFT_OUT_NOTICE_KEY,
+  mintId,
   OWNED_MEASURE_NOTE,
   WorkstreamState,
   type AcceptanceDetail,
+  type BatchId,
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
@@ -16,6 +21,7 @@ import {
   followUpChainOf,
   getTask,
   insertAcceptanceFollowUp,
+  insertBatch,
   insertEvidence,
   insertInboxItem,
   insertTask,
@@ -23,7 +29,10 @@ import {
   listEvidence,
   listInbox,
   listQaChecklist,
+  patchWorkstream,
   seedProject,
+  setWorkstreamNotice,
+  transitionBatch,
   transitionWorkstream,
   type Store,
 } from '@10db/db';
@@ -91,10 +100,11 @@ function landRun(
   criterion: string,
   others: string[] = [],
   sentBack = false,
+  member: { batchId: BatchId; leftOut: boolean } | null = null,
 ): WorkstreamId {
   const run = base.write((ctx) =>
     insertWorkstream(ctx, taskId, {
-      batchId: null,
+      batchId: member?.batchId ?? null,
       first: { model: 'claude-sonnet-5-5', effort: 'medium' },
     }),
   ).value;
@@ -124,9 +134,24 @@ function landRun(
     for (const to of [
       WorkstreamState.Starting,
       WorkstreamState.Verifying,
-      WorkstreamState.Done,
+      member?.leftOut ? WorkstreamState.Held : WorkstreamState.Done,
     ] as const)
       transitionWorkstream(ctx, run.id, { to, fence: null });
+    if (!member?.leftOut) return;
+    patchWorkstream(ctx, run.id, null, {
+      nextAction: {
+        kind: 'held',
+        cause: HoldCause.Blocked,
+        inboxId: mintId('InboxItem'),
+        providerSessionId: null,
+      },
+    });
+    setWorkstreamNotice(ctx, run.id, {
+      key: LEFT_OUT_NOTICE_KEY,
+      line: 'Left out of its batch: its commits were reverted.',
+      tone: 'info',
+      body: 'Its commits were reverted.',
+    });
   });
   return run.id;
 }
@@ -371,6 +396,29 @@ describe('the sweep of changes that landed', () => {
     const run = landRun(task.id, LANE, [], true);
     expect(sweep(run)).toEqual({ steps: 0, followUps: 1, cards: 0 });
     expect(followUpChainOf(state.db, task.id)).toHaveLength(2);
+  });
+
+  it('does not settle a held member left out of a shipped batch: its commits were reverted', () => {
+    const project = seedProject(base);
+    const task = base.write((ctx) =>
+      insertTask(ctx, project.id, {
+        title: 'Answer 404',
+        acceptanceCriteria: [LANE, HANDS],
+        areas: ['api'],
+      }),
+    ).value;
+    const batchId = base.write((ctx) => {
+      const batch = insertBatch(ctx, { projectId: project.id, title: 'b', baseBranch: 'main' });
+      transitionBatch(ctx, batch.id, { to: BatchState.Open });
+      transitionBatch(ctx, batch.id, { to: BatchState.Shipping });
+      return transitionBatch(ctx, batch.id, { to: BatchState.Shipped }).id;
+    }).value;
+    const held = landRun(task.id, LANE, [HANDS], false, { batchId, leftOut: true });
+
+    expect(sweep(held)).toEqual({ steps: 0, followUps: 0, cards: 0 });
+    expect(listQaChecklist(state.db, { projectId: project.id, goalId: null })).toHaveLength(0);
+    expect(followUpChainOf(state.db, task.id)).toHaveLength(1);
+    expect(unprovenCards()).toEqual([]);
   });
 
   it('counts fix tasks along the whole chain, so a follow-up another path filed gets no extra fix', () => {
