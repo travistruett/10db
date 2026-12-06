@@ -138,15 +138,71 @@ function projectSection(p: NightReportProject): string[] {
   return out;
 }
 
-export function renderMarkdown(
-  report: Pick<NightReportDto, 'projects' | 'constraint' | 'notes'>,
-  window: { since: Date; until: Date },
-): string {
+const SECTION_ROWS = 15;
+
+function lineList(title: string, empty: string, rows: readonly string[]): string[] {
+  if (rows.length === 0) return [`## ${title}`, '', empty, ''];
+  const shown = rows.slice(0, SECTION_ROWS).map((r) => `- ${r}`);
+  const more = rows.length - shown.length;
+  return [`## ${title}`, '', ...shown, ...(more > 0 ? [`- and ${String(more)} more`] : []), ''];
+}
+
+/** One account's line: a plan shows its share of the limit, a keyed or Bedrock account tokens and dollars. */
+function accountLine(a: NightReportDto['accounts'][number]): string {
+  const sessions = `${String(a.sessions)} session${a.sessions === 1 ? '' : 's'}`;
+  if (a.planSharePercent !== null)
+    return `${a.label} (Claude plan): ${String(a.planSharePercent)}% of the plan's limit, ${sessions}.`;
+  if (a.noPlanLimit)
+    return `${a.label} (no plan limit): ${String(a.tokens)} tokens, $${(a.costUsd ?? 0).toFixed(2)}, ${sessions}.`;
+  return `${a.label} (Codex plan): ${String(a.tokens)} Codex tokens, ${sessions}.`;
+}
+
+type Report = Pick<
+  NightReportDto,
+  | 'projects'
+  | 'constraint'
+  | 'notes'
+  | 'assumptions'
+  | 'decisionsNeeded'
+  | 'setupHealth'
+  | 'skipped'
+  | 'accounts'
+>;
+
+/** What the morning needs, ahead of the figures. */
+function morningLines(report: Report): string[] {
+  const card = (c: { project: string; title: string }): string => `${c.project}: ${c.title}`;
+  return [
+    ...lineList('Decisions needed', 'Nothing is waiting on you.', report.decisionsNeeded.map(card)),
+    ...lineList(
+      'Assumptions made',
+      'No lane assumed an answer.',
+      report.assumptions.map(
+        (a) =>
+          `${a.project}: ${a.question} (went ahead on ${a.assumed === null ? 'nothing' : `"${a.assumed}"`}; ${a.outcome})`,
+      ),
+    ),
+    ...lineList(
+      'Skipped while you were away',
+      'Nothing was skipped with no one to answer.',
+      report.skipped.map(card),
+    ),
+    ...lineList('Setup health', 'Nothing needs your hands.', report.setupHealth.map(card)),
+    ...lineList(
+      'Plan use per account',
+      'No account ran a session.',
+      report.accounts.map(accountLine),
+    ),
+  ];
+}
+
+export function renderMarkdown(report: Report, window: { since: Date; until: Date }): string {
   const lines = [
     `# Night report: ${localStamp(window.since)} to ${localStamp(window.until)}`,
     '',
     `**Binding constraint:** ${report.constraint}`,
     '',
+    ...morningLines(report),
     ...report.projects.flatMap(projectSection),
     '## What this report cannot say yet',
     '',

@@ -243,6 +243,29 @@ test('a deleted empty branch shows in the Factory Activity drawer, and Open and 
   expect(await badgeText()).toBe(settled);
 });
 
+test('saving the night report posts one notice in Activity and raises no card', async ({
+  request,
+}) => {
+  const openBefore = await openTotal(request);
+  const saved = await request.get(`${daemonUrl}/night-report?save=true`, {
+    headers: auth,
+    maxRetries: 2,
+  });
+  expect(saved.ok()).toBe(true);
+  const reportLines = async (): Promise<string[]> => {
+    const response = await request.get(`${daemonUrl}/activity/page`, {
+      headers: auth,
+      maxRetries: 2,
+    });
+    return Notices.parse(await response.json())
+      .rows.filter((row) => row.line.startsWith('Night report: '))
+      .map((row) => row.body);
+  };
+  await expect.poll(reportLines, { timeout: 30_000 }).toHaveLength(1);
+  expect((await reportLines())[0]).toContain('The full report is saved at ');
+  expect(await openTotal(request)).toBe(openBefore);
+});
+
 const DECISION_LINE = 'The later task yielded its claim on docs';
 const DECIDED_ROWS = z.object({
   rows: z.array(z.looseObject({ seq: z.number(), line: z.string() })),

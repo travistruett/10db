@@ -58,6 +58,12 @@ const NOTICE_TYPES = [
   { name: 'hand-made-spotlight-done', matches: startsWith('hand-made-spotlight-done:') },
   { name: 'flaky-check', matches: startsWith('flaky-check:') },
   {
+    // A report card shares the prefix: only the failed run's card, which has no answer, is a notice.
+    name: 'radar-run-failed',
+    matches: (c: OpenFlagRow) =>
+      startsWith('radar-report:')(c) && c.title.startsWith('Radar run failed: '),
+  },
+  {
     // A single write inside another task's claim: a notice unless its path is sensitive or a guardrail,
     // which stay the builder's card. The bulk card is left, as it may hold such a path.
     name: 'foreign-claim-write',

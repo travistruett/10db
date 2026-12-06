@@ -1,8 +1,8 @@
-import { BuilderOwns, type ProjectId, Urgency } from '@10db/contracts';
+import { type ProjectId, Urgency } from '@10db/contracts';
 import { findOpenByFoldKey } from '@10db/db';
 import type { StateStore } from '../events';
 import type { InboxService } from './service';
-import { CardTier, decidedByBuilder } from './card-tier';
+import { CardTier, decidedByRule } from './card-tier';
 
 const RESOLVED = "The project's app answers at its address";
 const MAX_COMMAND_CHARS = 400;
@@ -38,13 +38,14 @@ export function raiseAppStartCard(
   deps.inbox.flag({
     projectId: input.projectId,
     workstreamId: null,
-    tier: CardTier.Ask,
+    // Nothing to answer: the picture or sign-in was skipped and 10db tries again by itself.
+    tier: CardTier.Status,
     urgency: Urgency.Normal,
     closesWhen: {
       by: 'withdrawn',
       when: 'the project app answers at its address (app-start)',
     },
-    decision: decidedByBuilder(BuilderOwns.YourHands),
+    decision: decidedByRule(),
     title: `${input.projectName}'s app did not start`,
     body: [
       `Nothing answered at ${input.appUrl}, so 10db tried to bring the app up for a picture or a sign-in. The picture or sign-in was skipped.`,

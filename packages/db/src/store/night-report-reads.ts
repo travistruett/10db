@@ -1,5 +1,7 @@
 import {
   EventType,
+  InboxState,
+  type AccountId,
   type BatchId,
   type ProjectId,
   type TaskId,
@@ -95,8 +97,35 @@ export interface NightReportInputs {
     projectId: ProjectId;
     kind: string;
     foldKey: string | null;
+    title: string;
     ask: boolean;
     createdAt: string;
+  }[];
+  /** What the lanes assumed in the window when they asked a question. */
+  readonly assumptions: readonly {
+    projectId: ProjectId;
+    question: string;
+    assumed: string | null;
+    outcome: string;
+  }[];
+  /** The asks open now: what the builder still has to decide, and what only their hands can fix. */
+  readonly openAsks: readonly {
+    projectId: ProjectId;
+    title: string;
+    urgency: string;
+    /** The one of the seven things only the builder owns, as the card stored it; null when it named none. */
+    owns: string | null;
+  }[];
+  /** Sessions started in the window, summed by the account that paid for them. */
+  readonly accountUse: readonly {
+    accountId: AccountId;
+    label: string;
+    kind: string;
+    sessions: number;
+    /** The plan meter's share the sessions took, in percent of the plan's limit. */
+    limitShare: number;
+    tokens: number;
+    costUsd: number;
   }[];
 }
 
@@ -105,6 +134,10 @@ function chunks<T>(items: readonly T[]): T[][] {
   for (let i = 0; i < items.length; i += CHUNK) out.push(items.slice(i, i + CHUNK));
   return out;
 }
+
+/** A row stored before the tier and decider were kept is the builder's ask, as the Inbox reads it. */
+const isAsk = (tier: string | null, decider: string | null): boolean =>
+  (tier ?? 'ask') === 'ask' && (decider ?? 'builder') === 'builder';
 
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 const num = (value: unknown): number | null => (typeof value === 'number' ? value : null);
@@ -318,6 +351,7 @@ export function readNightReportInputs(
       projectId: schema.inboxItems.projectId,
       kind: schema.inboxItems.kind,
       foldKey: schema.inboxItems.foldKey,
+      title: schema.inboxItems.title,
       tier: schema.inboxItems.tier,
       decider: sql<
         string | null
@@ -333,11 +367,76 @@ export function readNightReportInputs(
       ),
     )
     .all();
-  // A row stored before the tier and decider were kept is the builder's ask, as the Inbox reads it.
   const cards = cardRows.map(({ tier, decider, ...card }) => ({
     ...card,
-    ask: (tier ?? 'ask') === 'ask' && (decider ?? 'builder') === 'builder',
+    ask: isAsk(tier, decider),
   }));
 
-  return { projects, tasks, followUpSources, runs, batches, cards };
+  const assumptions = db
+    .select({
+      projectId: schema.assumptions.projectId,
+      question: schema.assumptions.question,
+      assumed: schema.assumptions.assumed,
+      outcome: schema.assumptions.outcome,
+    })
+    .from(schema.assumptions)
+    .where(
+      and(
+        gte(schema.assumptions.createdAt, window.since),
+        sql`${schema.assumptions.createdAt} < ${window.until}`,
+      ),
+    )
+    .orderBy(schema.assumptions.createdAt)
+    .all();
+
+  const openAsks = db
+    .select({
+      projectId: schema.inboxItems.projectId,
+      title: schema.inboxItems.title,
+      urgency: schema.inboxItems.urgency,
+      tier: schema.inboxItems.tier,
+      decider: sql<
+        string | null
+      >`coalesce(${schema.inboxItems.decider}, json_extract(${schema.inboxItems.detail}, '$.decider'))`,
+      owns: sql<string | null>`json_extract(${schema.inboxItems.detail}, '$.owns')`,
+    })
+    .from(schema.inboxItems)
+    .where(eq(schema.inboxItems.state, InboxState.Open))
+    .orderBy(schema.inboxItems.createdAt)
+    .all()
+    .filter((row) => isAsk(row.tier, row.decider))
+    .map(({ projectId, title, urgency, owns }) => ({ projectId, title, urgency, owns }));
+
+  const accountUse = db
+    .select({
+      accountId: schema.sessions.accountId,
+      label: schema.accounts.label,
+      kind: schema.accounts.kind,
+      sessions: sql<number>`count(*)`,
+      limitShare: sql<number>`coalesce(sum(${schema.sessions.limitShare}), 0)`,
+      tokens: sql<number>`coalesce(sum(${schema.sessions.inputTokens} + ${schema.sessions.outputTokens}), 0)`,
+      costUsd: sql<number>`coalesce(sum(${schema.sessions.costUsd}), 0)`,
+    })
+    .from(schema.sessions)
+    .innerJoin(schema.accounts, eq(schema.sessions.accountId, schema.accounts.id))
+    .where(
+      and(
+        gte(schema.sessions.startedAt, window.since),
+        sql`${schema.sessions.startedAt} < ${window.until}`,
+      ),
+    )
+    .groupBy(schema.sessions.accountId)
+    .all();
+
+  return {
+    projects,
+    tasks,
+    followUpSources,
+    runs,
+    batches,
+    cards,
+    assumptions,
+    openAsks,
+    accountUse,
+  };
 }

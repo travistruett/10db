@@ -3,13 +3,18 @@ import { join } from 'node:path';
 import type { NightReportDto, NightReportQuery } from '@10db/contracts';
 import { readNightReportInputs, type DbReader } from '@10db/db';
 import type { Clock } from '../clock';
+import { CardTier, type InboxService } from '../inbox';
+import { morningNotice } from './morning-notice';
 import type { Logger } from '../log';
 import { computeNightReport } from './compute';
 import { localStamp, renderMarkdown } from './markdown';
 import { lastNightEnd, NIGHT_STARTS_HOUR, resolveWindow } from './window';
 
 export interface NightReportService {
-  /** Computes the report for the window the query names; with `save` it also writes the Markdown under the reports folder. */
+  /**
+   * Computes the report for the window the query names; with `save` it also writes the Markdown under the
+   * reports folder and posts one notice, in Activity, that says what the morning needs and names the file.
+   */
   report(query: NightReportQuery): Promise<NightReportDto>;
   /** Writes the last night's report when its file is missing: the daemon was down at 08:00. */
   catchUp(): Promise<void>;
@@ -23,7 +28,12 @@ export interface NightReportDeps {
   readonly dir: string;
   /** The Mac's running-lane limit, read for each report. */
   readonly machineLaneCap: () => number;
+  /** Where the morning's notice goes: Activity, which never counts, badges or pushes. */
+  readonly notice: InboxService['notice'];
 }
+
+/** `2026-12-05`, the date part of a local stamp. */
+const DAY_LENGTH = 10;
 
 /** `2026-12-05T0800`, local time, safe in a file name. */
 const fileStamp = (date: Date): string => localStamp(date).replace(' ', 'T').replace(':', '');
@@ -64,16 +74,29 @@ export function createNightReportService(deps: NightReportDeps): NightReportServ
           path = null;
         }
       }
-      return {
+      const dto: NightReportDto = {
         since: window.since.toISOString(),
         until: window.until.toISOString(),
         generatedAt: now.toISOString(),
         projects: [...computed.projects],
+        assumptions: computed.assumptions,
+        decisionsNeeded: computed.decisionsNeeded,
+        setupHealth: computed.setupHealth,
+        skipped: computed.skipped,
+        accounts: computed.accounts,
         constraint: computed.constraint,
         notes: [...computed.notes],
         markdown,
         path,
       };
+      if (query.save === 'true')
+        deps.notice({
+          tier: CardTier.Notice,
+          projectId: null,
+          taskId: null,
+          ...morningNotice(dto, localStamp(window.until).slice(0, DAY_LENGTH)),
+        });
+      return dto;
     },
   };
   return service;

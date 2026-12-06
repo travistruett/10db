@@ -61,6 +61,7 @@ import {
   BY_ANSWER,
   CardTier,
   decidedByBuilder,
+  decidedByRule,
   type InboxService,
 } from '../inbox';
 import type { Logger } from '../log';
@@ -355,17 +356,23 @@ export async function raiseSkippedCard(
       markListed(ctx, workstreamId, through, failed.id, configHead);
       return;
     }
+    // A listing with no call to run and no config to approve offers only Dismiss, which does no work: it is
+    // a status that shows in Activity and the night report, not an ask.
+    const tells = skipIds.length === 0 && !listsConfig;
     const item = flagCard(ctx, {
       projectId: row.projectId,
       workstreamId: null,
-      tier: CardTier.Ask,
+      tier: tells ? CardTier.Status : CardTier.Ask,
       urgency: Urgency.Normal,
-      closesWhen: BY_ANSWER,
-      decision: decidedByBuilder(BuilderOwns.Guardrails),
+      closesWhen: tells
+        ? { by: 'withdrawn', when: 'the task finishes or is abandoned (closeFinishedSkippedCards)' }
+        : BY_ANSWER,
+      decision: tells ? decidedByRule() : decidedByBuilder(BuilderOwns.Guardrails),
       title: `Skipped while you were away: ${task.title}`,
       body: withEvals(ctx.tx, workstreamId, skippedBody(skips, written)),
-      options:
-        skipIds.length === 0
+      options: tells
+        ? []
+        : skipIds.length === 0
           ? [DISMISS]
           : [
               ...runOptions(

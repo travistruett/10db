@@ -281,3 +281,9 @@
   failed run's open failed card also says its files stayed; it gets no task notice. A `changed` or `git` hold goes
   on the run's failed card or a `lane-park:<taskId>` notice instead. Either names the lane branch only if it exists.
 - The reason and 10db's line also travel apart in `detail.card_reason_why` and `detail.card_reason_consequence` (`CARD_WHY_DETAIL`, `CARD_CONSEQUENCE_DETAIL`) on the outside-the-sandbox and read-request cards; the desktop draws two rows (`views/inbox/card-reason.tsx`): "Why", then a dim shield row. The joined body stays for readers of the body alone.
+- **Card diet.** A card with no choice that does work is not an ask. A failed Radar run is a notice
+  (`radar-run-failed` in `notice-sweep.ts` closes an old open card of it); the Slack picture post failures, an app that
+  did not start, and a skipped-while-away listing with no approvable call and no config are status cards. The skipped
+  card with a call to run, the assumption's question card (an override files a change task), the sign-in offers, a
+  failed ship and a hard judge outage stay asks: a choice on each changes what 10db does next, or only the builder's
+  hands can fix it. `inbox_items.tier` and `decider` store what a card is, so the night report counts asks apart.

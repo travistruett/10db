@@ -115,6 +115,7 @@ describe('a Radar run', () => {
     const run = runs.run(started.id);
     expect(run.state).toBe(ResearchRunState.Failed);
     expect(run.error).toBe('The run ended without filing a report');
-    expect(flags[0]?.title).toBe('Radar run failed: The run ended without filing a report');
+    expect(flags).toHaveLength(0);
+    expect(notices[0]?.line).toBe('Radar run failed: The run ended without filing a report');
   });
 });

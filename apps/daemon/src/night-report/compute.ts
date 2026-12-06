@@ -10,6 +10,7 @@ import type { NightReportInputs, NightReportRunRows } from '@10db/db';
 import { createRootResolver, judgeLanding, Landing } from './attribution';
 import { bindingConstraint } from './constraint';
 import { replayLanes, type LaneFigures } from './lanes';
+import { morningSections, type MorningSections } from './morning-sections';
 import { mean, median, quantile } from './quantiles';
 import { figuresOf, heldHours, type RunFigures } from './run-figures';
 import type { ReportWindow } from './window';
@@ -18,7 +19,7 @@ const HOUR_MS = 3_600_000;
 const STOPPED_REASON_LENGTH = 90;
 const NOT_RECORDED = 'not recorded';
 
-export interface ComputedReport {
+export interface ComputedReport extends MorningSections {
   readonly projects: NightReportDto['projects'];
   readonly constraint: string;
   readonly notes: string[];
@@ -287,6 +288,7 @@ export function computeNightReport(
   }
   return {
     projects,
+    ...morningSections(inputs),
     constraint: bindingConstraint(laneByName, machineLaneCap),
     notes: [...NOTES],
   };
