@@ -1,5 +1,6 @@
 import type { InboxItemId } from '@10db/contracts';
 import {
+  ASSUMED_OPTION_DETAIL,
   AreaRole,
   CardDecider,
   CheckpointKind,
@@ -751,6 +752,7 @@ export function createToolHandlers(
             signal,
             foldPerLane: true,
             noPark: assumed !== null,
+            detail: assumed === null ? null : { [ASSUMED_OPTION_DETAIL]: assumed },
             // The row exists before the card is drafted for a stakeholder, whose message reads it.
             onCreated: (inner, created) => {
               recordAssumption(inner, assumption(created.id));

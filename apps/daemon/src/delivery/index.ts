@@ -233,4 +233,10 @@ export {
   SkippedChoice,
   sweepUnlistedRuns,
 } from './skipped-card';
-export { skipFollowUpStarter } from './skip-follow-up';
+export {
+  skipFollowUpStarter,
+  sourceStateOf,
+  type FollowUpStarts,
+  type SkipFollowUpDeps,
+} from './skip-follow-up';
+export { followUpStart } from './follow-up-start';

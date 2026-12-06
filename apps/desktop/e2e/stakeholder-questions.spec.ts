@@ -312,3 +312,55 @@ test('a question Mark asked back reaches the Inbox, and the Board says the task 
   });
   expect([200, 409]).toContain(cancelled.status());
 });
+
+test('a lane that went ahead on an option shows "Keep", and another answer files the change task', async ({
+  page,
+  request,
+}) => {
+  const question = 'Which notice period applies?';
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-assumed-question.ts',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({
+        projectId: await projectId(request),
+        taskTitle: 'Settle the notice period',
+        area: 'greeting',
+        question,
+        options: ['Thirty days', 'Sixty days'],
+        assumed: 'Thirty days',
+        undo: 'change the constant back',
+      }),
+    ],
+    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  );
+  await claudeIsInstalled(page);
+  await page.goto('/inbox?q=Which%20notice%20period');
+  await page.getByRole('option', { name: /Which notice period/ }).click();
+  await expect(page.getByRole('radio', { name: /Keep: Thirty days/ })).toBeVisible();
+  await page.getByRole('radio', { name: /Sixty days/ }).check();
+  await page.getByRole('button', { name: 'Send Answer' }).click();
+  await expect(page.getByRole('option', { name: /Which notice period/ })).toHaveCount(0);
+
+  // The answer differs from what the run assumed, so a task that changes the work to match is filed.
+  await page.goto('/board');
+  await expect(
+    page.getByTestId('task-card').filter({ hasText: 'Change the work to match an answer' }),
+  ).toBeVisible();
+
+  const runs = z
+    .array(z.object({ id: z.string(), taskTitle: z.string() }))
+    .parse(
+      await (
+        await request.get(`${daemonUrl}/workstreams`, { headers: auth, maxRetries: 2 })
+      ).json(),
+    );
+  const run = runs.find((w) => w.taskTitle === 'Settle the notice period');
+  const cancelled = await request.post(`${daemonUrl}/workstreams/${run?.id ?? ''}/cancel`, {
+    headers: auth,
+  });
+  expect([200, 409]).toContain(cancelled.status());
+});
