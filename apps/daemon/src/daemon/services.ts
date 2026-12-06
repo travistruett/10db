@@ -140,6 +140,7 @@ import {
   listProjects,
   restoreProject,
   listProjectViews,
+  answeredAssumptionsSince,
   listRoutingRules,
   listTasks,
   countTaskAttachments,
@@ -186,6 +187,7 @@ import {
   type AutoCeiling,
   type McpSignIns,
 } from '../accounts';
+import { authoringPrompts, OVERRIDE_WINDOW_DAYS } from '../assumptions';
 import type { Clock } from '../clock';
 import { windowBatches, windowRunIds, windowTaskIds } from './list-window';
 import { syncWarning, type BenchmarkSync } from '../benchmarks';
@@ -794,7 +796,17 @@ export function createServices(deps: {
     return { ...read, assessment: deps.evalsAssessor.status(projectId) };
   }
   return {
-    listProjects: () => listProjectViews(db),
+    // Computed per read: one indexed query per project, and the board reads the list once per change.
+    listProjects: () => {
+      const now = deps.clock.now();
+      const since = new Date(
+        now.getTime() - OVERRIDE_WINDOW_DAYS * 24 * 60 * 60 * 1000,
+      ).toISOString();
+      return listProjectViews(db).map((p) => ({
+        ...p,
+        authoringPrompts: authoringPrompts(answeredAssumptionsSince(db, p.id, since), now),
+      }));
+    },
     listArchivedProjects: () => listArchivedProjects(db),
     archiveProject(projectId) {
       refuseArchiveWhileRunning(db, projectId);

@@ -32,6 +32,8 @@ export const ProjectView = z.looseObject({
   sandboxLoopback: z.unknown(),
   sandboxDocker: z.unknown(),
   hazards: z.array(HazardView),
+  // Older daemons send none.
+  authoringPrompts: z.array(z.object({ line: z.string() })).default([]),
 });
 export type ProjectView = z.infer<typeof ProjectView>;
 
