@@ -122,8 +122,7 @@ test("the window's connect-src reaches a tailnet name on the share port and no o
       await route.fulfill({ headers: { 'access-control-allow-origin': '*' }, body: 'ok' });
     },
   );
-  // Vite's page also opens its hot-reload socket to its own port, which the window never does.
-  const policy = `${WINDOW_CONNECT_SRC} ws://localhost:${ui.port}`;
+  const policy = WINDOW_CONNECT_SRC;
   await page.route(`${ui.origin}/`, async (route) => {
     const response = await route.fetch({ maxRetries: 2 });
     await route.fulfill({

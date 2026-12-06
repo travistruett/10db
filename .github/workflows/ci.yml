@@ -120,9 +120,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Each shard starts its own daemon with a fresh data dir, so first-run.spec.ts, which needs one with
-        # no project, runs first in shard 1 (files run in name order); the other specs add their own
-        # project. The ruleset requires one check per shard, so a new shard count is a ruleset change.
+        # Each shard starts one daemon per Playwright worker, each with a fresh data dir, so first-run.spec.ts,
+        # which needs one with no project, is the first file of shard 1 and one of the first the workers take
+        # (files are dealt out in name order); the other specs add their own project. The ruleset requires one check per shard, so a new shard count is a ruleset change.
         shard: [1, 2]
     # Microsoft's Playwright image for the version pnpm-lock.yaml pins ships WebKit and its system
     # libraries, so no run downloads them from the Ubuntu mirror; bump the tag and digest with
