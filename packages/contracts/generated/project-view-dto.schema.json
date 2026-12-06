@@ -871,6 +871,12 @@
                           "description"
                         ]
                       }
+                    },
+                    "head": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -1343,6 +1349,12 @@
                         "description"
                       ]
                     }
+                  },
+                  "head": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
