@@ -74,7 +74,10 @@ export function landingVerdict(input: {
 }): { readonly verified: boolean; readonly why: UnverifiedWhy | null } {
   const no = (why: UnverifiedWhy) => ({ verified: false, why });
   if (input.noCheck === true) return no(UnverifiedWhy.NoCheck);
-  if (input.checkGreen === false) return no(UnverifiedWhy.CheckRed);
+  // A pull request's check is its required checks, read below: an admin merge over a failing one is
+  // `required_not_green`, not a red check.
+  if (input.route !== LandingRoute.PullRequest && input.checkGreen === false)
+    return no(UnverifiedWhy.CheckRed);
   switch (input.route) {
     case LandingRoute.Copy:
     case LandingRoute.Lane:
@@ -89,8 +92,7 @@ export function landingVerdict(input: {
       if (!input.workChecked) return no(UnverifiedWhy.ChangedAfterCheck);
       break;
     case LandingRoute.PullRequest:
-      if (input.checkGreen === null || input.requiredGreen === null)
-        return no(UnverifiedWhy.CheckUnknown);
+      if (input.requiredGreen === null) return no(UnverifiedWhy.CheckUnknown);
       if (!input.requiredGreen) return no(UnverifiedWhy.RequiredNotGreen);
       break;
   }
