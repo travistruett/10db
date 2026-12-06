@@ -1,8 +1,17 @@
-import { and, eq } from 'drizzle-orm';
-import { EventType, InvalidError, TaskStatus, type TaskDto, type TaskId } from '@10db/contracts';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import {
+  EventType,
+  InvalidError,
+  TaskStatus,
+  WorkstreamState,
+  type ProjectId,
+  type TaskDto,
+  type TaskId,
+  type WorkstreamId,
+} from '@10db/contracts';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
-import { dependenciesDone, getTask, moveTask } from './tasks';
+import { dependenciesDone, dependencyWaits, getTask, moveTask, type ReleasedTask } from './tasks';
 
 export interface PrerequisiteAdded {
   /** The prerequisite as it stands now: out of the Icebox when it was parked there. */
@@ -80,4 +89,141 @@ export function addPrerequisite(
     added: held === undefined,
     waits: !dependenciesDone(ctx.tx, taskId),
   };
+}
+
+/** A prerequisite that can't finish by itself, and the open tasks whose runs wait on it. */
+export interface EndedPrerequisite {
+  readonly prerequisite: { readonly id: TaskId; readonly title: string };
+  readonly ended: 'failed' | 'cancelled';
+  /** The failed run Retry Dependency retries; null for a cancelled prerequisite. */
+  readonly failedRunId: WorkstreamId | null;
+  /** The open dependents' queued or paused runs, in board order. */
+  readonly waiting: readonly {
+    readonly runId: WorkstreamId;
+    readonly taskId: TaskId;
+    readonly title: string;
+  }[];
+}
+
+/** The task's latest run when it is queued or paused on a limit: the states a wait leaves a run in. */
+function waitingRun(db: DbReader, taskId: TaskId): WorkstreamId | null {
+  const latest = db
+    .select({ id: schema.workstreams.id, state: schema.workstreams.state })
+    .from(schema.workstreams)
+    .where(eq(schema.workstreams.taskId, taskId))
+    .orderBy(desc(schema.workstreams.createdAt), desc(schema.workstreams.id))
+    .limit(1)
+    .get();
+  return latest?.state === WorkstreamState.Queued || latest?.state === WorkstreamState.PausedLimit
+    ? latest.id
+    : null;
+}
+
+function openDependents(db: DbReader, prerequisiteId: TaskId): { id: TaskId; title: string }[] {
+  return db
+    .select({ id: schema.tasks.id, title: schema.tasks.title })
+    .from(schema.taskDeps)
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.taskDeps.taskId))
+    .where(
+      and(
+        eq(schema.taskDeps.dependsOnId, prerequisiteId),
+        eq(schema.tasks.status, TaskStatus.Open),
+      ),
+    )
+    .orderBy(asc(schema.tasks.boardOrder), asc(schema.tasks.id))
+    .all();
+}
+
+/**
+ * Each prerequisite of the project that ended (failed, or cancelled) and has an open dependent whose
+ * latest run is queued or paused. It reads the store only, so a restart, or a wait the scheduler shows
+ * as something else (a paused account), changes nothing.
+ */
+export function endedPrerequisites(
+  db: DbReader,
+  projectId: ProjectId,
+): readonly EndedPrerequisite[] {
+  const dependents = db
+    .selectDistinct({
+      id: schema.tasks.id,
+      title: schema.tasks.title,
+      boardOrder: schema.tasks.boardOrder,
+    })
+    .from(schema.taskDeps)
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.taskDeps.taskId))
+    .where(and(eq(schema.tasks.projectId, projectId), eq(schema.tasks.status, TaskStatus.Open)))
+    .orderBy(asc(schema.tasks.boardOrder), asc(schema.tasks.id))
+    .all();
+  const byPrerequisite = new Map<
+    TaskId,
+    { ended: EndedPrerequisite; waiting: EndedPrerequisite['waiting'][number][] }
+  >();
+  for (const dependent of dependents) {
+    const runId = waitingRun(db, dependent.id);
+    if (runId === null) continue;
+    for (const wait of dependencyWaits(db, dependent.id)) {
+      if (wait.ended === null) continue;
+      const entry = byPrerequisite.get(wait.taskId) ?? {
+        ended: {
+          prerequisite: { id: wait.taskId, title: wait.title },
+          ended: wait.ended,
+          failedRunId: wait.failedRunId,
+          waiting: [],
+        },
+        waiting: [],
+      };
+      entry.waiting.push({ runId, taskId: dependent.id, title: dependent.title });
+      byPrerequisite.set(wait.taskId, entry);
+    }
+  }
+  return [...byPrerequisite.values()].map(({ ended, waiting }) => ({ ...ended, waiting }));
+}
+
+/**
+ * Deletes the edges that make the open dependents of `prerequisiteId` wait on it, so they go on without
+ * it. Each released task gets a `TaskChanged` and is returned in board order. The prerequisite stays as
+ * it is, and so do its own dependencies and the edges of tasks that are done or removed.
+ */
+export function dropPrerequisite(
+  ctx: WriteContext,
+  prerequisiteId: TaskId,
+): readonly ReleasedTask[] {
+  const released = openDependents(ctx.tx, prerequisiteId);
+  if (released.length === 0) return [];
+  ctx.tx
+    .delete(schema.taskDeps)
+    .where(
+      and(
+        eq(schema.taskDeps.dependsOnId, prerequisiteId),
+        inArray(
+          schema.taskDeps.taskId,
+          released.map((task) => task.id),
+        ),
+      ),
+    )
+    .run();
+  for (const task of released)
+    ctx.emit({ type: EventType.TaskChanged, entityType: 'task', entityId: task.id });
+  return released;
+}
+
+/**
+ * The queued or paused runs of the open tasks that depend on the prerequisite, directly or through other
+ * open tasks, breadth first.
+ */
+export function waitingChain(db: DbReader, prerequisiteId: TaskId): readonly WorkstreamId[] {
+  const seen = new Set<TaskId>([prerequisiteId]);
+  const runs: WorkstreamId[] = [];
+  for (const level = [prerequisiteId]; level.length > 0;) {
+    const next = level.shift();
+    if (next === undefined) break;
+    for (const dependent of openDependents(db, next)) {
+      if (seen.has(dependent.id)) continue;
+      seen.add(dependent.id);
+      level.push(dependent.id);
+      const runId = waitingRun(db, dependent.id);
+      if (runId !== null) runs.push(runId);
+    }
+  }
+  return runs;
 }
