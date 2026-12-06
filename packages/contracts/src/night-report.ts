@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ProjectId, TaskId } from './ids';
+import { AccountId, ProjectId, TaskId } from './ids';
 
 /**
  * `GET /night-report`: a window of the builder's choosing. A date (`2026-11-28`) is local midnight; a full timestamp
@@ -91,8 +91,10 @@ export const NightReportProject = z.object({
   loopFiledRunsWithoutRoot: z.number().int().nonnegative(),
   roots: z.array(NightReportRoot),
   handoffCauses: z.array(Count),
-  /** Inbox cards opened in the window, by kind. */
-  cardsByKind: z.array(Count),
+  /** Inbox cards the builder had to decide, opened in the window, by kind. */
+  asksByKind: z.array(Count),
+  /** Inbox cards opened in the window that asked nothing (statuses and rule-decided cards), by kind. */
+  otherCardsByKind: z.array(Count),
   /** Runs that reached Done after their review rounds ran out with a rejection. */
   falseSuccesses: z.number().int().nonnegative(),
   /** Runs that ended Failed or Cancelled in the window, by the reason recorded. */
@@ -110,11 +112,53 @@ export const NightReportProject = z.object({
 });
 export type NightReportProject = z.infer<typeof NightReportProject>;
 
+/** A card the report names: the project it is in and its title. */
+export const NightReportCardLine = z.object({ project: z.string(), title: z.string() });
+export type NightReportCardLine = z.infer<typeof NightReportCardLine>;
+
+/** What a lane assumed when it asked, and how it stands. */
+export const NightReportAssumption = z.object({
+  project: z.string(),
+  question: z.string(),
+  /** The option the lane went ahead on; null when it assumed none. */
+  assumed: z.string().nullable(),
+  outcome: z.string(),
+});
+export type NightReportAssumption = z.infer<typeof NightReportAssumption>;
+
+/**
+ * What one account paid for in the window. A plan account shows the share of its plan's limit; a keyed or
+ * Bedrock account has no plan limit, so it shows tokens and dollars; a Codex plan shows Codex tokens.
+ */
+export const NightReportAccountUse = z.object({
+  accountId: AccountId,
+  label: z.string(),
+  kind: z.string(),
+  sessions: z.number().int().nonnegative(),
+  /** Percent of the plan's limit the sessions took; null where the account has no Claude plan meter. */
+  planSharePercent: z.number().nullable(),
+  tokens: z.number().int().nonnegative(),
+  costUsd: z.number().nullable(),
+  /** The account bills by use and has no plan limit to run out. */
+  noPlanLimit: z.boolean(),
+});
+export type NightReportAccountUse = z.infer<typeof NightReportAccountUse>;
+
 export const NightReportDto = z.object({
   since: z.iso.datetime(),
   until: z.iso.datetime(),
   generatedAt: z.iso.datetime(),
   projects: z.array(NightReportProject),
+  /** What the lanes assumed in the window instead of waiting for an answer. */
+  assumptions: z.array(NightReportAssumption),
+  /** Asks open now that only the builder can decide. */
+  decisionsNeeded: z.array(NightReportCardLine),
+  /** Asks open now that only the builder's hands can fix: sign-ins, disk, backups, the judge. */
+  setupHealth: z.array(NightReportCardLine),
+  /** Statuses that listed what a run skipped while the builder was away, raised in the window. */
+  skipped: z.array(NightReportCardLine),
+  /** Use per account in the window. */
+  accounts: z.array(NightReportAccountUse),
   /** The night's binding constraint, in plain words. */
   constraint: z.string(),
   /** What the report cannot say yet. */

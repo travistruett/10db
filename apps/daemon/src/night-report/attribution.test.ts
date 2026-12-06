@@ -63,6 +63,9 @@ describe('night report attribution', () => {
       runs: [run(1, root.id, 'bat_a'), run(2, ciFix.id, 'bat_fix')],
       batches: [batch('bat_a'), batch('bat_fix', { ciFixOf: 'bat_a' as BatchId })],
       cards: [],
+      assumptions: [],
+      openAsks: [],
+      accountUse: [],
     };
     const rootOf = createRootResolver(inputs);
 

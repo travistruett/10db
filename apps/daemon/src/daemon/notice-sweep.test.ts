@@ -1,0 +1,34 @@
+import type { InboxItemId } from '@10db/contracts';
+import type { OpenFlagRow } from '@10db/db';
+import { describe, expect, it } from 'vitest';
+import { noticeTypeOf } from './notice-sweep';
+
+// Value: protects=old open cards of a kind that became a notice are swept and an ask sharing its fold key prefix is not;
+// fails_when=a sweep row matches a card the builder must still answer; why_new=pure rule table (core: what reaches the builder);
+// no_claim=the sweep's writes at start.
+
+const card = (title: string, foldKey: string | null): OpenFlagRow => ({
+  id: 'inb_1' as InboxItemId,
+  foldKey,
+  title,
+  body: '',
+  optionCount: 0,
+});
+
+describe('noticeTypeOf', () => {
+  it.each([
+    [
+      'a failed Radar run is a notice',
+      card('Radar run failed: no report', 'radar-report:run_1'),
+      'radar-run-failed',
+    ],
+    [
+      'a Radar report with findings stays an ask',
+      card('Report ready: caching', 'radar-report:run_1'),
+      null,
+    ],
+    ['an unrelated card is not swept', card('Stuck: a run', 'stuck:run:wst_1'), null],
+  ])('%s', (_name, input, expected) => {
+    expect(noticeTypeOf(input)).toBe(expected);
+  });
+});

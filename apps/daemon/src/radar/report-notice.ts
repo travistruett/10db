@@ -14,7 +14,7 @@ const foldKeyOf = (run: Pick<ResearchRunDto, 'id'>): string => `radar-report:${r
 
 /**
  * Tells the builder a run ended. A report with an open Act or Try finding is an Inbox card that opens the
- * report; one with neither is an Activity notice that asks nothing; a failed run is a card with its reason.
+ * report; one with neither, and a failed run, is an Activity notice that asks nothing.
  */
 const REPORT_NAME_MAX = 60;
 
@@ -59,17 +59,15 @@ export function postRunNotice(
   const named = reportName(run, options.label);
   const opens = { to: 'radar_report', runId: run.id, label: 'Read Report' };
   if (run.state === ResearchRunState.Failed) {
-    inbox.flag({
+    // Nothing waits on the builder: the run is over and Radar lists it with its reason.
+    inbox.notice({
+      tier: CardTier.Notice,
       projectId,
-      workstreamId: null,
-      tier: CardTier.Ask,
-      urgency: Urgency.Normal,
-      closesWhen: { by: 'withdrawn', when: 'the builder has read why the run failed' },
-      decision: decidedByBuilder(BuilderOwns.ProductAndTaste),
-      title: `Radar run failed: ${run.error ?? 'it ended without a report'}`,
+      taskId: null,
+      key: foldKeyOf(run),
+      tone: 'warning',
+      line: `Radar run failed: ${run.error ?? 'it ended without a report'}`,
       body: `The run for "${named.slice(0, 100)}" did not file a report.`,
-      detail: { [CARD_OPENS]: { ...opens, label: 'Open run' } },
-      foldKey: foldKeyOf(run),
     });
     return;
   }

@@ -10,6 +10,7 @@ import type { NightReportInputs, NightReportRunRows } from '@10db/db';
 import { createRootResolver, judgeLanding, Landing } from './attribution';
 import { bindingConstraint } from './constraint';
 import { replayLanes, type LaneFigures } from './lanes';
+import { morningSections, type MorningSections } from './morning-sections';
 import { mean, median, quantile } from './quantiles';
 import { figuresOf, heldHours, type RunFigures } from './run-figures';
 import type { ReportWindow } from './window';
@@ -18,7 +19,7 @@ const HOUR_MS = 3_600_000;
 const STOPPED_REASON_LENGTH = 90;
 const NOT_RECORDED = 'not recorded';
 
-export interface ComputedReport {
+export interface ComputedReport extends MorningSections {
   readonly projects: NightReportDto['projects'];
   readonly constraint: string;
   readonly notes: string[];
@@ -39,6 +40,24 @@ const count = (map: ReadonlyMap<string, number>): { name: string; count: number 
 const bump = (map: Map<string, number>, key: string, by = 1): void => {
   map.set(key, (map.get(key) ?? 0) + by);
 };
+
+/** A card's kind for the report: a flag card's fold key head (`pr-checks`), else its row kind. */
+function cardKindOf(card: NightReportInputs['cards'][number]): string {
+  if (card.kind !== 'flag' || card.foldKey === null) return card.kind;
+  return card.foldKey.split(':')[0] ?? card.kind;
+}
+
+/** One project's cards of the window, asks or the rest, counted by kind. */
+function cardCounts(
+  cards: NightReportInputs['cards'],
+  projectId: string,
+  ask: boolean,
+): { name: string; count: number }[] {
+  const kinds = new Map<string, number>();
+  for (const card of cards)
+    if (card.projectId === projectId && card.ask === ask) bump(kinds, cardKindOf(card));
+  return count(kinds);
+}
 
 const round = (n: number, places = 1): number => {
   const f = 10 ** places;
@@ -246,11 +265,8 @@ export function computeNightReport(
       loopFiledRunsWithoutRoot,
       roots,
       handoffCauses: count(causes),
-      cardsByKind: count(
-        inputs.cards
-          .filter((c) => c.projectId === project.id)
-          .reduce((m, c) => (bump(m, c.kind), m), new Map<string, number>()),
-      ),
+      asksByKind: cardCounts(inputs.cards, project.id, true),
+      otherCardsByKind: cardCounts(inputs.cards, project.id, false),
       falseSuccesses,
       stopped: count(stopped),
       checkFailures: { total: checkTotal, flaky, ownOrBase: checkTotal - flaky },
@@ -272,6 +288,7 @@ export function computeNightReport(
   }
   return {
     projects,
+    ...morningSections(inputs),
     constraint: bindingConstraint(laneByName, machineLaneCap),
     notes: [...NOTES],
   };

@@ -25,8 +25,14 @@ import {
   setAppSetting,
   type Json,
 } from '@10db/db';
-import { CardTier, decidedByBuilder } from '../inbox';
-import { SlackError, SlackFailure, type SlackClient, type SlackUploadFile } from '../slack';
+import { CardTier, decidedByBuilder, decidedByRule } from '../inbox';
+import {
+  SlackError,
+  SlackFailure,
+  slackRefusedToken,
+  type SlackClient,
+  type SlackUploadFile,
+} from '../slack';
 import { raise, type DeliveryContext } from './context';
 import { signedOffTasks } from './pass-signed-off';
 import {
@@ -117,6 +123,27 @@ function reasonOf(error: unknown): string {
     }
   }
   return error instanceof Error ? error.message : String(error);
+}
+
+/** A failure 10db's retries can't clear: Slack turned the token down, or the app lacks a scope or the channel. */
+function retriesCannotFix(error: unknown): boolean {
+  return (
+    slackRefusedToken(error) ||
+    (error instanceof SlackError &&
+      (error.code === SlackFailure.MissingScope ||
+        error.code === SlackFailure.ChannelNotFound ||
+        error.code === SlackFailure.NotInChannel))
+  );
+}
+
+/**
+ * A failure that a retry may clear asks nothing: 10db tries again and Activity says why. One it can't
+ * clear is the builder's to fix, since the pictures were promised to Slack.
+ */
+function whoSettles(error: unknown) {
+  return retriesCannotFix(error)
+    ? ({ tier: CardTier.Ask, decision: decidedByBuilder(BuilderOwns.Promise) } as const)
+    : ({ tier: CardTier.Status, decision: decidedByRule() } as const);
 }
 
 /** What a task's mark holds once its skipped pictures were said; an after's id replaces it when one is posted. */
@@ -233,10 +260,9 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
       'pass pictures not posted to Slack',
     );
     raise(deps.inbox, pass.projectId, {
-      tier: CardTier.Ask,
+      ...whoSettles(error),
       urgency: Urgency.Low,
       closesWhen: { by: 'withdrawn', when: 'the post lands (slack-picture-post)' },
-      decision: decidedByBuilder(BuilderOwns.Promise),
       title: `The pictures of "${pass.name}" did not reach Slack`,
       body: `The pull request is open and unaffected. Slack's reason: ${reasonOf(error)}. 10db tries again at the pass's next push to the pull request.`,
       foldKey: foldKeyOf(passId),
@@ -386,10 +412,9 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
     const foldKey = foldKeyOf(taskId);
     const open = findOpenByFoldKey(deps.state.db, task.projectId, foldKey);
     raise(deps.inbox, task.projectId, {
-      tier: CardTier.Ask,
+      ...whoSettles(error),
       urgency: Urgency.Low,
       closesWhen: { by: 'withdrawn', when: 'the post lands (slack-picture-post)' },
-      decision: decidedByBuilder(BuilderOwns.Promise),
       title: `The pictures of "${task.title}" did not reach Slack`,
       body,
       foldKey,
