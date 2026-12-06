@@ -188,7 +188,11 @@ function ReadingLine({
       title={
         <>
           {reading.taskTitle}{' '}
-          {reading.change === WatchpointChange.Risky ? (
+          {reading.reviewerCleared !== undefined ? (
+            <Badge size="xs" variant="light" color="teal">
+              Reviewer: clean
+            </Badge>
+          ) : reading.change === WatchpointChange.Risky ? (
             <Badge size="xs" variant="light" color="orange">
               Risky
             </Badge>
@@ -199,7 +203,7 @@ function ReadingLine({
           )}
         </>
       }
-      detail={`${reading.project} · ${files}`}
+      detail={`${reading.project} · ${files}${reading.reviewerCleared === undefined ? '' : ` · Reviewer: clean. ${reading.reviewerCleared}`}`}
       action={
         <Button
           size="xs"

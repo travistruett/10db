@@ -779,15 +779,11 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     .items.map((item) => `${item.question} ${item.choice}`);
   expect(lookedAt).toContain(`Did the changes to Greetings in «${TASK}» look right? Looks right`);
 
-  // The cleared hit is in Activity with the reviewer's reason.
-  await page.goto(`/factory?project=${projectId}`);
-  await page.getByRole('button', { name: 'Activity', exact: true }).click();
-  const cleared = page
-    .getByRole('dialog', { name: 'Activity' })
-    .getByRole('button', { name: /touched .*Greeting Check/ });
-  await expect(cleared).toBeVisible();
-  await cleared.click();
-  await expect(page.getByText('Reviewer: clean. Only adds a greeting file.')).toBeVisible();
+  // The cleared hit is a Report line under its watchpoint, with the reviewer's reason.
+  await open(page, 'Inbox');
+  await page.getByRole('button', { name: /^Open the Report/ }).click();
+  await expect(page.getByText('Greeting Check').first()).toBeVisible();
+  await expect(page.getByText(/Reviewer: clean\. Only adds a greeting file\./)).toBeVisible();
   await page.screenshot({
     path: '/Users/travistruett/Agents/scratch/10db/2026-12-05/build/agents/reviewer-rung/review-cleared.png',
   });

@@ -75,6 +75,7 @@ export function groupReadings(
     group: { key: string; label: string; loudness: WatchpointLoudness },
     change: WatchpointChange,
     paths: readonly string[],
+    reviewerCleared?: string,
   ): void => {
     const reading: ReportReading = {
       taskId: row.taskId,
@@ -86,13 +87,18 @@ export function groupReadings(
       change,
       files: paths.slice(0, FILES_SHOWN),
       fileCount: paths.length,
+      ...(reviewerCleared === undefined ? {} : { reviewerCleared }),
     };
     let target = groups.get(group.key);
     if (target === undefined) {
       target = { ...group, listed: [], additive: [] };
       groups.set(group.key, target);
     }
-    (change === WatchpointChange.Additive ? target.additive : target.listed).push(reading);
+    // A hit a reviewer cleared is worth knowing whatever its change, so the builder can check the reviewer's reason.
+    (change === WatchpointChange.Additive && reviewerCleared === undefined
+      ? target.additive
+      : target.listed
+    ).push(reading);
   };
   for (const run of currentReadings(rows, window)) {
     const newest = run[run.length - 1];
@@ -105,6 +111,7 @@ export function groupReadings(
         { key: hit.key, label: hit.label, loudness: hit.loudness },
         hit.change ?? WatchpointChange.Unknown,
         hit.paths,
+        hit.clearedBecause,
       );
     if (newest.unreadable)
       add(

@@ -35,6 +35,8 @@ export interface ReportHit {
   /** Absent on a reading from before hits were classed. */
   readonly change: WatchpointChange | undefined;
   readonly paths: readonly string[];
+  /** The reason a fresh reviewer gave for clearing the hit; absent when it was not cleared by one. */
+  readonly clearedBecause?: string | undefined;
 }
 
 /** One watchpoint reading of a run, oldest first within its run. */
@@ -61,6 +63,14 @@ const HITS_JSON = sql`coalesce((SELECT json_group_array(json_object(
       FROM json_each(h.value, '$.files') f))))
   FROM json_each(${schema.evidence.detail}, '$.hits') h), '[]')`;
 
+// The reasons of the reviews that cleared a hit, by watchpoint key.
+const CLEARED_JSON = sql`coalesce((SELECT json_group_array(json_object(
+    'key', json_extract(r.value, '$.key'), 'reason', json_extract(r.value, '$.reason')))
+  FROM json_each(${schema.evidence.detail}, '$.reviews') r
+  WHERE json_extract(r.value, '$.verdict') = 'clean'), '[]')`;
+
+const ClearedRow = z.array(z.object({ key: z.string(), reason: z.string() }));
+
 const HitsRow = z.array(
   z.object({
     key: z.string(),
@@ -86,6 +96,7 @@ export function readWatchpointReadings(
       skipped: sql<string | null>`json_extract(${schema.evidence.detail}, '$.skipped')`,
       hasHits: sql<number>`json_type(${schema.evidence.detail}, '$.hits') = 'array'`,
       hits: sql<string>`${HITS_JSON}`,
+      cleared: sql<string>`${CLEARED_JSON}`,
       workstreamId: schema.workstreams.id,
       taskId: schema.workstreams.taskId,
       projectId: schema.workstreams.projectId,
@@ -129,6 +140,9 @@ export function readWatchpointReadings(
   return rows.map((row) => {
     // The hits are JSON SQLite built from the stored detail: a boundary, so parse it.
     const hits = HitsRow.safeParse(JSON.parse(row.hits));
+    const cleared = ClearedRow.safeParse(JSON.parse(row.cleared));
+    const reason = (key: string): string | undefined =>
+      cleared.success ? cleared.data.find((c) => c.key === key)?.reason : undefined;
     return {
       taskId: row.taskId,
       workstreamId: row.workstreamId,
@@ -137,7 +151,13 @@ export function readWatchpointReadings(
       runCreatedAt: row.runCreatedAt,
       at: row.at,
       unreadable: row.skipped !== null || !row.hasHits || !hits.success,
-      hits: hits.success ? hits.data.map((h) => ({ ...h, change: h.change ?? undefined })) : [],
+      hits: hits.success
+        ? hits.data.map((h) => ({
+            ...h,
+            change: h.change ?? undefined,
+            clearedBecause: h.loudness === WatchpointLoudness.Review ? reason(h.key) : undefined,
+          }))
+        : [],
     };
   });
 }
