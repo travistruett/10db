@@ -9,7 +9,7 @@
 //   node scripts/lint-workspaces.mjs [eslint flag…] -- <target>…    lint these directories and files, one
 //                                                                    run per package that owns a target
 //                                                                    and one for the targets no package owns
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -96,19 +96,42 @@ const dash = argv.indexOf('--');
 const flags = dash < 0 ? argv : argv.slice(0, dash);
 const runs = dash < 0 ? allRuns() : runsFor(argv.slice(dash + 1));
 
-const failed = [];
-for (const run of runs) {
-  const started = Date.now();
-  const result = spawnSync('pnpm', ['exec', 'eslint', '--max-warnings=0', ...flags, ...run.args], {
-    cwd: root,
-    stdio: 'inherit',
-    env: { ...process.env, NODE_OPTIONS: `--max-old-space-size=${String(LINT_HEAP_MB)}` },
+// Two runs at a time: each is held to LINT_HEAP_MB, and the largest two (about 4.3 GB each) fit a
+// 4-vCPU runner's 16 GB. A run's output is held until it finishes and then printed whole, so two
+// runs never interleave their lines.
+const CONCURRENCY = 2;
+
+function lint(/** @type {{ name: string, args: string[] }} */ run) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const child = spawn('pnpm', ['exec', 'eslint', '--max-warnings=0', ...flags, ...run.args], {
+      cwd: root,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, NODE_OPTIONS: `--max-old-space-size=${String(LINT_HEAP_MB)}` },
+    });
+    /** @type {Buffer[]} */
+    const chunks = [];
+    child.stdout.on('data', (chunk) => chunks.push(chunk));
+    child.stderr.on('data', (chunk) => chunks.push(chunk));
+    child.on('close', (status) => {
+      process.stderr.write(Buffer.concat(chunks));
+      const seconds = ((Date.now() - started) / 1000).toFixed(0);
+      const ok = status === 0;
+      console.error(`lint ${run.name}: ${ok ? 'ok' : 'FAILED'} (${seconds}s)`);
+      resolve(ok);
+    });
   });
-  const seconds = ((Date.now() - started) / 1000).toFixed(0);
-  const ok = result.status === 0;
-  console.error(`lint ${run.name}: ${ok ? 'ok' : 'FAILED'} (${seconds}s)`);
-  if (!ok) failed.push(run.name);
 }
+
+const failed = [];
+const queue = [...runs];
+await Promise.all(
+  Array.from({ length: CONCURRENCY }, async () => {
+    for (let run = queue.shift(); run; run = queue.shift()) {
+      if (!(await lint(run))) failed.push(run.name);
+    }
+  }),
+);
 
 if (failed.length > 0) {
   console.error(`lint failed in: ${failed.join(', ')}`);
