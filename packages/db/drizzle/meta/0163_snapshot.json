@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "0d2bcfda-0eba-4b57-874b-282dc9ceac13",
+  "id": "fd811342-7e19-458a-8f80-3250e8d24a80",
   "prevId": "0498b3d8-860b-4456-89ea-59695f05a87a",
   "tables": {
     "aa_models": {
@@ -3078,18 +3078,11 @@
           "notNull": true,
           "autoincrement": false
         },
-        "flakes": {
-          "name": "flakes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "last_source_task_id": {
-          "name": "last_source_task_id",
+        "source_task_ids": {
+          "name": "source_task_ids",
           "type": "text",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "autoincrement": false
         },
         "updated_at": {
@@ -3126,19 +3119,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "flaky_test_files_last_source_task_id_tasks_id_fk": {
-          "name": "flaky_test_files_last_source_task_id_tasks_id_fk",
-          "tableFrom": "flaky_test_files",
-          "tableTo": "tasks",
-          "columnsFrom": [
-            "last_source_task_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
