@@ -540,7 +540,12 @@ export const startFailedFoldKey = (id: AccountId): string => accountFoldKey(id, 
  * and then 15 minutes between tries. A status until a run has waited three times, an ask after. It closes
  * when a session on the account takes a turn, or when no run is waiting any more.
  */
-export function startFailedCard(account: AccountRow, cause: string, asks: boolean): AccountCard {
+export function startFailedCard(
+  account: AccountRow,
+  cause: string,
+  asks: boolean,
+  outage = false,
+): AccountCard {
   const why = cause.replace(/\s*No (prompt|message) was sent\.?\s*$/, '').replace(/[.\s]+$/, '');
   // The title names the failure in a few words; what the agent printed goes in the body.
   const short = (why.split(/\.\s/)[0] ?? why).slice(0, 100).replace(/[.\s]+$/, '');
@@ -555,20 +560,26 @@ export function startFailedCard(account: AccountRow, cause: string, asks: boolea
     urgency: asks ? Urgency.High : Urgency.Normal,
     closesWhen: {
       by: 'withdrawn',
-      when: 'a session on the account sends its first prompt, or no run on it waits to start (accounts/stale-cards)',
+      when: outage
+        ? 'a probe of the account passes, or the builder resumes it'
+        : 'a session on the account sends its first prompt, or no run on it waits to start (accounts/stale-cards)',
     },
     decision,
     title: `${account.label} can't start sessions: ${short}`,
     body: [
       `${agentOf(account)} did not get as far as its first prompt, so nothing ran and nothing was lost.`,
       `What it reported: ${why}.`,
-      asks
-        ? `${account.label}'s work keeps waiting and 10db tries again every 15 minutes.`
-        : `${account.label}'s work waits and 10db tries again after 1 minute, then 5, then 15.`,
+      outage
+        ? `${account.label} has been unreachable for two hours. 10db paused it and checks it again every few minutes; its work waits.`
+        : asks
+          ? `${account.label}'s work keeps waiting and 10db tries again every 15 minutes.`
+          : `${account.label}'s work waits and 10db tries again after 1 minute, then 5, then 15.`,
       authFailure
         ? signInAgain(account)
         : `This looks like a provider or network failure, which 10db is retrying: nothing needs doing unless it lasts, and then check the provider's status and this Mac's network.`,
-      'This card closes itself when a session starts.',
+      outage
+        ? 'This card closes itself when a check of the account passes, or when you resume it in Settings.'
+        : 'This card closes itself when a session starts.',
     ].join(' '),
     foldKey: startFailedFoldKey(account.id),
     detail: {
