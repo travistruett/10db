@@ -1,5 +1,6 @@
 import {
   BatchFailure,
+  BRANCH_HOLD_ACTIONS,
   BatchState,
   canBatchTransition,
   ConflictError,
@@ -142,7 +143,7 @@ export function findUnfinishedBatch(db: DbReader, projectId: ProjectId): BatchDt
 
 /**
  * Whether a lane has ever run in the project's own checkout: a workstream made to work there that
- * left QUEUED (never ran) and HELD, or any session, which a cancelled workstream keeps. Where it
+ * left QUEUED (never ran) and HELD before it began, or any session, which a cancelled workstream keeps. Where it
  * worked is the workstream's own placement, so moving its task to a copy afterwards changes nothing;
  * a row older than that column falls back to its task's. A shared lane's writes to the checkout's
  * ignored directories outlive its batch, so this stays true for good; a workstream a refused cut
@@ -166,6 +167,13 @@ export function sharedLaneRan(db: DbReader, projectId: ProjectId): boolean {
             WorkstreamState.Held,
             WorkstreamState.Cancelled,
           ]),
+          // A run held on its branch worked in the folder before it stopped.
+          and(
+            eq(schema.workstreams.state, WorkstreamState.Held),
+            inArray(sql`json_extract(${schema.workstreams.nextAction}, '$.kind')`, [
+              ...BRANCH_HOLD_ACTIONS,
+            ]),
+          ),
           exists(
             db
               .select({ one: schema.sessions.id })

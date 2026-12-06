@@ -603,6 +603,7 @@ import {
   startWait,
   TURN_CHECK_TIMEOUT_MS,
   withTurnChecks,
+  yieldClaimsWhileWaiting,
 } from '../runner';
 import { resolveSandboxRuntime, resolveServedAppDir } from '../paths';
 import {
@@ -2190,6 +2191,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     gate: shipGate,
     holdShips: () => updateDrain.draining,
+    yieldHeldClaims: (id, inboxId) =>
+      yieldClaimsWhileWaiting({ state, git: delivery.git }, id, inboxId),
     baseUpdates,
     clock,
     dataDir: opts.dataDir,

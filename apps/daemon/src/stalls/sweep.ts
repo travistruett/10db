@@ -10,6 +10,7 @@ import {
   type WorkstreamId,
 } from '@10db/contracts';
 import {
+  dependencyWaits,
   endedPrerequisites,
   getAppSetting,
   getInboxItem,
@@ -33,6 +34,7 @@ import {
   ENDED_PREREQUISITE_KEY_PREFIX,
   FAILED_CARD_KEY_PREFIX,
   flagCard,
+  HELD_CARD_KEY_PREFIX,
   openFailedCardFor,
   planAttach,
   pruneCause,
@@ -277,6 +279,28 @@ export function createStallSweep(deps: {
         }
       }
     }
+    // A run waiting on a task held on its branch is listed on that task's one card, which the builder's
+    // answer closes: no Stuck card of its own, nor one feeding a batch's.
+    const waitingOnHeld = new Map<InboxItemId, Set<string>>();
+    for (const { run, title } of queued) {
+      for (const wait of dependencyWaits(db, run.taskId)) {
+        if (wait.heldOn === null || wait.heldRunId === null) continue;
+        const symptom: Symptom = {
+          kind: SymptomKind.Stuck,
+          foldKey: runStallKey(run.id),
+          line: title,
+          dependencyRunId: wait.heldRunId,
+        };
+        const plan = planAttach(db, run.projectId, symptom);
+        if (plan === null) continue;
+        const keys = waitingOnHeld.get(plan.cardId) ?? new Set<string>();
+        waitingOnHeld.set(plan.cardId, keys);
+        keys.add(symptom.foldKey);
+        attachedKeys.add(symptom.foldKey);
+        attachedRuns.add(run.id);
+        if (plan.changed) attaching.push({ projectId: run.projectId, symptom });
+      }
+    }
     // A prerequisite with no open failure card (cancelled, or its card closed) has a card of its own.
     for (const projectId of live)
       for (const id of settlePrerequisiteCards(deps.state, projectId)) {
@@ -289,11 +313,22 @@ export function createStallSweep(deps: {
       .filter((card) => live.has(card.projectId))
       .map((card) => getInboxItem(db, card.id))
       .filter((card) => causeSymptomsOf(card.detail) !== null);
-    if (attaching.length > 0 || holding.length > 0)
+    const heldHolding = listOpenByFoldKeyPrefix(db, HELD_CARD_KEY_PREFIX)
+      .filter((card) => live.has(card.projectId))
+      .map((card) => getInboxItem(db, card.id))
+      .filter((card) => causeSymptomsOf(card.detail) !== null);
+    if (attaching.length > 0 || holding.length > 0 || heldHolding.length > 0)
       deps.state.write((ctx) => {
         for (const { projectId, symptom } of attaching) causeFor(ctx, projectId, symptom);
         for (const card of holding)
           pruneCause(ctx, getInboxItem(ctx.tx, card.id), waitingOnCard.get(card.id) ?? new Set());
+        for (const card of heldHolding)
+          pruneCause(
+            ctx,
+            getInboxItem(ctx.tx, card.id),
+            waitingOnHeld.get(card.id) ?? new Set(),
+            false,
+          );
       });
     const active = listWorkstreams(db, {
       states: [WorkstreamState.Starting, WorkstreamState.Running, WorkstreamState.Verifying],

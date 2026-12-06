@@ -2,6 +2,7 @@ import {
   BatchFailure,
   BatchState,
   CiStopped,
+  endedOnBranch,
   PullRequestState,
   TaskStatus,
   WorkspaceMode,
@@ -25,6 +26,8 @@ export interface BlockedInput {
     readonly failureKind: WorkstreamFailure | null;
     /** The reason recorded when the run was last held; null when none was. */
     readonly holdReason: string | null;
+    /** The title of the live card a run held on its branch waits on; null when it has none. */
+    readonly heldTitle: string | null;
   };
   readonly batch: {
     readonly state: BatchState;
@@ -206,6 +209,15 @@ export function blockedReason(input: BlockedInput): BlockedReason {
       };
     case WorkstreamState.Held: {
       const reason = run.holdReason;
+      // A run held on its branch moves by its one card, not by Start, which refuses it.
+      if (endedOnBranch(run))
+        return {
+          why:
+            run.heldTitle === null
+              ? 'Held on its branch, waiting on your answer'
+              : `Waiting on your answer to "${run.heldTitle}"`,
+          next: 'Answer its card in the Inbox',
+        };
       return {
         why:
           reason === null

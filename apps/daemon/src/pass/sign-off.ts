@@ -1,5 +1,6 @@
 import {
   ConflictError,
+  endedOnBranch,
   EventType,
   InboxKind,
   InboxState,
@@ -12,6 +13,7 @@ import {
   type PassDto,
   type PassHoldDto,
   type PassId,
+  type NextAction,
   type PassSignOffDto,
   type TaskId,
   type WorkstreamId,
@@ -107,8 +109,13 @@ export type SignOffDeps = PassWorkDeps & {
  * goes there straight from most states; null where a sign-off cannot follow (a turn running again,
  * the builder at the keyboard, or a run that ended otherwise). DONE itself needs nothing more.
  */
-export function signOffPath(state: WorkstreamState): readonly WorkstreamState[] | null {
-  switch (state) {
+export function signOffPath(run: {
+  readonly state: WorkstreamState;
+  readonly nextAction: NextAction;
+}): readonly WorkstreamState[] | null {
+  // A run held on its branch waits on its card: a sign-off does not answer it.
+  if (endedOnBranch(run)) return null;
+  switch (run.state) {
     case S.WaitingHuman:
       return [S.Verifying, S.Done];
     case S.Queued:
@@ -342,7 +349,7 @@ export function finishSignOff(
   },
 ): void {
   const row = getWorkstreamRow(ctx.tx, input.workstreamId);
-  const path = signOffPath(row.state);
+  const path = signOffPath(row);
   if (path === null)
     throw new ConflictError(
       `${getTask(ctx.tx, input.taskId).title} is ${row.state.toLowerCase()}: it cannot be signed off now`,
@@ -482,9 +489,11 @@ export async function signOffSteps(
   // A close stopped every turn: a hold still open is kept now, so its change can land, or let go
   // when it cannot be kept.
   for (const hold of others) await keepOrLetGo(deps, hold.claimId);
-  const state = getWorkstreamRow(db, ws).state;
-  if (signOffPath(state) === null)
-    throw new ConflictError(`${task.title} is ${state.toLowerCase()}: it cannot be signed off now`);
+  const run = getWorkstreamRow(db, ws);
+  if (signOffPath(run) === null)
+    throw new ConflictError(
+      `${task.title} is ${run.state.toLowerCase()}: it cannot be signed off now`,
+    );
 
   // Steps 1 to 4, in order: the hand edits, the chain's prefix, then the page's own commit.
   await foldHandEdits(deps, { workstreamId: ws });
