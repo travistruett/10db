@@ -1829,8 +1829,16 @@ export function createShipper(deps: ShipperDeps): Shipper {
     if (first.gate.exitCode !== 0) {
       const failing = await failedTestsOf(checkout, first.gate.tail);
       if (failing !== null) {
+        // The files the batch changed since its base are never set aside; unreadable means all of them.
+        const base = getBatch(db, batchId).baseSha;
+        const changed =
+          base === null
+            ? null
+            : await deps.git
+                .filesChangedBetween(checkout, base, await deps.git.head(checkout))
+                .catch(() => null);
         const sets = members(db, batchId).map((m) =>
-          quarantinedFiles(db, project, getWorkstreamRow(db, m.id)),
+          quarantinedFiles(db, project, getWorkstreamRow(db, m.id), changed),
         );
         const common = sets.reduce<ReadonlySet<string>>(
           (a, b) => new Set([...a].filter((f) => b.has(f))),

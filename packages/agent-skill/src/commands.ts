@@ -26,6 +26,7 @@ import {
   ProjectView,
   RunNextView,
   SavedHazards,
+  SavedQuarantine,
   StartedView,
   TaskOwnerView,
   TaskView,
@@ -800,6 +801,23 @@ const hazards: Command = async (args, deps) => {
   deps.out(`Saved. ${p.name} now has ${String(saved.hazards.length)} hazards.`);
 };
 
+/** Sets how many flakes set a vitest file aside in 10db's own checks, or turns that off. The builder's call. */
+const quarantine: Command = async (args, deps) => {
+  const [id, value] = args;
+  const after = value === 'off' ? null : Number(value);
+  if (!id || (after !== null && !(Number.isInteger(after) && after >= 2 && after <= 20)))
+    throw new TendbError('usage: quarantine <projectId> <2-20|off>');
+  const p = await projectById(deps, id);
+  const saved = await call(deps, 'PATCH', `/projects/${p.id}`, SavedQuarantine, {
+    flakeQuarantineAfter: after,
+  });
+  deps.out(
+    saved.flakeQuarantineAfter === null
+      ? `${p.name}: no test file is set aside.`
+      : `${p.name}: a vitest file is set aside after ${String(saved.flakeQuarantineAfter)} flakes while its fix task is open.`,
+  );
+};
+
 const COMMANDS: Record<string, Command> = {
   context,
   project: projectSettings,
@@ -825,6 +843,7 @@ const COMMANDS: Record<string, Command> = {
   next: runNext,
   hold,
   hazards,
+  quarantine,
   evals: evalsCommand,
   goals: goalsCommand,
   workstreams: workstreamsCommand,

@@ -120,6 +120,7 @@ import {
 import { readSkillBody } from '@10db/harness';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startWait } from './start-wait';
+import { fileFlakyTests } from '../delivery';
 import {
   BACKGROUND_DONE_NUDGE,
   BACKGROUND_DONE_NUDGE_READ_ONLY,
@@ -811,6 +812,13 @@ describe('runner', () => {
           Beta: [[turn]],
           Gamma: [[turn]],
           Delta: [[turn]],
+          Echo: [
+            [
+              write('src/api/src/a.test.ts', 'changed'),
+              commit('op-echo-001', ['src/api/src/a.test.ts']),
+              turn,
+            ],
+          ],
           'Fix flaky test file src/a.test.ts': [[turn], [turn]],
         },
         { gateCommand: 'make check-changed' },
@@ -900,9 +908,18 @@ describe('runner', () => {
         setTaskStatus(ctx, lookalike.task.id, 'done');
       });
 
-      // Two real flakes make 10db's own task and count: the third run is set aside with no rerun.
+      // 10db files its own task beside the lookalike. One task's flakes count once, however many of its
+      // checks flaked, so a second task's flake is needed before the file is set aside.
+      const alphaTask = getWorkstreamRow(engine.store.db, first).taskId;
+      engine.state.write((ctx) =>
+        fileFlakyTests(ctx, alphaTask, [
+          { file: 'src/a.test.ts', name: null, failure: 'again', timedOut: false },
+        ]),
+      );
       await run('Beta');
-      await run('Gamma');
+      expect(commands).toEqual(['make check-changed', 'pnpm exec vitest run src/a.test.ts']);
+
+      // Two tasks' flakes set the file aside: the next run passes with no rerun.
       const delta = await run('Delta');
       expect(commands).toEqual(['make check-changed']);
       expect(ws(delta)).toMatchObject({ state: 'DONE', attempt: 0 });
@@ -911,6 +928,11 @@ describe('runner', () => {
         detail: { quarantined: ['src/a.test.ts'] },
       });
       expect(evidenceOf(delta)?.summary).toContain('passed: only quarantined test files failed');
+
+      // A run whose own commits changed the file sees its test red, quarantined or not.
+      const echo = await run('Echo');
+      expect(commands).toEqual(['make check-changed', 'pnpm exec vitest run src/a.test.ts']);
+      expect(evidenceOf(echo)?.detail).toMatchObject({ quarantined: [] });
 
       // The file's own fix run sees its test red.
       const fix = listTasks(engine.store.db, engine.project.id).find(

@@ -7569,7 +7569,19 @@ export function createRunner(opts: RunnerOptions): Runner {
     if (result.exitCode !== 0 && !result.timedOut && !result.aborted && !gateAbort.signal.aborted) {
       // Under the project's flake policy, a check red only in set-aside test files passes with no rerun.
       const failing = await failedTestsOf(checkout, result.tail);
-      const setAside = quarantinedFiles(opts.state.db, project, row);
+      let setAside: ReadonlySet<string> = new Set();
+      if (failing !== null && project.flakeQuarantineAfter !== null) {
+        // The files the run's own commits changed are never set aside; unreadable means all of them.
+        const changed = await ownWork(
+          ownDeps,
+          row,
+          checkout,
+          row.baseHead ?? (await opts.git.head(checkout)),
+        )
+          .then((own) => filesOfCommits(ownDeps, row, checkout, own.commits, 5000))
+          .catch(() => null);
+        setAside = quarantinedFiles(opts.state.db, project, row, changed);
+      }
       if (failing !== null && passesUnderQuarantine(failing, setAside)) {
         quarantined = [...new Set(failing.map((t) => t.file))];
         result = { ...result, exitCode: 0 };

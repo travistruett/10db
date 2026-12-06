@@ -878,7 +878,8 @@ export const ProjectDto = z.object({
   humanWaitMinutes: z.int(),
   defaultRigor: z.enum(Rigor),
   budgetCeiling: z.number().nullable(),
-  flakeQuarantineAfter: z.int().nullable(),
+  /** A daemon without the policy answers none, which reads as never. */
+  flakeQuarantineAfter: z.int().nullable().default(null),
   autoCeilingUsd: z.number(),
   autoCeilingShare: z.number(),
   autoCeilingSessions: z.int(),

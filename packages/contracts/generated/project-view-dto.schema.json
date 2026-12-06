@@ -300,6 +300,7 @@
       ]
     },
     "flakeQuarantineAfter": {
+      "default": null,
       "anyOf": [
         {
           "type": "integer",
@@ -1578,7 +1579,6 @@
     "humanWaitMinutes",
     "defaultRigor",
     "budgetCeiling",
-    "flakeQuarantineAfter",
     "autoCeilingUsd",
     "autoCeilingShare",
     "autoCeilingSessions",

@@ -50,6 +50,7 @@ export function projectDto(overrides: Partial<ProjectDto> = {}): ProjectDto {
     humanWaitMinutes: 10,
     defaultRigor: 'standard',
     budgetCeiling: null,
+    flakeQuarantineAfter: null,
     autoCeilingUsd: 10,
     autoCeilingShare: 0.1,
     autoCeilingSessions: 20,

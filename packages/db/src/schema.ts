@@ -3403,7 +3403,7 @@ export const unprovenFollowUps = sqliteTable('unproven_follow_ups', {
 });
 
 /**
- * How many checks a test file has flaked in, kept for the "Fix flaky test file" task 10db filed for it. Written only
+ * The tasks whose checks a test file has flaked in, kept for the "Fix flaky test file" task 10db filed for it. Written only
  * by the daemon's flaky-test path, so a task a lane files with the same title and words is no record: a project's
  * quarantine reads this table, never a title or a description. Gone with the task.
  */
@@ -3417,11 +3417,8 @@ export const flakyTestFiles = sqliteTable('flaky_test_files', {
     .notNull()
     .references(() => projects.id, { onDelete: 'cascade' }),
   file: text('file').notNull(),
-  flakes: integer('flakes').notNull(),
-  /** The task whose check flaked last. */
-  lastSourceTaskId: text('last_source_task_id')
-    .$type<TaskId>()
-    .references(() => tasks.id, { onDelete: 'set null' }),
+  /** The tasks whose checks flaked in the file, each once: one lane's repeats are one flake. */
+  sourceTaskIds: text('source_task_ids', { mode: 'json' }).$type<TaskId[]>().notNull(),
   updatedAt: updatedAt(),
 });
 
