@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { expect, type APIRequestContext } from '@playwright/test';
 import { z } from 'zod';
 import { claudeIsInstalled } from './claude-is-installed';
+import { selectProject } from './select-project';
 import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
 import { expectAccessible } from './expect-accessible';
@@ -104,6 +105,7 @@ test('routes a question to someone outside Slack from its card, and the table sh
   const project = await projectId(request);
   seedQuestion(project);
   await claudeIsInstalled(page);
+  await selectProject(page, project);
 
   // Settings › Integrations: this daemon runs with Slack and the benchmarks off, and each card says so.
   // The old Sign-ins and project Integrations addresses land on it.
@@ -271,8 +273,10 @@ test('a question Mark asked back reaches the Inbox, and the Board says the task 
   page,
   request,
 }) => {
-  seedWaiting(await projectId(request), 'what is this for?');
+  const project = await projectId(request);
+  seedWaiting(project, 'what is this for?');
   await claudeIsInstalled(page);
+  await selectProject(page, project);
   await page.goto('/board');
   const card = page.getByTestId('task-card').filter({ hasText: WAITING_TASK });
   // Mark has asked a question back, so the task waits on the builder and says where to answer.
@@ -318,6 +322,8 @@ test('a lane that went ahead on an option shows "Keep", and another answer files
   request,
 }) => {
   const question = 'Which notice period applies?';
+  const project = await projectId(request);
+  await selectProject(page, project);
   execFileSync(
     'pnpm',
     [
@@ -326,7 +332,7 @@ test('a lane that went ahead on an option shows "Keep", and another answer files
       'scripts/seed-assumed-question.ts',
       resolve(E2E_DATA, '10db.sqlite'),
       JSON.stringify({
-        projectId: await projectId(request),
+        projectId: project,
         taskTitle: 'Settle the notice period',
         area: 'greeting',
         question,
