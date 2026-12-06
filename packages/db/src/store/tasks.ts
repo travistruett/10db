@@ -702,7 +702,7 @@ const TITLE_MAX = 200;
  * project's tasks land now and touching the same areas, with one acceptance criterion per finding. Its description
  * names the source. It depends on nothing, so it never holds the source up.
  */
-export function insertRetryLimitFollowUp(
+function limitFindingsTask(
   ctx: WriteContext,
   sourceId: TaskId,
   found: RetryLimitFindings,
@@ -748,7 +748,7 @@ export function insertRepeatFindingsTask(
   found: RetryLimitFindings,
   round: number,
 ): TaskDto {
-  const filed = insertRetryLimitFollowUp(ctx, sourceId, found, round);
+  const filed = limitFindingsTask(ctx, sourceId, found, round);
   const runs = ctx.tx
     .select({ id: schema.workstreams.id, steps: schema.workstreams.steps })
     .from(schema.workstreams)
@@ -861,38 +861,6 @@ export function insertWatchpointFollowUp(
     proposalId: null,
     boardColumnId: null,
     followUpOfTaskId: source.id,
-  });
-}
-
-/**
- * Adds the findings of a later rejection at the retry limit to the follow-up task an earlier one filed, while
- * that task is still open and unstarted; once it has started, was removed or is gone, the findings stay on
- * the step and nothing is written. A task shipped at its limit never files a second follow-up for the one
- * step.
- */
-export function appendRetryLimitFindings(
-  ctx: WriteContext,
-  followUpId: TaskId,
-  found: RetryLimitFindings,
-): void {
-  const task = ctx.tx.select().from(schema.tasks).where(eq(schema.tasks.id, followUpId)).get();
-  if (task?.status !== TaskStatus.Open) return;
-  const started = ctx.tx
-    .select({ id: schema.workstreams.id })
-    .from(schema.workstreams)
-    .where(eq(schema.workstreams.taskId, followUpId))
-    .get();
-  if (started !== undefined) return;
-  patchTask(ctx, followUpId, {
-    description: [
-      task.description,
-      `The ${found.role} step rejected the work again at the retry limit. These findings are open too:`,
-      found.notes,
-    ].join('\n\n'),
-    acceptanceCriteria: [
-      ...task.acceptanceCriteria,
-      ...parseFindings(found.notes).map((f) => fixedCriterion(f.text)),
-    ],
   });
 }
 

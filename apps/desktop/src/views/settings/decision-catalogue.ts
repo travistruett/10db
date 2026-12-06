@@ -83,6 +83,17 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
     mode: DecisionMode.Acting,
     note: 'It waits up to 60 seconds. Off, a criterion the first call did not read as met is left unread.',
   },
+  [JudgeDecision.CriteriaKind]: {
+    group: DecisionGroup.Delivery,
+    label: 'Who Checks Each Criterion',
+    asks: 'When a task is written: for each acceptance criterion a rule did not place, can it be judged from a change, would you judge it better at your desk, or does it need your product call?',
+    onAnswer:
+      'Each criterion is marked with who checks it and when, shown on the task. The mark is advice and never blocks.',
+    whenUnsure: 'The criterion is marked as read by the judge during the run.',
+    fellBack: 'the criterion was marked by rules alone',
+    mode: DecisionMode.Acting,
+    note: 'It sees only the task’s words, never a change. Off, or with no account to answer, marks come from rules alone.',
+  },
   [JudgeDecision.WatchpointQuestion]: {
     group: DecisionGroup.Delivery,
     label: 'Watchpoint Question',

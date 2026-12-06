@@ -4,7 +4,6 @@ export {
   acceptedCriteria,
   applyAcceptanceAnswer,
   noteDeferredCriteria,
-  noteFindingsFollowUp,
   PRODUCT_CALL_OPTIONS,
   raiseProductCallCard,
 } from './card';
@@ -24,3 +23,4 @@ export {
   type ChainTask,
 } from './verified';
 export { acceptanceBrief } from './review-brief';
+export { markByJudge, markByRules } from './criterion-marks';

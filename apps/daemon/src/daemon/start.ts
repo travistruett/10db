@@ -2,6 +2,8 @@ import { createEvalCandidateList } from './eval-candidate-list';
 import {
   applyAcceptanceAnswer,
   createUnprovenMoves,
+  markByJudge,
+  markByRules,
   recentlyLandedRuns,
   settleFixTaskSource,
   settleLandedRuns,
@@ -621,6 +623,7 @@ import {
   createStallCardAnswers,
   createStallSweep,
   forgetEndedRestarts,
+  settlePrerequisiteCards,
   type StallSweep,
 } from '../stalls';
 import {
@@ -2144,6 +2147,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     clock,
     log: logger.child({ component: 'sizing' }),
     joiningProblem: (taskId) => starter.joiningProblem(taskId),
+    classifyCriteria: { byRules: markByRules, byJudge: markByJudge },
   });
   answerStartCard = createStartCardAnswers({ state, starter });
   answerLostMigrationsCard = createLostMigrationsAnswers(delivery);
@@ -2268,6 +2272,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         droppingWrite(ctx, id);
       });
       scheduler?.requestTick();
+    },
+    startPrerequisite: (taskId) => {
+      startOnItsOwn(taskId, 'prerequisite of a waiting task');
     },
     abandon: (id) => {
       shipper.abandon(id);
@@ -3795,6 +3802,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         forgetEndedRestarts(ctx);
       });
   });
+  // A cancelled run's task may be the prerequisite others wait behind: its card shows now, not at the
+  // sweep's next look. A failed run is left to the sweep, since its failure card is raised after the move.
+  const unsubscribeEndedPrerequisites = bus.subscribe((event) => {
+    if (event.type !== EventType.WorkstreamChanged) return;
+    if (event.data['to'] !== WorkstreamState.Cancelled) return;
+    const id = WorkstreamId.safeParse(event.entityId);
+    if (!id.success) return;
+    try {
+      settlePrerequisiteCards(state, getWorkstreamRow(state.db, id.data).projectId);
+    } catch (error) {
+      logger.warn({ err: error, workstreamId: id.data }, 'could not settle the prerequisite cards');
+    }
+  });
   keepAwake.refresh();
   watcher?.sync();
   watcher
@@ -5234,6 +5254,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       folderHold.close();
       unsubscribeYields();
       unsubscribeDeadlockPairs();
+      unsubscribeEndedPrerequisites();
       unsubscribePrerequisiteHolds();
       unsubscribeHazards();
       hazardAssessor.stop();

@@ -146,7 +146,7 @@ function behindFailedTask() {
 }
 
 describe('a task queued behind a failed one', () => {
-  it('is listed on the failure card once, and gets its own card only after that card is gone', () => {
+  it("is listed on the failure card once, and on its prerequisite's own card once that card is gone", () => {
     const { failed, sweep, open, failure, notices } = behindFailedTask();
     sweep.sweep();
     expect(open().filter((c) => c.title.startsWith('Stuck:'))).toEqual([]);
@@ -170,6 +170,7 @@ describe('a task queued behind a failed one', () => {
       cancel: () => Promise.resolve(),
       retry: (id) => retried.push(id),
       dropPrerequisite: () => undefined,
+      startPrerequisite: () => undefined,
       abandon: () => undefined,
       log: silentLogger,
     });
@@ -184,8 +185,10 @@ describe('a task queued behind a failed one', () => {
         projectId: failed.task.projectId,
       });
     });
+    // With the failure card closed, the task has the card of its prerequisite instead of one of its own.
     sweep.sweep();
-    expect(open().filter((c) => c.title.startsWith('Stuck:'))).toHaveLength(1);
+    expect(open().filter((c) => c.title.startsWith('Stuck:'))).toEqual([]);
+    expect(open().filter((c) => c.title.endsWith('failed; 1 task waits on it'))).toHaveLength(1);
   });
 });
 
@@ -234,6 +237,7 @@ describe('a shipping batch past the stall threshold', () => {
       cancel: () => Promise.resolve(),
       retry: () => undefined,
       dropPrerequisite: () => undefined,
+      startPrerequisite: () => undefined,
       abandon: () => undefined,
       log: silentLogger,
     });

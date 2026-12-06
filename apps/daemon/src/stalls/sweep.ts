@@ -10,8 +10,8 @@ import {
   type WorkstreamId,
 } from '@10db/contracts';
 import {
-  getAppSetting,
   endedPrerequisites,
+  getAppSetting,
   getInboxItem,
   getWorkstreamRow,
   isRuleAsking,
@@ -30,6 +30,7 @@ import {
   cardsResolvedByEvent,
   causeFor,
   causeSymptomsOf,
+  ENDED_PREREQUISITE_KEY_PREFIX,
   FAILED_CARD_KEY_PREFIX,
   flagCard,
   openFailedCardFor,
@@ -45,6 +46,7 @@ import type { StallRestartResult } from '../runner';
 import type { QueueWaits } from '../scheduler';
 import { stallCard, stallCardOf, stallOutOfMovesFingerprint } from './card';
 import { liveGateOf } from './live-gate';
+import { settlePrerequisiteCards } from './prerequisite-cards';
 import { planStallOutOfMoves, raiseStallOutOfMoves } from './out-of-moves';
 import { markHung, readRestart } from './restart-record';
 import { StallFault, stallMove, StallMove } from './restart-rule';
@@ -275,6 +277,12 @@ export function createStallSweep(deps: {
         }
       }
     }
+    // A prerequisite with no open failure card (cancelled, or its card closed) has a card of its own.
+    for (const projectId of live)
+      for (const id of settlePrerequisiteCards(deps.state, projectId)) {
+        attachedRuns.add(id);
+        attachedKeys.add(runStallKey(id));
+      }
     const unattached = queued.filter(({ run }) => !attachedRuns.has(run.id));
     // A line whose task stopped waiting goes off its card; the last one takes the answers with it.
     const holding = listOpenByFoldKeyPrefix(db, FAILED_CARD_KEY_PREFIX)
@@ -393,6 +401,7 @@ export function createStallSweep(deps: {
     const current = new Set(stalls.map((s) => s.key));
     const closed = resolveStaleCards(db, deps.inbox, null, (when, item) =>
       when.event === 'stall_cleared' &&
+      !when.key.startsWith(ENDED_PREREQUISITE_KEY_PREFIX) &&
       live.has(item.projectId) &&
       !current.has(when.key) &&
       !unknown.has(when.key)
