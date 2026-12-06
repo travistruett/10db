@@ -26,7 +26,8 @@ export {
   type OwedPark,
   type ParkContext,
 } from './lane-park';
-export { closedUnanswered, raiseHeldCard } from './branch-hold';
+export { closedUnanswered, HeldChoice, raiseHeldCard } from './branch-hold';
+export { applyHeldAnswer } from './held-answer';
 export { sweepStrandedLanes, unclaimedIdleLanes } from './lane-stranded';
 export { startWait } from './start-wait';
 export { gateFacts } from './gate-facts';

@@ -20,6 +20,7 @@ import {
   type BatchDto,
   type BatchId,
   type LandingGroupId,
+  type NextAction,
   type ProjectDto,
   type ProjectId,
   type StepPlanDto,
@@ -27,6 +28,7 @@ import {
   type TaskId,
   type WorkstreamDto,
   type WorkstreamId,
+  type WorkstreamStep,
 } from '@10db/contracts';
 import {
   deleteCuttingBatch,
@@ -36,6 +38,7 @@ import {
   getProject,
   getTask,
   getWorkstream,
+  patchWorkstream,
   getWorkstreamRow,
   insertBatch,
   getLocalCopy,
@@ -66,6 +69,7 @@ import {
   retryWorkstream,
 } from '../team';
 import { batchBranchName } from './branch-name';
+import type { KeptRevert } from './batch-card';
 import { planCancelledKept } from './cancelled-kept';
 import { forTasks, startCards, wrongBranchCard, type CardText, type StartRequest } from './cards';
 import { withdrawWaitCards } from './copy-landing-cards';
@@ -102,6 +106,18 @@ import { reopenWhenWhole, reopenWorktreeBatch } from './worktree-repair';
  */
 export interface StartOptions {
   readonly selfStarted?: boolean;
+  /** A held run's place to go on from in the new batch: its steps, step and next action, not a fresh plan. */
+  readonly carry?: CarriedRun;
+}
+
+/** What a run that was held and could not go on in its own batch brings into the batch it is carried to. */
+export interface CarriedRun {
+  readonly from: WorkstreamId;
+  readonly steps: readonly WorkstreamStep[];
+  readonly stepIndex: number;
+  readonly nextAction: NextAction;
+  /** The revert still on the old batch's branch that covers the run, told to its first session. */
+  readonly revert: KeptRevert | null;
 }
 
 export interface BatchStarter {
@@ -220,6 +236,31 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       forgetOwn(added);
       throw error;
     }
+  }
+
+  /** The held run each task is being carried on from, until the run it starts in a new batch is written. */
+  const carries = new Map<TaskId, CarriedRun>();
+
+  /** A planned run, or the carried run's own place where the task is being carried on. */
+  function insertRun(
+    w: WriteContext,
+    taskId: TaskId,
+    plan: StepPlanDto,
+    batchId: BatchId | null,
+    startOpts: { readonly selfStarted?: boolean },
+  ): WorkstreamDto {
+    const run = insertPlannedWorkstream(w, taskId, plan, batchId, startOpts);
+    const carry = carries.get(taskId);
+    if (carry === undefined) return run;
+    carries.delete(taskId);
+    const step = carry.steps[carry.stepIndex];
+    patchWorkstream(w, run.id, null, {
+      steps: [...carry.steps],
+      stepIndex: carry.stepIndex,
+      nextAction: carry.nextAction,
+      ...(step === undefined ? {} : { model: step.model, effort: step.effort }),
+    });
+    return getWorkstream(w.tx, run.id);
   }
 
   /** Queues a join, holding its tasks in `joining` until it writes or refuses. */
@@ -396,7 +437,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       ),
     );
     if (joined) {
-      ctx.state.write((w) => insertPlannedWorkstream(w, task.id, plan, joined.id, own(task.id)));
+      ctx.state.write((w) => insertRun(w, task.id, plan, joined.id, own(task.id)));
       return joined;
     }
     const queued =
@@ -415,7 +456,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         ...target,
         worktreePath: worktreePathFor(root, project, batchBranchName(task.title, id)),
       });
-      insertPlannedWorkstream(w, task.id, plan, id, own(task.id));
+      insertRun(w, task.id, plan, id, own(task.id));
       insertLocalCopy(w, {
         batchId: id,
         teardownCommand,
@@ -493,14 +534,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       for (const [id, reason] of unfit) {
         placeTaskByRule(w, id, { workspaceMode: WorkspaceMode.Shared, reason });
         const plan = plans.get(id);
-        if (plan)
-          insertPlannedWorkstream(
-            w,
-            id,
-            plan,
-            null,
-            selfStarted.has(id) ? { selfStarted: true } : {},
-          );
+        if (plan) insertRun(w, id, plan, null, selfStarted.has(id) ? { selfStarted: true } : {});
       }
       for (const card of cards) raiseIn(w, project.id, card);
     });
@@ -882,8 +916,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
           title,
           ...(target ?? { baseBranch: project.baseBranch, autoMerge: true }),
         });
-        for (const [taskId, plan] of plans)
-          insertPlannedWorkstream(w, taskId, plan, inserted.id, own(taskId));
+        for (const [taskId, plan] of plans) insertRun(w, taskId, plan, inserted.id, own(taskId));
         if (shipped) setBatchNotice(w, inserted.id, shipped);
         sameStart?.batches.add(inserted.id);
         return inserted;
@@ -938,8 +971,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
             ...target,
             worktreePath: worktreePathFor(root, project, batchBranchName(group.title, id)),
           });
-          for (const [taskId, plan] of groupPlans)
-            insertPlannedWorkstream(w, taskId, plan, id, own(taskId));
+          for (const [taskId, plan] of groupPlans) insertRun(w, taskId, plan, id, own(taskId));
           if (shipped) setBatchNotice(w, id, shipped);
           sameStart.batches.add(id);
           return inserted;
@@ -1297,11 +1329,16 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     startTask(taskId, opts) {
       const task = getTask(db, taskId);
       const project = getProject(db, task.projectId);
-      if (isCopyTask(project, task))
-        return asOwn([taskId], opts, () => startLocalCopy(project, task));
-      const [batch] = startBatch(task.projectId, { title: task.title, taskIds: [taskId] }, opts);
-      if (!batch) throw new InvalidError(`Task ${task.title} did not start`);
-      return batch;
+      if (opts?.carry !== undefined) carries.set(taskId, opts.carry);
+      try {
+        if (isCopyTask(project, task))
+          return asOwn([taskId], opts, () => startLocalCopy(project, task));
+        const [batch] = startBatch(task.projectId, { title: task.title, taskIds: [taskId] }, opts);
+        if (!batch) throw new InvalidError(`Task ${task.title} did not start`);
+        return batch;
+      } finally {
+        carries.delete(taskId);
+      }
     },
     refuseIfJoining,
     joiningProblem,

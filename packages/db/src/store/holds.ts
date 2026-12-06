@@ -1,5 +1,6 @@
 import {
   ConflictError,
+  endedOnBranch,
   isTerminal,
   WorkstreamState,
   type TaskId,
@@ -55,6 +56,9 @@ export function resumeTask(ctx: WriteContext, taskId: TaskId): WorkstreamDto {
   const task = getTask(ctx.tx, taskId);
   const run = latestWorkstreamOf(ctx.tx, taskId);
   if (run?.state !== WorkstreamState.Held) throw new ConflictError(`${task.title} isn't held`);
+  // A run that ended holding only its branch moves by its card's answer, never by starting it again.
+  if (endedOnBranch(run))
+    throw new ConflictError(`${task.title} waits on its card in the Inbox: answer it there`);
   return transitionWorkstream(ctx, run.id, {
     to: WorkstreamState.Queued,
     fence: null,

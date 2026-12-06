@@ -22,8 +22,11 @@ export function canStart(
   task: TaskDto,
   latest: WorkstreamState | undefined,
   shippedAnywayClosed = false,
+  onItsCard = false,
 ): boolean {
   if (task.boardColumnId !== null || task.status !== TaskStatus.Open) return false;
+  // A run that ended holding only its branch goes on by its card's answer, never by Start.
+  if (onItsCard) return false;
   if (latest === WorkstreamState.Held) return true;
   if (shippedAnywayClosed && latest === WorkstreamState.Failed)
     return task.boardStatus === BoardStatus.Blocked;
@@ -36,6 +39,8 @@ export interface TaskCardMenuProps {
   readonly latest: WorkstreamState | undefined;
   /** The latest run failed, shipped anyway, and its pull request closed without merging. */
   readonly shippedAnywayClosed?: boolean;
+  /** The latest run ended holding only its branch and waits on its card. */
+  readonly onItsCard?: boolean;
   /** A Start for this task is out; asking again would only repeat it. */
   readonly starting?: boolean;
   /** Title of an unfinished dependency parked in a human column, which would keep a started task queued for ever. */
@@ -93,6 +98,7 @@ function OpenableTaskCardMenu({
   task,
   latest,
   shippedAnywayClosed = false,
+  onItsCard = false,
   starting = false,
   parkedDependency,
   moves,
@@ -110,7 +116,7 @@ function OpenableTaskCardMenu({
   onReopenTask,
   closeLine,
 }: TaskCardMenuProps) {
-  const startable = canStart(task, latest, shippedAnywayClosed);
+  const startable = canStart(task, latest, shippedAnywayClosed, onItsCard);
   const clipboard = useClipboard({ timeout: 1500 });
   // Mounted already open, the menu has no opener on record to give focus back to; this button is it.
   const opener = useRef<HTMLButtonElement>(null);

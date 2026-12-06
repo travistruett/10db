@@ -1,4 +1,5 @@
 import {
+  BatchState,
   BuilderOwns,
   ConflictError,
   endedOnBranch,
@@ -12,7 +13,11 @@ import {
 } from '@10db/contracts';
 import {
   clearLease,
+  getBatch,
   getTask,
+  getWorkstreamRow,
+  insertSystemNotice,
+  releaseClaims,
   lastListed,
   listSkipsForWorkstream,
   markListed,
@@ -20,7 +25,7 @@ import {
   type WorkstreamRow,
   type WriteContext,
 } from '@10db/db';
-import { approvableOf, skippedBody } from '../delivery';
+import { approvableOf, laneBranchOf, skippedBody, type BatchStarter } from '../delivery';
 import type { StateStore } from '../events';
 import { BY_ANSWER, CardTier, decidedByBuilder, flagCard } from '../inbox';
 import type { Logger } from '../log';
@@ -28,15 +33,16 @@ import { yieldClaimsWhileWaiting, type ClaimGit } from './claim-yield';
 import type { AfterCommit } from './runner';
 
 /** The answers of the card a held run waits on. */
-const HeldChoice = {
+export const HeldChoice = {
   RunTheseNow: 'Run These Now',
   SendBack: 'Send Back',
   Cancel: 'Cancel the Task',
 } as const;
+export type HeldChoice = (typeof HeldChoice)[keyof typeof HeldChoice];
 
 /** The detail keys of a held card: the run it holds, and the skipped calls Run These Now approves. */
-const HELD_RUN_DETAIL = 'heldRun';
-const HELD_SKIPS_DETAIL = 'skipIds';
+export const HELD_RUN_DETAIL = 'heldRun';
+export const HELD_SKIPS_DETAIL = 'skipIds';
 
 /** The card's fold key: a run has one live held card. */
 const heldCardKey = (id: WorkstreamId): string => `held:${id}`;
@@ -140,4 +146,66 @@ export function raiseHeldCard(ctx: WriteContext, run: WorkstreamRow, reason: str
 /** Whether the held run's card was closed without an answer: dismissed, withdrawn or expired. */
 export function closedUnanswered(card: Pick<InboxItemDto, 'state' | 'answer'>): boolean {
   return card.state !== InboxState.Open && card.answer === null;
+}
+
+export interface RequeueHeldDeps {
+  /** What carrying a run into a new batch needs; absent only where no batch is ever cut. */
+  readonly starter?: Pick<BatchStarter, 'refuseStart' | 'startTask'> | undefined;
+  readonly onLaneFreed: () => void;
+}
+
+/**
+ * Releases a held run: back to the queue in place while its batch is open, otherwise carried into a new
+ * batch. The carry is checked first (`refuseStart`, which throws what a start would refuse), so a refusal
+ * rolls the caller's write back and the run stays held on its open card. The held run is then cancelled
+ * as "carried on in a new run", and after the commit the task starts in a new batch cut from the base
+ * with the run's steps, step and `next`, so a plan already approved is not planned again. Every
+ * release of a held run goes through here.
+ */
+export function requeueHeld(
+  deps: RequeueHeldDeps,
+  ctx: WriteContext,
+  id: WorkstreamId,
+  next: NextAction,
+  reason: string,
+): AfterCommit {
+  const row = getWorkstreamRow(ctx.tx, id);
+  if (!endedOnBranch(row)) throw new ConflictError(`Workstream ${id} is not held on its branch`);
+  const batch = row.batchId === null ? null : getBatch(ctx.tx, row.batchId);
+  if (batch === null || batch.state === BatchState.Open || batch.state === BatchState.Cutting) {
+    transitionWorkstream(ctx, id, {
+      to: S.Queued,
+      fence: null,
+      patch: { nextAction: next },
+      reason,
+    });
+    return () => {
+      deps.onLaneFreed();
+    };
+  }
+  const starter = deps.starter;
+  if (starter === undefined)
+    throw new ConflictError('This run can only go on in a new batch, and none can be cut here');
+  starter.refuseStart(row.taskId, batch.id);
+  transitionWorkstream(ctx, id, {
+    to: S.Cancelled,
+    fence: null,
+    patch: { currentSessionId: null },
+    reason: 'carried on in a new run',
+  });
+  if (laneBranchOf(getWorkstreamRow(ctx.tx, id)) === null) releaseClaims(ctx, id);
+  clearLease(ctx, id);
+  insertSystemNotice(ctx, row.taskId, 'The held run was carried on in a new run in a new batch.');
+  return () => {
+    starter.startTask(row.taskId, {
+      carry: {
+        from: id,
+        steps: row.steps,
+        stepIndex: row.stepIndex,
+        nextAction: next,
+        revert: null,
+      },
+    });
+    deps.onLaneFreed();
+  };
 }

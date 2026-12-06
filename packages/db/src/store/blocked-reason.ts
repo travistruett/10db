@@ -206,6 +206,15 @@ export function blockedReason(input: BlockedInput): BlockedReason {
       };
     case WorkstreamState.Held: {
       const reason = run.holdReason;
+      if (
+        run.nextAction.kind === 'held' ||
+        run.nextAction.kind === 'plan_approval' ||
+        run.nextAction.kind === 'builder_review'
+      )
+        return {
+          why: reason ?? 'Waits on your answer',
+          next: 'Answer its card in the Inbox',
+        };
       return {
         why:
           reason === null
