@@ -22,13 +22,13 @@ import {
 import { IconPlus } from '@tabler/icons-react';
 import { useSearch } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
-import { useAccounts, useAccountUsage } from '../../../daemon/account-queries';
+import { useAccountPauses, useAccounts, useAccountUsage } from '../../../daemon/account-queries';
 import { useJudgeStatus } from '../../../daemon/judge-queries';
 import { useProjects } from '../../../daemon/queries';
 import { CountBadge } from '../../../shell/count-badge';
 import { ACCOUNT_KIND_LABEL } from '../account-kind-label';
 import { AccountDrawer } from './account-drawer';
-import { AccountPause } from './account-pause';
+import { AccountPause, REASON_LABEL } from './account-pause';
 import { AddAccountModal } from './add-account-modal';
 import { ConnectionStatus, ConnectionTone } from '../connection-status';
 import { settingsSearch } from '../focus-target';
@@ -107,6 +107,7 @@ function AccountRow({
 }) {
   const status = accountStatus(account);
   const decisions = decisionsLine(account);
+  const pause = useAccountPauses().data?.find((p) => p.accountId === account.id);
   return (
     <Table.Tr>
       <Table.Td>
@@ -169,7 +170,11 @@ function AccountRow({
         </Tooltip>
       </Table.Td>
       <Table.Td>
-        <ConnectionStatus tone={STATUS_TONE[status]} label={ACCOUNT_STATUS_LABEL[status]} />
+        {pause && status === AccountStatus.Ready ? (
+          <ConnectionStatus tone={ConnectionTone.NeedsYou} label={REASON_LABEL[pause.reason]} />
+        ) : (
+          <ConnectionStatus tone={STATUS_TONE[status]} label={ACCOUNT_STATUS_LABEL[status]} />
+        )}
       </Table.Td>
       <Table.Td ta="right">
         <UsageCell account={account} />

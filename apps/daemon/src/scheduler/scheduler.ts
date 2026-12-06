@@ -919,11 +919,20 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     // Open passes whose page this tick held for Your folder being off the pass's branch.
     const folderHeld = new Set<PassId>();
     for (const ws of line) {
+      // A paused account is what its runs wait for, whatever lane or folder wait also holds them. This only
+      // reads the pause: `blocked`, below, is still asked for a run that reaches it, and raises the cards.
+      const accountPause = opts.accounts.pauseOf(reads.project(ws.projectId).accountId);
+      const pausedWait =
+        accountPause === null
+          ? null
+          : queueWait.account(
+              accountPause.reason === AccountPauseReason.Outage ? 'unreachable' : 'blocked',
+            );
       // Under a load hold a pass has one lane at most: a page waits for the pass's running one.
       if (loadHeld) {
         const heldPass = reads.passOf(reads.task(ws.taskId));
         if (watched(ws) !== 0 || (heldPass !== undefined && (byPass.get(heldPass.id) ?? 0) > 0)) {
-          if (!opts.runner.isRunning(ws.id)) found(ws.id, queueWait.machine());
+          if (!opts.runner.isRunning(ws.id)) found(ws.id, pausedWait ?? queueWait.machine());
           continue;
         }
       }
@@ -936,7 +945,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         (warm ??= warmLanes()).length === 0 &&
         watched(ws) !== 0
       ) {
-        if (!opts.runner.isRunning(ws.id)) found(ws.id, queueWait.lane());
+        if (!opts.runner.isRunning(ws.id)) found(ws.id, pausedWait ?? queueWait.lane());
         continue;
       }
       // A runner that just re-queued this row is still unwinding; launch() would refuse it and
@@ -966,7 +975,10 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         const held = chatHoldersThisTick(project.id);
         if (held.length > 0) {
           waitForFolder(ws.id, notice, held);
-          found(ws.id, queueWait.folder(held.map((b) => holderWords(b.holder)).join(' and ')));
+          found(
+            ws.id,
+            pausedWait ?? queueWait.folder(held.map((b) => holderWords(b.holder)).join(' and ')),
+          );
           continue;
         }
       }
