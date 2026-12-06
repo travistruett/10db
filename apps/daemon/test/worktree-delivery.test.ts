@@ -68,15 +68,17 @@ function lane(title: string): FakeScriptBook[string][number] {
           { label: 'Yes', description: '' },
           { label: 'No', description: '' },
         ],
+        assume: 'Yes',
+        undo: 'Revert the commit',
       },
     },
+    // The question never stops the lane; the test holds each lane here until all three have asked.
+    { do: 'await_signal', name: 'answered' },
     { do: 'turn_complete' },
   ];
 }
-// A lane parks on its question, and the answer resumes it in a second session that ends the step.
-const BOOK: FakeScriptBook = Object.fromEntries(
-  TITLES.map((t) => [t, [lane(t), [{ do: 'turn_complete' }]]]),
-);
+// A lane asks, goes ahead on its assumption, and ends its step once the test lets it.
+const BOOK: FakeScriptBook = Object.fromEntries(TITLES.map((t) => [t, [lane(t)]]));
 
 let data: { path: string; cleanup(): void };
 let worktrees: { path: string; cleanup(): void };
@@ -106,11 +108,12 @@ const git = (dir: string, ...args: string[]) =>
     .trim();
 
 async function start(gateCommand = 'true', maxLanes = 3) {
+  const adapter = new FakeAdapter(BOOK);
   daemon = await startDaemonWithProfiles({
     sandbox: null,
     dataDir: data.path,
     port: 0,
-    adapter: new FakeAdapter(BOOK),
+    adapter,
     logLevel: 'warn',
     caffeinate: () => null,
     watch: false,
@@ -136,8 +139,7 @@ async function start(gateCommand = 'true', maxLanes = 3) {
     saveSlackWorkspace(ctx, { teamId: 'T1', teamName: 'Acme' });
     setProjectSlack(ctx, project.id, 'T1');
   });
-  // A lane nobody watches answers a question left with the builder at once; one routed to a person
-  // with Slack still waits for them, which is what holds the three lanes open together here.
+  // A question routed to a person raises a card the lane never waits on.
   const person = await api.post('/people', PersonDto, {
     handle: 'ana',
     name: 'Ana',
@@ -173,8 +175,9 @@ async function start(gateCommand = 'true', maxLanes = 3) {
     expect(asked.map((i) => i.title).sort()).toEqual(titles.map((t) => `Ship ${t} as it is?`));
     for (const item of asked)
       await api.post(`/inbox/${item.id}/answer`, z.unknown(), { choice: 'Yes' });
+    adapter.signal('answered');
   };
-  return { api, project, tasks, request, answerQuestions };
+  return { api, project, tasks, request, answerQuestions, adapter };
 }
 
 describe('worktree mode through the daemon', () => {
@@ -267,7 +270,7 @@ describe('worktree mode through the daemon', () => {
 
   it("gates a task's work merged with main as origin has it now, not as it was cut, and ships the merge", async () => {
     // The gate passes only where a teammate's newer commit on main is in the worktree.
-    const { api, project, tasks } = await start('test -f src/teammate.txt');
+    const { api, project, tasks, adapter } = await start('test -f src/teammate.txt');
     const alpha = tasks[0];
     if (!alpha) throw new Error('no task');
     const [started] = await api.post(`/projects/${project.id}/batches`, BatchStartResult, {
@@ -276,7 +279,7 @@ describe('worktree mode through the daemon', () => {
     });
     if (!started) throw new Error('no batch');
 
-    // While the lane waits on its question, the teammate's change lands on main.
+    // While the lane is held after its question, the teammate's change lands on main.
     const [question] = await waitForAsync(async () => {
       const open = (await api.get('/inbox?state=OPEN', z.array(InboxItemDto))).filter(
         (i) => i.kind === 'question',
@@ -296,6 +299,7 @@ describe('worktree mode through the daemon', () => {
       teammate.cleanup();
     }
     await api.post(`/inbox/${question?.id ?? ''}/answer`, z.unknown(), { choice: 'Yes' });
+    adapter.signal('answered');
 
     const settled = await waitForAsync(async () => {
       const batch = (await api.get(`/projects/${project.id}/batches`, z.array(BatchDto))).find(

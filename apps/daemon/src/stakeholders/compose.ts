@@ -35,12 +35,22 @@ function recommendedIndex(options: readonly InboxOption[], recommendation: strin
     : OPTION_LETTERS.findIndex((letter) => letter.toLowerCase() === wanted);
 }
 
+/** What the closing tells the reader about the work: it waits, went ahead on an assumption, or holds one part. */
+function waitingLine(assumption: ComposeInput['assumption']): string {
+  if (assumption === undefined) return 'The work on this waits for your answer.';
+  return assumption.assumed === null
+    ? 'The part of the work that needs this is held for your answer.'
+    : 'The work has gone ahead on the recommended option; if you pick another, it is changed to match.';
+}
+
 export interface ComposeInput {
   readonly card: InboxItemDto;
   readonly projectName: string;
   readonly goalTitle: string | null;
   readonly builderName: string;
   readonly recipientNames: string[];
+  /** The card is a lane's question the run did not wait on: what it went ahead with, or null when it holds. */
+  readonly assumption?: { readonly assumed: string | null };
 }
 
 /**
@@ -67,7 +77,7 @@ export function composeSlackQuestion(input: ComposeInput): { text: string; block
       `*${OPTION_LETTERS[i] ?? ''}.* ${escapeMrkdwn(option.label)}${i === recommended ? '  _(recommended)_' : ''}`,
   );
   const closing = [
-    'The work on this waits for your answer.',
+    waitingLine(input.assumption),
     replyWithLine(OPTION_LETTERS.slice(0, options.length)),
     questionsInviteLine(input.builderName),
   ].join('\n');
