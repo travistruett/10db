@@ -57,7 +57,9 @@ export function morningSections(inputs: NightReportInputs): MorningSections {
         label: a.label,
         kind: a.kind,
         sessions: a.sessions,
-        planSharePercent: a.kind === AccountKind.ClaudeSubscription ? round2(a.limitShare) : null,
+        // `limit_share` is a fraction of the plan's limit; the report says percent.
+        planSharePercent:
+          a.kind === AccountKind.ClaudeSubscription ? round2(a.limitShare * 100) : null,
         tokens: a.tokens,
         costUsd: noPlanLimit ? round2(a.costUsd) : null,
         noPlanLimit,

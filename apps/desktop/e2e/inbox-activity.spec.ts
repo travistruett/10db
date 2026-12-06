@@ -266,6 +266,30 @@ test('saving the night report posts one notice in Activity and raises no card', 
   expect(await openTotal(request)).toBe(openBefore);
 });
 
+test('a Radar run that ends without a report is a notice in Activity, never a card in Open', async ({
+  request,
+}) => {
+  const openBefore = await openTotal(request);
+  const cardsBefore = await openCardIds(request);
+  const started = await request.post(`${daemonUrl}/radar/runs`, {
+    headers: auth,
+    data: { text: 'Anything new?', projects: { ids: [projectId] } },
+  });
+  expect(started.ok()).toBe(true);
+  const failedLines = async (): Promise<string[]> => {
+    const response = await request.get(`${daemonUrl}/activity/page?project=${projectId}`, {
+      headers: auth,
+      maxRetries: 2,
+    });
+    return Notices.parse(await response.json())
+      .rows.filter((row) => row.line.startsWith('Radar run failed: '))
+      .map((row) => row.line);
+  };
+  await expect.poll(failedLines, { timeout: 60_000 }).toHaveLength(1);
+  expect(await openTotal(request)).toBe(openBefore);
+  expect(await openCardIds(request)).toEqual(cardsBefore);
+});
+
 const DECISION_LINE = 'The later task yielded its claim on docs';
 const DECIDED_ROWS = z.object({
   rows: z.array(z.looseObject({ seq: z.number(), line: z.string() })),

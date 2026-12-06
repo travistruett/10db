@@ -10,14 +10,14 @@ const top = (title: string, rows: readonly string[]): string[] =>
 
 /**
  * What the 08:00 notice says of a night report: its counts as the line, the top of each list and the saved
- * file as the body. `day` names the morning, so a repeat of the same morning folds into one notice.
+ * file as the body. `key` names the window.
  */
 export function morningNotice(
   report: Pick<
     NightReportDto,
     'decisionsNeeded' | 'assumptions' | 'setupHealth' | 'accounts' | 'path'
   >,
-  day: string,
+  key: string,
 ): Pick<Notice, 'key' | 'tone' | 'line' | 'body'> {
   const counts = [
     plural(report.decisionsNeeded.length, 'decision needed', 'decisions needed'),
@@ -46,7 +46,7 @@ export function morningNotice(
       : `The full report is saved at ${report.path}.`,
   ].join('\n');
   return {
-    key: `night-report:${day}`,
+    key,
     tone: report.decisionsNeeded.length > 0 || report.setupHealth.length > 0 ? 'warning' : 'info',
     line: `Night report: ${counts.join(', ')}`,
     body,

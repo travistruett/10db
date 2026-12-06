@@ -27,11 +27,14 @@ The night report: what 10db did over a window, computed from its own store. `GET
   plan use per account sums the window's sessions by account. A Claude plan shows its share of the plan's limit; a
   keyed or Bedrock account shows tokens and dollars marked "no plan limit"; a Codex plan shows Codex tokens.
   Asks are counted apart from statuses and rule cards in `asksByKind` and `otherCardsByKind`.
-- **One notice per saved report.** `report({ save: 'true' })` (the 08:00 job, the start catch-up, the CLI) posts one
-  Activity notice (`night-report:<date>`, `morning-notice.ts`) with the counts as its line and the saved file's path in
-  its body. A notice carries no link, so the path is text.
-- **Card diet.** A card with no choice that does work is not an ask: a failed Radar run is a notice
-  (`radar-run-failed` in `daemon/notice-sweep.ts`); Slack picture-post failures, an app that did not start and a
-  skipped listing with nothing to run are statuses. Skipped cards with calls or config, assumption questions (an
-  override files a change task), sign-in offers, failed ships and a hard judge outage stay asks. `inbox_items.tier`
-  and `decider` keep what a card is, so the report counts asks apart.
+- **One notice per saved window.** `report({ save: 'true' })` (the 08:00 job, the start catch-up, the CLI) posts one
+  Activity notice under the key `night-report:<since>_<until>` (`morning-notice.ts`), once: a window whose notice
+  exists posts none, and the start catch-up posts a notice the file outlived. The line is the counts and the body
+  names the saved file; a notice carries no link, so the path is text.
+- **Card diet.** A card with no choice that does work is not an ask. A failed Radar run is a notice
+  (`radar-run-failed` in `daemon/notice-sweep.ts`); a Slack picture post a retry can clear and a skipped listing
+  with nothing to run are statuses. Stay asks: a Slack failure a retry cannot fix (revoked token, missing scope,
+  channel without the bot), "app did not start" (setup health lists it), skipped cards with calls or config,
+  assumption questions (an override files a change task; they become report lines with Override when the Inbox
+  report ships), sign-in offers, failed ships and a hard judge outage. `inbox_items.tier` and `decider` keep what a
+  card is, so the report counts asks apart.
