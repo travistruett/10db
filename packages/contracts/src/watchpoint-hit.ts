@@ -6,6 +6,17 @@ import { BatchId } from './ids';
 export const WatchpointLoudness = { Show: 'show', Ask: 'ask', Hold: 'hold' } as const;
 export type WatchpointLoudness = (typeof WatchpointLoudness)[keyof typeof WatchpointLoudness];
 
+/**
+ * What a hit's change does to what already exists: `risky` breaks or rewrites it, `additive` only adds beside it, and
+ * `unknown` is anything the rules do not recognise.
+ */
+export const WatchpointChange = {
+  Risky: 'risky',
+  Additive: 'additive',
+  Unknown: 'unknown',
+} as const;
+export type WatchpointChange = (typeof WatchpointChange)[keyof typeof WatchpointChange];
+
 /** What a file's section of a diff says happened to it. */
 export const WatchpointFileStatus = {
   Modified: 'M',
@@ -66,6 +77,8 @@ export const WatchpointHit = z.object({
    * saw. Absent when that diff could not be read in full.
    */
   hash: z.string().optional(),
+  /** Whether the change is risky or additive, for a watchpoint with a rule table for its files; absent on an older row. */
+  change: z.enum(WatchpointChange).optional(),
 });
 export type WatchpointHit = z.infer<typeof WatchpointHit>;
 

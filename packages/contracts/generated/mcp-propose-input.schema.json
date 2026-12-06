@@ -205,6 +205,10 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "cardOnlyOnRisky": {
+                      "default": false,
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -326,6 +330,10 @@
                     "string",
                     "null"
                   ]
+                },
+                "cardOnlyOnRisky": {
+                  "default": false,
+                  "type": "boolean"
                 }
               },
               "required": [

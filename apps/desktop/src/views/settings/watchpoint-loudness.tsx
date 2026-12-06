@@ -6,17 +6,11 @@ import {
   type MantineSize,
   type MantineSpacing,
 } from '@mantine/core';
+import { LADDER, LADDER_WORDS } from './watchpoint-ladder';
 import { ProjectChoice } from './watchpoint-lists';
 
-const LOUDNESS_LABEL: Readonly<Record<WatchpointLoudness, string>> = {
-  [WatchpointLoudness.Show]: 'Show',
-  [WatchpointLoudness.Ask]: 'Ask',
-  [WatchpointLoudness.Hold]: 'Hold',
-};
-
-/** What Show, Ask and Hold do, in the words the pages' info button uses. */
-export const LOUDNESS_WORDS =
-  "Show puts the changes in the task's For You and the pull request; nothing waits on you. Ask also leaves one Inbox card per task, for you to look at. Hold holds the pull request until you answer Merge.";
+/** What each rung does, in the words the pages' info button uses. */
+export const LOUDNESS_WORDS = LADDER_WORDS;
 
 /** Says what Show, Ask and Hold do when the pointer rests on a When It Matches control. */
 function WithLoudnessWords({ children }: { readonly children: React.ReactNode }) {
@@ -55,11 +49,7 @@ export function LoudnessControl({
         disabled={disabled}
         {...(mt === undefined ? {} : { mt })}
         aria-label={ariaLabel}
-        data={[
-          { value: WatchpointLoudness.Show, label: LOUDNESS_LABEL[WatchpointLoudness.Show] },
-          { value: WatchpointLoudness.Ask, label: LOUDNESS_LABEL[WatchpointLoudness.Ask] },
-          { value: WatchpointLoudness.Hold, label: LOUDNESS_LABEL[WatchpointLoudness.Hold] },
-        ]}
+        data={LADDER.map((rung) => ({ value: rung.value, label: rung.label }))}
         value={value}
         onChange={(next) => {
           if (isLoudness(next)) onChange(next);
@@ -98,9 +88,7 @@ export function ProjectChoiceControl({
         disabled={disabled}
         aria-label={ariaLabel}
         data={[
-          { value: ProjectChoice.Show, label: LOUDNESS_LABEL[WatchpointLoudness.Show] },
-          { value: ProjectChoice.Ask, label: LOUDNESS_LABEL[WatchpointLoudness.Ask] },
-          { value: ProjectChoice.Hold, label: LOUDNESS_LABEL[WatchpointLoudness.Hold] },
+          ...LADDER.map((rung) => ({ value: rung.value, label: rung.label })),
           { value: ProjectChoice.Off, label: 'Off' },
         ]}
         value={value === ProjectChoice.Default ? defaultLoudness : value}

@@ -80,6 +80,10 @@
               "string",
               "null"
             ]
+          },
+          "cardOnlyOnRisky": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
