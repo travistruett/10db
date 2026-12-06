@@ -695,7 +695,9 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
    * waits for this run, a batch that is over, or a claim a finished run still holds.
    */
   function endlessWait(reads: TickReads, ws: WorkstreamRow): FoundWait | null {
-    const dependency = queueWait.dependency(reads.dependencyWaits(ws.taskId), ws.batchId);
+    const dependency = queueWait.dependency(reads.dependencyWaits(ws.taskId), ws.batchId, (id) =>
+      reads.carded(ws.projectId, id),
+    );
     if (dependency?.endless) return dependency;
     const copy = queueWait.copy(reads.batch(ws.batchId));
     if (copy.endless) return copy;
@@ -1104,7 +1106,9 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           }
         }
       }
-      const dependency = queueWait.dependency(reads.dependencyWaits(ws.taskId), ws.batchId);
+      const dependency = queueWait.dependency(reads.dependencyWaits(ws.taskId), ws.batchId, (id) =>
+        reads.carded(ws.projectId, id),
+      );
       if (dependency !== null) {
         found(ws.id, dependency);
         continue;

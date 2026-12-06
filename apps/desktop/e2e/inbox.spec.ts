@@ -717,6 +717,90 @@ test('a gate that crashed in two runs is one card with both lines, its first ans
   await expect(row).toHaveCount(0);
 });
 
+test('a cancelled prerequisite puts its waiting task on one card, and Drop Dependency lets it go on', async ({
+  request,
+}) => {
+  test.setTimeout(180_000);
+  const endedProject = await createProject(request, 'e2e-ended-prerequisite');
+  const headers = auth;
+  const create = async (title: string, extra: Record<string, unknown>): Promise<string> => {
+    const made = await request.post(`${daemonUrl}/projects/${endedProject}/tasks`, {
+      headers,
+      data: { title, acceptanceCriteria: [`${title} is done`], areas: ['repo'], ...extra },
+    });
+    expect(made.ok()).toBe(true);
+    return z.looseObject({ id: z.string() }).parse(await made.json()).id;
+  };
+  const start = async (id: string): Promise<void> => {
+    expect((await request.post(`${daemonUrl}/tasks/${id}/start`, { headers })).ok()).toBe(true);
+  };
+  const runs = z.array(z.looseObject({ id: z.string(), taskTitle: z.string(), state: z.string() }));
+  const runOf = async (title: string, active: boolean) =>
+    runs
+      .parse(
+        await (
+          await request.get(`${daemonUrl}/workstreams?active=${String(active)}`, {
+            headers,
+            maxRetries: 2,
+          })
+        ).json(),
+      )
+      .find((run) => run.taskTitle === title);
+  const openCards = async () => {
+    const response = await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers, maxRetries: 2 });
+    return OpenCards.parse(await response.json()).filter((card) => card.projectId === endedProject);
+  };
+
+  const prerequisite = await create('Hold the cancelled prerequisite', {});
+  await create('Use the cancelled prerequisite', {
+    rigor: 'light',
+    dependsOn: [prerequisite],
+  }).then(start);
+  await start(prerequisite);
+  await expect
+    .poll(async () => (await runOf('Hold the cancelled prerequisite', true))?.id)
+    .toBeTruthy();
+  const held = await runOf('Hold the cancelled prerequisite', true);
+  const cancelled = await request.post(`${daemonUrl}/workstreams/${held?.id ?? ''}/cancel`, {
+    headers,
+  });
+  expect(cancelled.ok()).toBe(true);
+
+  // The pass runs on the cancel: one card, not a Stuck card for the waiting task.
+  let card: z.infer<typeof OpenCards>[number] | undefined;
+  await expect
+    .poll(
+      async () => {
+        card = (await openCards()).find((c) =>
+          c.title.endsWith('was cancelled; 1 task waits on it'),
+        );
+        return card?.title;
+      },
+      { timeout: 15_000 },
+    )
+    .toContain('Hold the cancelled prerequisite');
+  expect((await openCards()).filter((c) => c.title.startsWith('Stuck:'))).toEqual([]);
+  expect(card?.options.map((o) => o.label)).toEqual([
+    'Retry Dependency',
+    'Drop Dependency',
+    'Cancel Waiting Tasks',
+  ]);
+
+  const answered = await request.post(`${daemonUrl}/inbox/${card?.id ?? ''}/answer`, {
+    headers,
+    data: { choice: 'Drop Dependency', record: null },
+  });
+  expect(answered.ok()).toBe(true);
+  await expect
+    .poll(async () => (await openCards()).some((c) => c.id === card?.id), { timeout: 15_000 })
+    .toBe(false);
+  await expect
+    .poll(async () => (await runOf('Use the cancelled prerequisite', false))?.state, {
+      timeout: 120_000,
+    })
+    .toBe('DONE');
+});
+
 test("a status is in Activity, not in Open, and it is not the builder's", async ({
   page,
   request,

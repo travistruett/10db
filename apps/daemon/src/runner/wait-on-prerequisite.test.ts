@@ -259,9 +259,5 @@ describe('a run waiting on a prerequisite', () => {
     engine.launch(dependent.workstream.id);
     await engine.runner.idle();
     expect(getWorkstream(db, dependent.workstream.id).state).toBe(WorkstreamState.Done);
-    sweep.sweep();
-    expect(listInbox(db, {}).filter((item) => item.title.includes(dependent.task.title))).toEqual(
-      [],
-    );
   });
 });

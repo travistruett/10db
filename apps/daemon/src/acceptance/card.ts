@@ -4,7 +4,6 @@ import {
   AcceptanceDetail,
   AcceptanceVerdict,
   BuilderOwns,
-  builderOwnsOf,
   CardDecider,
   CriterionStanding,
   DeferredProof,
@@ -37,35 +36,6 @@ import {
   type WriteContext,
 } from '@10db/db';
 
-/** The follow-up task that already holds this run's review findings, when one was filed. */
-export interface FindingsFollowUp {
-  readonly title: string;
-}
-
-/** The card's last line: what the builder can say, given whether the review findings are already a task. */
-function followUpLine(followUp: FindingsFollowUp | null): string {
-  return followUp === null
-    ? 'Say it looks done, say it is not needed, or send the work back with a note.'
-    : `The review findings are already filed as the task "${followUp.title}", which will send the work back. Say it looks done, or say it is not needed.`;
-}
-
-const OPTIONS: readonly InboxOption[] = [
-  {
-    label: AcceptanceChoice.Accept,
-    description: 'It looks done to me: the work stays as it is',
-  },
-  {
-    label: AcceptanceChoice.Drop,
-    description: 'This is not needed: the task stops asking for it',
-    undo: 'no',
-  },
-  {
-    label: AcceptanceChoice.SendBack,
-    description: 'It needs work: files a follow-up task with your note',
-    needsNote: true,
-  },
-];
-
 /**
  * What a product call offers: the builder's own words for the three answers. The Inbox card shows these as
  * stored, so the e2e seeds them from here and checks the card the daemon writes.
@@ -86,31 +56,6 @@ export const PRODUCT_CALL_OPTIONS: readonly InboxOption[] = [
     needsNote: true,
   },
 ];
-
-/** What the card offers: with the findings already filed as a task, Needs Work would file a second one. */
-const optionsFor = (followUp: FindingsFollowUp | null): InboxOption[] =>
-  OPTIONS.filter((o) => followUp === null || o.label !== AcceptanceChoice.SendBack);
-
-/**
- * Says on the run's open acceptance card that its review findings are now a follow-up task, and drops the
- * Needs Work answer, which would file a second one. Does nothing when the run has no open acceptance card, and
- * leaves a product call as it is: its question and answers are the builder's, and Change It stays on offer.
- */
-export function noteFindingsFollowUp(
-  ctx: WriteContext,
-  workstreamId: WorkstreamId,
-  followUp: FindingsFollowUp,
-): void {
-  const live = openItemsForWorkstream(ctx.tx, workstreamId).find(
-    (item) => item.kind === InboxKind.Acceptance && item.state === InboxState.Open,
-  );
-  if (!live) return;
-  if (builderOwnsOf(live) === BuilderOwns.ProductAndTaste) return;
-  // The card's closing line is the one that offers the answers; what was found above it stays as it is.
-  const lines = live.body.split('\n');
-  lines[lines.length - 1] = followUpLine(followUp);
-  updateInboxItem(ctx, live.id, { body: lines.join('\n'), options: optionsFor(followUp) });
-}
 
 /**
  * Notes, on the task and in Activity, each criterion the run could not prove that no lane can prove before the

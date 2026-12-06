@@ -15,7 +15,7 @@ export const RepeatFindingsDetail = z.object({
   notes: z.array(z.string()),
   /** The step that rejected in each round, as `notes`: "review" or "QA". */
   roles: z.array(z.string()),
-  /** The criterion `insertRetryLimitFollowUp` writes for each open finding, which a later task repeats to name it. */
+  /** The criterion a retry-limit follow-up wrote for each open finding, which a later task repeats to name it. */
   criteria: z.array(z.string()),
   /** The finding texts of each round, oldest first, for what each round changed. */
   rounds: z.array(z.array(z.string())).min(1),
