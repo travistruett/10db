@@ -169,6 +169,5 @@ export { createHookJudge, createLimitNotes, type LimitNotes } from './hook-judge
 export {
   applyRepeatFindingsAnswer,
   REPEAT_FINDINGS_DETAIL,
-  RepeatFindingsChoice,
   RepeatFindingsDetail,
 } from './repeat-findings-detail';

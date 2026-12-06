@@ -544,6 +544,67 @@
       }
     ]
   ],
+  "Reject the standard task": [
+    [
+      {
+        "do": "tool",
+        "toolName": "Write",
+        "input": {
+          "file_path": "notes/reject.txt",
+          "content": "reject\n"
+        }
+      },
+      {
+        "do": "mcp",
+        "tool": "commit",
+        "args": {
+          "opId": "op-rj-build1",
+          "paths": ["notes/reject.txt"],
+          "message": "Add notes/reject.txt"
+        }
+      },
+      {
+        "do": "turn_complete"
+      }
+    ],
+    [
+      {
+        "do": "mcp",
+        "tool": "complete_step",
+        "args": {
+          "opId": "op-rj-review1",
+          "summary": "1. The empty state has no test.",
+          "verdict": "reject",
+          "findings": [{ "blocking": true, "text": "The empty state has no test." }]
+        }
+      },
+      {
+        "do": "turn_complete"
+      }
+    ],
+    [
+      {
+        "do": "turn_complete"
+      }
+    ],
+    [
+      {
+        "do": "mcp",
+        "tool": "complete_step",
+        "args": {
+          "opId": "op-rj-review2",
+          "summary": "1. The empty state still has no test.",
+          "verdict": "reject",
+          "findings": [
+            { "blocking": true, "text": "The empty state still has no test.", "earlier": 1 }
+          ]
+        }
+      },
+      {
+        "do": "turn_complete"
+      }
+    ]
+  ],
   "Measure the standard task": [
     [
       {
