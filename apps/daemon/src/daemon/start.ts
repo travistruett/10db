@@ -603,6 +603,8 @@ import {
   startWait,
   TURN_CHECK_TIMEOUT_MS,
   withTurnChecks,
+  applyHeldAnswer,
+  yieldClaimsWhileWaiting,
 } from '../runner';
 import { resolveSandboxRuntime, resolveServedAppDir } from '../paths';
 import {
@@ -1465,6 +1467,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     log: logger,
     onFeedbackAnswerInWrite: applyFeedbackAnswer,
     onFlagAnswerInWrite: (ctx, item, answer) => {
+      const held = applyHeldAnswer(runner, ctx, item, answer, logger);
       const retried = answerReporterCard(ctx, item, answer);
       applyPrecedentConflictAnswer(ctx, item, answer);
       // Let It Act or Keep Asking Me on the watchpoint read's card is stored for its project in this write.
@@ -1504,11 +1507,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         retried === null &&
         reverting === undefined &&
         holding === undefined &&
-        crashDone === undefined
+        crashDone === undefined &&
+        held === undefined
       )
         return after;
       return () => {
         after?.();
+        held?.();
         reverting?.();
         holding?.();
         crashDone?.();
@@ -2190,6 +2195,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     gate: shipGate,
     holdShips: () => updateDrain.draining,
+    yieldHeldClaims: (id, inboxId) =>
+      yieldClaimsWhileWaiting({ state, git: delivery.git }, id, inboxId),
     baseUpdates,
     clock,
     dataDir: opts.dataDir,
@@ -2951,6 +2958,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // What each queued run waits for, and each verifying run's gate.
   const queueWaits = createQueueWaits({ state, clock });
   const createdRunner = createRunner({
+    starter,
     evals: evalsService,
     judge,
     precedents: precedents.events,

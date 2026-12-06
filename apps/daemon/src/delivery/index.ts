@@ -24,7 +24,7 @@ export {
   type MigrationsBase,
   type MigrationsBaseTake,
 } from './migrations-base';
-export { uncarriedSaid } from './notices';
+export { heldLeftOutNotices, uncarriedSaid } from './notices';
 export { baseConflictFilingRefusal } from './base-conflict-proposals';
 export { createDependencyChanges, type DependencyChanges } from './dependency-change';
 export { retireWorktree } from './worktree-cleanup';
@@ -52,6 +52,8 @@ export {
 } from './context';
 export { createDeliveryJobs, jobKey, JobQueue, type DeliveryJobs } from './jobs';
 export { createBatchStarter, type BatchStarter } from './start';
+export { keptRevertOf } from './left-out-settle';
+export { leftOut } from './batch-members';
 export { subscribeCopyQueue } from './copy-queue';
 export { copySlots, type CopyHolder, type CopySlots } from './copy-slots';
 export {
@@ -200,6 +202,7 @@ export { checkoutChanges, workstreamChanges } from './workstream-changes';
 export {
   diffOfRanges,
   filesOfCommits,
+  committedByRun,
   filesOfRanges,
   newestOwnCommit,
   ownChangedPaths,
@@ -226,11 +229,13 @@ export { resolveNode } from './node-binary';
 export { readNodePin } from './node-pin';
 export {
   applySkippedChoice,
+  approvableOf,
   closeFinishedSkippedCards,
   raiseSkippedCard,
   runSkippedCalls,
   SKIPPED_DETAIL,
   SkippedChoice,
+  skippedBody,
   sweepUnlistedRuns,
 } from './skipped-card';
 export {

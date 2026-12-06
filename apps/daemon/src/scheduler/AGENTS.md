@@ -40,7 +40,9 @@
   launch write calls `clearParks`, and a park past `CLAIM_PARK_REPORT_MS` (an hour) posts one Inbox line naming
   the runs and the claim.
 - A lane run's claims cover its files in Your folder, so a lane run that is not running and holds claims owes a park
-  (`owed-park.ts` `owedPark`: database only; reasons failed, cancelled, prerequisite, claim_wait, yield, taken). After
+  (`owed-park.ts` `owedPark`: database only; reasons failed, cancelled, prerequisite, claim_wait, yield, taken, held; a run that ended holding only its
+  branch with `held` or `plan_approval` owes `held` when a waiter needs Your folder, and one with `builder_review`
+  is never parked). After
   each tick's launches the park sweep (`createParkSweep`) collects the holders waiting runs need (`awaitedClaims`
   and this tick's claim conflicts) and starts `parkLane` for each owed run in the background under the task's
   `keptWork.parking` gate, which holds the task's launches until the park ends. A `held` park keeps its claims and is
@@ -72,7 +74,7 @@
 - A run in the project's own folder (no batch worktree, no pass, not a pass's setup task) asks for `FOLDER_CLAIM`
   first in `claimAskOf`, so one task's work is in the folder at a time and a second waits "in Your Folder"; it is a
   claim, so the wait, takeover, recovery and park paths carry it (`decisions/2026-12-02-one-task-at-a-time-works-in-the-shared-folder.md`).
-- `owedPark` and the folder claim: a `WAITING_HUMAN` lane run with no session or lease owes `taken` only when a waiter
+- `owedPark` and the folder claim: a `WAITING_HUMAN` lane run (a pass page or a run held on a red base) with no session or lease owes `taken` only when a waiter
   needs its folder claim (an area alone changes nothing), so its answer card stays open and its answer queues it for
   its turn; a `QUEUED` run owes nothing for the folder claim, since its steps run inside its turn.
 - An answer that arrives while a waiting run's park is in flight ends the park `not_owed` after the files moved; the

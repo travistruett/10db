@@ -32,6 +32,7 @@ const WRITING: readonly WorkstreamState[] = [
   WorkstreamState.Running,
   WorkstreamState.HandingOff,
   WorkstreamState.WaitingHuman,
+  WorkstreamState.Held,
   WorkstreamState.PausedLimit,
   WorkstreamState.Recovering,
   WorkstreamState.TakenOver,

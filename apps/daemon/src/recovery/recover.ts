@@ -1,11 +1,15 @@
 import {
   ACTIVE_STATES,
+  endedOnBranch,
   PassState,
   EventType,
+  InboxState,
   WorkstreamFailure,
   WorkstreamState as S,
   type InboxItemId,
   type NextAction,
+  type ProjectId,
+  HoldCause,
   WorkstreamId,
 } from '@10db/contracts';
 import { z } from 'zod';
@@ -15,6 +19,8 @@ import {
   deleteAppSetting,
   endSession,
   getAppSetting,
+  assumptionOfCard,
+  getInboxItem,
   getProject,
   getTask,
   getWorkstreamRow,
@@ -53,6 +59,7 @@ import {
 import type { Logger } from '../log';
 import type { Clock } from '../clock';
 import {
+  holdOnBranch,
   outstandingFixEvidence,
   liveCheckCard,
   livePlanCard,
@@ -61,11 +68,11 @@ import {
   passOfWorkstream,
   planOf,
   raiseBuilderCheck,
+  raiseHeldCard,
   raisePlanApproval,
   untakenMessages,
   withUndelivered,
   yieldClaimsWhileWaiting,
-  yieldFolderWhileWaiting,
 } from '../runner';
 import { recoverPage } from './pass-pages';
 import { failStep } from '../team';
@@ -103,6 +110,97 @@ const KEEP_STATE = new Set<string>([S.Queued, S.Held, S.PausedLimit]);
 
 /** The most dirty files one recovery event records. */
 const MAX_DIRTY_FILES = 200;
+
+/** What each run in WAITING_HUMAN becomes at start: the question card it waits on, or the check or plan card it holds. */
+async function upgradeWaitingRun(
+  opts: {
+    readonly state: StateStore;
+    readonly git: Git;
+    readonly logger: Logger;
+  },
+  row: WorkstreamRow,
+  projectId: ProjectId,
+  providerSessionId: string | null,
+): Promise<boolean> {
+  const db = opts.state.db;
+  const kind = row.nextAction.kind;
+  if (kind === 'pass_review' || kind === 'base_red') return false;
+  // A run waiting on its check or plan card keeps that card: an open question beside it is an assumed one the
+  // run went on from. Only a question card with no assumption row is a pre-upgrade wait, the one the next
+  // action names first.
+  const question =
+    kind === 'builder_review' || kind === 'plan_approval'
+      ? undefined
+      : openItemsForWorkstream(db, row.id)
+          .filter((i) => i.kind === 'question' && assumptionOfCard(db, i.id) === undefined)
+          .sort(
+            (a, b) =>
+              Number('inboxId' in row.nextAction && row.nextAction.inboxId === b.id) -
+              Number('inboxId' in row.nextAction && row.nextAction.inboxId === a.id),
+          )[0];
+  if (question === undefined && kind !== 'builder_review' && kind !== 'plan_approval') {
+    opts.logger.warn(
+      { workstreamId: row.id, nextAction: kind },
+      'a run waits on the builder in a way recovery does not upgrade; its owner moves it',
+    );
+    return false;
+  }
+  // Git is read only when the check card has to be raised again, so a restart that finds it touches nothing.
+  const facts =
+    question === undefined && kind === 'builder_review' && !liveCheckCard(db, row.id)
+      ? await readCheckFacts(opts.git, db, row)
+      : null;
+  const next = opts.state.write((ctx) => {
+    const current = getWorkstreamRow(ctx.tx, row.id);
+    const next = ((): Extract<NextAction, { inboxId: InboxItemId }> => {
+      if (question !== undefined) {
+        const via =
+          current.nextAction.kind === 'answer' || current.nextAction.kind === 'resume'
+            ? current.nextAction.providerSessionId
+            : providerSessionId;
+        return {
+          kind: 'held',
+          cause: HoldCause.OneWayDoor,
+          inboxId: question.id,
+          providerSessionId: via,
+        };
+      }
+      if (kind === 'builder_review') {
+        const card =
+          liveCheckCard(ctx.tx, row.id) ??
+          raiseBuilderCheck(ctx, {
+            workstreamId: row.id,
+            projectId,
+            taskTitle: getTask(ctx.tx, row.taskId).title,
+            ...(facts ?? unreadCheckFacts(row)),
+            evalLines: coverageLinesOf(ctx.tx, row.id),
+          });
+        return { kind: 'builder_review', inboxId: card.id };
+      }
+      const card =
+        livePlanCard(ctx.tx, row.id) ??
+        raisePlanApproval(ctx, {
+          workstreamId: row.id,
+          projectId,
+          taskTitle: getTask(ctx.tx, row.taskId).title,
+          plan: planOf(row),
+        });
+      return { kind: 'plan_approval', inboxId: card.id };
+    })();
+    // Claims are yielded below, awaited, so recovery returns with them settled.
+    holdOnBranch(opts, ctx, row.id, null, {
+      next,
+      reason: 'daemon restarted: held on its branch for the builder',
+    });
+    return next;
+  });
+  opts.logger.info(
+    { workstreamId: row.id, held: next, was: kind },
+    'upgraded to held on its branch',
+  );
+  await yieldClaimsWhileWaiting(opts, row.id, next.inboxId).catch(() => false);
+  return true;
+}
 
 /** What the builder is asked to check, read from the workstream's checkout. */
 async function readCheckFacts(git: Git, db: DbReader, row: WorkstreamRow) {
@@ -186,6 +284,109 @@ export async function recoverOnStartup(opts: {
       });
       clearLease(ctx, ws.id);
     });
+    // A run parked on the builder before runs ended holding only their branch is upgraded to that, in one
+    // write and before any other recovery path reads it, which would queue it for a session with nothing
+    // to do. Pass pages and runs held on a red base keep their wait.
+    if (row.state === S.WaitingHuman && !passOfWorkstream(db, ws.id)) {
+      const upgraded = await upgradeWaitingRun(opts, row, project.id, providerSessionId);
+      if (upgraded) {
+        report.parked.push(ws.id);
+        continue;
+      }
+    }
+    // A run that ended holding only its branch keeps its card, raised again when it was closed
+    // for any reason (an answer whose carry never wrote its run included), and lets go of its claims if the restart finds nothing uncommitted under them. It is
+    // charged no attempt.
+    if (row.state === S.Held && row.nextAction.kind === 'held') {
+      const held = row.nextAction;
+      const card = getInboxItem(db, held.inboxId);
+      // A one-way-door answer that is still being delivered is carried by the end-of-recovery
+      // redelivery: raising a new card here would point the run away from it and drop the answer.
+      const delivering =
+        held.cause === 'one_way_door' &&
+        card.answer !== null &&
+        (card.state === InboxState.Answered || card.state === InboxState.Delivering);
+      const inboxId =
+        card.state !== InboxState.Open && !delivering
+          ? opts.state.write((ctx) => {
+              // A withdrawn question has no card to answer: the held card names it, and the run no
+              // longer waits on a question's delivery.
+              const raised = raiseHeldCard(
+                ctx,
+                getWorkstreamRow(ctx.tx, ws.id),
+                held.cause === 'one_way_door'
+                  ? card.answer === null
+                    ? `The question "${card.title}" was withdrawn before it was answered.`
+                    : `Your answer to "${card.title}" did not carry the task on.`
+                  : // The reason is the closed card's first paragraph; its skips are listed again.
+                    (card.body.split('\n\n')[0] ?? 'The run stopped and reported it was blocked.'),
+                true,
+              );
+              patchWorkstream(ctx, ws.id, null, {
+                nextAction: { ...held, cause: 'blocked', inboxId: raised.id },
+              });
+              return raised.id;
+            })
+          : held.inboxId;
+      opts.logger.info({ workstreamId: ws.id, inboxId }, 'still held on its branch');
+      await yieldClaimsWhileWaiting(opts, ws.id, inboxId).catch(() => false);
+      report.parked.push(ws.id);
+      continue;
+    }
+    // A run held for the builder's approval of its plan keeps its card the same way, charged no attempt.
+    if (row.state === S.Held && row.nextAction.kind === 'plan_approval') {
+      const card = opts.state.write((ctx) => {
+        const kept =
+          livePlanCard(ctx.tx, ws.id) ??
+          raisePlanApproval(ctx, {
+            workstreamId: ws.id,
+            projectId: project.id,
+            taskTitle: getTask(ctx.tx, row.taskId).title,
+            plan: planOf(row),
+          });
+        patchWorkstream(ctx, ws.id, null, {
+          nextAction: { kind: 'plan_approval', inboxId: kept.id },
+        });
+        return kept;
+      });
+      opts.logger.info(
+        { workstreamId: ws.id, inboxId: card.id },
+        'still waiting for the builder to approve the plan',
+      );
+      await yieldClaimsWhileWaiting(opts, ws.id, card.id).catch(() => false);
+      report.parked.push(ws.id);
+      continue;
+    }
+    // A run held for the builder's check of work no gate read keeps its card the same way: raised again when it
+    // was closed some other way, so the work is never stranded. Git is read only when it has to be.
+    if (row.state === S.Held && row.nextAction.kind === 'builder_review') {
+      const facts = liveCheckCard(db, ws.id) ? null : await readCheckFacts(opts.git, db, row);
+      const card = opts.state.write((ctx) => {
+        const kept =
+          liveCheckCard(ctx.tx, ws.id) ??
+          raiseBuilderCheck(ctx, {
+            workstreamId: ws.id,
+            projectId: project.id,
+            taskTitle: getTask(ctx.tx, row.taskId).title,
+            ...(facts ?? unreadCheckFacts(row)),
+            evalLines: coverageLinesOf(ctx.tx, ws.id),
+          });
+        patchWorkstream(ctx, ws.id, null, {
+          nextAction: { kind: 'builder_review', inboxId: kept.id },
+        });
+        return kept;
+      });
+      opts.logger.info({ workstreamId: ws.id, inboxId: card.id }, 'still waiting for the builder');
+      await yieldClaimsWhileWaiting(opts, ws.id, card.id).catch(() => false);
+      report.parked.push(ws.id);
+      continue;
+    }
+    // A check held on its branch keeps its card too; its claims go once nothing uncommitted is under them.
+    if (endedOnBranch(row) && 'inboxId' in row.nextAction) {
+      await yieldClaimsWhileWaiting(opts, ws.id, row.nextAction.inboxId).catch(() => false);
+      report.parked.push(ws.id);
+      continue;
+    }
     if (KEEP_STATE.has(row.state)) continue;
     // A STARTING run's session never reported started in this launch (its `started` event moves it to
     // RUNNING), so the restart cost it nothing. Queued, held and paused runs kept their state above.
@@ -205,31 +406,6 @@ export async function recoverOnStartup(opts: {
     const pass = passOfWorkstream(db, ws.id);
 
     const waiting = row.state === S.WaitingHuman;
-    // Work that waits for the builder's check keeps its card; it is not an agent's question to answer.
-    if (waiting && row.nextAction.kind === 'builder_review') {
-      // Git is read only when the card has to be raised again, so a restart that finds it touches nothing.
-      const facts = liveCheckCard(db, ws.id) ? null : await readCheckFacts(opts.git, db, row);
-      // A card that was closed some other way is raised again, so the work is never stranded.
-      const card = opts.state.write((ctx) => {
-        const kept =
-          liveCheckCard(ctx.tx, ws.id) ??
-          raiseBuilderCheck(ctx, {
-            workstreamId: ws.id,
-            projectId: project.id,
-            taskTitle: getTask(ctx.tx, row.taskId).title,
-            ...(facts ?? unreadCheckFacts(row)),
-            evalLines: coverageLinesOf(ctx.tx, ws.id),
-          });
-        patchWorkstream(ctx, ws.id, null, {
-          nextAction: { kind: 'builder_review', inboxId: kept.id },
-        });
-        return kept;
-      });
-      opts.logger.info({ workstreamId: ws.id, inboxId: card.id }, 'still waiting for the builder');
-      await yieldFolderWhileWaiting(opts, ws.id).catch(() => false);
-      report.parked.push(ws.id);
-      continue;
-    }
     // A run held on a red base branch waits for the base to change, never for an answer: it keeps its
     // card (raised again when it was closed some other way), and a restart counts no recovery attempt.
     if (waiting && row.nextAction.kind === 'base_red') {
@@ -242,30 +418,6 @@ export async function recoverOnStartup(opts: {
       });
       opts.logger.info({ workstreamId: ws.id, inboxId }, 'still held on a red base branch');
       await yieldClaimsWhileWaiting(opts, ws.id, inboxId).catch(() => false);
-      report.parked.push(ws.id);
-      continue;
-    }
-    // Work that waits for the builder's approval of its plan keeps its card the same way.
-    if (waiting && row.nextAction.kind === 'plan_approval') {
-      const card = opts.state.write((ctx) => {
-        const kept =
-          livePlanCard(ctx.tx, ws.id) ??
-          raisePlanApproval(ctx, {
-            workstreamId: ws.id,
-            projectId: project.id,
-            taskTitle: getTask(ctx.tx, row.taskId).title,
-            plan: planOf(row),
-          });
-        patchWorkstream(ctx, ws.id, null, {
-          nextAction: { kind: 'plan_approval', inboxId: kept.id },
-        });
-        return kept;
-      });
-      opts.logger.info(
-        { workstreamId: ws.id, inboxId: card.id },
-        'still waiting for the builder to approve the plan',
-      );
-      await yieldFolderWhileWaiting(opts, ws.id).catch(() => false);
       report.parked.push(ws.id);
       continue;
     }

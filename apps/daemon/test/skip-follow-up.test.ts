@@ -30,10 +30,10 @@ afterEach(async () => {
 });
 
 const turn: FakeStep = { do: 'turn_complete' };
+// A skipped call, then a refused session: the run fails with the skip on record.
 const blocked: FakeStep[] = [
   { do: 'tool', toolName: 'Bash', input: { command: 'curl -s https://a.example' } },
-  { do: 'mcp', tool: 'report_blocked', args: { reason: 'It needs the network' } },
-  turn,
+  { do: 'billing_refused', message: 'The account is out of credit.' },
 ];
 
 const skipped = () =>
@@ -41,7 +41,7 @@ const skipped = () =>
     (i) => i.kind === InboxKind.Flag && i.detail?.[SKIPPED_DETAIL] !== undefined,
   );
 
-/** A source run that failed blocked on a skip, with its item raised. */
+/** A source run that failed after a skip, with its item raised. */
 async function failedSource(book: FakeScriptBook = { Alpha: [blocked, [turn]] }) {
   engine = await createTestEngine(book);
   const { task, workstream } = engine.addTask('Alpha');

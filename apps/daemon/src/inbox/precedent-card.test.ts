@@ -8,6 +8,7 @@ import {
   listTrustGrants,
   recordSkip,
   seedProject,
+  transitionWorkstream,
   type Store,
 } from '@10db/db';
 import {
@@ -188,6 +189,23 @@ describe('standing approvals proposed on one card', () => {
     );
     expect(listPrecedents(store.db, project.id).map((r) => r.state)).toEqual(['active', 'active']);
     expect(listTrustGrants(store.db, project.id)).toEqual([]);
+  });
+
+  // Value: protects=a kind of command a run reported itself blocked on is offered as a standing approval even
+  // with one skip; fails_when=a run held with cause blocked no longer counts, as the removed failed-blocked
+  // ending did; why_new=escaped bug: holding blocked runs removed the only writer of the blocked failure;
+  // no_claim=the card's answers.
+  it('offers a kind a run was held blocked on, whatever its skip count', async () => {
+    const { project, runs, clock } = setup();
+    const [a] = runs;
+    if (a === undefined) throw new Error('a run');
+    skip(a, 'make t', 'make t one');
+    expect(await precedentCandidates(store.db, project.id, clock.now(), null)).toEqual([]);
+    store.write((ctx) =>
+      transitionWorkstream(ctx, a, { to: 'HELD', fence: null, reason: 'held: blocked' }),
+    );
+    const kept = await precedentCandidates(store.db, project.id, clock.now(), null);
+    expect(kept.map((c) => c.programKey)).toEqual(['make t']);
   });
 
   it('stays dismissed over a restart until a new skip of the kind arrives', async () => {

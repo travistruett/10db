@@ -19,6 +19,8 @@ export {
   commitResultAsStored,
   fixingFailedGate,
   revertCommitLine,
+  revertedWorkNote,
+  revertedWorkNotice,
   revertOfRun,
 } from './reverted-work';
 export { replanSteps } from './replan-steps';

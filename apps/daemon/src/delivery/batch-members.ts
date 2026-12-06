@@ -1,5 +1,6 @@
 import {
   BatchState,
+  endedOnBranch,
   LEFT_OUT_NOTICE_KEY,
   latestPerTask,
   McpToolName,
@@ -35,19 +36,27 @@ export function committed(db: DbReader, member: WorkstreamDto): boolean {
 }
 
 /**
- * Whether Ship without it left this run out of the batch's pull request. Only a failed run is: one
- * that ran again carries its work to the pull request whatever its notice says.
+ * Whether the batch shipped without this run, and its work is not in the pull request. Only a failed
+ * run, or one held on its branch, is: one that ran again carries its work to the pull request
+ * whatever its notice says.
  */
 export function leftOut(member: WorkstreamDto): boolean {
-  return member.state === WorkstreamState.Failed && member.notice?.key === LEFT_OUT_NOTICE_KEY;
+  return (
+    (member.state === WorkstreamState.Failed || endedOnBranch(member)) &&
+    member.notice?.key === LEFT_OUT_NOTICE_KEY
+  );
 }
 
 /**
- * Whether the batch ships without this run on its own, with no builder to answer: a run a reviewer
- * rejected with no round left, once 10db's second review of it ran and rejected it too. Each case here
- * is one more way a run can end without a decision the builder still owes.
+ * Whether the batch ships without this run on its own, with no builder to answer:
+ * - a run a reviewer rejected with no round left, once 10db's second review of it ran and rejected it too;
+ * - a run that ended holding only its branch for a question or a plan: its card stays and its answer
+ *   puts it back in the queue. One waiting on the builder's check of its finished work (`builder_review`)
+ *   holds its batch, since leaving it out would revert the work that awaits the check.
+ * Each case here is one more way a run can end without a decision the builder still owes.
  */
 export function leavesOutBySelf(db: DbReader, member: WorkstreamDto): boolean {
+  if (endedOnBranch(member)) return member.nextAction.kind !== 'builder_review';
   return (
     member.state === WorkstreamState.Failed &&
     member.failureKind === WorkstreamFailure.RejectedAtLimit &&

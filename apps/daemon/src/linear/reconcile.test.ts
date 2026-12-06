@@ -28,7 +28,12 @@ describe('the daily Linear check', () => {
       [{ ...done, run: WorkstreamState.Done, landed: false }, null],
       // Not started, set aside or never run: the issue is the builder's to place.
       [{ ...open, run: WorkstreamState.Queued, landed: false }, null],
+      // A builder's hold stays theirs to place; a run held on its branch waits on a card, as WAITING_HUMAN did.
       [{ ...open, run: WorkstreamState.Held, landed: false }, null],
+      [
+        { ...open, run: WorkstreamState.Held, onBranch: true, landed: false },
+        LinearTransition.Waiting,
+      ],
       [{ ...open, run: null, landed: false }, null],
       [
         { ...open, status: TaskStatus.Cancelled, run: WorkstreamState.Running, landed: false },

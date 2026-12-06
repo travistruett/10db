@@ -129,6 +129,7 @@ export { createGateCrashes, type GateCrashes } from './gate-crash-reports';
 export { createGateCrashSweep } from './gate-crash-sweep';
 export { createGateCrashAnswers } from './gate-crash-answers';
 export { attachToGateCrashCause, crashedFoldKey } from './gate-crash-cause';
+export { HELD_CARD_KEY_PREFIX, heldCardKey } from './held-card-key';
 export {
   FAILED_CARD_KEY_PREFIX,
   failedCardTaskId,

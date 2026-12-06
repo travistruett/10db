@@ -9,6 +9,7 @@ import {
 import {
   getInboxItem,
   getWorkstreamRow,
+  liveHeldCard,
   updateInboxItem,
   type DbReader,
   type Json,
@@ -58,7 +59,7 @@ export interface Symptom {
   readonly foldKey: string;
   /** What the cause card says of it. */
   readonly line: string;
-  /** The failed run it waits for, when it is a wait on one. */
+  /** The failed run, or the run held on its branch, it waits for, when it is a wait on one. */
   readonly dependencyRunId?: WorkstreamId | null;
 }
 
@@ -68,6 +69,11 @@ export interface AttachPlan {
   readonly changed: boolean;
   /** Whether the symptom is new to the cause. */
   readonly isNew: boolean;
+  /**
+   * Whether the cause card takes the cause answers (retry, drop, cancel what waits): a failure card does.
+   * A run held on its branch has its own answers, which a waiting task does not add to.
+   */
+  readonly answers: boolean;
 }
 
 /**
@@ -84,13 +90,15 @@ export function planAttach(
     const card = openGateCrashCause(db, projectId);
     if (card === undefined) return null;
     const { isNew, same } = lookupCrash(card.detail, symptom.foldKey, symptom.line);
-    return { cardId: card.id, isNew, changed: !same };
+    return { cardId: card.id, isNew, changed: !same, answers: true };
   }
   const dependency = symptom.dependencyRunId ?? null;
   if (dependency === null) return null;
   const run = getWorkstreamRow(db, dependency);
   if (run.projectId !== projectId) return null;
-  const card = openFailedCardFor(db, run);
+  // A run that ended holding only its branch has one card, and a dependent waits on it as on a failure card.
+  const failedCard = openFailedCardFor(db, run);
+  const card = failedCard ?? liveHeldCard(db, run) ?? undefined;
   if (card === undefined) return null;
   const held = causeSymptomsOf(card.detail);
   const isNew = !(held?.keys.includes(symptom.foldKey) ?? false);
@@ -98,6 +106,7 @@ export function planAttach(
   return {
     cardId: card.id,
     isNew,
+    answers: failedCard !== undefined,
     // A known symptom past the shown lines has no line to compare, so it changes nothing.
     changed: isNew || (shown?.line ?? symptom.line) !== symptom.line,
   };
@@ -127,7 +136,7 @@ export function causeFor(
   const detail: Record<string, Json> = { ...card.detail, [CAUSE_SYMPTOMS]: symptoms };
   updateInboxItem(ctx, card.id, {
     body: withHoldingUp(card.body, detail),
-    options: withCauseOptions(card.options, detail),
+    options: plan.answers ? withCauseOptions(card.options, detail) : card.options,
     detail,
   });
   if (plan.isNew)
@@ -158,6 +167,7 @@ export function pruneCause(
   ctx: WriteContext,
   card: InboxItemDto,
   waitingKeys: ReadonlySet<string>,
+  answers = true,
 ): void {
   const held = causeSymptomsOf(card.detail);
   if (held === null) return;
@@ -169,7 +179,7 @@ export function pruneCause(
   const detail: Record<string, Json> = left === null ? rest : { ...rest, [CAUSE_SYMPTOMS]: left };
   updateInboxItem(ctx, card.id, {
     body: withHoldingUp(card.body, detail),
-    options: withCauseOptions(card.options, detail),
+    options: answers ? withCauseOptions(card.options, detail) : card.options,
     detail,
   });
 }

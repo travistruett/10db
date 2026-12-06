@@ -5,6 +5,7 @@ import {
   LinearTransition,
   TaskStatus,
   WorkstreamState,
+  endedOnBranch,
   type ProjectId,
   type TaskId,
 } from '@10db/contracts';
@@ -65,6 +66,8 @@ export function taskTransition(task: {
   readonly boardStatus: BoardStatus;
   /** The state of the task's newest run; null when it has none. */
   readonly run: WorkstreamState | null;
+  /** The run ended holding only its branch on a card: it waits on the builder like one in WAITING_HUMAN. */
+  readonly onBranch?: boolean;
   /** A landing was told on the issue: a pull request merged, or a direct commit. */
   readonly landed: boolean;
 }): LinearTransition | null {
@@ -86,8 +89,9 @@ export function taskTransition(task: {
     case WorkstreamState.TakenOver:
     case WorkstreamState.PausedLimit:
       return LinearTransition.Started;
-    case WorkstreamState.Queued:
     case WorkstreamState.Held:
+      return task.onBranch === true ? LinearTransition.Waiting : null;
+    case WorkstreamState.Queued:
     case WorkstreamState.Done:
     case null:
       return null;
@@ -183,11 +187,13 @@ export function createLinearReconciler(deps: {
       const newest = told[0];
       if (newest === undefined) continue;
       const landed = told.some((p) => LANDING.has(p.event));
-      const run = z.enum(WorkstreamState).safeParse(latestWorkstreamOf(state.db, id)?.state);
+      const latest = latestWorkstreamOf(state.db, id);
+      const run = z.enum(WorkstreamState).safeParse(latest?.state);
       const own = taskTransition({
         status: task.status,
         boardStatus: task.boardStatus,
         run: run.success ? run.data : null,
+        onBranch: latest !== undefined && endedOnBranch(latest),
         landed,
       });
       const statuses = chain.map((taskId) => getTask(state.db, taskId).status);
