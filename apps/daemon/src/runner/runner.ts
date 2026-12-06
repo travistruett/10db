@@ -143,6 +143,8 @@ import {
   getEvidence,
   BUILDER_HANDLE,
   getInboxItem,
+  HELD_BLOCKED_REASON,
+  HELD_ONE_WAY_DOOR_REASON,
   settleAssumption,
   getPersona,
   getJudgeConfig,
@@ -3347,7 +3349,11 @@ export function createRunner(opts: RunnerOptions): Runner {
   ): void {
     const afterCommit = opts.state.write((ctx) => {
       const run = getWorkstreamRow(ctx.tx, id);
-      const question = unassumedQuestionOf(ctx.tx, id);
+      const question = unassumedQuestionOf(
+        ctx.tx,
+        id,
+        listSessions(ctx.tx, id).at(-1)?.startedAt ?? '',
+      );
       const card = question === undefined ? undefined : getInboxItem(ctx.tx, question.inboxId);
       if (question !== undefined && card?.answer != null) {
         // The answer landed before the turn ended: it is delivered, not held.
@@ -3396,7 +3402,10 @@ export function createRunner(opts: RunnerOptions): Runner {
         ctx,
         id,
         fence,
-        { next, reason: outcome.reason.slice(0, 200) },
+        {
+          next,
+          reason: question === undefined ? HELD_BLOCKED_REASON : HELD_ONE_WAY_DOOR_REASON,
+        },
       );
     });
     afterCommit?.();

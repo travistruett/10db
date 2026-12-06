@@ -70,6 +70,7 @@ import {
   getBatch,
   getProject,
   getSmallProposalLimit,
+  getSession,
   getTask,
   getWorkstream,
   getWorkstreamRow,
@@ -1988,7 +1989,10 @@ export function createToolHandlers(
       const skipped = listSkipsForWorkstream(db, workstreamId).some(
         (skip) => skip.kind !== SkipKind.Question,
       );
-      if (!skipped && unassumedQuestionOf(db, workstreamId) === undefined)
+      if (
+        !skipped &&
+        unassumedQuestionOf(db, workstreamId, getSession(db, sessionId).startedAt) === undefined
+      )
         return Promise.resolve({
           ok: false,
           message:

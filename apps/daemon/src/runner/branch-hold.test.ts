@@ -38,28 +38,24 @@ const curl: FakeStep = {
 const blocked: FakeStep = { do: 'mcp', tool: 'report_blocked', args: { reason: 'It needs it.' } };
 const turn: FakeStep = { do: 'turn_complete' };
 
+const firstCommit: FakeStep[] = [
+  {
+    do: 'tool',
+    toolName: 'Write',
+    input: { file_path: 'src/api/a.txt', content: 'a' },
+  },
+  {
+    do: 'mcp',
+    tool: 'commit',
+    args: { opId: 'op-held-0001', paths: ['src/api/a.txt'], message: 'work' },
+  },
+];
+
 /** A lane in a worktree project that commits one file, has a call skipped and reports blocked. */
-async function blockedLane(extra: readonly FakeStep[]) {
+async function blockedLane(extra: readonly FakeStep[], commits = true) {
   engine = await createTestEngine(
     {
-      Alpha: [
-        [
-          {
-            do: 'tool',
-            toolName: 'Write',
-            input: { file_path: 'src/api/a.txt', content: 'a' },
-          },
-          {
-            do: 'mcp',
-            tool: 'commit',
-            args: { opId: 'op-held-0001', paths: ['src/api/a.txt'], message: 'work' },
-          },
-          ...extra,
-          curl,
-          blocked,
-          turn,
-        ],
-      ],
+      Alpha: [[...(commits ? firstCommit : []), ...extra, curl, blocked, turn]],
     },
     { workspaceMode: 'worktree', delivery: 'pull_request', prTitlePrefix: 'feat(app)' },
   );
@@ -116,7 +112,7 @@ const recover = () =>
 // recovery; replaces a FAILED that rescues counted; no_claim=a lane-branch run's park (scheduler tests).
 describe('a run that reports itself blocked', () => {
   it('ends HELD on its branch and frees its claims once its tree is clean', async () => {
-    const { id, taskId, tip } = await blockedLane([]);
+    const { id, taskId, tip } = await blockedLane([], false);
     const before = tip();
     expect(getWorkstream(engine.store.db, id)).toMatchObject({
       state: 'HELD',
@@ -145,6 +141,15 @@ describe('a run that reports itself blocked', () => {
       nextAction: { kind: 'resume' },
     });
     expect(approvedCallKeys(engine.store.db, taskId)).toHaveLength(1);
+  });
+
+  it('keeps its claims while it has commits on its batch branch, even with a clean tree', async () => {
+    const { id } = await blockedLane([]);
+    const row = getWorkstreamRow(engine.store.db, id);
+    if (row.nextAction.kind !== 'held') throw new Error('not held');
+    const deps = { state: engine.state, git: createGit() };
+    expect(await yieldClaimsWhileWaiting(deps, id, row.nextAction.inboxId)).toBe(false);
+    expect(activeClaims(engine.store.db, id).length).toBeGreaterThan(0);
   });
 
   it('keeps its claims while a file is left uncommitted under them, through a restart', async () => {

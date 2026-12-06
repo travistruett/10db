@@ -31,7 +31,7 @@ export interface RunCommits {
 }
 
 /** The commits the run's sessions made through the commit tool. */
-function committedByRun(db: DbReader, row: WorkstreamRow): Set<string> {
+export function committedByRun(db: DbReader, row: WorkstreamRow): Set<string> {
   return new Set(
     listToolOpResults(db, row.id, McpToolName.Commit).flatMap((result) => {
       const parsed = McpToolOutputs.commit.safeParse(result);
