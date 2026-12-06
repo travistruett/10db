@@ -20,6 +20,7 @@ import {
   listBatches,
   listOpenByFoldKeyPrefix,
   listWorkstreams,
+  liveHeldCard,
   queuedCopyBatchIds,
   setAppSetting,
   type DbReader,
@@ -313,9 +314,19 @@ export function createStallSweep(deps: {
       .filter((card) => live.has(card.projectId))
       .map((card) => getInboxItem(db, card.id))
       .filter((card) => causeSymptomsOf(card.detail) !== null);
-    const heldHolding = listOpenByFoldKeyPrefix(db, HELD_CARD_KEY_PREFIX)
-      .filter((card) => live.has(card.projectId))
-      .map((card) => getInboxItem(db, card.id))
+    // A run held on its branch is waited on from its question, plan or check card as from its own
+    // held card, so each of those is pruned too.
+    const heldIds = new Set(
+      listOpenByFoldKeyPrefix(db, HELD_CARD_KEY_PREFIX)
+        .filter((card) => live.has(card.projectId))
+        .map((card) => card.id),
+    );
+    for (const run of listWorkstreams(db, { states: [WorkstreamState.Held] }).filter(inLive)) {
+      const card = liveHeldCard(db, run);
+      if (card !== null) heldIds.add(card.id);
+    }
+    const heldHolding = [...heldIds]
+      .map((id) => getInboxItem(db, id))
       .filter((card) => causeSymptomsOf(card.detail) !== null);
     if (attaching.length > 0 || holding.length > 0 || heldHolding.length > 0)
       deps.state.write((ctx) => {
