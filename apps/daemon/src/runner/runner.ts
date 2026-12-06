@@ -202,6 +202,7 @@ import {
   passAreasOf,
   passPageAreas,
   patchWorkstream,
+  setHandingOff,
   questionRoutesForTask,
   recordProfileOutcome,
   releaseClaim,
@@ -3378,7 +3379,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     const answered = getInboxItem(db, inboxId).answer !== null;
     opts.state.write((ctx) => {
       const current = getWorkstreamRow(ctx.tx, id).state;
-      if (current === S.Running || current === S.HandingOff)
+      if (current === S.Running)
         transitionWorkstream(ctx, id, {
           to: S.WaitingHuman,
           fence,
@@ -3424,15 +3425,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       );
       const card = question === undefined ? undefined : getInboxItem(ctx.tx, question.inboxId);
       if (question !== undefined && card?.answer != null) {
-        // The answer landed before the turn ended: it is delivered, not held. The state machine has no
-        // direct edge from a live turn to the queue; the run passes through the limit pause, never
-        // through a wait on the builder.
-        if (run.state === S.Running || run.state === S.HandingOff)
-          transitionWorkstream(ctx, id, {
-            to: S.PausedLimit,
-            fence,
-            reason: `answered ${card.id}`,
-          });
+        // The answer landed before the turn ended: it is delivered, not held.
         transitionWorkstream(ctx, id, {
           to: S.Queued,
           fence,
@@ -3491,7 +3484,7 @@ export function createRunner(opts: RunnerOptions): Runner {
 
   function requeue(id: WorkstreamId, ctl: Control, pausedFor: string, queuedFor: string): void {
     opts.state.write((ctx) => {
-      // The state machine has no shorter way back to the queue.
+      // Going back to the queue by way of PAUSED_LIMIT keeps the pause on the run's record.
       transitionWorkstream(ctx, id, { to: S.PausedLimit, fence: ctl.fence, reason: pausedFor });
       transitionWorkstream(ctx, id, { to: S.Queued, fence: ctl.fence, reason: queuedFor });
       clearLease(ctx, id);
@@ -3717,15 +3710,10 @@ export function createRunner(opts: RunnerOptions): Runner {
         );
         opts.state.write((ctx) => {
           transitionWorkstream(ctx, id, {
-            to: S.Recovering,
-            fence: ctl.fence,
-            reason: outcome.message.slice(0, 200),
-          });
-          transitionWorkstream(ctx, id, {
             to: S.Queued,
             fence: ctl.fence,
             patch: { nextAction, recoveryAttempts: attempts },
-            reason: 'retrying after a crash',
+            reason: `retrying after a crash: ${outcome.message.slice(0, 200)}`,
           });
           clearLease(ctx, id);
         });
@@ -3746,14 +3734,9 @@ export function createRunner(opts: RunnerOptions): Runner {
     const row = getWorkstreamRow(db, id);
     opts.state.write((ctx) => {
       transitionWorkstream(ctx, id, {
-        to: S.Recovering,
-        fence: ctl.fence,
-        reason: outcome.message.slice(0, 200),
-      });
-      transitionWorkstream(ctx, id, {
         to: S.Queued,
         fence: ctl.fence,
-        reason: 'waiting to start the session again',
+        reason: `waiting to start the session again: ${outcome.message.slice(0, 200)}`,
       });
       clearLease(ctx, id);
     });
@@ -5252,8 +5235,9 @@ export function createRunner(opts: RunnerOptions): Runner {
         st.waitTimer = null;
         opts.state.write((ctx) => {
           transitionWorkstream(ctx, id, {
-            to: st.handoffRequested ? S.HandingOff : S.Running,
+            to: S.Running,
             fence: ctl.fence,
+            patch: { handingOff: st.handoffRequested },
             reason: 'answered',
           });
         });
@@ -5769,8 +5753,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       st.handoffRequested = true;
       st.handoffCause = cause;
       opts.state.write((ctx) => {
-        if (getWorkstreamRow(ctx.tx, id).state === S.Running)
-          transitionWorkstream(ctx, id, { to: S.HandingOff, fence: ctl.fence, reason });
+        setHandingOff(ctx, id, ctl.fence, true, reason);
       });
     };
     /**
@@ -5833,12 +5816,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         case BandAction.Keep:
           opts.state.write((ctx) => {
             setKeepReason(ctx, session.id, why);
-            if (getWorkstreamRow(ctx.tx, id).state === S.HandingOff)
-              transitionWorkstream(ctx, id, {
-                to: S.Running,
-                fence: ctl.fence,
-                reason: 'kept its context',
-              });
+            setHandingOff(ctx, id, ctl.fence, false, 'kept its context');
           });
           st.handoffRequested = false;
           st.firmSent = false;
@@ -5977,16 +5955,14 @@ export function createRunner(opts: RunnerOptions): Runner {
                 patchWorkstream(ctx, id, ctl.fence, { nextAction: freshAction(ctx.tx, id) });
               const current = getWorkstreamRow(ctx.tx, id).state;
               if (current === S.Starting) {
-                transitionWorkstream(ctx, id, { to: S.Running, fence: ctl.fence });
                 // Asked to hand off before it reported starting: the board shows it handing off, not running.
-                if (st.handoffRequested)
-                  transitionWorkstream(ctx, id, {
-                    to: S.HandingOff,
-                    fence: ctl.fence,
-                    reason: 'asked to hand off while starting',
-                  });
-              } else if (current === S.HandingOff && !st.handoffRequested) {
-                transitionWorkstream(ctx, id, { to: S.Running, fence: ctl.fence });
+                transitionWorkstream(ctx, id, {
+                  to: S.Running,
+                  fence: ctl.fence,
+                  patch: { handingOff: st.handoffRequested },
+                });
+              } else if (!st.handoffRequested) {
+                setHandingOff(ctx, id, ctl.fence, false, 'no longer handing off');
               }
             });
             break;
@@ -8881,15 +8857,15 @@ export function createRunner(opts: RunnerOptions): Runner {
         for (const session of listSessions(ctx.tx, id))
           if (session.endedAt === null) endSession(ctx, session.id, 'stalled');
         transitionWorkstream(ctx, id, {
-          to: S.Recovering,
-          fence,
-          patch: { currentSessionId: null, gatePid: null, gatePidStart: null },
-          reason: 'no activity; restarting',
-        });
-        transitionWorkstream(ctx, id, {
           to: S.Queued,
           fence,
-          patch: { nextAction, recoveryAttempts: row.recoveryAttempts + 1 },
+          patch: {
+            currentSessionId: null,
+            gatePid: null,
+            gatePidStart: null,
+            nextAction,
+            recoveryAttempts: row.recoveryAttempts + 1,
+          },
           reason: 'restarted after it showed no activity',
         });
         clearLease(ctx, id);

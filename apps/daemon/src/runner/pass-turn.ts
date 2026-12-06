@@ -49,14 +49,14 @@ export function passOfWorkstream(db: DbReader, id: WorkstreamId): PassDto | unde
 }
 
 /** The states of a lane that has been granted and has not parked: its turn may not be open yet. */
-const LAUNCHED: ReadonlySet<WorkstreamState> = new Set([S.Starting, S.Running, S.HandingOff]);
+const LAUNCHED: ReadonlySet<WorkstreamState> = new Set([S.Starting, S.Running]);
 
 /** Moves the workstream to WAITING_HUMAN from wherever a turn of it can end. */
 function toWaitingHuman(ctx: WriteContext, id: WorkstreamId, fence: number | null): void {
   const { state } = getWorkstreamRow(ctx.tx, id);
   if (state === S.WaitingHuman) return;
   if (state === S.Starting) transitionWorkstream(ctx, id, { to: S.Running, fence });
-  else if (state !== S.Running && state !== S.HandingOff)
+  else if (state !== S.Running)
     throw new ConflictError(`Workstream ${id} is ${state}; its turn cannot end there`);
   transitionWorkstream(ctx, id, { to: S.WaitingHuman, fence, reason: 'the turn ended' });
 }

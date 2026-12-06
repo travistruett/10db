@@ -771,17 +771,6 @@ describe('watcher', () => {
     expect(flags().map((f) => f.body)).toEqual(['.git/hooks/pre-commit']);
   });
 
-  it('flags a step-end write inside the claim of a taken-over workstream', async () => {
-    const a = running('Alpha', ['api']);
-    const b = running('Beta', ['ui']);
-    state.write((ctx) =>
-      transitionWorkstream(ctx, b.workstream.id, { to: WorkstreamState.TakenOver, fence: null }),
-    );
-    touch('src/api/ok.ts');
-    touch('src/ui/b.tsx');
-    expect(await watcher.stepEnd(a.workstream.id)).toEqual(['src/ui/b.tsx']);
-  });
-
   // Value: protects=a run that paused on a wait, released its claims and went back to the queue keeps the
   // uncommitted files it wrote during its sessions as its own, while a write made after them is still carded;
   // fails_when=the watcher cards the paused run's own AGENTS.md note, or excuses the builder's later write;

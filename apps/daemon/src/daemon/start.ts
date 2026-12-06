@@ -3241,12 +3241,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     // The breaker's probes and pause own the card: paused and later runs have no start wait of their own.
     (outageBreaker.holds(accountId) ||
       listWorkstreamPlaces(state.db, {
-        states: [
-          WorkstreamState.Queued,
-          WorkstreamState.Starting,
-          WorkstreamState.Running,
-          WorkstreamState.Recovering,
-        ],
+        states: [WorkstreamState.Queued, WorkstreamState.Starting, WorkstreamState.Running],
         projectId,
       }).some((ws) => startWait(state.db, ws.id).waits > 0));
   const settleRecentlyLanded = (): void => {

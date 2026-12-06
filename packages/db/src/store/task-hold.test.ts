@@ -176,7 +176,7 @@ describe('holdTask', () => {
 
   it('refuses a queued run that was recovered or retried before it ran a session', () => {
     const { task, ws } = seedQueued('Recovered');
-    walk(ws.id, [S.Starting, S.Recovering, S.Queued]);
+    walk(ws.id, [S.Starting, S.Queued]);
     store.db.update(schema.workstreams).set({ recoveryAttempts: 1 }).run();
     expect(() => store.write((ctx) => holdTask(ctx, task.id))).toThrow(/has already run/);
   });

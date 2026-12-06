@@ -1,14 +1,16 @@
 import { endedOnBranch, type NextAction, type WorkstreamState } from '@10db/contracts';
 import { Badge } from '@mantine/core';
-import { STATE_COLORS, STATE_LABELS } from './workstream-state';
+import { HANDING_OFF_LABEL, STATE_COLORS, STATE_LABELS } from './workstream-state';
 
 /** A run held on its branch waits on the builder's answer, so it reads as waiting on you, not as idle. */
 export function StateBadge({
   state,
   nextAction,
+  handingOff = false,
 }: {
   readonly state: WorkstreamState;
   readonly nextAction?: NextAction;
+  readonly handingOff?: boolean;
 }) {
   const onBranch = nextAction !== undefined && endedOnBranch({ state, nextAction });
   return (
@@ -23,7 +25,7 @@ export function StateBadge({
       style={{ minWidth: 'max-content' }}
       styles={{ label: { overflow: 'visible', textOverflow: 'clip' } }}
     >
-      {onBranch ? 'Waits on You' : STATE_LABELS[state]}
+      {onBranch ? 'Waits on You' : handingOff ? HANDING_OFF_LABEL : STATE_LABELS[state]}
     </Badge>
   );
 }

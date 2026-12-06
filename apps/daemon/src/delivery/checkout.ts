@@ -38,7 +38,6 @@ export function lanesInProjectCheckout(db: DbReader, project: ProjectDto): numbe
   return listWorkstreams(db, { projectId: project.id }).filter(
     (w) =>
       (LANE_STATES.includes(w.state) ||
-        w.state === WorkstreamState.TakenOver ||
         (w.state === WorkstreamState.WaitingHuman && w.currentSessionId !== null)) &&
       checkoutOf(db, w) === project.repoPath,
   ).length;

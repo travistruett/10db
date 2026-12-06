@@ -9,7 +9,7 @@ import { findInAnyClaim } from './strays';
 export interface PassLane {
   readonly id: WorkstreamId;
   readonly title: string;
-  /** `RUNNING` or `HANDING_OFF`: its agent may be writing now. */
+  /** `RUNNING`: its agent may be writing now. */
   readonly working: boolean;
   readonly claims: readonly { readonly kind: ClaimKind; readonly name: string }[];
 }

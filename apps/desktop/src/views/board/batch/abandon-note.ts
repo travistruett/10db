@@ -18,7 +18,6 @@ export interface AbandonNote {
 function isLive(w: WorkstreamSummaryDto): boolean {
   return (
     LANE_STATES.includes(w.state) ||
-    w.state === WorkstreamState.TakenOver ||
     (w.state === WorkstreamState.WaitingHuman && w.currentSessionId !== null)
   );
 }

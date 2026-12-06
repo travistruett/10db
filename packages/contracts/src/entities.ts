@@ -1435,6 +1435,8 @@ export const WorkstreamDto = z.object({
   /** The batch it runs in; null in local delivery. */
   batchId: BatchId.nullable(),
   state: z.enum(WorkstreamState),
+  /** The running session was asked to hand off and has not yet; only a `RUNNING` run is ever handing off. */
+  handingOff: z.boolean().default(false),
   nextAction: NextAction,
   attempt: z.int(),
   recoveryAttempts: z.int(),
