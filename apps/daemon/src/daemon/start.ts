@@ -328,7 +328,13 @@ import {
   type DeliveryLimits,
   type PassCopyDeps,
   type PassOpenWithCopyDeps,
+  type SkipFollowUpDeps,
 } from '../delivery';
+import {
+  applyAssumptionAnswer,
+  settleClosedAssumptions,
+  startPendingChangeTasks,
+} from '../assumptions';
 import { createCopySetup } from '../copy-setup';
 import type { LogLevel } from '../env';
 import {
@@ -1524,6 +1530,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         return answerWatchpointCardBeforeShipper(ctx, item, answer, answerer);
       return watchpointHoldAnswers.onAnswerInWrite(ctx, item, answer, answerer);
     },
+    onAssumptionAnswer: (ctx, item, answer) =>
+      applyAssumptionAnswer(ctx, item, answer, () => {
+        startFollowUps();
+      }),
     onPlanAnswer: (ctx, item, answer) => {
       if (!runner) throw new RunnerNotStartedError('plan');
       return applyPlanAnswer(runner, ctx, item, answer);
@@ -4307,9 +4317,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
   });
   // A follow-up starts once its source lets it: looked at on every batch and run change, and now.
-  startFollowUps = skipFollowUpStarter({
+  const followUpDeps: SkipFollowUpDeps = {
     state,
     log: logger.child({ component: 'skip-follow-ups' }),
+    alsoStart: () => {
+      startPendingChangeTasks(followUpDeps);
+    },
     starts: {
       join: (projectId, taskId, batchId) => {
         services.startBatch(projectId, {
@@ -4322,11 +4335,23 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         services.startTask(taskId);
       },
     },
-  });
+  };
+  startFollowUps = skipFollowUpStarter(followUpDeps);
+  // An assumption whose card closed without settling it (answered before this ran, dismissed, withdrawn,
+  // cancelled) is settled once, at start-up and after each inbox change.
+  const settleAssumptions = (): void => {
+    try {
+      if (state.write((ctx) => settleClosedAssumptions(ctx))) startFollowUps();
+    } catch (error) {
+      logger.warn({ err: error }, 'could not settle assumptions');
+    }
+  };
   bus.subscribe((event) => {
     if (event.type === EventType.BatchUpdated || event.type === EventType.WorkstreamChanged)
       startFollowUps();
+    if (event.type === EventType.InboxChanged) settleAssumptions();
   });
+  settleAssumptions();
   startFollowUps();
   /** Starts a task 10db made for its own reasons, as the Board's Start does; a refusal leaves it on the Board. */
   const startOnItsOwn = (

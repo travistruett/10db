@@ -97,6 +97,7 @@ import {
   insertTrustGrant,
   applyWatchpointProposal,
   BUILDER_HANDLE,
+  assumptionOfCard,
 } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
@@ -803,6 +804,16 @@ export function createInboxService(deps: {
     answer: InboxAnswer,
   ): (() => void) | undefined;
   /**
+   * Settles the assumption a lane's question card carries, inside the write that records the answer
+   * (the builder's, a delegate's, or a stakeholder's from Slack). A function it returns runs once the
+   * write has committed; a card with no assumption returns null.
+   */
+  onAssumptionAnswer?(
+    ctx: WriteContext,
+    item: InboxItemDto,
+    answer: InboxAnswer,
+  ): (() => void) | null;
+  /**
    * Acts on an open Look card's answer as `onAcceptanceAnswer` does an acceptance card's. A card that holds a
    * pull request answers with what runs once that write has committed: arming it, or closing it.
    */
@@ -875,6 +886,15 @@ export function createInboxService(deps: {
       item.kind === InboxKind.Acceptance ||
       item.kind === InboxKind.Watchpoint
     ) {
+      return transition(item.id, [InboxState.Delivering], InboxState.Resolved);
+    }
+    // A lane's assumption card has no run waiting on it: its answer was settled when it was recorded.
+    if (
+      item.kind === InboxKind.Question &&
+      !waiters.has(item.id) &&
+      assumptionOfCard(deps.state.db, item.id)?.assumed != null
+    ) {
+      waiters.delete(item.id);
       return transition(item.id, [InboxState.Delivering], InboxState.Resolved);
     }
     const live = resolveWaiters ? waiters.get(item.id) : undefined;
@@ -1252,6 +1272,10 @@ export function createInboxService(deps: {
           afterCommit = deps.onAcceptanceAnswer?.(ctx, item, answer);
         if (item.kind === InboxKind.Watchpoint)
           afterCommit = deps.onWatchpointAnswer?.(ctx, item, answer, answerer);
+        if (item.kind === InboxKind.Question) {
+          const settled = deps.onAssumptionAnswer?.(ctx, item, answer);
+          if (settled) afterCommit = settled;
+        }
         // Parking ends the run, so no session is handed the answer: the card closes with it. It is
         // 10db's control over the run, not the builder's answer to the question, so it is no decision
         // either: the question and answer live only on the parked run's notice.
@@ -1343,6 +1367,7 @@ export function createInboxService(deps: {
           text: m.text.slice(0, 4000),
         })),
       });
+      let afterSettled: (() => void) | undefined;
       const answered = deps.state.write((ctx) => {
         const item = getInboxItem(ctx.tx, id);
         if (item.state !== InboxState.Open)
@@ -1359,8 +1384,11 @@ export function createInboxService(deps: {
           });
         }
         inTx(ctx, updated);
+        if (item.kind === InboxKind.Question)
+          afterSettled = deps.onAssumptionAnswer?.(ctx, updated, recorded) ?? undefined;
         return updated;
       });
+      afterSettled?.();
       // Their sessions park first, so each answer reaches the lane through the card and the resume.
       waiters.delete(id);
       deps.parkWaiting?.(id);

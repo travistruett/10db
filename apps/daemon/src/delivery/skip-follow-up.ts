@@ -54,6 +54,8 @@ export interface SkipFollowUpDeps {
   readonly state: StateStore;
   readonly starts: FollowUpStarts;
   readonly log: Logger;
+  /** Another kind of follow-up that starts in the same pass, so one guard keeps its own starts from nesting. */
+  readonly alsoStart?: () => void;
 }
 
 /**
@@ -119,6 +121,7 @@ export function skipFollowUpStarter(deps: SkipFollowUpDeps): () => void {
       do {
         pass.again = false;
         startPendingSkipFollowUps(deps);
+        deps.alsoStart?.();
         // Read through a call: a start inside the pass may have set it.
       } while (askedAgain());
     } finally {

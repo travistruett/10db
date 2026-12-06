@@ -1,3 +1,4 @@
+import { fileUnheldAnswers } from '../assumptions';
 import { z } from 'zod';
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -1839,6 +1840,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     // park), so no lane starts on its files meanwhile.
     if (laneBranchOf(row) === null) releaseClaims(ctx, id);
     clearLease(ctx, id);
+    fileUnheldAnswers(ctx, id);
   }
 
   /**
@@ -2012,6 +2014,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     withdrawFailedCard(ctx, row);
     releaseClaims(ctx, id);
     clearLease(ctx, id);
+    fileUnheldAnswers(ctx, id);
   }
 
   /**

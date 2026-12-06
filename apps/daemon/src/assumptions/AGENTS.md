@@ -10,3 +10,9 @@ What a lane assumed when it asked a question, and how the answer compared.
   one caller: a lane never waits, it records the option it goes ahead with and says how to undo it.
 - The row is one per card (`insertAssumption`): two asks folded into one card share it, which is why
   `ask_human` raises its card with `foldPerLane`.
+
+## Answers
+
+- `applyAssumptionAnswer` runs inside the write that records an answer (`onAssumptionAnswer` on the inbox service): the assumed option is `kept`; another option is `overridden` and files a change task; no assumption and the run already ended files it as `answered`; "Park the task" is `unanswered`.
+- A change task is a normal task started like a skip follow-up, in the source's batch, from the base, or after its pull request lands (`change-start.ts`, run in the follow-up starter's pass). A failed source gets it as a dependent.
+- `fileUnheldAnswers` runs when a run turns DONE or FAILED; `settleClosedAssumptions` runs at start and on each inbox change, and settles any open assumption whose card closed without it. Both are idempotent.
