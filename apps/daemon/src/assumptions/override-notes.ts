@@ -25,11 +25,19 @@ export function pendingOverrideNotes(db: DbReader, taskId: TaskId): string[] {
 
 /**
  * Records that an implement session that started at `startedAt` was told: each override answered at or
- * before that start stops being told again. One answered while the session ran waits for the next.
+ * before that start stops being told again. Only a session that made progress (finished its step or
+ * handed off) worked under the note; one that crashed, was refused, stopped or paused may never have
+ * read it, so it leaves the rows for the next session or the run's end. One answered while the session
+ * ran waits for the next.
  */
-export function markOverridesTold(ctx: WriteContext, taskId: TaskId, startedAt: string): void {
+export function markOverridesTold(
+  ctx: WriteContext,
+  taskId: TaskId,
+  session: { readonly startedAt: string; readonly progressed: boolean },
+): void {
+  if (!session.progressed) return;
   for (const row of pendingOverrides(ctx.tx, taskId)) {
-    if (row.answer === null || (row.answeredAt ?? '9') > startedAt) continue;
+    if (row.answer === null || (row.answeredAt ?? '9') > session.startedAt) continue;
     settleAssumption(ctx, row.id, {
       outcome: AssumptionOutcome.OverriddenTold,
       answer: row.answer,

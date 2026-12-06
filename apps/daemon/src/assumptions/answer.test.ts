@@ -188,7 +188,10 @@ describe('an override on a run that has not landed', () => {
     expect(notes.join('\n')).toContain('Redo what depended on it');
     expect(notes.join('\n')).toContain("The builder's words: keep the old migration");
     state.write((ctx) => {
-      markOverridesTold(ctx, ws.task.id, new Date(Date.now() + 1000).toISOString());
+      markOverridesTold(ctx, ws.task.id, {
+        startedAt: new Date(Date.now() + 1000).toISOString(),
+        progressed: true,
+      });
     });
     expect(pendingOverrideNotes(state.db, ws.task.id)).toEqual([]);
     expect(assumptionOfCard(state.db, card.id)?.outcome).toBe(AssumptionOutcome.OverriddenTold);
@@ -202,6 +205,25 @@ describe('an override on a run that has not landed', () => {
     endRun(ws.workstream.id);
     expect(state.write((ctx) => fileEndedOverrides(ctx))).toBe(false);
     expect(listTasks(state.db, ws.project.id)).toHaveLength(before);
+  });
+  it('leaves the row untold after a session that made no progress, and a cancel then files it', () => {
+    const { ws, card, before } = overriddenOnHeldRun();
+    state.write((ctx) => {
+      markOverridesTold(ctx, ws.task.id, {
+        startedAt: new Date(Date.now() + 1000).toISOString(),
+        progressed: false,
+      });
+    });
+    expect(assumptionOfCard(state.db, card.id)?.outcome).toBe(AssumptionOutcome.Overridden);
+    state.write((ctx) => {
+      transitionWorkstream(ctx, ws.workstream.id, {
+        to: WorkstreamState.Cancelled,
+        fence: null,
+        reason: 'test',
+      });
+    });
+    expect(state.write((ctx) => fileEndedOverrides(ctx))).toBe(true);
+    expect(listTasks(state.db, ws.project.id)).toHaveLength(before + 1);
   });
 });
 

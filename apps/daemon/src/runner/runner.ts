@@ -6627,7 +6627,10 @@ export function createRunner(opts: RunnerOptions): Runner {
       // An implement session has had the builder's overrides in its prompt: they stop repeating.
       const ran = getWorkstreamRow(ctx.tx, id);
       if (currentStep(ran).role === StepRole.Implement)
-        markOverridesTold(ctx, ran.taskId, getSession(ctx.tx, sessionId).startedAt);
+        markOverridesTold(ctx, ran.taskId, {
+          startedAt: getSession(ctx.tx, sessionId).startedAt,
+          progressed,
+        });
       patchWorkstream(ctx, id, ctl.fence, {
         currentSessionId: null,
         // Progress resets the crash count, so the limit counts consecutive failures (spec §5.4).
