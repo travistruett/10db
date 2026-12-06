@@ -24,3 +24,4 @@ export {
   type ChainTask,
 } from './verified';
 export { acceptanceBrief } from './review-brief';
+export { markByJudge, markByRules } from './criterion-marks';
