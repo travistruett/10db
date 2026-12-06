@@ -67,6 +67,7 @@ export * from './stream-ticket';
 export * from './ids';
 export * from './gate-check';
 export * from './gate-verdicts';
+export * from './landing-record';
 export * from './github';
 export * from './judge';
 export * from './model-sources';

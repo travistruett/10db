@@ -3,6 +3,7 @@ import { getBatch, getPass, getProject, passCopyFacts } from '@10db/db';
 import type { PassApps } from '../preview';
 import type { DeliveryContext } from './context';
 import { runPinnedTeardown, teardownRef } from './copy-retire';
+import { clearShipCheck } from './gate-fix';
 import { writeCopy } from './pass-copy-write';
 import { FINISHED, retireWorktree } from './worktree-cleanup';
 
@@ -83,5 +84,6 @@ export async function finishPassRetirement(ctx: DeliveryContext, passId: PassId)
     });
   ctx.state.write((w) => {
     writeCopy(w, passId, { state: PassCopyState.Gone });
+    clearShipCheck(w, pass.batchId);
   });
 }
