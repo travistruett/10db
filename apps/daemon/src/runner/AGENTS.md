@@ -55,3 +55,7 @@
   `docs/architecture/db-storage.md`.
 - A lane check's evidence `detail`: lane tip, base tip, `tree: null`; `landThenDone` records the landing (`laneLandingDetail`).
 - Three context or unasked hand-offs in a row with no changed file and no commit relax the next session; a fourth fails the run `HandoffLoop` (`noProgressMove`, from `handoffsOfStep`; progress is a new commit or changed files differing from the last).
+- A step that called `report_blocked` ends its turn `blocked` and its run HELD on its branch (`holdOnBranch`:
+  next action `held`, no session or lease; `decisions/2026-12-05-a-run-that-needs-the-builder-ends-holding-only-its-branch.md`).
+  An open question it assumed nothing for (`unassumedQuestionOf`) is its card, else `raiseHeldCard` raises one. Claims go
+  through `yieldClaimsWhileWaiting`, and recovery keeps the run and raises its card again.

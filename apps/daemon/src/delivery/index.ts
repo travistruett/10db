@@ -193,6 +193,7 @@ export { checkoutChanges, workstreamChanges } from './workstream-changes';
 export {
   diffOfRanges,
   filesOfCommits,
+  committedByRun,
   filesOfRanges,
   newestOwnCommit,
   ownChangedPaths,
@@ -219,11 +220,13 @@ export { resolveNode } from './node-binary';
 export { readNodePin } from './node-pin';
 export {
   applySkippedChoice,
+  approvableOf,
   closeFinishedSkippedCards,
   raiseSkippedCard,
   runSkippedCalls,
   SKIPPED_DETAIL,
   SkippedChoice,
+  skippedBody,
   sweepUnlistedRuns,
 } from './skipped-card';
 export { skipFollowUpStarter } from './skip-follow-up';

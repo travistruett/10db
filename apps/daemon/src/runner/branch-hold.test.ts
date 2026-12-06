@@ -1,0 +1,168 @@
+import { execFileSync } from 'node:child_process';
+import { realpathSync } from 'node:fs';
+import { join } from 'node:path';
+import { InboxKind } from '@10db/contracts';
+import {
+  activeClaims,
+  getWorkstream,
+  getWorkstreamRow,
+  insertBatch,
+  listInbox,
+  transitionBatch,
+} from '@10db/db';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createTestEngine, type TestEngine } from '../../test/engine';
+import { isolatedGitEnv, tempDir, waitFor } from '../../test/fixtures';
+import { createDeliveryJobs } from '../delivery';
+import { createGit } from '../git';
+import { silentLogger } from '../log';
+import { recoverOnStartup, systemProcesses } from '../recovery';
+import type { FakeScriptBook } from '../sessions';
+import { yieldClaimsWhileWaiting } from './claim-yield';
+
+type FakeStep = FakeScriptBook[string][number][number];
+
+let engine: TestEngine;
+let worktrees: { path: string; cleanup(): void };
+afterEach(async () => {
+  await engine.close();
+  worktrees.cleanup();
+});
+
+const curl: FakeStep = {
+  do: 'tool',
+  toolName: 'Bash',
+  input: { command: 'curl -s https://example.com' },
+};
+const blocked: FakeStep = { do: 'mcp', tool: 'report_blocked', args: { reason: 'It needs it.' } };
+const turn: FakeStep = { do: 'turn_complete' };
+
+const firstCommit: FakeStep[] = [
+  {
+    do: 'tool',
+    toolName: 'Write',
+    input: { file_path: 'src/api/a.txt', content: 'a' },
+  },
+  {
+    do: 'mcp',
+    tool: 'commit',
+    args: { opId: 'op-held-0001', paths: ['src/api/a.txt'], message: 'work' },
+  },
+];
+
+/** A lane in a worktree project that commits one file, has a call skipped and reports blocked. */
+async function blockedLane(extra: readonly FakeStep[], commits = true) {
+  engine = await createTestEngine(
+    {
+      Alpha: [[...(commits ? firstCommit : []), ...extra, curl, blocked, turn]],
+    },
+    { workspaceMode: 'worktree', delivery: 'pull_request', prTitlePrefix: 'feat(app)' },
+  );
+  worktrees = tempDir('branch-hold-worktree');
+  const path = join(worktrees.path, 'wt');
+  execFileSync('git', ['-C', engine.repoPath, 'worktree', 'add', '-q', '-b', 'batch/one', path], {
+    env: isolatedGitEnv(),
+    stdio: 'pipe',
+  });
+  const batch = engine.state.write((ctx) => {
+    const inserted = insertBatch(ctx, {
+      projectId: engine.project.id,
+      title: 'One task',
+      baseBranch: 'main',
+      worktreePath: realpathSync(path),
+    });
+    return transitionBatch(ctx, inserted.id, {
+      to: 'OPEN',
+      patch: { branch: 'batch/one', baseSha: 'x' },
+    });
+  });
+  const { workstream } = engine.addTask('Alpha', ['api'], [], undefined, batch.id);
+  engine.launch(workstream.id);
+  await engine.runner.idle();
+  const tip = () =>
+    execFileSync('git', ['-C', path, 'rev-parse', 'HEAD'], {
+      env: isolatedGitEnv(),
+      encoding: 'utf8',
+    }).trim();
+  return { id: workstream.id, tip };
+}
+
+const heldCards = () =>
+  listInbox(engine.store.db, { states: ['OPEN'] }).filter(
+    (i) => i.kind === InboxKind.Flag && i.title.startsWith('Needs you to go on'),
+  );
+
+const recover = () =>
+  recoverOnStartup({
+    state: engine.state,
+    inbox: engine.inbox,
+    git: createGit(),
+    processes: systemProcesses,
+    jobs: createDeliveryJobs(silentLogger),
+    clock: engine.clock,
+    maxRecoveryAttempts: 3,
+    logger: silentLogger,
+  });
+
+// Value: protects=a run that reports itself blocked ends HELD on one card with its branch intact, frees
+// its claims only when nothing uncommitted sits under them, and a restart keeps it so and charges it no
+// attempt; fails_when=the run fails as before (its work taken out, rescues counted), a held run hands
+// uncommitted files to another run, or a restart re-queues or fails it; why_new=core: claims and
+// recovery; replaces a FAILED that rescues counted; no_claim=a lane-branch run's park (scheduler tests).
+describe('a run that reports itself blocked', () => {
+  it('ends HELD on its branch and frees its claims once its tree is clean', async () => {
+    const { id, tip } = await blockedLane([], false);
+    const before = tip();
+    expect(getWorkstream(engine.store.db, id)).toMatchObject({
+      state: 'HELD',
+      currentSessionId: null,
+      failureKind: null,
+      recoveryAttempts: 0,
+      nextAction: { kind: 'held', cause: 'blocked' },
+    });
+    expect(getWorkstreamRow(engine.store.db, id).leaseOwner).toBeNull();
+    expect(heldCards()).toHaveLength(1);
+    expect(heldCards()[0]?.body).toContain('curl -s https://example.com');
+    await waitFor(() => activeClaims(engine.store.db, id).length === 0);
+
+    await recover();
+    expect(getWorkstreamRow(engine.store.db, id)).toMatchObject({
+      state: 'HELD',
+      recoveryAttempts: 0,
+    });
+    expect(heldCards()).toHaveLength(1);
+    expect(tip()).toBe(before);
+  });
+
+  it('keeps its claims while it has commits on its batch branch, even with a clean tree', async () => {
+    const { id } = await blockedLane([]);
+    const row = getWorkstreamRow(engine.store.db, id);
+    if (row.nextAction.kind !== 'held') throw new Error('not held');
+    const deps = { state: engine.state, git: createGit() };
+    expect(await yieldClaimsWhileWaiting(deps, id, row.nextAction.inboxId)).toBe(false);
+    expect(activeClaims(engine.store.db, id).length).toBeGreaterThan(0);
+  });
+
+  it('keeps its claims while a file is left uncommitted under them, through a restart', async () => {
+    const { id, tip } = await blockedLane([
+      { do: 'tool', toolName: 'Write', input: { file_path: 'src/api/left.txt', content: 'x' } },
+    ]);
+    const before = tip();
+    const row = getWorkstreamRow(engine.store.db, id);
+    expect(row.state).toBe('HELD');
+    const held = row.nextAction;
+    if (held.kind !== 'held') throw new Error('not held');
+    const deps = { state: engine.state, git: createGit() };
+    expect(await yieldClaimsWhileWaiting(deps, id, held.inboxId)).toBe(false);
+    expect(activeClaims(engine.store.db, id).length).toBeGreaterThan(0);
+
+    await recover();
+    expect(getWorkstreamRow(engine.store.db, id)).toMatchObject({
+      state: 'HELD',
+      recoveryAttempts: 0,
+    });
+    expect(activeClaims(engine.store.db, id).length).toBeGreaterThan(0);
+    expect(heldCards()).toHaveLength(1);
+    expect(tip()).toBe(before);
+  });
+});
