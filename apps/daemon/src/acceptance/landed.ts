@@ -350,7 +350,10 @@ export function createUnprovenMoves(
     },
     dropUnproven: (id) => {
       state.write((ctx) => {
-        const open = openUnprovenResults(ctx.tx, id).map((r) => r.criterion);
+        // A measurement 10db could not time reads unread, not unproven: Drop takes it off too, or the run never verifies.
+        const open = [...openUnprovenResults(ctx.tx, id), ...untimedAtLanding(ctx.tx, id)].map(
+          (r) => r.criterion,
+        );
         const chain: TaskId[] = followUpChainOf(ctx.tx, getWorkstreamRow(ctx.tx, id).taskId);
         for (const taskId of chain) dropTaskCriteria(ctx, taskId, open);
       });

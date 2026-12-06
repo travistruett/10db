@@ -349,9 +349,14 @@ describe('the sweep of changes that landed', () => {
     expect(sweep(untimed)).toEqual({ steps: 0, followUps: 0, cards: 1 });
     expect(sweep(untimed)).toEqual({ steps: 0, followUps: 0, cards: 0 });
     expect(unprovenCards()).toHaveLength(2);
-    expect(unprovenCards().some((c) => c.body.includes("10db can't time the full check"))).toBe(
-      true,
+    const untimedCard = unprovenCards().find((c) =>
+      c.body.includes("10db can't time the full check"),
     );
+    if (untimedCard === undefined) throw new Error('no untimed card');
+
+    // Drop takes the untimed measurement off the task, so the run is not left unverified for good.
+    inbox.answer(untimedCard.id, { choice: OutOfMovesChoice.Drop }, Answerer.Builder);
+    expect(getTask(state.db, other.id).acceptanceCriteria).toEqual([]);
   });
 
   it('still files a fix for a landed run whose last acceptance read was a send-back', () => {
