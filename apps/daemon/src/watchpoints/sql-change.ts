@@ -16,6 +16,9 @@ function statementsOf(lines: readonly string[]): string[] | null {
     if (two === '--') {
       const end = text.indexOf('\n', i);
       i = end < 0 ? text.length : end;
+    } else if (text.startsWith('/*!', i) || text.startsWith('/*+', i)) {
+      // A MySQL executable comment or a hint is code, not a comment.
+      return null;
     } else if (two === '/*') {
       const end = text.indexOf('*/', i + 2);
       // A comment that opens another is nested in some dialects, where its end is not the first `*/`.

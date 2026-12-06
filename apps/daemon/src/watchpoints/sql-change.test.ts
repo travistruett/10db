@@ -63,6 +63,11 @@ describe('classifySql', () => {
       'CREATE TABLE t (a int);\n/* /* */ DROP TABLE y; */',
       Unknown,
     ],
+    [
+      'an executable comment holding a drop',
+      'CREATE TABLE t (a int);\n/*! DROP TABLE y */;',
+      Unknown,
+    ],
     ['a bracketed identifier', 'CREATE TABLE [t] (a int);', Unknown],
     ['an additive and a risky statement', 'CREATE TABLE a (id text);\nDROP TABLE b;', Risky],
   ])('%s is %s', (_name, sql, want) => {
