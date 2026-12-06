@@ -35,6 +35,7 @@ async function load(file: string): Promise<Project> {
 
 const daemon = await load('vitest.config.ts');
 const delivery = await load('vitest.delivery.config.ts');
+const isolated = await load('vitest.isolated.config.ts');
 const DEFAULT_EXCLUDE = ['**/node_modules/**', '**/dist/**'];
 
 /** Whether a project runs the file (relative to apps/daemon): it matches an include and no exclude. */
@@ -51,7 +52,7 @@ describe('the daemon test projects', () => {
   it('run every daemon test file exactly once', () => {
     expect(files.length).toBeGreaterThan(100);
     const wrong = files.filter(
-      (file) => [daemon, delivery].filter((p) => runs(p, file)).length !== 1,
+      (file) => [daemon, isolated, delivery].filter((p) => runs(p, file)).length !== 1,
     );
     expect(wrong).toEqual([]);
   });
