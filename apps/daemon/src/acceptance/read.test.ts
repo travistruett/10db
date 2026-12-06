@@ -190,7 +190,7 @@ describe('a criterion that asks for a measurement', () => {
         product: null,
         firstFloor: 0.8,
         secondFloor: 0.7,
-        measurements: { report },
+        measurements: { report, ownedScope: null },
       });
     expect(verdicts(read(`Done: ${spawns}, and ${quarter}.`))).toEqual(['not_met', 'not_met']);
     const out = read(

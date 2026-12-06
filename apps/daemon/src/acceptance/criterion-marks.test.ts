@@ -7,8 +7,16 @@ import {
   type VerifierCapabilities,
 } from './criterion-marks';
 
-const WITH_CHECKS: VerifierCapabilities = { pullRequestChecks: true, judgeReady: true };
-const NO_CHECKS: VerifierCapabilities = { pullRequestChecks: false, judgeReady: true };
+const WITH_CHECKS: VerifierCapabilities = {
+  pullRequestChecks: true,
+  judgeReady: true,
+  ownedScope: null,
+};
+const NO_CHECKS: VerifierCapabilities = {
+  pullRequestChecks: false,
+  judgeReady: true,
+  ownedScope: null,
+};
 
 const placed = (criterion: string, caps = WITH_CHECKS): string | null => {
   const mark = markByRules(criterion, caps);
@@ -66,7 +74,11 @@ describe('revalidateMarks', () => {
   const fresh = 'The title is trimmed before it is saved';
   const hands = 'The app opens on a real device without a crash';
   const judged = markByJudge(fresh, { product: 0.9 }, 0.7);
-  const NO_JUDGE: VerifierCapabilities = { pullRequestChecks: true, judgeReady: false };
+  const NO_JUDGE: VerifierCapabilities = {
+    pullRequestChecks: true,
+    judgeReady: false,
+    ownedScope: null,
+  };
 
   it('keeps the judge only while one is ready, and says what changed', () => {
     const none = revalidateMarks([judged], [fresh], NO_JUDGE);

@@ -67,8 +67,8 @@
 - Pure, and injected into sizing by `daemon/start.ts` (`classifyCriteria`), since sizing never imports `acceptance/`.
   `markByRules` places a criterion by the closed tables, first match wins: a `deferredProof` pull-request-checks
   criterion (10db reads the checks when the project delivers by pull request, else the builder after landing), a
-  `Later` one (builder, after landing), an `Unprovable` one (nobody), one that `asksForMeasurement` (the judge reads
-  the lane's record during the run; no measure is owned by 10db yet, so there is no `ten_db_measures` row), one that
+  `Later` one (builder, after landing), an `Unprovable` one (nobody), one that `ownedMeasureOf` names for the project (`ten_db_measures`, at
+  landing), one that `asksForMeasurement` (the judge reads the lane's record during the run), one that
   `proofNeedsHands` (builder, QA checklist). Null leaves the criterion to the judge.
 - `markByJudge` reads the three answers the sizing service asks before any change exists (`judgeable_<n>`,
   `desk_<n>`, `product_<n>`; `criteria_kind` decision): `product >= floor` is the builder during the run; `desk >=
@@ -95,6 +95,17 @@ floor` with `judgeable < floor` is the builder after landing; anything else, a m
   unless this attempt's build report records it (`measurementOf`): a `Measurement: <criterion>` line, then `Values`
   (with a digit), `Method` and `Where`. `Not measured: <reason>` is not met with that reason. Either takes the
   ordinary unproven path below. The judge log records the judge's own answer (`measurements: null`).
+- A criterion is 10db's to time (`ownedMeasureOf`) only where 10db can: a local-delivery project with a gate and a recorded
+  check (`ownedScopeOf`: the last landing's check names its phases), and words that bound the gate itself or a phase
+  of that check (`gateBoundOf`, a closed table; `decisions/2026-12-05-10db-measures-the-check-at-landing.md`).
+  Anything else, a pull-request project included, stays on the lane path above. `readAcceptance` reads an owned one
+  `unread` with `OWNED_MEASURE_NOTE`, so it never sends a run back and `isVerified` stays false; `unreadProvable`
+  skips results carrying that note. `settleRun` writes one `atLanding` acceptance row per landing (`readAtLanding`):
+  the last read copied with its `reviewFollows` and `sentBack`, each owned result replaced by `ownedMeasureMet` (met,
+  not met, or unread with a setup-health note when the check, its phases or the phase is missing). Any measurement
+  still open then (owned and not met, or lane-measured and unproven) opens one card for the run and landed commit
+  (`measuredCardKey`) listing every open check, and files no fix task. Unread raises nothing. `landingCredited` is
+  the one rule the night report asks.
 - The build, Review and QA briefings give that record's shape for such criteria (`briefing/prompts.ts`
   `measurementSection`), and the pull request shows what was recorded (`delivery/pr-measurements.ts`).
 
