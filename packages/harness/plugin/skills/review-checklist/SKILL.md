@@ -21,8 +21,8 @@ severe first. Skip praise.
   flag or export only a test uses. Reject a test of merges, pushes, worktrees, migrations,
   recovery, sandboxes, guards, permissions or claims below the level exercising the real thing.
 - **Test cost:** a commit that adds a test has a value card (protects, fails_when, why_new,
-  no_claim). Put a new non-core test, a duplicate or a missing card in `followUps` to cut
-  or fix. None rejects the change.
+  no_claim). Record a new non-core test, a duplicate or a missing card as a `blocking: false`
+  finding to cut or fix. None rejects the change.
 - **Style:** names say what things are, comments say what and why, no dead code, no
   `utils` grab-bags, no new dependency without a reason.
 - **Secrets:** no tokens, keys or personal data in code, logs or fixtures.

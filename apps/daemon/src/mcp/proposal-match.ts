@@ -17,7 +17,7 @@ import {
 } from '@10db/db';
 import { fenced, type Judge } from '../judge';
 import type { Logger } from '../log';
-import { wordOverlap } from './follow-up-match';
+import { wordOverlap } from './word-overlap';
 
 /** What a lane's new-task proposal repeats, as the judge was sure enough to say. */
 export type ProposalRepeat =
