@@ -5,7 +5,7 @@ import {
   type NightReportAssumption,
   type NightReportCardLine,
 } from '@10db/contracts';
-import type { NightReportInputs } from '@10db/db';
+import type { MorningInputs } from '@10db/db';
 
 // The sections of the report that answer "what do I need to do this morning": what the lanes assumed, what is
 // waiting on the builder, what only their hands can fix, what was skipped, and what each account paid for.
@@ -30,23 +30,24 @@ const NO_PLAN_LIMIT_KINDS: ReadonlySet<string> = new Set([
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
-export function morningSections(inputs: NightReportInputs): MorningSections {
+export function morningSections(inputs: MorningInputs): MorningSections {
   const names = new Map<string, string>();
   for (const p of inputs.projects) names.set(p.id, p.name);
   const nameOf = (id: string): string => names.get(id) ?? id;
   return {
     assumptions: inputs.assumptions.map((a) => ({
       project: nameOf(a.projectId),
+      taskId: a.taskId,
       question: a.question,
       assumed: a.assumed,
       outcome: a.outcome,
     })),
     decisionsNeeded: inputs.openAsks
       .filter((a) => a.owns !== BuilderOwns.YourHands)
-      .map((a) => ({ project: nameOf(a.projectId), title: a.title })),
+      .map((a) => ({ project: nameOf(a.projectId), title: a.title, inboxItemId: a.id })),
     setupHealth: inputs.openAsks
       .filter((a) => a.owns === BuilderOwns.YourHands)
-      .map((a) => ({ project: nameOf(a.projectId), title: a.title })),
+      .map((a) => ({ project: nameOf(a.projectId), title: a.title, inboxItemId: a.id })),
     skipped: inputs.cards
       .filter((c) => c.foldKey?.startsWith(SKIPPED_FOLD_PREFIX) === true)
       .map((c) => ({ project: nameOf(c.projectId), title: c.title })),

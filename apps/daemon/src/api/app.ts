@@ -211,6 +211,7 @@ import {
   SessionsSettingsPatch,
   CapacitySettingsInput,
   NightReportQuery,
+  ReportQuery,
   TicketScope,
   EventTicketDto,
   PairRequest,
@@ -3557,6 +3558,12 @@ export function createApp(deps: ApiDeps) {
       validator('query', (value): NightReportQuery => NightReportQuery.parse(value)),
       async (c) => c.json(await deps.services.nightReport(c.req.valid('query'))),
     )
+    .get(
+      '/report',
+      validator('query', (value): ReportQuery => ReportQuery.parse(value)),
+      (c) => c.json(deps.services.report(c.req.valid('query'))),
+    )
+    .post('/report/read', (c) => c.json(deps.services.markReportRead()))
     .get('/settings/sessions', (c) => c.json(deps.services.sessionsSettings()))
     .put(
       '/settings/sessions',

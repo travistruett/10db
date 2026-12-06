@@ -630,6 +630,7 @@ import {
 } from '../sandbox';
 import { createFolderHold } from '../folder-hold';
 import { createNightReportService, NIGHT_ENDS_HOUR } from '../night-report';
+import { createReportService } from '../report';
 import { createStatusService } from '../status';
 import { createAdmission, createQueueWaits, createScheduler, type Scheduler } from '../scheduler';
 import {
@@ -1605,10 +1606,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     log: logger,
     dir: join(opts.dataDir, 'night-reports'),
     machineLaneCap: () => capacitySettings(state.db).machineLaneCap,
-    notice: (input) => {
-      inbox.notice(input);
-    },
   });
+  const report = createReportService({ state, clock });
   // Holds that pause work and end by themselves show as a line in the app's header, not as Inbox cards.
   const status = createStatusService({
     clock,
@@ -4224,6 +4223,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     gateSlots,
     status,
     nightReport,
+    report,
     systemCheck: () =>
       opts.systemCheck
         ? opts.systemCheck({ git: gitBin, gh: ghBin }, () =>
