@@ -61,6 +61,6 @@ describe('authoringPrompts', () => {
       ['pricing', 3, 5],
       [null, 2, 5],
     ]);
-    expect(out[0]?.line).toContain('Product about pricing questions');
+    expect(out[0]?.line).toContain('Product questions about pricing');
   });
 });

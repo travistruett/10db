@@ -21,7 +21,7 @@ interface Tally {
 function lineOf(t: Tally): string {
   const category = t.category.charAt(0).toUpperCase() + t.category.slice(1);
   const about = t.topic === null ? '' : ` about ${t.topic}`;
-  return `${category}${about} questions went another way than the lane guessed ${String(t.overridden)} of ${String(t.answered)} times in ${String(OVERRIDE_WINDOW_DAYS)} days: say what you want in the task.`;
+  return `${category} questions${about} went another way than the lane guessed ${String(t.overridden)} of ${String(t.answered)} times in ${String(OVERRIDE_WINDOW_DAYS)} days: say what you want in the task.`;
 }
 
 /**
