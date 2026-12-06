@@ -1,9 +1,9 @@
 import {
   BatchState,
   DecisionRule,
-  QueueWaitKind,
   WorkstreamState,
   type BatchId,
+  type InboxItemId,
   type ProjectId,
   type TaskId,
   type WorkstreamDto,
@@ -11,10 +11,13 @@ import {
 } from '@10db/contracts';
 import {
   getAppSetting,
+  endedPrerequisites,
+  getInboxItem,
   getWorkstreamRow,
   isRuleAsking,
   listActiveProjects,
   listBatches,
+  listOpenByFoldKeyPrefix,
   listWorkstreams,
   queuedCopyBatchIds,
   setAppSetting,
@@ -26,8 +29,12 @@ import type { StateStore } from '../events';
 import {
   cardsResolvedByEvent,
   causeFor,
+  causeSymptomsOf,
+  FAILED_CARD_KEY_PREFIX,
   flagCard,
+  openFailedCardFor,
   planAttach,
+  pruneCause,
   resolveStaleCards,
   SymptomKind,
   type InboxService,
@@ -238,27 +245,47 @@ export function createStallSweep(deps: {
       }
       queued.push({ run, title: run.taskTitle, wait });
     }
-    // A queued run waiting on a failed task whose failure card is open is listed on that card, and raises
-    // no Stuck card of its own, nor feeds a batch's.
+    // A run waiting on a failed task whose failure card is open is listed on that card, and raises no
+    // Stuck card of its own, nor feeds a batch's. What waits is read from the store: a restart, or a wait
+    // the scheduler shows as something else, changes nothing.
     const attaching: { readonly projectId: ProjectId; readonly symptom: Symptom }[] = [];
     const attachedKeys = new Set<string>();
-    const unattached = queued.filter(({ run, title, wait }) => {
-      const symptom: Symptom = {
-        kind: SymptomKind.Stuck,
-        foldKey: runStallKey(run.id),
-        line: title,
-        dependencyRunId:
-          wait.kind === QueueWaitKind.Dependency ? (wait.on?.workstreamId ?? null) : null,
-      };
-      const plan = planAttach(db, run.projectId, symptom);
-      if (plan === null) return true;
-      attachedKeys.add(symptom.foldKey);
-      if (plan.changed) attaching.push({ projectId: run.projectId, symptom });
-      return false;
-    });
-    if (attaching.length > 0)
+    const attachedRuns = new Set<WorkstreamId>();
+    const waitingOnCard = new Map<InboxItemId, Set<string>>();
+    for (const projectId of live) {
+      for (const ended of endedPrerequisites(db, projectId)) {
+        if (ended.ended !== 'failed' || ended.failedRunId === null) continue;
+        const failed = getWorkstreamRow(db, ended.failedRunId);
+        const card = openFailedCardFor(db, failed);
+        if (card === undefined) continue;
+        const keys = waitingOnCard.get(card.id) ?? new Set<string>();
+        waitingOnCard.set(card.id, keys);
+        for (const waiting of ended.waiting) {
+          const symptom: Symptom = {
+            kind: SymptomKind.Stuck,
+            foldKey: runStallKey(waiting.runId),
+            line: waiting.title,
+            dependencyRunId: ended.failedRunId,
+          };
+          keys.add(symptom.foldKey);
+          attachedKeys.add(symptom.foldKey);
+          attachedRuns.add(waiting.runId);
+          if (planAttach(db, projectId, symptom)?.changed === true)
+            attaching.push({ projectId, symptom });
+        }
+      }
+    }
+    const unattached = queued.filter(({ run }) => !attachedRuns.has(run.id));
+    // A line whose task stopped waiting goes off its card; the last one takes the answers with it.
+    const holding = listOpenByFoldKeyPrefix(db, FAILED_CARD_KEY_PREFIX)
+      .filter((card) => live.has(card.projectId))
+      .map((card) => getInboxItem(db, card.id))
+      .filter((card) => causeSymptomsOf(card.detail) !== null);
+    if (attaching.length > 0 || holding.length > 0)
       deps.state.write((ctx) => {
         for (const { projectId, symptom } of attaching) causeFor(ctx, projectId, symptom);
+        for (const card of holding)
+          pruneCause(ctx, getInboxItem(ctx.tx, card.id), waitingOnCard.get(card.id) ?? new Set());
       });
     const active = listWorkstreams(db, {
       states: [WorkstreamState.Starting, WorkstreamState.Running, WorkstreamState.Verifying],
