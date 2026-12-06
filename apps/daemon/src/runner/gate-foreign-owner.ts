@@ -30,12 +30,9 @@ export type GateHoldOf = (id: WorkstreamId) => readonly string[] | null;
 const WRITING: readonly WorkstreamState[] = [
   WorkstreamState.Starting,
   WorkstreamState.Running,
-  WorkstreamState.HandingOff,
   WorkstreamState.WaitingHuman,
   WorkstreamState.Held,
   WorkstreamState.PausedLimit,
-  WorkstreamState.Recovering,
-  WorkstreamState.TakenOver,
 ];
 
 /** What a queued run does next when it was sent back to its own files. */

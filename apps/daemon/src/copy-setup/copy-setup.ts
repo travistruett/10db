@@ -137,7 +137,6 @@ const LANE_OVER: readonly WorkstreamState[] = [
   WorkstreamState.Held,
   WorkstreamState.Failed,
   WorkstreamState.Cancelled,
-  WorkstreamState.TakenOver,
 ];
 
 /** The build tools whose targets read the copy's variables from the environment. */

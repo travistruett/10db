@@ -8,6 +8,7 @@ import { E2E_DATA, E2E_DIR, E2E_REPO, E2E_TOKEN } from './paths';
 import { daemonUrl } from './daemon-url';
 import { expectAccessible } from './expect-accessible';
 import { test } from './routed-test';
+import { selectProject } from './select-project';
 
 const Runs = z.array(z.object({ id: z.string(), taskTitle: z.string() }));
 const Changes = z.object({ commits: z.array(z.string()) });
@@ -107,6 +108,9 @@ async function chooseAction(page: Page, actions: Locator, item: string): Promise
 
 test.describe.configure({ mode: 'serial' });
 
+// The `e2e` project the first test makes; the knowledge test, which runs after it, opens on it.
+let loopProjectId = '';
+
 test('runs a task from the UI to verified done, and a reload loses nothing', async ({
   page,
   request,
@@ -176,6 +180,8 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     },
   });
   expect(recorded.ok()).toBe(true);
+  loopProjectId = projectId;
+  await selectProject(page, projectId);
   await page.goto('/board');
 
   // A new project starts with an Icebox column for parked work. While it is empty it is folded to a rail.
@@ -1072,7 +1078,7 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await chooseScope(page, 'All Projects');
 
   // Capacity: this Mac's cores and memory, a suggestion under each limit, and Gates at Once saved on blur.
-  // The specs after this one share the daemon, so it goes back to one gate.
+  // The specs after this one share the daemon, so it goes back to the default of two gates.
   await page
     .getByRole('navigation', { name: 'Settings sections' })
     .getByRole('link', { name: 'Capacity', exact: true })
@@ -1080,18 +1086,18 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await expect(page.getByText(/^\d+ cores · \d+ GB$/)).toBeVisible();
   await expect(page.getByText(/^Suggested for this Mac: \d+$/)).toHaveCount(2);
   const gatesAtOnce = page.getByRole('textbox', { name: 'Gates at Once' });
-  await expect(gatesAtOnce).toHaveValue('1');
+  await expect(gatesAtOnce).toHaveValue('2');
   const savedGates = async (): Promise<number> =>
     Capacity.parse(
       await (await request.get(`${daemonUrl}/settings/capacity`, { headers: authHeader })).json(),
     ).gateSlots;
+  await gatesAtOnce.fill('3');
+  await gatesAtOnce.blur();
+  await expect.poll(savedGates).toBe(3);
+  await page.screenshot({ path: resolve(E2E_DIR, 'capacity-gates.png') });
   await gatesAtOnce.fill('2');
   await gatesAtOnce.blur();
   await expect.poll(savedGates).toBe(2);
-  await page.screenshot({ path: resolve(E2E_DIR, 'capacity-gates.png') });
-  await gatesAtOnce.fill('1');
-  await gatesAtOnce.blur();
-  await expect.poll(savedGates).toBe(1);
 
   await open(page, 'Board');
   // The new column is empty, so the Board folds it to a rail.
@@ -1141,6 +1147,7 @@ test('records, edits, retires and withdraws knowledge, and a reload loses nothin
   page,
 }) => {
   // The loop test left the `e2e` project and one decision in it.
+  await selectProject(page, loopProjectId);
   await page.goto('/board');
   await open(page, 'Knowledge');
   await expectAccessible(page, 'knowledge, principles, dark');

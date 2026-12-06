@@ -174,17 +174,13 @@ function signOffBlocked(db: DbReader, task: TaskDto): string | null {
       return 'its run failed';
     case WorkstreamState.Cancelled:
       return 'its run was cancelled';
-    case WorkstreamState.TakenOver:
-      return 'the builder took its session over';
     case WorkstreamState.Queued:
     case WorkstreamState.Held:
     case WorkstreamState.Starting:
     case WorkstreamState.Running:
-    case WorkstreamState.HandingOff:
     case WorkstreamState.Verifying:
     case WorkstreamState.WaitingHuman:
     case WorkstreamState.PausedLimit:
-    case WorkstreamState.Recovering:
     case WorkstreamState.Done:
       return null;
   }

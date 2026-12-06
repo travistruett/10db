@@ -702,7 +702,6 @@ describe('finishSignOff', () => {
       { from: 'QUEUED', path: [] },
       { from: 'HELD', path: [S.Held] },
       { from: 'PAUSED_LIMIT', path: [S.Starting, S.PausedLimit] },
-      { from: 'RECOVERING', path: [S.Starting, S.Recovering] },
       { from: 'STARTING', path: [S.Starting] },
       { from: 'VERIFYING', path: [S.Starting, S.Verifying] },
     ]) {
@@ -712,12 +711,8 @@ describe('finishSignOff', () => {
     }
   });
 
-  it('refuses a run whose session is live or taken over, and writes nothing', () => {
-    for (const { from, path } of [
-      { from: 'RUNNING', path: [S.Starting, S.Running] },
-      { from: 'HANDING_OFF', path: [S.Starting, S.Running, S.HandingOff] },
-      { from: 'TAKEN_OVER', path: [S.Starting, S.Running, S.TakenOver] },
-    ]) {
+  it('refuses a run whose session is live, and writes nothing', () => {
+    for (const { from, path } of [{ from: 'RUNNING', path: [S.Starting, S.Running] }]) {
       const run = runIn(path);
       expect
         .soft(() => {

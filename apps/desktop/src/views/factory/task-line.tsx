@@ -29,17 +29,12 @@ export function doing(ws: RunWithSteps): string {
       return endedOnBranch(ws) ? 'Waits on you' : 'Held, not in the queue';
     case S.PausedLimit:
       return 'Paused until the usage limit resets';
-    case S.Recovering:
-      return 'Recovering';
-    case S.TakenOver:
-      return 'In your terminal';
     case S.Done:
       return 'Done';
     case S.Cancelled:
       return 'Cancelled';
     case S.Starting:
     case S.Running:
-    case S.HandingOff:
     case S.Verifying: {
       const held = heldWords(ws.wait);
       if (held !== null) return held;
@@ -92,10 +87,7 @@ export function TaskLine({
   const running =
     run !== undefined &&
     heldWords(run.wait) === null &&
-    (run.state === S.Running ||
-      run.state === S.Starting ||
-      run.state === S.Verifying ||
-      run.state === S.HandingOff)
+    (run.state === S.Running || run.state === S.Starting || run.state === S.Verifying)
       ? run
       : undefined;
   const step = running?.steps[running.stepIndex];

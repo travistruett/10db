@@ -1,4 +1,8 @@
-import { e2ePorts } from './ports';
+import { E2E_WORKERS, WORKER_INDEX } from './paths';
+import { e2eWorkerPorts } from './ports';
 
-/** The E2E daemon's origin; the runner and its workers read the same ports. */
-export const daemonUrl = `http://127.0.0.1:${String((await e2ePorts(process.env)).daemon)}`;
+const ports = (await e2eWorkerPorts(process.env, E2E_WORKERS))[WORKER_INDEX];
+if (ports === undefined) throw new Error(`No ports for worker ${String(WORKER_INDEX)}`);
+
+/** This worker's daemon origin; the runner and its workers read the same ports. */
+export const daemonUrl = `http://127.0.0.1:${String(ports.daemon)}`;

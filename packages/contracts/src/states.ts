@@ -6,13 +6,10 @@ export const WorkstreamState = {
   Held: 'HELD',
   Starting: 'STARTING',
   Running: 'RUNNING',
-  HandingOff: 'HANDING_OFF',
   Verifying: 'VERIFYING',
   Done: 'DONE',
   WaitingHuman: 'WAITING_HUMAN',
   PausedLimit: 'PAUSED_LIMIT',
-  Recovering: 'RECOVERING',
-  TakenOver: 'TAKEN_OVER',
   Failed: 'FAILED',
   Cancelled: 'CANCELLED',
 } as const;

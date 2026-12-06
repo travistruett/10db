@@ -226,13 +226,10 @@
                   "HELD",
                   "STARTING",
                   "RUNNING",
-                  "HANDING_OFF",
                   "VERIFYING",
                   "DONE",
                   "WAITING_HUMAN",
                   "PAUSED_LIMIT",
-                  "RECOVERING",
-                  "TAKEN_OVER",
                   "FAILED",
                   "CANCELLED"
                 ]

@@ -135,6 +135,7 @@ import {
 } from './cards';
 import { allCheckouts, projectAtCheckout } from './checkout';
 import { returnCheckout } from './checkout-return';
+import { tellRevertedRun } from './carried-run';
 import { keptRevertOf, settleLeftOutCards } from './left-out-settle';
 import { shipAnywayRefusal } from './second-review';
 import { resolveShipCards } from './stale-cards';
@@ -3028,7 +3029,11 @@ export function createShipper(deps: ShipperDeps): Shipper {
             .map((m) => m.id),
         );
         for (const { run, shas: own, covered, coveredBy, prior } of commits) {
-          if (gone.has(run.id)) continue;
+          if (gone.has(run.id)) {
+            // Answered while its commits were reverted: it goes on without them, and is told.
+            if (revert !== null && own.length > 0) tellRevertedRun(w, run.id, revert);
+            continue;
+          }
           const says = endedOnBranch(run) ? heldLeftOutNotices : leftOutNotices;
           setWorkstreamNotice(
             w,
@@ -3857,7 +3862,6 @@ export function createShipper(deps: ShipperDeps): Shipper {
       const running = all.filter(
         (w) =>
           LANE_STATES.includes(w.state) ||
-          w.state === WorkstreamState.TakenOver ||
           (w.state === WorkstreamState.WaitingHuman && w.currentSessionId !== null) ||
           deps.isRunning(w.id),
       );

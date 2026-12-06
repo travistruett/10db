@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "10f4d821-67dc-4bb4-960e-d8d6df6287e2",
+  "id": "b382f564-ae14-468f-84a4-4fd8c739d4ea",
   "prevId": "fd811342-7e19-458a-8f80-3250e8d24a80",
   "tables": {
     "aa_models": {
@@ -3989,20 +3989,6 @@
         },
         "fold_key": {
           "name": "fold_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "tier": {
-          "name": "tier",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "decider": {
-          "name": "decider",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -14516,6 +14502,14 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "handing_off": {
+          "name": "handing_off",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
         },
         "next_action": {
           "name": "next_action",
