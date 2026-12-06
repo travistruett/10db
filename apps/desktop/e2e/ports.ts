@@ -2,7 +2,6 @@ import { createServer, type Server } from 'node:net';
 import { z } from 'zod';
 
 const Port = z.coerce.number().int().min(1).max(65535);
-const PortEnv = z.object({ E2E_DAEMON_PORT: Port.optional(), E2E_UI_PORT: Port.optional() });
 
 export interface E2ePorts {
   readonly daemon: number;
@@ -29,35 +28,55 @@ function portOf(server: Server): number {
   return address.port;
 }
 
-/** Ports the OS reports free; both are held until both are known, so they differ. */
-async function freePorts(): Promise<E2ePorts> {
-  const [daemon, ui] = await Promise.all([listenOnFreePort(), listenOnFreePort()]);
-  const ports = { daemon: portOf(daemon), ui: portOf(ui) };
-  await Promise.all([daemon, ui].map((s) => new Promise((resolve) => s.close(resolve))));
+/** Ports the OS reports free; all are held until all are known, so they differ. */
+async function freePorts(count: number): Promise<number[]> {
+  const servers = await Promise.all(Array.from({ length: count }, listenOnFreePort));
+  const ports = servers.map(portOf);
+  await Promise.all(servers.map((s) => new Promise((resolve) => s.close(resolve))));
   return ports;
 }
 
+/** The first worker's variables keep the plain names; the others carry their index. */
+function variableNames(index: number): { daemon: string; ui: string } {
+  const suffix = index === 0 ? '' : `_${String(index)}`;
+  return { daemon: `E2E_DAEMON_PORT${suffix}`, ui: `E2E_UI_PORT${suffix}` };
+}
+
 /**
- * The daemon and UI ports of one E2E run, so parallel gates in separate worktrees don't share fixed
- * ports. A port another process takes between this probe and the server's bind fails the run at
- * startup.
- * `E2E_DAEMON_PORT` and `E2E_UI_PORT` fix them for debugging; otherwise free ports are chosen. Either
- * way they are written back to `env`: Playwright's workers load the config again and inherit the
- * runner's environment, so they read the same ports instead of choosing new ones.
+ * The daemon and UI ports of every worker of one E2E run, so parallel gates in separate worktrees, and
+ * the workers of one run, don't share ports. A port another process takes between this probe and the
+ * server's bind fails the run at startup.
+ * `E2E_DAEMON_PORT` and `E2E_UI_PORT` (with `_1`, `_2` ... for later workers) fix them for debugging;
+ * otherwise free ports are chosen. Either way they are written back to `env`: Playwright's workers load
+ * the config again and inherit the runner's environment, so they read the same ports instead of choosing
+ * new ones.
  */
-export async function e2ePorts(env: NodeJS.ProcessEnv): Promise<E2ePorts> {
+export async function e2eWorkerPorts(env: NodeJS.ProcessEnv, count: number): Promise<E2ePorts[]> {
   // `VAR=` means unset, as it does for the daemon's own environment.
   const present = Object.fromEntries(Object.entries(env).filter(([, value]) => value !== ''));
-  const fixed = PortEnv.parse(present);
-  const chosen =
-    fixed.E2E_DAEMON_PORT !== undefined && fixed.E2E_UI_PORT !== undefined
-      ? { daemon: fixed.E2E_DAEMON_PORT, ui: fixed.E2E_UI_PORT }
-      : await freePorts();
-  const ports = {
-    daemon: fixed.E2E_DAEMON_PORT ?? chosen.daemon,
-    ui: fixed.E2E_UI_PORT ?? chosen.ui,
+  const indexes = Array.from({ length: count }, (_, index) => index);
+  const fixed = indexes.map((index) => {
+    const names = variableNames(index);
+    return z
+      .object({ [names.daemon]: Port.optional(), [names.ui]: Port.optional() })
+      .transform((parsed) => ({ daemon: parsed[names.daemon], ui: parsed[names.ui] }))
+      .parse(present);
+  });
+  const missing = fixed.reduce(
+    (sum, one) => sum + Number(one.daemon === undefined) + Number(one.ui === undefined),
+    0,
+  );
+  const chosen = missing === 0 ? [] : await freePorts(missing);
+  const next = (): number => {
+    const port = chosen.shift();
+    if (port === undefined) throw new PortError('No free port was chosen');
+    return port;
   };
-  env['E2E_DAEMON_PORT'] = String(ports.daemon);
-  env['E2E_UI_PORT'] = String(ports.ui);
-  return ports;
+  return fixed.map((one, index) => {
+    const ports = { daemon: one.daemon ?? next(), ui: one.ui ?? next() };
+    const names = variableNames(index);
+    env[names.daemon] = String(ports.daemon);
+    env[names.ui] = String(ports.ui);
+    return ports;
+  });
 }
