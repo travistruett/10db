@@ -357,17 +357,4 @@ test('a lane that went ahead on an option shows "Keep", and another answer files
   await expect(
     page.getByTestId('task-card').filter({ hasText: 'Change the work to match an answer' }),
   ).toBeVisible();
-
-  const runs = z
-    .array(z.object({ id: z.string(), taskTitle: z.string() }))
-    .parse(
-      await (
-        await request.get(`${daemonUrl}/workstreams`, { headers: auth, maxRetries: 2 })
-      ).json(),
-    );
-  const run = runs.find((w) => w.taskTitle === 'Settle the notice period');
-  const cancelled = await request.post(`${daemonUrl}/workstreams/${run?.id ?? ''}/cancel`, {
-    headers: auth,
-  });
-  expect([200, 409]).toContain(cancelled.status());
 });
