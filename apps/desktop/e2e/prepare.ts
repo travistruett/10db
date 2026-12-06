@@ -3,7 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DESKTOP_DIR, E2E_DATA, E2E_DIR, E2E_REPO } from './paths';
 
-// The phone app the share listener serves (`/app/`), which the phone flow in inbox.spec.ts opens.
+// The phone app the share listener serves (`/app/`), which the phone flow in inbox-phone.spec.ts opens.
 execFileSync('pnpm', ['--filter', '@10db/desktop', 'build:app'], {
   cwd: DESKTOP_DIR,
   stdio: 'inherit',
