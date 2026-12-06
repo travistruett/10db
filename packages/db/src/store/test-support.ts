@@ -143,6 +143,14 @@ function openMigrated(path: string): TendbDatabase {
   return db;
 }
 
+/**
+ * Writes a migrated database to `path`, as a copy of the template when there is one. A daemon started
+ * on the file finds nothing pending and skips migrating, as every restart does.
+ */
+export function writeMigratedDatabase(path: string): void {
+  openMigrated(path).$client.close();
+}
+
 // `close` is a property, not a method, so tests can destructure it (typescript-eslint `unbound-method`).
 export function createTestStore(clock?: () => Date): { store: Store; close: () => void } {
   const dir = mkdtempSync(join(tmpdir(), '10db-store-'));
