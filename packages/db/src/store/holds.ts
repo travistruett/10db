@@ -1,12 +1,16 @@
 import {
   ConflictError,
+  EventType,
   isTerminal,
   WorkstreamState,
   type TaskId,
   type WorkstreamDto,
+  type WorkstreamId,
 } from '@10db/contracts';
+import { and, eq, sql } from 'drizzle-orm';
+import * as schema from '../schema';
 import { getTask } from './tasks';
-import type { WriteContext } from './store';
+import type { DbReader, WriteContext } from './store';
 import { getWorkstream, latestWorkstreamOf, transitionWorkstream } from './workstreams';
 
 /** Who held a run, as the state change records it and the task's Blocked reason says it. */
@@ -60,4 +64,28 @@ export function resumeTask(ctx: WriteContext, taskId: TaskId): WorkstreamDto {
     fence: null,
     reason: 'started again by the builder',
   });
+}
+
+/** The reason a run's move into HELD records when it ended on a block it could not go on past. */
+export const HELD_BLOCKED_REASON = 'held: blocked';
+/** The reason it records when it ended on a question that only the builder can answer. */
+export const HELD_ONE_WAY_DOOR_REASON = 'held: one_way_door';
+
+/** Whether the run was ever held for being blocked: its move into HELD says so for good. */
+export function wasHeldBlocked(db: DbReader, id: WorkstreamId): boolean {
+  return (
+    db
+      .select({ seq: schema.events.seq })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.entityType, 'workstream'),
+          eq(schema.events.entityId, id),
+          eq(schema.events.type, EventType.WorkstreamChanged),
+          sql`json_extract(${schema.events.data}, '$.reason') = ${HELD_BLOCKED_REASON}`,
+        ),
+      )
+      .limit(1)
+      .get() !== undefined
+  );
 }

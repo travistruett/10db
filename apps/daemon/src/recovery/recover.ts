@@ -204,7 +204,9 @@ export async function recoverOnStartup(opts: {
               getWorkstreamRow(ctx.tx, ws.id),
               held.cause === 'one_way_door'
                 ? `The question "${card.title}" was withdrawn before it was answered.`
-                : 'The run stopped and reported it was blocked.',
+                : // The reason is the closed card's first paragraph; its skips are listed again.
+                  (card.body.split('\n\n')[0] ?? 'The run stopped and reported it was blocked.'),
+              true,
             );
             patchWorkstream(ctx, ws.id, null, {
               nextAction: { ...held, cause: 'blocked', inboxId: raised.id },
