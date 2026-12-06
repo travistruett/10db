@@ -128,7 +128,14 @@ export {
 export { createFailedRestarts } from './restart';
 export { CopyJournalMissingError, copyIdForBatch } from './copy-id';
 export { finalCheck, stepCheck } from './local-check';
-export { fileFlakyTests, flakeNote, rerunFlaky, type FlakyTest } from './flaky-tests';
+export {
+  failedTestsOf,
+  fileFlakyTests,
+  flakeNote,
+  rerunFlaky,
+  type FlakyTest,
+} from './flaky-tests';
+export { passesUnderQuarantine, quarantinedFiles } from './quarantine';
 export { prBody } from './pr-text';
 export { watchpointHitsOf } from './watchpoint-hits';
 export {

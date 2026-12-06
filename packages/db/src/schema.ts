@@ -370,6 +370,8 @@ export const projects = sqliteTable('projects', {
   /** The rigor a task gets when nothing else sets one. */
   defaultRigor: text('default_rigor').$type<Rigor>().notNull().default('standard'),
   budgetCeiling: real('budget_ceiling'),
+  /** Flakes at which a vitest file is set aside in 10db's own checks; null never. */
+  flakeQuarantineAfter: integer('flake_quarantine_after'),
   /** Dollars of 10db's own work a day on a metered account before new sessions of it wait. */
   autoCeilingUsd: real('auto_ceiling_usd').notNull().default(10),
   /** Share of a plan's limit 10db's own work may use in a day before new sessions of it wait. */

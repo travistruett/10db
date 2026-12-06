@@ -51,7 +51,7 @@ function safeTestFile(file: string): boolean {
  * carry. Null otherwise (a lint, typecheck or drift failure, a log 10db can't read, an odd path), and
  * then the failure is as it ever was.
  */
-async function failedTestsOf(checkout: string, output: string): Promise<FlakyTest[] | null> {
+export async function failedTestsOf(checkout: string, output: string): Promise<FlakyTest[] | null> {
   const steps = await readGateFailures(checkout, output);
   if (steps.length === 0) return null;
   const found: FlakyTest[] = [];
@@ -117,9 +117,9 @@ function flakeEntries(tests: readonly FlakyTest[], source: TaskDto): string {
 /** Heads each flake after a file's first in its task's description, which is how they are counted. */
 const FLAKED_AGAIN = 'Flaked again';
 
-/** How many checks the file has flaked in once the one being filed is added to `description`. */
-function flakesWithThisOne(description: string): number {
-  return description.split('\n').filter((line) => line.startsWith(FLAKED_AGAIN)).length + 2;
+/** How many checks the file has flaked in, by its task's `description`; a fresh task counts 1. */
+export function flakeCountOf(description: string): number {
+  return description.split('\n').filter((line) => line.startsWith(FLAKED_AGAIN)).length + 1;
 }
 
 /**
@@ -150,7 +150,7 @@ export function fileFlakyTests(
       });
       continue;
     }
-    const count = String(flakesWithThisOne(existing.description));
+    const count = String(flakeCountOf(existing.description) + 1);
     patchTask(ctx, existing.id, {
       description: `${existing.description}\n\n${FLAKED_AGAIN} (${count} times so far):\n${flakeEntries(flakes, source)}`,
     });

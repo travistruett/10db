@@ -804,7 +804,7 @@ describe('runner', () => {
       const commands: string[] = [];
       const started: TaskId[] = [];
       engine = await createTestEngine(
-        { Alpha: [[turn]], Beta: [[turn]] },
+        { Alpha: [[turn]], Beta: [[turn]], 'Fix flaky test file src/a.test.ts': [[turn], [turn]] },
         { gateCommand: 'make check-changed' },
         {
           gate: {
@@ -860,6 +860,34 @@ describe('runner', () => {
       expect(flaky[0]?.description).toContain('Beta');
       expect(flaky[0]?.boardColumnId).toBeNull();
       expect(started).toEqual([flaky[0]?.id]);
+    });
+
+    it('passes a check red only in a quarantined file, noted on the evidence and with no rerun, except in that file’s own fix run', async () => {
+      const { commands } = await flakyEngine(1);
+      const fixTitle = 'Fix flaky test file src/a.test.ts';
+      const fix = engine.addTask(fixTitle);
+      engine.state.write((ctx) => {
+        patchTask(ctx, fix.task.id, {
+          description: 'Flaked once.\n\nFlaked again (2 times so far):',
+        });
+        patchProject(ctx, engine.project.id, { flakeQuarantineAfter: 2 });
+      });
+      const other = engine.addTask('Alpha');
+      engine.launch(other.workstream.id);
+      await engine.runner.idle();
+
+      expect(commands).toEqual(['make check-changed']);
+      expect(ws(other.workstream.id)).toMatchObject({ state: 'DONE', attempt: 0 });
+      const [evidence] = listEvidence(engine.store.db, other.workstream.id);
+      expect(evidence).toMatchObject({
+        exitCode: 0,
+        detail: { quarantined: ['src/a.test.ts'] },
+      });
+      expect(evidence?.summary).toContain('passed: only quarantined test files failed');
+
+      engine.launch(fix.workstream.id);
+      await engine.runner.idle();
+      expect(ws(fix.workstream.id)).toMatchObject({ state: 'QUEUED', attempt: 1 });
     });
 
     it('is a real failure when the rerun fails too: the attempt is counted, a fix is queued, and no task is filed', async () => {

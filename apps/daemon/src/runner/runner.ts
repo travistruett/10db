@@ -338,6 +338,9 @@ import {
   MIGRATIONS_HAZARD,
   projectAtCheckout,
   rerunFlaky,
+  failedTestsOf,
+  passesUnderQuarantine,
+  quarantinedFiles,
   otherTasksRuns,
   copyIdForBatch,
   CopyJournalMissingError,
@@ -7559,10 +7562,26 @@ export function createRunner(opts: RunnerOptions): Runner {
     // as a failure: a loaded Mac makes tests time out, and a fix session cannot repair that. A rerun
     // that passes lets the step go on with no attempt used; one that fails is the failure it was.
     let flaky: readonly FlakyTest[] = [];
+    let quarantined: readonly string[] = [];
     // The full command's own run: a rerun of failing files passes in seconds and says nothing of
     // how long the command takes, so the event below records this one.
     const fullRun = result;
     if (result.exitCode !== 0 && !result.timedOut && !result.aborted && !gateAbort.signal.aborted) {
+      // Under the project's flake policy, a check red only in set-aside test files passes with no rerun.
+      const failing = await failedTestsOf(checkout, result.tail);
+      const setAside = quarantinedFiles(opts.state.db, project, row);
+      if (failing !== null && passesUnderQuarantine(failing, setAside)) {
+        quarantined = [...new Set(failing.map((t) => t.file))];
+        result = { ...result, exitCode: 0 };
+      }
+    }
+    if (
+      quarantined.length === 0 &&
+      result.exitCode !== 0 &&
+      !result.timedOut &&
+      !result.aborted &&
+      !gateAbort.signal.aborted
+    ) {
       const outcome = await rerunFlaky({
         checkout,
         output: result.tail,
@@ -7695,7 +7714,12 @@ export function createRunner(opts: RunnerOptions): Runner {
       exitCode: result.exitCode,
       // The step's record names every test that failed once and passed on rerun, so the note on them
       // stays outside what a gate summary caps.
-      summary: flaky.length > 0 ? `${flakeNote(flaky)}\n\n${output}` : output,
+      summary:
+        quarantined.length > 0
+          ? `passed: only quarantined test files failed: ${quarantined.join(', ')}\n\n${output}`
+          : flaky.length > 0
+            ? `${flakeNote(flaky)}\n\n${output}`
+            : output,
       logPath: result.logPath,
       commitShas,
       // What the full check judged: a lane's check reads the folder's files on top of the base, so it
@@ -7709,7 +7733,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         timedOut: fullRun.timedOut,
         phases: phasesOf(fullRun.tail),
         flaky: [...new Set(flaky.map((t) => t.file))],
-        quarantined: [],
+        quarantined: [...quarantined],
       },
     };
     // The base line the gate stood on, and the base-red card this run gates in the turn of, if any

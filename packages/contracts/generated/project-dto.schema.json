@@ -299,6 +299,18 @@
         "null"
       ]
     },
+    "flakeQuarantineAfter": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "autoCeilingUsd": {
       "type": "number"
     },
@@ -626,6 +638,7 @@
     "humanWaitMinutes",
     "defaultRigor",
     "budgetCeiling",
+    "flakeQuarantineAfter",
     "autoCeilingUsd",
     "autoCeilingShare",
     "autoCeilingSessions",
