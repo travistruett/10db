@@ -7,7 +7,7 @@ export {
   type GateSlotFacts,
   UNSTARTED_EXIT,
 } from './gate-runner';
-export { admitGate, gateCostOf, type GateCost, type MachineLoad } from './gate-admission';
+export { admitGate, gateCostOf, type GateCost } from './gate-admission';
 export { gateHoldReason } from './gate-hold-rule';
 export { gateLogDir, heldGateLogPath, nextGateRun, noteGateHeld } from './gate-log';
 export {
