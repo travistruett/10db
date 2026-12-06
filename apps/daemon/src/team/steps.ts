@@ -1,5 +1,6 @@
 import {
   ConflictError,
+  Delivery,
   BatchState,
   EvidenceKind,
   InvalidError,
@@ -281,7 +282,8 @@ function revertStillOn(
  * the revert (a second Retry of a run that committed nothing tells the session once more). A step
  * before the first implement step (a plan or plan review) restarts as usual with a note that says
  * only what happened, and the implement step gets the full note when the run enters it
- * (`actionEntering`). A parked task, or a workstream a newer one replaced, is not retried. In a batch it may retry
+ * (`actionEntering`). A parked task, or a workstream a newer one replaced, is not retried, nor is a run with no batch
+ * once its project delivers by pull request (it would wait for a batch for ever; a fresh start makes one). In a batch it may retry
  * only while the batch is OPEN or FAILED, and a FAILED batch reopens (batch delivery spec §4), except
  * a worktree batch: it stays FAILED until delivery has made its worktree whole and reopens it. A run
  * left out of the batch's pull request (Ship without it) stops being left out in the same write.
@@ -321,6 +323,12 @@ export function retryWorkstream(
       `Retry waits for the follow-up "${followUp.title}": remove it, or let it finish.`,
     );
   const batch = row.batchId ? getBatch(state.db, row.batchId) : null;
+  // Pull-request work launches only in an open batch, so a run made before the project delivered by
+  // pull request would wait for ever: a fresh start puts the task in a batch.
+  if (batch === null && getProject(state.db, task.projectId).delivery === Delivery.PullRequest)
+    throw new ConflictError(
+      `${task.title} ran before its project delivered by pull request, so its run has no batch to ship in; start the task again to run it in one`,
+    );
   const copy = batch ? getLocalCopy(state.db, batch.id) : null;
   // A landing that may have written the builder's folder takes no new run until a Retry of its batch settles it.
   if (batch && copy !== null && isLivePromoting(copy))
