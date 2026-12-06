@@ -219,6 +219,30 @@ export async function recoverOnStartup(opts: {
       report.parked.push(ws.id);
       continue;
     }
+    // A run held for the builder's approval of its plan keeps its card the same way, charged no attempt.
+    if (row.state === S.Held && row.nextAction.kind === 'plan_approval') {
+      const card = opts.state.write((ctx) => {
+        const kept =
+          livePlanCard(ctx.tx, ws.id) ??
+          raisePlanApproval(ctx, {
+            workstreamId: ws.id,
+            projectId: project.id,
+            taskTitle: getTask(ctx.tx, row.taskId).title,
+            plan: planOf(row),
+          });
+        patchWorkstream(ctx, ws.id, null, {
+          nextAction: { kind: 'plan_approval', inboxId: kept.id },
+        });
+        return kept;
+      });
+      opts.logger.info(
+        { workstreamId: ws.id, inboxId: card.id },
+        'still waiting for the builder to approve the plan',
+      );
+      await yieldClaimsWhileWaiting(opts, ws.id, card.id).catch(() => false);
+      report.parked.push(ws.id);
+      continue;
+    }
     if (KEEP_STATE.has(row.state)) continue;
     // A STARTING run's session never reported started in this launch (its `started` event moves it to
     // RUNNING), so the restart cost it nothing. Queued, held and paused runs kept their state above.
@@ -275,30 +299,6 @@ export async function recoverOnStartup(opts: {
       });
       opts.logger.info({ workstreamId: ws.id, inboxId }, 'still held on a red base branch');
       await yieldClaimsWhileWaiting(opts, ws.id, inboxId).catch(() => false);
-      report.parked.push(ws.id);
-      continue;
-    }
-    // Work that waits for the builder's approval of its plan keeps its card the same way.
-    if (waiting && row.nextAction.kind === 'plan_approval') {
-      const card = opts.state.write((ctx) => {
-        const kept =
-          livePlanCard(ctx.tx, ws.id) ??
-          raisePlanApproval(ctx, {
-            workstreamId: ws.id,
-            projectId: project.id,
-            taskTitle: getTask(ctx.tx, row.taskId).title,
-            plan: planOf(row),
-          });
-        patchWorkstream(ctx, ws.id, null, {
-          nextAction: { kind: 'plan_approval', inboxId: kept.id },
-        });
-        return kept;
-      });
-      opts.logger.info(
-        { workstreamId: ws.id, inboxId: card.id },
-        'still waiting for the builder to approve the plan',
-      );
-      await yieldFolderWhileWaiting(opts, ws.id).catch(() => false);
       report.parked.push(ws.id);
       continue;
     }

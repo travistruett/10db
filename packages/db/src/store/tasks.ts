@@ -1156,7 +1156,8 @@ function holdReasons(
   const reasons = new Map(changes.flatMap((c) => (c.reason === null ? [] : [[c.id, c.reason]])));
   // A run that ended holding only its branch says which card it waits on.
   for (const run of runs) {
-    if (run?.state !== WorkstreamState.Held || run.nextAction.kind !== 'held') continue;
+    if (run?.state !== WorkstreamState.Held) continue;
+    if (run.nextAction.kind !== 'held' && run.nextAction.kind !== 'plan_approval') continue;
     const card = db
       .select({ title: schema.inboxItems.title })
       .from(schema.inboxItems)

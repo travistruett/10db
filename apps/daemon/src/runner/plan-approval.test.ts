@@ -75,7 +75,7 @@ describe('parking a task for the builder to approve its plan', () => {
     const [card] = openPlanCards();
     expect(openPlanCards()).toHaveLength(1);
     expect(ws(workstream.id)).toMatchObject({
-      state: 'WAITING_HUMAN',
+      state: 'HELD',
       currentSessionId: null,
       stepIndex: 1,
       nextAction: { kind: 'plan_approval', inboxId: card?.id },
@@ -186,7 +186,7 @@ describe('a row with Plan and no Plan Review', () => {
     await runWhileQueued(workstream.id);
     const [card] = openPlanCards();
     expect(ws(workstream.id)).toMatchObject({
-      state: 'WAITING_HUMAN',
+      state: 'HELD',
       stepIndex: 0,
       nextAction: { kind: 'plan_approval', inboxId: card?.id },
     });
@@ -345,7 +345,7 @@ describe('sending the plan back', () => {
     expect(second?.id).not.toBe(first.id);
     expect(second?.body).toContain('PLAN 2');
     expect(ws(workstream.id)).toMatchObject({
-      state: 'WAITING_HUMAN',
+      state: 'HELD',
       nextAction: { kind: 'plan_approval', inboxId: second?.id },
     });
     expect(planCards().map((c) => c.state)).toEqual(['RESOLVED', 'OPEN']);

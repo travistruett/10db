@@ -137,6 +137,14 @@ test('a Critical task waits for the plan to be approved, then builds and finishe
   // nested-interactive; the card beside them is scanned.
   await expectAccessible(page, 'inbox, plan card');
 
+  // A held run holds no lane: the board says what the task waits on.
+  await page.goto('/board');
+  await expect(
+    page.getByText(`Waits on your answer to Plan ready for you to approve: ${title}`).first(),
+  ).toBeVisible();
+  await openPage(page, '/inbox', projectId);
+  await openPlanCard(page, title, planText);
+
   await page.getByRole('button', { name: 'Start Building', exact: true }).click();
   await expect(page.getByRole('main').getByText(planText)).toBeHidden();
 

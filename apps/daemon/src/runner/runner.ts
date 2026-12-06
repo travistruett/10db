@@ -1704,6 +1704,18 @@ export function createRunner(opts: RunnerOptions): Runner {
   function raiseHeldAgain(id: WorkstreamId, error: unknown): void {
     opts.state.write((ctx) => {
       const row = getWorkstreamRow(ctx.tx, id);
+      if (row.state === S.Held && row.nextAction.kind === 'plan_approval') {
+        // A plan run stays held on a new plan card; the old one closed with the answer.
+        const card = raisePlanApproval(ctx, {
+          workstreamId: id,
+          projectId: row.projectId,
+          taskTitle: getTask(ctx.tx, row.taskId).title,
+          plan: planOf(row),
+          reason: `Your answer could not carry this task on: ${error instanceof Error ? error.message : String(error)}`,
+        });
+        patchWorkstream(ctx, id, null, { nextAction: { kind: 'plan_approval', inboxId: card.id } });
+        return;
+      }
       if (row.state !== S.Held || row.nextAction.kind !== 'held') return;
       const card = raiseHeldCard(
         ctx,
@@ -2802,17 +2814,18 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
-   * Inside the write that ends the planning steps: one `plan` card with the plan, the workstream waiting on
-   * it with no session and no lease, its claims kept. Build starts from the builder's answer (`approvePlan`).
+   * Inside the write that ends the planning steps: one `plan` card with the plan, the run held on its branch
+   * with no session and no lease (`holdOnBranch`: its lane frees at once, its claims yield after the commit).
+   * Build starts from the builder's answer (`approvePlan`).
    */
-  function parkForPlanApproval(
+  function holdForPlanApproval(
     ctx: WriteContext,
     id: WorkstreamId,
     fence: number | null,
     row: WorkstreamRow,
     steps: WorkstreamStep[],
     why: { readonly reason: string; readonly owns: BuilderOwns },
-  ): void {
+  ): AfterCommit {
     const card = raisePlanApproval(ctx, {
       workstreamId: id,
       projectId: row.projectId,
@@ -2821,17 +2834,11 @@ export function createRunner(opts: RunnerOptions): Runner {
       reason: why.reason,
       owns: why.owns,
     });
-    transitionWorkstream(ctx, id, {
-      to: S.WaitingHuman,
-      fence,
-      patch: {
-        steps,
-        nextAction: { kind: 'plan_approval', inboxId: card.id },
-        currentSessionId: null,
-      },
-      reason: 'waiting for the builder to approve the plan',
+    patchWorkstream(ctx, id, fence, { steps });
+    return holdOnBranch({ state: opts.state, git: opts.git, logger: opts.logger }, ctx, id, fence, {
+      next: { kind: 'plan_approval', inboxId: card.id },
+      reason: 'waiting on its branch for the builder to approve the plan',
     });
-    clearLease(ctx, id);
   }
 
   /**
@@ -2934,32 +2941,33 @@ export function createRunner(opts: RunnerOptions): Runner {
    * The approval of a parked plan: the steps are planned again on the project's account, as at every step
    * boundary, and the step after the plan starts.
    */
-  function approvePlanAdvance(ctx: WriteContext, parked: WorkstreamRow): void {
+  function approvePlanAdvance(ctx: WriteContext, parked: WorkstreamRow): AfterCommit {
     const row = withCurrentPlan(ctx.tx, parked.id, getProject(ctx.tx, parked.projectId).accountId);
     const to = row.stepIndex + 1;
     const next = row.steps[to];
     if (!next) throw new ConflictError(`Workstream ${row.id} has no step to start after its plan`);
-    transitionWorkstream(ctx, row.id, {
-      to: S.Queued,
-      fence: null,
-      patch: {
-        steps: advanceSteps(row.steps, row.stepIndex, to, entryFor(ctx, row.id)),
-        stepIndex: to,
-        // The plan send-backs were the builder's; Build starts with its whole gate budget.
-        attempt: 0,
-        nextAction: actionEntering(ctx, row, to),
-        model: next.model,
-        effort: next.effort,
-      },
-      reason: 'the builder approved the plan',
+    // The step moves while the run is still held; `requeueHeld` then queues it in place or carries it.
+    patchWorkstream(ctx, row.id, null, {
+      steps: advanceSteps(row.steps, row.stepIndex, to, entryFor(ctx, row.id)),
+      stepIndex: to,
+      model: next.model,
+      effort: next.effort,
     });
-    clearLease(ctx, row.id);
     ctx.emit({
       type: EventType.StepChanged,
       entityType: 'workstream',
       entityId: row.id,
       data: { stepIndex: to, role: next.role },
     });
+    // The plan send-backs were the builder's; Build starts with its whole gate budget.
+    return requeueHeld(
+      heldDeps,
+      ctx,
+      row.id,
+      carryingUndelivered(ctx.tx, row.id, actionEntering(ctx, row, to)),
+      'the builder approved the plan',
+      0,
+    );
   }
 
   /**
@@ -2993,6 +3001,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       cancelNow(id, ctl.fence);
       return 'stop';
     }
+    const planHold: { after: AfterCommit | null } = { after: null };
     const ended = opts.state.write((ctx) => {
       countFinished(ctx, step);
       // A warning on a watched file reaches here only when no round was left to send the work back with it. A loop
@@ -3049,7 +3058,14 @@ export function createRunner(opts: RunnerOptions): Runner {
           // A plan that would have gone ahead is a card only because the rule asks.
           if (asking && planGate(row.steps, to, false).kind === 'ahead')
             recordRuleMark(ctx, row.projectId, DecisionRule.PlanGoesAhead, RuleMark.SentUp);
-          parkForPlanApproval(ctx, id, ctl.fence, row, stepsAdvanced(ctx, row, -1), gate);
+          planHold.after = holdForPlanApproval(
+            ctx,
+            id,
+            ctl.fence,
+            row,
+            stepsAdvanced(ctx, row, -1),
+            gate,
+          );
           return { outcome: 'stop' as const, qaSkipped };
         }
         postPlanAhead(ctx, row, loop && planGate(row.steps, to, false).kind !== 'ahead');
@@ -3088,6 +3104,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       markDone(ctx, id, ctl.fence, row, doneReason(qaSkipped));
       return { outcome: 'stop' as const, qaSkipped };
     });
+    planHold.after?.();
     if (ended.qaSkipped)
       opts.logger.info({ workstreamId: id }, 'skipping the QA step: only docs changed');
     if (ended.outcome === 'land') {
@@ -9014,12 +9031,11 @@ export function createRunner(opts: RunnerOptions): Runner {
         return;
       }
       if (row.state !== S.WaitingHuman || row.currentSessionId !== null) return;
-      // The workstream waits for the builder's check or plan approval, not for this card; only that
+      // The workstream waits for the builder's check, not for this card; only that
       // card's own answer moves it. A Ready pass page waits for the builder's next message.
       if (
         row.nextAction.kind === 'builder_review' ||
         row.nextAction.kind === 'base_red' ||
-        row.nextAction.kind === 'plan_approval' ||
         row.nextAction.kind === 'pass_review'
       )
         return;
@@ -9231,10 +9247,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         throw new ConflictError(
           `Workstream ${id} is not waiting for the builder to approve the plan`,
         );
-      approvePlanAdvance(ctx, row);
-      return () => {
-        opts.onLaneFreed();
-      };
+      return approvePlanAdvance(ctx, row);
     },
     sendBackPlan(ctx, id, note) {
       const row = getWorkstreamRow(ctx.tx, id);
@@ -9259,6 +9272,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (!target) throw new ConflictError(`Workstream ${id} has no plan step to run again`);
       if (attempt > opts.limits.maxFixAttempts) {
         const reason = `The builder sent the plan back ${String(attempt)} times, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${note}`;
+        // A held run reaches FAILED through VERIFYING, as a waiting one does.
+        transitionWorkstream(ctx, id, { to: S.Verifying, fence: null, reason });
         failIn(
           ctx,
           id,
@@ -9292,18 +9307,11 @@ export function createRunner(opts: RunnerOptions): Runner {
       );
       if (up.moved && target.profileId)
         recordProfileOutcome(ctx, target.profileId, { firstPass: false, escalated: true });
-      transitionWorkstream(ctx, id, {
-        to: S.Queued,
-        fence: null,
-        patch: {
-          nextAction: { kind: 'fix', evidenceId: evidence.id, providerSessionId: null },
-          attempt,
-          steps: sendBackSteps(row.steps, row.stepIndex, targetIndex, up.step, entryFor(ctx, id)),
-          stepIndex: targetIndex,
-          model: up.step.model,
-          effort: up.step.effort,
-        },
-        reason: 'the builder sent the plan back',
+      patchWorkstream(ctx, id, null, {
+        steps: sendBackSteps(row.steps, row.stepIndex, targetIndex, up.step, entryFor(ctx, id)),
+        stepIndex: targetIndex,
+        model: up.step.model,
+        effort: up.step.effort,
       });
       ctx.emit({
         type: EventType.StepChanged,
@@ -9311,10 +9319,18 @@ export function createRunner(opts: RunnerOptions): Runner {
         entityId: id,
         data: { stepIndex: targetIndex, role: target.role, sentBackBy: 'builder' },
       });
-      clearLease(ctx, id);
-      return () => {
-        opts.onLaneFreed();
-      };
+      return requeueHeld(
+        heldDeps,
+        ctx,
+        id,
+        carryingUndelivered(ctx.tx, id, {
+          kind: 'fix',
+          evidenceId: evidence.id,
+          providerSessionId: null,
+        }),
+        'the builder sent the plan back',
+        attempt,
+      );
     },
     approveCheck(ctx, id) {
       const row = getWorkstreamRow(ctx.tx, id);
