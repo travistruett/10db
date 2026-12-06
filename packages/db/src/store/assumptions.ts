@@ -185,6 +185,26 @@ export function unheldAnswersOfRun(db: DbReader, id: WorkstreamId): AssumptionDt
 }
 
 /**
+ * A task's overrides that filed no change task because the task's run was still open and not landed:
+ * the builder's answer waits for the run's next session to be told it. Oldest first.
+ */
+export function pendingOverridesOfTask(db: DbReader, taskId: TaskId): AssumptionDto[] {
+  return db
+    .select()
+    .from(schema.assumptions)
+    .where(
+      and(
+        eq(schema.assumptions.taskId, taskId),
+        eq(schema.assumptions.outcome, AssumptionOutcome.Overridden),
+        isNull(schema.assumptions.changeTaskId),
+      ),
+    )
+    .orderBy(asc(schema.assumptions.createdAt), asc(schema.assumptions.id))
+    .all()
+    .map(dtoOf);
+}
+
+/**
  * Open assumptions whose card is no longer open: answered, delivered, resolved or cancelled. A settling
  * that missed its answer's write (the card was answered before settling existed, or closed some other way)
  * is found here and settled once.

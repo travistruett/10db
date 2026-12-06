@@ -2,6 +2,7 @@ import {
   Answerer,
   AssumptionOutcome,
   isParkChoice,
+  isTerminal,
   RigorSource,
   TITLE_MAX,
   WorkstreamState,
@@ -18,6 +19,9 @@ import {
   getWorkstreamRow,
   insertSystemNotice,
   insertTask,
+  latestWorkstreamOf,
+  listSessions,
+  pendingOverridesOfTask,
   openAssumptionsOfClosedCards,
   settleAssumption,
   unheldAnswersOfRun,
@@ -183,6 +187,24 @@ export function applyAssumptionAnswer(
     });
     return null;
   }
+  // A run that is still open (queued, running, or held on its branch) has work a change task cut from
+  // the base would not see, and would go on under the old assumption: it is told of the override at its
+  // next session instead (`pendingOverrideNotes`), and a run that ends without having been told files
+  // the task then (`fileUnheldAnswers`).
+  const current = latestWorkstreamOf(ctx.tx, row.taskId);
+  if (current !== undefined && !isTerminal(current.state)) {
+    settleAssumption(ctx, row.id, {
+      outcome: AssumptionOutcome.Overridden,
+      answer: chosen,
+      changeTaskId: null,
+    });
+    insertSystemNotice(
+      ctx,
+      row.taskId,
+      `You overrode what the run assumed for ${quotedWords(row.question)}: ${quotedWords(chosen, 300)}. The run has not landed, so no change task was filed; its next session is told to redo what depended on it.`,
+    );
+    return null;
+  }
   fileChange(ctx, row, AssumptionOutcome.Overridden, chosen, words);
   return afterFiled;
 }
@@ -192,6 +214,14 @@ export function applyAssumptionAnswer(
  * was assumed for). Runs in the write that marks the run DONE or FAILED.
  */
 export function fileUnheldAnswers(ctx: WriteContext, id: WorkstreamId): void {
+  // An override the run ended without a session told of it (the answer came after its last session
+  // started) is filed now: nothing else will carry it.
+  const lastStart = listSessions(ctx.tx, id).at(-1)?.startedAt ?? '';
+  const taskId = getWorkstreamRow(ctx.tx, id).taskId;
+  for (const row of pendingOverridesOfTask(ctx.tx, taskId)) {
+    if (row.answer === null || (row.answeredAt ?? '') < lastStart) continue;
+    fileChange(ctx, row, AssumptionOutcome.Overridden, row.answer, null);
+  }
   for (const row of unheldAnswersOfRun(ctx.tx, id)) {
     // An answer that named none of the options changed nothing, so there is nothing to file.
     if (row.answer === null || !row.options.includes(row.answer)) continue;

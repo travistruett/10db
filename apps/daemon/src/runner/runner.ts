@@ -1,4 +1,4 @@
-import { fileUnheldAnswers } from '../assumptions';
+import { fileUnheldAnswers, pendingOverrideNotes } from '../assumptions';
 import { z } from 'zod';
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -4932,6 +4932,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       testValue,
       acceptance,
       watchpoints: setupPass === null ? watchpointBuild : null,
+      overrides: pendingOverrideNotes(db, task.id),
       watchpointReview,
       changeUnderReview,
       fix,

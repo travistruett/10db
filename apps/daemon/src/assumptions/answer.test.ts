@@ -20,6 +20,7 @@ import { seedWorkstream } from '../../test/fixtures';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { createInboxService } from '../inbox';
 import { fileUnheldAnswers, settleClosedAssumptions } from './answer';
+import { pendingOverrideNotes } from './override-notes';
 import { recordAssumption } from './record';
 
 let close: () => void;
@@ -91,6 +92,7 @@ const endRun = (id: Parameters<typeof transitionWorkstream>[1]) => {
 describe('assumption answers', () => {
   it('settles an open assumption whose card is already answered, and files its change once', () => {
     const { ws, card } = answeredCard('SQLite', { choice: 'Postgres', answerer: Answerer.Builder });
+    endRun(ws.workstream.id);
     const before = listTasks(state.db, ws.project.id).length;
     expect(state.write((ctx) => settleClosedAssumptions(ctx))).toBe(true);
     const row = assumptionOfCard(state.db, card.id);
@@ -131,6 +133,48 @@ describe('assumption answers', () => {
     const taskId = assumptionOfCard(state.db, card.id)?.changeTaskId;
     const task = listTasks(state.db, ws.project.id).find((t) => t.id === taskId);
     expect(task?.description).toContain("The builder's words: keep the old migration");
+  });
+});
+
+// Value: protects=an override of an assumption whose run is still open (held on its branch) files no
+// change task cut from main without the run's work; the run's next session is told instead;
+// fails_when=the override files a change task for an open run, or the run is never told;
+// why_new=escaped bug: a held run resumed under the assumption the builder had overridden;
+// no_claim=the text a live session shows.
+describe('an override on a run that has not landed', () => {
+  it('files no change task and tells the run, which files it only if it ends untold', () => {
+    const { ws, card } = answeredCard('SQLite', { choice: 'Postgres', answerer: Answerer.Builder });
+    state.write((ctx) => {
+      transitionWorkstream(ctx, ws.workstream.id, {
+        to: WorkstreamState.Held,
+        fence: null,
+        reason: 'test',
+      });
+    });
+    const before = listTasks(state.db, ws.project.id).length;
+    expect(state.write((ctx) => settleClosedAssumptions(ctx))).toBe(false);
+    const row = assumptionOfCard(state.db, card.id);
+    expect(row?.outcome).toBe(AssumptionOutcome.Overridden);
+    expect(row?.changeTaskId).toBeNull();
+    expect(listTasks(state.db, ws.project.id)).toHaveLength(before);
+    const notes = pendingOverrideNotes(state.db, ws.task.id);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain('Postgres');
+    expect(notes[0]).toContain('Redo what depended on it');
+    // The run goes on and ends with no session that was told: the change is filed then.
+    state.write((ctx) => {
+      transitionWorkstream(ctx, ws.workstream.id, {
+        to: WorkstreamState.Queued,
+        fence: null,
+        reason: 'test',
+      });
+    });
+    endRun(ws.workstream.id);
+    state.write((ctx) => {
+      fileUnheldAnswers(ctx, ws.workstream.id);
+    });
+    expect(assumptionOfCard(state.db, card.id)?.changeTaskId).not.toBeNull();
+    expect(listTasks(state.db, ws.project.id)).toHaveLength(before + 1);
   });
 });
 

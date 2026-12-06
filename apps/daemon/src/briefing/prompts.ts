@@ -108,6 +108,8 @@ export interface PromptInput {
     readonly conversation?: readonly { readonly name: string; readonly text: string }[];
   } | null;
   readonly evidence: EvidenceDto | null;
+  /** The builder's overrides of this task's assumptions that no change task carries: the run is to redo what depended on them. */
+  readonly overrides?: readonly string[];
   /** What a review step is told the run could not or did not do: its skipped calls and what its check left out. */
   readonly reviewFacts?: ReviewFacts;
   readonly recovery: { readonly reason: string; readonly lastOp: string | null } | null;
@@ -1451,6 +1453,7 @@ export function buildSessionPrompt(input: PromptInput): string {
     ...renderAnsweredCards(input.step.role, input.answeredCards),
     ...(input.renumbered ? ['', input.renumbered] : []),
     ...(input.uncarried ? ['', input.uncarried] : []),
+    ...(input.overrides && input.overrides.length > 0 ? ['', ...input.overrides] : []),
     '',
     actionSection(input),
   ].join('\n');

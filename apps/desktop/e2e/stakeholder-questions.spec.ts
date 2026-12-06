@@ -339,6 +339,7 @@ test('a lane that went ahead on an option shows "Keep", and another answer files
         options: ['Thirty days', 'Sixty days'],
         assumed: 'Thirty days',
         undo: 'change the constant back',
+        landed: true,
       }),
     ],
     { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
@@ -351,7 +352,7 @@ test('a lane that went ahead on an option shows "Keep", and another answer files
   await page.getByRole('button', { name: 'Send Answer' }).click();
   await expect(page.getByRole('option', { name: /Which notice period/ })).toHaveCount(0);
 
-  // The answer differs from what the run assumed, so a task that changes the work to match is filed.
+  // The answer differs from what the landed run assumed, so a task that changes the work to match is filed.
   await page.goto('/board');
   await expect(
     page.getByTestId('task-card').filter({ hasText: 'Change the work to match an answer' }),
