@@ -813,6 +813,8 @@ export const workstreams = sqliteTable(
      */
     workspaceMode: text('workspace_mode').$type<WorkspaceMode>(),
     state: text('state').$type<WorkstreamState>().notNull(),
+    /** The running session was asked to hand off; cleared by every change of state. */
+    handingOff: integer('handing_off', { mode: 'boolean' }).notNull().default(false),
     nextAction: text('next_action', { mode: 'json' }).$type<NextAction>().notNull(),
     attempt: integer('attempt').notNull(),
     recoveryAttempts: integer('recovery_attempts').notNull(),

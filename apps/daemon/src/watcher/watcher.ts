@@ -181,11 +181,11 @@ const MAX_EXCUSED_WRITES = 500;
 const MAX_DAEMON_WRITES = 500;
 const WATCHED_STATES = [...LANE_STATES, WorkstreamState.WaitingHuman, WorkstreamState.Held];
 /**
- * Whose claims excuse a write at a step's end: every unfinished workstream but one a human took over. A lane
+ * Whose claims excuse a write at a step's end: every unfinished workstream. A lane
  * that edited inside its own claim and then stopped to wait made that write itself; a write into an idle
  * lane's claim by someone else is the real-time batch's to report, as a foreign write.
  */
-const STEP_END_CLAIM_STATES = ACTIVE_STATES.filter((s) => s !== WorkstreamState.TakenOver);
+const STEP_END_CLAIM_STATES = ACTIVE_STATES;
 
 /**
  * Whether a claim is exclusive per copy of the repository (every area, and a per-copy hazard), so it
@@ -966,7 +966,6 @@ export function createWatcher(deps: {
           title: task.title,
           working:
             ws.state === WorkstreamState.Running ||
-            ws.state === WorkstreamState.HandingOff ||
             (ws.id === ending && latest !== undefined && endedAt === null) ||
             (endedAt !== null && new Date(endedAt).getTime() >= recent),
           claims: (held.get(ws.id) ?? []).map((c) => ({ kind: c.kind, name: c.name })),
@@ -1342,7 +1341,7 @@ export function createWatcher(deps: {
   /**
    * Forgets the excused writes of every lane whose run is over (done, failed or cancelled) or that is gone.
    * A lane still mid-run keeps its own, in every state it passes through between sessions: QUEUED between
-   * steps and after a send-back or a restart's recovery, RECOVERING, PAUSED_LIMIT.
+   * steps and after a send-back or a restart's recovery, PAUSED_LIMIT.
    */
   function forgetEndedLanes(): void {
     if (excusedWrites.size === 0) return;

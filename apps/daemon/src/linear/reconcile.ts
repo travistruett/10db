@@ -83,10 +83,7 @@ export function taskTransition(task: {
       return LinearTransition.Cancelled;
     case WorkstreamState.Starting:
     case WorkstreamState.Running:
-    case WorkstreamState.HandingOff:
     case WorkstreamState.Verifying:
-    case WorkstreamState.Recovering:
-    case WorkstreamState.TakenOver:
     case WorkstreamState.PausedLimit:
       return LinearTransition.Started;
     case WorkstreamState.Held:

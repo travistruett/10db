@@ -12,8 +12,6 @@ const ACTIVE: ReadonlySet<string> = new Set([
   WorkstreamState.Starting,
   WorkstreamState.Running,
   WorkstreamState.Verifying,
-  WorkstreamState.HandingOff,
-  WorkstreamState.Recovering,
 ]);
 
 /** Waits no free lane could fix: something else has to happen first. */

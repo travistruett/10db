@@ -332,6 +332,15 @@ const transitions = (id: Parameters<typeof getWorkstream>[1]) =>
       [e.data['from'], e.data['to']].map((s) => (typeof s === 'string' ? s : '?')).join('->'),
     );
 
+/** The `workstream.changed` events that marked a run as handing off, in order (`handingOff` is true on them). */
+const handoffAsks = (id?: Parameters<typeof getWorkstream>[1]) =>
+  listEventsAfter(engine.store.db, 0, 1000).filter(
+    (e) =>
+      e.type === 'workstream.changed' &&
+      e.data['handingOff'] === true &&
+      (id === undefined || e.entityId === id),
+  );
+
 /** An account judged by 10db's rules floor and 10db's judge rather than auto mode: a ChatGPT plan. */
 const RULES_FLOOR_ACCOUNT: Parameters<typeof createTestEngine>[3] = {
   account: { kind: 'codex_signin', label: 'ChatGPT plan' },
@@ -613,10 +622,7 @@ describe('runner', () => {
     expect(skipsOf(workstream.id)).toMatchObject([
       { summary: 'pnpm lint', kind: 'default_mode_card' },
     ]);
-    const states = listEventsAfter(engine.store.db, 0, 1000)
-      .filter((e) => e.type === 'workstream.changed')
-      .map((e) => e.data['to']);
-    expect(states).toContain('HANDING_OFF');
+    expect(handoffAsks()).not.toHaveLength(0);
   });
 
   it('checks a step with the pre-check in pull request delivery, never the gate or the changed-packages check, and sends a failed pre-check back as a fix with its output', async () => {
@@ -1476,14 +1482,17 @@ describe('runner', () => {
       const events = listEventsAfter(engine.store.db, 0, 1000);
       const commits = events.flatMap((e, i) => (e.type === 'commit.recorded' ? [i] : []));
       const asked = events.findIndex(
-        (e) => e.type === 'workstream.changed' && e.data['to'] === 'HANDING_OFF',
+        (e) => e.type === 'workstream.changed' && e.data['handingOff'] === true,
       );
       expect(asked).toBeGreaterThan(commits[1] ?? Number.POSITIVE_INFINITY);
       expect(
-        transitions(workstream.id)
-          .filter((t) => t === 'RUNNING->HANDING_OFF' || t === 'HANDING_OFF->RUNNING')
+        listEventsAfter(engine.store.db, 0, 1000)
+          .filter(
+            (e) => e.type === 'workstream.changed' && typeof e.data['handingOff'] === 'boolean',
+          )
+          .map((e) => e.data['handingOff'])
           .slice(0, 3),
-      ).toEqual(['RUNNING->HANDING_OFF', 'HANDING_OFF->RUNNING', 'RUNNING->HANDING_OFF']);
+      ).toEqual([true, false, true]);
     });
 
     it('brings a kept conversation back kept after a crash, with no second keep, and still stops it at the stop line', async () => {
@@ -1626,12 +1635,7 @@ describe('runner', () => {
       engine.launch(id);
     };
     const handoffReasons = (id: Parameters<typeof ws>[0]) =>
-      listEventsAfter(engine.store.db, 0, 1000)
-        .filter(
-          (e) =>
-            e.type === 'workstream.changed' && e.entityId === id && e.data['to'] === 'HANDING_OFF',
-        )
-        .map((e) => e.data['reason']);
+      handoffAsks(id).map((e) => e.data['reason']);
     type Id = Parameters<typeof ws>[0];
     interface Row {
       readonly name: string;
@@ -3020,7 +3024,7 @@ describe('usage thresholds', () => {
     engine.launch(workstream.id);
     await engine.runner.idle();
     expect(ws(workstream.id).state).toBe('DONE');
-    expect(transitions(workstream.id).filter((t) => t === 'RUNNING->HANDING_OFF')).toHaveLength(1);
+    expect(handoffAsks(workstream.id)).toHaveLength(1);
     const sent = engine.adapter.sent.map((s) => s.text);
     expect(sent.filter((text) => text === HANDOFF_NUDGE_ACCOUNT)).toHaveLength(1);
     expect(sent).not.toContain(HANDOFF_NUDGE);
@@ -6789,7 +6793,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       expect.soft(engine.adapter.prompts, name).toEqual([]);
       expect
         .soft(
-          transitions(workstream.id).filter((t) => t.endsWith('->RECOVERING')),
+          transitions(workstream.id).filter((t) => t.endsWith('->QUEUED')),
           name,
         )
         .toEqual([]);
@@ -6851,7 +6855,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
     engine.launch(workstream.id);
     await engine.runner.idle();
     expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureReason: refusal });
-    expect(transitions(workstream.id).filter((t) => t.endsWith('->RECOVERING'))).toEqual([]);
+    expect(transitions(workstream.id).filter((t) => t.endsWith('->QUEUED'))).toEqual([]);
     expect(readdirSync(probe.tmpRoot)).toEqual([]);
   });
 

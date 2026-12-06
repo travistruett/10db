@@ -410,9 +410,8 @@ describe('a batch that ended while the daemon was down', () => {
 });
 
 describe('what keeps the checkout where it is', () => {
-  it('a workstream RUNNING or TAKEN_OVER in the project when the batch is abandoned', async () => {
-    for (const state of ['RUNNING', 'TAKEN_OVER'] as const) {
-      if (state !== 'RUNNING') h.close();
+  it('a workstream RUNNING in the project when the batch is abandoned', async () => {
+    for (const state of ['RUNNING'] as const) {
       h = createDeliveryHarness();
       const batch = await openBatch('ABANDONED');
       const other = h.addTask('Elsewhere', { areas: ['ui'] });

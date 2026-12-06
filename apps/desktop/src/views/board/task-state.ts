@@ -581,8 +581,6 @@ function stateOf(
         : { line: 'Held: not in the queue', color: 'gray' };
     case S.Starting:
     case S.Running:
-    case S.HandingOff:
-    case S.TakenOver:
       return heldState(workstream) ?? { line: building(workstream), color: 'blue' };
     case S.Verifying:
       return (
@@ -612,8 +610,6 @@ function stateOf(
         : { line: 'Waiting on you in the UI Workbench', color: 'yellow' };
     case S.PausedLimit:
       return { line: 'Paused: usage limit', color: 'orange' };
-    case S.Recovering:
-      return { line: 'Recovering', color: 'orange' };
     case S.Failed:
       // A failed run the builder shipped anyway is judged by its pull request.
       if (batch?.state === BatchState.Shipped && batch.prUrl)

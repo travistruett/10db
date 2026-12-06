@@ -97,6 +97,7 @@ export interface WorkstreamPatch {
   readonly model?: string;
   readonly effort?: Effort;
   readonly handoffArm?: string;
+  readonly handingOff?: boolean;
 }
 
 export function getWorkstreamRow(db: DbReader, id: WorkstreamId): WorkstreamRow {
@@ -229,6 +230,7 @@ function toDto(row: WorkstreamRow, facts: RunFacts): WorkstreamDto {
     revertTold: revertTold(row, facts.revertRecords),
     waitingOn: facts.waitingOn,
     loop: row.loop,
+    handingOff: row.handingOff,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -520,6 +522,7 @@ export function insertWorkstream(
     batchId: opts.batchId ?? null,
     workspaceMode: task.workspaceMode,
     state: WorkstreamState.Queued,
+    handingOff: false,
     nextAction: { kind: 'start' },
     attempt: 0,
     recoveryAttempts: 0,
@@ -635,9 +638,11 @@ export function transitionWorkstream(
   // A run that starts (first, or again after an answer, a review or a pause) begins work now, so its
   // silence counts from here, not from its last activity before it waited.
   const started = opts.to === WorkstreamState.Starting ? { lastActivityAt: ctx.now } : {};
+  // Handing off belongs to one stretch of RUNNING: a move to any state ends it unless the patch sets it.
+  const handoff = opts.to !== row.state ? { handingOff: false } : {};
   ctx.tx
     .update(schema.workstreams)
-    .set({ ...started, ...opts.patch, state: opts.to, updatedAt: ctx.now })
+    .set({ ...started, ...handoff, ...opts.patch, state: opts.to, updatedAt: ctx.now })
     .where(eq(schema.workstreams.id, id))
     .run();
   ctx.emit({
@@ -649,6 +654,33 @@ export function transitionWorkstream(
   // Lane time is stored once, as the workstream finishes (Shape spec §8).
   if (opts.to === WorkstreamState.Done) recordLaneTime(ctx, id);
   return getWorkstream(ctx.tx, id);
+}
+
+/**
+ * Marks a running workstream as handing off, or as no longer. Emits `workstream.changed` with the state
+ * unchanged, so a view that follows the run refreshes as it did when handing off was a state.
+ */
+export function setHandingOff(
+  ctx: WriteContext,
+  id: WorkstreamId,
+  fence: number | null,
+  handingOff: boolean,
+  reason: string,
+): void {
+  const row = getWorkstreamRow(ctx.tx, id);
+  checkFence(row, fence);
+  if (row.state !== WorkstreamState.Running || row.handingOff === handingOff) return;
+  ctx.tx
+    .update(schema.workstreams)
+    .set({ handingOff, updatedAt: ctx.now })
+    .where(eq(schema.workstreams.id, id))
+    .run();
+  ctx.emit({
+    type: EventType.WorkstreamChanged,
+    entityType: 'workstream',
+    entityId: id,
+    data: { from: row.state, to: row.state, reason, handingOff },
+  });
 }
 
 /**

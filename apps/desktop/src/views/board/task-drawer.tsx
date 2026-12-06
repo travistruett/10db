@@ -847,7 +847,11 @@ function StatusLine({
               </Text>
             </>
           ) : runState ? (
-            <StateBadge state={workstream.state} nextAction={workstream.nextAction} />
+            <StateBadge
+              state={workstream.state}
+              nextAction={workstream.nextAction}
+              handingOff={workstream.handingOff}
+            />
           ) : (
             <Badge variant="light" color="gray" size="sm">
               {columnName}
