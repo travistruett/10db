@@ -58,8 +58,14 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   API only to reach a state a lane would reach, never to stand in for the step under test.
 - **No new axe checks.** Accessibility isn't work unless the builder asks (`DESIGN.md`); an existing
   `expectAccessible` call that blocks a change may be removed.
-- **Run time stays about where it was.** CI runs two shards (`GATE_E2E_ARGS: --shard=n/2`); files run in name
-  order with one worker. A flow that adds minutes folds into one that exists. The specs also run in WebKit on
+- **Three workers, each with its own daemon.** A shard runs `E2E_WORKERS` (3) Playwright workers; `playwright.config.ts`
+  starts a daemon and a UI server per worker (ports `E2E_DAEMON_PORT[_n]` and `E2E_UI_PORT[_n]`, data dir,
+  worktree root and fake-Tailscale state under `worker-<n>/` of the run's folder), and `paths.ts` and `daemon-url.ts`
+  read `TEST_PARALLEL_INDEX` so `E2E_REPO`, `E2E_DATA` and `daemonUrl` name the worker's own. `prepare.ts` makes a
+  repo per worker. Files, not tests, go to workers in name order (`fullyParallel` is off), so a spec never shares a
+  daemon with a spec running at the same time, and no spec may read what another file left. `E2E_WORKERS=1` runs one
+  daemon when debugging; `--workers` must not exceed it.
+- **Run time stays about where it was.** CI runs two shards (`GATE_E2E_ARGS: --shard=n/2`). A flow that adds minutes folds into one that exists. The specs also run in WebKit on
   macOS after each push to main (`.github/workflows/e2e-macos.yml`, two shards, not required on pull requests); a
   failure there shows in the "Workflows are failing on main" issue.
 - **The e2e daemon never reads the whole machine.** `playwright.config.ts` starts it with `TENDB_MONITORS=off`: with
@@ -79,8 +85,8 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   doesn't set its own: a request can reuse a keep-alive socket the daemon closed after its 5 s timeout, and Playwright
   retries only ECONNRESET. A reset on a stale socket means the daemon never read the request, so a write is safe to
   resend too. `route.fetch` has no fixture and passes `maxRetries: 2` itself. `request-retries.test.ts` checks both.
-- **Specs share one daemon per shard.** `first-run.spec.ts` runs first in shard 1 because the first run shows only
-  while the daemon has no project. The Board shows the first project by name, so the project it makes,
+- **Specs on a worker share its daemon.** `first-run.spec.ts` is the first file of shard 1, so it is one of the
+  first files the workers take and meets a daemon with no project: the first run shows only while the daemon has none. The Board shows the first project by name, so the project it makes,
   `e2e-first-run`, sorts after `e2e`, which `loop.spec.ts` and the specs after it open. Every spec adds its own
   project, and ends with nothing open that a later spec would read: Factory lists every project.
 - **A keyboard drag's move and drop keys are sent again until they show.** dnd-kit's sensor listens for them only from a timer that the pick-up starts, so a key sent before the timer fires is lost (`loop.spec.ts`). The pick-up is handled on the card itself and is sent once.

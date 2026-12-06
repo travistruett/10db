@@ -9,7 +9,7 @@ const WebServer = z.object({
 });
 const LoadedConfig = z.object({
   use: z.object({ baseURL: z.string() }),
-  webServer: z.tuple([WebServer, WebServer]),
+  webServer: z.array(WebServer).length(6),
 });
 type LoadedConfig = z.infer<typeof LoadedConfig>;
 
@@ -47,9 +47,10 @@ async function isFree(port: number): Promise<boolean> {
   return true;
 }
 
+/** The first worker's ports, which the runner's `baseURL` names. */
 function portsOf(config: LoadedConfig): { daemon: number; ui: number } {
   return {
-    daemon: Number(config.webServer[0].env['TENDB_PORT']),
+    daemon: Number(config.webServer[0]?.env['TENDB_PORT']),
     ui: Number(new URL(config.use.baseURL).port),
   };
 }
@@ -58,6 +59,10 @@ const held: Server[] = [];
 beforeEach(() => {
   vi.stubEnv('E2E_DAEMON_PORT', undefined);
   vi.stubEnv('E2E_UI_PORT', undefined);
+  for (const index of [1, 2]) {
+    vi.stubEnv(`E2E_DAEMON_PORT_${String(index)}`, undefined);
+    vi.stubEnv(`E2E_UI_PORT_${String(index)}`, undefined);
+  }
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
@@ -77,10 +82,20 @@ describe('the E2E Playwright config', () => {
     expect(await isFree(ui)).toBe(true);
   });
 
+  it('gives each of the three workers its own daemon, UI, data dir and ports', async () => {
+    const { webServer } = await loadConfig();
+    const daemons = webServer.filter((_, index) => index % 2 === 0);
+    const ports = webServer.map((server) => new URL(server.url).port);
+    expect(new Set(ports).size).toBe(6);
+    expect(new Set(daemons.map((server) => server.env['TENDB_DATA_DIR'])).size).toBe(3);
+    expect(new Set(daemons.map((server) => server.env['TENDB_WORKTREE_ROOT'])).size).toBe(3);
+  });
+
   it('points every daemon and UI reference at the chosen ports', async () => {
     const config = await loadConfig();
     const { daemon, ui } = portsOf(config);
     const [daemonServer, uiServer] = config.webServer;
+    if (daemonServer === undefined || uiServer === undefined) throw new Error('No web servers');
     const daemonUrl = `http://127.0.0.1:${String(daemon)}`;
     expect(config.use.baseURL).toBe(`http://localhost:${String(ui)}`);
     expect(daemonServer.url).toBe(`${daemonUrl}/health`);
