@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { z } from 'zod';
 
 export const DESKTOP_DIR = resolve(import.meta.dirname, '..');
 /**
@@ -12,8 +13,26 @@ export const E2E_DIR = join(
   tmpdir(),
   `10db-e2e-${createHash('sha256').update(DESKTOP_DIR).digest('hex').slice(0, 12)}`,
 );
-export const E2E_REPO = resolve(E2E_DIR, 'repo');
-export const E2E_DATA = resolve(E2E_DIR, 'data');
+
+const WorkerEnv = z.object({
+  E2E_WORKERS: z.coerce.number().int().min(1).max(8).default(2),
+  // Playwright sets it in each worker process; the runner has none, which reads as the first worker.
+  TEST_PARALLEL_INDEX: z.coerce.number().int().min(0).default(0),
+});
+const workerEnv = WorkerEnv.parse(
+  Object.fromEntries(Object.entries(process.env).filter(([, value]) => value !== '')),
+);
+/** How many workers a run has; each one has its own daemon, UI server, data dir and repo. */
+export const E2E_WORKERS = workerEnv.E2E_WORKERS;
+/** The slot of the worker this process is, which names its daemon, ports and folders. */
+export const WORKER_INDEX = workerEnv.TEST_PARALLEL_INDEX;
+
+/** A worker's own folder: its daemon's data and worktrees, and the repository its specs share. */
+export function workerDir(index: number): string {
+  return join(E2E_DIR, `worker-${String(index)}`);
+}
+export const E2E_REPO = resolve(workerDir(WORKER_INDEX), 'repo');
+export const E2E_DATA = resolve(workerDir(WORKER_INDEX), 'data');
 /** A fixed UI token so the Vite app and the daemon agree; dev and E2E only. */
 export const E2E_TOKEN = 'e2e-ui-token-0123456789abcdefghijklmnopqrst';
 export const DEFAULT_BOOK = resolve(import.meta.dirname, 'script-book.json');
