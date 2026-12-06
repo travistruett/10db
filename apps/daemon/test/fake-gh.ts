@@ -189,6 +189,8 @@ export class FakeGh implements Gh {
               mergeClean: found.mergeClean,
               autoMergeOn: found.autoMergeOn,
               checksFinishedAt: lastCheckFinishedAt(found.rollup),
+              mergedAt: found.pr.state === 'MERGED' ? '2026-01-01T00:00:00Z' : null,
+              mergeSha: found.pr.state === 'MERGED' ? `merge-${found.headSha ?? 'none'}` : null,
               mergeable: found.mergeable,
               ...summariseChecks(found.rollup),
             }

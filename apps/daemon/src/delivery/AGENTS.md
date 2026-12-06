@@ -19,14 +19,14 @@
   Your folder. A pass of one stacks on a closed pass as Start Pass does, and
   `workstream-changes.ts` reads a pass's kept turns by `ChangesScope`.
 - A switch back, branch cut or settle waiting on a chat's terminal (`folder-wait.ts`) ends at shutdown, resumes at start; no branch settles while a terminal holds the folder; each wait names the chat and keeps the project's delivery slot.
-- A session's worktree is cut by `chat-worktree-cut.ts`; `worktree-sweep.ts` keeps one with unsaved files.
+- A session's worktree: `chat-worktree-cut.ts`; `worktree-sweep.ts` keeps one with unsaved files.
 - `hand-made-worktrees.ts` (`decisions/2026-11-17-hand-made-worktrees-are-offered-for-removal-and-kept-out-of-spotlight.md`) raises `hand-made-cards.ts`'s cards from `afterRound` (`createHandMadeFolderLook`, six-hourly at most; with `monitors`); `worktree-card.ts` answers via scoped `Git.handMade*`. Unless `merged-worktree` asks, `removeIdleMergedHandMade` removes them (`decisions/2026-11-27-a-stuck-run-restarts-once-and-worktree-leftovers-are-saved-then-removed.md`; Undo: `hand-made-undo.ts`).
 - A `Card` needs `tier`, `urgency` and `closesWhen` (`decisions/2026-11-17-every-card-has-a-tier.md`); a notice
   goes through `post` or `postIn`.
-- `createPr` copies commits' `Test-budget:` lines into its body (`testBudgetLines`, `pr-text.ts`), else `autoTestBudgetLine` (`test-budget-reason.ts`) writes one from value cards (`decisions/2026-11-25-a-pull-request-over-its-test-budget-says-why-from-its-value-cards.md`).
-- `pr-measurements.ts`: the body's Measurements section (values, method, place, or why none).
+- `createPr` copies commits' `Test-budget:` lines into its body (`pr-text.ts`), else `autoTestBudgetLine` writes one from value cards (`decisions/2026-11-25-a-pull-request-over-its-test-budget-says-why-from-its-value-cards.md`).
+- `pr-measurements.ts`: the body's Measurements section.
 - A check red on the base too waits, not fixes (`ci-failure-class.ts`, `decisions/2026-11-24-a-red-base-is-one-fix-not-a-fix-per-pull-request.md`); one the change failed reruns once first (`ci-rerun.ts`, `decisions/2026-11-25-a-failed-required-check-is-rerun-once-before-a-fix.md`).
-- Work rejected at its last review round is reviewed again before offering Ship Anyway (`second-review.ts`).
+- Work rejected at its last review is reviewed again before Ship Anyway (`second-review.ts`).
 - Guardrail and watchpoint holds (`guardrail-hold.ts`, `guardrail-hold-card.ts`, `watchpoint-hold.ts`;
   `decisions/2026-11-27-a-guardrail-change-is-held-by-a-path-list-the-judge-cannot-overrule.md`,
   `decisions/2026-11-28-a-watchpoint-hold-is-derived-from-readings-and-answers-not-stored.md`): ship code reads both only
@@ -45,3 +45,4 @@
 - `conflict-resolve.ts`: `decisions/2026-12-04-a-lane-resolves-a-pull-requests-conflict-before-any-card.md`.
 - `ship_check.<batchId>` (`gate-fix.ts`): the ship check's reading.
 - `landing-record.ts`: the `landing` evidence row, `decisions/2026-12-05-a-landing-records-its-commit-and-whether-its-own-check-was-green.md`.
+- `pr-landing.ts`: a merged PR's landing row, read until each run has one.

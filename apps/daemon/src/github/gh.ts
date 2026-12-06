@@ -113,6 +113,9 @@ export interface PullRequestStatus {
   readonly isDraft: boolean | null;
   /** The branch it targets; null when gh gives none. */
   readonly baseRef: string | null;
+  /** When it merged, and the commit the merge made on its base; null while it is not merged or gh gives none. */
+  readonly mergedAt: string | null;
+  readonly mergeSha: string | null;
 }
 
 export const MergeBlocked = { Conflicts: 'conflicts', Behind: 'behind' } as const;
@@ -613,6 +616,11 @@ const PrStatusView = z.object({
    * GitHub's auto-merge request: an object while auto-merge is on, null while it is off. A read
    * without the field (an older gh) leaves it unknown, which never counts as on.
    */
+  mergedAt: z.string().nullish().transform(nullIfAbsent),
+  mergeCommit: z
+    .object({ oid: z.string() })
+    .nullish()
+    .transform((commit) => commit?.oid ?? null),
   autoMergeRequest: z
     .unknown()
     .transform((request): boolean | null => (request === undefined ? null : request !== null)),
@@ -808,6 +816,8 @@ function statusOf(view: z.output<typeof PrStatusView>): PullRequestStatus {
     checksFinishedAt: lastCheckFinishedAt(view.statusCheckRollup ?? []),
     isDraft: view.isDraft,
     baseRef: view.baseRefName,
+    mergedAt: view.mergedAt,
+    mergeSha: view.mergeCommit,
     ...summariseChecks(view.statusCheckRollup ?? []),
   };
 }
@@ -1006,7 +1016,7 @@ export function createGh(
         '-R',
         repo,
         '--json',
-        'url,state,statusCheckRollup,headRefOid,mergeStateStatus,mergeable,reviewDecision,isDraft,baseRefName,autoMergeRequest',
+        'url,state,statusCheckRollup,headRefOid,mergeStateStatus,mergeable,reviewDecision,isDraft,baseRefName,autoMergeRequest,mergedAt,mergeCommit',
       ];
       const out = await exec(args, call);
       if (out.exitCode !== 0 && (NO_PR.test(out.stderr) || PR_NOT_FOUND.test(out.stderr)))
