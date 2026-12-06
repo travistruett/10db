@@ -12,7 +12,7 @@ export interface StartFailures {
   failed(
     account: AccountRow,
     projectId: ProjectId,
-    input: { readonly cause: string; readonly asks: boolean },
+    input: { readonly cause: string; readonly asks: boolean; readonly outage?: boolean },
   ): void;
   /** A session on the account sent its first prompt: the card closes in every project of the account. */
   clean(account: Pick<AccountRow, 'id'>): void;
@@ -41,13 +41,13 @@ export function createStartFailures(deps: {
     return typeof mark === 'object' && mark !== null && 'ask' in mark && mark.ask === true;
   };
   return {
-    failed(account, projectId, { cause, asks }) {
+    failed(account, projectId, { cause, asks, outage = false }) {
       const existing = open(account.id, projectId);
       // The ask stands; a later run's first or second wait must not turn it back into a status.
       if (existing !== undefined && (isAsk(existing.detail) || !asks)) return;
       // A raised tier is a new card: a refresh does not change the tier or urgency of the open one.
       if (existing !== undefined) deps.inbox.withdraw(existing.id);
-      const card = startFailedCard(account, cause, asks);
+      const card = startFailedCard(account, cause, asks, outage);
       deps.inbox.flag({
         projectId,
         workstreamId: null,

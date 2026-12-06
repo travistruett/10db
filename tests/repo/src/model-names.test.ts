@@ -57,6 +57,12 @@ const ALLOWED: readonly Allowed[] = [
       'the family Claude Code gives no tool search, read from a lane’s model ID so 10db leaves the variable alone there: its vocabulary, not a model 10db chose',
   },
   {
+    file: 'apps/daemon/src/mcp/capability-gaps.ts',
+    names: ['opus', 'fable', 'sonnet', 'haiku'],
+    reason:
+      'the words a lane writes when it asks for a review by another model: the table reads the lane’s text, it picks no model',
+  },
+  {
     file: 'apps/daemon/src/catalogue/maker-lines.ts',
     names: ['claude-haiku', 'claude-sonnet', 'claude-opus', 'claude-fable'],
     reason:

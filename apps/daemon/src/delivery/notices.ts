@@ -568,6 +568,13 @@ export const gateNotices = {
     line: 'The gate passed when 10db ran its failing test files again',
     body: `${flakeNote(tests)}\n\nEach test file has a task. It waits in the Icebox after the file's first flake; a flake that finds it there starts it.`,
   }),
+  /** The failing test files are set aside by the project's flake policy, and the batch went on to ship. */
+  quarantinedPassed: (files: readonly string[]): Notice => ({
+    key: NOTICE_KEY.gateFlaky,
+    tone: 'info',
+    line: 'The gate passed: only quarantined test files failed',
+    body: `The shipping gate failed only in test files the project's flake policy sets aside: ${files.join(', ')}. Each has an open task that fixes it; the quarantine ends when it closes.`,
+  }),
   /** The shipping gate failed on files another task can still settle: the ship waits and loses nothing. */
   heldOnFiles: (owner: string, paths: readonly string[]): Notice => ({
     key: NOTICE_KEY.gateHeld,

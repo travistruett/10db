@@ -249,7 +249,12 @@ describe('recoverBatches', () => {
         closeWarm: () => Promise.resolve(),
         isRunning: () => false,
       },
-      accounts: { blocked: () => null, isPaused: () => false, prepare: () => undefined },
+      accounts: {
+        blocked: () => null,
+        isPaused: () => false,
+        pauseOf: () => null,
+        prepare: () => undefined,
+      },
       branches: h.git,
       onWrongBranch: () => undefined,
       onBranchRestored: (restored) => {

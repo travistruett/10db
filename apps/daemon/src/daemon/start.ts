@@ -122,6 +122,8 @@ import {
   giveOpenRouterHomes,
   removeLegacyOpenRouterKey,
   createStartGate,
+  createStartFailures,
+  createOutageBreaker,
   createAgentTrial,
   createUsageReports,
   type AccountLimits,
@@ -334,7 +336,13 @@ import {
   type DeliveryLimits,
   type PassCopyDeps,
   type PassOpenWithCopyDeps,
+  type SkipFollowUpDeps,
 } from '../delivery';
+import {
+  applyAssumptionAnswer,
+  settleClosedAssumptions,
+  startPendingChangeTasks,
+} from '../assumptions';
 import { createCopySetup } from '../copy-setup';
 import type { LogLevel } from '../env';
 import {
@@ -1532,6 +1540,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         return answerWatchpointCardBeforeShipper(ctx, item, answer, answerer);
       return watchpointHoldAnswers.onAnswerInWrite(ctx, item, answer, answerer);
     },
+    onAssumptionAnswer: (ctx, item, answer) =>
+      applyAssumptionAnswer(ctx, item, answer, () => {
+        startFollowUps();
+      }),
     onPlanAnswer: (ctx, item, answer) => {
       if (!runner) throw new RunnerNotStartedError('plan');
       return applyPlanAnswer(runner, ctx, item, answer);
@@ -2375,12 +2387,29 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       scheduler?.requestTick();
     },
   });
+  const startGate = createStartGate();
+  const startFailures = createStartFailures({ db, inbox });
+  const outageBreaker = createOutageBreaker({
+    state,
+    clock,
+    pauses: accountPauses,
+    inbox,
+    startFailures,
+    adapter,
+    launcher,
+    startGate,
+    dataDir: opts.dataDir,
+    loadHeld: () => loadGuard.holding(),
+    logger: logger.child({ component: 'accounts' }),
+  });
   const accounts = createAccountRuntime({
     state,
     clock,
     inbox,
     pauses: accountPauses,
     defaultPauseMs: opts.defaultPauseMs ?? DEFAULTS.defaultPauseMs,
+    startFailures,
+    outages: outageBreaker,
   });
   const reports = createUsageReports({
     clock,
@@ -2459,7 +2488,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       scheduler?.requestTick();
     },
   });
-  const startGate = createStartGate();
   const preparer = createAccountPreparer({
     state,
     clock,
@@ -2531,6 +2559,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     startGate,
     runtime: accounts,
     pauses: accountPauses,
+    outages: outageBreaker,
     logger: logger.child({ component: 'accounts' }),
     liveLanes: (id) => lanesByAccount(db).get(id) ?? 0,
     onSaved: () => {
@@ -3201,15 +3230,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   /** Whether a queued run of the project waits to start again on the account (its card is still true). */
   const waitsToStart = (accountId: AccountId, projectId: ProjectId): boolean =>
     getProject(state.db, projectId).accountId === accountId &&
-    listWorkstreamPlaces(state.db, {
-      states: [
-        WorkstreamState.Queued,
-        WorkstreamState.Starting,
-        WorkstreamState.Running,
-        WorkstreamState.Recovering,
-      ],
-      projectId,
-    }).some((ws) => startWait(state.db, ws.id).waits > 0);
+    // The breaker's probes and pause own the card: paused and later runs have no start wait of their own.
+    (outageBreaker.holds(accountId) ||
+      listWorkstreamPlaces(state.db, {
+        states: [
+          WorkstreamState.Queued,
+          WorkstreamState.Starting,
+          WorkstreamState.Running,
+          WorkstreamState.Recovering,
+        ],
+        projectId,
+      }).some((ws) => startWait(state.db, ws.id).waits > 0));
   const settleRecentlyLanded = (): void => {
     settleLanded(recentlyLandedRuns(state.db, clock.now().getTime()));
   };
@@ -3553,6 +3584,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // Nor does a chat's or Plan's session wait on a card from before: its call ended with the daemon.
   withdrawStaleConversationCards(state.db, inbox);
   accountPauses.restore();
+  // An outage pause that survived the restart is probed now, so it never lasts for want of a read.
+  outageBreaker.restore();
   // A move back that came due reads the pauses.
   moveBack.restore();
   await recoverBatches({
@@ -4365,9 +4398,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
   });
   // A follow-up starts once its source lets it: looked at on every batch and run change, and now.
-  startFollowUps = skipFollowUpStarter({
+  const followUpDeps: SkipFollowUpDeps = {
     state,
     log: logger.child({ component: 'skip-follow-ups' }),
+    alsoStart: () => {
+      startPendingChangeTasks(followUpDeps);
+    },
     starts: {
       join: (projectId, taskId, batchId) => {
         services.startBatch(projectId, {
@@ -4380,11 +4416,23 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         services.startTask(taskId);
       },
     },
-  });
+  };
+  startFollowUps = skipFollowUpStarter(followUpDeps);
+  // An assumption whose card closed without settling it (answered before this ran, dismissed, withdrawn,
+  // cancelled) is settled once, at start-up and after each inbox change.
+  const settleAssumptions = (): void => {
+    try {
+      if (state.write((ctx) => settleClosedAssumptions(ctx))) startFollowUps();
+    } catch (error) {
+      logger.warn({ err: error }, 'could not settle assumptions');
+    }
+  };
   bus.subscribe((event) => {
     if (event.type === EventType.BatchUpdated || event.type === EventType.WorkstreamChanged)
       startFollowUps();
+    if (event.type === EventType.InboxChanged) settleAssumptions();
   });
+  settleAssumptions();
   startFollowUps();
   /** Starts a task 10db made for its own reasons, as the Board's Start does; a refusal leaves it on the Board. */
   const startOnItsOwn = (
@@ -5267,6 +5315,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       catalogue.stop();
       await listRefresh.stop();
       accountPauses.stop();
+      outageBreaker.stop();
       await mcpSignIns.stopAll().catch((error: unknown) => {
         logger.warn({ err: error }, 'could not stop the mcp sign-ins');
       });

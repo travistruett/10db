@@ -18,6 +18,9 @@ export const AssumptionOutcome = {
 } as const;
 export type AssumptionOutcome = ValueOf<typeof AssumptionOutcome>;
 
+/** The detail key of a question card whose lane went ahead on an option: that option's label. */
+export const ASSUMED_OPTION_DETAIL = 'assumedOption';
+
 /** Why a run ended holding only its branch on a question's card. */
 export const HoldCause = { Blocked: 'blocked', OneWayDoor: 'one_way_door' } as const;
 export type HoldCause = ValueOf<typeof HoldCause>;

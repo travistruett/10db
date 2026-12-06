@@ -38,9 +38,6 @@
     "alwaysReviewed": {
       "type": "boolean"
     },
-    "failsAtLimit": {
-      "type": "boolean"
-    },
     "ownCopy": {
       "type": "boolean"
     },
@@ -230,7 +227,6 @@
     "description",
     "minimumRigor",
     "alwaysReviewed",
-    "failsAtLimit",
     "ownCopy",
     "toInbox",
     "addsSteps",

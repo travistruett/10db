@@ -30,9 +30,6 @@
     "alwaysReviewed": {
       "type": "boolean"
     },
-    "failsAtLimit": {
-      "type": "boolean"
-    },
     "ownCopy": {
       "type": "boolean"
     },

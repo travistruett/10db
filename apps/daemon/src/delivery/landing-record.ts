@@ -6,6 +6,7 @@ import {
   UnverifiedWhy,
   Verdict,
   type GateCheckDetail,
+  type LandedPullRequest,
   type LandingDetail,
   type WorkstreamId,
   type WorkstreamStep,
@@ -67,7 +68,7 @@ export function reviewReadingOf(steps: readonly WorkstreamStep[]): ReviewReading
 }
 
 /** The run's newest own commit at landing: none (null, readable), or unreadable when git failed. */
-async function workTipOf(
+export async function workTipOf(
   read: () => Promise<RunCommits>,
 ): Promise<{ readonly workTip: string | null; readonly unreadable: boolean }> {
   try {
@@ -91,13 +92,16 @@ export function landingDetailOf(input: {
   readonly check: GateCheckDetail | null;
   readonly checkGreen: boolean | null;
   readonly noCheck?: boolean;
+  /** A pull request's required checks were green on the head that merged; null when not known. */
+  readonly requiredGreen?: boolean | null;
+  readonly pr?: LandedPullRequest | null;
 }): LandingDetail {
   const verdict = landingVerdict({
     route: input.route,
     checkGreen: input.checkGreen,
     matchesCheck: input.baseMatches,
     workChecked: input.workChecked,
-    requiredGreen: null,
+    requiredGreen: input.requiredGreen ?? null,
     approvedSha: input.review.approvedSha,
     workTip: input.workTip,
     reviewRejected: input.review.rejected,
@@ -118,7 +122,7 @@ export function landingDetailOf(input: {
     workTip: input.workTip,
     check: input.check,
     checkGreen: input.checkGreen,
-    pr: null,
+    pr: input.pr ?? null,
     verified: verdict.verified,
     unverifiedWhy: verdict.why,
   };

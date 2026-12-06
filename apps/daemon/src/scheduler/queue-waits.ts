@@ -229,6 +229,30 @@ export function failedHolderWords(holderTitle: string, card: string | null): str
     : `${holderTitle}, which failed and waits for you on "${card}"`;
 }
 
+/** Why a queued run says its account holds it. */
+export type AccountWaitWhy =
+  | 'signing in'
+  | 'reading its models'
+  | 'not ready'
+  | 'blocked'
+  | 'unreachable'
+  | 'unable to start sessions';
+
+/** What a queued run says of the account it waits for. */
+function accountLine(why: AccountWaitWhy): string {
+  switch (why) {
+    case 'blocked':
+      return 'for its account, which is paused or over its limit';
+    case 'unreachable':
+      return "for its account, which 10db can't reach; it checks again every few minutes";
+    case 'signing in':
+    case 'reading its models':
+    case 'not ready':
+    case 'unable to start sessions':
+      return `for its account, which is ${why}`;
+  }
+}
+
 /** The plain words of each wait the scheduler records, with whether it can end by itself. */
 export const queueWait = {
   lane: (): FoundWait => ({
@@ -253,14 +277,9 @@ export const queueWait = {
     endless: false,
     on: null,
   }),
-  account: (
-    why: 'signing in' | 'reading its models' | 'not ready' | 'blocked' | 'unable to start sessions',
-  ): FoundWait => ({
+  account: (why: AccountWaitWhy): FoundWait => ({
     kind: QueueWaitKind.Account,
-    line:
-      why === 'blocked'
-        ? 'for its account, which is paused or over its limit'
-        : `for its account, which is ${why}`,
+    line: accountLine(why),
     endless: false,
     on: null,
   }),
@@ -323,9 +342,11 @@ export const queueWait = {
   ): FoundWait | null => {
     const stuck = (d: DependencyWait): boolean =>
       d.ended !== null || (d.landing && d.landingBatchId !== null && d.landingBatchId === ownBatch);
-    const dep = deps.find(stuck) ?? deps[0];
+    const onCardOf = (d: DependencyWait): boolean => d.ended !== null && carded(d.taskId);
+    // A stuck dependency with no card to answer comes first, so a carded one never hides it.
+    const dep = deps.find((d) => stuck(d) && !onCardOf(d)) ?? deps.find(stuck) ?? deps[0];
     if (dep === undefined) return null;
-    const onCard = dep.ended !== null && carded(dep.taskId);
+    const onCard = onCardOf(dep);
     const line =
       dep.ended === null
         ? dep.landing

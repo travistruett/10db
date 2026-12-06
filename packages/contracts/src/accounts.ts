@@ -341,7 +341,7 @@ export type AccountDto = z.infer<typeof AccountDto>;
 
 /**
  * `GET /accounts/pauses`: each account that is paused now. `until` is null for a pause with no end
- * (a refusal); only a refused or monthly-cap pause can be lifted by `POST /accounts/:id/resume`.
+ * (a refusal or an outage); every pause but a usage limit can be lifted by `POST /accounts/:id/resume`.
  */
 export const AccountPauseDto = z.object({
   accountId: AccountId,

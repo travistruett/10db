@@ -2,7 +2,9 @@ import {
   AssumptionDto,
   AssumptionOutcome,
   EventType,
+  InboxState,
   mintId,
+  TaskStatus,
   NotFoundError,
   type AssumptionId,
   type AssumptionInput,
@@ -11,7 +13,7 @@ import {
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
-import { and, asc, eq, gte, isNotNull, isNull } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, isNull, notExists } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 
@@ -180,4 +182,52 @@ export function unheldAnswersOfRun(db: DbReader, id: WorkstreamId): AssumptionDt
     .orderBy(asc(schema.assumptions.createdAt), asc(schema.assumptions.id))
     .all()
     .map(dtoOf);
+}
+
+/**
+ * Open assumptions whose card is no longer open: answered, delivered, resolved or cancelled. A settling
+ * that missed its answer's write (the card was answered before settling existed, or closed some other way)
+ * is found here and settled once.
+ */
+export function openAssumptionsOfClosedCards(db: DbReader): AssumptionDto[] {
+  return db
+    .select({ row: schema.assumptions })
+    .from(schema.assumptions)
+    .innerJoin(schema.inboxItems, eq(schema.inboxItems.id, schema.assumptions.inboxItemId))
+    .where(
+      and(
+        eq(schema.assumptions.outcome, AssumptionOutcome.Open),
+        inArray(schema.inboxItems.state, [
+          InboxState.Answered,
+          InboxState.Delivering,
+          InboxState.Resolved,
+          InboxState.Cancelled,
+        ]),
+      ),
+    )
+    .orderBy(asc(schema.assumptions.createdAt), asc(schema.assumptions.id))
+    .all()
+    .map((r) => dtoOf(r.row));
+}
+
+/** Assumptions whose change task is open and has no run yet: it waits for its source to let it start. */
+export function unstartedChangeTasks(db: DbReader): AssumptionDto[] {
+  return db
+    .select({ row: schema.assumptions })
+    .from(schema.assumptions)
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.assumptions.changeTaskId))
+    .where(
+      and(
+        eq(schema.tasks.status, TaskStatus.Open),
+        notExists(
+          db
+            .select({ id: schema.workstreams.id })
+            .from(schema.workstreams)
+            .where(eq(schema.workstreams.taskId, schema.tasks.id)),
+        ),
+      ),
+    )
+    .orderBy(asc(schema.assumptions.answeredAt), asc(schema.assumptions.id))
+    .all()
+    .map((r) => dtoOf(r.row));
 }
