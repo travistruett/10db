@@ -398,6 +398,7 @@ export async function createTestEngine(
         droppingWrite(ctx, id);
       });
     },
+    startPrerequisite: () => undefined,
     abandon: () => undefined,
     log: silentLogger,
   });

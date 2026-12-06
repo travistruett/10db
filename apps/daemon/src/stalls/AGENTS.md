@@ -33,6 +33,11 @@ The watchdog (`decisions/2026-11-25-queue-waits-live-in-the-scheduler.md`).
   Stuck card if it still waits. On the failure card, `createStallCardAnswers` handles Retry Dependency (retries
   its run), Drop Dependency (`dropPrerequisite`, wired in `start.ts` with the `waits-on` cards withdrawn in the
   same write) and Cancel Waiting Tasks (`waitingChain`, deepest first).
+- A prerequisite with no open failure card (cancelled, or its card closed) gets its own card:
+  `settlePrerequisiteCards` (`prerequisite-cards.ts`) rewrites the lines from the store and closes the card when
+  nothing waits, in each sweep and, for a cancelled run, at once (`start.ts`). It returns the runs it lists, which
+  the sweep keeps out of `findStalls`; the sweep never closes those `prerequisite-ended:` cards itself. Retry
+  Dependency there retries the failed run, or starts the cancelled prerequisite (`startPrerequisite`).
 - Silence is counted from `countFrom` at the earliest: the later of the sweep's creation (the daemon's start,
   so a resumed run is not blamed for the time the daemon was down) and the last sweep that found
   `admission.held()` (load, low disk or an update's drain), so a STARTING run waiting for the hold to clear is

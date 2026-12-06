@@ -313,27 +313,33 @@ export const queueWait = {
   }),
   /**
    * The first dependency that can't finish, else the first that waits. One that waits for its copy to
-   * land in the run's own batch waits for this run: the copy lands only once this run is done.
+   * land in the run's own batch waits for this run: the copy lands only once this run is done. One that
+   * ended and has a card (`carded`) waits for the builder's answer there, which can end the wait.
    */
-  dependency: (deps: readonly DependencyWait[], ownBatch: string | null): FoundWait | null => {
+  dependency: (
+    deps: readonly DependencyWait[],
+    ownBatch: string | null,
+    carded: (prerequisiteId: TaskId) => boolean,
+  ): FoundWait | null => {
     const stuck = (d: DependencyWait): boolean =>
       d.ended !== null || (d.landing && d.landingBatchId !== null && d.landingBatchId === ownBatch);
     const dep = deps.find(stuck) ?? deps[0];
     if (dep === undefined) return null;
+    const onCard = dep.ended !== null && carded(dep.taskId);
     const line =
-      dep.ended === 'cancelled'
-        ? `for ${dep.title}, which was cancelled`
-        : dep.ended === 'failed'
-          ? `for ${dep.title}, which failed`
-          : dep.landing
-            ? dep.landingBatchId === ownBatch
-              ? `for ${dep.title}'s copy to land, which waits for this task`
-              : `for ${dep.title}'s copy to land`
-            : `for ${dep.title} to finish`;
+      dep.ended === null
+        ? dep.landing
+          ? dep.landingBatchId === ownBatch
+            ? `for ${dep.title}'s copy to land, which waits for this task`
+            : `for ${dep.title}'s copy to land`
+          : `for ${dep.title} to finish`
+        : `for ${dep.title}, which ${dep.ended === 'cancelled' ? 'was cancelled' : 'failed'}${
+            onCard ? ': its card in the Inbox can retry it, drop it or cancel what waits' : ''
+          }`;
     return {
       kind: QueueWaitKind.Dependency,
       line,
-      endless: stuck(dep),
+      endless: stuck(dep) && !onCard,
       on: { taskId: dep.taskId, workstreamId: dep.failedRunId },
     };
   },

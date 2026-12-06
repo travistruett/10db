@@ -30,7 +30,7 @@ import {
   type WorkstreamRow,
 } from '@10db/db';
 import { copySlots, type CopySlots } from '../delivery';
-import { openFailedCardTitle } from '../inbox';
+import { openFailedCardTitle, prerequisiteHasCard } from '../inbox';
 import { parksReader, queuingPairsReader, type ClaimPark } from '../mcp';
 import { startWait } from '../runner';
 
@@ -66,6 +66,8 @@ export interface TickReads {
   startsAfter(id: WorkstreamId): Date | null;
   /** What the task's dependencies still wait for; empty for a task with none, which reads nothing. */
   dependencyWaits(taskId: TaskId): readonly DependencyWait[];
+  /** Whether an open card speaks for what waits on the prerequisite (its failure card, or its own). */
+  carded(projectId: ProjectId, prerequisiteId: TaskId): boolean;
   /** Who takes the project's Most Tasks at Once among its local copies. */
   copySlots(projectId: ProjectId): CopySlots;
   /** The first claim of `ask` another run holds; a holder `ignoring` answers true for does not count. */
@@ -100,6 +102,7 @@ export function createTickReads(db: DbReader): TickReads {
   const holders = new Map<WorkstreamId, ClaimHolderRun>();
   const cards = new Map<TaskId, string | null>();
   const waits = new Map<TaskId, readonly DependencyWait[]>();
+  const carded = new Map<TaskId, boolean>();
   const slots = new Map<ProjectId, CopySlots>();
   const startsAfter = new Map<WorkstreamId, Date | null>();
 
@@ -135,6 +138,12 @@ export function createTickReads(db: DbReader): TickReads {
       if (!read.dependents.has(taskId)) return [];
       const known = waits.get(taskId) ?? dependencyWaits(db, taskId);
       waits.set(taskId, known);
+      return known;
+    },
+    carded(projectId, prerequisiteId) {
+      const known =
+        carded.get(prerequisiteId) ?? prerequisiteHasCard(db, projectId, prerequisiteId);
+      carded.set(prerequisiteId, known);
       return known;
     },
     copySlots(projectId) {

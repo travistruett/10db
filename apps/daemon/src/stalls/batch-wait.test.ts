@@ -170,6 +170,7 @@ describe('a task queued behind a failed one', () => {
       cancel: () => Promise.resolve(),
       retry: (id) => retried.push(id),
       dropPrerequisite: () => undefined,
+      startPrerequisite: () => undefined,
       abandon: () => undefined,
       log: silentLogger,
     });
@@ -234,6 +235,7 @@ describe('a shipping batch past the stall threshold', () => {
       cancel: () => Promise.resolve(),
       retry: () => undefined,
       dropPrerequisite: () => undefined,
+      startPrerequisite: () => undefined,
       abandon: () => undefined,
       log: silentLogger,
     });

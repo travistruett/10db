@@ -1773,7 +1773,7 @@ export function createToolHandlers(
                 }
               : {
                   waiting: true,
-                  message: `${prerequisite.title} is now this task's prerequisite, but it ${ended === 'failed' ? 'failed and waits for the builder on its own card' : 'was cancelled, so it lands only if the builder starts it again'}. Do not try to land or redo its work. ${lands}`,
+                  message: `${prerequisite.title} is now this task's prerequisite, but it ${ended === 'failed' ? 'failed' : 'was cancelled'}, so it lands only if the builder retries it: the tasks waiting on it are on one card in the Inbox, which can retry it, drop it or cancel them. Do not try to land or redo its work. ${lands}`,
                 };
           let start: TaskId | null = null;
           let reply = result;
