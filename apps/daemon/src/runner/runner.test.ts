@@ -3428,6 +3428,16 @@ describe('flows', () => {
         at: detail.at,
         findings: [{ severity: 'BLOCKING', location: null, text: FINAL }],
         summary: FINAL,
+        structured: [
+          {
+            blocking: true,
+            earlier: null,
+            fromFix: true,
+            location: null,
+            newRisk: null,
+            text: FINAL,
+          },
+        ],
       });
       // Every round the reviewer gave is kept.
       expect(reviewRounds(ws(workstream.id).steps).map((r) => r.result.summary)).toEqual([
