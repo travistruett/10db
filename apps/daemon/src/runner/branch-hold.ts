@@ -3,12 +3,14 @@ import {
   BuilderOwns,
   ConflictError,
   endedOnBranch,
+  EventType,
   Urgency,
   WorkstreamState as S,
   type InboxItemDto,
   type InboxItemId,
   type NextAction,
   type WorkstreamId,
+  type WorkstreamStep,
 } from '@10db/contracts';
 import {
   clearLease,
@@ -146,6 +148,12 @@ export function raiseHeldCard(
   return item;
 }
 
+/** Where a release moves the run's steps: applied only when the run moves, never to the held row. */
+export interface HeldStepMove {
+  readonly steps: WorkstreamStep[];
+  readonly stepIndex: number;
+}
+
 export interface RequeueHeldDeps {
   /** What carrying a run into a new batch needs; absent only where no batch is ever cut. */
   readonly starter?: Pick<BatchStarter, 'refuseStart' | 'startTask'> | undefined;
@@ -173,7 +181,9 @@ function withoutSession(db: DbReader, row: WorkstreamRow, next: NextAction): Nex
  * from the base with the run's steps, step and `next` (from its handoff, never its provider session),
  * and the held run ends as "carried on in a new run" in the write that inserts the new one. A start
  * that refuses or throws leaves it held, and a card says why. Every release of a held run goes through
- * here. `attempt` is the run's count after a send back, kept on either path.
+ * here. `attempt` is the run's count after a send back, kept on either path. `moved` is the step move of a
+ * plan answer: it reaches the run only when it moves (the in-place transition, or the carried run's insert),
+ * so a carry that fails leaves the held row as it was.
  */
 export function requeueHeld(
   deps: RequeueHeldDeps,
@@ -182,8 +192,10 @@ export function requeueHeld(
   next: NextAction,
   reason: string,
   attempt?: number,
+  moved?: HeldStepMove,
 ): AfterCommit {
   const row = getWorkstreamRow(ctx.tx, id);
+  const movedStep = moved?.steps[moved.stepIndex];
   if (!endedOnBranch(row)) throw new ConflictError(`Workstream ${id} is not held on its branch`);
   const batch = row.batchId === null ? null : getBatch(ctx.tx, row.batchId);
   // A ship that left the run out has moved the batch on and put the notice on the run.
@@ -195,9 +207,28 @@ export function requeueHeld(
     transitionWorkstream(ctx, id, {
       to: S.Queued,
       fence: null,
-      patch: { nextAction: next, ...(attempt === undefined ? {} : { attempt }) },
+      patch: {
+        nextAction: next,
+        ...(attempt === undefined ? {} : { attempt }),
+        ...(moved === undefined
+          ? {}
+          : {
+              steps: moved.steps,
+              stepIndex: moved.stepIndex,
+              ...(movedStep === undefined
+                ? {}
+                : { model: movedStep.model, effort: movedStep.effort }),
+            }),
+      },
       reason,
     });
+    if (moved !== undefined)
+      ctx.emit({
+        type: EventType.StepChanged,
+        entityType: 'workstream',
+        entityId: id,
+        data: { stepIndex: moved.stepIndex, role: movedStep?.role ?? null },
+      });
     return () => {
       deps.onLaneFreed();
     };
@@ -209,8 +240,8 @@ export function requeueHeld(
   const kept = keptRevertOf(ctx.tx, batch);
   const carry = {
     from: id,
-    steps: row.steps,
-    stepIndex: row.stepIndex,
+    steps: moved?.steps ?? row.steps,
+    stepIndex: moved?.stepIndex ?? row.stepIndex,
     nextAction: withoutSession(ctx.tx, row, next),
     attempt: attempt ?? row.attempt,
     revert: kept?.covers.includes(id) ? kept.revert : null,

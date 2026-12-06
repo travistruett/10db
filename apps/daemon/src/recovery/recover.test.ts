@@ -1025,12 +1025,12 @@ describe('recoverOnStartup for a project without a gate command', () => {
 describe('recoverOnStartup for a workstream waiting for the builder to approve its plan', () => {
   const planCards = () => listInbox(state.db, {}).filter((i) => i.kind === 'plan');
 
-  /** A WAITING_HUMAN workstream whose plan is done, parked on a plan card in `cardState`. */
+  /** A held workstream whose plan is done, parked on a plan card in `cardState`. */
   function waitingForPlan(cardState: 'OPEN' | 'CANCELLED') {
     const seeded = seedWorkstream(base, { repoPath: repo.path });
     const id = seeded.workstream.id;
     const card = state.write((ctx) => {
-      for (const to of ['STARTING', 'RUNNING', 'WAITING_HUMAN'] as const)
+      for (const to of ['STARTING', 'RUNNING', 'HELD'] as const)
         transitionWorkstream(ctx, id, { to, fence: null });
       const item = raisePlanApproval(ctx, {
         workstreamId: id,
@@ -1066,7 +1066,7 @@ describe('recoverOnStartup for a workstream waiting for the builder to approve i
       expect(report.parked).toEqual([ws.workstream.id]);
       expect(report.requeued).toEqual([]);
       expect(getWorkstream(state.db, ws.workstream.id)).toMatchObject({
-        state: 'WAITING_HUMAN',
+        state: 'HELD',
         currentSessionId: null,
         nextAction: { kind: 'plan_approval', inboxId: ws.card.id },
       });
@@ -1079,7 +1079,7 @@ describe('recoverOnStartup for a workstream waiting for the builder to approve i
     for (let i = 0; i < 2; i += 1) {
       const report = await recover();
       expect(report.parked).toEqual([lost.workstream.id]);
-      expect(getWorkstream(state.db, lost.workstream.id).state).toBe('WAITING_HUMAN');
+      expect(getWorkstream(state.db, lost.workstream.id).state).toBe('HELD');
     }
     const live = planCards().filter((c) => c.state === 'OPEN');
     expect(live).toHaveLength(1);
