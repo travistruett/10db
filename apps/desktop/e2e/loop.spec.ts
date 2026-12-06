@@ -435,6 +435,12 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   const taskDrawer = page.getByRole('dialog', { name: 'Task' });
   await expect(taskDrawer).toBeVisible();
   await expect(page).toHaveURL(/\/factory\?.*task=/);
+  // Each criterion says who checks it and when, from the moment the task was written: the one only the builder
+  // can try is theirs, after it lands.
+  const promises = taskDrawer.getByRole('list', { name: 'What it promises' });
+  await expect(promises.getByRole('listitem').filter({ hasText: DEVICE_CRITERION })).toContainText(
+    'You · after it lands',
+  );
   // What the build wrote last is on the card under its own phase, apart from the review's verdict.
   const report = taskDrawer.getByTestId('task-report');
   await expect(report.getByText('Implementation Report')).toBeVisible();
@@ -457,11 +463,6 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   // The run lowered the eval's bar, and the Evals watchpoint says so, naming the line it read.
   await forYou.getByRole('button', { name: /Evals/ }).click();
   await expect(forYou.getByText('bar lowered (GATE = dict(minimum_rate=0.5))')).toBeVisible();
-  // A Board task nobody watches is never asked anything: the agent's question was answered at once. The
-  // task is done, so the drawer lists it and the Inbox raised no card for it.
-  await expect(
-    taskDrawer.getByRole('list', { name: 'Questions It Would Have Asked' }).getByText(QUESTION),
-  ).toBeVisible();
   await taskDrawer.getByRole('tab', { name: /Reviews/ }).click();
   await expect(taskDrawer.getByTestId('review-phase').first()).toHaveText('Review');
 

@@ -71,9 +71,8 @@ import { guardrailHoldCardKey, holdRootOf } from './guardrail-hold';
 import { followUpStart } from './follow-up-start';
 import { sourceStateOf } from './skip-follow-up';
 
-// Trust line §5: when an unattended run ends, one Inbox item lists what it skipped, the questions it
-// was answered at once and the config it wrote, each once. It is marked in
-// `skip_listings` in its own write, so a crash or a retry neither loses it nor repeats it.
+// Trust line §5: when an unattended run ends, one Inbox item lists what it skipped and the
+// config it wrote, each once. It is marked in `skip_listings` in its own write, so a crash or a retry neither loses it nor repeats it.
 
 /** The item's detail key: the run it lists. Its `skipIds` are the approvable skips it showed. */
 export const SKIPPED_DETAIL = 'skippedRun';
@@ -162,7 +161,6 @@ function withEvals(db: DbReader, workstreamId: WorkstreamId, body: string): stri
 }
 
 function bodyOf(skips: readonly SkippedActionDto[], config: readonly string[] | null): string {
-  const asked = skips.filter((s) => s.kind === SkipKind.Question);
   const skipped = skips.filter((s) => s.kind !== SkipKind.Question);
   const approvable = skipped.filter((s) => s.approval !== Approval.None);
   const not = skipped.filter((s) => s.approval === Approval.None);
@@ -178,10 +176,6 @@ function bodyOf(skips: readonly SkippedActionDto[], config: readonly string[] | 
   if (not.length > 0) {
     lines.push('', 'Skipped, and not something a follow-up can run:');
     for (const s of not) lines.push(`- ${named(s)}: ${clearedBy(s.kind)}`);
-  }
-  if (asked.length > 0) {
-    lines.push('', 'Questions it would have asked:');
-    for (const s of asked) lines.push(`- ${oneLine(s.summary)}`);
   }
   if (config === null) lines.push('', "10db couldn't read which config files this task changed.");
   else if (config.length > 0) {
@@ -285,7 +279,12 @@ export async function raiseSkippedCard(
   if (row.state !== WorkstreamState.Done && row.state !== WorkstreamState.Failed) return;
   const last = lastListed(db, workstreamId);
   const pass = passHoldingTask(db, getTask(db, row.taskId)) !== undefined;
-  const skips = pass ? [] : listSkipsForWorkstream(db, workstreamId, last ?? undefined);
+  // A question an older run recorded as a skip is no longer listed: a lane's question has its own card.
+  const skips = pass
+    ? []
+    : listSkipsForWorkstream(db, workstreamId, last ?? undefined).filter(
+        (s) => s.kind !== SkipKind.Question,
+      );
   // Each ending lists the config changed since the last check that read it; a pass lists none.
   const config = pass
     ? { paths: [], head: null }

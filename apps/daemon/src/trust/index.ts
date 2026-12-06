@@ -6,9 +6,16 @@ export { judgeForCall, ReportedMode, startingJudge } from './call-judge';
 export { deniedNoticeText, goAheadText, offersAllowThis, type DeniedCall } from './go-ahead';
 export { FloorReason, floorNoticeText, floorReason, floorWhy } from './floor-notice';
 export { callKey, callSummary } from './call-summary';
-export { AWAY_ANSWER, SKIP_RESUMES_MAX, skipMessage, stoppedBySkip } from './skip';
+export {
+  ASSUMED_NOTE,
+  HOLD_NOTE,
+  LANE_ASK_ANSWER,
+  SKIP_RESUMES_MAX,
+  skipMessage,
+  stoppedBySkip,
+} from './skip';
 export { createSkipRecorder, type SkipRecorder } from './skip-recorder';
-export { answerAway, routedToPerson, type AwayLane } from './away-question';
+export type { AwayLane } from './away-question';
 export { writtenConfig } from './written-config';
 export { JUDGED_OWN_TOOLS, PatchHunk, type FastPathContext } from './fast-path';
 export {

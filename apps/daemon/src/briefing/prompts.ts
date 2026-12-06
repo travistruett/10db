@@ -36,7 +36,6 @@ import { attachmentsSection, type AttachmentsBrief } from './attachments-text';
 import { failedSteps } from './failed-steps';
 import { LaneBrief } from './lane-brief';
 import { renderMockups, renderPlanContext, renderPlanIndex } from './plan-context-text';
-import { AWAY_ANSWER } from '../trust';
 
 interface StepBrief {
   readonly index: number;
@@ -499,7 +498,7 @@ const WEB_JUDGED_SENTENCE =
   "WebSearch and WebFetch go to auto mode's judge, which refuses a fetch that would send the project's code or secrets out; if auto mode isn't running for your model, they wait on a card.";
 
 const CLAUDE_HOSTS_RULE =
-  "A command that reaches a network host outside the project's allowed domains is refused, with no prompt. If you need one, ask the builder with AskUserQuestion.";
+  "A command that reaches a network host outside the project's allowed domains is refused, with no prompt. If you need one, ask with ask_human (category access).";
 
 const READ_INSTRUCTIONS_RULE =
   "Read the repository's agent instructions first: `AGENTS.md`, or `CLAUDE.md` where the repo uses it.";
@@ -611,6 +610,7 @@ const RULES = [
   // In the brief as well as the persona: a builder's edited persona is never overwritten.
   EDIT_RULE,
   "Run only the checks for what you changed (the changed packages' tests, typecheck and lint), never the full gate: 10db runs it after your turn ends.",
+  '10db reviews your work in its own Review step and runs the full gate itself: never file or wait on a task to get a review by another model, to run the gate, or to ask the builder.',
   // In the brief as well as the persona: a builder's edited persona is never overwritten.
   'A task is about one pull request, design and docs included. When a design or docs change would grow past about 300 lines, stop at a coherent point so what you have stands on its own, and file each remaining section with mcp__10db__file_follow_up (one call each, a new opId): 10db parks it in the Icebox column and names this task in its description.',
   "If the work can't go on until another task lands, file it with propose (prerequisite: true) or name the existing task, then call mcp__10db__wait_on_prerequisite and end your turn: the run waits for it and starts again from your handoff. Don't hand off just to check later whether it landed. When the work you need is already committed on another lane's branch (10db/lane/<id>) that has not landed, wait on its owner by naming that branch or a commit on it in wait_on_prerequisite; never propose a task to land or recover it. A prerequisite that makes a file or command available names its exact path or command in its criteria and is done only when your own copy can see it; if after it lands you still can't, say so in your handoff instead of building without it.",
@@ -761,18 +761,19 @@ function withSandboxRules(
   });
 }
 
+/** What a lane nobody watches is told about questions, in place of the asking line. */
+const AWAY_ASKS_RULE =
+  "Nobody is watching this task, and no question waits for an answer. When a decision is not yours to make, ask with ask_human, name the option you'll go ahead with in assume and how to undo it in undo, and go ahead with it: the answer files a change only if it differs, and your handoff says what you assumed. A choice that can't be undone, or needs access you lack, is a one-way door: set oneWayDoor, finish what doesn't depend on it, commit, then call report_blocked naming that question.";
+
 /** The line that tells a session to ask the builder when a decision isn't its own. */
 const ASKS_THE_BUILDER = 'When a decision is not yours to make, ask with ';
 
 /**
- * A lane nobody watches is told its questions are answered at once, and decides itself.
- * Where the task routes questions to people, those still go to them.
+ * A lane nobody watches is told its questions never wait: it names the option it goes ahead with and
+ * how to undo it, or marks a one-way door and holds.
  */
-function awayRules(rules: readonly string[], routed: boolean): string[] {
-  const away = routed
-    ? `Nobody is watching this task: a question the routes below don't send to someone gets "${AWAY_ANSWER}" at once. Decide yourself, and say in your handoff what you decided and why.`
-    : `Nobody is watching this task: a question gets "${AWAY_ANSWER}" at once. Decide yourself, and say in your handoff what you decided and why.`;
-  return rules.map((rule) => (rule.startsWith(ASKS_THE_BUILDER) ? away : rule));
+function awayRules(rules: readonly string[]): string[] {
+  return rules.map((rule) => (rule.startsWith(ASKS_THE_BUILDER) ? AWAY_ASKS_RULE : rule));
 }
 
 const VERDICT_LABEL = { approve: 'approved', reject: 'rejected' } as const;
@@ -842,7 +843,7 @@ function listed(items: readonly string[]): string {
  * The section that tells the lane who reads its questions (spec §7.1), so it writes them for a reader who has
  * not seen the code. Nothing when every question goes to the builder.
  */
-function renderQuestionRoutes(routes: readonly QuestionRouteDto[]): string[] {
+function renderQuestionRoutes(routes: readonly QuestionRouteDto[], attended: boolean): string[] {
   const named = routes.filter((r) => r.people.length > 0);
   const byPeople = new Map<string, { names: string; categories: string[] }>();
   for (const route of named) {
@@ -872,7 +873,9 @@ function renderQuestionRoutes(routes: readonly QuestionRouteDto[]): string[] {
   return [
     '',
     [
-      `Questions about this task: ${goes}, who read them in Slack and may take hours to answer.`,
+      attended
+        ? `Questions about this task: ${goes}, who read them in Slack and may take hours to answer.`
+        : `Questions about this task: ${goes}, who read them in Slack. You never wait for them: the go-ahead option you name stands until they answer.`,
       'Write those for someone who has not seen the code: say what it is about in one sentence, give 2 to 4 options in plain words, recommend one, and say what happens if each is picked.',
       'Every other category goes to the builder.',
       ...topicLine,
@@ -1395,13 +1398,7 @@ export function buildSessionPrompt(input: PromptInput): string {
       attended: input.attended !== false,
     },
   );
-  const rules =
-    input.attended === false
-      ? awayRules(
-          lines,
-          (input.questionRoutes ?? []).some((r) => r.people.length > 0),
-        )
-      : lines;
+  const rules = input.attended === false ? awayRules(lines) : lines;
   return [
     'You are working on one task in a shared repository, managed by 10db.',
     '',
@@ -1425,7 +1422,7 @@ export function buildSessionPrompt(input: PromptInput): string {
     '',
     'Context pack:',
     renderKnowledge(input.contextPack, brief),
-    ...renderQuestionRoutes(input.questionRoutes ?? []),
+    ...renderQuestionRoutes(input.questionRoutes ?? [], input.attended !== false),
     ...(input.denials && input.denials.length > 0 ? ['', ...renderDenials(input.denials)] : []),
     ...renderAnsweredCards(input.step.role, input.answeredCards),
     ...(input.renumbered ? ['', input.renumbered] : []),

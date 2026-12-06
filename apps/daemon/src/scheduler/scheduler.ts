@@ -12,15 +12,18 @@ import {
   PassState,
   queueOrder,
   PassTurnEnding,
+  NOT_CLASSIFIED_YET,
   TakeOutStep,
   WorkstreamState,
   type BatchDto,
+  type CriterionMark,
   type BatchId,
   type AccountId,
   type PassDto,
   type PassId,
   type ProjectId,
   type ProjectDto,
+  type TaskId,
   type WorkstreamDto,
   type WorkstreamId,
 } from '@10db/contracts';
@@ -29,6 +32,8 @@ import {
   acquireLease,
   activeClaims,
   claimConflict as readClaimConflict,
+  criterionMarksFingerprint,
+  criterionMarksOf,
   getClaimHolderRun,
   releaseClaims,
   claimRequestsForTask,
@@ -42,6 +47,8 @@ import {
   getTask,
   getTaskMessageRow,
   getWorkstreamRow,
+  readTaskSizing,
+  setCriterionMarks,
   lastTakeOut,
   listBatchesFailedOffBranch,
   listBatchIds,
@@ -61,6 +68,7 @@ import {
   type ClaimHolderRun,
   type QueuedTask,
   type WorkstreamRow,
+  type WriteContext,
 } from '@10db/db';
 import {
   isChecked,
@@ -96,6 +104,7 @@ import {
   turnOver,
   type AwaitedClaim,
 } from '../mcp';
+import { revalidateMarks } from '../acceptance';
 import { createTickReads, type TickReads } from './tick-reads';
 import { untakenMessages, type NeededClaim, type ParkContext } from '../runner';
 import { createParkSweep } from './owed-park';
@@ -130,6 +139,10 @@ export interface SchedulerOptions {
        */
       readList?(id: AccountId): void;
     };
+  /** Whether the Decisions judge can be asked about the project's tasks; the scheduler never imports `judge/`. */
+  readonly judgeReady?: (projectId: ProjectId) => Promise<boolean | null>;
+  /** Asks the judge again about the task's criteria still "not classified yet" (the launch found the judge ready). */
+  readonly askCriteriaAgain?: (taskId: TaskId) => void;
   readonly clock: Clock;
   readonly instanceId: string;
   readonly caps: { readonly global: number };
@@ -245,7 +258,16 @@ interface CheckoutSnapshot {
   readonly missing: ReadonlySet<string>;
   /** The batches that failed off their branch, each with the checkout that was read for it. */
   readonly offBranch: readonly { readonly batch: BatchDto; readonly checkout: string }[];
+  /** Whether the Decisions judge is ready, for each project with a run about to start for the first time. */
+  readonly judgeReady: ReadonlyMap<ProjectId, boolean | null>;
 }
+
+/** How long a project's judge readiness is kept before the judge is asked again. */
+const READINESS_KEPT_MS = 60_000;
+
+/** A run about to start for the first time, when its task's criteria marks are checked once more. */
+const startsFirstTime = (ws: WorkstreamRow): boolean =>
+  ws.stepIndex === 0 && ws.nextAction.kind === 'start';
 
 export function createScheduler(opts: SchedulerOptions): Scheduler {
   const db = opts.state.db;
@@ -711,8 +733,72 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     return launched;
   }
 
+  /**
+   * A run's first launch checks who reads each criterion of its task against what the project can do now: marks
+   * made while no judge was ready, or that never got one, change here, with one notice listing them. It never
+   * stops a launch. True when the judge is ready and a criterion still waits for it, so the launch asks again.
+   */
+  function reviseMarks(ctx: WriteContext, ws: WorkstreamRow, reads: TickReads): boolean {
+    try {
+      const task = readTaskSizing(ctx.tx, ws.taskId);
+      if (task === null) return false;
+      const caps = reads.verifierCaps(ws.projectId);
+      // A judge that could not answer just now leaves the marks as they are.
+      if (caps === null) return false;
+      const before = criterionMarksOf(ctx.tx, ws.taskId);
+      const { marks, changed } = revalidateMarks(before, task.acceptanceCriteria, caps);
+      // One savepoint: a throw takes back the new marks and the notice together.
+      ctx.tx.transaction((tx) => {
+        const inner = { ...ctx, tx };
+        if (changed.length > 0 || marks.length !== before.length) {
+          setCriterionMarks(
+            inner,
+            ws.taskId,
+            marks,
+            criterionMarksFingerprint(tx, ws.taskId) ?? 'admission',
+          );
+        }
+        if (changed.length > 0) postMarksChanged(inner, ws, before, changed);
+      });
+      return caps.judgeReady && marks.some((m) => m.why === NOT_CLASSIFIED_YET);
+    } catch (error) {
+      opts.logger.error(
+        { err: error, taskId: ws.taskId },
+        "could not revalidate a task's criteria marks",
+      );
+      return false;
+    }
+  }
+
+  /** One notice on the task: each criterion whose checker changed, with the old and the new. */
+  function postMarksChanged(
+    ctx: WriteContext,
+    ws: WorkstreamRow,
+    before: readonly CriterionMark[],
+    changed: readonly CriterionMark[],
+  ): void {
+    const was = new Map(before.map((m) => [m.criterion, m.verifier]));
+    const words = (verifier: string): string => verifier.replaceAll('_', ' ');
+    const lines = changed
+      .filter((m) => was.get(m.criterion) !== m.verifier)
+      .map((m) => {
+        const old = was.get(m.criterion);
+        return `${m.criterion}: ${old === undefined ? 'was not marked' : words(old)} -> ${words(m.verifier)}`;
+      });
+    if (lines.length === 0) return;
+    postNotice(ctx, {
+      tier: CardTier.Notice,
+      projectId: ws.projectId,
+      taskId: ws.taskId,
+      key: `criteria-marks:${ws.taskId}`,
+      tone: 'info',
+      line: `Who checks ${String(lines.length)} ${lines.length === 1 ? 'criterion' : 'criteria'} changed since the task was written`,
+      body: lines.join('\n'),
+    });
+  }
+
   function launchAndRecord(snapshot: CheckoutSnapshot, launchedIds: Set<WorkstreamId>): number {
-    const reads = createTickReads(db);
+    const reads = createTickReads(db, (id) => snapshot.judgeReady.get(id) ?? null);
     const queued = reads.runs;
     const byId = new Map(queued.map((ws) => [ws.id, ws]));
     // A wait that can't end is the one to say, whichever check passed the run over first: a full lane
@@ -1079,6 +1165,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         continue;
       }
       let fence: ReturnType<typeof acquireLease> | null;
+      const revised = { askJudgeAgain: false };
       try {
         fence = opts.state.write((ctx) => {
           // The take and the start are both synchronous: read again here, a chat can't slip between.
@@ -1114,6 +1201,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
             patch: { runNextAt: null },
             reason: 'lane granted',
           });
+          if (startsFirstTime(ws)) revised.askJudgeAgain = reviseMarks(ctx, ws, reads);
           return f;
         });
       } catch (error) {
@@ -1123,6 +1211,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         found(ws.id, claimWait(reads, ws.projectId, error.conflict));
         continue;
       }
+      if (fence !== null && revised.askJudgeAgain) opts.askCriteriaAgain?.(ws.taskId);
       // The launch's write took claims and ended turns: the next run reads them as they now stand.
       reads.launched();
       if (fence === null) continue;
@@ -1141,6 +1230,25 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     for (const [projectId, waiting] of ceilingHeld) opts.ceiling?.raise(projectId, waiting);
     showPassFolders(reads, snapshot, folderHeld);
     return launched;
+  }
+
+  /** When the judge was last asked about a project, and what it said; kept a minute so a busy tick reads few keys. */
+  const readinessKept = new Map<
+    ProjectId,
+    { readonly at: number; readonly ready: boolean | null }
+  >();
+  async function readiness(id: ProjectId): Promise<boolean | null> {
+    const now = opts.clock.now().getTime();
+    const kept = readinessKept.get(id);
+    if (kept !== undefined && now - kept.at < READINESS_KEPT_MS) return kept.ready;
+    let ready: boolean | null = null;
+    try {
+      ready = (await opts.judgeReady?.(id)) ?? null;
+    } catch (error) {
+      opts.logger.warn({ err: error, projectId: id }, 'could not tell whether the judge is ready');
+    }
+    readinessKept.set(id, { at: now, ready });
+    return ready;
   }
 
   /**
@@ -1209,7 +1317,12 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         if (!(error instanceof GitTrustError)) branches.set(path, null);
       }
     }
-    return { branches, missing, offBranch };
+    const judgeReady = new Map<ProjectId, boolean | null>();
+    if (opts.judgeReady !== undefined) {
+      const projects = new Set(reads.runs.filter(startsFirstTime).map((ws) => ws.projectId));
+      await Promise.all([...projects].map(async (id) => judgeReady.set(id, await readiness(id))));
+    }
+    return { branches, missing, offBranch, judgeReady };
   }
 
   let chain: Promise<unknown> = Promise.resolve();

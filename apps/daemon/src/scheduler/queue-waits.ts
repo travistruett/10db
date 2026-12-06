@@ -342,9 +342,11 @@ export const queueWait = {
   ): FoundWait | null => {
     const stuck = (d: DependencyWait): boolean =>
       d.ended !== null || (d.landing && d.landingBatchId !== null && d.landingBatchId === ownBatch);
-    const dep = deps.find(stuck) ?? deps[0];
+    const onCardOf = (d: DependencyWait): boolean => d.ended !== null && carded(d.taskId);
+    // A stuck dependency with no card to answer comes first, so a carded one never hides it.
+    const dep = deps.find((d) => stuck(d) && !onCardOf(d)) ?? deps.find(stuck) ?? deps[0];
     if (dep === undefined) return null;
-    const onCard = dep.ended !== null && carded(dep.taskId);
+    const onCard = onCardOf(dep);
     const line =
       dep.ended === null
         ? dep.landing

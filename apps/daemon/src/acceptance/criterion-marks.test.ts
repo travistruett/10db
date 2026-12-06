@@ -1,6 +1,11 @@
 import { CriterionPhase, CriterionVerifier } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { markByJudge, markByRules, type VerifierCapabilities } from './criterion-marks';
+import {
+  markByJudge,
+  markByRules,
+  revalidateMarks,
+  type VerifierCapabilities,
+} from './criterion-marks';
 
 const WITH_CHECKS: VerifierCapabilities = { pullRequestChecks: true, judgeReady: true };
 const NO_CHECKS: VerifierCapabilities = { pullRequestChecks: false, judgeReady: true };
@@ -54,5 +59,43 @@ describe('markByJudge', () => {
     expect(at({ product: 0.2, desk: 0.2, judgeable: 0.2 })).toBe('judge/run');
     expect(at({ desk: 0.9 })).toBe('judge/run');
     expect(at({})).toBe('judge/run');
+  });
+});
+
+describe('revalidateMarks', () => {
+  const fresh = 'The title is trimmed before it is saved';
+  const hands = 'The app opens on a real device without a crash';
+  const judged = markByJudge(fresh, { product: 0.9 }, 0.7);
+  const NO_JUDGE: VerifierCapabilities = { pullRequestChecks: true, judgeReady: false };
+
+  it('keeps the judge only while one is ready, and says what changed', () => {
+    const none = revalidateMarks([judged], [fresh], NO_JUDGE);
+    expect(none.marks.map((m) => `${m.verifier}/${m.phase}/${m.by}`)).toEqual([
+      'builder/after_landing/rules',
+    ]);
+    expect(none.changed).toHaveLength(1);
+
+    const back = revalidateMarks(none.marks, [fresh], WITH_CHECKS);
+    expect(back.marks[0]?.why).toBe('not classified yet');
+    expect(back.marks[0]?.verifier).toBe('judge');
+
+    const same = revalidateMarks([judged], [fresh], WITH_CHECKS);
+    expect(same.changed).toEqual([]);
+    expect(same.marks).toEqual([judged]);
+  });
+
+  it('marks a criterion with none, remakes a rule mark and drops one the task no longer has', () => {
+    const stale = {
+      criterion: hands,
+      verifier: CriterionVerifier.Builder,
+      phase: CriterionPhase.AfterLanding,
+      why: 'old words',
+      by: 'rules' as const,
+    };
+    const gone = { ...judged, criterion: 'A criterion since removed' };
+    const out = revalidateMarks([stale, gone], [hands, fresh], WITH_CHECKS);
+    expect(out.marks.map((m) => m.criterion)).toEqual([hands, fresh]);
+    expect(out.marks[0]?.why.startsWith('on the QA checklist: ')).toBe(true);
+    expect(out.changed.map((m) => m.criterion)).toEqual([hands, fresh]);
   });
 });

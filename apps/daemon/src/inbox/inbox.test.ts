@@ -2457,7 +2457,10 @@ describe('permission broker in a sandboxed lane', () => {
             write: (fn) =>
               state.write((ctx) => {
                 const result = fn(ctx);
-                if ((result as { id?: string } | null)?.id === failing.afterId) {
+                if (
+                  failing.afterId !== undefined &&
+                  (result as { id?: string } | null)?.id === failing.afterId
+                ) {
                   failing.reading = true;
                 }
                 return result;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { approvedLine, AWAY_ANSWER, skipMessage, stoppedBySkip } from './skip';
+import { approvedLine, skipMessage, stoppedBySkip } from './skip';
 
 describe('skipMessage', () => {
   it('names the limit, or carries the reason, and tells the agent to carry on', () => {
@@ -12,11 +12,6 @@ describe('skipMessage', () => {
       .soft(skipMessage(null, 'Monitor needs a command to run.'), 'no limit carries the reason')
       .toBe(
         'Skipped: Monitor needs a command to run. Carry on without it and say in your handoff what you skipped.',
-      );
-    expect
-      .soft(AWAY_ANSWER, 'what the builder answers a question with while away')
-      .toBe(
-        'The builder is away. Make the call yourself and say in your handoff what you decided and why.',
       );
   });
 });

@@ -52,16 +52,14 @@ const base = {
   contextPack: emptyPack,
 };
 
-// T4 call 21: a lane nobody watches is told its questions are answered at once; a pass keeps asking.
+// A lane nobody watches is told its questions never wait; a pass keeps asking.
 describe('a question in a task nobody watches', () => {
   const ASK_LINE =
     'When a decision is not yours to make, ask with ask_human (or your question tool).';
-  const AWAY_LINE =
-    'Nobody is watching this task: a question gets "The builder is away. Make the call yourself and say in your handoff what you decided and why." at once. Decide yourself, and say in your handoff what you decided and why.';
 
-  it('an unattended lane is told questions are answered at once', () => {
+  it('an unattended lane is told to name the option it goes ahead with', () => {
     const prompt = buildSessionPrompt({ ...base, action: { kind: 'start' }, attended: false });
-    expect(prompt).toContain(AWAY_LINE);
+    expect(prompt).toContain("name the option you'll go ahead with in assume");
     expect(prompt).not.toContain(ASK_LINE);
   });
 });

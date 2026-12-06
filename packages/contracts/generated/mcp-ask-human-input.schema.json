@@ -80,19 +80,19 @@
       "type": "string"
     },
     "assume": {
-      "description": "The option label that is your own pick for this question",
+      "description": "In a task nobody is watching: the label of the option you go ahead with, since nothing waits for an answer. Required unless oneWayDoor or the category is access",
       "type": "string",
       "minLength": 1,
       "maxLength": 500
     },
     "undo": {
-      "description": "How the work would be undone if the answer is another option",
+      "description": "In a task nobody is watching: how the work would be undone if the answer is another option. Required with assume",
       "type": "string",
       "maxLength": 500
     },
     "oneWayDoor": {
       "default": false,
-      "description": "True when the choice can't be undone or needs access this lane doesn't have",
+      "description": "True when the choice can't be undone or needs access this lane doesn't have: the lane goes ahead with nothing, finishes what doesn't depend on it, commits and calls report_blocked",
       "type": "boolean"
     }
   },
