@@ -42,7 +42,8 @@ import {
   type PrecedentScope,
   type ProjectDto,
   type AccountId,
-  type Effort,
+  Effort,
+  ModelTier,
   type ConnectableService,
   BatchId,
   BatchState,
@@ -3428,7 +3429,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const reviewerAccountFor = (projectId: ProjectId): AccountId =>
     getProject(state.db, projectId).accountId;
   watchpointReviewer = async (projectId, prompt, ask) => {
-    const question = prepareProjectQuestion(projectQuestions, projectId);
+    // The reviewer decides whether a card is silenced, so it asks at the standard tier and medium effort, not the
+    // cheap tier routine decisions use.
+    const question = prepareProjectQuestion(projectQuestions, projectId, {
+      tier: ModelTier.Balanced,
+      effort: Effort.Medium,
+    });
     if (question.kind === 'declined')
       throw new ReviewerUnavailableError(
         question.reason === 'no_account'

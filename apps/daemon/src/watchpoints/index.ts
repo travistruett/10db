@@ -36,6 +36,7 @@ export { holdingHits, readWatchpointHits } from './read';
 export {
   MAX_REVIEWER_PRINCIPLES,
   ReviewerUnavailableError,
+  reviewBasis,
   reviewWatchpointHits,
   type ReviewerAsk,
 } from './reviewer';

@@ -53,7 +53,7 @@ export type ProjectQuestion =
   | { readonly kind: 'declined'; readonly reason: 'no_account' | 'failed' };
 
 /**
- * Prepares a question on the project's own account, at its Efficient tier and low effort, and never the default
+ * Prepares a question on the project's own account, at `at` (Efficient tier and low effort unless given), and never the default
  * account: the project's account is the builder's billing line. An unready, paused or over-cap account is
  * `no_account`; a Codex account while the pinned Codex copy isn't ready is `failed`. Every account asks through
  * `adapter.complete`, a tool-locked one-shot on each harness. Throws only what reading the project or account throws.
@@ -61,6 +61,11 @@ export type ProjectQuestion =
 export function prepareProjectQuestion(
   deps: ProjectQuestionDeps,
   projectId: ProjectId,
+  /** The tier and effort to ask at; absent is the cheap default of a routine decision. */
+  at: { readonly tier: ModelTier; readonly effort: Effort } = {
+    tier: ModelTier.Efficient,
+    effort: Effort.Low,
+  },
 ): ProjectQuestion {
   const project = getProject(deps.db, projectId);
   const account = getAccountRow(deps.db, project.accountId);
@@ -70,15 +75,15 @@ export function prepareProjectQuestion(
     ...routingInputs(deps.db, project),
     def: { role: StepRole.Plan, need: 0 },
     requirements: [{ kind: 'automatic' }],
-    effort: Effort.Low,
+    effort: at.effort,
     fallback: null,
     pinned: false,
-    task: { modelSetting: { kind: 'tier', tier: ModelTier.Efficient }, effortPin: Effort.Low },
+    task: { modelSetting: { kind: 'tier', tier: at.tier }, effortPin: at.effort },
     project,
     byScore: false,
   });
   if (isModelTier(choice.model)) return { kind: 'declined', reason: 'no_account' };
-  return asked(deps, account, choice.model);
+  return asked(deps, account, choice.model, at.effort);
 }
 
 /**
@@ -98,7 +103,7 @@ export function prepareAccountQuestion(
   const listed = listAccountModels(deps.db, account.id).find(
     (m) => m.launchId === model || m.model === model,
   );
-  return asked(deps, account, listed?.model ?? model);
+  return asked(deps, account, listed?.model ?? model, Effort.Low);
 }
 
 /** Why the account can't take a question now: unready, paused or over its cap, or a Codex copy not ready. */
@@ -116,7 +121,12 @@ function refusal(
 }
 
 /** The one-shot question on `account`, on the model routing named. */
-function asked(deps: ProjectQuestionDeps, account: AccountRow, model: string): ProjectQuestion {
+function asked(
+  deps: ProjectQuestionDeps,
+  account: AccountRow,
+  model: string,
+  effort: Effort,
+): ProjectQuestion {
   const launch = deps.launcher.session(account, model, listAccountModels(deps.db, account.id));
   return {
     kind: 'ready',
@@ -130,7 +140,7 @@ function asked(deps: ProjectQuestionDeps, account: AccountRow, model: string): P
           model: launch.model,
           env: launch.env,
           account: launch.expect,
-          effort: Effort.Low,
+          effort,
           timeoutMs,
           ...(signal === undefined ? {} : { signal }),
         });

@@ -24,6 +24,7 @@ import {
   type AcceptanceRead,
   type EvalCoverageDetail,
   type WatchpointDetail,
+  type WatchpointReview,
   effectiveWatchpoints,
   type EvidenceDto,
   AssumptionOutcome,
@@ -607,6 +608,7 @@ import {
   MAX_REVIEWER_PRINCIPLES,
   projectReadActs,
   readWatchpointHits,
+  reviewBasis,
   reviewWatchpointHits,
   watchpointHitsAfter,
   watchpointPrinciples,
@@ -2510,6 +2512,7 @@ export function createRunner(opts: RunnerOptions): Runner {
    */
   async function watchpointReadingAfter(
     id: WorkstreamId,
+    ctl: Control,
     row: WorkstreamRow,
     checkout: string,
   ): Promise<WatchpointDetail | null> {
@@ -2591,9 +2594,19 @@ export function createRunner(opts: RunnerOptions): Runner {
         (h) => h.watchpoint.loudness === WatchpointLoudness.Review,
       );
       if (reviewing.length > 0 && opts.watchpointReviewer !== undefined && !isLoopRun(db, row)) {
+        const basisOf = (key: string): string | undefined => {
+          const w = watchpoints.find((x) => x.key === key);
+          return w === undefined ? undefined : reviewBasis(w);
+        };
+        // An answer is kept only for the same head and the same definition of the watch: an edited watch is asked again.
         const keptReviews =
           earlier?.head === head
-            ? (earlier.reviews ?? []).filter((r) => r.verdict !== ReviewerVerdict.Unavailable)
+            ? (earlier.reviews ?? []).filter(
+                (r) =>
+                  r.verdict !== ReviewerVerdict.Unavailable &&
+                  r.basis !== undefined &&
+                  r.basis === basisOf(r.key),
+              )
             : [];
         const rules = mostSpecific(
           listPrinciples(db, { projectId: row.projectId }).filter(
@@ -2601,11 +2614,25 @@ export function createRunner(opts: RunnerOptions): Runner {
           ),
           getTask(db, row.taskId).areas,
         ).slice(0, MAX_REVIEWER_PRINCIPLES);
-        const freshReviews = await reviewWatchpointHits(
-          { ask: opts.watchpointReviewer, read, principles: rules },
-          reviewing.filter((h) => !keptReviews.some((r) => r.key === h.watchpoint.key)),
-          row.projectId,
-        );
+        // A stop of the run ends the sessions at once; a cancel never waits on a reviewer.
+        const stopping = new AbortController();
+        ctl.acceptAbort = stopping;
+        if (ctl.stopReason !== null && ctl.stopReason !== 'paused') stopping.abort();
+        let freshReviews: WatchpointReview[];
+        try {
+          freshReviews = (
+            await reviewWatchpointHits(
+              { ask: opts.watchpointReviewer, read, principles: rules, signal: stopping.signal },
+              reviewing.filter((h) => !keptReviews.some((r) => r.key === h.watchpoint.key)),
+              row.projectId,
+            )
+          ).map((r) => {
+            const basis = basisOf(r.key);
+            return basis === undefined ? r : { ...r, basis };
+          });
+        } finally {
+          ctl.acceptAbort = null;
+        }
         const reviews = reviewing.flatMap((h) =>
           [...keptReviews, ...freshReviews].filter((r) => r.key === h.watchpoint.key).slice(0, 1),
         );
@@ -7199,7 +7226,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     }
     const step = currentStep(row);
     const loop = isLoopRun(db, row);
-    const watchpoints = await watchpointReadingAfter(id, row, checkout);
+    const watchpoints = await watchpointReadingAfter(id, ctl, row, checkout);
     const evalCoverage = await withLastBefore(row, await evalCoverageAfter(id, row, checkout));
     const forced =
       (await reviewForcedAfter(id, ctl, row, checkout)) ?? watchpointForcedReason(row, watchpoints);
@@ -8062,7 +8089,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       }
       // The diff is read before the write, which then adds the review it forces.
       // Read first: a watchpoint set to ask forces a review when nothing else does.
-      const watchpoints = await watchpointReadingAfter(id, row, checkout);
+      const watchpoints = await watchpointReadingAfter(id, ctl, row, checkout);
       const evalCoverage = await withLastBefore(row, await evalCoverageAfter(id, row, checkout));
       const forced =
         (await reviewForcedAfter(id, ctl, row, checkout)) ??

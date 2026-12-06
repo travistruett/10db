@@ -64,6 +64,7 @@ import {
   FAKE_CODEX_FEATURES,
   fakeFigmaFetch,
   loadFakeScriptBook,
+  scriptedReviewerAnswer,
   scriptedShapeBehaviour,
   type AdapterSource,
   type AgentAdapter,
@@ -160,17 +161,11 @@ function chooseAdapter(): AgentAdapter | ((logger: Logger) => AgentAdapter) {
     const fake = new FakeAdapter(loadFakeScriptBook(env.TENDB_FAKE_SCRIPTS));
     // A Shape conversation on the fake answers deterministically, so the e2e can drive it.
     fake.shapeBehaviour = scriptedShapeBehaviour();
-    // A watchpoint reviewer on the fake answers clean, so the e2e can see a cleared hit; every other question is
-    // left unanswered, as the fake has it.
+    // A watchpoint reviewer on the fake answers as scripted; every other question is left unanswered.
     const unanswered = fake.answer;
     fake.answer = (ask) => {
-      const nonce = /"nonce": "([0-9a-f]+)"/.exec(ask.prompt)?.[1];
-      return ask.prompt.includes('You are a reviewer with no stake in this work') &&
-        nonce !== undefined
-        ? Promise.resolve(
-            `{"nonce":"${nonce}","verdict":"clean","reason":"Only adds a greeting file."}`,
-          )
-        : unanswered(ask);
+      const reviewer = scriptedReviewerAnswer(ask.prompt);
+      return reviewer === null ? unanswered(ask) : Promise.resolve(reviewer);
     };
     return fake;
   }

@@ -1,10 +1,12 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import {
   ReviewerAnswer,
   ReviewerVerdict,
   WatchpointLoudness,
+  type AccountId,
   type ProjectId,
+  type Watchpoint,
   type WatchpointHit,
   type WatchpointReview,
 } from '@10db/contracts';
@@ -29,8 +31,8 @@ export class ReviewerUnavailableError extends Error {
 export type ReviewerAsk = (
   projectId: ProjectId,
   prompt: string,
-  opts: { readonly timeoutMs: number },
-) => Promise<{ readonly text: string; readonly account: string; readonly model: string }>;
+  opts: { readonly timeoutMs: number; readonly signal?: AbortSignal },
+) => Promise<{ readonly text: string; readonly account: AccountId; readonly model: string }>;
 
 /** A principle as the reviewer is shown it: its id to cite, and its words. */
 export interface ReviewerPrinciple {
@@ -116,7 +118,10 @@ function verdictObjects(text: string): { value: unknown; end: number }[] {
   let at = text.indexOf('{');
   while (at !== -1) {
     const end = objectEnd(text, at);
-    if (end === -1) break;
+    if (end === -1) {
+      at = text.indexOf('{', at + 1);
+      continue;
+    }
     let value: unknown;
     try {
       value = JSON.parse(text.slice(at, end + 1));
@@ -159,6 +164,8 @@ interface ReviewDeps {
   readonly ask: ReviewerAsk;
   readonly read: WatchpointChangeReader;
   readonly principles: readonly ReviewerPrinciple[];
+  /** Ends every review at once, as a stop of the run does. */
+  readonly signal?: AbortSignal;
 }
 
 const unavailable = (key: string, reason: string): WatchpointReview => ({
@@ -190,7 +197,10 @@ async function reviewOne(
         diff: diff.text,
         truncated: diff.truncated,
       }),
-      { timeoutMs: WATCHPOINT_REVIEW_TIMEOUT_MS },
+      {
+        timeoutMs: WATCHPOINT_REVIEW_TIMEOUT_MS,
+        ...(deps.signal === undefined ? {} : { signal: deps.signal }),
+      },
     );
     const answer = parseReviewerReply(reply.text, nonce);
     const by = { account: reply.account, model: reply.model };
@@ -212,7 +222,7 @@ async function reviewOne(
 }
 
 /**
- * A fresh reviewer's answer for each hit of a watchpoint set to Review, one session each in turn on the project's own
+ * A fresh reviewer's answer for each hit of a watchpoint set to Review, one session each, in parallel, on the project's own
  * account, none for any other hit. Never throws: a session that fails, times out or finds the account unable to answer
  * is `unavailable`, which the card says, so a reviewer's trouble never silences a hit.
  */
@@ -221,10 +231,16 @@ export async function reviewWatchpointHits(
   hits: readonly WatchpointHit[],
   projectId: ProjectId,
 ): Promise<WatchpointReview[]> {
-  const out: WatchpointReview[] = [];
-  for (const hit of hits) {
-    if (hit.watchpoint.loudness === WatchpointLoudness.Review)
-      out.push(await reviewOne(deps, hit, projectId));
-  }
-  return out;
+  return Promise.all(
+    hits
+      .filter((hit) => hit.watchpoint.loudness === WatchpointLoudness.Review)
+      .map((hit) => reviewOne(deps, hit, projectId)),
+  );
+}
+
+/** A hash of what defines a watchpoint, so an edited watch is reviewed again rather than given an old answer. */
+export function reviewBasis(w: Watchpoint): string {
+  return createHash('sha256')
+    .update(JSON.stringify([w.globs, w.lines, w.why, w.guidance, w.label, w.knowledge]))
+    .digest('hex');
 }

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { EvalDefinitionHit } from './eval-definition-change';
-import { BatchId } from './ids';
+import { AccountId, BatchId } from './ids';
 
 /**
  * How loudly a watchpoint tells the builder: shown in the task, checked by a fresh reviewer who raises a card only when
@@ -141,7 +141,12 @@ export type ReviewerAnswer = z.infer<typeof ReviewerAnswer>;
 export const WatchpointReview = ReviewerAnswer.extend({
   key: z.string(),
   /** The account and model that answered; absent when no session started. */
-  by: z.object({ account: z.string(), model: z.string() }).optional(),
+  by: z.object({ account: AccountId, model: z.string() }).optional(),
+  /**
+   * A hash of the watchpoint's definition when it was reviewed, so a review of an earlier version of the watch is
+   * never kept for an edited one. Absent on a review from before it was kept.
+   */
+  basis: z.string().optional(),
 });
 export type WatchpointReview = z.infer<typeof WatchpointReview>;
 

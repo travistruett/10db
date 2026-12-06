@@ -236,12 +236,16 @@ export function mergeApproval(
 }
 
 /** A later reading with nothing to ask about closes the card the earlier one left, as 10db's own withdrawal. */
-function withdrawLiveCard(ctx: WriteContext, workstreamId: WorkstreamId): void {
+function withdrawLiveCard(
+  ctx: WriteContext,
+  workstreamId: WorkstreamId,
+  reason = 'The change no longer touches it.',
+): void {
   const live = openItemsForWorkstream(ctx.tx, workstreamId).find(
     (item) => item.kind === InboxKind.Watchpoint && item.state === InboxState.Open,
   );
   if (live === undefined) return;
-  const resolution: CardResolution = { by: '10db', reason: 'The change no longer touches it.' };
+  const resolution: CardResolution = { by: '10db', reason };
   updateInboxItem(ctx, live.id, {
     state: InboxState.Resolved,
     detail: { ...live.detail, [CARD_RESOLUTION]: resolution },
@@ -329,7 +333,12 @@ export function raiseLookCard(
       (holding.has(h.watchpoint.key) ? !merged(h) : !looked.has(h.watchpoint.key)),
   );
   if (hits.length === 0) {
-    if (detail?.skipped === null) withdrawLiveCard(ctx, input.workstreamId);
+    if (detail?.skipped === null)
+      withdrawLiveCard(
+        ctx,
+        input.workstreamId,
+        reviewerClearedHits(detail).length > 0 ? 'A reviewer cleared the new change.' : undefined,
+      );
     return;
   }
   const held = landing !== null && hits.some((h) => holding.has(h.watchpoint.key));
