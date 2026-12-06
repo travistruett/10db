@@ -385,6 +385,7 @@ export function flagCard(ctx: WriteContext, input: FlagInput): InboxItemDto {
         body: input.body,
         options: keepsBuilder ? existing.options : (input.options ?? []),
         detail: keepsBuilder ? { ...existing.detail, ...said } : stored,
+        ...(keepsBuilder ? {} : { tier: input.tier, decider: input.decision.decider }),
       });
       // A status that became the builder's is as new to them as a card that just opened.
       if (builderDecides && !isBuilderCard(existing))
@@ -420,6 +421,8 @@ export function flagCard(ctx: WriteContext, input: FlagInput): InboxItemDto {
     urgency: input.urgency,
     detail: stored,
     foldKey: input.foldKey ?? null,
+    tier: input.tier,
+    decider: input.decision.decider,
     targets: input.workstreamId ? [{ workstreamId: input.workstreamId, sessionId: null }] : [],
   });
 }

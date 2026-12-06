@@ -40,6 +40,24 @@ const bump = (map: Map<string, number>, key: string, by = 1): void => {
   map.set(key, (map.get(key) ?? 0) + by);
 };
 
+/** A card's kind for the report: a flag card's fold key head (`pr-checks`), else its row kind. */
+function cardKindOf(card: NightReportInputs['cards'][number]): string {
+  if (card.kind !== 'flag' || card.foldKey === null) return card.kind;
+  return card.foldKey.split(':')[0] ?? card.kind;
+}
+
+/** One project's cards of the window, asks or the rest, counted by kind. */
+function cardCounts(
+  cards: NightReportInputs['cards'],
+  projectId: string,
+  ask: boolean,
+): { name: string; count: number }[] {
+  const kinds = new Map<string, number>();
+  for (const card of cards)
+    if (card.projectId === projectId && card.ask === ask) bump(kinds, cardKindOf(card));
+  return count(kinds);
+}
+
 const round = (n: number, places = 1): number => {
   const f = 10 ** places;
   return Math.round(n * f) / f;
@@ -246,11 +264,8 @@ export function computeNightReport(
       loopFiledRunsWithoutRoot,
       roots,
       handoffCauses: count(causes),
-      cardsByKind: count(
-        inputs.cards
-          .filter((c) => c.projectId === project.id)
-          .reduce((m, c) => (bump(m, c.kind), m), new Map<string, number>()),
-      ),
+      asksByKind: cardCounts(inputs.cards, project.id, true),
+      otherCardsByKind: cardCounts(inputs.cards, project.id, false),
       falseSuccesses,
       stopped: count(stopped),
       checkFailures: { total: checkTotal, flaky, ownOrBase: checkTotal - flaky },

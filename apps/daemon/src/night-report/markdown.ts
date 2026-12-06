@@ -119,7 +119,8 @@ function projectSection(p: NightReportProject): string[] {
     out.push(`- ${label}: ${shown.join('; ')}${rest > 0 ? `; other ${String(rest)}` : ''}.`);
   };
   list('Hand-offs by cause', p.handoffCauses);
-  list('Cards opened by kind', p.cardsByKind);
+  list('Asks opened (cards you decide)', p.asksByKind);
+  list('Other cards opened (statuses and rule cards)', p.otherCardsByKind);
   list('Stopped runs', p.stopped);
   out.push(
     `- Check failures: ${String(p.checkFailures.total)} (passed on a rerun: ${String(p.checkFailures.flaky)}; own or base: ${String(p.checkFailures.ownOrBase)}).`,

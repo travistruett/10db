@@ -91,8 +91,10 @@ export const NightReportProject = z.object({
   loopFiledRunsWithoutRoot: z.number().int().nonnegative(),
   roots: z.array(NightReportRoot),
   handoffCauses: z.array(Count),
-  /** Inbox cards opened in the window, by kind. */
-  cardsByKind: z.array(Count),
+  /** Inbox cards the builder had to decide, opened in the window, by kind. */
+  asksByKind: z.array(Count),
+  /** Inbox cards opened in the window that asked nothing (statuses and rule-decided cards), by kind. */
+  otherCardsByKind: z.array(Count),
   /** Runs that reached Done after their review rounds ran out with a rejection. */
   falseSuccesses: z.number().int().nonnegative(),
   /** Runs that ended Failed or Cancelled in the window, by the reason recorded. */

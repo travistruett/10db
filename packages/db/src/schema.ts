@@ -71,6 +71,7 @@ import type {
   InboxKind,
   InboxOption,
   InboxState,
+  CardDecider,
   InboxTarget,
   JudgeCallId,
   KindId,
@@ -1084,6 +1085,13 @@ export const inboxItems = sqliteTable(
     detail: text('detail', { mode: 'json' }).$type<Record<string, Json>>(),
     answer: text('answer', { mode: 'json' }).$type<RecordedAnswer>(),
     foldKey: text('fold_key'),
+    /**
+     * What the card asks of the builder: `ask` or `status`. Null for a card stored before it was kept, and a
+     * lane's question or permission, which are asks.
+     */
+    tier: text('tier').$type<'ask' | 'status'>(),
+    /** Who decides the card; null as `tier` is. A status that escalates becomes the builder's. */
+    decider: text('decider').$type<CardDecider>(),
     targets: text('targets', { mode: 'json' }).$type<InboxTarget[]>().notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

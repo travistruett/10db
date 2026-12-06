@@ -90,7 +90,14 @@ export interface NightReportInputs {
   readonly followUpSources: readonly { taskId: TaskId; sourceTaskId: TaskId }[];
   readonly runs: readonly NightReportRunRows[];
   readonly batches: readonly NightReportBatch[];
-  readonly cards: readonly { projectId: ProjectId; kind: string; createdAt: string }[];
+  /** `ask` is true for a card the builder decides: one they must answer, apart from statuses and rule cards. */
+  readonly cards: readonly {
+    projectId: ProjectId;
+    kind: string;
+    foldKey: string | null;
+    ask: boolean;
+    createdAt: string;
+  }[];
 }
 
 function chunks<T>(items: readonly T[]): T[][] {
@@ -306,10 +313,15 @@ export function readNightReportInputs(
       shippedAt: b.state === 'SHIPPED' ? (shippedAt.get(b.id) ?? updatedAt) : null,
     }));
 
-  const cards = db
+  const cardRows = db
     .select({
       projectId: schema.inboxItems.projectId,
       kind: schema.inboxItems.kind,
+      foldKey: schema.inboxItems.foldKey,
+      tier: schema.inboxItems.tier,
+      decider: sql<
+        string | null
+      >`coalesce(${schema.inboxItems.decider}, json_extract(${schema.inboxItems.detail}, '$.decider'))`,
       createdAt: schema.inboxItems.createdAt,
     })
     .from(schema.inboxItems)
@@ -321,6 +333,11 @@ export function readNightReportInputs(
       ),
     )
     .all();
+  // A row stored before the tier and decider were kept is the builder's ask, as the Inbox reads it.
+  const cards = cardRows.map(({ tier, decider, ...card }) => ({
+    ...card,
+    ask: (tier ?? 'ask') === 'ask' && (decider ?? 'builder') === 'builder',
+  }));
 
   return { projects, tasks, followUpSources, runs, batches, cards };
 }

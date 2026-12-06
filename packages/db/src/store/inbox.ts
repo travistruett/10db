@@ -1,5 +1,6 @@
 import {
   type Answerer,
+  type CardDecider,
   clipText,
   endedOnBranch,
   EventType,
@@ -56,6 +57,9 @@ export interface NewInboxItem {
    * for folding, and `routedBy` is `triage_pending`.
    */
   readonly pendingTriage?: boolean;
+  /** What the card asks and who decides it, kept on the row so asks are counted apart from the rest. */
+  readonly tier?: 'ask' | 'status';
+  readonly decider?: CardDecider;
 }
 
 /** The detail key marking a card whose message could not be composed; any recipients set by hand clear it. */
@@ -192,6 +196,8 @@ export function insertInboxItem(ctx: WriteContext, newItem: NewInboxItem): Inbox
     targets: [...item.targets],
     state: InboxState.Open,
     ...recipients,
+    tier: item.tier ?? null,
+    decider: item.decider ?? null,
     answer: null,
     createdAt: ctx.now,
     updatedAt: ctx.now,
@@ -425,6 +431,8 @@ export function updateInboxItem(
     readonly options?: readonly InboxOption[];
     /** Null clears the detail. */
     readonly detail?: Record<string, Json> | null;
+    readonly tier?: 'ask' | 'status';
+    readonly decider?: CardDecider;
   },
 ): InboxItemDto {
   // Drizzle's `.set()` wants a mutable array, so `targets` and `options` are copied rather than spread through.

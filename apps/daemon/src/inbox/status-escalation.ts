@@ -10,6 +10,7 @@ import {
 } from '@10db/contracts';
 import { listInbox, updateInboxItem, type Json, type WriteContext } from '@10db/db';
 import { z } from 'zod';
+import { CardTier } from './card-tier';
 
 /** The `detail` key of a status card that becomes an ask when its cause outlasts its deadline. */
 export const STATUS_ESCALATION = 'statusEscalation';
@@ -72,6 +73,8 @@ export function escalateDueStatusCards(ctx: WriteContext): number {
     );
     updateInboxItem(ctx, item.id, {
       options: escalation.options,
+      tier: CardTier.Ask,
+      decider: CardDecider.Builder,
       detail: {
         ...rest,
         ...escalation.detail,
