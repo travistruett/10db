@@ -7,6 +7,7 @@ import {
   NO_JUDGE_WHY,
   NOT_CLASSIFIED_YET,
   ownedMeasureOf,
+  type OwnedScope,
   UNREAD_DURING_RUN_WHY,
   type CriterionMark,
 } from '@10db/contracts';
@@ -16,6 +17,8 @@ import { proofNeedsHands } from './hands';
 export interface VerifierCapabilities {
   readonly pullRequestChecks: boolean;
   readonly judgeReady: boolean;
+  /** What 10db can time at landing in the project; null when nothing. */
+  readonly ownedScope: OwnedScope | null;
 }
 
 /** The most characters a mark's `why` may carry. */
@@ -72,7 +75,7 @@ export function markByRules(criterion: string, caps: VerifierCapabilities): Crit
       'recorded as unproven',
       'rules',
     );
-  if (ownedMeasureOf(criterion) !== null)
+  if (ownedMeasureOf(criterion, caps.ownedScope) !== null)
     return mark(
       criterion,
       CriterionVerifier.TenDbMeasures,

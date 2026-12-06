@@ -56,12 +56,7 @@ const Seed = z.object({
   productCall: z.boolean().default(false),
   /** Writes the Out of moves card of a landed run's unproven checks, with its own answers, instead of the rest. */
   unproven: z
-    .object({
-      criteria: z.array(z.string().min(1)).min(1),
-      attempts: z.number().int().positive(),
-      /** The card's opening line when it is a measurement not met at landing, not spent fix tasks. */
-      measured: z.boolean().default(false),
-    })
+    .object({ criteria: z.array(z.string().min(1)).min(1), attempts: z.number().int().positive() })
     .nullable()
     .default(null),
   /** A lane's write to a guardrail file, as the watcher raises its card: the file's stamp is read from disk here. */
@@ -120,9 +115,7 @@ if (unproven !== null) {
       title: seed.title,
       brief,
       body: [
-        unproven.measured
-          ? 'These measurements are not met by the numbers taken when the change landed:'
-          : `10db filed fix tasks for these checks, and they are still unproven after ${attempts} attempts:`,
+        `10db filed fix tasks for these checks, and they are still unproven after ${attempts} attempts:`,
         ...unproven.criteria.map((c) => `- ${c}`),
       ].join('\n'),
       options,

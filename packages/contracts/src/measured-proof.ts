@@ -46,72 +46,88 @@ const MEASUREMENT: readonly RegExp[] = [
 /** Whether `criterion` is met only by measured values. One the pull request's own checks settle is read there. */
 export function asksForMeasurement(criterion: string): boolean {
   if (deferredProof(criterion) === DeferredProof.PullRequestChecks) return false;
-  return ownedMeasureOf(criterion) !== null || MEASUREMENT.some((p) => p.test(criterion));
+  return MEASUREMENT.some((p) => p.test(criterion));
 }
 
-const TIME_PARTS = String.raw`~?(\d+(?:\.\d+)?)\s*(ms|milliseconds?|secs?|seconds?|s|mins?|minutes?|m)\b`;
-const BOUND = String.raw`(?:finish(?:es)?|complet(?:es?)|runs?|takes?)\s+(?:in\s+)?(?:under|less\s+than|at\s+most|within)\s+${TIME_PARTS}`;
-const GAP = String.raw`[^.;]{0,40}?`;
-/** "The full gate", "the pipeline", "CI": the landing's whole check. */
-const WHOLE_CHECK = String.raw`\b(?:full\s+(?:gate|check|suite)|the\s+gate|ci|the\s+pipeline)\b`;
-const WHOLE_BOUND = new RegExp(String.raw`${WHOLE_CHECK}${GAP}\b${BOUND}`, 'i');
-/** "The e2e step", "the lint job", "unit phase". */
-const PHASE_BOUND = new RegExp(String.raw`\b([\w-]+)\s+(?:phase|step|job)\b${GAP}\b${BOUND}`, 'i');
-/** "e2e in the gate". */
-const IN_GATE_BOUND = new RegExp(String.raw`\b([\w-]+)\s+in\s+the\s+gate\b${GAP}\b${BOUND}`, 'i');
-/** Words before "step" or "job" that name no phase of the gate. */
-const NOT_A_PHASE = new Set([
-  'a',
-  'an',
-  'the',
-  'this',
-  'that',
-  'each',
-  'every',
-  'any',
-  'one',
-  'last',
-  'first',
-  'next',
-  'fast',
-  'changed',
-  'check',
-  'gate',
-  'full',
-  'ci',
-  'pre',
-  'precheck',
-  'whole',
-]);
+/**
+ * What 10db can time at a landing in a project: it delivers locally and its gate has recorded a check. `phases` are
+ * the lower-cased phase names of the project's last check record. A project that delivers by pull request, or whose
+ * gate has recorded no check, has no scope: 10db times nothing there, and every measurement stays the lane's.
+ */
+export interface OwnedScope {
+  readonly phases: readonly string[];
+}
+
+/** What 10db tells a session about a criterion it times itself at landing, and what an unread result of one says. */
+export const OWNED_MEASURE_NOTE = '10db measures this at landing';
+
+const TIME_PARTS = String.raw`~?(\d+(?:\.\d+)?)\s*(ms|milliseconds?|secs?|seconds?|s|mins?|minutes?|m|hours?|hrs?|h)\b`;
+const VERB = String.raw`(?:finish(?:es)?|complet(?:es?)|runs?|takes?)\s+`;
+/** What follows the subject: "finishes in under 15 minutes", "takes no more than 1h", "runs in 20 minutes or less". */
+const BOUND = new RegExp(
+  String.raw`^(?:\s+(?:now|always|still|must|should|will|can))*\s+${VERB}(?:(?:in\s+)?(?:under|less\s+than|at\s+most|within|no\s+more\s+than)\s+${TIME_PARTS}|(?:in\s+)?${TIME_PARTS}\s+or\s+(?:less|under|fewer))`,
+  'i',
+);
+/** The gate itself as the subject of the bound: never a step, job or build of something else. */
+const WHOLE_SUBJECT = new RegExp(
+  String.raw`\b(?:(?:the\s+)?full\s+(?:gate|check|suite)|the\s+gate|make\s+gate|the\s+CI\s+(?:run|pipeline)|the\s+pipeline|CI)\b`,
+  'gi',
+);
+/** "The e2e step", "the lint job", "the unit phase", with "of the gate" allowed: a name, to be found in the check. */
+const PHASE_SUBJECT = new RegExp(
+  String.raw`\b([\w-]+)\s+(?:phase|step|job)(?:\s+(?:of|in)\s+the\s+(?:full\s+)?gate)?|\b([\w-]+)\s+in\s+the\s+(?:full\s+)?gate`,
+  'gi',
+);
 
 function seconds(value: string | undefined, unit: string | undefined): number | null {
   if (value === undefined || unit === undefined) return null;
   const n = Number(value);
   const u = unit.toLowerCase();
   if (u === 'ms' || u.startsWith('milli')) return n / 1000;
+  if (u.startsWith('h')) return n * 3600;
   if (u.startsWith('m')) return n * 60;
   return n;
 }
 
+function boundAfter(criterion: string, end: number): number | null {
+  const m = BOUND.exec(criterion.slice(end));
+  return seconds(m?.[1] ?? m?.[3], m?.[2] ?? m?.[4]);
+}
+
 /**
- * A duration bound 10db times itself at landing: on the landing's full check (the project's gate, or a pull
- * request's required checks), or on one named phase of it. A closed table anchored to the check's own words: a bare
- * "check", "the fast check", a precheck and every other quantity are never owned and stay the lane's to measure.
- * Null for anything it cannot read; it never guesses.
+ * The duration bound a criterion puts on the gate or on a named phase, read from its words alone: the subject must
+ * be the gate itself ("the gate", "make gate", "the full check", "the CI run") or a name followed by phase, step or
+ * job, and the bound must follow it directly. Nothing about the project is known here, so a phase is only a name;
+ * `ownedMeasureOf` decides whether 10db can time it. Null for anything it cannot read; it never guesses.
+ */
+export function gateBoundOf(
+  criterion: string,
+): { readonly phase: string | null; readonly limitSeconds: number } | null {
+  for (const m of criterion.matchAll(PHASE_SUBJECT)) {
+    const limit = boundAfter(criterion, m.index + m[0].length);
+    const name = (m[1] ?? m[2])?.toLowerCase();
+    if (limit !== null && name !== undefined) return { phase: name, limitSeconds: limit };
+  }
+  for (const m of criterion.matchAll(WHOLE_SUBJECT)) {
+    const limit = boundAfter(criterion, m.index + m[0].length);
+    if (limit !== null) return { phase: null, limitSeconds: limit };
+  }
+  return null;
+}
+
+/**
+ * A duration bound 10db times itself at landing: on the project's full check, or on a phase that appears in the
+ * project's last check record. Null without a scope (a pull request project, or no check recorded yet), for a phase
+ * the check has not shown, and for anything `gateBoundOf` cannot read: those stay the lane's to measure.
  */
 export function ownedMeasureOf(
   criterion: string,
+  scope: OwnedScope | null,
 ): { readonly phase: string | null; readonly limitSeconds: number } | null {
-  for (const re of [PHASE_BOUND, IN_GATE_BOUND]) {
-    const m = re.exec(criterion);
-    const name = m?.[1]?.toLowerCase();
-    if (name === undefined || NOT_A_PHASE.has(name)) continue;
-    const limit = seconds(m?.[2], m?.[3]);
-    if (limit !== null) return { phase: name, limitSeconds: limit };
-  }
-  const whole = WHOLE_BOUND.exec(criterion);
-  const limit = seconds(whole?.[1], whole?.[2]);
-  return limit === null ? null : { phase: null, limitSeconds: limit };
+  if (scope === null) return null;
+  const bound = gateBoundOf(criterion);
+  if (bound === null) return null;
+  return bound.phase === null || scope.phases.includes(bound.phase) ? bound : null;
 }
 
 const clock = (secondsTaken: number): string => {
@@ -135,18 +151,13 @@ export function ownedMeasureMet(
     verdict: AcceptanceVerdict.Unread,
     note,
   });
-  const owned = ownedMeasureOf(criterion);
+  const owned = gateBoundOf(criterion);
   if (owned === null) return unread('10db does not time this criterion');
   const what = owned.phase === null ? 'the full check' : `\`${owned.phase}\``;
   const cannot = (why: string): AcceptanceCriterionResult =>
     unread(`10db can't time ${what}: ${why}`);
   const check = landing.check;
-  if (check === null)
-    return cannot(
-      landing.pr === null
-        ? 'the landing has no check record'
-        : "a pull request's checks are not timed yet",
-    );
+  if (check === null) return cannot('the landing has no check record');
   let taken: number;
   if (owned.phase === null) taken = check.durationMs / 1000;
   else {

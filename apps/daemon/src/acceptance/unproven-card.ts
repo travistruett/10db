@@ -10,12 +10,19 @@ import {
 import { fixRoundOf, getWorkstreamRow, unprovenFollowUpOf, type WriteContext } from '@10db/db';
 import { CardTier, decidedByBuilder, flagCard, OutOfMovesKind, outOfMovesFields } from '../inbox';
 
-/** Why the card is raised: the fix tasks are spent, the fix was cancelled, or a measurement was not met at landing. */
-export type UnprovenWhy = 'rounds_spent' | 'fix_cancelled' | 'measured';
+/**
+ * Why the card is raised: the fix tasks are spent, the fix was cancelled, every open check is a measurement 10db
+ * timed at landing and found not met, or a measurement is open among other checks once the change has landed.
+ */
+export type UnprovenWhy = 'rounds_spent' | 'fix_cancelled' | 'measured' | 'open_at_landing';
 
 /** One card per run and round, so a fix cancelled after Spend More Attempts raises a new one. */
 export const unprovenCardKey = (workstreamId: WorkstreamId, round: number): string =>
   `unproven:${workstreamId}:${String(round)}`;
+
+/** One card per run and landed commit for open measurements, so a sweep in any round raises it once. */
+export const measuredCardKey = (workstreamId: WorkstreamId, landedSha: string | null): string =>
+  `unproven-measured:${workstreamId}:${landedSha ?? 'none'}`;
 
 /** The longest a check or task title runs in the card's own title. */
 const TITLE_ROOM = 80;
@@ -30,6 +37,7 @@ function titleOf(input: {
   const task = clipText(input.taskTitle, TITLE_ROOM);
   const more = input.results.length > 1 ? ` and ${String(input.results.length - 1)} more` : '';
   if (input.why === 'measured') return `10db measured "${first}"${more} on ${task}: not met`;
+  if (input.why === 'open_at_landing') return `"${first}"${more} on ${task} is not proven`;
   if (input.why === 'fix_cancelled') return `The fix for "${first}" on ${task} was cancelled`;
   return `10db couldn't prove "${first}"${more} on ${task} after ${String(input.attempts)} attempts`;
 }
@@ -48,6 +56,8 @@ export function raiseUnprovenOutOfMoves(
     readonly results: readonly AcceptanceCriterionResult[];
     readonly attempts: number;
     readonly why: UnprovenWhy;
+    /** Keys the card to something other than the round, when one landing may be swept in several rounds. */
+    readonly foldKey?: string;
   },
 ): void {
   const round =
@@ -63,7 +73,9 @@ export function raiseUnprovenOutOfMoves(
   const lead = {
     fix_cancelled: 'The fix task for these checks was cancelled, so they are still unproven:',
     rounds_spent: `10db filed fix tasks for these checks, and they are still unproven after ${String(input.attempts)} attempts:`,
-    measured: 'These measurements are not met by the numbers taken when the change landed:',
+    measured: 'These measurements are not met by the numbers 10db took when the change landed:',
+    open_at_landing:
+      'These checks are not proven now that the change has landed, and a measurement among them is not met or not measured by the lane:',
   }[input.why];
   flagCard(ctx, {
     projectId: input.projectId,
@@ -77,6 +89,6 @@ export function raiseUnprovenOutOfMoves(
     body: [lead, ...input.results.map((r) => `- ${r.criterion}: ${foundNote(r.note)}`)].join('\n'),
     options,
     detail,
-    foldKey: unprovenCardKey(input.workstreamId, round),
+    foldKey: input.foldKey ?? unprovenCardKey(input.workstreamId, round),
   });
 }

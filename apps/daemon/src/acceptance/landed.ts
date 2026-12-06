@@ -1,4 +1,5 @@
 import {
+  AcceptanceVerdict,
   asksForMeasurement,
   BatchState,
   BuilderOwns,
@@ -8,6 +9,7 @@ import {
   type AcceptanceCriterionResult,
   type LandingDetail,
   InboxKind,
+  OWNED_MEASURE_NOTE,
   ownedMeasureMet,
   ownedMeasureOf,
   PullRequestState,
@@ -43,7 +45,8 @@ import type { OutOfMovesMoves } from '../inbox';
 import { acceptedCriteria } from './card';
 import { tryItStep } from './hands';
 import { unprovenResults } from './read';
-import { raiseUnprovenOutOfMoves, unprovenCardKey } from './unproven-card';
+import { ownedScopeOf } from './owned-scope';
+import { measuredCardKey, raiseUnprovenOutOfMoves, unprovenCardKey } from './unproven-card';
 
 /** A change gets its original attempt and at most two fix tasks, so three rounds in all. */
 export const MAX_FIX_ROUNDS = 3;
@@ -112,52 +115,40 @@ function openUnprovenResults(
 }
 
 /**
- * Writes the acceptance row of a landing: the run's last read with each measurement criterion 10db times itself
- * replaced by the landing's numbers (`ownedMeasureMet`). It copies `reviewFollows`, which the rest of the sweep
- * reads nothing without. One row per landing: a run whose newest row is already the landing's is left as it is.
+ * Writes the acceptance row of a landing: the run's last read with each criterion 10db was to time (its result
+ * says "10db measures this at landing") replaced by the landing's numbers (`ownedMeasureMet`). It copies
+ * `reviewFollows` and `sentBack` as they were, so the rest of the sweep reads the row as it read the one before.
+ * One row per landing: a run whose newest row is already the landing's is left as it is.
  */
 function readAtLanding(
   ctx: WriteContext,
   workstreamId: WorkstreamId,
-  task: { readonly acceptanceCriteria: readonly string[] },
   landing: LandingDetail,
 ): void {
-  const accepted = acceptedCriteria(ctx.tx, workstreamId);
-  const owned = task.acceptanceCriteria.filter(
-    (c) => ownedMeasureOf(c) !== null && !accepted.has(c),
-  );
-  if (owned.length === 0) return;
   const newest = newestEvidenceOfKind(ctx.tx, workstreamId, EvidenceKind.Acceptance);
   const prior = newest?.kind === EvidenceKind.Acceptance ? newest.detail : null;
-  if (
-    prior?.atLanding === true &&
-    newest?.commitShas.length === 1 &&
-    newest.commitShas[0] === landing.landedSha
-  )
-    return;
-  const priorCriteria = prior?.criteria ?? [];
-  const criteria = [
-    ...priorCriteria.map((r) =>
-      owned.includes(r.criterion) ? ownedMeasureMet(r.criterion, landing) : r,
-    ),
-    ...owned
-      .filter((c) => !priorCriteria.some((r) => r.criterion === c))
-      .map((c) => ownedMeasureMet(c, landing)),
-  ];
-  const count = (verdict: string): number => criteria.filter((c) => c.verdict === verdict).length;
+  if (prior === null) return;
+  const accepted = acceptedCriteria(ctx.tx, workstreamId);
+  const timed = (r: AcceptanceCriterionResult): boolean =>
+    r.note === OWNED_MEASURE_NOTE && !accepted.has(r.criterion);
+  if (!prior.criteria.some(timed)) return;
+  const criteria = prior.criteria.map((r) =>
+    timed(r) ? ownedMeasureMet(r.criterion, landing) : r,
+  );
+  const notMet = criteria.filter((c) => c.verdict === AcceptanceVerdict.NotMet).length;
   insertEvidence(ctx, {
     workstreamId,
     kind: EvidenceKind.Acceptance,
     command: null,
     exitCode: null,
-    summary: `${String(count('not_met'))} of ${String(criteria.length)} criteria not met at landing`,
+    summary: `${String(notMet)} of ${String(criteria.length)} criteria not met at landing`,
     logPath: null,
     commitShas: [landing.landedSha],
     detail: {
       criteria,
-      unasked: prior?.unasked ?? null,
-      sentBack: false,
-      reviewFollows: prior?.reviewFollows ?? false,
+      unasked: prior.unasked,
+      sentBack: prior.sentBack,
+      reviewFollows: prior.reviewFollows,
       tryIt: false,
       atLanding: true,
     },
@@ -179,7 +170,7 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
   const task = getTask(ctx.tx, row.taskId);
 
   const landing = landingOf(ctx.tx, workstreamId);
-  if (landing !== null) readAtLanding(ctx, workstreamId, task, landing);
+  if (landing !== null) readAtLanding(ctx, workstreamId, landing);
 
   const steps = hasCardByFoldKey(ctx.tx, row.projectId, tryItFoldKey(workstreamId))
     ? 0
@@ -195,36 +186,36 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
   if (everyResult.length === 0) return { ...NOTHING, steps };
   const follow = unprovenFollowUpOf(ctx.tx, workstreamId);
 
-  // A measurement not met never gets a fix task: it opens one card at once, numbers and all. Once the fix tasks
-  // are spent the same card lists every open check, so nothing stays silent.
-  const measured = everyResult.filter((r) => asksForMeasurement(r.criterion));
-  const round = follow?.round ?? fixRoundOf(ctx.tx, task.id);
-  let measuredCards = 0;
-  if (
-    measured.length > 0 &&
-    !hasCardByFoldKey(ctx.tx, row.projectId, unprovenCardKey(workstreamId, round))
-  ) {
+  // A measurement still open at landing (10db's own numbers over the bound, or one the lane did not prove) opens one
+  // card, per run and landed commit, listing every open check, and files no fix task: one live thing per run.
+  const scope = ownedScopeOf(ctx.tx, row.projectId);
+  const owned = (criterion: string): boolean => ownedMeasureOf(criterion, scope) !== null;
+  const cancelled =
+    follow !== null &&
+    (follow.taskId === null || getTask(ctx.tx, follow.taskId).status === TaskStatus.Cancelled);
+  const wasLive = follow !== null && !cancelled;
+  if (!wasLive && everyResult.some((r) => owned(r.criterion) || asksForMeasurement(r.criterion))) {
+    const key = measuredCardKey(workstreamId, landing?.landedSha ?? null);
+    if (hasCardByFoldKey(ctx.tx, row.projectId, key)) return { ...NOTHING, steps };
     raiseUnprovenOutOfMoves(ctx, {
       workstreamId,
       projectId: row.projectId,
       taskTitle: task.title,
-      results: round >= MAX_FIX_ROUNDS ? everyResult : measured,
-      attempts: round,
-      why: 'measured',
+      results: everyResult,
+      attempts: follow?.round ?? fixRoundOf(ctx.tx, task.id),
+      why: everyResult.every((r) => owned(r.criterion)) ? 'measured' : 'open_at_landing',
+      foldKey: key,
     });
-    measuredCards = 1;
+    return { ...NOTHING, steps, cards: 1 };
   }
-  const results = everyResult.filter((r) => !asksForMeasurement(r.criterion));
-  if (results.length === 0) return { ...NOTHING, steps, cards: measuredCards };
+  const results = everyResult;
   const open = results.map((r) => r.criterion);
   if (follow !== null) {
-    const cancelled =
-      follow.taskId === null || getTask(ctx.tx, follow.taskId).status === TaskStatus.Cancelled;
     if (
       !cancelled ||
       hasCardByFoldKey(ctx.tx, row.projectId, unprovenCardKey(workstreamId, follow.round))
     )
-      return { ...NOTHING, steps, cards: measuredCards };
+      return { ...NOTHING, steps };
     raiseUnprovenOutOfMoves(ctx, {
       workstreamId,
       projectId: row.projectId,
@@ -233,9 +224,10 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
       attempts: follow.round,
       why: 'fix_cancelled',
     });
-    return { ...NOTHING, steps, cards: 1 + measuredCards };
+    return { ...NOTHING, steps, cards: 1 };
   }
 
+  const round = fixRoundOf(ctx.tx, task.id);
   if (round < MAX_FIX_ROUNDS) {
     const fix = insertAcceptanceFollowUp(ctx, task.id, {
       criteria: open,
@@ -246,10 +238,10 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
       sourceWorkstreamId: workstreamId,
       round: round + 1,
     });
-    return { ...NOTHING, steps, followUps: 1, cards: measuredCards };
+    return { ...NOTHING, steps, followUps: 1 };
   }
   if (hasCardByFoldKey(ctx.tx, row.projectId, unprovenCardKey(workstreamId, round)))
-    return { ...NOTHING, steps, cards: measuredCards };
+    return { ...NOTHING, steps };
   raiseUnprovenOutOfMoves(ctx, {
     workstreamId,
     projectId: row.projectId,
@@ -258,7 +250,7 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
     attempts: round,
     why: 'rounds_spent',
   });
-  return { ...NOTHING, steps, cards: 1 + measuredCards };
+  return { ...NOTHING, steps, cards: 1 };
 }
 
 /**

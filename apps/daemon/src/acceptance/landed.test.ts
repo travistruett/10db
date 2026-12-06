@@ -4,6 +4,7 @@ import {
   EvidenceKind,
   InboxKind,
   InboxState,
+  OWNED_MEASURE_NOTE,
   WorkstreamState,
   type AcceptanceDetail,
   type TaskId,
@@ -245,6 +246,27 @@ describe('the sweep of changes that landed', () => {
       }),
     ).value;
     const run = landRun(task.id, GATE);
+    // The run's own read, before it landed: 10db times this criterion at landing.
+    base.write((ctx) =>
+      insertEvidence(ctx, {
+        workstreamId: run,
+        kind: EvidenceKind.Acceptance,
+        command: null,
+        exitCode: null,
+        summary: 'Acceptance',
+        logPath: null,
+        commitShas: [],
+        detail: {
+          criteria: [
+            { criterion: GATE, verdict: AcceptanceVerdict.Unread, note: OWNED_MEASURE_NOTE },
+          ],
+          unasked: null,
+          sentBack: false,
+          reviewFollows: false,
+          tryIt: false,
+        },
+      }),
+    );
     base.write((ctx) =>
       insertEvidence(ctx, {
         workstreamId: run,
@@ -283,13 +305,14 @@ describe('the sweep of changes that landed', () => {
     expect(sweep(run)).toEqual({ steps: 0, followUps: 0, cards: 0 });
     const rows = listEvidence(state.db, run).filter((e) => e.kind === EvidenceKind.Acceptance);
     const last = rows.at(-1);
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     expect(last?.kind === EvidenceKind.Acceptance ? last.detail : null).toMatchObject({
       atLanding: true,
       reviewFollows: false,
       criteria: [{ criterion: GATE, verdict: AcceptanceVerdict.NotMet }],
     });
     expect(unprovenCards()).toHaveLength(1);
+    expect(unprovenCards()[0]?.title).toContain('10db measured');
     expect(unprovenCards()[0]?.body).toContain('the full check took 20m 0s, limit 15m 0s');
     expect(followUpChainOf(state.db, task.id)).toHaveLength(1);
   });

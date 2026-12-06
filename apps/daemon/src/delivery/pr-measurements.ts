@@ -2,7 +2,6 @@ import {
   asksForMeasurement,
   MeasurementKind,
   measurementOf,
-  ownedMeasureOf,
   StepRole,
   type MeasurementRecord,
   type WorkstreamId,
@@ -48,7 +47,6 @@ export function measurementsOfRuns(
       task: task.title,
       criterion,
       record: recordIn(texts, criterion),
-      byTenDb: ownedMeasureOf(criterion) !== null,
     }));
   });
 }

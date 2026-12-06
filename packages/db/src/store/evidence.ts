@@ -134,6 +134,38 @@ export function landingOf(db: DbReader, id: WorkstreamId): LandingDetail | null 
   return parsed.kind === EvidenceKind.Landing ? parsed.detail : null;
 }
 
+/**
+ * The check of the project's newest landing that recorded one, or null when none did. A landing with no check
+ * (a pull request's, or one stored before checks were recorded) is passed over.
+ */
+export function lastLandingCheckOfProject(
+  db: DbReader,
+  projectId: ProjectId,
+): GateCheckDetail | null {
+  const rows = db
+    .select({ evidence: schema.evidence })
+    .from(schema.evidence)
+    .innerJoin(schema.workstreams, eq(schema.workstreams.id, schema.evidence.workstreamId))
+    .where(
+      and(
+        eq(schema.workstreams.projectId, projectId),
+        eq(schema.evidence.kind, EvidenceKind.Landing),
+      ),
+    )
+    .orderBy(desc(schema.evidence.id))
+    .limit(LANDING_LOOKBACK)
+    .all();
+  for (const { evidence } of rows) {
+    const parsed = parseRow(evidence);
+    if (parsed.kind === EvidenceKind.Landing && parsed.detail.check !== null)
+      return parsed.detail.check;
+  }
+  return null;
+}
+
+/** How many of a project's newest landings are looked through for one that recorded a check. */
+const LANDING_LOOKBACK = 20;
+
 export function getEvidence(db: DbReader, id: EvidenceId): EvidenceDto {
   const row = db.select().from(schema.evidence).where(eq(schema.evidence.id, id)).get();
   if (!row) throw new NotFoundError('evidence', id);

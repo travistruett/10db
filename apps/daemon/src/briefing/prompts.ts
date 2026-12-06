@@ -2,6 +2,7 @@ import {
   AcceptanceVerdict,
   asksForMeasurement,
   ownedMeasureOf,
+  type OwnedScope,
   blockingFindings,
   COPY_ID_VARIABLE,
   COPY_NAME_VARIABLE,
@@ -87,6 +88,8 @@ export interface PromptInput {
   /** How the brief carries the Plan and knowledge; absent pastes them whole. */
   readonly brief?: LaneBrief;
   readonly task: Pick<TaskDto, 'title' | 'description' | 'acceptanceCriteria'>;
+  /** What 10db can time at landing in the project; absent or null when nothing. */
+  readonly ownedScope?: OwnedScope | null;
   readonly claims: readonly { readonly kind: ClaimKind; readonly name: string }[];
   /** Claims other tasks took while this one was queued, each named by the taking task's title. */
   readonly taken?: readonly TakenWhileQueued[];
@@ -1251,11 +1254,15 @@ const MEASUREMENT_RECORD = [
  * timed by 10db when the change lands, so a session neither measures it nor rejects for it. Nothing for a task with
  * none.
  */
-function measurementSection(role: StepRole, criteria: readonly string[]): string[] {
+function measurementSection(
+  role: StepRole,
+  criteria: readonly string[],
+  ownedScope: OwnedScope | null,
+): string[] {
   if (role !== StepRole.Implement && role !== StepRole.Review && role !== StepRole.Qa) return [];
   const asked = criteria.filter(asksForMeasurement);
-  const owned = asked.filter((c) => ownedMeasureOf(c) !== null);
-  const measured = asked.filter((c) => ownedMeasureOf(c) === null);
+  const owned = criteria.filter((c) => ownedMeasureOf(c, ownedScope) !== null);
+  const measured = asked.filter((c) => ownedMeasureOf(c, ownedScope) === null);
   const ownedLines =
     owned.length === 0
       ? []
@@ -1370,7 +1377,9 @@ function stepSection(input: PromptInput): string[] {
       '',
       qaBrowserSection(input.browser === true, input.qaAppCommand, input.qaBuilderApp),
     );
-  lines.push(...measurementSection(step.role, input.task.acceptanceCriteria));
+  lines.push(
+    ...measurementSection(step.role, input.task.acceptanceCriteria, input.ownedScope ?? null),
+  );
   const firstRound = !input.earlierResults.some((r) => r.verdict === Verdict.Reject);
   if (step.role === StepRole.Review && firstRound && input.testValue)
     lines.push('', input.testValue);

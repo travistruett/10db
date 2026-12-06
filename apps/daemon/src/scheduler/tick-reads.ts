@@ -30,7 +30,7 @@ import {
   type QueuedTask,
   type WorkstreamRow,
 } from '@10db/db';
-import type { VerifierCapabilities } from '../acceptance';
+import { ownedScopeOf, type VerifierCapabilities } from '../acceptance';
 import { copySlots, type CopySlots } from '../delivery';
 import { openFailedCardTitle, prerequisiteHasCard } from '../inbox';
 import { parksReader, queuingPairsReader, type ClaimPark } from '../mcp';
@@ -202,6 +202,7 @@ export function createTickReads(
                 must(read.projects.get(projectId), 'project', projectId).delivery ===
                 Delivery.PullRequest,
               judgeReady: ready,
+              ownedScope: ownedScopeOf(db, projectId),
             };
       caps.set(projectId, known);
       return known;

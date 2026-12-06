@@ -5,6 +5,7 @@ import {
   JudgeOutcome,
   type AcceptanceCriterionResult,
   type AcceptanceRead,
+  type OwnedScope,
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
@@ -43,6 +44,8 @@ export interface AcceptanceInput {
    * claim, so the questions weigh it only for criteria a diff can't show. Null when this attempt wrote none.
    */
   readonly report: string | null;
+  /** What 10db can time at landing in the task's project; null when nothing. */
+  readonly ownedScope: OwnedScope | null;
   readonly workstreamId: WorkstreamId;
   readonly taskId: TaskId;
 }
@@ -315,7 +318,7 @@ export async function checkAcceptance(
     product: extra?.product ?? null,
     firstFloor: floors.first,
     secondFloor: floors.second,
-    measurements: { report: input.report },
+    measurements: { report: input.report, ownedScope: input.ownedScope },
   });
   const unaskedP = Math.max(first?.unasked ?? 0, second?.unasked ?? 0);
   const unasked = unaskedP >= Math.max(floors.first, 0.5) ? UNASKED_NO_DETAIL : null;
