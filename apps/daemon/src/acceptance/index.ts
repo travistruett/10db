@@ -4,7 +4,6 @@ export {
   acceptedCriteria,
   applyAcceptanceAnswer,
   noteDeferredCriteria,
-  noteFindingsFollowUp,
   PRODUCT_CALL_OPTIONS,
   raiseProductCallCard,
 } from './card';
