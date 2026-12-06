@@ -306,7 +306,11 @@ export function listShippedBatchIdsSince(db: DbReader, sinceIso: string): BatchI
     .select({ id: schema.batches.id })
     .from(schema.batches)
     .where(
-      and(eq(schema.batches.state, BatchState.Shipped), gte(schema.batches.updatedAt, sinceIso)),
+      and(
+        eq(schema.batches.state, BatchState.Shipped),
+        gte(schema.batches.updatedAt, sinceIso),
+        ofActiveProject(schema.batches.projectId),
+      ),
     )
     .orderBy(asc(schema.batches.createdAt), asc(schema.batches.id))
     .all()

@@ -30,6 +30,13 @@ describe('landingVerdict', () => {
     [{ reviewRejected: true }, false, UnverifiedWhy.ReviewRejected],
     [{ route: 'copy', workChecked: false }, false, UnverifiedWhy.ChangedAfterCheck],
     [{ route: 'copy', matchesCheck: null }, false, UnverifiedWhy.CheckUnknown],
+    [{ route: 'pull_request', checkGreen: null, requiredGreen: true }, true, null],
+    [
+      { route: 'pull_request', checkGreen: null, requiredGreen: false },
+      false,
+      UnverifiedWhy.RequiredNotGreen,
+    ],
+    [{ route: 'pull_request', checkGreen: null }, false, UnverifiedWhy.CheckUnknown],
   ] as const)('reads %j as verified %s (%s)', (change, verified, why) => {
     expect(landingVerdict({ ...sound, ...change })).toEqual({ verified, why });
   });
