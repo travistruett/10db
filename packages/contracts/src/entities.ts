@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AcceptanceDetail } from './acceptance';
+import { GateCheckDetail } from './gate-check';
 import { StoredWatchpointDetail } from './watchpoint-hit';
 import { StoredEvalCoverageDetail } from './eval-coverage';
 import { USAGE_HANDOFF_AT, USAGE_HANDOFF_MAX, USAGE_HANDOFF_MIN } from './accounts';
@@ -1832,7 +1833,8 @@ export const EvidenceDto = z.discriminatedUnion('kind', [
   z.object({
     ...EvidenceBase,
     kind: z.literal(EvidenceKind.Gate),
-    detail: z.null(),
+    /** Null on a row recorded before checks kept their detail. */
+    detail: GateCheckDetail.nullable(),
     command: z.string(),
     exitCode: z.int(),
   }),
