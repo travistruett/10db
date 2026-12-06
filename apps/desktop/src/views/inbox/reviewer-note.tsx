@@ -36,6 +36,7 @@ const BODY_LEAD: Readonly<Record<ReviewerVerdict, string>> = {
 };
 
 interface Reviewed {
+  readonly key: string;
   readonly label: string;
   readonly review: ReviewerAnswer;
 }
@@ -43,7 +44,7 @@ interface Reviewed {
 /** The watchpoints on the card a reviewer passed to the builder, with what it said. */
 export function reviewedWatchpoints(rows: WatchpointCardDetail['watchpoints']): Reviewed[] {
   return rows.flatMap((row) =>
-    row.review === undefined ? [] : [{ label: row.label, review: row.review }],
+    row.review === undefined ? [] : [{ key: row.key, label: row.label, review: row.review }],
   );
 }
 
@@ -69,7 +70,7 @@ export function bodyWithoutReviews(body: string, reviewed: readonly Reviewed[]):
  * watch's own text: the verdict and the watchpoint in a small line, the reviewer's reason in full weight, its notes
  * dimmed under it.
  */
-export function ReviewerNote({ label, review }: Reviewed) {
+export function ReviewerNote({ label, review }: Omit<Reviewed, 'key'>) {
   const verdict = VERDICT[review.verdict];
   const Icon = verdict.icon;
   return (

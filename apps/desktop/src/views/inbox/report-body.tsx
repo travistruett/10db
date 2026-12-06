@@ -214,6 +214,7 @@ export function ReportBody({
               >
                 <Fold
                   label={`Show ${String(additive.length)} routine ${plural(additive.length, 'change', 'changes')}`}
+                  openLabel={`Hide ${String(additive.length)} routine ${plural(additive.length, 'change', 'changes')}`}
                 >
                   {additive.map(({ reading, watchpoint }) => (
                     <ReadingLine

@@ -10,6 +10,7 @@ import {
   type SelectProps,
 } from '@mantine/core';
 import { IconCheck } from '@tabler/icons-react';
+import { useState } from 'react';
 import { LADDER, LadderMeter, OFF_RUNG } from './watchpoint-ladder';
 import { ProjectChoice } from './watchpoint-lists';
 
@@ -45,6 +46,7 @@ function LadderSelect({
   readonly size: MantineSize;
   readonly disabled: boolean;
 }) {
+  const [open, setOpen] = useState(false);
   const byValue = new Map(options.map((o) => [o.value, o]));
   const level = byValue.get(value)?.level;
   const renderOption: SelectProps['renderOption'] = ({ option, checked }) => {
@@ -87,6 +89,16 @@ function LadderSelect({
       styles={{ input: { cursor: 'pointer' } }}
       onChange={(next) => {
         if (next !== null) onPick(next);
+      }}
+      onDropdownOpen={() => {
+        setOpen(true);
+      }}
+      onDropdownClose={() => {
+        setOpen(false);
+      }}
+      // Esc on the open list closes only the list: marked handled, the drawer or page around it leaves it alone.
+      onKeyDown={(event) => {
+        if (open && event.key === 'Escape') event.preventDefault();
       }}
     />
   );

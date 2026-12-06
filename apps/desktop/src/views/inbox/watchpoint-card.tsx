@@ -102,7 +102,7 @@ export function WatchpointCard({
       <Stack gap={framed ? 'sm' : 'md'} className={framed ? undefined : classes['content']}>
         {header}
         {reviewed.map((r) => (
-          <ReviewerNote key={r.label} label={r.label} review={r.review} />
+          <ReviewerNote key={r.key} label={r.label} review={r.review} />
         ))}
         {body === '' ? null : (
           <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>

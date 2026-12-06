@@ -154,8 +154,8 @@ function Files({ reading }: { readonly reading: ReportReading }) {
 }
 
 /**
- * A finished task's reading of a watchpoint. Its one fact is the reviewer's reason when a reviewer cleared it, else
- * the files it changed; Risky is its only mark, since a change no rule recognised is listed without one.
+ * A finished task's reading of a watchpoint. Its fact is the files it changed, led by the reviewer's reason when a
+ * reviewer cleared it; Risky is its only mark, since a change no rule recognised is listed without one.
  */
 export function ReadingLine({
   reading,
@@ -185,15 +185,20 @@ export function ReadingLine({
             <Files reading={reading} />
           </>
         ) : (
-          <Group gap={6} wrap="nowrap" align="flex-start">
-            <IconCircleCheck
-              size={14}
-              stroke={1.5}
-              aria-hidden
-              style={{ flex: 'none', marginTop: 2, color: 'var(--mantine-color-green-filled)' }}
-            />
-            <Text span fz={12}>{`Reviewer cleared it: ${cleared}`}</Text>
-          </Group>
+          <>
+            <Group gap={6} wrap="nowrap" align="flex-start">
+              <IconCircleCheck
+                size={14}
+                stroke={1.5}
+                aria-hidden
+                style={{ flex: 'none', marginTop: 2, color: 'var(--mantine-color-green-filled)' }}
+              />
+              <Text span fz={12}>{`Reviewer cleared it: ${cleared}`}</Text>
+            </Group>
+            <Box pl={20} mt={2}>
+              <Files reading={reading} />
+            </Box>
+          </>
         )
       }
       project={reading.project}
@@ -212,9 +217,12 @@ export function ReadingLine({
 /** A fold under a panel's lines: closed, one line saying what it holds; open, its lines. */
 export function Fold({
   label,
+  openLabel,
   children,
 }: {
   readonly label: string;
+  /** What the line says while the fold is open. */
+  readonly openLabel: string;
   readonly children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -237,7 +245,7 @@ export function Fold({
             <IconChevronRight size={14} stroke={1.5} aria-hidden />
           )}
           <Text fz={12} c="dimmed">
-            {label}
+            {open ? openLabel : label}
           </Text>
         </Group>
       </UnstyledButton>
