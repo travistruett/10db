@@ -13,6 +13,7 @@ import {
   type FollowUpStarts,
   type SkipFollowUpDeps,
 } from '../delivery';
+import { fileEndedOverrides } from './answer';
 
 // A change task an overriding answer filed starts where its source lets it, as a follow-up of Run
 // these now does: in the source's open batch, from the base, or after its pull request lands.
@@ -20,6 +21,8 @@ import {
 /** Starts each unstarted change task whose source lets it; one that waits is looked at on the next pass. */
 export function startPendingChangeTasks(deps: SkipFollowUpDeps): void {
   const db = deps.state.db;
+  // An override whose run ended untold files its change task first, so it starts in this pass.
+  deps.state.write((ctx) => fileEndedOverrides(ctx));
   for (const change of unstartedChangeTasks(db)) {
     const taskId = change.changeTaskId;
     if (taskId === null) continue;

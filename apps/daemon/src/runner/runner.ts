@@ -1,4 +1,4 @@
-import { fileUnheldAnswers } from '../assumptions';
+import { fileUnheldAnswers, markOverridesTold, pendingOverrideNotes } from '../assumptions';
 import { z } from 'zod';
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -4933,6 +4933,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       testValue,
       acceptance,
       watchpoints: setupPass === null ? watchpointBuild : null,
+      // Only an implement step is told: a reviewer cannot redo the work.
+      overrides: step.role === StepRole.Implement ? pendingOverrideNotes(db, task.id) : [],
       watchpointReview,
       changeUnderReview,
       fix,
@@ -6623,6 +6625,13 @@ export function createRunner(opts: RunnerOptions): Runner {
             ? endedExit(outcome)
             : outcome.kind,
       );
+      // An implement session has had the builder's overrides in its prompt: they stop repeating.
+      const ran = getWorkstreamRow(ctx.tx, id);
+      if (currentStep(ran).role === StepRole.Implement)
+        markOverridesTold(ctx, ran.taskId, {
+          startedAt: getSession(ctx.tx, sessionId).startedAt,
+          progressed,
+        });
       patchWorkstream(ctx, id, ctl.fence, {
         currentSessionId: null,
         // Progress resets the crash count, so the limit counts consecutive failures (spec §5.4).

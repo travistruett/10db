@@ -12,6 +12,8 @@ export const AssumptionOutcome = {
   Open: 'open',
   Kept: 'kept',
   Overridden: 'overridden',
+  /** An override of a run that had not landed, after an implement session was told of it: no change task. */
+  OverriddenTold: 'overridden_told',
   Answered: 'answered',
   Delivered: 'delivered',
   Unanswered: 'unanswered',

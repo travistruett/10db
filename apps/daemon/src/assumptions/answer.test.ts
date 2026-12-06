@@ -19,7 +19,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { seedWorkstream } from '../../test/fixtures';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { createInboxService } from '../inbox';
-import { fileUnheldAnswers, settleClosedAssumptions } from './answer';
+import { fileEndedOverrides, fileUnheldAnswers, settleClosedAssumptions } from './answer';
+import { markOverridesTold, pendingOverrideNotes } from './override-notes';
 import { recordAssumption } from './record';
 
 let close: () => void;
@@ -91,6 +92,7 @@ const endRun = (id: Parameters<typeof transitionWorkstream>[1]) => {
 describe('assumption answers', () => {
   it('settles an open assumption whose card is already answered, and files its change once', () => {
     const { ws, card } = answeredCard('SQLite', { choice: 'Postgres', answerer: Answerer.Builder });
+    endRun(ws.workstream.id);
     const before = listTasks(state.db, ws.project.id).length;
     expect(state.write((ctx) => settleClosedAssumptions(ctx))).toBe(true);
     const row = assumptionOfCard(state.db, card.id);
@@ -131,6 +133,97 @@ describe('assumption answers', () => {
     const taskId = assumptionOfCard(state.db, card.id)?.changeTaskId;
     const task = listTasks(state.db, ws.project.id).find((t) => t.id === taskId);
     expect(task?.description).toContain("The builder's words: keep the old migration");
+  });
+});
+
+// Value: protects=an override of an assumption whose run is still open (held on its branch) files no
+// change task cut from main without the run's work; an implement session is told instead, and a run
+// that ends untold (cancelled, or only reviewed) files it with the builder's words;
+// fails_when=the override files a change for an open run, a run ending untold loses the answer, or a
+// told run files it anyway; why_new=escaped bug: a held run resumed under an overridden assumption;
+// no_claim=the text a live session shows.
+describe('an override on a run that has not landed', () => {
+  function overriddenOnHeldRun() {
+    const { ws, card } = answeredCard('SQLite', {
+      choice: 'Postgres',
+      note: 'keep the old migration',
+      answerer: Answerer.Builder,
+    });
+    state.write((ctx) => {
+      transitionWorkstream(ctx, ws.workstream.id, {
+        to: WorkstreamState.Held,
+        fence: null,
+        reason: 'test',
+      });
+    });
+    const before = listTasks(state.db, ws.project.id).length;
+    expect(state.write((ctx) => settleClosedAssumptions(ctx))).toBe(false);
+    const row = assumptionOfCard(state.db, card.id);
+    expect(row?.outcome).toBe(AssumptionOutcome.Overridden);
+    expect(row?.changeTaskId).toBeNull();
+    expect(listTasks(state.db, ws.project.id)).toHaveLength(before);
+    return { ws, card, before };
+  }
+
+  it('files the change with the builder words when the run is cancelled untold', () => {
+    const { ws, card, before } = overriddenOnHeldRun();
+    state.write((ctx) => {
+      transitionWorkstream(ctx, ws.workstream.id, {
+        to: WorkstreamState.Cancelled,
+        fence: null,
+        reason: 'test',
+      });
+    });
+    expect(state.write((ctx) => fileEndedOverrides(ctx))).toBe(true);
+    const taskId = assumptionOfCard(state.db, card.id)?.changeTaskId;
+    const task = listTasks(state.db, ws.project.id).find((t) => t.id === taskId);
+    expect(task?.description).toContain("The builder's words: keep the old migration");
+    expect(listTasks(state.db, ws.project.id)).toHaveLength(before + 1);
+    expect(state.write((ctx) => fileEndedOverrides(ctx))).toBe(false);
+  });
+
+  it('tells an implement session once, and files nothing when the run then lands', () => {
+    const { ws, card, before } = overriddenOnHeldRun();
+    const notes = pendingOverrideNotes(state.db, ws.task.id);
+    expect(notes.join('\n')).toContain('Redo what depended on it');
+    expect(notes.join('\n')).toContain("The builder's words: keep the old migration");
+    state.write((ctx) => {
+      markOverridesTold(ctx, ws.task.id, {
+        startedAt: new Date(Date.now() + 1000).toISOString(),
+        progressed: true,
+      });
+    });
+    expect(pendingOverrideNotes(state.db, ws.task.id)).toEqual([]);
+    expect(assumptionOfCard(state.db, card.id)?.outcome).toBe(AssumptionOutcome.OverriddenTold);
+    state.write((ctx) => {
+      transitionWorkstream(ctx, ws.workstream.id, {
+        to: WorkstreamState.Queued,
+        fence: null,
+        reason: 'test',
+      });
+    });
+    endRun(ws.workstream.id);
+    expect(state.write((ctx) => fileEndedOverrides(ctx))).toBe(false);
+    expect(listTasks(state.db, ws.project.id)).toHaveLength(before);
+  });
+  it('leaves the row untold after a session that made no progress, and a cancel then files it', () => {
+    const { ws, card, before } = overriddenOnHeldRun();
+    state.write((ctx) => {
+      markOverridesTold(ctx, ws.task.id, {
+        startedAt: new Date(Date.now() + 1000).toISOString(),
+        progressed: false,
+      });
+    });
+    expect(assumptionOfCard(state.db, card.id)?.outcome).toBe(AssumptionOutcome.Overridden);
+    state.write((ctx) => {
+      transitionWorkstream(ctx, ws.workstream.id, {
+        to: WorkstreamState.Cancelled,
+        fence: null,
+        reason: 'test',
+      });
+    });
+    expect(state.write((ctx) => fileEndedOverrides(ctx))).toBe(true);
+    expect(listTasks(state.db, ws.project.id)).toHaveLength(before + 1);
   });
 });
 
