@@ -24,6 +24,7 @@ import {
   type AcceptanceRead,
   type EvalCoverageDetail,
   type WatchpointDetail,
+  type WatchpointReview,
   effectiveWatchpoints,
   type EvidenceDto,
   AssumptionOutcome,
@@ -91,6 +92,8 @@ import {
   Provider,
   parseClaudeHarnessSettings,
   WatchpointLoudness,
+  PrincipleKind,
+  ReviewerVerdict,
   WatchpointReadVerdict,
   TakeOutStep,
   type CopyId,
@@ -267,6 +270,7 @@ import {
   reviserNotes,
   type TakenWhileQueued,
 } from '../briefing';
+import { mostSpecific } from '../knowledge';
 import {
   isLaneLinearRead,
   isLoopRun,
@@ -601,13 +605,17 @@ import {
   watchpointBuildBrief,
   WATCHPOINT_HIT_SOURCES,
   evalDefinitionSource,
+  MAX_REVIEWER_PRINCIPLES,
   projectReadActs,
   readWatchpointHits,
+  reviewBasis,
+  reviewWatchpointHits,
   watchpointHitsAfter,
   watchpointPrinciples,
   touchedPrincipleWatchpoints,
   watchpointReviewBrief,
   watchpointsForAreas,
+  type ReviewerAsk,
   type WatchpointChangeReader,
 } from '../watchpoints';
 import { FORCED_REVIEW_DIFF_BYTES, forcedReview } from './forced-review';
@@ -769,6 +777,11 @@ export interface RunnerOptions {
   readonly clock: Clock;
   /** 10db's judge: asked whether it is ready as each session starts, and for each call it judges. */
   readonly judge: Judge;
+  /**
+   * Starts a fresh reviewer on a project's own account for a hit of a watchpoint set to Review; absent, no reviewer
+   * can answer and such a hit is asked of the builder as an Ask hit is.
+   */
+  readonly watchpointReviewer?: ReviewerAsk;
   /** Where a session reports standing approvals: a pause, changed text, a doubt skip; absent, none is raised. */
   readonly precedents?: PrecedentEvents;
   readonly logger: Logger;
@@ -2499,6 +2512,7 @@ export function createRunner(opts: RunnerOptions): Runner {
    */
   async function watchpointReadingAfter(
     id: WorkstreamId,
+    ctl: Control,
     row: WorkstreamRow,
     checkout: string,
   ): Promise<WatchpointDetail | null> {
@@ -2574,6 +2588,56 @@ export function createRunner(opts: RunnerOptions): Runner {
         [...kept, ...fresh].filter((r) => r.key === h.watchpoint.key).slice(0, 1),
       );
       if (reads.length > 0) detail = { ...detail, reads };
+      // Each Review hit is read by a fresh reviewer, kept on the reading. A restart before the reading is written runs
+      // the step again and asks again; the same head (a Review or QA step with no new commits) keeps the answers.
+      const reviewing = detail.hits.filter(
+        (h) => h.watchpoint.loudness === WatchpointLoudness.Review,
+      );
+      if (reviewing.length > 0 && opts.watchpointReviewer !== undefined && !isLoopRun(db, row)) {
+        const basisOf = (key: string): string | undefined => {
+          const w = watchpoints.find((x) => x.key === key);
+          return w === undefined ? undefined : reviewBasis(w);
+        };
+        // An answer is kept only for the same head and the same definition of the watch: an edited watch is asked again.
+        const keptReviews =
+          earlier?.head === head
+            ? (earlier.reviews ?? []).filter(
+                (r) =>
+                  r.verdict !== ReviewerVerdict.Unavailable &&
+                  r.basis !== undefined &&
+                  r.basis === basisOf(r.key),
+              )
+            : [];
+        const rules = mostSpecific(
+          listPrinciples(db, { projectId: row.projectId }).filter(
+            (p) => p.kind !== PrincipleKind.Belief,
+          ),
+          getTask(db, row.taskId).areas,
+        ).slice(0, MAX_REVIEWER_PRINCIPLES);
+        // A stop of the run ends the sessions at once; a cancel never waits on a reviewer.
+        const stopping = new AbortController();
+        ctl.acceptAbort = stopping;
+        if (ctl.stopReason !== null && ctl.stopReason !== 'paused') stopping.abort();
+        let freshReviews: WatchpointReview[];
+        try {
+          freshReviews = (
+            await reviewWatchpointHits(
+              { ask: opts.watchpointReviewer, read, principles: rules, signal: stopping.signal },
+              reviewing.filter((h) => !keptReviews.some((r) => r.key === h.watchpoint.key)),
+              row.projectId,
+            )
+          ).map((r) => {
+            const basis = basisOf(r.key);
+            return basis === undefined ? r : { ...r, basis };
+          });
+        } finally {
+          ctl.acceptAbort = null;
+        }
+        const reviews = reviewing.flatMap((h) =>
+          [...keptReviews, ...freshReviews].filter((r) => r.key === h.watchpoint.key).slice(0, 1),
+        );
+        if (reviews.length > 0) detail = { ...detail, reviews };
+      }
     } catch (error) {
       opts.logger.warn(
         { workstreamId: id, err: error instanceof Error ? error.message : String(error) },
@@ -7162,7 +7226,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     }
     const step = currentStep(row);
     const loop = isLoopRun(db, row);
-    const watchpoints = await watchpointReadingAfter(id, row, checkout);
+    const watchpoints = await watchpointReadingAfter(id, ctl, row, checkout);
     const evalCoverage = await withLastBefore(row, await evalCoverageAfter(id, row, checkout));
     const forced =
       (await reviewForcedAfter(id, ctl, row, checkout)) ?? watchpointForcedReason(row, watchpoints);
@@ -8025,7 +8089,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       }
       // The diff is read before the write, which then adds the review it forces.
       // Read first: a watchpoint set to ask forces a review when nothing else does.
-      const watchpoints = await watchpointReadingAfter(id, row, checkout);
+      const watchpoints = await watchpointReadingAfter(id, ctl, row, checkout);
       const evalCoverage = await withLastBefore(row, await evalCoverageAfter(id, row, checkout));
       const forced =
         (await reviewForcedAfter(id, ctl, row, checkout)) ??

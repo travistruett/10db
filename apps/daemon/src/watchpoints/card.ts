@@ -11,12 +11,14 @@ import {
   WatchpointChoice,
   WatchpointCardDetail,
   WatchpointLoudness,
+  ReviewerVerdict,
   WatchpointReadVerdict,
   type BatchId,
   type CardResolution,
   type InboxAnswer,
   type InboxItemDto,
   type ProjectId,
+  type ReviewerAnswer,
   type TaskId,
   type WatchpointDetail,
   type WatchpointHit,
@@ -58,12 +60,56 @@ function cleanReadHits(detail: WatchpointDetail | null): WatchpointHit[] {
   );
 }
 
+/** A Review hit's reviewer answer, when one was taken. */
+const reviewOf = (
+  detail: WatchpointDetail | null,
+  hit: WatchpointHit,
+): ReviewerAnswer | undefined =>
+  hit.watchpoint.loudness === WatchpointLoudness.Review
+    ? detail?.reviews?.find((r) => r.key === hit.watchpoint.key)
+    : undefined;
+
+/** The Review hits a fresh reviewer cleared: a notice with its reason, no card. */
+function reviewerClearedHits(detail: WatchpointDetail | null): WatchpointHit[] {
+  return (
+    detail?.hits.filter((hit) => reviewOf(detail, hit)?.verdict === ReviewerVerdict.Clean) ?? []
+  );
+}
+
+/**
+ * The Review hits that go to the builder as an Ask hit does: the reviewer doubted, found a one-way door or could not
+ * answer, or no reviewer answered at all (a reading that never asked one fails closed).
+ */
+function reviewerPassedHits(detail: WatchpointDetail | null): WatchpointHit[] {
+  return (
+    detail?.hits.filter(
+      (hit) =>
+        hit.watchpoint.loudness === WatchpointLoudness.Review &&
+        reviewOf(detail, hit)?.verdict !== ReviewerVerdict.Clean,
+    ) ?? []
+  );
+}
+
+/** What the reviewer said of a hit, for a card or a notice: its verdict in words, its reason and its notes. */
+function reviewerWords(answer: ReviewerAnswer | undefined): string {
+  if (answer === undefined) return 'No reviewer answered, so this is asked of you.';
+  const lead = {
+    [ReviewerVerdict.Clean]: 'Reviewer: clean.',
+    [ReviewerVerdict.Doubt]: 'Reviewer is not sure.',
+    [ReviewerVerdict.OneWayDoor]: 'Reviewer found a one-way door.',
+    [ReviewerVerdict.Unavailable]: "The reviewer couldn't answer:",
+  }[answer.verdict];
+  return [`${lead} ${answer.reason}`, ...(answer.notes === undefined ? [] : [answer.notes])].join(
+    '\n',
+  );
+}
+
 const labelsOf = (hits: readonly WatchpointHit[]): string =>
   hits.map((h) => h.watchpoint.label).join(', ');
 
 /** Why a review must follow a run whose change hit a watchpoint set to ask; null when none did. */
 export function watchpointReviewReason(detail: WatchpointDetail | null): string | null {
-  const asks = hitsAt(detail, WatchpointLoudness.Ask);
+  const asks = [...hitsAt(detail, WatchpointLoudness.Ask), ...reviewerPassedHits(detail)];
   return asks.length === 0 ? null : `a watchpoint asks for you: ${labelsOf(asks)}`;
 }
 
@@ -108,7 +154,11 @@ export function announceWatchpointReading(
   if (hitsAt(input.detail, WatchpointLoudness.Ask).length > 0)
     raiseReadDisagreement(ctx, input.projectId);
   // A clean read of an Ask hit is told as a Show hit is, with no card: the judge read it and found nothing.
-  const shows = [...hitsAt(input.detail, WatchpointLoudness.Show), ...cleanReadHits(input.detail)];
+  const shows = [
+    ...hitsAt(input.detail, WatchpointLoudness.Show),
+    ...cleanReadHits(input.detail),
+    ...reviewerClearedHits(input.detail),
+  ];
   if (shows.length > 0)
     postNotice(ctx, {
       tier: CardTier.Notice,
@@ -118,7 +168,10 @@ export function announceWatchpointReading(
       tone: 'info',
       line: `${input.taskTitle} touched ${labelsOf(shows)}`,
       body: shows
-        .map((h) => `${h.watchpoint.label}: ${h.files.map((f) => f.path).join(', ')}`)
+        .map((h) => {
+          const cleared = reviewOf(input.detail, h);
+          return `${h.watchpoint.label}: ${h.files.map((f) => f.path).join(', ')}${cleared === undefined ? '' : `\n${reviewerWords(cleared)}`}`;
+        })
         .join('\n'),
     });
 }
@@ -183,12 +236,16 @@ export function mergeApproval(
 }
 
 /** A later reading with nothing to ask about closes the card the earlier one left, as 10db's own withdrawal. */
-function withdrawLiveCard(ctx: WriteContext, workstreamId: WorkstreamId): void {
+function withdrawLiveCard(
+  ctx: WriteContext,
+  workstreamId: WorkstreamId,
+  reason = 'The change no longer touches it.',
+): void {
   const live = openItemsForWorkstream(ctx.tx, workstreamId).find(
     (item) => item.kind === InboxKind.Watchpoint && item.state === InboxState.Open,
   );
   if (live === undefined) return;
-  const resolution: CardResolution = { by: '10db', reason: 'The change no longer touches it.' };
+  const resolution: CardResolution = { by: '10db', reason };
   updateInboxItem(ctx, live.id, {
     state: InboxState.Resolved,
     detail: { ...live.detail, [CARD_RESOLUTION]: resolution },
@@ -264,7 +321,9 @@ export function raiseLookCard(
       h,
     ]),
   );
-  const cleared = new Set(cleanReadHits(detail).map((h) => h.watchpoint.key));
+  const cleared = new Set(
+    [...cleanReadHits(detail), ...reviewerClearedHits(detail)].map((h) => h.watchpoint.key),
+  );
   const hits = (detail?.hits ?? []).filter(
     (h) =>
       // A reviewer's warning on a file a Show watchpoint matched is worth a card the watchpoint alone is not.
@@ -274,7 +333,12 @@ export function raiseLookCard(
       (holding.has(h.watchpoint.key) ? !merged(h) : !looked.has(h.watchpoint.key)),
   );
   if (hits.length === 0) {
-    if (detail?.skipped === null) withdrawLiveCard(ctx, input.workstreamId);
+    if (detail?.skipped === null)
+      withdrawLiveCard(
+        ctx,
+        input.workstreamId,
+        reviewerClearedHits(detail).length > 0 ? 'A reviewer cleared the new change.' : undefined,
+      );
     return;
   }
   const held = landing !== null && hits.some((h) => holding.has(h.watchpoint.key));
@@ -285,10 +349,20 @@ export function raiseLookCard(
       : h.watchpoint.loudness === WatchpointLoudness.Hold
         ? WatchpointReadVerdict.Hold
         : read?.verdict;
+    const review = reviewOf(detail, h);
     return {
       key: h.watchpoint.key,
       label: h.watchpoint.label,
       ...(verdict === undefined ? {} : { verdict }),
+      ...(review === undefined
+        ? {}
+        : {
+            review: {
+              verdict: review.verdict,
+              reason: review.reason,
+              ...(review.notes === undefined ? {} : { notes: review.notes }),
+            },
+          }),
       ...(h.hash === undefined ? {} : { hash: h.hash }),
     };
   });
@@ -317,7 +391,11 @@ export function raiseLookCard(
     cantHold:
       landing === null && hits.some((h) => h.watchpoint.loudness === WatchpointLoudness.Hold),
   });
-  const body = warned === null ? touched : `${warned}\n\n${touched}`;
+  const reviewed = hits
+    .filter((h) => h.watchpoint.loudness === WatchpointLoudness.Review)
+    .map((h) => `${h.watchpoint.label}: ${reviewerWords(reviewOf(detail, h))}`);
+  const reviewerLead = reviewed.length === 0 ? null : reviewed.join('\n\n');
+  const body = [warned, reviewerLead, touched].filter((part) => part !== null).join('\n\n');
   const title = `${labelsOf(hits)}: ${shortTaskName(ctx.tx, input.workstreamId, input.taskTitle)}`;
   const urgency = warned === null ? Urgency.Normal : Urgency.High;
   const live = openItemsForWorkstream(ctx.tx, input.workstreamId).find(

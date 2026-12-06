@@ -518,6 +518,10 @@ export const WatchpointCostDto = z.object({
   cards: z.int().nonnegative(),
   /** Cards the builder sent back for work. */
   sentBack: z.int().nonnegative(),
+  /** Hits a fresh reviewer cleared with no card. */
+  cleared: z.int().nonnegative().default(0),
+  /** Look cards a fresh reviewer passed to the builder. */
+  passed: z.int().nonnegative().default(0),
 });
 export type WatchpointCostDto = z.infer<typeof WatchpointCostDto>;
 

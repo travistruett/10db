@@ -68,6 +68,7 @@
         "type": "string",
         "enum": [
           "show",
+          "review",
           "ask",
           "hold"
         ]

@@ -17,12 +17,14 @@ import { parseChanges } from '../sessions/changes-files';
 
 const LOUDNESS_COLOR: Readonly<Record<WatchpointLoudness, string>> = {
   [WatchpointLoudness.Show]: 'gray',
+  [WatchpointLoudness.Review]: 'blue',
   [WatchpointLoudness.Ask]: 'yellow',
   [WatchpointLoudness.Hold]: 'red',
 };
 
 const LOUDNESS_LABEL: Readonly<Record<WatchpointLoudness, string>> = {
   [WatchpointLoudness.Show]: 'Show',
+  [WatchpointLoudness.Review]: 'Review',
   [WatchpointLoudness.Ask]: 'Ask',
   [WatchpointLoudness.Hold]: 'Hold',
 };
