@@ -61,6 +61,9 @@ export interface OwnedScope {
 /** What 10db tells a session about a criterion it times itself at landing, and what an unread result of one says. */
 export const OWNED_MEASURE_NOTE = '10db measures this at landing';
 
+/** How the note of an owned measure 10db could not time at landing begins, followed by what it lacked. */
+export const CANNOT_TIME_PREFIX = "10db can't time ";
+
 const TIME_PARTS = String.raw`~?(\d+(?:\.\d+)?)\s*(ms|milliseconds?|secs?|seconds?|s|mins?|minutes?|m|hours?|hrs?|h)\b`;
 const VERB = String.raw`(?:finish(?:es)?|complet(?:es?)|runs?|takes?)\s+`;
 /** What follows the subject: "finishes in under 15 minutes", "takes no more than 1h", "runs in 20 minutes or less". */
@@ -155,7 +158,7 @@ export function ownedMeasureMet(
   if (owned === null) return unread('10db does not time this criterion');
   const what = owned.phase === null ? 'the full check' : `\`${owned.phase}\``;
   const cannot = (why: string): AcceptanceCriterionResult =>
-    unread(`10db can't time ${what}: ${why}`);
+    unread(`${CANNOT_TIME_PREFIX}${what}: ${why}`);
   const check = landing.check;
   if (check === null) return cannot('the landing has no check record');
   let taken: number;

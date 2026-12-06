@@ -75,7 +75,7 @@ export function raiseUnprovenOutOfMoves(
     rounds_spent: `10db filed fix tasks for these checks, and they are still unproven after ${String(input.attempts)} attempts:`,
     measured: 'These measurements are not met by the numbers 10db took when the change landed:',
     open_at_landing:
-      'These checks are not proven now that the change has landed, and a measurement among them is not met or not measured by the lane:',
+      'These checks are not proven now that the change has landed, or 10db could not time a measurement among them:',
   }[input.why];
   flagCard(ctx, {
     projectId: input.projectId,

@@ -2,6 +2,7 @@ import {
   AcceptanceVerdict,
   asksForMeasurement,
   BatchState,
+  CANNOT_TIME_PREFIX,
   BuilderOwns,
   builderOwnsOf,
   EvidenceKind,
@@ -115,6 +116,24 @@ function openUnprovenResults(
 }
 
 /**
+ * The criteria the run's landing row left unread because 10db could not time them (no check on the landing, no
+ * phase summary, or no such phase): setup, never proof, which the builder is told once.
+ */
+function untimedAtLanding(db: DbReader, workstreamId: WorkstreamId): AcceptanceCriterionResult[] {
+  const newest = newestEvidenceOfKind(db, workstreamId, EvidenceKind.Acceptance);
+  if (newest?.kind !== EvidenceKind.Acceptance || newest.detail?.atLanding !== true) return [];
+  const named = new Set(getTask(db, getWorkstreamRow(db, workstreamId).taskId).acceptanceCriteria);
+  const accepted = acceptedCriteria(db, workstreamId);
+  return newest.detail.criteria.filter(
+    (r) =>
+      r.verdict === AcceptanceVerdict.Unread &&
+      r.note.startsWith(CANNOT_TIME_PREFIX) &&
+      named.has(r.criterion) &&
+      !accepted.has(r.criterion),
+  );
+}
+
+/**
  * Writes the acceptance row of a landing: the run's last read with each criterion 10db was to time (its result
  * says "10db measures this at landing") replaced by the landing's numbers (`ownedMeasureMet`). It copies
  * `reviewFollows` and `sentBack` as they were, so the rest of the sweep reads the row as it read the one before.
@@ -183,31 +202,40 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
       });
 
   const everyResult = openUnprovenResults(ctx.tx, workstreamId);
-  if (everyResult.length === 0) return { ...NOTHING, steps };
+  const untimed = untimedAtLanding(ctx.tx, workstreamId);
+  if (everyResult.length === 0 && untimed.length === 0) return { ...NOTHING, steps };
   const follow = unprovenFollowUpOf(ctx.tx, workstreamId);
 
-  // A measurement still open at landing (10db's own numbers over the bound, or one the lane did not prove) opens one
-  // card, per run and landed commit, listing every open check, and files no fix task: one live thing per run.
+  // A measurement still open at landing (10db's own numbers over the bound, one it could not time, or one the lane
+  // did not prove) opens one card, per run and landed commit, listing every open check, and files no fix task: one
+  // live thing per run. Once a fix task exists the cards are the fix path's: a cancelled fix raises its own.
   const scope = ownedScopeOf(ctx.tx, row.projectId);
   const owned = (criterion: string): boolean => ownedMeasureOf(criterion, scope) !== null;
-  const cancelled =
-    follow !== null &&
-    (follow.taskId === null || getTask(ctx.tx, follow.taskId).status === TaskStatus.Cancelled);
-  const wasLive = follow !== null && !cancelled;
-  if (!wasLive && everyResult.some((r) => owned(r.criterion) || asksForMeasurement(r.criterion))) {
+  if (
+    follow === null &&
+    (untimed.length > 0 ||
+      everyResult.some((r) => owned(r.criterion) || asksForMeasurement(r.criterion)))
+  ) {
     const key = measuredCardKey(workstreamId, landing?.landedSha ?? null);
     if (hasCardByFoldKey(ctx.tx, row.projectId, key)) return { ...NOTHING, steps };
     raiseUnprovenOutOfMoves(ctx, {
       workstreamId,
       projectId: row.projectId,
       taskTitle: task.title,
-      results: everyResult,
-      attempts: follow?.round ?? fixRoundOf(ctx.tx, task.id),
-      why: everyResult.every((r) => owned(r.criterion)) ? 'measured' : 'open_at_landing',
+      results: [...everyResult, ...untimed],
+      attempts: fixRoundOf(ctx.tx, task.id),
+      why:
+        untimed.length === 0 && everyResult.every((r) => owned(r.criterion))
+          ? 'measured'
+          : 'open_at_landing',
       foldKey: key,
     });
     return { ...NOTHING, steps, cards: 1 };
   }
+  if (everyResult.length === 0) return { ...NOTHING, steps };
+  const cancelled =
+    follow !== null &&
+    (follow.taskId === null || getTask(ctx.tx, follow.taskId).status === TaskStatus.Cancelled);
   const results = everyResult;
   const open = results.map((r) => r.criterion);
   if (follow !== null) {
