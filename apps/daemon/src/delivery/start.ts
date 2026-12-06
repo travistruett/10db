@@ -68,7 +68,13 @@ import {
 import { batchBranchName } from './branch-name';
 import { endCarriedRun, shapeCarriedRun, type CarriedRun } from './carried-run';
 import { planCancelledKept } from './cancelled-kept';
-import { forTasks, startCards, wrongBranchCard, type CardText, type StartRequest } from './cards';
+import {
+  forTasks as cardForTasks,
+  startCards,
+  wrongBranchCard,
+  type CardText,
+  type StartRequest,
+} from './cards';
 import { withdrawWaitCards } from './copy-landing-cards';
 import { resetCopyJournal } from './copy-reset';
 import { batchCheckout, lanesInProjectCheckout } from './checkout';
@@ -206,6 +212,27 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
    */
   const ownStarts = new Set<TaskId>();
 
+  /** Tasks whose carried run was dropped by a refused or failed start: a start now plans them afresh. */
+  const lostCarry = new Set<TaskId>();
+
+  /** A refused start's card; for a carried task it says the carried place is gone and Start plans afresh. */
+  function forTasks(
+    card: CardText,
+    taskIds: Iterable<TaskId>,
+    request?: Partial<StartRequest> | null,
+  ): ReturnType<typeof cardForTasks> {
+    const ids = [...taskIds];
+    const lost = ids.filter((id) => carries.has(id) || lostCarry.has(id));
+    for (const id of lost) lostCarry.delete(id);
+    const note =
+      'The run it was carrying on lost its place (its steps and attempts): starting again plans the task afresh.';
+    return cardForTasks(
+      lost.length === 0 ? card : { ...card, body: `${card.body}\n\n${note}` },
+      ids,
+      request,
+    );
+  }
+
   const own = (taskId: TaskId): StartOptions =>
     ownStarts.delete(taskId) ? { selfStarted: true } : {};
 
@@ -214,6 +241,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       ownStarts.delete(id);
       const carry = carries.get(id);
       carries.delete(id);
+      if (carry !== undefined) lostCarry.add(id);
       // A start dropped before it wrote the carried run leaves the held run waiting on a closed card.
       carry?.onDropped();
     }
@@ -1343,6 +1371,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       const task = getTask(db, taskId);
       const project = getProject(db, task.projectId);
       if (opts?.carry !== undefined) carries.set(taskId, opts.carry);
+      else lostCarry.delete(taskId);
       try {
         if (isCopyTask(project, task))
           return asOwn([taskId], opts, () => startLocalCopy(project, task));
@@ -1351,7 +1380,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         return batch;
       } catch (error) {
         // A refused start writes nothing, so the held run stays and nothing is carried.
-        carries.delete(taskId);
+        if (carries.delete(taskId)) lostCarry.add(taskId);
         throw error;
       }
     },

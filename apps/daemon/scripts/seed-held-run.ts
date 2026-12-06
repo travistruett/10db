@@ -17,9 +17,14 @@ import { insertPlannedWorkstream, planForStart } from '../src/team';
  * Seeds a run that ended holding only its branch, as a lane that reported itself blocked leaves it: a task
  * with its planned run HELD on `held`, one skipped call, and the "Needs you to go on" card
  * `raiseHeldCard` raises. The rows are written straight into the database file of a daemon that is idle,
- * for the Inbox's end-to-end check. Usage: seed-held-run.ts <database> <json>
+ * for the Inbox's end-to-end check, with an optional task queued behind it. Usage: seed-held-run.ts <database> <json>
  */
-const Seed = z.object({ projectId: ProjectId, title: z.string().min(1) });
+const Seed = z.object({
+  projectId: ProjectId,
+  title: z.string().min(1),
+  /** A task that depends on the held one, queued behind it. */
+  dependentTitle: z.string().min(1).optional(),
+});
 
 const [databasePath, json] = process.argv.slice(2);
 if (!databasePath || !json) throw new Error('usage: seed-held-run.ts <database> <json>');
@@ -55,4 +60,14 @@ store.write((ctx) => {
     reason: 'the step reported it was blocked',
   });
   patchWorkstream(ctx, run.id, null, {});
+  if (seed.dependentTitle !== undefined) {
+    const dependent = insertTask(ctx, seed.projectId, {
+      title: seed.dependentTitle,
+      why: 'Seeded to wait on the held run.',
+      acceptanceCriteria: [`${seed.dependentTitle} works as described`],
+      areas: [getProject(ctx.tx, seed.projectId).areas[0]?.name ?? 'repo'],
+      dependsOn: [task.id],
+    });
+    insertPlannedWorkstream(ctx, dependent.id, planForStart(ctx.tx, dependent.id), null);
+  }
 });

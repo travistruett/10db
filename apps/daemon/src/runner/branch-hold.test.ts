@@ -9,12 +9,13 @@ import {
   getWorkstreamRow,
   insertBatch,
   listInbox,
+  setWorkstreamNotice,
   transitionBatch,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import { isolatedGitEnv, tempDir, waitFor } from '../../test/fixtures';
-import { createDeliveryJobs } from '../delivery';
+import { createDeliveryJobs, heldLeftOutNotices } from '../delivery';
 import { createGit } from '../git';
 import { silentLogger } from '../log';
 import { recoverOnStartup, systemProcesses } from '../recovery';
@@ -150,6 +151,22 @@ describe('a run that reports itself blocked', () => {
     const deps = { state: engine.state, git: createGit() };
     expect(await yieldClaimsWhileWaiting(deps, id, row.nextAction.inboxId)).toBe(false);
     expect(activeClaims(engine.store.db, id).length).toBeGreaterThan(0);
+  });
+
+  // Value: protects=a held run its batch left out (commits reverted) lets go of its claims once its tree
+  // is clean; fails_when=the reverted commits still pin its claims for good; why_new=core: claims;
+  // no_claim=a left-out run with an edit under its claims, which the test above keeps.
+  it('lets go of its claims once its batch left it out and its tree is clean', async () => {
+    const { id } = await blockedLane([]);
+    const row = getWorkstreamRow(engine.store.db, id);
+    if (row.nextAction.kind !== 'held') throw new Error('not held');
+    const deps = { state: engine.state, git: createGit() };
+    expect(await yieldClaimsWhileWaiting(deps, id, row.nextAction.inboxId)).toBe(false);
+    engine.state.write((ctx) => {
+      setWorkstreamNotice(ctx, id, heldLeftOutNotices.nothingToRevert());
+    });
+    expect(await yieldClaimsWhileWaiting(deps, id, row.nextAction.inboxId)).toBe(true);
+    expect(activeClaims(engine.store.db, id)).toHaveLength(0);
   });
 
   it('keeps its claims while a file is left uncommitted under them, through a restart', async () => {
