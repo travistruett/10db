@@ -551,6 +551,7 @@ import {
   type GateRequest,
   type GateResult,
   type GateRunner,
+  type GateSlotFacts,
   type Hold,
   type HoldReason,
 } from '../verify';
@@ -700,8 +701,8 @@ export const DEFAULT_RUNNER_LIMITS: RunnerLimits = {
   maxFixAttempts: FIX_ATTEMPT_LIMIT,
   gateTimeoutMs: 30 * 60_000,
   backgroundMs: 15 * 60_000,
-  // One at a time: a gate runs a whole test suite, and several at once overload the machine.
-  gateSlots: 1,
+  // A ceiling, not a count: a second gate starts only when admission says it fits (`verify/gate-admission.ts`).
+  gateSlots: 2,
   warmIdleMs: 10 * 60_000,
 };
 
@@ -7585,6 +7586,8 @@ export function createRunner(opts: RunnerOptions): Runner {
     let recording: Promise<void> = Promise.resolve();
     // Set once the gate holds its slot and starts; only a started gate records gate.finished.
     let gateStarted = false;
+    // How the gate's slot came, recorded with `gate.started` so a trial of more slots can be read.
+    let slotFacts: GateSlotFacts | null = null;
     // How long the check waited for its turn, a slot and a hold before its process began; null when it
     // never began. The base line a lane's check stood on is read as the gate is about to start.
     const queueBegan = opts.clock.now().getTime();
@@ -7655,6 +7658,9 @@ export function createRunner(opts: RunnerOptions): Runner {
           'verify gate is waiting for another gate to finish',
         );
       },
+      onSlot: (facts) => {
+        slotFacts = facts;
+      },
       onStarted: () => {
         gateStarted = true;
         // Clamped: a wall clock stepped back must not record a negative wait.
@@ -7666,7 +7672,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             type: EventType.GateStarted,
             entityType: 'workstream',
             entityId: id,
-            data: { run },
+            data: { run, ...slotFacts },
           });
         });
       },

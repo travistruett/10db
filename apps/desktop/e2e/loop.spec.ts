@@ -1078,7 +1078,7 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await chooseScope(page, 'All Projects');
 
   // Capacity: this Mac's cores and memory, a suggestion under each limit, and Gates at Once saved on blur.
-  // The specs after this one share the daemon, so it goes back to one gate.
+  // The specs after this one share the daemon, so it goes back to the default of two gates.
   await page
     .getByRole('navigation', { name: 'Settings sections' })
     .getByRole('link', { name: 'Capacity', exact: true })
@@ -1086,18 +1086,18 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await expect(page.getByText(/^\d+ cores · \d+ GB$/)).toBeVisible();
   await expect(page.getByText(/^Suggested for this Mac: \d+$/)).toHaveCount(2);
   const gatesAtOnce = page.getByRole('textbox', { name: 'Gates at Once' });
-  await expect(gatesAtOnce).toHaveValue('1');
+  await expect(gatesAtOnce).toHaveValue('2');
   const savedGates = async (): Promise<number> =>
     Capacity.parse(
       await (await request.get(`${daemonUrl}/settings/capacity`, { headers: authHeader })).json(),
     ).gateSlots;
+  await gatesAtOnce.fill('3');
+  await gatesAtOnce.blur();
+  await expect.poll(savedGates).toBe(3);
+  await page.screenshot({ path: resolve(E2E_DIR, 'capacity-gates.png') });
   await gatesAtOnce.fill('2');
   await gatesAtOnce.blur();
   await expect.poll(savedGates).toBe(2);
-  await page.screenshot({ path: resolve(E2E_DIR, 'capacity-gates.png') });
-  await gatesAtOnce.fill('1');
-  await gatesAtOnce.blur();
-  await expect.poll(savedGates).toBe(1);
 
   await open(page, 'Board');
   // The new column is empty, so the Board folds it to a rail.

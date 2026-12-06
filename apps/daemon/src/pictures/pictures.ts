@@ -1531,6 +1531,11 @@ export function startPictures(deps: PicturesDeps): Pictures {
       signal,
     );
     if (app.ok) {
+      // The lane copy's stack start-to-ready time; a pass's is `passes.copy_ready_ms`.
+      log.info(
+        { taskId, projectId: project.id, copyId: copy.copyId, readyMs: app.readyMs },
+        "the copy's own app is ready",
+      );
       copyPreview.remember(copy.copyId, app.appUrl);
       return { appUrl: app.appUrl, copy };
     }

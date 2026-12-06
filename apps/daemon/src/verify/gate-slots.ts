@@ -1,6 +1,7 @@
 import type { Clock } from '../clock';
 import type { Logger } from '../log';
 import type { CoreBudget } from '../sandbox';
+import type { GateCost } from './gate-admission';
 import type { GateRequest, GateResult, GateRunner } from './gate-runner';
 
 /** The exit code of a gate stopped by its abort signal, as the gate runner reports it. */
@@ -45,11 +46,22 @@ export interface GateSlots {
     signal?: AbortSignal,
     onWait?: (ahead: number) => void,
     priority?: GatePriority,
+    cost?: GateCost | null,
   ): Promise<GateSlot | null>;
 }
 
+/**
+ * Whether a gate of this cost may start beside the ones running, asked only when at least one runs and a
+ * slot is free. A waiter it refuses stays first in its rank until a running gate ends.
+ */
+export type GateAdmission = (
+  candidate: GateCost | null,
+  running: readonly (GateCost | null)[],
+) => boolean;
+
 interface Waiter {
   readonly priority: GatePriority;
+  readonly cost: GateCost | null;
   readonly grant: (slot: GateSlot) => void;
   readonly refuse: () => void;
 }
@@ -66,31 +78,48 @@ function checkLimit(limit: number): void {
   if (!Number.isInteger(limit) || limit < 1) throw new GateSlotLimitError(limit);
 }
 
-export function createGateSlots(initialLimit: number): GateSlots {
+/**
+ * With `admission`, a free slot under the limit is also granted only when it says the gate may run
+ * beside the ones running, so the limit is a ceiling and the cost decides. Without it every free slot
+ * is granted.
+ */
+export function createGateSlots(initialLimit: number, admission?: GateAdmission): GateSlots {
   checkLimit(initialLimit);
   let limit = initialLimit;
   let busy = 0;
   let closed = false;
   const queue: Waiter[] = [];
+  const running = new Set<{ readonly cost: GateCost | null }>();
 
-  function take(): GateSlot {
+  function admitted(cost: GateCost | null): boolean {
+    if (busy >= limit) return false;
+    if (busy === 0 || admission === undefined) return true;
+    return admission(
+      cost,
+      [...running].map((gate) => gate.cost),
+    );
+  }
+
+  function take(cost: GateCost | null): GateSlot {
     busy++;
+    const entry = { cost };
+    running.add(entry);
     let held = true;
     return {
       release() {
         if (!held) return;
         held = false;
         busy--;
+        running.delete(entry);
         grantWaiters();
       },
     };
   }
 
   function grantWaiters(): void {
-    while (busy < limit) {
-      const next = queue.shift();
-      if (!next) return;
-      next.grant(take());
+    for (let next = queue[0]; next !== undefined && admitted(next.cost); next = queue[0]) {
+      queue.shift();
+      next.grant(take(next.cost));
     }
   }
 
@@ -113,9 +142,9 @@ export function createGateSlots(initialLimit: number): GateSlots {
       limit = next;
       if (!closed) grantWaiters();
     },
-    acquire(signal, onWait, priority = GatePriority.Decides) {
+    acquire(signal, onWait, priority = GatePriority.Decides, cost = null) {
       if (closed || signal?.aborted) return Promise.resolve(null);
-      if (busy < limit) return Promise.resolve(take());
+      if (queue.length === 0 && admitted(cost)) return Promise.resolve(take(cost));
       // A gate that decides goes ahead of the first waiting advice gate; advice goes last.
       const at =
         priority === GatePriority.Advice
@@ -126,6 +155,7 @@ export function createGateSlots(initialLimit: number): GateSlots {
       return new Promise<GateSlot | null>((resolve) => {
         const waiter: Waiter = {
           priority,
+          cost,
           grant(slot) {
             signal?.removeEventListener('abort', onAbort);
             resolve(slot);
@@ -180,6 +210,10 @@ export interface LimitGatesOptions {
   readonly priority?: GatePriority;
   /** A gate's share of the cores, read once it holds its slot; with none, no budget is set. */
   readonly coreBudget?: () => CoreBudget;
+  /** What a gate is expected to cost, read before it asks for a slot; with none, slots admit by count. */
+  readonly cost?: (request: GateRequest) => GateCost | null;
+  /** The one-minute load average, recorded for each gate as it starts. */
+  readonly load?: () => number;
 }
 
 /**
@@ -200,6 +234,7 @@ export function limitGates(runner: GateRunner, options: LimitGatesOptions): Gate
               request.onWaiting?.(ahead);
             },
             options.priority,
+            options.cost?.(request) ?? null,
           )
         : null;
       if (slot === null) {
@@ -216,8 +251,14 @@ export function limitGates(runner: GateRunner, options: LimitGatesOptions): Gate
       }
       try {
         const waitedMs = options.clock.now().getTime() - asked;
-        if (waitedMs > 0)
-          options.logger.info({ logPath: request.logPath, waitedMs }, 'gate got a slot');
+        const facts = {
+          slotWaitMs: Math.max(0, waitedMs),
+          loadAtStart: options.load?.() ?? 0,
+          gatesRunning: Math.max(0, options.slots.busy - 1),
+        };
+        if (waitedMs > 0 || facts.gatesRunning > 0)
+          options.logger.info({ logPath: request.logPath, ...facts }, 'gate got a slot');
+        request.onSlot?.(facts);
         return await runner.run(
           options.coreBudget === undefined
             ? request
