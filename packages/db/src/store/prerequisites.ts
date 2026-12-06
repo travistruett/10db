@@ -105,15 +105,19 @@ export interface EndedPrerequisite {
   }[];
 }
 
-/** The task's latest run when it is queued or paused on a limit: the states a wait leaves a run in. */
-function waitingRun(db: DbReader, taskId: TaskId): WorkstreamId | null {
-  const latest = db
+function latestRunOf(db: DbReader, taskId: TaskId) {
+  return db
     .select({ id: schema.workstreams.id, state: schema.workstreams.state })
     .from(schema.workstreams)
     .where(eq(schema.workstreams.taskId, taskId))
     .orderBy(desc(schema.workstreams.createdAt), desc(schema.workstreams.id))
     .limit(1)
     .get();
+}
+
+/** The task's latest run when it is queued or paused on a limit: the states a wait leaves a run in. */
+function waitingRun(db: DbReader, taskId: TaskId): WorkstreamId | null {
+  const latest = latestRunOf(db, taskId);
   return latest?.state === WorkstreamState.Queued || latest?.state === WorkstreamState.PausedLimit
     ? latest.id
     : null;
@@ -209,7 +213,8 @@ export function dropPrerequisite(
 
 /**
  * The queued or paused runs of the open tasks that depend on the prerequisite, directly or through other
- * open tasks, breadth first.
+ * open tasks, breadth first. A dependent whose run is done and waits to land ends its branch: the tasks
+ * behind it wait on that landing, not on the prerequisite.
  */
 export function waitingChain(db: DbReader, prerequisiteId: TaskId): readonly WorkstreamId[] {
   const seen = new Set<TaskId>([prerequisiteId]);
@@ -220,6 +225,8 @@ export function waitingChain(db: DbReader, prerequisiteId: TaskId): readonly Wor
     for (const dependent of openDependents(db, next)) {
       if (seen.has(dependent.id)) continue;
       seen.add(dependent.id);
+      const latest = latestRunOf(db, dependent.id);
+      if (latest?.state === WorkstreamState.Done) continue;
       level.push(dependent.id);
       const runId = waitingRun(db, dependent.id);
       if (runId !== null) runs.push(runId);

@@ -15,7 +15,6 @@ import {
   type ProjectId,
   type WorkstreamDto,
   type WorkstreamId,
-  isBuilderCard,
 } from '@10db/contracts';
 import {
   acquireClaims,
@@ -926,7 +925,7 @@ describe('scheduler', () => {
     expect(await scheduler().tick()).toBe(1);
   });
 
-  it('says a dependent of cancelled work waits for ever, raises one Stuck card at once, and closes it once the run moves, changing no run or batch', async () => {
+  it('says a dependent of cancelled work waits for ever until its card is raised, then waits on that card, changing no run or batch', async () => {
     const dep = queue();
     moveWorkstream(dep.workstream.id, 'CANCELLED');
     const waiting = add(dep.project, ['api'], [dep.task.id]);
@@ -950,39 +949,32 @@ describe('scheduler', () => {
     });
 
     const endless = { kind: 'dependency', endless: true, line: 'for t, which was cancelled' };
-    const openStuck = () =>
-      listInbox(store.db, { states: ['OPEN'] }).filter((c) => c.title.startsWith('Stuck:'));
+    const openCards = () => listInbox(store.db, { states: ['OPEN'] });
     // A busy Mac and full lanes are passed over first, yet neither hides a wait that can't end.
     held = true;
     expect(await s.tick()).toBe(0);
     expect(waits.get(waiting.workstream.id)).toMatchObject(endless);
     held = false;
     const before = rows();
+    // The run waits on a cancelled task: one card names it, and the run raises no Stuck card of its own.
     sweep.sweep();
-    const first = openStuck();
-    expect(first).toHaveLength(1);
-    expect(await scheduler({ global: 0 }, undefined, undefined, waits).tick()).toBe(0);
-    expect(waits.get(waiting.workstream.id)).toMatchObject(endless);
+    const card = openCards().filter((c) => c.title.endsWith('was cancelled; 1 task waits on it'));
+    expect(card).toHaveLength(1);
+    expect(openCards().filter((c) => c.title.startsWith('Stuck:'))).toEqual([]);
+    // With a card to answer the wait is no longer endless: the answer ends it.
     expect(await s.tick()).toBe(0);
-    expect(waits.get(waiting.workstream.id)).toMatchObject(endless);
+    expect(waits.get(waiting.workstream.id)).toMatchObject({ kind: 'dependency', endless: false });
+    expect(waits.get(waiting.workstream.id)?.line).toContain('its card in the Inbox');
     clock.advance(3 * 60 * 60_000);
     sweep.sweep();
-    const stuck = openStuck();
-    expect(stuck.map((c) => c.id)).toEqual(first.map((c) => c.id));
-    // A queued run's stall is a status: it asks nothing until its deadline.
-    expect(stuck[0]?.options).toEqual([]);
-    expect(stuck[0] === undefined || isBuilderCard(stuck[0])).toBe(false);
-    // The card names a fixed time, so what it says stays true however long it stays open.
-    expect(stuck[0]?.body).toBe(first[0]?.body);
-    expect(stuck[0]?.body).toContain('It has not moved since ');
+    expect(openCards().filter((c) => c.title.startsWith('Stuck:'))).toEqual([]);
+    expect(openCards().filter((c) => c.id === card[0]?.id)).toHaveLength(1);
     expect(rows()).toEqual(before);
 
     moveWorkstream(waiting.workstream.id, 'CANCELLED');
     await s.tick();
     sweep.sweep();
-    expect(listInbox(store.db, { states: ['OPEN'] }).filter((c) => c.id === stuck[0]?.id)).toEqual(
-      [],
-    );
+    expect(openCards().filter((c) => c.id === card[0]?.id)).toEqual([]);
   });
 
   it('flags a started run Stuck only for silence after the hold that kept it waiting, and after the daemon start', async () => {
