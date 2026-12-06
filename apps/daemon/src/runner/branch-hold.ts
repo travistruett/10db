@@ -176,7 +176,7 @@ function withoutSession(db: DbReader, row: WorkstreamRow, next: NextAction): Nex
 }
 
 /**
- * Releases a held run: back to the queue in place while its batch is open and has not left the run out,
+ * Releases a held run: back to the queue in place while its batch is open or failed and has not left the run out,
  * otherwise carried into a new batch. The carry is checked first (`refuseStart`, which throws what a
  * start would refuse), so a refusal rolls the caller's write back and the run stays held on its card.
  * The run stays held through the answer's write: after the commit the task starts in a new batch cut
@@ -201,10 +201,14 @@ export function requeueHeld(
   const movedStep = moved?.steps[moved.stepIndex];
   if (!endedOnBranch(row)) throw new ConflictError(`Workstream ${id} is not held on its branch`);
   const batch = row.batchId === null ? null : getBatch(ctx.tx, row.batchId);
-  // A ship that left the run out has moved the batch on and put the notice on the run.
+  // A ship that left the run out has moved the batch on and put the notice on the run. A failed batch
+  // keeps the run in place, with its commits on the branch: the builder's Retry on the batch's own card
+  // reopens it, and carrying the run out would leave those commits for that Retry to ship.
   const open =
     batch === null ||
-    ((batch.state === BatchState.Open || batch.state === BatchState.Cutting) &&
+    ((batch.state === BatchState.Open ||
+      batch.state === BatchState.Cutting ||
+      batch.state === BatchState.Failed) &&
       !leftOut(getWorkstream(ctx.tx, id)));
   if (open) {
     transitionWorkstream(ctx, id, {
