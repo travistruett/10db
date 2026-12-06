@@ -1,4 +1,4 @@
-import { TaskMessageKind, type TaskId } from '@10db/contracts';
+import { TaskMessageKind, WorkstreamState, type TaskId } from '@10db/contracts';
 import {
   getTask,
   getWorkstreamRow,
@@ -24,24 +24,30 @@ export function startPendingChangeTasks(deps: SkipFollowUpDeps): void {
     const taskId = change.changeTaskId;
     if (taskId === null) continue;
     try {
-      const start = followUpStart(sourceStateOf(db, change.workstreamId));
+      const source = getWorkstreamRow(db, change.workstreamId);
+      // A failed source's batch is not joined: the task depends on the source and starts from the base.
+      const start =
+        source.state === WorkstreamState.Failed
+          ? ({ kind: 'base', note: null } as const)
+          : followUpStart(sourceStateOf(db, change.workstreamId));
       if (start.kind === 'wait') {
         if (start.reason !== null) sayWhyItWaits(deps, taskId, start.reason);
         continue;
       }
       const task = getTask(db, taskId);
       const note = start.kind === 'base' ? start.note : null;
+      // The note is read by the run, so it is written before the start and taken back if the start fails.
       if (note !== null)
         deps.state.write((ctx) =>
           patchTask(ctx, task.id, { description: `${task.description}\n\n${note}` }),
         );
-      startFrom(
-        deps.starts,
-        task.projectId,
-        task.id,
-        start.kind,
-        getWorkstreamRow(db, change.workstreamId).batchId,
-      );
+      try {
+        startFrom(deps.starts, task.projectId, task.id, start.kind, source.batchId);
+      } catch (error) {
+        if (note !== null)
+          deps.state.write((ctx) => patchTask(ctx, task.id, { description: task.description }));
+        throw error;
+      }
     } catch (error) {
       deps.log.warn(
         { taskId, err: error instanceof Error ? error.message : String(error) },

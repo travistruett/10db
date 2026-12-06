@@ -2,15 +2,24 @@ import {
   Answerer,
   AssumptionOutcome,
   InboxState,
+  mintId,
   QuestionCategory,
   Urgency,
+  WorkstreamState,
+  type RecordedAnswer,
 } from '@10db/contracts';
-import { assumptionOfCard, createTestStore, listTasks, updateInboxItem } from '@10db/db';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import {
+  assumptionOfCard,
+  createTestStore,
+  listTasks,
+  transitionWorkstream,
+  updateInboxItem,
+} from '@10db/db';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { seedWorkstream } from '../../test/fixtures';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { createInboxService } from '../inbox';
-import { settleClosedAssumptions } from './answer';
+import { fileUnheldAnswers, settleClosedAssumptions } from './answer';
 import { recordAssumption } from './record';
 
 let close: () => void;
@@ -26,18 +35,22 @@ afterEach(() => {
   close();
 });
 
-it('settles an open assumption whose card is already answered, and files its change once', () => {
+/** A lane's question card, answered before its assumption was settled. */
+function answeredCard(assumed: string | null, answer: RecordedAnswer & { answerer: Answerer }) {
   const inbox = createInboxService({ state, onParkedAnswer: () => undefined });
   const ws = seedWorkstream(base);
   const card = state.write((ctx) => {
     const raised = inbox.raiseQuestion(ctx, {
       workstreamId: ws.workstream.id,
       projectId: ws.project.id,
-      sessionId: 'S1' as never,
+      sessionId: mintId('Session'),
       kind: 'question',
       title: 'Which store?',
       body: 'b',
-      options: [{ label: 'SQLite' }, { label: 'Postgres' }] as never,
+      options: [
+        { label: 'SQLite', description: '' },
+        { label: 'Postgres', description: '' },
+      ],
       recommendation: 'SQLite',
       category: QuestionCategory.Engineering,
       urgency: Urgency.Normal,
@@ -53,22 +66,70 @@ it('settles an open assumption whose card is already answered, and files its cha
       topic: null,
       question: 'Which store?',
       options: ['SQLite', 'Postgres'],
-      assumed: 'SQLite',
-      undo: 'swap the driver',
+      assumed,
+      undo: assumed === null ? null : 'swap the driver',
       inboxId: raised.item.id,
     });
-    updateInboxItem(ctx, raised.item.id, {
-      state: InboxState.Answered,
-      answer: { choice: 'Postgres', answerer: Answerer.Builder },
-    });
+    updateInboxItem(ctx, raised.item.id, { state: InboxState.Answered, answer });
     return raised.item;
   });
-  const before = listTasks(state.db, ws.project.id).length;
-  expect(state.write((ctx) => settleClosedAssumptions(ctx))).toBe(true);
-  const row = assumptionOfCard(state.db, card.id);
-  expect(row?.outcome).toBe(AssumptionOutcome.Overridden);
-  expect(row?.changeTaskId).not.toBeNull();
-  expect(listTasks(state.db, ws.project.id)).toHaveLength(before + 1);
-  expect(state.write((ctx) => settleClosedAssumptions(ctx))).toBe(false);
-  expect(listTasks(state.db, ws.project.id)).toHaveLength(before + 1);
+  return { ws, card };
+}
+
+const endRun = (id: Parameters<typeof transitionWorkstream>[1]) => {
+  for (const to of [
+    WorkstreamState.Starting,
+    WorkstreamState.Running,
+    WorkstreamState.Verifying,
+    WorkstreamState.Done,
+  ] as const)
+    state.write((ctx) => {
+      transitionWorkstream(ctx, id, { to, fence: null, reason: 'test' });
+    });
+};
+
+describe('assumption answers', () => {
+  it('settles an open assumption whose card is already answered, and files its change once', () => {
+    const { ws, card } = answeredCard('SQLite', { choice: 'Postgres', answerer: Answerer.Builder });
+    const before = listTasks(state.db, ws.project.id).length;
+    expect(state.write((ctx) => settleClosedAssumptions(ctx))).toBe(true);
+    const row = assumptionOfCard(state.db, card.id);
+    expect(row?.outcome).toBe(AssumptionOutcome.Overridden);
+    expect(row?.changeTaskId).not.toBeNull();
+    expect(listTasks(state.db, ws.project.id)).toHaveLength(before + 1);
+    expect(state.write((ctx) => settleClosedAssumptions(ctx))).toBe(false);
+    expect(listTasks(state.db, ws.project.id)).toHaveLength(before + 1);
+  });
+
+  it('files nothing for words that match no option, even when the run then ends', () => {
+    const { ws, card } = answeredCard(null, {
+      choice: "In Mark's words",
+      note: 'use whatever Mark prefers',
+      answerer: Answerer.Builder,
+    });
+    const before = listTasks(state.db, ws.project.id).length;
+    state.write((ctx) => settleClosedAssumptions(ctx));
+    endRun(ws.workstream.id);
+    state.write((ctx) => {
+      fileUnheldAnswers(ctx, ws.workstream.id);
+    });
+    expect(assumptionOfCard(state.db, card.id)?.changeTaskId).toBeNull();
+    expect(listTasks(state.db, ws.project.id)).toHaveLength(before);
+  });
+
+  it("carries the builder's words, unquoted, into the change task a run's end files", () => {
+    const { ws, card } = answeredCard(null, {
+      choice: 'Postgres',
+      note: 'keep the old migration',
+      answerer: Answerer.Builder,
+    });
+    state.write((ctx) => settleClosedAssumptions(ctx));
+    endRun(ws.workstream.id);
+    state.write((ctx) => {
+      fileUnheldAnswers(ctx, ws.workstream.id);
+    });
+    const taskId = assumptionOfCard(state.db, card.id)?.changeTaskId;
+    const task = listTasks(state.db, ws.project.id).find((t) => t.id === taskId);
+    expect(task?.description).toContain("The builder's words: keep the old migration");
+  });
 });
