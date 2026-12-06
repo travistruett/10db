@@ -30,3 +30,8 @@ The night report: what 10db did over a window, computed from its own store. `GET
 - **One notice per saved report.** `report({ save: 'true' })` (the 08:00 job, the start catch-up, the CLI) posts one
   Activity notice (`night-report:<date>`, `morning-notice.ts`) with the counts as its line and the saved file's path in
   its body. A notice carries no link, so the path is text.
+- **Card diet.** A card with no choice that does work is not an ask: a failed Radar run is a notice
+  (`radar-run-failed` in `daemon/notice-sweep.ts`); Slack picture-post failures, an app that did not start and a
+  skipped listing with nothing to run are statuses. Skipped cards with calls or config, assumption questions (an
+  override files a change task), sign-in offers, failed ships and a hard judge outage stay asks. `inbox_items.tier`
+  and `decider` keep what a card is, so the report counts asks apart.
