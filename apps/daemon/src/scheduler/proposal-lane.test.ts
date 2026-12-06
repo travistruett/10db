@@ -18,7 +18,7 @@ import { readDefaultPersonas } from '@10db/harness';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTempRepo, seedWorkstream } from '../../test/fixtures';
 import { noticesPosted } from '../../test/notices-posted';
-import { createAccountPauses, createAccountRuntime } from '../accounts';
+import { createAccountPauses, createAccountRuntime, createStartFailures } from '../accounts';
 import { ManualClock } from '../clock';
 import { createEventBus, createStateStore } from '../events';
 import { createGit } from '../git';
@@ -66,7 +66,15 @@ describe('a lane for a task filed from a proposal', () => {
       stopAccount: () => Promise.resolve(),
       onResume: () => undefined,
     });
-    const accounts = createAccountRuntime({ state, clock, inbox, pauses, defaultPauseMs: 60_000 });
+    const accounts = createAccountRuntime({
+      state,
+      clock,
+      inbox,
+      pauses,
+      defaultPauseMs: 60_000,
+      startFailures: createStartFailures({ db: state.db, inbox }),
+      outages: { noted: () => undefined, holds: () => false },
+    });
     const project = seedProject(store, { repoPath: repo.path });
 
     // The lane that raises the proposal works in the api area, then is done with the checkout.
