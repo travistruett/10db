@@ -16,6 +16,7 @@ export const ProjectView = z.looseObject({
   repoPath: z.string(),
   areas: z.array(z.looseObject({ name: z.string(), globs: z.array(z.string()) })),
   defaultRigor: z.unknown(),
+  flakeQuarantineAfter: z.unknown(),
   gateCommand: z.unknown(),
   changedCheckCommand: z.unknown(),
   precheckCommand: z.unknown(),
@@ -106,6 +107,7 @@ export const HeldView = z.object({ state: z.string() });
 export const JoinedBatches = z.array(z.object({ id: z.string(), state: z.string() }));
 export const RunNextView = z.object({ waitingOn: z.array(z.unknown()).optional() }).nullable();
 export const BoardColumnView = z.object({ id: z.string(), name: z.string() });
+export const SavedQuarantine = z.object({ flakeQuarantineAfter: z.int().nullable() });
 export const SavedHazards = z.object({ hazards: z.array(z.unknown()) });
 export const Adopted = z.looseObject({ id: z.string(), title: z.string() });
 export const Imported = z.looseObject({ created: z.boolean(), shapeId: z.string() });

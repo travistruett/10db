@@ -23,7 +23,6 @@ const toKindDto = (row: KindRow): KindDto => ({
   description: row.description,
   minimumRigor: row.minimumRigor,
   alwaysReviewed: row.alwaysReviewed,
-  failsAtLimit: row.failsAtLimit,
   ownCopy: row.ownCopy,
   toInbox: row.toInbox,
   addsSteps: row.addsSteps,
@@ -69,6 +68,8 @@ export function insertKind(ctx: WriteContext, input: KindInput): KindDto {
   const row: KindRow = {
     id: mintId('Kind'),
     ...config,
+    // The column is unread but not null: every kind fails at the review limit.
+    failsAtLimit: true,
     position: (last?.value ?? -1) + 1,
     createdAt: ctx.now,
     updatedAt: ctx.now,

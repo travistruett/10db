@@ -142,7 +142,6 @@ export function createBuilderTools(
         description: kind.description,
         minimumRigor: kind.minimumRigor,
         alwaysReviewed: kind.alwaysReviewed,
-        failsAtLimit: kind.failsAtLimit,
         ownCopy: kind.ownCopy,
         toInbox: kind.toInbox,
       }));

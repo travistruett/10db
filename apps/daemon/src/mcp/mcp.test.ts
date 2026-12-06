@@ -23,6 +23,7 @@ import {
   insertSession,
   insertTask,
   insertWorkstream,
+  listEventsAfter,
   listInbox,
   listTasks,
   listTaskThread,
@@ -30,6 +31,7 @@ import {
   pageActivity,
   patchWorkstream,
   releaseClaim,
+  recordSkip,
   releaseClaims,
   seedProject,
   setRuleAsking,
@@ -41,11 +43,14 @@ import {
 import {
   ConflictError,
   DecisionRule,
+  EventType,
   InboxState,
   JudgeKind,
   mintId,
   PermissionChoice,
   QuestionCategory,
+  SkipKind,
+  SkipSource,
   Urgency,
   TaskId,
   TaskStatus,
@@ -66,7 +71,7 @@ import { createGit } from '../git';
 import { judgeToolUse, protectedPaths } from '../guard';
 import { createActivityActions, createInboxService, type InboxService } from '../inbox';
 import type { Logger } from '../log';
-import type { AwayLane } from '../trust';
+import { createSkipRecorder, type AwayLane } from '../trust';
 import { buildContextPack, compactionReinjection, LaneBrief } from '../briefing';
 import { readPair, takenFrom } from './claim-deadlock-pairs';
 import { DEADLOCK_YIELD_AFTER_MS } from './claim-deadlock-rule';
@@ -128,11 +133,15 @@ let parkedHolders = new Set<WorkstreamId>();
 let nowMs = 0;
 /** The title of the open work the fake judge says a proposal repeats; null answers that none does. */
 let repeatsTitle: string | null = null;
+/** The judge is switched off, as `TENDB_JUDGE=off` does: every decision keeps its rule. */
+let judgeOff = false;
 /** The judge is a boundary: it answers the candidate whose label's criterion is `repeatsTitle`. */
 const judge: Judge = {
   ...offJudge,
-  off: false,
-  ready: () => Promise.resolve(true),
+  get off(): boolean {
+    return judgeOff;
+  },
+  ready: () => Promise.resolve(!judgeOff),
   choose: (req) => {
     const hit = Object.entries(req.criteria ?? {}).find(([, title]) => title === repeatsTitle);
     return Promise.resolve({
@@ -172,6 +181,7 @@ beforeEach(async () => {
   claimWaitSliceMs = 60_000;
   nowMs = 0;
   repeatsTitle = null;
+  judgeOff = false;
   workstreamBranch = 'main';
   repo = createTempRepo();
   const test = createTestStore();
@@ -1012,6 +1022,62 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     expect(reworded.json).toMatchObject({ taskId: open.id });
     expect(reworded.json?.['note']).toContain('wait_on_prerequisite');
     expect(listTasks(state.db, lane.project.id)).toHaveLength(before);
+  });
+
+  it('refuses a prerequisite that asks for a review by another model, files nothing and says so once, while a blocked report with no judge goes through', async () => {
+    judgeOff = true;
+    const lane = await seedSession(['api']);
+    const before = listTasks(state.db, lane.project.id).length;
+    const refused = await lane.call('propose', {
+      opId: 'gap-review-1',
+      kind: 'new_task',
+      title: 'Obtain the required Fable review',
+      body: 'Before merge, obtain the required Fable review of the quarantined Phone Chromium Inbox case and its harness',
+      prerequisite: true,
+    });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('A review by another model is not work a lane or a task can do');
+    expect(refused.text).toContain('Nothing was filed.');
+    expect(listTasks(state.db, lane.project.id)).toHaveLength(before);
+    const notices = () =>
+      listEventsAfter(state.db, 0, 10_000).filter(
+        (e) =>
+          e.type === EventType.NoticePosted &&
+          JSON.stringify(e.data).includes(`capability-refused:${lane.task.id}`),
+      );
+    expect(notices()).toHaveLength(1);
+
+    // With no judge a report_blocked is never refused: a step that is really blocked still stops.
+    const blocked: string[] = [];
+    awaySessions.set(lane.session.id, {
+      skips: createSkipRecorder(
+        { state, log: capturingLogger },
+        { workstreamId: lane.workstream.id, sessionId: lane.session.id },
+      ),
+      taskId: lane.task.id,
+      projectId: lane.project.id,
+      block: (reason) => blocked.push(reason),
+    });
+    state.write((ctx) => {
+      recordSkip(ctx, {
+        workstreamId: lane.workstream.id,
+        sessionId: lane.session.id,
+        toolName: 'Bash',
+        toolUseId: 'tu-gap',
+        callKey: 'gap',
+        summary: 'make gate',
+        kind: SkipKind.SecretRead,
+        limit: null,
+        reason: 'It reads a secret.',
+        source: SkipSource.Guard,
+      });
+    });
+    const report = await lane.call('report_blocked', {
+      reason: 'Run make gate and record the browser phase; it was skipped.',
+    });
+    expect(report.json).toMatchObject({ ok: true });
+    expect(blocked).toHaveLength(1);
+    expect(notices()).toHaveLength(1);
   });
 
   it('holds a prerequisite that needs a Read grant on that card, and starts it once the builder answers', async () => {

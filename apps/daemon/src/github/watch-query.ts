@@ -14,7 +14,7 @@ const aliasOf = (number: number): string => `p${String(number)}`;
 
 function pullRequestFields(number: number): string {
   const required = `isRequired(pullRequestNumber: ${String(number)})`;
-  return `url state headRefOid mergeable mergeStateStatus reviewDecision isDraft baseRefName
+  return `url state headRefOid mergedAt mergeCommit { oid } mergeable mergeStateStatus reviewDecision isDraft baseRefName
     autoMergeRequest { enabledAt } isInMergeQueue
     commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: ${String(CONTEXTS)}) {
       pageInfo { hasNextPage }

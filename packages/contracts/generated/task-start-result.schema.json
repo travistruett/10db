@@ -1629,6 +1629,12 @@
                       "description"
                     ]
                   }
+                },
+                "head": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [

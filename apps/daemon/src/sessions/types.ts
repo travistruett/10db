@@ -593,7 +593,15 @@ export interface AccountProbeSpec {
 
 /** The agent reported no account in time. */
 export class AccountProbeError extends Error {
-  override readonly name = 'AccountProbeError';
+  override readonly name: string = 'AccountProbeError';
+}
+
+/**
+ * The agent's CLI is not there to ask (not installed, still being fetched): the probe says nothing
+ * about the account.
+ */
+export class AgentUnavailableError extends AccountProbeError {
+  override readonly name = 'AgentUnavailableError';
 }
 
 /** An agent could not start a browser sign-in; the message is safe to show the builder. */

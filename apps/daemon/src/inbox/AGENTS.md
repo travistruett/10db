@@ -175,13 +175,15 @@
   `causeFor` (in its write); null means it raises its own card. Only `SymptomKind`s with
   `ATTACHABLE_SYMPTOMS` true attach, and `cause.test.ts` is that table: a new kind of card keeps its own card by
   default, and a question, proposal, permission, guardrail, sensitive path, acceptance, watchpoint or money card
-  never attaches. Causes: a failed run's open failure card (`openFailedCardFor`), and the ended-prerequisite
-  card (`prerequisite-ended:<id>`, `ended-prerequisite-card.ts`) for a cancelled prerequisite or a failed one with no open card. The card's detail keeps `causeSymptoms` (every attached fold
-  key, and the newest 20 lines); its body ends in "Holding
-  up: N tasks" (`withHoldingUp`, which every rewrite of the body must reapply: `flagFailedRun`,
-  `noteOnFailedCard`) and it offers Retry Dependency, Drop Dependency and Cancel Waiting Tasks. `flagFailedRun`
-  carries `causeSymptoms` across a refresh. `pruneCause` drops the lines whose task stopped waiting, and the block and answers with the
-  last one (`decisions/2026-12-05-a-prerequisite-that-ended-puts-what-waits-on-one-card.md`).
+  never attaches. Causes: a failed run's open failure card (`openFailedCardFor`), and the ended-prerequisite card
+  (`prerequisite-ended:<id>`, `ended-prerequisite-card.ts`) for a cancelled prerequisite or a failed one with no
+  open card. The card's detail keeps `causeSymptoms` (every attached fold key, so a repeat past the 20 shown
+  lines is a no-op, and the newest 20 lines); its body ends in "Holding up: N tasks" (`withHoldingUp`, which
+  every rewrite of the body must reapply: `flagFailedRun`, `noteOnFailedCard`) and it offers Retry Dependency,
+  Drop Dependency and Cancel Waiting Tasks. `flagFailedRun` carries `causeSymptoms` across a refresh. One
+  Activity notice per new symptom, none for the ended-prerequisite card. `pruneCause` drops lines whose task
+  stopped waiting, and the block and answers with the last
+  (`decisions/2026-12-05-a-prerequisite-that-ended-puts-what-waits-on-one-card.md`).
 - **A project's gate-crash card** (`gate-crash-cause.ts`, `gate-crash-reports.ts`, `gate-crash-sweep.ts`,
   `gate-crash-answers.ts`; `decisions/2026-12-02-a-gate-that-keeps-crashing-is-one-card-per-project.md`) is keyed
   `cause:gate-infra:<projectId>`, one per project. The runner's and the shipper's timed crash hold call
@@ -279,4 +281,3 @@
   failed run's open failed card also says its files stayed; it gets no task notice. A `changed` or `git` hold goes
   on the run's failed card or a `lane-park:<taskId>` notice instead. Either names the lane branch only if it exists.
 - The reason and 10db's line also travel apart in `detail.card_reason_why` and `detail.card_reason_consequence` (`CARD_WHY_DETAIL`, `CARD_CONSEQUENCE_DETAIL`) on the outside-the-sandbox and read-request cards; the desktop draws two rows (`views/inbox/card-reason.tsx`): "Why", then a dim shield row. The joined body stays for readers of the body alone.
-- `planAttach` also lists a Stuck symptom on a held-on-branch run's live card (`liveHeldCard`), with no cause answers.
