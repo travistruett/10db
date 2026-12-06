@@ -134,6 +134,7 @@ const LANE_OVER: readonly WorkstreamState[] = [
   WorkstreamState.Verifying,
   WorkstreamState.Done,
   WorkstreamState.WaitingHuman,
+  WorkstreamState.Held,
   WorkstreamState.Failed,
   WorkstreamState.Cancelled,
   WorkstreamState.TakenOver,

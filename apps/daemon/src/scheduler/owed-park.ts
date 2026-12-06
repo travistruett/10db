@@ -1,5 +1,6 @@
 import {
   ClaimKind,
+  endedOnBranch,
   WorkstreamState,
   type ProjectId,
   type TaskId,
@@ -51,11 +52,10 @@ export function owedPark(
   if (row.state === WorkstreamState.Cancelled) return { reason: ParkReason.Cancelled, takenBy };
   // A run waiting on a person, with no session, gives up Your folder when another folder task needs it;
   // a waiter that needs only one of its areas changes nothing for it. A run waiting for the builder's
-  // check is never parked: approving it would mark it done with its work still on its lane branch.
+  // check is never parked (below, once held): approving it would mark it done with its work still on its lane branch.
   if (row.state === WorkstreamState.WaitingHuman)
     return row.currentSessionId === null &&
       row.leaseOwner === null &&
-      row.nextAction.kind !== 'builder_review' &&
       takenBy.some((need) => need.kind === ClaimKind.Folder)
       ? { reason: ParkReason.Taken, takenBy }
       : null;
@@ -70,6 +70,14 @@ export function owedPark(
     if (parkedClaims(db, row.id).length > 0) return { reason: ParkReason.ClaimWait, takenBy };
     if (queuedBehind(db, row.id) !== null) return { reason: ParkReason.Yield, takenBy };
   }
+  // A run that ended holding only its branch owes a park when a waiter needs Your folder, except one
+  // waiting for the builder's check: approving it would mark it done with its work still on its lane branch.
+  if (held && endedOnBranch(row))
+    return row.nextAction.kind !== 'builder_review' &&
+      row.leaseOwner === null &&
+      takenBy.some((need) => need.kind === ClaimKind.Folder)
+      ? { reason: ParkReason.Held, takenBy }
+      : null;
   // A held run does not launch: it owes the folder, and only the folder, to a waiter.
   if (held)
     return takenBy.some((need) => need.kind === ClaimKind.Folder)

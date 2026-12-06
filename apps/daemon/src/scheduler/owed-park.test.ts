@@ -104,7 +104,7 @@ describe('what a run owes for the folder claim', () => {
     expect(stopped.owed(stopped.need(ClaimKind.Area, 'api'))).toBeNull();
     close();
     // The builder's check, once approved, marks the run done: its work must not be aside.
-    const check = holder(WorkstreamState.WaitingHuman, {
+    const check = holder(WorkstreamState.Held, {
       nextAction: { kind: 'builder_review', inboxId: mintId('InboxItem') },
     });
     expect(check.owed(check.need(ClaimKind.Folder, 'folder'))).toBeNull();

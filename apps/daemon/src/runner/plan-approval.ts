@@ -89,10 +89,10 @@ export function raisePlanApproval(ctx: WriteContext, approval: PlanApproval): In
   });
 }
 
-/** True while the workstream waits on its plan card: no session, no lane, only the builder can move it. */
+/** True while the run is held on its plan card: no session, no lane, only the builder can move it. */
 export function waitsForPlanApproval(row: WorkstreamRow): boolean {
   return (
-    row.state === WorkstreamState.WaitingHuman &&
+    row.state === WorkstreamState.Held &&
     row.currentSessionId === null &&
     row.nextAction.kind === 'plan_approval'
   );

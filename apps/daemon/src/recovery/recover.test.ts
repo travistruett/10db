@@ -23,7 +23,6 @@ import {
   getWorkstreamRow,
   insertEvidence,
   insertHandoff,
-  insertInboxItem,
   insertPerson,
   setRoutingRules,
   insertSession,
@@ -631,15 +630,15 @@ describe('recoverOnStartup', () => {
     }
   });
 
-  it('parks a workstream waiting on an open card, routed to someone else or not, and re-queues one whose card is gone', async () => {
+  it('holds a workstream waiting on an open card on it, routed to someone else or not, and re-queues one whose card is gone', async () => {
     const ws = inState(['STARTING', 'RUNNING', 'WAITING_HUMAN']);
     const { item } = ask(ws, 'Q?', new AbortController().signal);
     const report = await recover();
     expect(report.parked).toEqual([ws.workstream.id]);
     expect(getWorkstream(state.db, ws.workstream.id)).toMatchObject({
-      state: 'WAITING_HUMAN',
+      state: 'HELD',
       currentSessionId: null,
-      nextAction: { kind: 'answer', inboxId: item.id },
+      nextAction: { kind: 'held', cause: 'one_way_door', inboxId: item.id },
     });
     expect(listSessions(state.db, ws.workstream.id)[0]?.exitReason).toBe('daemon_restart');
 
@@ -668,9 +667,9 @@ describe('recoverOnStartup', () => {
       const routedReport = await recover();
       expect.soft(routedReport.parked, name).toEqual([routed.workstream.id]);
       expect.soft(getWorkstream(state.db, routed.workstream.id), name).toMatchObject({
-        state: 'WAITING_HUMAN',
+        state: 'HELD',
         currentSessionId: null,
-        nextAction: { kind: 'answer', inboxId: card.id },
+        nextAction: { kind: 'held', cause: 'one_way_door', inboxId: card.id },
       });
       expect
         .soft(
@@ -844,7 +843,7 @@ describe('recoverOnStartup', () => {
 describe('recoverOnStartup for a project without a gate command', () => {
   const checkCards = () => listInbox(state.db, {}).filter((i) => i.kind === 'check');
 
-  /** A WAITING_HUMAN workstream of a gate-less project, parked on a check card in `cardState`. */
+  /** A workstream of a gate-less project held on its branch on a check card in `cardState`. */
   function waitingForCheck(
     cardState: 'OPEN' | 'ANSWERED' | 'CANCELLED' | null,
     nextAction: NextAction = { kind: 'start' },
@@ -854,7 +853,7 @@ describe('recoverOnStartup for a project without a gate command', () => {
     const seeded = seedWorkstream(base, { project, title: mintId('Task') });
     const id = seeded.workstream.id;
     const card = state.write((ctx) => {
-      for (const to of ['STARTING', 'RUNNING', 'VERIFYING', 'WAITING_HUMAN'] as const)
+      for (const to of ['STARTING', 'RUNNING', 'VERIFYING', 'HELD'] as const)
         transitionWorkstream(ctx, id, { to, fence: null });
       const item =
         cardState === null
@@ -883,7 +882,7 @@ describe('recoverOnStartup for a project without a gate command', () => {
     return { ...seeded, card };
   }
 
-  it('parks a waiting workstream on an open check card and keeps it across restarts, reading no git', async () => {
+  it('keeps a held workstream on an open check card and keeps it across restarts, reading no git', async () => {
     const ws = waitingForCheck('OPEN');
     const { git, reads } = watchingGit();
     for (let i = 0; i < 2; i += 1) {
@@ -891,7 +890,7 @@ describe('recoverOnStartup for a project without a gate command', () => {
       expect(report.parked).toEqual([ws.workstream.id]);
       expect(report.requeued).toEqual([]);
       expect(getWorkstream(state.db, ws.workstream.id)).toMatchObject({
-        state: 'WAITING_HUMAN',
+        state: 'HELD',
         currentSessionId: null,
         nextAction: { kind: 'builder_review', inboxId: ws.card?.id },
       });
@@ -907,7 +906,7 @@ describe('recoverOnStartup for a project without a gate command', () => {
     expect(first.parked).toEqual([ws.workstream.id]);
     expect(first.redelivered).toEqual([ws.card?.id]);
     expect(getWorkstream(state.db, ws.workstream.id)).toMatchObject({
-      state: 'WAITING_HUMAN',
+      state: 'HELD',
       nextAction: { kind: 'builder_review', inboxId: ws.card?.id },
     });
     expect(checkCards().map((c) => c.state)).toEqual(['RESOLVED']);
@@ -916,55 +915,10 @@ describe('recoverOnStartup for a project without a gate command', () => {
     const live = checkCards().filter((c) => c.state === 'OPEN');
     expect(live).toHaveLength(1);
     expect(getWorkstream(state.db, ws.workstream.id)).toMatchObject({
-      state: 'WAITING_HUMAN',
+      state: 'HELD',
       nextAction: { kind: 'builder_review', inboxId: live[0]?.id },
     });
     expect(parked).toEqual([]);
-  });
-
-  it('a stale check card never overwrites a later answer action, and is not raised again', async () => {
-    const ws = waitingForCheck('OPEN');
-    // The builder's other question moved the work on after the check card was raised.
-    const question = state.write((ctx) =>
-      insertInboxItem(ctx, {
-        projectId: ws.project.id,
-        kind: 'question',
-        title: 'Which name?',
-        body: '',
-        options: [{ label: 'A', description: '' }],
-        recommendation: null,
-        category: 'product',
-        urgency: 'normal',
-        detail: null,
-        foldKey: null,
-        targets: [{ workstreamId: ws.workstream.id, sessionId: null }],
-      }),
-    );
-    state.write((ctx) => {
-      patchWorkstream(ctx, ws.workstream.id, null, {
-        nextAction: { kind: 'answer', inboxId: question.id, providerSessionId: 'p' },
-      });
-    });
-    await recover();
-    expect(getWorkstream(state.db, ws.workstream.id).nextAction).toMatchObject({
-      kind: 'answer',
-      inboxId: question.id,
-    });
-
-    // Beside a workstream waiting on an answer whose card is gone.
-    fresh();
-    const beside = waitingForCheck('OPEN');
-    state.write((ctx) => {
-      patchWorkstream(ctx, beside.workstream.id, null, {
-        nextAction: { kind: 'answer', inboxId: mintId('InboxItem'), providerSessionId: 'p' },
-      });
-    });
-    const report = await recover();
-    expect(report.parked).not.toContain(beside.workstream.id);
-    expect(getWorkstream(state.db, beside.workstream.id).nextAction.kind).not.toBe(
-      'builder_review',
-    );
-    expect(checkCards().map((c) => c.state)).toEqual(['OPEN']);
   });
 
   it('raises the card again, once, reading git for it, when the waiting workstream lost its check card', async () => {
@@ -973,7 +927,7 @@ describe('recoverOnStartup for a project without a gate command', () => {
     for (let i = 0; i < 2; i += 1) {
       const report = await recover({ git });
       expect(report.parked).toEqual([ws.workstream.id]);
-      expect(getWorkstream(state.db, ws.workstream.id).state).toBe('WAITING_HUMAN');
+      expect(getWorkstream(state.db, ws.workstream.id).state).toBe('HELD');
       if (i === 0) expect(reads).toEqual(['head', 'commitsSince']);
     }
     const live = checkCards().filter((c) => c.state === 'OPEN');
@@ -1025,12 +979,12 @@ describe('recoverOnStartup for a project without a gate command', () => {
 describe('recoverOnStartup for a workstream waiting for the builder to approve its plan', () => {
   const planCards = () => listInbox(state.db, {}).filter((i) => i.kind === 'plan');
 
-  /** A WAITING_HUMAN workstream whose plan is done, parked on a plan card in `cardState`. */
+  /** A held workstream whose plan is done, parked on a plan card in `cardState`. */
   function waitingForPlan(cardState: 'OPEN' | 'CANCELLED') {
     const seeded = seedWorkstream(base, { repoPath: repo.path });
     const id = seeded.workstream.id;
     const card = state.write((ctx) => {
-      for (const to of ['STARTING', 'RUNNING', 'WAITING_HUMAN'] as const)
+      for (const to of ['STARTING', 'RUNNING', 'HELD'] as const)
         transitionWorkstream(ctx, id, { to, fence: null });
       const item = raisePlanApproval(ctx, {
         workstreamId: id,
@@ -1066,7 +1020,7 @@ describe('recoverOnStartup for a workstream waiting for the builder to approve i
       expect(report.parked).toEqual([ws.workstream.id]);
       expect(report.requeued).toEqual([]);
       expect(getWorkstream(state.db, ws.workstream.id)).toMatchObject({
-        state: 'WAITING_HUMAN',
+        state: 'HELD',
         currentSessionId: null,
         nextAction: { kind: 'plan_approval', inboxId: ws.card.id },
       });
@@ -1079,7 +1033,7 @@ describe('recoverOnStartup for a workstream waiting for the builder to approve i
     for (let i = 0; i < 2; i += 1) {
       const report = await recover();
       expect(report.parked).toEqual([lost.workstream.id]);
-      expect(getWorkstream(state.db, lost.workstream.id).state).toBe('WAITING_HUMAN');
+      expect(getWorkstream(state.db, lost.workstream.id).state).toBe('HELD');
     }
     const live = planCards().filter((c) => c.state === 'OPEN');
     expect(live).toHaveLength(1);

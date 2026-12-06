@@ -154,13 +154,16 @@ const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 const named = (skip: SkippedActionDto): string =>
   oneLine(skip.kind === SkipKind.Host ? `reach ${skip.summary}` : skip.summary);
 
-/** The item's body, every row shown. `config` is null when the run's changed paths couldn't be read. */
 /** A card body with the eval suites the run's change touched closing it. */
 function withEvals(db: DbReader, workstreamId: WorkstreamId, body: string): string {
   return [body, ...coverageSection(coverageLinesOf(db, workstreamId))].join('\n');
 }
 
-function bodyOf(skips: readonly SkippedActionDto[], config: readonly string[] | null): string {
+/** The item's body, every row shown. `config` is null when the run's changed paths couldn't be read. */
+export function skippedBody(
+  skips: readonly SkippedActionDto[],
+  config: readonly string[] | null,
+): string {
   const skipped = skips.filter((s) => s.kind !== SkipKind.Question);
   const approvable = skipped.filter((s) => s.approval !== Approval.None);
   const not = skipped.filter((s) => s.approval === Approval.None);
@@ -218,7 +221,7 @@ function makesRoutine(skips: readonly SkippedActionDto[]): boolean {
 }
 
 /** The skips of a run a follow-up can run approved. */
-const approvableOf = (skips: readonly SkippedActionDto[]): SkippedActionDto[] =>
+export const approvableOf = (skips: readonly SkippedActionDto[]): SkippedActionDto[] =>
   skips.filter((s) => s.kind !== SkipKind.Question && s.approval !== Approval.None);
 
 /** Run and Make Routine: Run these now, and a standing approval for the kind of each call it runs. */
@@ -331,7 +334,7 @@ export async function raiseSkippedCard(
       rewordCard(
         ctx,
         failed.id,
-        `${failed.body}\n\n${withEvals(ctx.tx, workstreamId, bodyOf(skips, written))}`,
+        `${failed.body}\n\n${withEvals(ctx.tx, workstreamId, skippedBody(skips, written))}`,
         {
           // Closing itself adds to the card; the builder can still dismiss a notice they have read.
           options: [
@@ -360,7 +363,7 @@ export async function raiseSkippedCard(
       closesWhen: BY_ANSWER,
       decision: decidedByBuilder(BuilderOwns.Guardrails),
       title: `Skipped while you were away: ${task.title}`,
-      body: withEvals(ctx.tx, workstreamId, bodyOf(skips, written)),
+      body: withEvals(ctx.tx, workstreamId, skippedBody(skips, written)),
       options:
         skipIds.length === 0
           ? [DISMISS]

@@ -1,12 +1,17 @@
 import {
   ConflictError,
+  endedOnBranch,
+  EventType,
   isTerminal,
   WorkstreamState,
   type TaskId,
   type WorkstreamDto,
+  type WorkstreamId,
 } from '@10db/contracts';
+import { and, eq, sql } from 'drizzle-orm';
+import * as schema from '../schema';
 import { getTask } from './tasks';
-import type { WriteContext } from './store';
+import type { DbReader, WriteContext } from './store';
 import { getWorkstream, latestWorkstreamOf, transitionWorkstream } from './workstreams';
 
 /** Who held a run, as the state change records it and the task's Blocked reason says it. */
@@ -55,9 +60,36 @@ export function resumeTask(ctx: WriteContext, taskId: TaskId): WorkstreamDto {
   const task = getTask(ctx.tx, taskId);
   const run = latestWorkstreamOf(ctx.tx, taskId);
   if (run?.state !== WorkstreamState.Held) throw new ConflictError(`${task.title} isn't held`);
+  // A run that ended holding only its branch moves by its card's answer, never by starting it again.
+  if (endedOnBranch(run))
+    throw new ConflictError(`${task.title} waits on its card in the Inbox: answer it there`);
   return transitionWorkstream(ctx, run.id, {
     to: WorkstreamState.Queued,
     fence: null,
     reason: 'started again by the builder',
   });
+}
+
+/** The reason a run's move into HELD records when it ended on a block it could not go on past. */
+export const HELD_BLOCKED_REASON = 'held: blocked';
+/** The reason it records when it ended on a question that only the builder can answer. */
+export const HELD_ONE_WAY_DOOR_REASON = 'held: one_way_door';
+
+/** Whether the run was ever held for being blocked: its move into HELD says so for good. */
+export function wasHeldBlocked(db: DbReader, id: WorkstreamId): boolean {
+  return (
+    db
+      .select({ seq: schema.events.seq })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.entityType, 'workstream'),
+          eq(schema.events.entityId, id),
+          eq(schema.events.type, EventType.WorkstreamChanged),
+          sql`json_extract(${schema.events.data}, '$.reason') = ${HELD_BLOCKED_REASON}`,
+        ),
+      )
+      .limit(1)
+      .get() !== undefined
+  );
 }

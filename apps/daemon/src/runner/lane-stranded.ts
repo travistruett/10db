@@ -1,4 +1,4 @@
-import { WorkstreamState, type ProjectId, type WorkstreamId } from '@10db/contracts';
+import { endedOnBranch, WorkstreamState, type ProjectId, type WorkstreamId } from '@10db/contracts';
 import {
   activeClaims,
   getProject,
@@ -39,6 +39,8 @@ export function isUnclaimedIdleLane(
   return (
     laneBranchOf(row) !== null &&
     IDLE_STATES.includes(row.state) &&
+    // A run held on its branch owes a park (`owedPark`) or keeps its claims: its files are never stranded.
+    !endedOnBranch(row) &&
     // A failed run's gate is over; a waiting run about to be verified keeps the files its gate reads.
     (row.state === WorkstreamState.Failed || row.nextAction.kind !== 'verify') &&
     row.currentSessionId === null &&

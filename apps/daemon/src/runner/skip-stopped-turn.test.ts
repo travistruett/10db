@@ -1,4 +1,3 @@
-import { SKIPPED_CALLS_DETAIL, WORKSTREAM_FAILED_TITLE_PREFIX } from '@10db/contracts';
 import { getWorkstream, listInbox, listSessions } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
@@ -94,9 +93,9 @@ describe('a turn a skip stopped', () => {
   });
 });
 
-// T4 call 11: a step that can't do its job without a skipped call says so, and fails naming both.
+// A step that can't do its job without a skipped call says so, and the run ends holding its branch.
 describe('a blocked step', () => {
-  it('fails naming the reason and its skips', async () => {
+  it('holds the run on one card naming the reason and its skips', async () => {
     const { workstream } = await run({
       Alpha: [
         [
@@ -107,18 +106,14 @@ describe('a blocked step', () => {
       ],
     });
     expect(getWorkstream(engine.store.db, workstream.id)).toMatchObject({
-      state: 'FAILED',
-      failureKind: 'blocked',
-      failureReason:
-        'The implement step stopped and reported it was blocked: It needs the network.',
+      state: 'HELD',
+      failureKind: null,
+      nextAction: { kind: 'held', cause: 'blocked' },
     });
-    // The card folds the skipped calls behind a link and, with nothing refused or unrunnable, blames the work.
-    const card = listInbox(engine.store.db, { states: ['OPEN'] }).find((c) =>
-      c.title.startsWith(WORKSTREAM_FAILED_TITLE_PREFIX),
-    );
-    expect(card?.body).toContain("Cause: the task's own work.");
-    expect(card?.body).not.toContain('curl');
-    expect(card?.detail?.[SKIPPED_CALLS_DETAIL]).toEqual(['curl -s https://example.com']);
+    const cards = listInbox(engine.store.db, { states: ['OPEN'] });
+    expect(cards.map((c) => c.title)).toEqual([expect.stringMatching(/^Needs you to go on/)]);
+    expect(cards[0]?.body).toContain('It needs the network.');
+    expect(cards[0]?.body).toContain('curl -s https://example.com');
     expect(resumes()).toEqual([]);
   });
 });

@@ -45,6 +45,7 @@ export const ParkReason = {
   ClaimWait: 'claim_wait',
   Yield: 'yield',
   Taken: 'taken',
+  Held: 'held',
 } as const;
 export type ParkReason = (typeof ParkReason)[keyof typeof ParkReason];
 
@@ -461,6 +462,7 @@ const RUN_WORDS: Record<ParkReason, string> = {
   [ParkReason.ClaimWait]: 'run waiting on a claim',
   [ParkReason.Yield]: 'run waiting its turn',
   [ParkReason.Taken]: 'run whose areas another task needs',
+  [ParkReason.Held]: 'held run',
 };
 
 /** The one line of the notice a park leaves when no failed card speaks for the run. */

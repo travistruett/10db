@@ -1,4 +1,5 @@
 import {
+  endedOnBranch,
   isTerminal,
   TaskStatus,
   WorkstreamState,
@@ -10,9 +11,21 @@ import {
 export type HoldOption =
   { readonly kind: 'hold' } | { readonly kind: 'refused'; readonly reason: string };
 
-/** A run set aside before it ran: it keeps its batch and worktree and takes no lane. */
-export function isHeld(workstream: Pick<WorkstreamSummaryDto, 'state'> | undefined): boolean {
-  return workstream?.state === WorkstreamState.Held;
+/**
+ * A run set aside before it ran: it keeps its batch and worktree and takes no lane. A run that ended
+ * holding only its branch waits on its card instead (`heldOnCard`), and Start is not how it goes on.
+ */
+export function isHeld(
+  workstream: Pick<WorkstreamSummaryDto, 'state' | 'nextAction'> | undefined,
+): boolean {
+  return workstream?.state === WorkstreamState.Held && !heldOnCard(workstream);
+}
+
+/** A run that ended holding only its branch: it moves by its card's answer or Cancel alone. */
+export function heldOnCard(
+  workstream: Pick<WorkstreamSummaryDto, 'state' | 'nextAction'> | undefined,
+): boolean {
+  return workstream !== undefined && endedOnBranch(workstream);
 }
 
 /**

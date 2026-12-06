@@ -717,6 +717,74 @@ test('a gate that crashed in two runs is one card with both lines, its first ans
   await expect(row).toHaveCount(0);
 });
 
+test('a held run asks to go on, the Board shows it waiting with no Start, and Run These Now puts it back in progress', async ({
+  page,
+}) => {
+  const title = 'Held on a blocked call';
+  const dependentTitle = 'Waits behind the held call';
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-held-run.ts',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({ projectId, title, dependentTitle }),
+    ],
+    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  );
+  // The Board shows the remembered project, else the first by name; other specs in the shard add projects.
+  await page.addInitScript((id) => {
+    window.localStorage.setItem('tendb.project', JSON.stringify(id));
+  }, projectId);
+  await page.goto('/board');
+  await expect(
+    page.getByText('Waiting on your answer to "Needs you to go on').first(),
+  ).toBeVisible();
+  // The task behind it waits on the same one card and raises no Stuck card of its own.
+  await expect(
+    page.getByText(`which waits on your answer to "Needs you to go on: ${title}"`).first(),
+  ).toBeVisible();
+  // Its drawer reads Waits on You, not a gray Held.
+  await page.getByText(title, { exact: true }).first().click();
+  await expect(page.getByText('Waits on You', { exact: true }).first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  // Its card is the only way on: the task's menu offers no Start.
+  await page.getByRole('button', { name: `Actions for ${title}` }).click();
+  await expect(page.getByRole('menuitem', { name: 'Start', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await page.goto(inboxUrl(''));
+  const row = rowsOf(page).filter({ hasText: `Needs you to go on: ${title}` });
+  await row.click();
+  await page.getByRole('button', { name: 'Details' }).click();
+  await expect(page.getByText('curl -s https://example.com')).toBeVisible();
+  await page.getByRole('radio', { name: /Run These Now/ }).click();
+  await page.getByRole('button', { name: /^Send Answer/ }).click();
+  await expect(row).toHaveCount(0);
+
+  await page.goto('/board');
+  await expect(page.getByText('Waiting on your answer to "Needs you to go on')).toHaveCount(0);
+  await expect(page.getByText('which waits on your answer to')).toHaveCount(0);
+  // The run left HELD and went back to work; the engine has no script for it, so it may already have
+  // failed by the time the Board is read, which is why this reads the run and not its column.
+  await expect
+    .poll(async () => {
+      const runs = z.array(z.looseObject({ taskTitle: z.string(), state: z.string() }));
+      const states = await Promise.all(
+        ['true', 'false'].map(async (active) =>
+          runs.parse(
+            await (
+              await page.request.get(`${daemonUrl}/workstreams?active=${active}`, { headers: auth })
+            ).json(),
+          ),
+        ),
+      );
+      return states.flat().find((run) => run.taskTitle === title)?.state ?? 'MISSING';
+    })
+    .not.toMatch(/^(HELD|MISSING)$/);
+});
+
 test('a cancelled prerequisite puts its waiting task on one card, and Drop Dependency lets it go on', async ({
   request,
 }) => {

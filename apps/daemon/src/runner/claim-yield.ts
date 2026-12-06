@@ -1,4 +1,11 @@
-import { ClaimKind, type InboxItemId, type WorkstreamId, WorkstreamState } from '@10db/contracts';
+import {
+  ClaimKind,
+  endedOnBranch,
+  LEFT_OUT_NOTICE_KEY,
+  type InboxItemId,
+  type WorkstreamId,
+  WorkstreamState,
+} from '@10db/contracts';
 import {
   activeClaims,
   getProject,
@@ -17,6 +24,7 @@ import {
 } from '@10db/db';
 import {
   checkoutOf,
+  committedByRun,
   folderOwners,
   laneBranchOf,
   otherTasksRuns,
@@ -219,15 +227,27 @@ export async function yieldClaimsWhileWaiting(
 ): Promise<boolean> {
   const db = deps.state.db;
   const waiting = (row: WorkstreamRow): boolean =>
-    row.state === WorkstreamState.WaitingHuman &&
     row.currentSessionId === null &&
-    // A run held on a red base waits on the card the same way; the base fix may need its areas.
-    (row.nextAction.kind === 'answer' || row.nextAction.kind === 'base_red') &&
-    row.nextAction.inboxId === inboxId;
+    (row.state === WorkstreamState.WaitingHuman
+      ? // A run held on a red base waits on the card the same way; the base fix may need its areas.
+        (row.nextAction.kind === 'answer' || row.nextAction.kind === 'base_red') &&
+        row.nextAction.inboxId === inboxId
+      : // A run that ended holding only its branch waits on its one card.
+        endedOnBranch(row) && 'inboxId' in row.nextAction && row.nextAction.inboxId === inboxId);
   const before = getWorkstreamRow(db, id);
   if (!waiting(before) || passHoldingTask(db, getTask(db, before.taskId))) return false;
   // A run with commits on its lane branch has unlanded work in the folder, under its claims.
   if (await holdsLaneWork(db, deps.git, before).catch(() => true)) return false;
+  // A run with commits on its batch's branch has unshipped work there: a sibling that took its claims
+  // could edit the same lines, and its release or leave-out would collide with them.
+  // A run its batch left out had them reverted: only the dirty-tree rule below decides for it.
+  if (
+    endedOnBranch(before) &&
+    before.batchId !== null &&
+    before.notice?.key !== LEFT_OUT_NOTICE_KEY &&
+    committedByRun(db, before).size > 0
+  )
+    return false;
   // A checkout git can't read is not known to be clean: nothing is released.
   const dirty = await claimedChanges(db, deps.git, before).catch(() => null);
   if (dirty === null || dirty.length > 0) return false;
