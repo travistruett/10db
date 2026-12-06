@@ -7,10 +7,13 @@ import {
   PullRequestState,
   type BatchDto,
   type BatchId,
+  InvalidError,
+  type LandingDetail,
   type ProjectId,
   type PullRequestStatusDto,
   type RequiredCheckJobDto,
   type RequiredChecksDto,
+  type WorkstreamId,
 } from '@10db/contracts';
 import {
   clearBatchNotice,
@@ -55,6 +58,8 @@ import {
 } from './ci-stop';
 import { ghCall, postIn, raiseIn, rewriteIn, withdrawIn, type DeliveryContext } from './context';
 import { clearGuardrailHold } from './guardrail-hold-card';
+import { recordLanding } from './landing-record';
+import { mergedAwaitingLanding, pullRequestLandingDetails, unlandedRuns } from './pr-landing';
 import { createStalledAutoMerge } from './stalled-auto-merge';
 import { withdrawHeldCards } from './watchpoint-hold';
 import {
@@ -435,6 +440,12 @@ export function createPrWatch(input: {
     /** The failing checks the card names; empty when the base's card covers every one. */
     cardChecks: readonly FailingCheckDto[] = next.failingChecks,
   ): void {
+    // A merge is final: a failed or empty read after it never takes the batch back to the watched list.
+    if (
+      next.state !== PullRequestState.Merged &&
+      getBatch(write.tx, batch.id).pr?.state === PullRequestState.Merged
+    )
+      return;
     recordPullRequestStatus(write, batch.id, next);
     if (!cards) return;
     const wasChecks = batch.pr?.checks ?? null;
@@ -566,7 +577,11 @@ export function createPrWatch(input: {
         queue === true || (queue === null && now.prMergeBlocked === PullRequestMergeBlocked.Queued);
       blocked = queued ? PullRequestMergeBlocked.Queued : read.mergeBlocked;
     }
-    const nextRequired = required === null ? now.prRequired : requiredOf(required);
+    // The head the read was of travels with it: a landing credits the checks only on the head that merged.
+    const nextRequired =
+      required === null
+        ? now.prRequired
+        : { ...requiredOf(required), ...(read.headSha === null ? {} : { head: read.headSha }) };
     const patch: BatchPatch = {
       ...(JSON.stringify(nextRequired) === JSON.stringify(now.prRequired)
         ? {}
@@ -1509,13 +1524,46 @@ export function createPrWatch(input: {
     };
   }
 
+  /**
+   * What a merged pull request records for each finished run that has no landing row, read before the
+   * write: it is git's work. Null while the pull request is not merged or GitHub has not named its merge
+   * commit, which a later read tries again.
+   */
+  async function mergedLandings(
+    root: BatchDto,
+    read: PullRequestStatus | null,
+    required: RequiredChecks | null,
+  ): Promise<Map<WorkstreamId, LandingDetail> | null> {
+    if (read?.state !== PrState.Merged) return null;
+    const { headSha, mergeSha, mergedAt } = read;
+    if (headSha === null || mergeSha === null || mergedAt === null) return null;
+    try {
+      const runs = unlandedRuns(ctx.state.db, root);
+      if (runs.length === 0) return null;
+      return await pullRequestLandingDetails({ db: ctx.state.db, git: ctx.git }, runs, {
+        root: getBatch(ctx.state.db, root.id),
+        required: required === null ? null : { ...requiredOf(required), head: headSha },
+        read: { url: read.url, headSha, mergeSha, mergedAt },
+      });
+    } catch (error) {
+      logger.warn(
+        { batchId: root.id, err: detailOf(error) },
+        'could not read the runs of a merged pull request for their landing',
+      );
+      return null;
+    }
+  }
+
   async function readAll(signal: AbortSignal): Promise<void> {
     const recheck = recheckDue;
     recheckDue = false;
-    const groups = startingAfter(
-      groupByPullRequest(listWatchedPullRequests(ctx.state.db)),
-      resumeAfter,
+    const watched = listWatchedPullRequests(ctx.state.db);
+    // A merged pull request is read again until each of its finished runs has a landing row.
+    const known = new Set(watched.map((batch) => batch.id));
+    const merged = mergedAwaitingLanding(ctx.state.db, clock.now().getTime()).filter(
+      (batch) => !known.has(batch.id),
     );
+    const groups = startingAfter(groupByPullRequest([...watched, ...merged]), resumeAfter);
     if (groups.length === 0) return;
     const unanswered: Unanswered[] = [];
     // The failing checks of each base read this round, by repository and branch.
@@ -1581,7 +1629,14 @@ export function createPrWatch(input: {
       const queue = found.queued;
       // The checks GitHub requires of an open pull request's base; null (not open, or unread) leaves
       // what the root holds. A pull request the queue removed reads as a failed required check.
-      const required = followQueue(root, read, found.required, queue);
+      const required = followQueue(
+        root,
+        read,
+        read?.state === PrState.Open ? found.required : null,
+        queue,
+      );
+      // A merged pull request's checks as the read with the merge found them, for its landing only.
+      const mergedRequired = read?.state === PrState.Merged ? found.required : null;
       noteFlaky(root, read, required);
       // The failing checks 10db ran again once and waits on: no fix, and no card names them yet.
       let held: ReadonlySet<string> = new Set();
@@ -1630,12 +1685,19 @@ export function createPrWatch(input: {
       // An empty list holds the card back: it is raised if the rerun fails again.
       if (held.size > 0)
         cardChecks = (cardChecks ?? read?.failingChecks ?? []).filter((c) => !held.has(c.name));
+      const landings = await mergedLandings(root, read, mergedRequired);
       ctx.state.write((write) => {
         for (const batch of members) {
           record(write, batch, answer(batch, read), batch.id === root.id, cardChecks);
           followConflict(write, batch, read);
         }
         if (read !== null) storeRequired(write, root, read, required, queue);
+        if (landings !== null)
+          recordLanding(write, [...landings.keys()], (run) => {
+            const detail = landings.get(run);
+            if (detail === undefined) throw new InvalidError('A landing has no detail for its run');
+            return detail;
+          });
         // Last, after `record` read `dropped` and `clearCiStop` ran: nothing after it re-creates it.
         if (read !== null && read.state !== PrState.Open) {
           deleteCiOutOfMoves(write, root.id);

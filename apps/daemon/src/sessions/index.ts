@@ -38,6 +38,7 @@ export { checkAccount, loginIdentity, type SeenAccount, type SeenModel } from '.
 export {
   AccountLoginError,
   AccountProbeError,
+  AgentUnavailableError,
   CompletionError,
   ConversationUnreadError,
   McpSignInError,

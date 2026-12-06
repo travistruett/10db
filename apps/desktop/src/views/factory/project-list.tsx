@@ -1,4 +1,5 @@
 import {
+  endedOnBranch,
   GoalStatus,
   type GoalId,
   type GoalListDto,
@@ -152,7 +153,15 @@ function Work({
             <FailureDot run={run} canRetry={canRetry(run)} canClose={canClose(run)} />
           ) : (
             // A finished run whose pull request is open is in review: blue, never done's green.
-            <RunMark color={group === LiveGroup.InReview ? 'blue' : STATE_COLORS[run.state]} />
+            <RunMark
+              color={
+                group === LiveGroup.InReview
+                  ? 'blue'
+                  : endedOnBranch(run)
+                    ? 'yellow'
+                    : STATE_COLORS[run.state]
+              }
+            />
           )
         }
         title={run.taskTitle}

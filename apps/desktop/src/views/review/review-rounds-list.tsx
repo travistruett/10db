@@ -63,7 +63,10 @@ export function ReviewRoundsList({ steps }: { readonly steps: readonly Workstrea
                 </Group>
                 <RelativeTime at={round.result.at} />
               </Group>
-              <FindingsList findings={parseFindings(round.result.summary)} />
+              <FindingsList
+                findings={parseFindings(round.result.summary)}
+                structured={round.result.findings}
+              />
               <FullReview summary={round.result.summary} />
             </Stack>
           </Paper>

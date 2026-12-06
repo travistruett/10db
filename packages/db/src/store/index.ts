@@ -98,6 +98,7 @@ export * from './skip-listings';
 export { isAcceptanceFollowUpOf } from './acceptance-follow-ups';
 export * from './skip-follow-ups';
 export * from './unproven-follow-ups';
+export * from './flaky-test-files';
 export * from './follow-up-chain';
 export * from './qa-checklist';
 export * from './linear-loop';

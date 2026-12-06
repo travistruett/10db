@@ -57,6 +57,8 @@ import {
   createAutoCeiling,
   createMoveBack,
   MoveCause,
+  createStartFailures,
+  createOutageBreaker,
   createStartGate,
   createUsageReports,
   type AccountLimits,
@@ -586,12 +588,29 @@ export async function createTestEngine(
     stopAccount: (id) => runner?.stopAccount(id, 'paused') ?? Promise.resolve(),
     onResume: () => undefined,
   });
+  const launcher = createLauncher({ base: { PATH: '/usr/bin:/bin' }, clientApp: 'test', keychain });
+  const startFailures = createStartFailures({ db: store.db, inbox });
+  const outages = createOutageBreaker({
+    state,
+    clock,
+    pauses,
+    inbox,
+    startFailures,
+    adapter,
+    launcher,
+    startGate,
+    dataDir: data.path,
+    loadHeld: () => false,
+    logger: silentLogger,
+  });
   const accounts = createAccountRuntime({
     state,
     clock,
     inbox,
     pauses,
     defaultPauseMs: 30 * 60_000,
+    startFailures,
+    outages,
   });
   const usageReportBook = createUsageReports({ clock, staleMs: 30 * 60_000 });
   // Built after the moves, which tell it when a project moved.
@@ -730,7 +749,7 @@ export async function createTestEngine(
     limits: { ...DEFAULT_RUNNER_LIMITS, gateTimeoutMs: 20_000 },
     mcpUrl: () => mcpUrl,
     skillBody: (name) => readSkillBody(name),
-    launcher: createLauncher({ base: { PATH: '/usr/bin:/bin' }, clientApp: 'test', keychain }),
+    launcher,
     // A usage limit is recorded but pauses nothing, so a test sees the lane's own outcome.
     accounts: {
       ...accounts,
@@ -883,6 +902,7 @@ export async function createTestEngine(
     retry: (id, note) => retryWorkstream(state, id, note),
     async close() {
       moveBack.stop();
+      outages.stop();
       await created.stopAll('shutdown');
       await jobs.idle();
       server.close();

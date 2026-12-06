@@ -189,6 +189,8 @@ export class FakeGh implements Gh {
               mergeClean: found.mergeClean,
               autoMergeOn: found.autoMergeOn,
               checksFinishedAt: lastCheckFinishedAt(found.rollup),
+              mergedAt: found.pr.state === 'MERGED' ? '2026-01-01T00:00:00Z' : null,
+              mergeSha: found.pr.state === 'MERGED' ? `merge-${found.headSha ?? 'none'}` : null,
               mergeable: found.mergeable,
               ...summariseChecks(found.rollup),
             }
@@ -232,7 +234,10 @@ export class FakeGh implements Gh {
         const one = { repo: input.repo, url };
         found.set(url, {
           status,
-          required: open ? await unread(this.prRequiredChecks(one)) : null,
+          required:
+            open || status?.state === PrState.Merged
+              ? await unread(this.prRequiredChecks(one))
+              : null,
           queued: open ? await unread(this.prInMergeQueue(one)) : null,
         });
       } catch (error) {

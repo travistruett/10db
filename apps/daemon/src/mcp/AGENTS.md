@@ -104,6 +104,11 @@
   a prerequisite naming a `10db/lane/<id>` resolves to that branch's owner with no judge (`ownerNamedIn`). A task 10db
   filed as a prerequisite (`autoFiledPrerequisiteOf` reads its first line) files no further prerequisite: its proposals
   share one card on the chain's root, fold key `prerequisite-chain:<root>` (`prerequisiteRoot`, `joinProposalCard`).
+- `capabilityRefusalFor` (`tools.ts`) refuses a prerequisite `propose` (title and body), a `wait_on_prerequisite`
+  (`why`) and a `report_blocked` (`reason`) whose own text asks for a review by another model, the full gate or the
+  builder (`capability-gaps.ts` table, confirmed by `capability-judge.ts`; `report_blocked` only on the judge's
+  yes). It throws or answers with `capabilityRefusal`'s words, posts one `capability-refused:<task>:<gap>` notice and
+  records no tool op (`decisions/2026-12-05-a-lane-call-asking-for-what-no-lane-can-do-is-refused.md`).
 - `propose` of a `new_task` that is not a prerequisite first asks `findProposalRepeat` (`proposal-match.ts`, the
   judge's `proposal_match`) whether it repeats the project's open tasks (the proposing lane's own excluded), landed tasks of the lane's goal or tracker issue, or
   waiting proposals with an open card. The answer is checked again inside the write; a match that no longer holds raises the

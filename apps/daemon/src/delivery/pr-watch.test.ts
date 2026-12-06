@@ -2,13 +2,15 @@ import {
   findOpenByFoldKey,
   getBatch,
   insertBatch,
+  insertWorkstream,
+  landingOf,
   listEventsAfter,
   listWorkstreams,
   seedProject,
   setBatchNotice,
   transitionBatch,
 } from '@10db/db';
-import { BuilderOwns, type BatchId, type ProjectId } from '@10db/contracts';
+import { BuilderOwns, type BatchId, type ProjectId, type WorkstreamId } from '@10db/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { waitFor } from '../../test/fixtures';
@@ -845,6 +847,72 @@ describe('the required checks of a pull request', () => {
     );
     return id;
   }
+
+  /** A finished run of a task in `batch`. */
+  function doneRun(batch: BatchId, title: string): WorkstreamId {
+    const task = h.addTask(title);
+    const ws = h.state.write((ctx) =>
+      insertWorkstream(ctx, task.id, {
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+        batchId: batch,
+      }),
+    );
+    h.settle(ws.id, 'DONE');
+    return ws.id;
+  }
+  const landing = (id: WorkstreamId) => landingOf(h.store.db, id);
+
+  it('records a landing for each finished run of a merged pull request from the checks read with the merge, never for a closed fix batch, and keeps the merge when a later read fails', async () => {
+    setup();
+    const root = shipped(h.project.id, 'Alpha');
+    // A fix batch that failed before it shipped, though its row names the root's pull request.
+    const closedFix = h.state.write((ctx) =>
+      insertBatch(ctx, {
+        projectId: h.project.id,
+        title: 'Fix CI: lint',
+        baseBranch: 'main',
+        worktreePath: '/tmp/wt/lint',
+        ciFix: { of: root.id, head: 'abc' },
+      }),
+    ).id;
+    for (const to of ['OPEN', 'SHIPPING'] as const)
+      h.state.write((ctx) => transitionBatch(ctx, closedFix, { to }));
+    h.state.write((ctx) =>
+      transitionBatch(ctx, closedFix, { to: 'FAILED', patch: { prUrl: root.prUrl } }),
+    );
+    const first = doneRun(root.id, 'First');
+    const never = doneRun(closedFix, 'Closed fix');
+    h.gh.setHead(root.prUrl, 'abc');
+    h.gh.setRequiredChecks(root.prUrl, {
+      state: 'passing',
+      failing: [],
+      pending: [],
+      cancelled: [],
+    });
+    h.gh.setState(root.prUrl, 'MERGED');
+    const w = watcher();
+    w.start();
+    await w.idle();
+
+    expect(pr(root.id)).toMatchObject({ state: 'merged' });
+    expect(landing(first)).toMatchObject({
+      route: 'pull_request',
+      landedSha: 'merge-abc',
+      check: null,
+      pr: { headSha: 'abc', required: { state: 'passing', head: 'abc' } },
+    });
+    expect(landing(never)).toBeNull();
+
+    // A read that fails after the merge leaves the batch merged, and the later run unlanded until it answers.
+    const second = doneRun(root.id, 'Second');
+    h.gh.failRead.set(root.prUrl, new GhError('failed', 'gh is down'));
+    await round(w);
+    expect(pr(root.id)).toMatchObject({ state: 'merged' });
+    expect(landing(second)).toBeNull();
+    h.gh.failRead.delete(root.prUrl);
+    await round(w);
+    expect(landing(second)).not.toBeNull();
+  });
 
   it('stores the required checks of an open pull request on its root batch, reads a pull request shared by two batches once per round, and records its status on both', async () => {
     setup();

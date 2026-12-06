@@ -2,7 +2,7 @@ import { createChannel } from './channel';
 import { TakeoverRefusedError } from './takeover-command';
 import {
   AccountLoginError,
-  AccountProbeError,
+  AgentUnavailableError,
   CompletionError,
   ConversationUnreadError,
   McpSignInError,
@@ -31,7 +31,7 @@ export function createUnavailableAdapter(
       throw new TakeoverRefusedError(message);
     },
     takeoverNotes: (account) => notes(account),
-    probeAccount: () => Promise.reject(new AccountProbeError(message)),
+    probeAccount: () => Promise.reject(new AgentUnavailableError(message)),
     startLogin: () => Promise.reject(new AccountLoginError(message)),
     startMcpSignIn: () => Promise.reject(new McpSignInError(message)),
     mcpAuthStatus: () => Promise.reject(new McpSignInError(message)),

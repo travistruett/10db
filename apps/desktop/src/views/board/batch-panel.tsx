@@ -1,5 +1,6 @@
 import {
   BatchState,
+  endedOnBranch,
   isSettled,
   latestPerTask,
   LEFT_OUT_NOTICE_KEY,
@@ -64,7 +65,12 @@ export function BatchPanel({
   const abandon = useAbandonBatch();
   const [fixOpen, fix] = useDisclosure(false);
   const members = latestPerTask(workstreams.filter((w) => w.batchId === batch.id));
-  const readiness = shipReadiness(members.map((w) => w.state));
+  // A run held on its branch for a question or plan leaves the batch by itself: it blocks nothing.
+  const readiness = shipReadiness(
+    members
+      .filter((w) => !(endedOnBranch(w) && w.nextAction.kind !== 'builder_review'))
+      .map((w) => w.state),
+  );
   const failed = batch.state === B.Failed;
   const canShipAnyway =
     batch.state === B.Open &&

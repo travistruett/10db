@@ -14,7 +14,7 @@ import {
   type ShapeId,
   type WorkstreamId,
 } from '@10db/contracts';
-import { and, asc, count, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, isNotNull, isNull, sql } from 'drizzle-orm';
 import * as schema from '../schema';
 import { listAccountModels } from './account-models';
 import { getAccountRow } from './accounts';
@@ -376,4 +376,34 @@ export function listSessions(db: DbReader, workstreamId: WorkstreamId): SessionR
     .where(eq(schema.sessions.workstreamId, workstreamId))
     .orderBy(asc(schema.sessions.sequence))
     .all();
+}
+
+/** More consecutive unsent starts than this are never told apart: the breaker acts at three. */
+const UNSENT_READ_LIMIT = 50;
+
+/** The account's sessions ended `crashed:unsent` since the last that ended otherwise, none before `sinceIso`. */
+export function consecutiveUnsentStarts(
+  db: DbReader,
+  accountId: AccountId,
+  sinceIso: string | null,
+): number {
+  const ended = db
+    .select({ exitReason: schema.sessions.exitReason })
+    .from(schema.sessions)
+    .where(
+      and(
+        eq(schema.sessions.accountId, accountId),
+        isNotNull(schema.sessions.endedAt),
+        ...(sinceIso === null ? [] : [gte(schema.sessions.endedAt, sinceIso)]),
+      ),
+    )
+    .orderBy(desc(schema.sessions.endedAt), desc(schema.sessions.startedAt))
+    .limit(UNSENT_READ_LIMIT)
+    .all();
+  let unsent = 0;
+  for (const row of ended) {
+    if (row.exitReason !== 'crashed:unsent') break;
+    unsent += 1;
+  }
+  return unsent;
 }

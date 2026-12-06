@@ -1,5 +1,6 @@
 import {
   AcceptanceChoice,
+  ASSUMED_OPTION_DETAIL,
   BuilderOwns,
   builderOwnsOf,
   CheckChoice,
@@ -151,6 +152,8 @@ export function optionLabel(
 ): string {
   if (item.kind === InboxKind.Permission && isPermissionChoice(option.label))
     return permissionWords(item, option.label);
+  // A lane's question the run went ahead on: the option it assumed is the one to keep.
+  if (item.detail?.[ASSUMED_OPTION_DETAIL] === option.label) return `Keep: ${option.label}`;
   if (mcpReview(item)) return MCP_APPROVAL_LABELS[option.label] ?? option.label;
   if (isPrincipleCard(item) && isPrincipleVerdict(option.label)) {
     const words = PRINCIPLE_VERDICT_LABELS[option.label];

@@ -3,7 +3,6 @@ import {
   BuilderOwns,
   ConflictError,
   endedOnBranch,
-  LEFT_OUT_NOTICE_KEY,
   Urgency,
   WorkstreamState as S,
   type InboxItemDto,
@@ -15,6 +14,7 @@ import {
   clearLease,
   getBatch,
   getTask,
+  getWorkstream,
   getWorkstreamRow,
   lastListed,
   latestHandoffForStep,
@@ -25,9 +25,9 @@ import {
   type WorkstreamRow,
   type WriteContext,
 } from '@10db/db';
-import { approvableOf, keptRevertOf, skippedBody, type BatchStarter } from '../delivery';
+import { approvableOf, keptRevertOf, leftOut, skippedBody, type BatchStarter } from '../delivery';
 import type { StateStore } from '../events';
-import { BY_ANSWER, CardTier, decidedByBuilder, flagCard } from '../inbox';
+import { BY_ANSWER, CardTier, decidedByBuilder, flagCard, heldCardKey } from '../inbox';
 import type { Logger } from '../log';
 import { yieldClaimsWhileWaiting, type ClaimGit } from './claim-yield';
 import type { AfterCommit } from './runner';
@@ -43,9 +43,6 @@ export type HeldChoice = (typeof HeldChoice)[keyof typeof HeldChoice];
 /** The detail keys of a held card: the run it holds, and the skipped calls Run These Now approves. */
 export const HELD_RUN_DETAIL = 'heldRun';
 export const HELD_SKIPS_DETAIL = 'skipIds';
-
-/** The card's fold key: a run has one live held card. */
-const heldCardKey = (id: WorkstreamId): string => `held:${id}`;
 
 export interface BranchHoldDeps {
   readonly state: StateStore;
@@ -189,11 +186,11 @@ export function requeueHeld(
   const row = getWorkstreamRow(ctx.tx, id);
   if (!endedOnBranch(row)) throw new ConflictError(`Workstream ${id} is not held on its branch`);
   const batch = row.batchId === null ? null : getBatch(ctx.tx, row.batchId);
-  // A ship without the run, once it has run, leaves its notice; one that is queued or running has moved the batch on.
+  // A ship that left the run out has moved the batch on and put the notice on the run.
   const open =
     batch === null ||
     ((batch.state === BatchState.Open || batch.state === BatchState.Cutting) &&
-      row.notice?.key !== LEFT_OUT_NOTICE_KEY);
+      !leftOut(getWorkstream(ctx.tx, id)));
   if (open) {
     transitionWorkstream(ctx, id, {
       to: S.Queued,

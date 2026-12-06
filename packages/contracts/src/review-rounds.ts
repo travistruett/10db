@@ -1,11 +1,6 @@
 import { z } from 'zod';
 import { REVIEW_ROLES, StepRole, Verdict } from './states';
-import {
-  FOLLOW_UPS_HEADING,
-  type StepFinding,
-  type StepResult,
-  type WorkstreamStep,
-} from './steps';
+import { FOLLOW_UPS_HEADING, StepFinding, type StepResult, type WorkstreamStep } from './steps';
 
 /** Times the gate or the builder may send the work back. */
 export const FIX_ATTEMPT_LIMIT = 3;
@@ -227,6 +222,8 @@ export const ReviewCardDetail = z.object({
   personaName: z.string(),
   at: z.iso.datetime(),
   findings: z.array(Finding),
+  /** The review's blocking findings as it recorded them, when it did; older cards have none. */
+  structured: z.array(StepFinding).default([]),
   summary: z.string(),
 });
 export type ReviewCardDetail = z.infer<typeof ReviewCardDetail>;

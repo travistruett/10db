@@ -37,10 +37,6 @@
       "default": false,
       "type": "boolean"
     },
-    "failsAtLimit": {
-      "default": false,
-      "type": "boolean"
-    },
     "ownCopy": {
       "default": false,
       "type": "boolean"
@@ -227,5 +223,6 @@
   "required": [
     "key",
     "label"
-  ]
+  ],
+  "additionalProperties": false
 }

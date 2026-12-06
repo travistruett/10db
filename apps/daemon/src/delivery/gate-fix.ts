@@ -98,6 +98,20 @@ export function recordShipCheckFlakes(
     recordShipCheck(w, batchId, { ...cur, flaky: [...new Set([...cur.flaky, ...files])] });
 }
 
+/** Adds test files the check passed under the project's quarantine to its record. */
+export function recordShipCheckQuarantined(
+  w: WriteContext,
+  batchId: BatchId,
+  files: readonly string[],
+): void {
+  const cur = readShipCheck(w.tx, batchId);
+  if (cur !== null)
+    recordShipCheck(w, batchId, {
+      ...cur,
+      quarantined: [...new Set([...cur.quarantined, ...files])],
+    });
+}
+
 /** Forgets the batch's ship check, once the batch ends. */
 export function clearShipCheck(w: WriteContext, batchId: BatchId): void {
   deleteAppSetting(w, shipCheckKey(batchId));

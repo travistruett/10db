@@ -15,7 +15,8 @@ import {
   raiseEndedPrerequisiteCard,
 } from '../inbox';
 
-export const ENDED_PREREQUISITE_RESOLVED_REASON = 'Nothing waits on that task any more';
+export const ENDED_PREREQUISITE_RESOLVED_REASON =
+  'Nothing waits on that task any more: it was retried or started, or the tasks were released';
 
 /**
  * Raises, rewrites or closes the project's prerequisite cards; returns the runs now listed on any cause card.
