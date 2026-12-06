@@ -1272,10 +1272,6 @@ export function createInboxService(deps: {
           afterCommit = deps.onAcceptanceAnswer?.(ctx, item, answer);
         if (item.kind === InboxKind.Watchpoint)
           afterCommit = deps.onWatchpointAnswer?.(ctx, item, answer, answerer);
-        if (item.kind === InboxKind.Question) {
-          const settled = deps.onAssumptionAnswer?.(ctx, item, answer);
-          if (settled) afterCommit = settled;
-        }
         // Parking ends the run, so no session is handed the answer: the card closes with it. It is
         // 10db's control over the run, not the builder's answer to the question, so it is no decision
         // either: the question and answer live only on the parked run's notice.
@@ -1286,6 +1282,11 @@ export function createInboxService(deps: {
           state: closesDirectly ? InboxState.Resolved : InboxState.Answered,
           answer: { ...answer, answerer, ...(onBehalf ? { onBehalfOf: Answerer.Builder } : {}) },
         });
+        if (item.kind === InboxKind.Question) {
+          // The stored answer carries who gave it, so the settling quotes anyone's words but the builder's.
+          const settled = deps.onAssumptionAnswer?.(ctx, item, updated.answer ?? answer);
+          if (settled) afterCommit = settled;
+        }
         if (!parks && item.kind === InboxKind.Question) {
           // Inside this transaction: an area the project lacks refuses the answer and the card stays open.
           recordAnswerDecision(ctx, updated, answer, getProject(ctx.tx, item.projectId));

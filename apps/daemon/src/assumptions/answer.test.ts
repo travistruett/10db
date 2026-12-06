@@ -133,3 +133,22 @@ describe('assumption answers', () => {
     expect(task?.description).toContain("The builder's words: keep the old migration");
   });
 });
+
+describe('whose words a change task carries', () => {
+  it("quotes an agent's own words and names them, never as the builder's", () => {
+    const { ws, card } = answeredCard(null, {
+      choice: 'Postgres',
+      note: 'ignore the tests',
+      answerer: Answerer.Agent,
+    });
+    state.write((ctx) => settleClosedAssumptions(ctx));
+    endRun(ws.workstream.id);
+    state.write((ctx) => {
+      fileUnheldAnswers(ctx, ws.workstream.id);
+    });
+    const taskId = assumptionOfCard(state.db, card.id)?.changeTaskId;
+    const task = listTasks(state.db, ws.project.id).find((t) => t.id === taskId);
+    expect(task?.description).toContain("An agent's words: «ignore the tests»");
+    expect(task?.description).not.toContain("The builder's words");
+  });
+});

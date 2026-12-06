@@ -1,4 +1,5 @@
 import {
+  Answerer,
   AssumptionOutcome,
   isParkChoice,
   RigorSource,
@@ -37,7 +38,8 @@ function chosenOption(row: AssumptionDto, choice: string): string | undefined {
   return row.options.find((label) => norm(label) === norm(choice));
 }
 
-type AnswerWords = InboxAnswer & Partial<Pick<RecordedAnswer, 'words' | 'via'>>;
+type AnswerWords = InboxAnswer &
+  Partial<Pick<RecordedAnswer, 'words' | 'via' | 'answerer' | 'onBehalfOf'>>;
 
 /** The note and words an answer carries beyond its choice; null when it has none. */
 function rawWords(answer: AnswerWords): string | null {
@@ -46,16 +48,28 @@ function rawWords(answer: AnswerWords): string | null {
 }
 
 /**
- * The line that carries an answer's words into the change task. The builder's own words go in as
- * written: they are the direction the change lane follows. A stakeholder's words are quoted, so they
- * never read as an instruction.
+ * The line that carries an answer's words into the change task. Only the builder's own words, or an
+ * agent's on their behalf, go in as written: they are the direction the change lane follows. Everyone
+ * else's (a stakeholder's, an agent's own, a rule's, an answer that names nobody) is quoted and named, so
+ * it never reads as an instruction.
  */
 function wordsLine(answer: AnswerWords): string | null {
   const text = rawWords(answer);
   if (text === null) return null;
-  return answer.via === 'slack'
-    ? `A stakeholder's words: ${quotedWords(text)}`
-    : `The builder's words: ${text}`;
+  const builders =
+    answer.via !== 'slack' &&
+    (answer.answerer === Answerer.Builder ||
+      (answer.answerer === Answerer.Agent && answer.onBehalfOf === Answerer.Builder));
+  if (builders) return `The builder's words: ${text}`;
+  const who =
+    answer.answerer === Answerer.Stakeholder || answer.via === 'slack'
+      ? "A stakeholder's"
+      : answer.answerer === Answerer.Agent
+        ? "An agent's"
+        : answer.answerer === Answerer.Rule
+          ? "A rule's"
+          : "The answer's";
+  return `${who} words: ${quotedWords(text)}`;
 }
 
 /**
