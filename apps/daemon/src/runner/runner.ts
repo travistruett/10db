@@ -9461,7 +9461,6 @@ export function createRunner(opts: RunnerOptions): Runner {
         // The failure sits on the step the work was sent back to, so a retry restarts it with the note
         // on that step's own model and effort.
         const failedTarget = targetIndex === null ? undefined : row.steps[targetIndex];
-        transitionWorkstream(ctx, id, { to: S.Verifying, fence: null, reason });
         failIn(
           ctx,
           id,
