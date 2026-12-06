@@ -272,6 +272,8 @@ export const EvidenceKind = {
   Watchpoint: 'watchpoint',
   /** The suites of the project's evals a finished run's change touched, matched against the manifest as the run began. */
   EvalCoverage: 'eval_coverage',
+  /** What a run's landing put on the base, what was checked and approved, and whether it is verified. */
+  Landing: 'landing',
 } as const;
 export type EvidenceKind = ValueOf<typeof EvidenceKind>;
 

@@ -40,7 +40,8 @@
 - `pass-copy.ts`: `passCheckout`, a pass's copy once its batch has a worktree, else the project's checkout; `pass/AGENTS.md` says which calls use it.
 - Generated paths: `generatedFor` (`worktree-generated.ts`) is every base merge's `resolve.generated`, 10db's own directories plus the project's `generatedPaths`, regenerated in the gate sandbox (`decisions/2026-12-01-a-project-declares-its-generated-paths.md`).
 - `folderOwners` is the one answer to whose a changed Your-folder file is (the run holding its `owningClaim`).
-- A batch whose every run was cancelled keeps its work, unshipped (`keepCancelledWork`, `ship.ts`); starting the task again joins it (`cancelled-kept.ts`).
+- A fully cancelled batch keeps its work unshipped (`keepCancelledWork`); restarting the task joins it (`cancelled-kept.ts`).
 - `compose-stack-removal.ts`: `decisions/2026-12-02-a-finished-task-removes-the-compose-projects-its-lanes-started.md`.
 - `conflict-resolve.ts`: `decisions/2026-12-04-a-lane-resolves-a-pull-requests-conflict-before-any-card.md`.
-- `ship_check.<batchId>` (`gate-fix.ts`): the ship check's `GateCheckDetail`.
+- `ship_check.<batchId>` (`gate-fix.ts`): the ship check's reading.
+- `landing-record.ts`: the `landing` evidence row, `decisions/2026-12-05-a-landing-records-its-commit-and-whether-its-own-check-was-green.md`.

@@ -10,6 +10,7 @@ export {
 export { otherTasksRuns, pathsLanesCommitted } from './lane-committed';
 export { folderOwners } from './folder-owners';
 export { landedRunOf, landLaneWork } from './lane-landing';
+export { laneLandingDetail, recordLanding } from './landing-record';
 export {
   createBaseUpdates,
   gateNote,

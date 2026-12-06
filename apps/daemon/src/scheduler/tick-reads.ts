@@ -1,4 +1,5 @@
 import {
+  Delivery,
   NotFoundError,
   OPEN_PASS_STATES,
   passHoldsTasks,
@@ -29,6 +30,7 @@ import {
   type QueuedTask,
   type WorkstreamRow,
 } from '@10db/db';
+import type { VerifierCapabilities } from '../acceptance';
 import { copySlots, type CopySlots } from '../delivery';
 import { openFailedCardTitle, prerequisiteHasCard } from '../inbox';
 import { parksReader, queuingPairsReader, type ClaimPark } from '../mcp';
@@ -83,6 +85,11 @@ export interface TickReads {
   queuingPairs(id: WorkstreamId): DeadlockPairs;
   /** The claims the run was parked on, which its launch takes with its task's areas. */
   parks(id: WorkstreamId): readonly ClaimPark[];
+  /**
+   * What the project can do about a criterion, read once per tick: pull request checks, a ready judge. Null when
+   * whether the judge is ready could not be told, so nothing about the marks is to change.
+   */
+  verifierCaps(projectId: ProjectId): VerifierCapabilities | null;
   /** A launch wrote runs, claims, deadlock records and parks: what was read of them is read again. */
   launched(): void;
 }
@@ -92,7 +99,11 @@ function must<V>(found: V | undefined, kind: string, id: string): V {
   return found;
 }
 
-export function createTickReads(db: DbReader): TickReads {
+export function createTickReads(
+  db: DbReader,
+  /** Whether the Decisions judge can be asked for the project; read by the tick before it launches. */
+  judgeReady: (projectId: ProjectId) => boolean | null = () => false,
+): TickReads {
   const read = readQueuedRuns(db);
   let claims: ClaimHolderLookup | null = null;
   let pairs: ReturnType<typeof queuingPairsReader> | null = null;
@@ -105,6 +116,7 @@ export function createTickReads(db: DbReader): TickReads {
   const carded = new Map<TaskId, boolean>();
   const slots = new Map<ProjectId, CopySlots>();
   const startsAfter = new Map<WorkstreamId, Date | null>();
+  const caps = new Map<ProjectId, VerifierCapabilities | null>();
 
   const livePasses = (): PassDto[] => (live ??= listLivePasses(db));
 
@@ -178,6 +190,21 @@ export function createTickReads(db: DbReader): TickReads {
     parks(id) {
       parked ??= parksReader(db);
       return parked(id);
+    },
+    verifierCaps(projectId) {
+      if (caps.has(projectId)) return caps.get(projectId) ?? null;
+      const ready = judgeReady(projectId);
+      const known =
+        ready === null
+          ? null
+          : {
+              pullRequestChecks:
+                must(read.projects.get(projectId), 'project', projectId).delivery ===
+                Delivery.PullRequest,
+              judgeReady: ready,
+            };
+      caps.set(projectId, known);
+      return known;
     },
     launched() {
       slots.clear();

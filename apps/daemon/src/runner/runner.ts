@@ -323,8 +323,10 @@ import {
   diffOfRanges,
   filesOfCommits,
   filesOfRanges,
+  laneLandingDetail,
   newestOwnCommit,
   ownWork,
+  recordLanding,
   runCommits,
   sharesBatchWorktree,
   fileFlakyTests,
@@ -1948,8 +1950,14 @@ export function createRunner(opts: RunnerOptions): Runner {
       fail(id, fence, { kind: WorkstreamFailure.LandingRefused, reason: landing.reason });
       return;
     }
+    // The commit that landed, read outside the write: it is git's work.
+    const landed =
+      landing.kind === 'landed'
+        ? await laneLandingDetail({ db, git: opts.git }, getWorkstreamRow(db, id), landing.sha)
+        : null;
     opts.state.write((ctx) => {
       markDone(ctx, id, fence, getWorkstreamRow(ctx.tx, id), reason);
+      if (landed !== null) recordLanding(ctx, [id], () => landed);
     });
   }
 
