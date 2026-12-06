@@ -403,24 +403,6 @@ export async function createTestEngine(
     log: silentLogger,
   });
   // As start.ts wires it: "Park the task" stops the run as a cancel from the Board does.
-  // As start.ts wires it: the failure card's Retry, Drop and Cancel Waiting answers.
-  const stallAnswers = createStallCardAnswers({
-    state,
-    cancel: (id) => {
-      if (!runner) throw new RunnerNotStartedError();
-      return runner.cancel(id);
-    },
-    retry: (id) => {
-      retryWorkstream(state, id);
-    },
-    dropPrerequisite: (id) => {
-      state.write((ctx) => {
-        droppingWrite(ctx, id);
-      });
-    },
-    abandon: () => undefined,
-    log: silentLogger,
-  });
   const parkAnswers = createParkAnswers({
     state,
     cancel: (id) => {
