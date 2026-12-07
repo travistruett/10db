@@ -1,32 +1,27 @@
-import { hasChangeClassifier } from '@10db/contracts';
+import { hasChangeClassifier, WatchpointLoudness } from '@10db/contracts';
 import type { ProjectDto, ProjectWatchpointEntry, Watchpoint } from '@10db/contracts';
-import { Alert, Box, Button, Group, Stack, Text } from '@mantine/core';
+import { Alert, Button, Stack, Text } from '@mantine/core';
 import { IconEye } from '@tabler/icons-react';
-import { DataTable, type DataTableColumn } from 'mantine-datatable';
 import { useState } from 'react';
 import {
   useProjectWatchpoints,
   useSetProjectWatchpoints,
   useWatchpointCoverage,
   useWatchpointCost,
-  useWatchpointStats,
   useYourWatchpoints,
 } from '../../daemon/watchpoint-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
 import { EmptyState } from '../../shell/empty-state';
 import { usePageGuide } from '../../shell/page-guide';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
-import { RaisedPanel } from '../../shell/raised-panel';
 import { LibraryItems } from './all-watchpoints-section';
 import { SettingsSectionKey } from './sections';
 import { SettingsPageHeader } from './settings-page';
 import { SplitButton, SplitButtonLoading } from './split-button';
-import { Pill, RowActions } from './table-cells';
-import { WatchpointMatches, WatchpointName } from './watchpoint-cells';
+import { Pill } from './table-cells';
 import { WatchpointDrawer } from './watchpoint-drawer';
 import { refusal, useJustAdded, useWatchpointEditing } from './watchpoint-editing';
 import {
-  choiceOf,
   pickedChoice,
   coverageLookup,
   isOffHere,
@@ -38,8 +33,14 @@ import {
   withoutKey,
   type ProjectRow,
 } from './watchpoint-lists';
-import { LadderNote, OFF_RUNG } from './watchpoint-ladder';
-import { LoudnessControl, ProjectChoiceControl } from './watchpoint-loudness';
+import { OFF_RUNG } from './watchpoint-ladder';
+import { FaderLevel } from './watchpoint-fader';
+import {
+  useSortByLoudness,
+  WATCHPOINT_LOADING_COLUMNS,
+  WatchpointTable,
+  type WatchpointTableRow,
+} from './watchpoint-table';
 import { WATCHPOINTS_GUIDE, WatchpointsGuide, WhenItMatchesHelp } from './watchpoints-guide';
 
 /** Where a save from the drawer lands, for one of yours: a copy for this project, which turns an Off one on. */
@@ -49,25 +50,10 @@ function noteFor(row: ProjectRow): string {
     : 'Changes apply to this project only.';
 }
 
-/** The table's column titles and widths, which its placeholder draws too while the lists are read. */
-const WATCHPOINT_COLUMNS = {
-  // The paths sit under the name: a column of their own beside the four-way control would not fit the window.
-  label: { title: 'Watchpoint' },
-  // Wide enough for the mode's select and two short lines of what it gets under it.
-  loudness: { title: 'When It Matches', width: 236 },
-  // Wide enough for its header at the window's 1200 px.
-  lastThirtyDays: { title: 'Last 30 Days', width: 112 },
-  // Edit and Remove (or its space) and the cell's padding, so neither icon is squeezed.
-  actions: { title: '', width: 80 },
-} as const;
-
-const count = (n: number, noun: string): string => `${String(n)} ${noun}${n === 1 ? '' : 's'}`;
-
 /** What applies in a project: your watchpoints as it has them, then its own. It never changes your list. */
 export function WatchpointsSection({ project }: { readonly project: ProjectDto }) {
   const yours = useYourWatchpoints();
   const here = useProjectWatchpoints(project.id);
-  const stats = useWatchpointStats(project.id).data;
   const costs = useWatchpointCost().data;
   const countFor = coverageLookup(useWatchpointCoverage(project.id));
   const added = useJustAdded();
@@ -75,6 +61,7 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
   const edit = useWatchpointEditing<ProjectRow>((row) => row.shown.label);
   const [removing, setRemoving] = useState<ProjectRow | null>(null);
   const guide = usePageGuide(WATCHPOINTS_GUIDE);
+  const [sorted, setSorted] = useSortByLoudness();
   const scope = { project: project.name };
   const header = {
     sectionKey: SettingsSectionKey.Watchpoints,
@@ -98,7 +85,7 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
           <PageLoading
             shape={PageLoadingShape.Table}
             label="Reading the watchpoints"
-            columns={Object.values(WATCHPOINT_COLUMNS)}
+            columns={WATCHPOINT_LOADING_COLUMNS}
             rows={4}
             cellLines={4}
             verticalSpacing="xs"
@@ -119,133 +106,41 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
       edit.setProblem(refusal(error));
     }
   };
-  const columns: DataTableColumn<ProjectRow>[] = [
-    {
-      accessor: 'label',
-      ...WATCHPOINT_COLUMNS.label,
-      render: (row) => (
-        <Stack gap={6}>
-          <WatchpointName
-            watchpoint={row.shown}
-            off={isOffHere(row)}
-            whyLines={1}
-            marks={
-              row.yours === null ? (
-                <Pill>This Project</Pill>
-              ) : isOverride(row) ? (
-                <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
-                  set here
-                </Text>
-              ) : null
-            }
-          />
-          <WatchpointMatches watchpoint={row.shown} coverage={countFor(row.key)} shown={2} />
-        </Stack>
-      ),
-    },
-    {
-      accessor: 'loudness',
-      ...WATCHPOINT_COLUMNS.loudness,
-      title: (
-        <Group gap={4} wrap="nowrap">
-          When It Matches
-          <WhenItMatchesHelp guide={guide} scope={scope} />
-        </Group>
-      ),
-      noWrap: true,
-      render: (row) => (
-        // A press on the control is not a press on the row.
-        <Box
-          onClick={(e) => {
-            e.stopPropagation();
-          }}
-        >
-          {row.yours === null ? (
-            <LoudnessControl
-              ariaLabel={`When ${row.shown.label} matches`}
-              disabled={set.isPending}
-              value={row.shown.loudness}
-              onChange={(loudness) => {
-                void save(withItem(entries, { ...row.shown, loudness }), () => undefined);
-              }}
-            />
-          ) : (
-            <ProjectChoiceControl
-              ariaLabel={`When ${row.shown.label} matches`}
-              disabled={set.isPending}
-              value={choiceOf(row)}
-              defaultLoudness={row.yours.loudness}
-              project={project.name}
-              onChange={(choice) => {
-                void save(withChoice(entries, row, pickedChoice(row, choice)), () => undefined);
-              }}
-            />
-          )}
-          {isOffHere(row) ? (
-            <Text size="xs" mt={8} data-testid="ladder-where" style={{ whiteSpace: 'normal' }}>
-              {OFF_RUNG.gets(project.name)}
-            </Text>
-          ) : (
-            <LadderNote
-              label={row.shown.label}
-              loudness={row.shown.loudness}
-              cost={costs?.find((c) => c.key === row.key)}
-              onlyRisky={
-                row.yours === null && hasChangeClassifier(row.shown)
-                  ? row.shown.cardOnlyOnRisky
-                  : null
-              }
-              disabled={set.isPending}
-              onOnlyRiskyChange={(cardOnlyOnRisky) => {
-                void save(withItem(entries, { ...row.shown, cardOnlyOnRisky }), () => undefined);
-              }}
-            />
-          )}
-        </Box>
-      ),
-    },
-    {
-      accessor: 'lastThirtyDays',
-      ...WATCHPOINT_COLUMNS.lastThirtyDays,
-      render: (row) => {
-        const found = stats?.find((s) => s.key === row.key);
-        const color = found?.noisy === true ? 'yellow' : 'dimmed';
-        return (
-          <Stack gap={2} align="flex-start">
-            <Text size="xs" c={color} style={{ whiteSpace: 'nowrap' }}>
-              {count(found?.tasks ?? 0, 'task')}
-            </Text>
-            <Text size="xs" c={color} style={{ whiteSpace: 'nowrap' }}>
-              {count(found?.cards ?? 0, 'card')}
-            </Text>
-            {found?.noisy === true ? <Pill color="yellow">Noisy</Pill> : null}
-          </Stack>
-        );
-      },
-    },
-    {
-      accessor: 'actions',
-      ...WATCHPOINT_COLUMNS.actions,
-      textAlign: 'right',
-      render: (row) => (
-        <RowActions
-          noun="watchpoint"
-          name={row.shown.label}
-          onEdit={() => {
-            edit.request(row);
-          }}
-          {...(row.yours === null
-            ? {
-                onRemove: () => {
-                  edit.setProblem(null);
-                  setRemoving(row);
-                },
-              }
-            : {})}
-        />
-      ),
-    },
-  ];
+  const tableRows = rows.map((row): WatchpointTableRow => ({
+    key: row.key,
+    label: row.shown.label,
+    why: row.shown.why,
+    globs: row.shown.globs,
+    coverage: countFor(row.key),
+    level: isOffHere(row) ? FaderLevel.Off : row.shown.loudness,
+    risky:
+      row.shown.cardOnlyOnRisky &&
+      hasChangeClassifier(row.shown) &&
+      row.shown.loudness !== WatchpointLoudness.Show,
+    cost: costs?.find((c) => c.key === row.key),
+    marks:
+      row.yours === null ? (
+        <Pill>This Project</Pill>
+      ) : isOverride(row) ? (
+        <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
+          set here
+        </Text>
+      ) : null,
+    offGets: OFF_RUNG.gets(project.name),
+    ...(row.yours === null
+      ? { offUnavailable: 'Remove a watchpoint of this project to stop watching it.' }
+      : {}),
+  }));
+  const levelChosen = (key: string, level: FaderLevel) => {
+    const row = rows.find((r) => r.key === key);
+    if (row === undefined) return;
+    if (row.yours === null) {
+      if (level !== FaderLevel.Off)
+        void save(withItem(entries, { ...row.shown, loudness: level }), () => undefined);
+      return;
+    }
+    void save(withChoice(entries, row, pickedChoice(row, level)), () => undefined);
+  };
   const opened = edit.editing;
   const saveFromDrawer = (next: Watchpoint) => {
     void save(withItem(entries, next), edit.close);
@@ -293,35 +188,20 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
       ) : (
         <>
           {added.note}
-          <RaisedPanel>
-            <DataTable<ProjectRow>
-              aria-label="Watchpoints"
-              records={rows}
-              columns={columns}
-              idAccessor="key"
-              backgroundColor="transparent"
-              verticalSpacing="xs"
-              horizontalSpacing="xs"
-              highlightOnHover
-              noRecordsText="No watchpoints apply here"
-              rowStyle={(row) => ({
-                cursor: 'pointer',
-                ...(row.key === added.key
-                  ? {
-                      background: 'var(--mantine-primary-color-light-hover)',
-                      boxShadow: 'inset 3px 0 0 var(--mantine-primary-color-filled)',
-                    }
-                  : {}),
-              })}
-              customRowAttributes={(row) => ({
-                'data-keeps-drawer': '',
-                'data-watchpoint-key': row.key,
-              })}
-              onRowClick={({ record }) => {
-                edit.request(record);
-              }}
-            />
-          </RaisedPanel>
+          <WatchpointTable
+            rows={tableRows}
+            help={<WhenItMatchesHelp guide={guide} scope={scope} />}
+            sorted={sorted}
+            onSorted={setSorted}
+            addedKey={added.key}
+            pending={set.isPending}
+            offWhere={project.name}
+            onOpen={(key) => {
+              const row = rows.find((r) => r.key === key);
+              if (row !== undefined) edit.request(row);
+            }}
+            onLevel={levelChosen}
+          />
         </>
       )}
       {edit.problem !== null && !edit.opened && removing === null ? (
@@ -340,6 +220,15 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
           onDirty={edit.setDirty}
           onSave={saveFromDrawer}
           onClose={edit.close}
+          {...(opened !== null && opened.yours === null
+            ? {
+                onRemove: () => {
+                  edit.close();
+                  edit.setProblem(null);
+                  setRemoving(opened);
+                },
+              }
+            : {})}
           {...(opened?.yours ? { note: noteFor(opened) } : {})}
           {...(opened !== null && isOverride(opened)
             ? {

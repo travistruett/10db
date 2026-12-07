@@ -1,0 +1,115 @@
+.panel {
+  --fader-ground: var(--mantine-color-body);
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-md);
+  padding: 0 var(--mantine-spacing-xs);
+}
+
+/* The name, the fader and the noise bar, one line each. */
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 170px 104px;
+  align-items: center;
+  column-gap: var(--mantine-spacing-xl);
+  min-height: 56px;
+  padding: 8px var(--mantine-spacing-lg);
+  border-top: 1px solid var(--mantine-color-default-border);
+  animation: arrive 220ms ease both;
+}
+
+.row[data-head] {
+  min-height: 0;
+  padding-top: var(--mantine-spacing-sm);
+  padding-bottom: var(--mantine-spacing-xs);
+  border-top: 0;
+  align-items: end;
+  animation: none;
+}
+
+.row[data-open] {
+  cursor: pointer;
+}
+
+.row[data-open]:hover,
+.row[data-open]:focus-visible {
+  background: var(--mantine-color-default-hover);
+  --fader-ground: var(--mantine-color-default-hover);
+  outline: none;
+}
+
+.row[data-added] {
+  background: var(--mantine-primary-color-light-hover);
+  box-shadow: inset 3px 0 0 var(--mantine-primary-color-filled);
+}
+
+.band {
+  margin-top: var(--mantine-spacing-md);
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.band:first-child {
+  margin-top: 0;
+  border-top: 0;
+}
+
+.bandHead {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-md);
+  padding: 12px var(--mantine-spacing-lg);
+  background: color-mix(in srgb, var(--tone) 9%, var(--mantine-color-body));
+}
+
+.bandHead + .row {
+  border-top: 0;
+}
+
+.fold {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--mantine-spacing-md);
+  padding: 14px var(--mantine-spacing-lg);
+  margin-top: var(--mantine-spacing-md);
+  border: 0;
+  border-top: 1px solid var(--mantine-color-default-border);
+  background: transparent;
+  color: var(--mantine-color-dimmed);
+  font: inherit;
+  font-size: var(--mantine-font-size-sm);
+  cursor: pointer;
+  text-align: left;
+}
+
+.fold:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.bar {
+  height: 6px;
+  min-width: 2px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--mantine-color-dimmed) 70%, transparent);
+}
+
+.bar[data-noisy] {
+  background: var(--mantine-color-yellow-filled);
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row {
+    animation: none;
+  }
+}

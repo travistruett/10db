@@ -1,13 +1,13 @@
 import {
   hasChangeClassifier,
   STARTER_WATCHPOINTS,
+  WatchpointLoudness,
   WatchpointCoverageState,
   type Watchpoint,
   type WatchpointCoverage,
 } from '@10db/contracts';
-import { Alert, Box, Button, Group, Menu, Stack, Text, Tooltip } from '@mantine/core';
+import { Alert, Button, Group, Menu, Stack, Text, Tooltip } from '@mantine/core';
 import { IconEye } from '@tabler/icons-react';
-import { DataTable, type DataTableColumn } from 'mantine-datatable';
 import { useState } from 'react';
 import {
   useSetYourWatchpoints,
@@ -19,18 +19,23 @@ import { ConfirmModal } from '../../shell/confirm-modal';
 import { EmptyState } from '../../shell/empty-state';
 import { usePageGuide } from '../../shell/page-guide';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
-import { RaisedPanel } from '../../shell/raised-panel';
 import { SettingsSectionKey } from './sections';
 import { SettingsPageHeader } from './settings-page';
 import { SplitButton, SplitButtonLoading } from './split-button';
-import { RowActions } from './table-cells';
-import { WatchpointMatches, WatchpointName } from './watchpoint-cells';
 import { WatchpointDrawer } from './watchpoint-drawer';
 import { refusal, useJustAdded, useWatchpointEditing } from './watchpoint-editing';
 import { coverageLookup, withItem, withoutKey } from './watchpoint-lists';
-import { LadderNote } from './watchpoint-ladder';
-import { LoudnessControl } from './watchpoint-loudness';
+import { FaderLevel } from './watchpoint-fader';
+import {
+  useSortByLoudness,
+  WATCHPOINT_LOADING_COLUMNS,
+  WatchpointTable,
+  type WatchpointTableRow,
+} from './watchpoint-table';
 import { WATCHPOINTS_GUIDE, WatchpointsGuide, WhenItMatchesHelp } from './watchpoints-guide';
+
+/** Off is a project's choice: your list says what to watch, and a project turns one off for itself. */
+const OFF_ALL_PROJECTS = 'Off is set in each project, under This Project › Watchpoints.';
 
 /**
  * What a starter covers, as its item says it beside the name: "14 files", "629+ files", "every file" or
@@ -163,15 +168,6 @@ export function LibraryItems({
   );
 }
 
-/** The table's column titles and widths, which its placeholder draws too while the list is read. */
-const WATCHPOINT_COLUMNS = {
-  label: { title: 'Watchpoint' },
-  globs: { title: 'Matches' },
-  // Wide enough for its header and info button, and two short lines of what the mode gets under the select.
-  loudness: { title: 'When It Matches', width: 236 },
-  actions: { title: '', width: 90 },
-} as const;
-
 /** Your watchpoints, which apply in every project unless a project sets its own. */
 export function AllWatchpointsSection() {
   const yours = useYourWatchpoints();
@@ -182,6 +178,7 @@ export function AllWatchpointsSection() {
   const edit = useWatchpointEditing<Watchpoint>((w) => w.label);
   const [removing, setRemoving] = useState<Watchpoint | null>(null);
   const guide = usePageGuide(WATCHPOINTS_GUIDE);
+  const [sorted, setSorted] = useSortByLoudness();
   if (yours.data === undefined)
     return (
       <Stack gap="sm" component="section" aria-label="Watchpoints">
@@ -201,7 +198,7 @@ export function AllWatchpointsSection() {
             <PageLoading
               shape={PageLoadingShape.Table}
               label="Reading the watchpoints"
-              columns={Object.values(WATCHPOINT_COLUMNS)}
+              columns={WATCHPOINT_LOADING_COLUMNS}
               rows={4}
               cellLines={3}
               verticalSpacing="xs"
@@ -221,74 +218,18 @@ export function AllWatchpointsSection() {
       edit.setProblem(refusal(error));
     }
   };
-  const columns: DataTableColumn<Watchpoint>[] = [
-    {
-      accessor: 'label',
-      ...WATCHPOINT_COLUMNS.label,
-      render: (row) => <WatchpointName watchpoint={row} />,
-    },
-    {
-      accessor: 'globs',
-      ...WATCHPOINT_COLUMNS.globs,
-      render: (row) => <WatchpointMatches watchpoint={row} coverage={countFor(row.key)} />,
-    },
-    {
-      accessor: 'loudness',
-      ...WATCHPOINT_COLUMNS.loudness,
-      title: (
-        <Group gap={4} wrap="nowrap">
-          {WATCHPOINT_COLUMNS.loudness.title}
-          <WhenItMatchesHelp guide={guide} scope={null} />
-        </Group>
-      ),
-      noWrap: true,
-      render: (row) => (
-        // A press on the control is not a press on the row.
-        <Box
-          onClick={(e) => {
-            e.stopPropagation();
-          }}
-        >
-          <LoudnessControl
-            ariaLabel={`When ${row.label} matches`}
-            disabled={set.isPending}
-            value={row.loudness}
-            onChange={(loudness) => {
-              void save(withItem(list, { ...row, loudness }), () => undefined);
-            }}
-          />
-          <LadderNote
-            label={row.label}
-            loudness={row.loudness}
-            cost={costs?.find((c) => c.key === row.key)}
-            onlyRisky={hasChangeClassifier(row) ? row.cardOnlyOnRisky : null}
-            disabled={set.isPending}
-            onOnlyRiskyChange={(cardOnlyOnRisky) => {
-              void save(withItem(list, { ...row, cardOnlyOnRisky }), () => undefined);
-            }}
-          />
-        </Box>
-      ),
-    },
-    {
-      accessor: 'actions',
-      ...WATCHPOINT_COLUMNS.actions,
-      textAlign: 'right',
-      render: (row) => (
-        <RowActions
-          noun="watchpoint"
-          name={row.label}
-          onEdit={() => {
-            edit.request(row);
-          }}
-          onRemove={() => {
-            edit.setProblem(null);
-            setRemoving(row);
-          }}
-        />
-      ),
-    },
-  ];
+  const rows = list.map((w): WatchpointTableRow => ({
+    key: w.key,
+    label: w.label,
+    why: w.why,
+    globs: w.globs,
+    coverage: countFor(w.key),
+    level: w.loudness,
+    risky: w.cardOnlyOnRisky && hasChangeClassifier(w) && w.loudness !== WatchpointLoudness.Show,
+    cost: costs?.find((c) => c.key === w.key),
+    offGets: OFF_ALL_PROJECTS,
+    offUnavailable: OFF_ALL_PROJECTS,
+  }));
   const add = () => {
     edit.request(null);
   };
@@ -332,35 +273,24 @@ export function AllWatchpointsSection() {
       ) : (
         <>
           {added.note}
-          <RaisedPanel>
-            <DataTable<Watchpoint>
-              aria-label="Watchpoints"
-              records={list}
-              columns={columns}
-              idAccessor="key"
-              backgroundColor="transparent"
-              verticalSpacing="xs"
-              horizontalSpacing="md"
-              highlightOnHover
-              noRecordsText="No watchpoints yet"
-              rowStyle={(row) => ({
-                cursor: 'pointer',
-                ...(row.key === added.key
-                  ? {
-                      background: 'var(--mantine-primary-color-light-hover)',
-                      boxShadow: 'inset 3px 0 0 var(--mantine-primary-color-filled)',
-                    }
-                  : {}),
-              })}
-              customRowAttributes={(row) => ({
-                'data-keeps-drawer': '',
-                'data-watchpoint-key': row.key,
-              })}
-              onRowClick={({ record }) => {
-                edit.request(record);
-              }}
-            />
-          </RaisedPanel>
+          <WatchpointTable
+            rows={rows}
+            help={<WhenItMatchesHelp guide={guide} scope={null} />}
+            sorted={sorted}
+            onSorted={setSorted}
+            addedKey={added.key}
+            pending={set.isPending}
+            offWhere={null}
+            onOpen={(key) => {
+              const row = list.find((w) => w.key === key);
+              if (row !== undefined) edit.request(row);
+            }}
+            onLevel={(key, level) => {
+              const row = list.find((w) => w.key === key);
+              if (row !== undefined && level !== FaderLevel.Off)
+                void save(withItem(list, { ...row, loudness: level }), () => undefined);
+            }}
+          />
         </>
       )}
       {edit.problem !== null && !edit.opened && removing === null ? (
@@ -381,6 +311,16 @@ export function AllWatchpointsSection() {
             void save(withItem(list, next), edit.close);
           }}
           onClose={edit.close}
+          {...(edit.editing === null
+            ? {}
+            : {
+                onRemove: () => {
+                  const row = edit.editing;
+                  edit.close();
+                  edit.setProblem(null);
+                  setRemoving(row);
+                },
+              })}
         />
       ) : null}
       {edit.discardModal}

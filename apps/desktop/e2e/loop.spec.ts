@@ -596,27 +596,37 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     ).entries;
   const yoursBefore = await readYours();
   await page.goto('/settings/all-watchpoints');
-  // When It Matches is a select whose options say what each mode gets you.
-  await page.getByRole('combobox', { name: 'When Prompts matches' }).click();
-  await expect(page.getByRole('option', { name: /^Hold/ })).toContainText(
-    'the merge waits for your answer',
-  );
-  await page.getByRole('option', { name: /^Ask/ }).click();
+  // When It Matches is a fader of five stops: a stop's tooltip says what it gets, and one click sets it.
+  const promptsFader = page.getByRole('radiogroup', { name: 'When Prompts matches' });
+  await promptsFader.getByRole('radio', { name: 'Hold' }).hover();
+  await expect(page.getByRole('tooltip')).toContainText('the merge waits for your answer');
+  await promptsFader.getByRole('radio', { name: 'Ask' }).click();
   await expect
     .poll(async () => (await readYours()).find((w) => w.key === 'prompts')?.loudness)
     .toBe('ask');
-  // The row says where its hits go, what it cost in 14 days, and offers the opt-in to card only on risky changes.
-  const promptsRow = page.getByRole('row', { name: /Prompts/ });
-  await expect(promptsRow.getByTestId('ladder-where')).toHaveText(
-    'A card in your Inbox. The task doesn’t wait for it.',
-  );
-  await expect(promptsRow.getByTestId('ladder-cost')).toContainText(/card/);
-  // Prompts has no risky-or-additive rule table, so it offers no switch; Migrations does.
-  await expect(promptsRow.getByRole('switch')).toHaveCount(0);
+  // Sort by Loudness is on: the row sits in its band, which says what the band gets.
+  await expect(page.getByRole('switch', { name: 'Sort by Loudness' })).toBeChecked();
+  await expect(
+    page.getByRole('rowgroup', { name: 'Ask' }).getByRole('row', { name: 'Prompts' }),
+  ).toBeVisible();
+  // The row carries its 14-day noise bar. The risky-only option lives in the drawer, under the fader, and is
+  // offered where the watchpoint's changes can be told apart: Migrations has it, Prompts does not.
+  await expect(page.getByRole('row', { name: 'Prompts' }).getByTestId('noise')).toBeVisible();
+  await page.getByRole('row', { name: 'Prompts' }).getByText('Prompts', { exact: true }).click();
+  const prompts = page.getByRole('dialog', { name: 'Watchpoint Prompts' });
+  await expect(prompts.getByRole('radio', { name: 'Ask' })).toBeChecked();
+  await expect(prompts.getByRole('switch', { name: 'Card only on risky changes' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Cancel' }).click();
   await page
-    .getByRole('row', { name: /Migrations/ })
-    .getByRole('switch', { name: 'Card only on risky changes for Migrations' })
+    .getByRole('row', { name: 'Migrations' })
+    .getByText('Migrations', { exact: true })
     .click();
+  await page
+    .getByRole('dialog', { name: 'Watchpoint Migrations' })
+    .getByRole('switch', { name: 'Card only on risky changes' })
+    .locator('xpath=..')
+    .click();
+  await page.getByRole('button', { name: 'Save Watchpoint' }).click();
   await expect
     .poll(async () => (await readYours()).find((w) => w.key === 'migrations')?.cardOnlyOnRisky)
     .toBe(true);
@@ -625,31 +635,29 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     .getByRole('navigation', { name: 'Settings sections' })
     .getByRole('link', { name: 'Watchpoints', exact: true })
     .click();
-  const promptsHere = page.getByRole('combobox', { name: 'When Prompts matches' });
+  const promptsHere = page.getByRole('radiogroup', { name: 'When Prompts matches' });
   // A row that follows All Projects shows All Projects' choice; there is no separate Default.
-  await expect(promptsHere).toHaveValue('Ask');
-  // The Matches column counts what each watchpoint covers in the checkout: the run's file landed under Greetings.
+  await expect(promptsHere.getByRole('radio', { name: 'Ask' })).toBeChecked();
+  // Rows keep their place while the level changes in your order, so the rest of the page works unsorted.
+  await page.getByRole('switch', { name: 'Sort by Loudness' }).locator('xpath=..').click();
+  await expect(page.getByRole('switch', { name: 'Sort by Loudness' })).not.toBeChecked();
+  // The row counts what each watchpoint covers in the checkout: the run's file landed under Greetings.
   await expect(
     page.getByRole('row', { name: /Greetings/ }).getByText(/^[1-9]\d* files?$/),
   ).toBeVisible();
-  // The project's Review watchpoint says where its hits go.
+  // The project's own Review watchpoint sits on the Review stop.
   const reviewRow = page.getByRole('row', { name: /Greeting Check/ });
-  await expect(reviewRow.getByRole('combobox')).toHaveValue('Review');
-  await expect(reviewRow.getByTestId('ladder-where')).toHaveText(
-    'A fresh reviewer checks it. You get a card only if it doubts.',
-  );
+  await expect(reviewRow.getByRole('radio', { name: 'Review' })).toBeChecked();
   await reviewRow.screenshot({
     path: resolve(E2E_DIR, 'review-row.png'),
   });
   await expectAccessible(page, 'project watchpoints, dark');
-  await promptsHere.click();
-  await page.getByRole('option', { name: /^Off/ }).click();
+  await promptsHere.getByRole('radio', { name: 'Off' }).click();
   await expect
     .poll(async () => (await readHere()).find((e) => e.key === 'prompts'))
     .toEqual({ key: 'prompts', off: true });
   // Picking All Projects' choice again goes back to following it.
-  await promptsHere.click();
-  await page.getByRole('option', { name: /^Ask/ }).click();
+  await promptsHere.getByRole('radio', { name: 'Ask' }).click();
   await expect.poll(async () => (await readHere()).some((e) => e.key === 'prompts')).toBe(false);
   // The project page changed only the project's entries: your list is as All Projects left it.
   expect((await readYours()).find((w) => w.key === 'prompts')?.loudness).toBe('ask');
