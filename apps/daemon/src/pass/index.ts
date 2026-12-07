@@ -21,7 +21,7 @@ export {
   type TakeOutDeps,
   type TakeOutInput,
 } from './take-out';
-export { putBackKeptWork } from './put-back';
+export { pinKeptRef, putBackKeptWork } from './put-back';
 export { abandonPass, startAbandon, type AbandonDeps } from './abandon';
 export { resumePassWork } from './resume';
 export { discardKeptWork, discardKeptWorkWith } from './discard';

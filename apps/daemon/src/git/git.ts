@@ -344,6 +344,28 @@ export class PassFolderOffBranchError extends Error {
   }
 }
 
+/** A file `Git.putBackFiles` brings back. */
+export interface PutBackFile {
+  readonly path: string;
+  /** The blob the file holds when nothing has changed it since the work was saved; null for absent. */
+  readonly asLeft: string | null;
+}
+
+/** What `Git.putBackFiles` did: everything, or nothing and why. */
+export type PutBackFilesResult =
+  | {
+      readonly kind: 'applied';
+      /** Files written, or removed where the saved work deletes them. */
+      readonly written: readonly string[];
+      /** Files that already held the saved work, left as they are. */
+      readonly present: readonly string[];
+    }
+  | {
+      readonly kind: 'refused';
+      /** Files the saved work does not apply to cleanly; nothing in the folder was written. */
+      readonly conflicts: readonly string[];
+    };
+
 /** A kept ref no longer held what its writer read, so nothing was kept over the other write. */
 export class KeptRefMovedError extends Error {
   override readonly name = 'KeptRefMovedError';
@@ -902,6 +924,21 @@ export interface Git extends ChatGit {
     readonly base: string;
     readonly theirs: string;
   }): Promise<'merged' | 'conflict'>;
+  /**
+   * Brings each of `files` as commit `theirs` has it into the folder, all or nothing, under the repo
+   * lock. A file already holding `theirs`' version, or whose three-way merge from `base` changes
+   * nothing, is `present` and not written. A file still `asLeft` takes `theirs`' version whole (gone
+   * where `theirs` lacks it); any other is merged three ways from `base` (`merge-file`, which runs no
+   * driver). When any file does not merge cleanly, is not a regular file, stands beyond a link or a
+   * file, or changes on disk while it is planned, nothing is written and the answer names those files.
+   * A write that fails puts every file it wrote back as it was, then throws.
+   */
+  putBackFiles(input: {
+    readonly repo: string;
+    readonly base: string;
+    readonly theirs: string;
+    readonly files: readonly PutBackFile[];
+  }): Promise<PutBackFilesResult>;
   /**
    * Points HEAD from branch `from` at branch `to`, writing no file, only while HEAD names `from`, both
    * branches are at `sha` and no other worktree has `to`; true when it did.
@@ -3345,6 +3382,63 @@ export function createGit(opts: GitOptions = {}): Git {
     return value === '' ? null : value;
   }
 
+  /** `path` as it is on disk now, read through `openInRoot`; null when it is gone, behind a link, not a regular file, or too big to merge. */
+  function mergeableNow(c: Pinned, path: string): Buffer | null {
+    try {
+      return readRepoFileBytesIn(c.real, path, RESOLVABLE_BYTES)?.bytes ?? null;
+    } catch (error) {
+      if (error instanceof RepoConfigFileError) return null;
+      throw error;
+    }
+  }
+
+  /**
+   * The file on disk with what commit `theirs` changed in `path` since commit `base` merged in by
+   * `merge-file`, writing nothing: `same` when `theirs` changed nothing there, null when the two don't
+   * merge cleanly, a side is not a regular file or the file is too big to merge by line.
+   */
+  async function mergeOnDisk(
+    c: Pinned,
+    path: string,
+    baseRev: string,
+    theirsRev: string,
+  ): Promise<{ readonly ours: Buffer; readonly merged: Buffer } | 'same' | null> {
+    if (blockedOnTheWay(c.real, path)) return null;
+    const base = await treeEntry(c, baseRev, path);
+    const theirs = await treeEntry(c, theirsRev, path);
+    if (base?.oid === theirs?.oid && base?.mode === theirs?.mode) return 'same';
+    const entry = lstatSync(join(c.real, path), { throwIfNoEntry: false });
+    const regular = (e: { readonly mode: string } | null) =>
+      e !== null && REGULAR_FILE_MODES.includes(e.mode);
+    if (entry?.isFile() !== true || !regular(base) || !regular(theirs) || !base || !theirs)
+      return null;
+    const ours = mergeableNow(c, path);
+    if (ours === null) return null;
+    const bytes = async (oid: string): Promise<Buffer> =>
+      gitCapped(c, ['cat-file', 'blob', oid], RESOLVABLE_BYTES + 1);
+    const sides = [ours, await bytes(base.oid), await bytes(theirs.oid)];
+    // A file too big to merge by line does not merge.
+    if (sides.some((side) => side.length > RESOLVABLE_BYTES)) return null;
+    const dir = mkdtempSync(join(tmpdir(), '10db-merge-'));
+    try {
+      const [oursAt, baseAt, theirsAt] = ['ours', 'base', 'theirs'].map((name, at) => {
+        const where = join(dir, name);
+        writeFileSync(where, sides[at] ?? Buffer.alloc(0));
+        return where;
+      });
+      if (oursAt === undefined || baseAt === undefined || theirsAt === undefined) return null;
+      try {
+        await git(c, ['merge-file', '-q', oursAt, baseAt, theirsAt]);
+      } catch (error) {
+        if (error instanceof GitError) return null;
+        throw error;
+      }
+      return { ours, merged: readFileSync(oursAt) };
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
   async function mergeFileBack(input: {
     readonly repo: string;
     readonly path: string;
@@ -3354,55 +3448,100 @@ export function createGit(opts: GitOptions = {}): Git {
     const path = checkPathName(input.path);
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
-      if (blockedOnTheWay(c.real, path)) return 'conflict';
-      const base = await treeEntry(c, input.base, path);
-      const theirs = await treeEntry(c, input.theirs, path);
-      if (base?.oid === theirs?.oid && base?.mode === theirs?.mode) return 'merged';
-      const file = join(c.real, path);
-      const entry = lstatSync(file, { throwIfNoEntry: false });
-      const regular = (e: { readonly mode: string } | null) =>
-        e !== null && REGULAR_FILE_MODES.includes(e.mode);
-      if (entry?.isFile() !== true || !regular(base) || !regular(theirs) || !base || !theirs)
-        return 'conflict';
-      // The file as it is now, opened by `openInRoot` so a folder swapped for a link is refused at the
-      // open; null when it can't be merged: gone, behind a link, not a regular file, or too big.
-      const fileNow = (): Buffer | null => {
-        try {
-          return readRepoFileBytesIn(c.real, path, RESOLVABLE_BYTES)?.bytes ?? null;
-        } catch (error) {
-          if (error instanceof RepoConfigFileError) return null;
-          throw error;
+      const done = await mergeOnDisk(c, path, input.base, input.theirs);
+      if (done === 'same') return 'merged';
+      if (done === null) return 'conflict';
+      // The builder's editor is not under the lock: a file written while it merged is left.
+      if (mergeableNow(c, path)?.equals(done.ours) !== true) return 'conflict';
+      writeFileSync(join(c.real, path), done.merged);
+      return 'merged';
+    });
+  }
+
+  async function putBackFiles(input: {
+    readonly repo: string;
+    readonly base: string;
+    readonly theirs: string;
+    readonly files: readonly PutBackFile[];
+  }): Promise<PutBackFilesResult> {
+    const files = input.files
+      .map((f) => ({ path: checkPathName(f.path), asLeft: f.asLeft }))
+      .sort((a, b) => (a.path < b.path ? -1 : 1));
+    return withRepoLock(realpathSync(input.repo), async () => {
+      const c = await pinned(input.repo);
+      const paths = files.map((f) => f.path);
+      const before = await blobsOnDisk(c, paths);
+      type Write =
+        | { readonly path: string; readonly entry: { readonly mode: string; readonly oid: string } }
+        | { readonly path: string; readonly entry: null }
+        | { readonly path: string; readonly bytes: Buffer };
+      const writes: Write[] = [];
+      const present: string[] = [];
+      const conflicts: string[] = [];
+      for (const { path, asLeft } of files) {
+        const now = before.get(path) ?? null;
+        const theirs = await treeEntry(c, input.theirs, path);
+        if (now === (theirs?.oid ?? null)) {
+          present.push(path);
+          continue;
         }
-      };
-      const ours = fileNow();
-      if (ours === null) return 'conflict';
-      const bytes = async (oid: string): Promise<Buffer> =>
-        gitCapped(c, ['cat-file', 'blob', oid], RESOLVABLE_BYTES + 1);
-      const sides = [ours, await bytes(base.oid), await bytes(theirs.oid)];
-      // A file too big to merge by line is left, and named.
-      if (sides.some((side) => side.length > RESOLVABLE_BYTES)) return 'conflict';
-      const dir = mkdtempSync(join(tmpdir(), '10db-merge-'));
-      try {
-        const [oursAt, baseAt, theirsAt] = ['ours', 'base', 'theirs'].map((name, at) => {
-          const where = join(dir, name);
-          writeFileSync(where, sides[at] ?? Buffer.alloc(0));
-          return where;
-        });
-        if (oursAt === undefined || baseAt === undefined || theirsAt === undefined)
-          return 'conflict';
-        try {
-          await git(c, ['merge-file', '-q', oursAt, baseAt, theirsAt]);
-        } catch (error) {
-          if (error instanceof GitError) return 'conflict';
-          throw error;
+        // Nothing is written beyond a link or a file, and a directory in the way may hold ignored files.
+        const entry = lstatSync(join(c.real, path), { throwIfNoEntry: false });
+        if (blockedOnTheWay(c.real, path) || entry?.isDirectory() === true) {
+          conflicts.push(path);
+          continue;
         }
-        // The builder's editor is not under the lock: a file written while it merged is left.
-        if (fileNow()?.equals(ours) !== true) return 'conflict';
-        writeFileSync(file, readFileSync(oursAt));
-        return 'merged';
-      } finally {
-        await rm(dir, { recursive: true, force: true });
+        if (now === asLeft) {
+          writes.push({ path, entry: theirs });
+          continue;
+        }
+        const done = await mergeOnDisk(c, path, input.base, input.theirs);
+        if (done === null) conflicts.push(path);
+        else if (done === 'same' || done.merged.equals(done.ours)) present.push(path);
+        else writes.push({ path, bytes: done.merged });
       }
+      if (conflicts.length > 0) return { kind: 'refused', conflicts };
+      // The builder's editor is not under the lock: a file changed while it was planned is not written.
+      const again = await blobsOnDisk(c, paths);
+      const moved = paths.filter((p) => (again.get(p) ?? null) !== (before.get(p) ?? null));
+      if (moved.length > 0) return { kind: 'refused', conflicts: moved };
+      // What each file holds now, so a write that fails puts every one back.
+      const held = writes.map(({ path }) => {
+        const file = join(c.real, path);
+        const stat = lstatSync(file, { throwIfNoEntry: false });
+        return stat?.isFile() === true
+          ? { file, bytes: readFileSync(file), mode: stat.mode }
+          : { file, bytes: null, mode: 0 };
+      });
+      try {
+        const whole = writes.flatMap((w) => ('entry' in w && w.entry !== null ? [w] : []));
+        if (whole.length > 0)
+          await withPrivateIndex(c, null, async (env) => {
+            for (const { path, entry } of whole)
+              await git(
+                c,
+                ['update-index', '--add', '--cacheinfo', `${entry.mode},${entry.oid},${path}`],
+                {
+                  env,
+                },
+              );
+            // Git checks every directory on the way and writes nothing through a link.
+            await git(c, ['checkout-index', '-f', '-q', '--', ...whole.map((w) => w.path)], {
+              env,
+            });
+          });
+        for (const w of writes) {
+          if ('bytes' in w) writeFileSync(join(c.real, w.path), w.bytes);
+          else if (w.entry === null) rmSync(join(c.real, w.path), { force: true });
+        }
+      } catch (error) {
+        for (const { file, bytes, mode } of held) {
+          rmSync(file, { force: true });
+          if (bytes !== null) writeFileSync(file, bytes, { mode });
+        }
+        throw error;
+      }
+      return { kind: 'applied', written: writes.map((w) => w.path), present };
     });
   }
 
@@ -5419,6 +5558,7 @@ export function createGit(opts: GitOptions = {}): Git {
     moveKeptRef,
     narrowKeptRef,
     mergeFileBack,
+    putBackFiles,
     pointHeadAt,
     refreshIndex,
     async conflictMarkers(repo, paths, rev = 'HEAD') {

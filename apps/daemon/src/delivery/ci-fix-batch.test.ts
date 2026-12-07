@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { FixBatchKind, mintId, type BatchDto, type WorkstreamDto } from '@10db/contracts';
 import {
@@ -382,7 +390,7 @@ describe('shipping a fix batch', () => {
     expect(h.cards()).toEqual([]);
   });
 
-  it('fails with the dirty-checkout card and keeps the worktree when the fix left its edits uncommitted', async () => {
+  it('sets aside the edits a fix left uncommitted, and ends with nothing pushed', async () => {
     const { batch: root, head } = await shipped(h);
     const branch = branchOf(root);
     const { fix, ws } = await cutFix(root, head);
@@ -394,15 +402,14 @@ describe('shipping a fix batch', () => {
     h.shipper.checkBatch(fix.id);
     await h.jobs.idle();
 
-    expect(getBatch(h.store.db, fix.id)).toMatchObject({
-      state: 'FAILED',
-      worktreePath: pathOf(fix),
-    });
-    expect(h.cards().map((c) => c.title)).toEqual([
-      expect.stringContaining('the checkout has uncommitted changes'),
+    expect(getBatch(h.store.db, fix.id).state).toBe('CLOSED');
+    expect(h.cards()).toEqual([]);
+    const copies = readdirSync(h.keptRoot, { recursive: true, encoding: 'utf8' }).filter((p) =>
+      p.endsWith(join('src', 'api', 'alpha.txt')),
+    );
+    expect(copies.map((p) => readFileSync(join(h.keptRoot, p), 'utf8'))).toEqual([
+      'the fix, uncommitted\n',
     ]);
-    expect(existsSync(edited)).toBe(true);
-    expect(gitIn(pathOf(fix), 'status', '--porcelain')).toContain('src/api/alpha.txt');
     expect(onOrigin(h, branch)).toBe(head);
   });
 

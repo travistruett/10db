@@ -46,10 +46,15 @@ const keptRef = (task: TaskDto) => `refs/10db/kept/${task.id}`;
 
 /**
  * A task with saved work, as a take-out leaves it: a commit on the base holding its edit to
- * `src/api/a.ts` and a file it added, at its kept ref.
+ * `src/api/a.ts` and a file it added, at its kept ref. With `noRef`, as a lane's park records it: the
+ * lane's tip, with no kept ref.
  */
 function taskWithSavedWork(
-  opts: { readonly workspaceMode?: WorkspaceMode; readonly alsoUi?: boolean } = {},
+  opts: {
+    readonly workspaceMode?: WorkspaceMode;
+    readonly alsoUi?: boolean;
+    readonly noRef?: boolean;
+  } = {},
 ): TaskDto {
   h.commit('src/api/a.ts', 'a\n');
   h.git$('push', '-q', 'origin', 'main');
@@ -64,7 +69,7 @@ function taskWithSavedWork(
   const kept = opts.alsoUi === true ? h.commit('src/ui/b.ts', 'ui\n') : h.git$('rev-parse', 'HEAD');
   h.git$('switch', '-q', 'main');
   h.git$('branch', '-q', '-D', 'saved');
-  h.git$('update-ref', keptRef(task), kept);
+  if (opts.noRef !== true) h.git$('update-ref', keptRef(task), kept);
   h.state.write((ctx) => {
     setTaskKeptWork(ctx, task.id, { keptSha: kept, keptBaseSha: base, claims: [] });
   });
@@ -173,22 +178,32 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
     expect(read(h.repo, 'src/api/a.ts')).toBe('kept\n');
   });
 
-  it('names a file that does not go back on the thread, keeps it saved, and still lets the run launch', async () => {
+  // Value: protects=saved work goes back whole or not at all, at most once, and a refusal keeps it at
+  // its ref; fails_when=a put-back writes some files, then fails on the ref and leaves them in the
+  // folder for the next start to merge in again; why_new=escaped bug (a lane's saved work, recorded with
+  // no kept ref, left half-applied files in the builder's folder and a copy's ship dirty); no_claim=how
+  // the session reads the notice.
+  it('writes no file when one does not merge, keeps the work saved at its ref, and says so once', async () => {
     h = createDeliveryHarness({}, { trigger: false });
-    const task = taskWithSavedWork();
+    const task = taskWithSavedWork({ noRef: true });
+    const saved = getTaskKeptWork(h.store.db, task.id);
     // The base moved on the same line since the work was kept: it does not merge.
     h.teammatePush('main', 'src/api/a.ts', 'moved on\n');
 
     h.starter.startTask(task.id);
     await h.jobs.idle();
     await putBack(task);
+    // A later session's start tries again.
+    await putBackAtStart(h.ctx, runOf(task).id, new AbortController().signal);
 
     expect(read(h.repo, 'src/api/a.ts')).toBe('moved on\n');
-    expect(read(h.repo, 'src/api/new.ts')).toBe('new\n');
+    expect(existsSync(join(h.repo, 'src/api/new.ts'))).toBe(false);
+    expect(h.git$('status', '--porcelain')).toBe('');
+    expect(getTaskKeptWork(h.store.db, task.id)).toEqual(saved);
+    expect(h.git$('rev-parse', keptRef(task))).toBe(saved?.keptSha);
     expect(notices(task)).toEqual([
-      'Put back its saved UI Workbench work: 1 file.\nLeft as they are, because the saved work does not merge with them:\n- src/api/a.ts',
+      `Its saved work (${(saved?.keptSha ?? '').slice(0, 8)}) was not put back: it no longer applies cleanly here, so no file was written and it stays saved at ${keptRef(task)}.\nThe saved work does not merge with:\n- src/api/a.ts`,
     ]);
-    expect(getTaskKeptWork(h.store.db, task.id)).not.toBeNull();
   });
 
   it('puts the work back in a separate copy as its run starts', async () => {
