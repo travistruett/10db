@@ -74,6 +74,8 @@
 - A run in the project's own folder (no batch worktree, no pass, not a pass's setup task) asks for `FOLDER_CLAIM`
   first in `claimAskOf`, so one task's work is in the folder at a time and a second waits "in Your Folder"; it is a
   claim, so the wait, takeover, recovery and park paths carry it (`decisions/2026-12-02-one-task-at-a-time-works-in-the-shared-folder.md`).
+  The run a held gate waits on takes no turn behind a gate-held holder (`joinsHeldFolder`;
+  `decisions/2026-12-07-the-run-a-held-gate-waits-on-works-in-your-folder-beside-it.md`).
 - `owedPark` and the folder claim: a `WAITING_HUMAN` lane run (a pass page or a run held on a red base) with no session or lease owes `taken` only when a waiter
   needs its folder claim (an area alone changes nothing), so its answer card stays open and its answer queues it for
   its turn; a `QUEUED` run owes nothing for the folder claim, since its steps run inside its turn.

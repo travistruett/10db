@@ -9078,10 +9078,14 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     folderHold.wait(engine.project.id, chat.id, () => 'kept');
 
     expect(await scheduler.tick()).toBe(1);
+    // The fix task is queued again between its steps, and starts beside the held run each time.
+    let ticked: Promise<unknown> = Promise.resolve();
     await waitFor(() => {
       engine.clock.advance(GATE_FILES_POLL_MS);
+      ticked = scheduler.tick();
       return ws(alpha.id).state === 'DONE' || undefined;
     });
+    await ticked;
     expect(ws(alpha.id).attempt).toBe(0);
   });
 
