@@ -44,8 +44,13 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   sit under the report. A running report (`report-running.tsx`) makes its Working card the one thing that moves: an accent border, a header row (dots `Loader`, "Working" at title weight, the timer dim, Watch It Work at the right), a dim "Now" label with the step the agent is on on its own ellipsized line, a hairline and the "Usually a few minutes" footer; Paused, Stopping and Waiting keep the layout. The step is `toolDoing` of the live tool call, else
   the last tool call in the conversation's items, already read for Watch It Work. The skeleton cards stay still and dim.
   `report-items.ts` makes one list of the findings (Act, Try, Watch) and what the run
-  filtered out (the contract's `setAside`, shown as Filtered); `finding-list.tsx` draws it with filter chips, and
-  `finding-drawer.tsx` opens one item at a time and steps through the list as shown (J and K, never under a dialog).
+  filtered out (the contract's `setAside`, shown as Filtered); `finding-list.tsx` draws it as one raised list under section headers
+  (Act, Try, Watch: a dot in the verdict's colour, Try's a ring, the name, "· N" and a dim gloss; a group with no rows is skipped;
+  rows carry no tag and Act titles are bright at weight 500). Filtered items fold into one footer button (`aria-expanded`,
+  "Show N filtered" with the reasons counted); it opens them in place under a "Filtered · N" header and becomes "Hide filtered".
+  `report-body.tsx` keeps that open state per report, collapsed until the footer is pressed. There are no filter chips.
+  `finding-drawer.tsx` opens one item at a time and steps through the list as shown, Act, Try, Watch, then the filtered rows
+  only while they are open (J and K, never under a dialog); folding the filtered rows closes a drawer open on one.
   A finding reads as `finding-body.tsx`'s document (what changed, where it touches, trade-offs side by side, the next step as a callout, sources
   from `finding-sources.tsx`); `finding-actions.tsx` is the drawer's bottom bar, keyed by finding. A decided finding's
   bar is its `OutcomeLine`.
