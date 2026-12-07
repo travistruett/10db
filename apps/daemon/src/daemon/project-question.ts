@@ -9,6 +9,7 @@ import {
   StepRole,
   type AccountId,
   type ProjectId,
+  signInHarnessOf,
 } from '@10db/contracts';
 import {
   findAccountRow,
@@ -72,7 +73,10 @@ export function prepareProjectQuestion(
   const refused = refusal(deps, account);
   if (refused !== null) return refused;
   const choice = chooseModel({
-    ...routingInputs(deps.db, project),
+    ...routingInputs(deps.db, {
+      accountId: project.accountId,
+      harness: signInHarnessOf(account.kind),
+    }),
     def: { role: StepRole.Plan, need: 0 },
     requirements: [{ kind: 'automatic' }],
     effort: at.effort,

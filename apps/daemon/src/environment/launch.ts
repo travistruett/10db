@@ -4,7 +4,6 @@ import {
   ApiKeySettings,
   BedrockSettings,
   harnessOf,
-  HARNESSES_OF_KIND,
   isModelTier,
   Provider,
   OpenRouterSettings,
@@ -12,6 +11,7 @@ import {
   type AccountId,
   type AccountModelDto,
   type SupportedAccountKind,
+  signInHarnessOf,
 } from '@10db/contracts';
 import { isAbsolute, join } from 'node:path';
 import type { AccountRow } from '@10db/db';
@@ -234,7 +234,7 @@ export function signInCommandFor(account: {
   readonly kind: SupportedAccountKind;
   readonly configDir: string | null;
 }): string {
-  switch (HARNESSES_OF_KIND[account.kind][0]) {
+  switch (signInHarnessOf(account.kind)) {
     case Provider.Claude:
       return signInCommand(account.configDir);
     case Provider.Codex:

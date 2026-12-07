@@ -108,6 +108,7 @@ import {
   CheckpointKind,
   learnsBand,
   type KeepAnswer,
+  signInHarnessOf,
 } from '@10db/contracts';
 import {
   approvedLines,
@@ -2127,7 +2128,10 @@ export function createRunner(opts: RunnerOptions): Runner {
   ): { step: WorkstreamStep; moved: boolean } {
     const project = getProject(db, row.projectId);
     // The account the lane ran on, as `resolveOn` reads it, which differs from the project's after a move.
-    const inputs = routingInputs(db, { ...project, accountId: leased });
+    const inputs = routingInputs(db, {
+      accountId: leased,
+      harness: signInHarnessOf(getAccountRow(db, leased).kind),
+    });
     const result = escalateStep(step, {
       budgetCeiling: project.budgetCeiling,
       profiles: inputs.profiles,
@@ -2258,7 +2262,10 @@ export function createRunner(opts: RunnerOptions): Runner {
       project,
       personas: listPersonas(tx),
       ...playbookInputs(tx, project.id),
-      ...routingInputs(tx, { ...project, accountId: leased }),
+      ...routingInputs(tx, {
+        accountId: leased,
+        harness: signInHarnessOf(getAccountRow(tx, leased).kind),
+      }),
     };
   }
 
@@ -4015,7 +4022,10 @@ export function createRunner(opts: RunnerOptions): Runner {
     accountModels: readonly AccountModelDto[],
   ): WorkstreamStep {
     const project = getProject(db, row.projectId);
-    const inputs = routingInputs(db, { ...project, accountId: account.id });
+    const inputs = routingInputs(db, {
+      accountId: account.id,
+      harness: signInHarnessOf(account.kind),
+    });
     // A step whose model the account refused starts over in that model's tier.
     const plannedTier = findModelProfileOfModel(db, step.model)?.tier ?? undefined;
     const task = getTask(db, row.taskId);

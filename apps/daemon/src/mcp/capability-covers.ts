@@ -1,4 +1,10 @@
-import { isModelTier, StepRole, type SessionId, type WorkstreamId } from '@10db/contracts';
+import {
+  isModelTier,
+  signInHarnessOf,
+  StepRole,
+  type SessionId,
+  type WorkstreamId,
+} from '@10db/contracts';
 import {
   findModelProfileOfModel,
   getAccountRow,
@@ -36,7 +42,10 @@ export function gapCoversOf(
   if (planned === undefined) return { reviewStep: false, otherReviewModel: null, subagents };
   const project = getProject(db, row.projectId);
   const task = getTask(db, row.taskId);
-  const inputs = routingInputs(db, { ...project, accountId: account.id });
+  const inputs = routingInputs(db, {
+    accountId: account.id,
+    harness: signInHarnessOf(account.kind),
+  });
   const playbook = resolveSteps({
     rigor: task.effectiveRigor,
     taskKinds: task.kinds,

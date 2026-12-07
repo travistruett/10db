@@ -1,9 +1,7 @@
 import { z } from 'zod';
 import { isModelTier, ModelTier } from './catalogue';
-import { InvalidError } from './errors';
 import { AccountId, ProjectId } from './ids';
 import { isSignInUrl } from './sign-in-url';
-import { Provider } from './states';
 
 type ValueOf<T> = T[keyof T];
 
@@ -14,7 +12,7 @@ export const AccountKind = {
   Bedrock: 'bedrock',
   OpenaiApiKey: 'openai_api_key',
   CodexSignin: 'codex_signin',
-  /** Runs 10db's own decisions; no harness runs it yet. */
+  /** Runs 10db's own decisions, and Codex sessions through its OpenRouter provider. */
   OpenRouter: 'openrouter',
 } as const;
 export type AccountKind = ValueOf<typeof AccountKind>;
@@ -28,35 +26,6 @@ export const SUPPORTED_ACCOUNT_KINDS = [
   AccountKind.OpenRouter,
 ] as const;
 export type SupportedAccountKind = (typeof SUPPORTED_ACCOUNT_KINDS)[number];
-
-/** The harnesses each kind may run, first is the default; a kind with none can't be a project's account. */
-export const HARNESSES_OF_KIND = {
-  [AccountKind.ClaudeSubscription]: [Provider.Claude],
-  [AccountKind.AnthropicApiKey]: [Provider.Claude],
-  [AccountKind.Bedrock]: [Provider.Claude],
-  [AccountKind.CodexSignin]: [Provider.Codex],
-  [AccountKind.OpenRouter]: [Provider.Codex],
-} as const satisfies Readonly<Record<SupportedAccountKind, readonly Provider[]>>;
-
-/** The harness the account runs: its stored `settings.harness`, else the kind's first; null when the kind has none. */
-export function harnessOf(account: {
-  readonly kind: SupportedAccountKind;
-  readonly settings: AccountSettings;
-}): Provider | null {
-  const allowed: readonly Provider[] = HARNESSES_OF_KIND[account.kind];
-  return account.settings.harness ?? allowed[0] ?? null;
-}
-
-/** The harness, or InvalidError `no harness runs ${label} yet` (the store's and the launcher's refusal). */
-export function requireHarness(account: {
-  readonly kind: SupportedAccountKind;
-  readonly label: string;
-  readonly settings: AccountSettings;
-}): Provider {
-  const harness = harnessOf(account);
-  if (harness === null) throw new InvalidError(`no harness runs ${account.label} yet`);
-  return harness;
-}
 
 /** The kinds whose API answers 10db's decisions. */
 export const DECISION_ACCOUNT_KINDS = [
@@ -191,19 +160,15 @@ const modelChoice = {
 };
 const AwsRegion = z.string().regex(/^[a-z]{2}(-[a-z]+)+-\d+$/, 'an AWS region such as us-west-2');
 const AwsProfile = z.string().regex(/^[A-Za-z0-9._-]{1,64}$/, 'an AWS profile name');
-/** The agent harness that runs the account's sessions; absent means the kind's first (`harnessOf`). */
-const harness = { harness: z.enum(Provider).optional() };
-
-export const SubscriptionSettings = z.strictObject({ ...modelChoice, ...harness });
-export const ApiKeySettings = z.strictObject({ ...modelChoice, ...harness });
+export const SubscriptionSettings = z.strictObject({ ...modelChoice });
+export const ApiKeySettings = z.strictObject({ ...modelChoice });
 export const BedrockSettings = z.strictObject({
   ...modelChoice,
-  ...harness,
   region: AwsRegion,
   /** The AWS profile the session uses; null means a bearer token from the Keychain. */
   awsProfile: AwsProfile.nullable(),
 });
-export const OpenRouterSettings = z.strictObject({ ...modelChoice, ...harness });
+export const OpenRouterSettings = z.strictObject({ ...modelChoice });
 export type SubscriptionSettings = z.infer<typeof SubscriptionSettings>;
 export type ApiKeySettings = z.infer<typeof ApiKeySettings>;
 export type BedrockSettings = z.infer<typeof BedrockSettings>;
@@ -222,19 +187,7 @@ const SETTINGS_BY_KIND = {
 
 /** Stored or submitted settings, checked against the account's own kind. */
 export function parseAccountSettings(kind: SupportedAccountKind, raw: unknown): AccountSettings {
-  return harnessOfKind(kind, SETTINGS_BY_KIND[kind]).parse(raw);
-}
-
-/** The settings schema with a harness outside the kind's list refused. */
-function harnessOfKind<T extends z.ZodType<{ readonly harness?: Provider | undefined }>>(
-  kind: SupportedAccountKind,
-  schema: T,
-) {
-  const allowed: readonly Provider[] = HARNESSES_OF_KIND[kind];
-  return schema.refine(
-    (settings) => settings.harness === undefined || allowed.includes(settings.harness),
-    { message: `${kind} cannot run that harness`, path: ['harness'] },
-  );
+  return SETTINGS_BY_KIND[kind].parse(raw);
 }
 
 /** Whether the account's credential is a Keychain secret: an API key or a Bedrock bearer token. */
@@ -277,32 +230,32 @@ export const AccountInput = z.discriminatedUnion(
     z.strictObject({
       kind: z.literal(AccountKind.ClaudeSubscription),
       ...common,
-      settings: harnessOfKind(AccountKind.ClaudeSubscription, SubscriptionSettings).default({}),
+      settings: SubscriptionSettings.default({}),
     }),
     z.strictObject({
       kind: z.literal(AccountKind.AnthropicApiKey),
       ...common,
       ...metered,
       ...organization,
-      settings: harnessOfKind(AccountKind.AnthropicApiKey, ApiKeySettings).default({}),
+      settings: ApiKeySettings.default({}),
     }),
     z.strictObject({
       kind: z.literal(AccountKind.Bedrock),
       ...common,
       ...metered,
       ...organization,
-      settings: harnessOfKind(AccountKind.Bedrock, BedrockSettings),
+      settings: BedrockSettings,
     }),
     z.strictObject({
       kind: z.literal(AccountKind.CodexSignin),
       ...common,
-      settings: harnessOfKind(AccountKind.CodexSignin, SubscriptionSettings).default({}),
+      settings: SubscriptionSettings.default({}),
     }),
     z.strictObject({
       kind: z.literal(AccountKind.OpenRouter),
       ...common,
       ...metered,
-      settings: harnessOfKind(AccountKind.OpenRouter, OpenRouterSettings).default({}),
+      settings: OpenRouterSettings.default({}),
     }),
   ],
   {

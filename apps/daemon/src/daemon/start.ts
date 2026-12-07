@@ -57,6 +57,7 @@ import {
   type CodexFeaturesDto,
   TaskId,
   type CopyId,
+  signInHarnessOf,
 } from '@10db/contracts';
 import {
   addStockHazardCommands,
@@ -2693,7 +2694,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     const found = getProject(db, projectId);
     // Radar's picker lists the account a run resolves to, which may not be the project's own.
     const project = accountId === undefined ? found : { ...found, accountId };
-    const inputs = routingInputs(db, project);
+    const inputs = routingInputs(db, {
+      accountId: project.accountId,
+      harness: signInHarnessOf(getAccountRow(db, project.accountId).kind),
+    });
     return {
       default: planConversationModel(db, project, null)?.model ?? null,
       offered: offeredModels(inputs.profiles),

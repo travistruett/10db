@@ -405,7 +405,7 @@ export function chatWorld(
     terminal,
     launchOn(kind) {
       launched.kind = kind;
-      launched.harness = requireHarness({ kind, label: 'account', settings: {} });
+      launched.harness = requireHarness({ kind, label: 'account' });
     },
     here(chatId) {
       store.write((ctx) => setChatWork(ctx, chatId, null, { place: 'here' }));

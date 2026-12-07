@@ -94,10 +94,8 @@ describe('floorReason', () => {
       expect
         .soft(
           floorReason({
-            judge: capabilitiesOf(
-              { kind, harness: requireHarness({ kind, label: name, settings: {} }) },
-              model,
-            ).judge,
+            judge: capabilitiesOf({ kind, harness: requireHarness({ kind, label: name }) }, model)
+              .judge,
             autoMode,
             tendbReady,
           }),

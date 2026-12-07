@@ -5,6 +5,7 @@ import {
   harnessOf,
   StepRole,
   type AccountJudgeDto,
+  signInHarnessOf,
 } from '@10db/contracts';
 import { listAccounts, type DbReader } from '@10db/db';
 import { chooseModel, resolveSteps } from '../routing';
@@ -32,7 +33,7 @@ export function accountJudges(
       ...playbookInputs(db, null),
     }).find((step) => step.role === StepRole.Implement);
     const choice = chooseModel({
-      ...routingInputs(db, { accountId: account.id, provider: harness }),
+      ...routingInputs(db, { accountId: account.id, harness: signInHarnessOf(account.kind) }),
       def: { role: StepRole.Implement, need: build?.need ?? 0 },
       requirements: build?.requirements ?? [{ kind: 'automatic' }],
       effort: build?.effort ?? null,

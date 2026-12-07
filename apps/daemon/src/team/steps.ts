@@ -24,6 +24,7 @@ import {
   type WorkstreamDto,
   type WorkstreamId,
   type WorkstreamStep,
+  signInHarnessOf,
 } from '@10db/contracts';
 import {
   getBatch,
@@ -52,6 +53,7 @@ import {
   getLocalCopy,
   isLivePromoting,
   resetLocalCopy,
+  getAccountRow,
 } from '@10db/db';
 import type { StateStore } from '../events';
 import { planSteps, type PlanInput } from '../routing';
@@ -83,7 +85,10 @@ export function readStepPlanInputs(db: DbReader, project: ProjectDto): StepPlanI
     project,
     personas: listPersonas(db),
     ...playbookInputs(db, project.id),
-    ...routingInputs(db, project),
+    ...routingInputs(db, {
+      accountId: project.accountId,
+      harness: signInHarnessOf(getAccountRow(db, project.accountId).kind),
+    }),
   };
 }
 

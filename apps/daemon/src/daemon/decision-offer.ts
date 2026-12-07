@@ -134,7 +134,7 @@ function tierModel(
   const models = listed(db, account);
   if (models.length === 0) return null;
   const choice = chooseModel({
-    ...routingInputs(db, { accountId: account.id, provider: accountAgentOf(account).harness }),
+    ...routingInputs(db, { accountId: account.id, harness: accountAgentOf(account).harness }),
     def: { role: StepRole.Plan, need: 0 },
     requirements: [{ kind: 'automatic' }],
     effort: null,

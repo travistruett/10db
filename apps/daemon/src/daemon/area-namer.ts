@@ -1,6 +1,6 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isModelTier, ModelTier, requireHarness, StepRole } from '@10db/contracts';
+import { isModelTier, ModelTier, signInHarnessOf, StepRole } from '@10db/contracts';
 import { defaultAccountId, getAccountRow, listAccountModels, type DbReader } from '@10db/db';
 import type { Launcher } from '../environment';
 import type { AreaNamer } from '../folders';
@@ -33,7 +33,7 @@ export function createAreaNamer(deps: AreaNamerDeps): AreaNamer {
     const account = getAccountRow(deps.db, id);
     // The tier's model on this account, by the tier's default and never by score, so naming is never refused.
     const choice = chooseModel({
-      ...routingInputs(deps.db, { accountId: id, provider: requireHarness(account) }),
+      ...routingInputs(deps.db, { accountId: id, harness: signInHarnessOf(account.kind) }),
       def: { role: StepRole.Plan, need: 0 },
       requirements: [{ kind: 'automatic' }],
       effort: null,

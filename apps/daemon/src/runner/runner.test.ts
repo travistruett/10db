@@ -2974,7 +2974,9 @@ describe('moving accounts', () => {
     expect(codex).toContain(readSkillBody('test-first') ?? 'missing');
     expect(claude).not.toContain(readSkillBody('test-first') ?? 'missing');
     // The project's own provider is not what the briefing follows.
-    expect(getProject(engine.store.db, engine.project.id).provider).toBe(engine.project.provider);
+    expect(getProject(engine.store.db, engine.project.id).harnesses).toEqual(
+      engine.project.harnesses,
+    );
     // The implementer's own skills stay, and the kind's come after them.
     const kindSkill = readSkillBody('brainstorming') ?? 'missing';
     expect(claude).toContain(

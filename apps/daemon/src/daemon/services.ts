@@ -30,7 +30,6 @@ import {
   StepRole,
   WorkspaceMode,
   NotFoundError,
-  requireHarness,
   isDaemonAddress,
   kindsOfTask,
   refuseRigorBelowKinds,
@@ -75,6 +74,7 @@ import {
   type EvalSwitchBody,
   NewEvalOrigin,
   type NewEvalBody,
+  signInHarnessOf,
 } from '@10db/contracts';
 import {
   closeTask,
@@ -1593,7 +1593,7 @@ export function createServices(deps: {
         accountId,
         picks: rolePicks(
           {
-            ...routingInputs(db, { accountId, provider: requireHarness(account) }),
+            ...routingInputs(db, { accountId, harness: signInHarnessOf(account.kind) }),
             playbook: playbookInputs(db, projectId ?? null).playbook,
           },
           rigor,

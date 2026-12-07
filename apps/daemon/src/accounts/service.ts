@@ -228,15 +228,7 @@ export function createAccountService(deps: {
       const account = deps.state.write((ctx) => {
         const created = insertAccount(ctx, input, {
           configDirFor: (id) =>
-            accountConfigDir(
-              root,
-              id,
-              requireHarness({
-                kind: input.kind,
-                label: input.label,
-                settings: 'settings' in input ? input.settings : {},
-              }),
-            ),
+            accountConfigDir(root, id, requireHarness({ kind: input.kind, label: input.label })),
         });
         // Every created account, keyed kinds too, gets one. Inside the transaction: a directory that
         // can't be made leaves no row behind.

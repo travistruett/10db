@@ -218,12 +218,19 @@
       "minimum": -9007199254740991,
       "maximum": 9007199254740991
     },
-    "provider": {
-      "type": "string",
-      "enum": [
-        "claude",
-        "codex"
-      ]
+    "harnesses": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^acc_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "enum": [
+          "claude",
+          "codex"
+        ]
+      }
     },
     "accountId": {
       "type": "string",
@@ -1589,7 +1596,7 @@
     "areas",
     "hazards",
     "maxLanes",
-    "provider",
+    "harnesses",
     "accountId",
     "movedFromAccountId",
     "moveBackAt",

@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Provider } from '@10db/contracts';
-import { AccountKind, HARNESSES_OF_KIND, type AccountId } from '@10db/contracts';
+import { AccountKind, signInHarnessOf, type AccountId } from '@10db/contracts';
 import { giveOpenRouterAccountsAHome } from '@10db/db';
 import { HARNESS_TRAITS, OPENROUTER_KEY_ACCOUNT, type Keychain } from '../environment';
 import type { StateStore } from '../events';
@@ -26,7 +26,7 @@ export function makePrivate(root: string, dir: string): void {
 export function giveOpenRouterHomes(state: StateStore, root: string): void {
   state.write((ctx) => {
     for (const row of giveOpenRouterAccountsAHome(ctx, (id) =>
-      accountConfigDir(root, id, HARNESSES_OF_KIND[AccountKind.OpenRouter][0]),
+      accountConfigDir(root, id, signInHarnessOf(AccountKind.OpenRouter)),
     )) {
       if (row.configDir !== null) makePrivate(root, row.configDir);
     }
