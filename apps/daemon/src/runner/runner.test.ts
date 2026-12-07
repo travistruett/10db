@@ -8789,9 +8789,10 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
 
   async function startBothLanes(
     alphaFile: string,
-    betaSessions = settlesInSession,
+    betaSessions: FakeScriptBook[string] = settlesInSession,
     git?: Git,
     onLaneFreed?: () => void,
+    claims?: { sliceMs: number; pollMs: number },
   ) {
     // The engine's state store is made with the engine, and the runner reads the waits through this.
     const held: { waits?: ReturnType<typeof createQueueWaits> } = {};
@@ -8814,6 +8815,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
           endGate: (id) => held.waits?.endGate(id),
         },
       },
+      claims ? { claims } : {},
     );
     const queueWaits = createQueueWaits({ state: engine.state, clock: engine.clock });
     held.waits = queueWaits;
@@ -8889,6 +8891,43 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     });
     expect(gateEvidence(alpha.id).map((e) => e.exitCode)).toEqual([0]);
     expect(ws(alpha.id).attempt).toBe(0);
+  });
+
+  // Value: protects=a held gate and the run it waits on never wait for each other when that run asks
+  // for an area the held run keeps; fails_when=request_claim keeps the asker waiting in its session,
+  // or its park leaves its claims on the held files; why_new=claims and recovery (gate hold
+  // deadlock); no_claim=a Workbench page, or a gate read while the park is still moving the files.
+  it('lets the held run go when its owner leaves to wait for a claim the held run keeps', async () => {
+    const { alpha, beta, waits } = await startBothLanes(
+      'src/api/a.txt',
+      [
+        [
+          write('src/ui/x.py', 'DIRTY'),
+          { do: 'await_signal', name: 'beta-asks' },
+          {
+            do: 'mcp',
+            tool: 'request_claim',
+            args: { opId: 'op-held-ask', kind: 'area', name: 'api', reason: 'the fix is in api' },
+          },
+          { do: 'mcp', tool: 'write_handoff', args: handoffArgs('op-held-handoff', 'Fix api') },
+          turn,
+        ],
+      ],
+      undefined,
+      undefined,
+      { sliceMs: 200, pollMs: 10 },
+    );
+    await waitFor(() => waits.get(alpha.id)?.kind === 'gate' || undefined);
+
+    engine.adapter.signal('beta-asks');
+    // Beta's claims go only once the park has put its files on its lane.
+    await waitFor(() => activeClaims(engine.store.db, beta.id).length === 0 || undefined);
+    await waitFor(() => {
+      engine.clock.advance(GATE_FILES_POLL_MS);
+      return ws(alpha.id).state === 'DONE' || undefined;
+    });
+    expect(ws(alpha.id).attempt).toBe(0);
+    expect(ws(beta.id)).toMatchObject({ state: 'QUEUED', attempt: 0 });
   });
 
   // Value: protects=of two verifying runs whose gates blame each other, only one holds on the other;
