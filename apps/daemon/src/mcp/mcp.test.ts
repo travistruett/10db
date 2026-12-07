@@ -62,6 +62,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { offJudge } from '../../test/engine';
+import { applyAssumptionAnswer, fileUnheldAnswers } from '../assumptions';
 import { createTempRepo, isolatedGitEnv, seedWorkstream, waitFor } from '../../test/fixtures';
 import type { Judge } from '../judge';
 import { claimedChanges, handOverEdits, ownsFolderWork } from '../runner';
@@ -201,6 +202,17 @@ beforeEach(async () => {
     onFlagAnswer: (item, answer) => {
       answerDeadlock(item, answer);
     },
+    // As the daemon wires it.
+    onAssumptionAnswer: (ctx, item, answer) =>
+      applyAssumptionAnswer(
+        ctx,
+        item,
+        answer,
+        () => undefined,
+        (id) => {
+          startedPrerequisites.push(id);
+        },
+      ),
   });
   answerDeadlock = createClaimDeadlockAnswers({
     state,
@@ -1328,6 +1340,79 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     const needed = await ask('audit-key-3', 'Rotate the audit log signing key', true);
     expect(needed.json?.['taskId']).toEqual(expect.stringMatching(/^tsk_/));
     expect(proposalCards()).toEqual([]);
+  });
+
+  it('files the prerequisite a lane question names, and waits on it, when its choice is picked', async () => {
+    const lane = await seedSession(['api']);
+    awaySessions.set(lane.session.id, {
+      skips: createSkipRecorder(
+        { state, log: capturingLogger },
+        { workstreamId: lane.workstream.id, sessionId: lane.session.id },
+      ),
+      taskId: lane.task.id,
+      projectId: lane.project.id,
+      block: () => undefined,
+    });
+    const questions = () =>
+      listInbox(state.db, { states: [InboxState.Open], projectId: lane.project.id }).filter(
+        (i) => i.kind === 'question',
+      );
+    const tasksAtStart = listTasks(state.db, lane.project.id).length;
+    const title = 'Add a tenant-scoped write fence';
+    const ask = {
+      category: QuestionCategory.Engineering,
+      question: 'This needs a tenant-scoped write fence first. Create it?',
+      options: [
+        { label: 'Create prerequisite', description: 'File the fence as its own task' },
+        { label: 'Park this task', description: 'Leave it' },
+        { label: 'Park the task', description: 'Leave it' },
+      ],
+    };
+
+    // A choice that says it creates a prerequisite has to say which.
+    const unnamed = await lane.call('ask_human', {
+      ...ask,
+      opId: 'fence-ask-0',
+      oneWayDoor: true,
+    });
+    expect(unnamed.isError).toBe(true);
+    expect(questions()).toEqual([]);
+
+    const prerequisite = {
+      option: 'Create prerequisite',
+      title,
+      description: 'One firm’s write must not fail another firm’s page.',
+    };
+    await lane.call('ask_human', { ...ask, opId: 'fence-ask-1', oneWayDoor: true, prerequisite });
+    const [card] = questions();
+    if (card === undefined) throw new Error('no question card');
+    expect(card.options.map((o) => o.label)).toEqual(['Create prerequisite', 'Park the task']);
+    expect(listTasks(state.db, lane.project.id)).toHaveLength(tasksAtStart);
+
+    inbox.answer(card.id, { choice: 'Create prerequisite' });
+    const dependsOn = getTask(state.db, lane.task.id).dependsOn;
+    expect(dependsOn.map((id) => getTask(state.db, id).title)).toEqual([title]);
+    expect(startedPrerequisites).toEqual(dependsOn);
+    // The run ending without having read the answer files no task to change its work.
+    state.write((ctx) => {
+      fileUnheldAnswers(ctx, lane.workstream.id);
+    });
+    expect(listTasks(state.db, lane.project.id)).toHaveLength(tasksAtStart + 1);
+
+    // Assumed, the task exists at once and the lane is told to wait on it.
+    const assumed = await lane.call('ask_human', {
+      ...ask,
+      opId: 'fence-ask-2',
+      question: 'The audit trail needs a signing key first. Create it?',
+      assume: 'Create prerequisite',
+      undo: 'Remove the task',
+      prerequisite: { ...prerequisite, title: 'Rotate the audit log signing key' },
+    });
+    const filed = listTasks(state.db, lane.project.id).find(
+      (t) => t.title === 'Rotate the audit log signing key',
+    );
+    expect(assumed.json?.['note']).toContain(`wait_on_prerequisite with taskId ${filed?.id ?? ''}`);
+    expect(filed).toBeDefined();
   });
 
   it('tells a prerequisite that names the lane branch of a cancelled task so, and files nothing', async () => {
