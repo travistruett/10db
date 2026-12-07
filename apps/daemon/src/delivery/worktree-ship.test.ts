@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
-import { BuilderOwns, type BatchDto, type WorkstreamDto } from '@10db/contracts';
+import { BuilderOwns, StepRole, type BatchDto, type WorkstreamDto } from '@10db/contracts';
 import {
   getAppSetting,
   getBatch,
@@ -19,6 +19,7 @@ import {
   getPullRequestCopy,
   getTask,
   getWorkstream,
+  insertLocalCopy,
   listInbox,
   listTasks,
   listWorkstreams,
@@ -43,6 +44,7 @@ import {
   createBatchCardAnswers,
   createWorktreeCardAnswers,
   ensureWorktreeWhole,
+  qaAppCommandFor,
   retireWorktree,
   type DeliveryContext,
 } from './index';
@@ -198,6 +200,14 @@ describe('shipping a worktree batch', () => {
     const copyId = copyIdForBatch(h.store.db, batch.id);
     if (copyId === null) throw new Error('a pull-request batch started with no copy id');
     expect(getCopyName(h.store.db, copyId)).toMatch(/-10db-alpha-/);
+    // QA may start the copy's app in a local copy, and not yet in a pull-request one.
+    h.state.write((c) => {
+      patchProject(c, h.project.id, { copyAppCommand: 'serve' });
+      insertLocalCopy(c, { batchId: plain.batch.id, teardownCommand: '' });
+    });
+    const qaCommand = (batchId: BatchDto['id']) =>
+      qaAppCommandFor(h.store.db, { role: StepRole.Qa, projectId: h.project.id, batchId });
+    expect([qaCommand(batch.id), qaCommand(plain.batch.id)]).toEqual([null, 'serve']);
     await commitIn(h, batch, 'src/api/alpha.txt');
     h.settle(ws.id, 'DONE');
     h.shipper.checkBatch(batch.id);

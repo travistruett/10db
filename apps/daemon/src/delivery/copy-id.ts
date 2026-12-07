@@ -1,7 +1,8 @@
-import type { BatchId, CopyId } from '@10db/contracts';
+import { StepRole, type BatchId, type CopyId, type ProjectId } from '@10db/contracts';
 import { ZodError } from 'zod';
 import {
   getLocalCopy,
+  getProject,
   getPullRequestCopy,
   passCopyFacts,
   passOfBatch,
@@ -38,4 +39,24 @@ export function copyIdForBatch(db: DbReader, batchId: BatchId | null): CopyId | 
     if (!(error instanceof ZodError)) throw error;
     throw new CopyJournalMissingError(batchId, 'its copy id is unreadable');
   }
+}
+
+/**
+ * The command a QA step may run to start the app in its batch's copy: the project's copy app command,
+ * for a local copy or a pass's. Null with no copy, where the command would run on names every such
+ * lane shares, and in a pull-request copy, which starts no app.
+ */
+export function qaAppCommandFor(
+  db: DbReader,
+  run: {
+    readonly role: StepRole;
+    readonly projectId: ProjectId;
+    readonly batchId: BatchId | null;
+  },
+): string | null {
+  const { role, batchId } = run;
+  if (role !== StepRole.Qa || batchId === null || copyIdForBatch(db, batchId) === null) return null;
+  if (passOfBatch(db, batchId) === undefined && getPullRequestCopy(db, batchId) !== null)
+    return null;
+  return getProject(db, run.projectId).copyAppCommand ?? null;
 }

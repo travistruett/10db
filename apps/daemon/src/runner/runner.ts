@@ -358,6 +358,7 @@ import {
   otherTasksRuns,
   copyIdForBatch,
   CopyJournalMissingError,
+  qaAppCommandFor,
   finalCheck,
   stepCheck,
   uncarriedSaid,
@@ -4493,13 +4494,13 @@ export function createRunner(opts: RunnerOptions): Runner {
     const nameOfCopy = (copyId: CopyId) => getCopyName(db, copyId);
     const sessionCopyName = sessionCopyId === null ? null : nameOfCopy(sessionCopyId);
     // A QA step is read-only but drives the app in its browser, which reaches only servers the lane
-    // started: in a copy it may run the project's copy app command, exactly, to start the app there.
-    // With no copy the command would run outside one, on names every such lane shares, so the brief
-    // and the guard both go without it and QA checks by reading.
-    const qaAppCommand =
-      step.role === StepRole.Qa && sessionCopyId !== null
-        ? (getProject(db, row.projectId).copyAppCommand ?? null)
-        : null;
+    // started: where its copy starts an app it may run the project's copy app command, exactly.
+    // Elsewhere the brief and the guard both go without it and QA checks by reading.
+    const qaAppCommand = qaAppCommandFor(db, {
+      role: step.role,
+      projectId: row.projectId,
+      batchId: row.batchId,
+    });
     // A QA step in the builder's own folder drives their running app instead, which the lane browser
     // reaches too and is signed in to. Read once: the app is fixed for the session.
     const stored = getProject(db, row.projectId);
