@@ -40,7 +40,7 @@ import {
   type TaskKeptWork,
   type WriteContext,
 } from '@10db/db';
-import { jobKey, JobQueue, passCheckout, refuseBeforeReady } from '../delivery';
+import { jobKey, JobQueue, passCheckout, refuseBeforeReady, wentBackRef } from '../delivery';
 import { foldHandEdits } from './hand-edits';
 import { keepOrLetGo, letGoHold } from './shared-chain';
 import { dropShared } from './shared-drop';
@@ -193,6 +193,7 @@ export async function deleteAbandonedWork(
 ): Promise<void> {
   await deps.git.deleteKeptRef(input.repo, passKeptRef(input.passId, input.taskId));
   await deps.git.deleteKeptRef(input.repo, keptRef(input.taskId));
+  await deps.git.deleteKeptRef(input.repo, wentBackRef(input.taskId));
 }
 
 /**

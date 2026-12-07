@@ -7,8 +7,13 @@ import {
   InvalidError,
   LimitName,
   PRECEDENT_CARD_DETAIL,
+  PRECEDENT_CHOICE_EFFECTS,
+  PRECEDENT_CHOICE_LABELS,
+  PRECEDENT_LIMIT_PROMISE,
+  PRECEDENT_NOTHING_SKIPPED,
   PrecedentChoice,
   PrecedentKind,
+  PrecedentScope,
   PrecedentState,
   TrustPrecedentId,
   Urgency,
@@ -36,6 +41,7 @@ import {
 import { LIMITS } from '../trust';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 import { postNotice } from './notice';
+import { precedentAdvice } from './precedent-advice';
 import { flagCard } from './service';
 
 // One card per project proposes the kinds of command 10db's judge keeps doubting. The answer writes the rows and
@@ -73,9 +79,12 @@ const sameKind = (a: { programKey: string; scope: string }, b: typeof a): boolea
   a.programKey === b.programKey && a.scope === b.scope;
 
 function candidateLines(c: PrecedentCandidateDto): string[] {
-  const where = c.scope === 'copy' ? 'in a copy' : 'in the project';
+  const where = c.scope === PrecedentScope.Copy ? 'in a copy' : 'in the project';
+  const { does, advice } = precedentAdvice(c);
   const lines = [
-    `- ${oneLine(c.kind)}`,
+    `- \`${oneLine(c.programKey).slice(0, TITLE_KEY_MAX)}\`: ${oneLine(does)}`,
+    `  Recommended: ${PRECEDENT_CHOICE_LABELS[advice.choice]}. ${advice.reason}`,
+    ...(c.skips === 0 ? [`  ${PRECEDENT_NOTHING_SKIPPED}`] : []),
     `  ${String(c.skips)} ${plural(c.skips, 'skip', 'skips')}, ${String(c.runCount)} ${plural(c.runCount, 'run', 'runs')}, ${String(c.taskCount)} ${plural(c.taskCount, 'task', 'tasks')}, ${where}`,
   ];
   if (c.examples.length > 0) lines.push(`  For example ${c.examples.map(quoted).join(' and ')}`);
@@ -146,14 +155,24 @@ export function refreshPrecedentCard(
   const skips = offered.reduce((sum, c) => sum + c.skips, 0);
   const runs = offered.reduce((sum, c) => sum + c.runCount, 0);
   const only = offered.length === 1 ? offered[0] : undefined;
-  const skipping =
+  const asked =
     only === undefined
       ? `${String(offered.length)} kinds of command`
-      : oneLine(only.kind).slice(0, TITLE_KEY_MAX);
-  const title = `Stop skipping ${skipping} in ${getProject(ctx.tx, projectId).name}? ${String(skips)} ${plural(skips, 'skip', 'skips')} in ${String(runs)} ${plural(runs, 'run', 'runs')}`;
+      : `\`${oneLine(only.programKey).slice(0, TITLE_KEY_MAX)}\``;
+  const { name } = getProject(ctx.tx, projectId);
+  // With nothing skipped there is nothing to stop: the question is only whether the kind becomes routine.
+  const title =
+    skips === 0
+      ? `Make ${asked} routine in ${name}? Nothing is skipped today`
+      : `Stop skipping ${asked} in ${name}? ${String(skips)} ${plural(skips, 'skip', 'skips')} in ${String(runs)} ${plural(runs, 'run', 'runs')}`;
   const body = [
-    `${String(skips)} skipped ${plural(skips, 'call', 'calls')} in ${String(runs)} ${plural(runs, 'run', 'runs')}.`,
-    'Each kind the judge keeps doubting is below. A kind you approve is a standing approval the judge weighs on every later call; it never lets a call cross a limit.',
+    skips === 0
+      ? PRECEDENT_NOTHING_SKIPPED
+      : `${String(skips)} skipped ${plural(skips, 'call', 'calls')} in ${String(runs)} ${plural(runs, 'run', 'runs')}.`,
+    ...Object.values(PrecedentChoice).map(
+      (choice) => `${PRECEDENT_CHOICE_LABELS[choice]}: ${PRECEDENT_CHOICE_EFFECTS[choice]}`,
+    ),
+    PRECEDENT_LIMIT_PROMISE,
     '',
     ...offered.flatMap((c) => [...candidateLines(c), '']),
   ]

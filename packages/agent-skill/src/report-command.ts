@@ -15,8 +15,9 @@ function flagValue(args: readonly string[], flag: string): string | undefined {
 }
 
 /**
- * Prints the night report for a window as Markdown: the last night (19:00 to 08:00 local) by default; a date is local
- * midnight, and `--until <date>` includes that day. `--save` also has the daemon write the file and say where. Reads only, unless `--save` is given.
+ * Prints the night report for a window as Markdown: the last night (19:00 to 08:00 local; before 08:00, the night
+ * still running, up to now) by default; a date is local midnight, and `--until <date>` includes that day. `--save` also
+ * has the daemon write the file and say where. Reads only, unless `--save` is given.
  */
 export async function reportCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
   const unknown = args.filter(

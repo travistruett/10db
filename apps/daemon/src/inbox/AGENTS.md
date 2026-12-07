@@ -2,28 +2,15 @@
 
 - Two routes list cards. `GET /inbox` (`?state=OPEN,ANSWERED`, comma-separated `InboxState`s) answers every
   card in those states as an array, most urgent and then oldest first; notifications, Shape's waiting
-  permissions and the daemon's own tests read it, and the Inbox's lists and the badge read the page route.
-  The desktop always sends `state=OPEN` (`inboxQueryOptions`, read by `useInbox` in the Workbench, Board,
-  Sessions, Factory and the notifications in `desktop/sync.ts`); a read with no `state` is only the daemon's own
-  tests'. The old request log named a route pattern, not its query, so its `/inbox` lines read as unfiltered
-  ones. They were these reads, at about 220 statements each because every card's send was read on its own;
-  the list now reads all the sends together (`toInboxItemDtos`, `sendsForCards`), a fixed few statements however
-  many cards are open, and `inbox-list.test.ts` holds that. With 223 open cards, each with a send, the read
-  went from 69 ms and 447 statements to 3.9 ms and 3. A `slow work` line for `GET /inbox` now names the query
-  and the caller. `GET /inbox/page` (`InboxPageQuery`, served by
-  `pageInbox` in `packages/db/src/store/inbox-page.ts`) answers one page, an `InboxPageDto` (`items`,
-  `total`, `page`, `pageSize`), with filtering, sorting and counting done in the query; the Inbox's Open,
-  Waiting and Resolved lists, its counts and the chat tab's resolved cards read it. A list that can grow without limit is read through the page route.
-- `InboxPageQuery` is a strict object (an unknown key is a 400): `state` (`open`, `waiting` or `resolved`),
-  `project`, `kind`, `outcome`, `person`, `sort` (`updatedAt`, `createdAt`, `kind`, `title`, `sentAt`), `dir`,
-  `page` (from 1), `pageSize` (1 to 100, 25 by default), `after` (the last row's sort as JSON: the page
-  after it), `q` (title or body contains it, ASCII case folded), `since` (Resolved only) and `card` (the
-  page holds only that card's row). `after` refuses `page`, `sort` and `dir`; `card` refuses `after` and
-  `page`; `since` refuses a state but Resolved; Open refuses `sort`, `dir`, `outcome` and `person`, since its order is fixed. Each refusal is a 400.
-  - `open` is an `OPEN` card, answered grouped into rows (a pass's cards are one row): `total` counts rows,
-    `rows` lists each row's key, sort and card ids, `items` holds the cards of the rows on the page, and
-    `next` is the last row's sort for `after`. `waiting` is an `OPEN` card whose live send is `sent` with no
-    `returnedAt`, under every connection; `resolved` is a `RESOLVED` card.
+  permissions and the daemon's own tests read it, and the desktop always sends `state=OPEN`. It reads all the sends
+  together (`sendsForCards`), a fixed few statements however many cards are open (`inbox-list.test.ts`).
+  `GET /inbox/page` (`pageInbox` in `packages/db/src/store/inbox-page.ts`) answers one page, with filtering,
+  sorting and counting done in the query; the Inbox's lists, counts and badge and the chat tab's resolved cards
+  read it. A list that can grow without limit is read through the page route.
+- `InboxPageQuery` (contracts) is strict and holds the keys and the combinations it refuses.
+  - `open` is an `OPEN` card, answered grouped into rows (a pass's cards are one row), and `total` counts rows.
+    `waiting` is an `OPEN` card whose live send is `sent` with no `returnedAt`, under every connection;
+    `resolved` is a `RESOLVED` card.
   - Waiting is per workspace, read at each request (`services.ts` passes
     `connectedTeams: slackConnections.connectedTeams()`): Open leaves out a sent, unreturned card whose send is
     in a connected workspace; a send in a workspace that is `refused`, `none`, `unreachable` or `checking`, one
@@ -43,8 +30,8 @@
 - Open's rows are grouped in code (`openRowsPage`, `packages/db/src/store/inbox-open-rows.ts`) over the open
   cards' light columns, with `inboxRowKey` from contracts, not in SQL
   (`decisions/2026-11-17-the-daemon-groups-inbox-rows-in-its-code-and-the-browser-groups-nothing.md`).
-- No index was added for the page, and search is `LIKE`: every page filters on `state` (`inbox_state_idx`) and the send subqueries
-  use `stakeholder_sends_card_idx`. A `(state, updated_at)` index is for when resolved cards reach six figures.
+- The page has no index of its own and search is `LIKE`; a `(state, updated_at)` index is for when resolved cards
+  reach six figures.
 - A screen's render token may read `/inbox/page` and `/inbox/:id/context` (`screens/render-access.ts`), as it reads `/inbox`; the app
   names the frame's project in the query.
 - Every card has a tier (`CardTier` in `card-tier.ts`: `ask`, `notice`, `status`), and `decisions/2026-11-17-every-card-has-a-tier.md`
@@ -62,12 +49,9 @@
   of the status afterwards rewrites only its words and detail. `tests/repo/src/card-deciders.test.ts` fails on a builder
   that declares both. A card the builder must act on is an `ask`; a status with no real answer to offer has no escalation.
 - The ceiling card (`auto-ceiling-card.ts`) is a Money card, `decidedByBuilder(BuilderOwns.Money)`, raised by the scheduler
-  for a project whose self-started runs it holds at the daily ceiling; its words (what 10db did by itself, the limit, the
-  waiting runs, what each answer does) are the pure `autoCeilingCard`, in the unit of the measure passed. It folds on `autoCeilingFoldKey(project, day, carryOns)`: one
-  card per allowance, none once its card was answered (`hasAnsweredByFoldKey`, so Wait Until Tomorrow stays quiet that day),
-  and a Carry On Today moves the project to the next key, so a second ceiling the same day is a second card. Carry On Today
-  writes the day's allowance and wakes the scheduler (`createAutoCeilingAnswers`); a tick on a later day withdraws an open
-  card of an earlier day (`closeEarlierDays`).
+  for a project whose self-started runs it holds at the daily ceiling; its words are the pure `autoCeilingCard`. One
+  card per allowance: none once answered, so Wait Until Tomorrow stays quiet that day, and a Carry On Today lets a
+  second ceiling the same day raise a second card. A tick on a later day withdraws an earlier day's open card.
 - A notice is `postNotice(ctx, NoticeInput)` (`notice.ts`; `InboxService.notice` for a caller with no write open): a
   `notice.posted` event appended in the caller's write, with the key cut by `fitNoticeKey` (200 characters, a
   readable head and a sha256) and the line and body by `fitNotice`. A task's notice is on entity `task` (it needs a
@@ -121,17 +105,13 @@
   writes and the card closes) or, with none open, records the same verdict itself. A hash that is no longer current is
   a `ConflictError`.
 - A skipped-calls card (`closeFinishedSkippedCards`) closes when its task is done or abandoned; a later run of the task finishing makes it done. The calls it listed stay in the task's drawer, whose Run These Now (`POST /workstreams/:id/skips/run`, `runSkippedCalls`) makes the follow-up the card's answer makes. A finished task's run raises a card only for config it wrote (`detail.listsConfig`), which waits on the builder's approval, or for doubts its lane was refused a hold on (`wasDoubtBlocked`); either card outlasts the task. A guardrail config path (`guardrailOf` not null) is left off the card only while the guardrail hold card (`guardrail-hold:<root>`) of the run's pull request is open; otherwise (local copy, failed run, pull request not read yet) every config path is listed. When the hold card is raised, `dropHeldConfigFromSkippedCards` takes those paths off the open skipped cards of the batches that ship into it, and resolves one left with nothing. It keeps Dismiss, also when it rides on a failed run's card.
-- The precedent card (`precedent-card.ts`) is one card per project (`precedentFoldKey`). `refreshPrecedentCard`
-  raises, rewords or resolves it, dropping every candidate whose key and scope have a `trust_precedents` row in any
-  state, read inside its write. `applyPrecedentAnswer`: Approve writes `active`, Keep Skipping writes `declined`,
-  Report writes nothing (the desktop copies the report); a kind that already has a row is left alone, and an
-  unknown kind is a `ConflictError`. `precedent-service.ts` computes the candidates before it writes, so a slow
-  refresh never re-offers an answered kind; it refreshes at start, open cards hourly, and on a doubt skip. Its
-  routes are `GET /projects/:id/precedents`, `POST /projects/:id/precedents/answer` and
-  `PATCH /projects/:id/precedents/:pid` (`daemon/trust-services.ts`). Run and Make Routine
-  (`delivery/skipped-card.ts`) is offered only when every skip is a keyed doubt; it approves each kind in the
-  follow-up's write, and `settleHashes` stores the runs hash after the commit. Nothing here writes a trust grant
-  (`trust/AGENTS.md` says what a precedent can and can't do).
+- The precedent card (`precedent-card.ts`) is one per project. `refreshPrecedentCard` drops each candidate that
+  already has a `trust_precedents` row, read inside its write, and `precedent-service.ts` computes the candidates
+  before it writes, so a slow refresh never re-offers an answered kind. Run and Make Routine
+  (`delivery/skipped-card.ts`) is offered only when every skip is a keyed doubt. Nothing here writes a trust grant
+  (`trust/AGENTS.md`). `precedent-advice.ts` recommends by fixed rules, no model call: Approve only a kind whose calls
+  all ran in copies, whose program is not Docker or Podman and with no limit stop; its reason says the stop, where it runs, the skips and the
+  judge's top worry. It never reads what a target runs.
 - Uses and conflicts (`hook-judge.ts`) count only a fresh verdict, never a cached one. An allow by precedent adds
   a use; a limit with `precedentConflict` adds a conflict, and at `PRECEDENT_CONFLICTS_MAX` (3) the row is paused
   and `onPrecedentPaused` raises the conflict card (`precedent-conflict:<id>`, with Keep, Edit and Remove; answered
@@ -156,14 +136,11 @@
   (`POST /activity/:seq/undo`, once per row) and Ask Me Next Time (`PUT` and `DELETE /activity/:seq/ask-next-time`):
   a project's asking rules sit in `app_settings` (`rules.asking`, read through `isRuleAsking`), and a raiser of a
   rule-decided notice checks it and raises a card instead when its rule is asking.
-- Two undos of one rule in one project inside 30 days set that rule to ask there (`RULE_UNDOS_TO_ASK`, `RULE_WINDOW_DAYS`,
-  `recordRuleMark` over the app setting `rules.record`, `packages/db/src/store/rule-record.ts`: project to rule to mark to
-  ISO times, 200 kept). `undo` records the mark in the write that marks the row undone, and the second undo switches the
-  rule and raises one card in that same write (`rule-asks-card.ts`: fold key `rule-asks:<project>:<rule>`, Keep Asking and
-  Let 10db Decide Again, `decidedByBuilder(BuilderOwns.Guardrails)`, since the rule deciding alone was a standing yes). A rule
-  already asking raises no card, and a row with no project records nothing. Let 10db Decide Again is `applyRuleAsksAnswer`,
-  called from `onFlagAnswerInWrite`: the rule decides again and its undone marks are cleared. Ask Me Next Time stays one
-  click, with no card.
+- Two undos of one rule in one project inside 30 days set that rule to ask there (`recordRuleMark`,
+  `packages/db/src/store/rule-record.ts`). The second undo switches the rule and raises one card in the same write
+  (`rule-asks-card.ts`, `decidedByBuilder(BuilderOwns.Guardrails)`, since the rule deciding alone was a standing yes);
+  Let 10db Decide Again also clears its undone marks. A rule already asking raises no card, a row with no project
+  records nothing, and Ask Me Next Time stays one click, with no card.
 - A card a rule raised only because it asks is the rule's sent-up mark: the site sets `sentUp` on its `FlagInput`
   (delivery cards: `Card.sentUp`), and `flagCard` records `RuleMark.SentUp` when the card is new, so a repeat that folds
   counts once. A site that raises no card through `flagCard` records it itself (`recordRuleMark`), where asking made
@@ -217,22 +194,15 @@
 - A chat's command outside the sandbox (`judgeBash` with `sandbox.unsandboxed`) is a `chatOnce` ask: no stored rule, carried allowance or project grant answers it, and the card offers Allow once, `allow_chat` and Deny. Its body is only what the agent says, on one line led by its name (`Claude Code: …`, `Codex: …`) through `visibleLine` and closed with a full stop, and the warning for that agent (Claude: it can read and write anywhere the builder can; Codex: the same except what 10db's profile names, with its network on the allowlist); the command is `detail.summary`, and `UNSANDBOXED_DETAIL` marks the card, so the desktop shows the command in a block of its own and nothing in it can pass for 10db's text. The loop and pnpm cards, which show only their body in the Inbox, end with `commandParagraph(command)`: the command labelled, on one line with every hidden character shown, after 10db's text. `summary` and the `allow_chat` key stay the raw command. `allow_chat` remembers the exact tool and command in the broker's closure, so it ends with the session and is never a rule or a decision. Every yes calls `mayRun` again; a refusal denies. A conversation's denial text (`chatDenialMessage`) invites another way instead of saying not to retry. `withdrawStaleConversationCards` withdraws every open conversation permission and question card at start, before any session starts, since the call that raised each ended with the daemon.
 - A remembered `allow_chat` call lasts for the turn, and only until the chat changes something or the checkout moves (decision `decisions/2026-11-26-a-chats-remembered-yes-outside-the-sandbox-lasts-for-the-turn.md`): the broker stores the session's change count (`sandbox.unsandboxed.changes(toolUseId)`, from `chat/hooks.ts`, which leaves out a Codex escalation's own sandboxed attempt and also moves at the turn's end and when another chat joins) and the checkout's state (`checkoutState`: HEAD and the changed and untracked files) under the key of the call and its cwd. A changed count or state asks again, and so does a state that can't be read; a yes given while the state can't be read is not remembered. `remembers` is false while something that can write the checkout shares it; a waiting chat and a closed pass waiting for its merge don't count.
 - The card names the agent that asks (`sandbox.unsandboxed.agent`: "Claude Code: …", "Codex: …", `card-reason.ts`, and the `allow_chat` option's text). A Codex chat's sandbox escalation reaches the same `chatOnce` ask as a flagged `Bash` call (`sessions/codex-escalation.ts`).
-- The out-of-moves card (`out-of-moves-card.ts`) asks Spend More Attempts, Change the Task or Drop It, and has no
-  `detail.actions`. Its detail is `detail.outOfMoves` (`OutOfMovesDetail`: `kind`, `more`, `batchId`, `workstreamId`,
-  and `outside` on a gate card). The shipper raises the gate's (`shipCards.outOfMoves`, for `gateFailureAction`'s
-  `out_of_moves`: `outside` only for a base that failed twice, never for another task's files, files nobody owns or a
-  crash; a separate copy's card answers too, unless its landing may have written the folder); the stall sweep raises a stalled run's (`OutOfMovesKind.Stall`, `stalls/card.ts`: More and Change
-  restart the run through `Runner.restartStalled`, Drop cancels it); the runner raises a run's when its retries are used up (`flagFailed(..., outOfMoves)`), and
-  recovery when its attempts are. A run's card keeps `BATCH_CARD_DETAIL` beside it, so `left-out-settle.ts` and the
-  shipper's withdrawals still find it; `createBatchCardAnswers` ignores its labels. `createOutOfMovesAnswers` acts in
-  `onFlagAnswer`: Change the Task without a note throws `InboxAnswerRefused`, so the card stays. The CI kind's
-  answers live in `delivery/ci-stop.ts` (`createCiStopAnswers`): More and Change rerun the failed jobs and lift the
-  stop, counting no fix made before the answer; Drop closes the pull request (`Gh.closePullRequest`), and a refused
-  close raises the out-of-moves card again beside a card saying why. The landed sweep raises an Unproven one
-  (`OutOfMovesKind.Unproven`, `acceptance/unproven-card.ts`) for a landed run whose checks its fix tasks could not
-  prove: More files one more fix task, Change files one with the note, Drop takes the checks off the chain's tasks
-  (`createUnprovenMoves`). `InboxService.answer` refuses any answer to it that is not the builder's
-  (`InboxAnswerRefused('Only the builder answers this card')`), delegation or not, before `onFlagAnswer` runs.
+- The out-of-moves card (`out-of-moves-card.ts`) asks Spend More Attempts, Change the Task or Drop It, and its detail
+  is `detail.outOfMoves`. The shipper raises the gate's (`outside` only for a base that failed twice, never for
+  another task's files, files nobody owns or a crash; a separate copy's card answers too, unless its landing may have
+  written the folder), the stall sweep a stalled run's (`stalls/card.ts`), and the runner and recovery a run's. A
+  run's card keeps `BATCH_CARD_DETAIL` beside it, so `left-out-settle.ts` and the shipper's withdrawals still find it.
+  Change the Task without a note is refused (`InboxAnswerRefused`), so the card stays. The CI kind's answers are in
+  `delivery/ci-stop.ts`: More and Change count no fix made before the answer. The landed sweep raises an Unproven one
+  (`acceptance/unproven-card.ts`) for a landed run whose checks its fix tasks could not prove, and
+  `InboxService.answer` refuses any answer to it that is not the builder's, delegation or not.
 - A flag answer whose own move closes the card (a retry cancels its run's cards, an abandon its batch's) is still
   recorded on it: `InboxService.answer` writes the answer to a flag `onFlagAnswer` closed instead of refusing it.
 - A lane's stray write onto a guardrail path is a flag card with `detail.guardrailDiff` and the options Keep and Revert
@@ -259,7 +229,7 @@
   missing log or a refused cut raises its card at once. `clearCiStop` lifts a stop and its notice before then. The
   `ci_out_of_moves.<root id>` setting holds the stop time, More's `ignoreFixesBefore`, Change's note (the next fix
   task opens with it) and Drop's `dropped`, which keeps the close's "pull request closed" card away; the write that
-  records the merge or close deletes it, last. (Kept here: `delivery/AGENTS.md` is at its word budget.)
+  records the merge or close deletes it, last.
 - A lane's proposal is routed in `proposal-task.ts` (`decisions/2026-11-27-a-lanes-proposal-is-routed-by-rule.md`):
   `planReviewRoute` turns `plan_review` on Core work into a step, `proposalFiling` always files a new-task
   `prerequisite`, and `fileProposalByItself` files it once, by its first description line. A question option's

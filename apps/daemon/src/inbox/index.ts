@@ -28,6 +28,7 @@ export {
   GUARDRAIL_HOLD_DETAIL,
   GuardrailHoldDetail,
   GuardrailPrChoice,
+  GuardrailStrayChoice,
   guardrailPrOptions,
   guardrailPrTitle,
   guardrailStrayOptions,

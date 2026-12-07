@@ -225,6 +225,28 @@
             "items": {
               "type": "string"
             }
+          },
+          "does": {
+            "type": "string"
+          },
+          "advice": {
+            "type": "object",
+            "properties": {
+              "choice": {
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "keep_skipping"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "choice",
+              "reason"
+            ]
           }
         },
         "required": [
@@ -238,7 +260,9 @@
           "runCount",
           "taskCount",
           "topWorry",
-          "stoppedAtLimit"
+          "stoppedAtLimit",
+          "does",
+          "advice"
         ]
       }
     }

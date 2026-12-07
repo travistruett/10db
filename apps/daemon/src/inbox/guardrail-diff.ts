@@ -43,14 +43,19 @@ export function guardrailNoDiffDetail(reason: string): GuardrailDiffDetail {
 }
 
 /**
- * The file's diff against `HEAD` in the checkout `root`, or its whole text marked as new when git does not hold
- * it, cut to a cap. A file that is not text (binary, a link, too big) says so instead of a diff. The working
- * file is read without following a link, and `HEAD` from git's object store.
+ * The file's diff against commit `rev` in the checkout `root`, or its whole text marked as new when `rev` does not
+ * hold it, cut to a cap. A file that is not text (binary, a link, too big) says so instead of a diff. The working
+ * file is read without following a link, and `rev` from git's object store.
  */
-export async function guardrailDiffOf(git: Git, root: string, rel: string): Promise<GuardrailDiff> {
+export async function guardrailDiffOf(
+  git: Git,
+  root: string,
+  rel: string,
+  rev = 'HEAD',
+): Promise<GuardrailDiff> {
   let committed;
   try {
-    committed = await git.fileAt(root, 'HEAD', rel, MAX_DIFF_FILE_BYTES);
+    committed = await git.fileAt(root, rev, rel, MAX_DIFF_FILE_BYTES);
   } catch {
     return none('git could not read the committed file', true);
   }

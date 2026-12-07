@@ -2163,13 +2163,10 @@ export function createShipper(deps: ShipperDeps): Shipper {
         dirty.length === 0
           ? null
           : worktreePath === null
-            ? { cleared: false, dirty }
+            ? { cleared: false, dirty, reverted: false }
             : await setAsideCopyEdits(deps, batch, worktreePath, dirty);
       if (aside !== null && !aside.cleared) {
-        fail(
-          batch,
-          shipCards.dirtyCheckout(batch, aside.dirty, worktreePath ?? undefined, aside.copied),
-        );
+        fail(batch, shipCards.dirtyCheckout(batch, aside.dirty, worktreePath ?? undefined, aside));
         return;
       }
       // 0b. A CI fix batch pushes to a pull request that already exists, so it reads the pull request

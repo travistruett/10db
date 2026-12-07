@@ -5,8 +5,8 @@ import { StepRole } from './states';
 
 /**
  * `GET /night-report`: a window of the builder's choosing. A date (`2026-11-28`) is local midnight; a full timestamp
- * is taken as it is. Neither given, the window is the last night: 19:00 to 08:00 local; only `until`, the day before it.
- * The Markdown file is written only when `save` is `true`.
+ * is taken as it is. Neither given, the window is the last night: 19:00 to 08:00 local, or, asked before 08:00, 19:00
+ * to now; only `until`, the day before it. The Markdown file is written only when `save` is `true`.
  */
 export const NightReportQuery = z.object({
   since: z.string().min(1).optional(),
@@ -131,6 +131,8 @@ export const NightReportAssumption = z.object({
   /** The option the lane went ahead on; null when it assumed none. */
   assumed: z.string().nullable(),
   outcome: z.string(),
+  /** What was answered and what the lane did, as the report prints it. */
+  fact: z.string(),
 });
 export type NightReportAssumption = z.infer<typeof NightReportAssumption>;
 

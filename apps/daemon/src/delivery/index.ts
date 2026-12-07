@@ -122,10 +122,12 @@ export {
 } from './pr-pictures';
 export {
   createKeptWorkGate,
+  holdsSavedFiles,
   putBackAtStart,
-  subscribeKeptWorkLanding,
+  wentBackRef,
   type KeptWorkGate,
 } from './kept-work-start';
+export { subscribeKeptWorkLanding } from './kept-work-landing';
 export {
   answerPassRetargetCard,
   queuePassSettle,
