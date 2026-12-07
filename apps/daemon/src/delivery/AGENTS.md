@@ -69,8 +69,8 @@
 - `finished-work-sweep.ts` runs from the pull request watch's `afterRound`, six-hourly at most: it abandons
   dropped batches, retries finished batches' worktree removals, queues the lane-branch sweep and deletes
   pushed 10db branches whose pull request merged or closed (`pushed-branches.ts`: only while origin's tip
-  is what 10db pushed, never one an unended batch uses as its branch or base, a pass's only once it
-  settled). `cleanup-report.ts` counts each removal it makes (a folder's size by `du` before it goes)
+  is the head GitHub reports the pull request merged or closed at, never the remote-tracking ref, which
+  any fetch moves; never one an unended batch uses as its branch or base, a pass's only once it settled). `cleanup-report.ts` counts each removal it makes (a folder's size by `du` before it goes)
   in app setting `cleanup.report`, read by `GET /settings/cleanup` (Settings › Capacity › Cleanup);
   start-up recovery's removals are not counted. It never calls
   `sweepWorktrees`, which on a running daemon could take a scratch worktree in use for an orphan

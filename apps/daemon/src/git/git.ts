@@ -99,11 +99,11 @@ export const COPY_RUN_FOLDER_PREFIX = '.tendb-run-';
 
 /** What `deletePushedBranch` found on origin. */
 export const PushedBranchDeletion = {
-  /** Origin had what 10db pushed, and the branch is gone from it now. */
+  /** Origin's branch was at the expected commit, and the branch is gone from it now. */
   Deleted: 'deleted',
   /** Origin no longer has the branch. */
   Gone: 'gone',
-  /** Origin's branch holds something 10db did not push, so it stays. */
+  /** Origin's branch is somewhere other than the expected commit, so it stays. */
   Moved: 'moved',
 } as const;
 export type PushedBranchDeletion = (typeof PushedBranchDeletion)[keyof typeof PushedBranchDeletion];
@@ -1270,15 +1270,15 @@ export interface Git extends ChatGit {
   /** The commit `refs/remotes/origin/<branch>` is at; null when there is no such ref. */
   trackingTip(repo: string, branch: string): Promise<string | null>;
   /**
-   * Deletes `branch` from origin's pinned push URL only while origin's tip is still `pushed`, the
-   * commit 10db pushed there (a lease, so nobody else's commits are lost), then drops
-   * `refs/remotes/origin/<branch>` if it is still at `pushed`, whatever origin held. Throws a
-   * GitNetworkError when origin can't be asked.
+   * Deletes `branch` from origin's pinned push URL only while origin's tip is still `expected` (a
+   * lease, so nobody else's commits are lost), then drops `refs/remotes/origin/<branch>` if it is
+   * still at `expected`, whatever origin held. `expected` must come from somewhere a fetch can't
+   * move, never from that remote-tracking ref. Throws a GitNetworkError when origin can't be asked.
    */
   deletePushedBranch(
     repo: string,
     branch: string,
-    pushed: string,
+    expected: string,
     net: NetworkCall,
   ): Promise<PushedBranchDeletion>;
   /**
@@ -6053,8 +6053,8 @@ export function createGit(opts: GitOptions = {}): Git {
         name.startsWith(prefix),
       );
     },
-    async deletePushedBranch(repo, branch, pushed, net) {
-      if (!OBJECT_ID.test(pushed)) throw new InvalidError(`${pushed} is not a commit id`);
+    async deletePushedBranch(repo, branch, expected, net) {
+      if (!OBJECT_ID.test(expected)) throw new InvalidError(`${expected} is not a commit id`);
       const c = await pinned(repo);
       const network = await networkConfig(c, net);
       const url = await pinnedUrl(c, 'push');
@@ -6064,7 +6064,7 @@ export function createGit(opts: GitOptions = {}): Git {
         branch,
       );
       let result: PushedBranchDeletion = PushedBranchDeletion.Gone;
-      if (tip !== undefined && tip !== pushed) result = PushedBranchDeletion.Moved;
+      if (tip !== undefined && tip !== expected) result = PushedBranchDeletion.Moved;
       else if (tip !== undefined) {
         try {
           await gitNetwork(
@@ -6073,7 +6073,7 @@ export function createGit(opts: GitOptions = {}): Git {
             [
               'push',
               '--recurse-submodules=no',
-              `--force-with-lease=${ref}:${pushed}`,
+              `--force-with-lease=${ref}:${expected}`,
               '--',
               url,
               `:${ref}`,
@@ -6090,7 +6090,7 @@ export function createGit(opts: GitOptions = {}): Git {
         }
       }
       try {
-        await git(c, ['update-ref', '-d', `refs/remotes/origin/${branch}`, pushed]);
+        await git(c, ['update-ref', '-d', `refs/remotes/origin/${branch}`, expected]);
       } catch (error) {
         if (!(error instanceof GitError)) throw error;
       }

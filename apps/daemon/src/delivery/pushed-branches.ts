@@ -42,12 +42,30 @@ function doneWith(db: DbReader, batch: BatchBranchRow, all: readonly BatchBranch
 }
 
 /**
+ * The commit GitHub says the pull request at `prUrl` was at when it merged or closed; null while it
+ * is open, unknown or has no head. GitHub stops moving a pull request's head once it merges or
+ * closes, so a push to its branch after that is not this commit. The remote-tracking ref is never
+ * used: any fetch moves it to whatever origin holds now, someone else's commits included.
+ */
+async function frozenHead(
+  ctx: DeliveryContext,
+  repo: string,
+  prUrl: string,
+  signal: AbortSignal,
+): Promise<string | null> {
+  const read = await ctx.gh.prStatus({ repo, ref: prUrl }, ghCall(ctx, signal));
+  if (read === null || (read.state !== PrState.Merged && read.state !== PrState.Closed))
+    return null;
+  return read.headSha;
+}
+
+/**
  * Deletes from origin each 10db branch whose pull request merged or closed, in each pull request
  * project, and answers the names it deleted. Origin is asked once per project which 10db branches
- * it has, so a branch already gone costs nothing. A branch goes only while origin's tip is the commit
- * 10db pushed (its remote-tracking ref) or, with no such ref left, the head GitHub says the pull
- * request had: a branch someone else pushed to stays. A failure is about its project or branch
- * alone: it is logged and the rest are still swept. It never rejects.
+ * it has, so a branch already gone costs nothing. A branch goes only while origin's tip is still the
+ * head its pull request merged or closed at, as GitHub reports it: a branch someone pushed to after
+ * that stays, with its remote-tracking ref. A failure is about its project or branch alone: it is
+ * logged and the rest are still swept. It never rejects.
  */
 export async function removePushedBranches(
   ctx: DeliveryContext,
@@ -79,26 +97,17 @@ export async function removePushedBranches(
     const seen = new Set<string>();
     for (const batch of candidates) {
       const { branch, repo, prUrl } = batch;
-      if (branch === null || prUrl === null || seen.has(branch) || !onOrigin.has(branch)) continue;
+      if (branch === null || prUrl === null || repo === null) continue;
+      if (seen.has(branch) || !onOrigin.has(branch)) continue;
       seen.add(branch);
       if (stopped(signal)) break;
       try {
-        const pushed =
-          (await ctx.git.trackingTip(project.repoPath, branch)) ??
-          (repo === null
-            ? null
-            : await ctx.gh
-                .prStatus({ repo, ref: prUrl }, ghCall(ctx, signal))
-                .then((read) =>
-                  read?.state === PrState.Merged || read?.state === PrState.Closed
-                    ? read.headSha
-                    : null,
-                ));
-        if (pushed === null) continue;
+        const frozen = await frozenHead(ctx, repo, prUrl, signal);
+        if (frozen === null) continue;
         const done = await ctx.git.deletePushedBranch(
           project.repoPath,
           branch,
-          pushed,
+          frozen,
           networkCall(ctx, signal),
         );
         if (done === PushedBranchDeletion.Deleted) deleted.push(branch);

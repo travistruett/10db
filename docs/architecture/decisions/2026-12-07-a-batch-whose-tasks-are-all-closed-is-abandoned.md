@@ -20,8 +20,9 @@ hours (`delivery/finished-work-sweep.ts`). It does three things.
 4. **Deletes pushed 10db branches whose work landed or was dropped.** A branch on origin goes once its
    batch has finished and its pull request merged or closed, a pass's only once the pass settled. It stays
    while any batch that has not ended uses it as its branch or as its pull request's base, and it is deleted
-   with a lease: only while origin's tip is the commit 10db pushed, or, with no remote-tracking ref left, the
-   head GitHub says the pull request had. A branch someone else pushed to stays.
+   with a lease: only while origin's tip is the head GitHub reports the pull request merged or closed at.
+   GitHub stops moving that head once the pull request merges or closes, so a branch someone pushed to after
+   that stays, and so does its remote-tracking ref.
 
 What the sweep removes is counted in the app setting `cleanup.report`: each folder's size, measured before it
 goes, each branch, when it last looked and how many folders it left held. Settings › Capacity › Cleanup shows
@@ -44,6 +45,10 @@ the daemon can run for days.
 
 Six hours keeps every removal within the day the builder asked for, without reading each finished batch's
 folder every two minutes.
+
+Turned down: taking the lease from the remote-tracking ref `origin/<branch>`. Any fetch, the builder's own or
+10db's, moves it to whatever origin holds, so after a teammate's push and a fetch it would name their commit and
+the delete would take it from origin and from this Mac.
 
 Turned down: running the start-up orphan sweep on the same timer. On a running daemon, a pass's scratch gate or
 a teardown's scratch worktree is locked with a batch id that no batch's path matches, so it would look like an

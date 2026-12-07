@@ -141,18 +141,29 @@ describe('the finished work sweep', () => {
     };
     const merged = await shipped(h, { title: 'Alpha' });
     read(merged.batch.id, 'merged');
-    // Its local branch and remote-tracking ref already went: GitHub's head stands for what was pushed.
+    h.gh.setState(merged.prUrl, PrState.Merged);
     const gone = await shipped(h, { title: 'Beta' });
     read(gone.batch.id, 'closed');
     h.gh.setState(gone.prUrl, PrState.Closed);
     h.git$('update-ref', '-d', `refs/remotes/origin/${branchOf(gone.batch)}`);
     const open = await shipped(h, { title: 'Gamma' });
     read(open.batch.id, 'open');
+    // A teammate pushes after the merge and the builder fetches: the tracking ref follows origin,
+    // while GitHub's head stays the commit the pull request merged at.
     const theirs = await shipped(h, { title: 'Delta' });
     read(theirs.batch.id, 'merged');
-    const pushedByTeammate = h.teammatePush(branchOf(theirs.batch), 'src/api/theirs.txt');
+    h.gh.setState(theirs.prUrl, PrState.Merged);
+    const theirsBranch = branchOf(theirs.batch);
+    const pushedByTeammate = h.teammatePush(theirsBranch, 'src/api/theirs.txt');
+    h.git$(
+      'fetch',
+      '-q',
+      'origin',
+      `+refs/heads/${theirsBranch}:refs/remotes/origin/${theirsBranch}`,
+    );
     const base = await shipped(h, { title: 'Epsilon' });
     read(base.batch.id, 'closed');
+    h.gh.setState(base.prUrl, PrState.Closed);
     // A stacked batch still open on top of it: its pull request targets that branch.
     h.state.write((w) =>
       insertBatch(w, { projectId: h.project.id, title: 'Zeta', baseBranch: branchOf(base.batch) }),
@@ -164,6 +175,7 @@ describe('the finished work sweep', () => {
     expect(onOrigin(h, gone.batch.branch)).toBeNull();
     expect(onOrigin(h, open.batch.branch)).toBe(open.head);
     expect(onOrigin(h, theirs.batch.branch)).toBe(pushedByTeammate);
+    expect(h.git$('rev-parse', `refs/remotes/origin/${theirsBranch}`)).toBe(pushedByTeammate);
     expect(onOrigin(h, base.batch.branch)).toBe(base.head);
     expect(
       readCleanupReport(h.store.db)
