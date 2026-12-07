@@ -64,4 +64,5 @@
   `detail.recommendationReason` says why one answer is preselected, and `detail.retryNote` (`RetryNote`: the answer's
   label and its note) prefills what trying again tells the lane. Past the fix limit, a gate whose every failing check
   is format, lint or a word budget (`isMechanicalGateFailure`, never a timeout) gets one more try with no card, once a
-  run: `OWN_TRY_NOTE` on its gate evidence remembers it across a restart.
+  run: `OWN_TRY_NOTE` on its gate evidence remembers it across a restart. A run in no batch offers Retry and Later
+  where `whyTryAgain` has a reason (`loneRunCardFields`; `createBatchCardAnswers` retries it).

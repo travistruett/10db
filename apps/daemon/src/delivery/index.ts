@@ -165,7 +165,12 @@ export { createPrWatch, subscribePrWatch, type PrWatch } from './pr-watch';
 export { createCiStopAnswers } from './ci-stop';
 export { createGuardrailHoldAnswers } from './guardrail-hold-card';
 export { createGhCardAnswers } from './gh-card';
-export { BatchCardChoice, batchCardFields, createBatchCardAnswers } from './batch-card';
+export {
+  BatchCardChoice,
+  batchCardFields,
+  createBatchCardAnswers,
+  loneRunCardFields,
+} from './batch-card';
 export { createBranchCardAnswers } from './branch-card';
 export { baseRedKey, START_REFUSED_OF_THESE_TASKS, StartChoice } from './cards';
 export { folderLanding } from './landing-join';

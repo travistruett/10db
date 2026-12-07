@@ -127,7 +127,7 @@ import {
 import { readSkillBody } from '@10db/harness';
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startWait } from './start-wait';
-import { fileFlakyTests } from '../delivery';
+import { createBatchCardAnswers, fileFlakyTests } from '../delivery';
 import {
   BACKGROUND_DONE_NUDGE,
   BACKGROUND_DONE_NUDGE_READ_ONLY,
@@ -3575,8 +3575,26 @@ describe('flows', () => {
       ]);
       expect(step(workstream.id, 1)?.sentBack).toBe(3);
 
-      // The builder's retry goes to the implement step with the findings.
-      engine.retry(workstream.id);
+      // Outside a batch the card still recommends trying again, with the note the lane is told.
+      assert(card);
+      expect(card.options.map((o) => o.label)).toEqual(['Retry', 'Later']);
+      expect(card).toMatchObject({
+        recommendation: 'Retry',
+        detail: {
+          retryNote: {
+            choice: 'Retry',
+            note: expect.stringContaining('the card hides what the reviewer found') as string,
+          },
+        },
+      });
+
+      // The builder's retry, answered on the card, goes to the implement step with the findings. The run is
+      // in no batch, so nothing ships.
+      const unshipped = () => assert.fail('a run in no batch ships nothing');
+      createBatchCardAnswers({
+        retry: (id, note) => void engine.retry(id, note),
+        shipper: { shipAnyway: unshipped, shipWithout: unshipped },
+      })(card, { choice: 'Retry' });
       expect(ws(workstream.id)).toMatchObject({
         state: 'QUEUED',
         stepIndex: 0,

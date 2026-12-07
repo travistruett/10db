@@ -121,8 +121,29 @@ export function batchCardFields(
   };
 }
 
+/** The `detail` key of a failed card for a run in no batch: the run its Retry queues again. */
+const LONE_RUN_CARD_DETAIL = 'loneRunCard';
+const LoneRunCardDetail = z.object({ workstreamId: WorkstreamId });
+
+/** The options and detail of a failed run in no batch: it has no work to ship or leave out. */
+export function loneRunCardFields(id: WorkstreamId): {
+  options: InboxOption[];
+  detail: Record<string, Json>;
+} {
+  return {
+    options: [
+      { label: BatchCardChoice.Retry, description: 'Runs this task again' },
+      {
+        label: BatchCardChoice.Later,
+        description: "Closes this card; retry the task from its drawer when you're ready",
+      },
+    ],
+    detail: { [LONE_RUN_CARD_DETAIL]: { workstreamId: id } },
+  };
+}
+
 /**
- * Acts on a batch card's answer before the inbox records it. A refusal (Ship anyway while work is
+ * Acts on a batch card's answer, or a lone run's Retry, before the inbox records it. A refusal (Ship anyway while work is
  * unfinished, in an open or a failed batch, or Retry in a batch that shipped) throws, so the card
  * stays open and the builder sees why. Ship anyway never reopens a failed batch: the option
  * promises a ship, and reopening is the strip's Retry. Ship anyway puts the failed task's commits
@@ -135,15 +156,20 @@ export function createBatchCardAnswers(deps: {
   readonly retry: (id: WorkstreamId, note?: string) => void;
   readonly shipper: Pick<Shipper, 'shipAnyway' | 'shipWithout'>;
 }): (item: InboxItemDto, answer: InboxAnswer) => void {
+  const retry = (id: WorkstreamId, answer: InboxAnswer): void => {
+    const note = answer.note?.trim();
+    if (note) deps.retry(id, note);
+    else deps.retry(id);
+  };
   return (item, answer) => {
     // The detail is JSON read back from the database: a boundary, so parse it.
+    const lone = LoneRunCardDetail.safeParse(item.detail?.[LONE_RUN_CARD_DETAIL]);
+    if (lone.success && answer.choice === BatchCardChoice.Retry)
+      retry(lone.data.workstreamId, answer);
     const card = BatchCardDetail.safeParse(item.detail?.[BATCH_CARD_DETAIL]);
     if (!card.success) return;
-    if (answer.choice === BatchCardChoice.Retry) {
-      const note = answer.note?.trim();
-      if (note) deps.retry(card.data.workstreamId, note);
-      else deps.retry(card.data.workstreamId);
-    } else if (answer.choice === BatchCardChoice.ShipAnyway)
+    if (answer.choice === BatchCardChoice.Retry) retry(card.data.workstreamId, answer);
+    else if (answer.choice === BatchCardChoice.ShipAnyway)
       deps.shipper.shipAnyway(card.data.batchId);
     else if (answer.choice === BatchCardChoice.ShipWithout)
       deps.shipper.shipWithout(

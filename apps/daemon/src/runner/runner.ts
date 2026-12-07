@@ -335,6 +335,7 @@ import {
   allCheckouts,
   baseVerdictOf,
   batchCardFields,
+  loneRunCardFields,
   checkoutOf,
   GateFailureClass,
   gatedBaseOf,
@@ -2055,7 +2056,12 @@ export function createRunner(opts: RunnerOptions): Runner {
         : null;
     const blocker =
       builtNothingKind && review?.findings[0] ? blockerLine(findingBody(review.findings[0])) : null;
-    const options = oom?.options ?? batch?.options;
+    // A run in no batch gets choices where there is a reason to try again.
+    const lone =
+      oom === null && batch === null && kind !== undefined && whyTryAgain(kind) !== null
+        ? loneRunCardFields(row.id)
+        : null;
+    const options = oom?.options ?? batch?.options ?? lone?.options;
     const tryAgain = oom === null ? BatchCardChoice.Retry : OutOfMovesChoice.More;
     const retries = options?.some((option) => option.label === tryAgain) === true;
     const advice =
@@ -2087,10 +2093,11 @@ export function createRunner(opts: RunnerOptions): Runner {
         ...(words === undefined ? {} : { happened: words.happened }),
         ...(advised === null ? {} : { recommendation: advised.choice }),
         ...(options ? { options } : {}),
-        ...(batch || oom || review || blocked?.skipped.length
+        ...(batch || oom || lone || review || blocked?.skipped.length
           ? {
               detail: {
                 ...batch?.detail,
+                ...lone?.detail,
                 ...oom?.detail,
                 ...(review ? { [REVIEW_CARD_DETAIL]: review } : {}),
                 ...(blocked?.skipped.length ? { [SKIPPED_CALLS_DETAIL]: blocked.skipped } : {}),
