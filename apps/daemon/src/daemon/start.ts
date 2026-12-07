@@ -634,7 +634,11 @@ import {
   type SandboxRuntime,
 } from '../sandbox';
 import { createFolderHold } from '../folder-hold';
-import { createNightReportService, NIGHT_ENDS_HOUR } from '../night-report';
+import {
+  applyReviewRoundsSizing,
+  createNightReportService,
+  NIGHT_ENDS_HOUR,
+} from '../night-report';
 import { createReportService } from '../report';
 import { createStatusService } from '../status';
 import {
@@ -5285,11 +5289,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       logger.error({ err: error }, 'nightly backup failed');
     },
   );
-  // Each morning's report for the night just ended, saved beside the others.
+  // Each morning's report for the night just ended, saved beside the others, and the default review rounds
+  // the same runs support.
   const morningReport = scheduleNightlyBackup(
     clock,
     async () => {
       await nightReport.report({ save: 'true' });
+      applyReviewRoundsSizing(state);
     },
     NIGHT_ENDS_HOUR,
     (error) => {
@@ -5298,9 +5304,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   );
   // The bundled daemon, which was down at 08:00, writes the report it missed; a test daemon computes nothing at start.
   if (opts.monitors === true)
-    void nightReport.catchUp().catch((error: unknown) => {
-      logger.error({ err: error }, 'the missed night report failed');
-    });
+    void nightReport
+      .catchUp()
+      .then(() => {
+        applyReviewRoundsSizing(state);
+      })
+      .catch((error: unknown) => {
+        logger.error({ err: error }, 'the missed night report failed');
+      });
   // How an install that was under way ended is reported before the scheduler can start anything.
   selfUpdate?.settle();
   selfUpdate?.closeInstalled().catch((error: unknown) => {
