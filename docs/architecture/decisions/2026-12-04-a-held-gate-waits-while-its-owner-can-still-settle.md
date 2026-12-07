@@ -17,8 +17,9 @@ settle it without waiting on the run that asks:
   same rule, never one already in the chain. One file that only the chain can settle holds it for as long as
   the chain waits, whoever else can settle the others. A file nobody claims depends on no one. A gate held on a
   fix task or a crash's timer owns nothing.
-- It is queued to go back to its files (next action `uncommitted`, `fix` or `merge`) and its task needs no claim
-  that a task in the chain or a gate-held run keeps.
+- It is queued to go back to its files (next action `uncommitted`, `fix`, `merge` or `verify`, the last left by
+  a stall restart or a daemon restart of a verifying run) and its task needs no claim that a task in the chain
+  or a gate-held run keeps.
 
 A held gate is known from the runner's memory (`gateHoldOf`): the files it still waits on, narrowed at each
 poll to those not yet settled, so a file its writer committed and still claims makes no one wait. A gate begins
