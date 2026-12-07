@@ -1964,8 +1964,14 @@ export function createToolHandlers(
     },
 
     wait_on_prerequisite: async (input) => {
+      // A wait asks for the handoff its answer names, so that handoff parks the run rather than counting
+      // toward a run of handoffs nobody asked for.
+      const answered = (reply: { readonly waiting: boolean; readonly message: string }) => {
+        if (reply.waiting) deps.askedToHandOff(sessionId);
+        return reply;
+      };
       const done = prior(input.opId, McpToolName.WaitOnPrerequisite);
-      if (done !== undefined) return McpToolOutputs.wait_on_prerequisite.parse(done);
+      if (done !== undefined) return answered(McpToolOutputs.wait_on_prerequisite.parse(done));
       const refused = (message: string) => ({ waiting: false, message });
       const { task } = context();
       if (passHoldingTask(db, task) !== undefined)
@@ -2053,7 +2059,7 @@ export function createToolHandlers(
       }
       // After the write, so a refused start leaves the dependency and the notice in place.
       if (written.start !== null) deps.startPrerequisite?.(written.start);
-      return written.reply;
+      return answered(written.reply);
     },
 
     complete_step: (input) => {
