@@ -619,6 +619,66 @@ describe('watcher', () => {
     });
   });
 
+  describe('a guardrail file and what is committed', () => {
+    const agent = '.claude/agents/x.md';
+    const rewrite = async (text: string) => {
+      writeFileSync(join(repo.path, agent), text);
+      emit(agent);
+      await watcher.flush();
+    };
+    /** A running lane whose first session started at the checkout's HEAD, as the runner records it. */
+    const startedHere = () => {
+      commitAll(agent, 'one\n');
+      const { workstream } = running();
+      const baseHead = execFileSync('git', ['rev-parse', 'HEAD'], {
+        cwd: repo.path,
+        env: isolatedGitEnv(),
+        encoding: 'utf8',
+      }).trim();
+      state.write((ctx) => {
+        patchWorkstream(ctx, workstream.id, null, { baseHead });
+      });
+      watcher.sync();
+    };
+
+    // Value: protects=a guardrail card opens only for content that differs from the commit, and closes once the
+    // file is back to it; fails_when=a same-bytes rewrite cards again, or a restored file keeps its card;
+    // why_new=escaped bug: two "A task edited your hooks" cards with nothing to show; no_claim=bulk cards
+    it('raises no card for the same bytes, cards a change, and closes the card once the file is back', async () => {
+      startedHere();
+      await rewrite('one\n');
+      expect(flags()).toEqual([]);
+
+      await rewrite('two\n');
+      expect(flags().map((f) => f.title)).toEqual(['A task edited your hooks']);
+      await rewrite('one\n');
+      expect(flags()).toEqual([]);
+
+      await rewrite('three\n');
+      writeFileSync(join(repo.path, agent), 'one\n');
+      // With no event, as after a restart.
+      expect(await watcher.resolveSettledStrays()).toBe(1);
+      expect(flags()).toEqual([]);
+    });
+
+    // Value: protects=a change a task committed before its batch ran still cards, with the diff from where the
+    // task started; fails_when=the commit hides the change, or the card shows an empty diff or offers a Revert
+    // that restores the same bytes; why_new=permissions (the guardrail card); no_claim=a finished task's commit
+    it('cards a change the task committed, with its diff and no Revert, and leaves that card open', async () => {
+      startedHere();
+      commitAll(agent, 'two\n');
+      emit(agent);
+      await watcher.flush();
+
+      const [card] = flags();
+      const shown = GuardrailDiffDetail.parse(card?.detail?.[GUARDRAIL_DIFF_DETAIL]);
+      expect(shown.shown === 'text' ? shown.text : '').toMatch(/-one\n\+two/);
+      expect(card?.options.map((o) => o.label)).toEqual(['Keep']);
+      expect(await watcher.resolveSettledStrays()).toBe(0);
+      expect(flags()).toHaveLength(1);
+    });
+  });
+
   // Value: protects=a write inside another task's claim to an ordinary path is a notice in Activity naming
   // writer and holder, told once, while a guardrail path inside the claim still raises the builder's card;
   // fails_when=an ordinary claim write cards the builder again (29 in a day, all answered Keep It), or a
