@@ -14,6 +14,7 @@
     "seed:factory": "tsx scripts/seed-factory-demo.ts",
     "measure:lane-context": "tsx scripts/lane-context.ts",
     "measure:lane-calls": "tsx scripts/lane-calls.ts",
+    "measure:review-rounds": "tsx scripts/review-rounds-report.ts",
     "review:claude-tools": "tsx scripts/claude-tools-review.ts"
   },
   "dependencies": {

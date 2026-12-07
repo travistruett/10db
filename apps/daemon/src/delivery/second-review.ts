@@ -35,7 +35,10 @@ import type { Logger } from '../log';
 // refuses with `shipAnywayRefusal`. The strip's button still shows (it reads only run states), so a click before
 // the second review gets that refusal. A builder's own Retry of the run forgets the request.
 
-const key = (id: WorkstreamId): string => `second_review.${id}`;
+/** What starts the `app_settings` key of a run's second review; the run's id follows it. */
+export const SECOND_REVIEW_SETTING_PREFIX = 'second_review.';
+
+const key = (id: WorkstreamId): string => `${SECOND_REVIEW_SETTING_PREFIX}${id}`;
 
 /** Whether 10db has already asked for the run's second review, which is the only one it ever asks for. */
 export function secondReviewRequested(db: DbReader, id: WorkstreamId): boolean {
