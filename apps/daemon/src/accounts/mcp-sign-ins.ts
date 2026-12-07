@@ -99,7 +99,7 @@ function onClaudeAiConnectors(account: Parameters<typeof harnessOf>[0]): boolean
 }
 
 export interface McpSignIns {
-  /** Each account whose harness 10db drives, with its state for every candidate its harness reads, and the terminal command of each own-folder plan account. */
+  /** Each account's `signInOpens` (where the Connect button's page opens), and each account whose harness 10db drives, with its state for every candidate its harness reads, and the terminal command of each own-folder plan account. */
   list(): Promise<McpSignInsDto>;
   /** Starts the sign-in, or opens its page again when one is under way; throws NotFoundError or ConflictError. */
   start(input: StartMcpSignIn): Promise<McpSignInsDto>;

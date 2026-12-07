@@ -64,9 +64,9 @@ function findTranscript(configDir: string, providerSessionId: string): string | 
 
 /** Whether the harness writes the Claude-format transcript this copies; a harness that doesn't is reported, not kept. */
 function keepsClaudeTranscript(stored: string): boolean {
-  const provider = Object.values(Provider).find((p) => p === stored);
-  if (provider === undefined) return false;
-  switch (provider) {
+  const parsed = z.enum(Provider).safeParse(stored);
+  if (!parsed.success) return false;
+  switch (parsed.data) {
     case Provider.Claude:
       return true;
     case Provider.Codex:

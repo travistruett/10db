@@ -47,22 +47,34 @@ const ENUM_RULE = {
  * files and for test files; `includes` over a list of harnesses and a harness compared with an `AgentTool`
  * are not caught here, and review checks them.
  */
-const HARNESS_COMPARISON_RULES = [
+const DECISION =
+  'docs/architecture/decisions/2026-12-07-a-project-chooses-the-harness-for-each-account-it-runs-on.md';
+const DAEMON_ADVICE = `Read HARNESS_TRAITS or switch exhaustively; see ${DECISION}.`;
+const UI_ADVICE = `Use HARNESS_LABEL, a DTO field or an exhaustive table; see ${DECISION}.`;
+
+/**
+ * The `Provider.X` comparison, with the advice for the code it is reported in.
+ * @param {string} advice
+ */
+const harnessComparisonRules = (advice) => [
   {
     selector: "BinaryExpression[operator=/^[!=]==?$/] > MemberExpression[object.name='Provider']",
-    message:
-      'Read HARNESS_TRAITS or switch exhaustively; see docs/architecture/decisions/2026-12-07-a-project-chooses-the-harness-for-each-account-it-runs-on.md.',
+    message: advice,
   },
 ];
+const HARNESS_COMPARISON_RULES = harnessComparisonRules(DAEMON_ADVICE);
+const UI_COMPARISON_RULES = harnessComparisonRules(UI_ADVICE);
 
 /** The same rule for the string literals: the desktop and the daemon name no harness in a comparison. */
-const HARNESS_LITERAL_RULES = [
+/** @param {string} advice */
+const harnessLiteralRules = (advice) => [
   {
     selector: 'BinaryExpression[operator=/^[!=]==?$/] > Literal[value=/^(claude|codex)$/]',
-    message:
-      'Read HARNESS_TRAITS or switch exhaustively; see docs/architecture/decisions/2026-12-07-a-project-chooses-the-harness-for-each-account-it-runs-on.md. A tool or binary name that is not a harness disables this line and says so.',
+    message: `${advice} A tool or binary name that is not a harness disables this line and says so.`,
   },
 ];
+const HARNESS_LITERAL_RULES = harnessLiteralRules(DAEMON_ADVICE);
+const UI_LITERAL_RULES = harnessLiteralRules(UI_ADVICE);
 
 /** The daemon's `fetch` ban (the outbound module is the one place that may call it). */
 const globalFetchRules = [
@@ -127,7 +139,7 @@ export default defineConfig(
           ],
         },
       ],
-      'no-restricted-syntax': ['error', ENUM_RULE, ...HARNESS_COMPARISON_RULES],
+      'no-restricted-syntax': ['error', ENUM_RULE, ...UI_COMPARISON_RULES],
     },
   },
   {
@@ -167,12 +179,7 @@ export default defineConfig(
           ],
         },
       ],
-      'no-restricted-syntax': [
-        'error',
-        ENUM_RULE,
-        ...HARNESS_COMPARISON_RULES,
-        ...HARNESS_LITERAL_RULES,
-      ],
+      'no-restricted-syntax': ['error', ENUM_RULE, ...UI_COMPARISON_RULES, ...UI_LITERAL_RULES],
     },
   },
   {
@@ -185,7 +192,7 @@ export default defineConfig(
       'no-restricted-syntax': [
         'error',
         ENUM_RULE,
-        ...HARNESS_COMPARISON_RULES,
+        ...UI_COMPARISON_RULES,
         ...[
           'BinaryExpression[operator=/^[!=]==?$/] > Literal[value=/^(claude|codex)$/]',
           'SwitchCase > Literal.test[value=/^(claude|codex)$/]',
@@ -210,8 +217,8 @@ export default defineConfig(
         'error',
         // Repeated: a later block replaces a rule's options rather than merging them.
         ENUM_RULE,
-        ...HARNESS_COMPARISON_RULES,
-        ...HARNESS_LITERAL_RULES,
+        ...UI_COMPARISON_RULES,
+        ...UI_LITERAL_RULES,
         ...[
           'Property[key.name=/^on(Success|Settled)$/] > ArrowFunctionExpression[expression=true]',
           'Property[key.name=/^on(Success|Settled)$/] > :function[async=true]',

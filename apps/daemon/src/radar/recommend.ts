@@ -166,7 +166,9 @@ const isManifest = (file: string): boolean => {
 const AGENT_RELEASES = {
   [Provider.Claude]: { displayName: 'Claude Code', repository: 'anthropics/claude-code' },
   [Provider.Codex]: { displayName: 'Codex', repository: 'openai/codex' },
-} as const;
+} as const satisfies Readonly<
+  Record<Provider, { readonly displayName: string; readonly repository: string }>
+>;
 
 export interface RecommendInput {
   readonly project: string;

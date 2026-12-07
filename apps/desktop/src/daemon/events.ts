@@ -196,7 +196,7 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
     reportKeys.all,
   ],
   // An account pause moves workstreams, which send their own events.
-  account: [accountKeys.all, modelKeys.all],
+  account: [accountKeys.all, modelKeys.all, trustKeys.signIns],
   // A card opening or closing names the runs it targets (`workstreamIds`), which are patched in the run lists.
   inbox: [
     queryKeys.inbox,

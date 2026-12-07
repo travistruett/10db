@@ -60,7 +60,7 @@ export function ConnectServiceButton({
   // A page the app opens is on the host; a terminal sign-in is that Mac's terminal.
   const opensOn = host !== null && opens === McpSignInOpens.App ? host : null;
   // A remote window says where a sign-in opens before it starts, so it waits to know how the account signs in.
-  const kindUnknown = host !== null && opens === undefined;
+  const opensUnknown = host !== null && opens === undefined;
 
   // A Codex account is done once its sign-in is; the daemon has run the service's follow-on by then.
   const done =
@@ -178,7 +178,7 @@ export function ConnectServiceButton({
         <Button
           size="compact-sm"
           loading={connect.isPending}
-          disabled={kindUnknown}
+          disabled={opensUnknown}
           onClick={press}
         >
           {connect.isError ? 'Try Again' : `Connect ${label}`}
