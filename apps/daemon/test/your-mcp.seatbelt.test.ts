@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { mintId } from '@10db/contracts';
+import { mintId, Provider } from '@10db/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createGit } from '../src/git';
@@ -75,6 +75,7 @@ describe.skipIf(!SEATBELT)("a builder's MCP server beside a lane (Seatbelt)", ()
       },
       env: { PATH: '/usr/bin:/bin', HOME: home },
       rules: [],
+      provider: Provider.Claude,
       resumeProviderSessionId: null,
       configDir: join(home, '.claude'),
       checkouts: [realpathSync(repo.path)],

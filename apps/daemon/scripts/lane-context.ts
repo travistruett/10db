@@ -18,7 +18,14 @@ import {
   type Options,
   type SDKControlGetContextUsageResponse,
 } from '@anthropic-ai/claude-agent-sdk';
-import { McpToolInputs, McpToolName, mintId, StepRole, TRUST_DEFAULTS } from '@10db/contracts';
+import {
+  McpToolInputs,
+  McpToolName,
+  mintId,
+  Provider,
+  StepRole,
+  TRUST_DEFAULTS,
+} from '@10db/contracts';
 import { serve } from '@hono/node-server';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
@@ -507,6 +514,7 @@ async function main(): Promise<void> {
       },
       env: processEnv(),
       rules: [],
+      provider: Provider.Claude,
       resumeProviderSessionId: null,
       configDir: join(home, '.claude'),
       // Every worktree of this repo, as a real lane on it sees them, so denyWrite counts as it would there.

@@ -278,3 +278,5 @@ changing`, or the three above); `shootNow`, the sign-in check and design checks 
   passes `scanOutbound` first. Files are named `<sha256>.png` or `.gif` (`storedPictureFile` finds either).
 - `kept-route.ts`'s `landedRoute(appUrl, url, areaRoutes)` is what counts a story step as landed: the app's own
   origin and a page area's route (`keptRoute`), else null. The player calls it after every step and for every `goto`.
+
+- `before-rule.ts`'s `WRITING_TOOLS` holds both harnesses' write-tool names (Claude Code's writers and `Bash`; Codex's `command` and `apply_patch`). A harness whose transcript names no write tools (`reportsWriteTools` false in `HARNESS_TRAITS`) is counted by its sessions' starts instead (`listTaskSessionStarts`).

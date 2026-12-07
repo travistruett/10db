@@ -395,6 +395,7 @@ import {
   type Launcher,
   type SessionLaunch,
   accountAgentOf,
+  HARNESS_TRAITS,
 } from '../environment';
 import { createPassGitSession, type Git } from '../git';
 import { unassumedQuestionOf } from '../assumptions';
@@ -4357,7 +4358,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     // blocks while they fit the account's limits and what the thread's budget has left.
     // A Codex lane can open no stored picture by its path (its guard refuses `view_image`, its
     // sandbox the data directory), so Codex is sent every picture as its file, every time.
-    const readsPictureFiles = provider === Provider.Codex;
+    const readsPictureFiles = HARNESS_TRAITS[provider].picturesAsFiles;
     const feedback = action.kind === 'feedback' ? getTaskMessageRow(db, action.messageId) : null;
     // The builder writes to the task's implementer: only an implement step's sessions are handed what
     // an earlier session was handed and no turn took (§12).
@@ -4546,7 +4547,9 @@ export function createRunner(opts: RunnerOptions): Runner {
               recordStacks(ctx, id, stacks);
             });
           },
-          ...(agent.harness === Provider.Codex ? { tempRoot: opts.codexLaneTempRoot } : {}),
+          ...(HARNESS_TRAITS[agent.harness].ownTempRoot
+            ? { tempRoot: opts.codexLaneTempRoot }
+            : {}),
         });
       } catch (error) {
         releaseStart();
@@ -4993,8 +4996,8 @@ export function createRunner(opts: RunnerOptions): Runner {
         personaName: step.personaName,
         instructions: setupPass === null ? (persona?.instructions ?? null) : null,
         skills,
-        // A Codex session has no plugin to load a skill from.
-        ...(provider === Provider.Codex
+        // A session with no plugin to load a skill from is handed the skill bodies.
+        ...(HARNESS_TRAITS[provider].skills === 'inline'
           ? {
               skillBodies: skills.flatMap((name) => {
                 const body = opts.skillBody(name);
@@ -5428,7 +5431,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       // Codex's code mode answers a script text only, so the pictures a tool returned reach its model as a
       // message steered into the turn instead. The message carries 10db's own caption, never the tool's text:
       // that text can hold what a page or file says, and it already reaches the model as the tool's result.
-      ...(provider === Provider.Codex
+      ...(HARNESS_TRAITS[provider].steersToolImages
         ? {
             showImages: (shown: ToolImages) => {
               if (shown.images.length > 0)
@@ -6154,10 +6157,9 @@ export function createRunner(opts: RunnerOptions): Runner {
             if (st.continuation && !st.reorientWritten) {
               if (isReorientAct(event.call, capability)) {
                 st.reorientWritten = true;
-                const reorientCalls =
-                  provider === Provider.Codex
-                    ? st.toolCalls
-                    : Math.max(0, (st.usage?.calls ?? 1) - 1);
+                const reorientCalls = HARNESS_TRAITS[provider].usageReportsCalls
+                  ? Math.max(0, (st.usage?.calls ?? 1) - 1)
+                  : st.toolCalls;
                 const reorientMs = Math.max(0, opts.clock.now().getTime() - st.startedMs);
                 opts.state.write((ctx) => {
                   updateSessionUsage(ctx, session.id, { reorientCalls, reorientMs });

@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { mintId } from '@10db/contracts';
+import { mintId, Provider } from '@10db/contracts';
 import { createGit } from '../src/git';
 import { createLaneSandbox, type SandboxedMcpServer, type StdioMcpServer } from '../src/sandbox';
 import { createTempRepo, FAKE_SRT } from './fixtures';
@@ -46,6 +46,7 @@ export async function sandboxedMcpServer(
       },
       env: { PATH: '/usr/bin:/bin', HOME: home },
       rules: [],
+      provider: Provider.Claude,
       resumeProviderSessionId: null,
       configDir: join(home, '.claude'),
       checkouts: [repo.path],

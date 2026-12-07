@@ -7,3 +7,5 @@
 - `expected-write.ts` builds a replace_all edit's result only up to `EXPECTED_WRITE_MAX_CHARS`; past it the call
   gets no allowed-write hash, so its card excuses no write.
 - `permissions/network-hosts.ts` is the builder's way to allow a project's hosts ahead of a card: the same project-wide `SandboxNetworkAccess` rules, checked through `storableRule`, and refusing loopback and over-broad patterns (`decisions/2026-10-29-project-network-hosts.md`).
+
+- `rules.ts`'s `WRITE_TOOLS` holds Claude Code's tool names; a Codex edit reaches the broker as one `Edit` per hunk. A new harness maps its edits to these names or adds its own.

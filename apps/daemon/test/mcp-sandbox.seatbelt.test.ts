@@ -13,7 +13,7 @@ import { createServer, type Server } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { mintId } from '@10db/contracts';
+import { mintId, Provider } from '@10db/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createGit } from '../src/git';
@@ -193,6 +193,7 @@ describe.skipIf(!SEATBELT)('a repo stdio MCP server under the sandbox (Seatbelt)
       },
       env: sessionEnv(),
       rules: [],
+      provider: Provider.Claude,
       resumeProviderSessionId: null,
       configDir: join(homedir(), '.claude'),
       checkouts: [checkout],

@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve as resolvePath } from 'node:path';
+import type { Provider } from '@10db/contracts';
 import {
   ConversationItemKind,
   EventType,
@@ -7,11 +8,11 @@ import {
   ShapeMessageKind,
   ShapeOrigin,
   parseItemBody,
-  Provider,
   ShapeFileKind,
   type ConversationFileId,
   type ShapeId,
 } from '@10db/contracts';
+import { HARNESS_TRAITS } from '../environment';
 import {
   getItem,
   getShape,
@@ -243,7 +244,7 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
    * PDF's text, or a note when 10db found none (a scan).
    */
   const pdfLine = (file: ShapeFileRow, provider: Provider): string => {
-    if (provider !== Provider.Codex) return `[file] ${file.storedPath} (${file.name})`;
+    if (HARNESS_TRAITS[provider].readsRawPdf) return `[file] ${file.storedPath} (${file.name})`;
     const textPath = pdfTextPath(file.storedPath);
     if (existsSync(textPath))
       return `[file] ${textPath} (${file.name}: the PDF's text; Codex can't read a PDF)`;
