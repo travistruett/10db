@@ -12,17 +12,22 @@ export function FindingPills({
 }) {
   if (act === 0 && tryCount === 0)
     return (
-      <Badge size="xs" variant="light" color="gray" tt="none">
+      <Badge size="sm" variant="light" color="gray" tt="none">
         {empty}
       </Badge>
     );
   return (
     <Group gap={6} wrap="nowrap">
       {act === 0 ? null : (
-        <Badge size="xs" variant="light" color="orange" tt="none">{`Act ${String(act)}`}</Badge>
+        <Badge size="sm" variant="light" color="blue" tt="none">{`Act ${String(act)}`}</Badge>
       )}
       {tryCount === 0 ? null : (
-        <Badge size="xs" variant="light" color="blue" tt="none">{`Try ${String(tryCount)}`}</Badge>
+        <Badge
+          size="sm"
+          variant="outline"
+          color="blue"
+          tt="none"
+        >{`Try ${String(tryCount)}`}</Badge>
       )}
     </Group>
   );
