@@ -381,14 +381,20 @@ describe('crossesLimit', () => {
     expect(seen).toEqual([]);
   });
 
-  it('an input over 12 000 characters is a limit with no name, with no model call', async () => {
-    const heredoc = `cat > f <<'EOF'\n${'x'.repeat(13_000)}\nEOF`;
-    expect(await ask({ call: call('Bash', { command: heredoc }) })).toEqual({
+  it('the model reads every segment of a chain, and an input over 12 000 characters is a limit with no name, with no model call', async () => {
+    const chain = 'ls src && cat src/a.ts && vercel deploy --prod';
+    await ask({ call: call('Bash', { command: chain }) });
+    expect(seen[0]?.body['state']).toMatchObject({ call: { input: { command: chain } } });
+
+    seen = [];
+    // A chain is never cut to fit: its last segment would go unread.
+    const long = `ls src && echo ${'x'.repeat(13_000)} && vercel deploy --prod`;
+    expect(await ask({ call: call('Bash', { command: long }) })).toEqual({
       kind: 'limit',
       at: { limit: null, reason: "Too long for 10db's judge to read whole" },
     });
     expect(seen).toEqual([]);
-    expect(logged()).toEqual([]);
+    expect(logged()).toHaveLength(1);
   });
 });
 
