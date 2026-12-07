@@ -59,6 +59,10 @@ export function SettingsSearchResults({
       active={i === active}
       py={4}
       styles={{ label: { fontSize: 13 }, description: { fontSize: 11 } }}
+      // Pressing a result keeps focus in the search box, so nothing re-renders between the press and the click.
+      onMouseDown={(event) => {
+        event.preventDefault();
+      }}
       onClick={() => {
         onOpen(hit);
       }}

@@ -33,7 +33,11 @@ function turnsIn(shapes: MidSession['shapes']): string {
 }
 
 /** The running steps by name; by count when the daemon names none of those it counts. */
-function stepsClause(names: MidSession['steps'], counted: number): string | null {
+function stepsClause(names: MidSession['steps'], counted: number, named: boolean): string | null {
+  if (!named) {
+    const n = Math.max(names.length, counted);
+    return n > 0 ? count(n, 'running step', 'running steps') : null;
+  }
   if (names.length === 0)
     return counted > 0 ? count(counted, 'running step', 'running steps') : null;
   const shown = names.slice(0, STEPS_SHOWN).map((name) => `“${name}”`);
@@ -47,10 +51,10 @@ function stepsClause(names: MidSession['steps'], counted: number): string | null
  * lanes and gates are running steps, the ones the Board shows; a batch being cut or shipped, a
  * delivery job and a shaping turn are counted in `working` too and each is named for what it is.
  */
-function workClauses(midSession: MidSession): string[] {
+function workClauses(midSession: MidSession, named = true): string[] {
   const { working, steps, batches, jobs, shapes } = midSession;
   return [
-    stepsClause(steps, working - batches - jobs - shapes.length),
+    stepsClause(steps, working - batches - jobs - shapes.length, named),
     batches > 0
       ? count(batches, 'batch being cut or shipped', 'batches being cut or shipped')
       : null,
@@ -64,9 +68,9 @@ function workClauses(midSession: MidSession): string[] {
  * finish, each kind by name (running steps, batches, delivery jobs, shaping turns), and the lanes
  * parked on a card, which hold it only until the drain begins.
  */
-export function updateWaitsFor(data: SelfUpdateStatusDto): string {
+export function updateWaitsFor(data: SelfUpdateStatusDto, named = true): string {
   const { waitingOnCard, shapes } = data.midSession;
-  const work = workClauses(data.midSession);
+  const work = workClauses(data.midSession, named);
   if (data.draining) {
     let running: string;
     if (work.length === 0) running = 'Nothing is left running, so it installs on the next check.';
