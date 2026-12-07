@@ -8,6 +8,7 @@ import {
   PullRequestState,
   WorkstreamId,
   WorkstreamState,
+  type BatchDto,
   type BatchId,
   type ProjectDto,
   type ProjectId,
@@ -40,12 +41,14 @@ import { ghDown } from './pr-watch';
 
 /**
  * Deletes the local branch of every shipped task whose pull request merged, in each pull request
- * project. The branch goes only when GitHub says what the pull request's head was and the local
- * tip is that commit or one behind it, so a branch holding a commit the pull request never
- * carried stays. A branch checked out in the main checkout or a worktree stays too, and the next
- * run tries again. A gh failure ends the run: every later read would fail the same way. Any other
- * failure is about one branch: it is logged and the branches after it are still swept. It never
- * rejects, and git is only asked when some merged task still has its branch.
+ * project. The branch goes once GitHub says what the pull request's head was: outright when the
+ * local tip is that commit or one behind it, and otherwise after the tip is kept at the batch's
+ * abandoned ref, with a notice, so commits the pull request never carried are not lost. A branch
+ * checked out in the main checkout or a worktree stays, and the next run tries again; one whose
+ * head cannot be had stays too. Why a branch stays is logged once. A gh failure ends the run: every
+ * later read would fail the same way. Any other failure is about one branch: it is logged and the
+ * branches after it are still swept. It never rejects, and git is only asked when some merged task
+ * still has its branch.
  */
 export async function removeMergedBranches(
   ctx: DeliveryContext,
@@ -74,17 +77,16 @@ export async function removeMergedBranches(
         if (branch === null || repo === null || prUrl === null || !local.has(branch)) continue;
         if (signal.aborted) return;
         try {
-          await sweepOne(ctx, project.repoPath, { id: batch.id, branch, repo, prUrl }, signal);
+          await sweepOne(ctx, project.repoPath, { ...batch, branch, repo, prUrl }, signal);
         } catch (error) {
           if (stopped(signal)) return;
           // gh being down fails every later read the same way: end the run, as before.
           if (ghDown(error)) throw error;
           // Anything else is about this branch alone, and must not hold back the ones after it: the
           // oldest merged branch would otherwise block every other for ever.
-          ctx.logger.warn(
-            { batchId: batch.id, branch, err: detailOf(error) },
-            'merged branch not swept',
-          );
+          const err = detailOf(error);
+          if (unsaid(ctx, batch.id, null, err))
+            ctx.logger.warn({ batchId: batch.id, branch, err }, 'merged branch not swept');
         }
       }
     } catch (error) {
@@ -119,30 +121,95 @@ async function mergedHead(
   return head;
 }
 
+/** Why a merged task's branch stays, beyond git having it checked out. */
+const BranchStays = {
+  HeadNotFetched: "the pull request's head could not be fetched",
+  TipNotKept: 'its tip could not be kept under refs/10db/',
+  NotDeleted: 'git would not delete it: it moved, or a ref is locked',
+} as const;
+
+/** What was last said of a merged branch that stays. */
+interface Said {
+  readonly tip: string | null;
+  readonly why: string;
+}
+
+/** What was said of each merged branch that stays, by batch, for each `gh`. A restart says it again. */
+const saidOfBranches = new WeakMap<DeliveryContext['gh'], Map<BatchId, Said>>();
+
+/** Whether this tip or reason has not been said of the batch's branch yet; it counts as said now. */
+function unsaid(ctx: DeliveryContext, id: BatchId, tip: string | null, why: string): boolean {
+  const said = saidOfBranches.get(ctx.gh) ?? new Map<BatchId, Said>();
+  saidOfBranches.set(ctx.gh, said);
+  const last = said.get(id);
+  said.set(id, { tip, why });
+  return last?.tip !== tip || last.why !== why;
+}
+
 /**
- * Deletes one merged task's branch if the pull request's head, as GitHub reports it now, carries
- * everything the branch holds. A head this repository lacks (a commit GitHub made, such as a branch
- * update) is fetched first; when it can't be had, the branch stays, since nothing says what the
- * branch holds beyond it.
+ * Deletes one merged task's branch. When the pull request's head, as GitHub reports it now, carries
+ * everything the branch holds, it just goes; when it does not, the tip is kept at the batch's
+ * abandoned ref first and a notice says how to bring it back. A head this repository lacks (a commit
+ * GitHub made, such as a branch update) is fetched first; when it can't be had, the branch stays,
+ * since nothing says what the branch holds beyond it, and it is not fetched again until the branch
+ * moves.
  */
 async function sweepOne(
   ctx: DeliveryContext,
   repoPath: string,
-  batch: { id: BatchId; branch: string; repo: string; prUrl: string },
+  batch: BatchDto & { branch: string; repo: string; prUrl: string },
   signal: AbortSignal,
 ): Promise<void> {
   const { branch } = batch;
   const head = await mergedHead(ctx, batch, signal);
   if (head === null) return;
+  const tip = await ctx.git.branchTip(repoPath, branch);
+  const last = saidOfBranches.get(ctx.gh)?.get(batch.id);
+  if (
+    last?.why === BranchStays.HeadNotFetched &&
+    last.tip === tip &&
+    !(await ctx.git.hasCommit(repoPath, head))
+  )
+    return;
   const memo: { known?: Promise<boolean> } = {};
   const headHere = (): Promise<boolean> => (memo.known ??= haveCommit(ctx, repoPath, head, signal));
-  const removal = await removeBranch(
-    ctx.git,
-    repoPath,
-    branch,
-    async (tip) => tip === head || ((await headHere()) && ctx.git.isAncestor(repoPath, tip, head)),
-  );
-  ctx.logger.info({ batchId: batch.id, branch, removal: removal.kind }, 'merged branch swept');
+  // `removeBranch` asks about the branch's tip first, then about its remote-tracking ref's, which
+  // goes only when the head carries it: the tip alone is kept.
+  const seen: { tip: string | null; kept: string | null; why: string } = {
+    tip: null,
+    kept: null,
+    why: BranchStays.NotDeleted,
+  };
+  const removal = await removeBranch(ctx.git, repoPath, branch, async (sha) => {
+    const first = seen.tip === null;
+    if (first) seen.tip = sha;
+    if (sha === head) return true;
+    if (!(await headHere())) {
+      if (first) seen.why = BranchStays.HeadNotFetched;
+      return false;
+    }
+    if (await ctx.git.isAncestor(repoPath, sha, head)) return true;
+    if (!first) return false;
+    seen.kept = await keepTip(ctx.git, repoPath, [abandonedRef(batch.id)], sha);
+    if (seen.kept === null) seen.why = BranchStays.TipNotKept;
+    return seen.kept !== null;
+  });
+  if (removal.kind === 'absent' || removal.kind === 'foreign') return;
+  if (removal.kind === 'removed') {
+    ctx.logger.info(
+      { batchId: batch.id, branch, removal: removal.kind, tip: seen.tip, kept: seen.kept },
+      'merged branch swept',
+    );
+    if (seen.kept !== null)
+      post(ctx.inbox, batch.projectId, branchCards.mergedBranchDeleted(batch, seen.kept));
+    return;
+  }
+  const why = removal.kind === 'checked_out' ? `it is checked out in ${removal.path}` : seen.why;
+  if (unsaid(ctx, batch.id, tip, why))
+    ctx.logger.info(
+      { batchId: batch.id, branch, removal: removal.kind, why },
+      'merged branch kept',
+    );
 }
 
 /** Whether `repoPath` holds commit `sha`, fetching it from origin once if it does not. */
