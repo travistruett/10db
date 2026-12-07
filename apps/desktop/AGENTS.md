@@ -134,6 +134,9 @@ Read the ones for what you touch, and write a view's notes there, not here. This
   placeholders shaped like what is coming (a table with its real headings, rows, fields, a log, cards), after 300 ms,
   never a lone spinner. A spinner stays only for work in progress that labels an action. A screen with a shape of its
   own keeps its skeleton beside its view and reuses the real component's constants, as `board-skeleton.tsx` does.
+  A view never shifts as its data loads: a region that loads holds its final size with a skeleton shaped like
+  its content, and a banner or row that arrives late has a slot of its own height from the start, so nothing
+  under it moves (Settings › Overview's rows and summary strip are the pattern).
   `src/shell/count-badge.tsx` is every count: muted, or `tone` attention, in the theme's primary colour, when it
   needs the builder.
 - Factory and preview: the installed release app is the factory; it manages the 10db repo and runs its tasks.
