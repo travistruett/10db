@@ -1338,6 +1338,41 @@ describe('a shipped pull request that conflicts with its base', () => {
     );
   });
 
+  it("names the conflicting files, and why 10db's own copy is still held, when the failed session's copy could not be removed", async () => {
+    const batch = await shippedWith('README.md', '# ours\n');
+    const branch = batch.branch ?? '';
+    h.teammatePush('main', 'README.md', '# theirs\n');
+    conflicts(batch);
+    const fixes = (): BatchDto[] =>
+      listBatches(h.store.db, { projectId: h.project.id }).filter((b) => b.ciFixOf === batch.id);
+    await catchUp(batch);
+    const failed = h.only(fixes());
+    // Its session leaves a file uncommitted and fails; with the saving rule asking, its copy stays.
+    const copy = pathOf(getBatch(h.store.db, failed.id));
+    h.askBeforeSaving();
+    writeFileSync(join(copy, 'notes.txt'), 'half done\n');
+    h.settle(h.only(listWorkstreams(h.store.db, { batchId: failed.id })).id, 'FAILED');
+    await catchUp(batch);
+
+    // Someone pushes to the pull request, and main moves into a conflict in a second file.
+    h.teammatePush(branch, 'src/other.ts', 'export const mine = 1;\n');
+    h.teammatePush('main', 'src/other.ts', 'export const theirs = 1;\n');
+    conflicts(batch);
+    h.shipClock.advance(31 * 60_000);
+
+    await catchUp(batch);
+
+    const card = h.only(h.cards().filter((c) => c.title.includes('conflicts with main')));
+    // The files as they conflict now, not those the failed session was given.
+    expect(card.body).toContain('README.md');
+    expect(card.body).toContain('src/other.ts');
+    expect(card.body).toContain(copy);
+    expect(card.body).toContain('uncommitted changes');
+    expect(card.body).toContain('notes.txt');
+    expect(readFileSync(join(copy, 'notes.txt'), 'utf8')).toBe('half done\n');
+    expect(fixes()).toHaveLength(1);
+  });
+
   it("names only the builder's commit, and 10db's own unpushed merge as 10db's, in the kept worktree", async () => {
     const batch = await shippedWith('src/index.ts', BOTH.mine, { keepWorktree: true });
     const kept = batch.worktreePath ?? '';

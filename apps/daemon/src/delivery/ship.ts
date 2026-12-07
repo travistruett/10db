@@ -119,6 +119,7 @@ import {
 import { fixesOf, resolvesOf } from './ci-stop';
 import { createCopyLanding } from './copy-landing';
 import { retireCopy } from './copy-retire';
+import { heldCopyStop } from './held-copy';
 import { copyLandingCards, withdrawWaitCards } from './copy-landing-cards';
 import { resetCopyJournal } from './copy-reset';
 import {
@@ -239,7 +240,7 @@ import { readPrTemplate } from './pr-template';
 import { autoTestBudgetLine, TEST_BUDGET_SCRIPT } from './test-budget-reason';
 import { ensureHeldCards, watchpointHoldOf } from './watchpoint-hold';
 import { removeComposeStacks } from './compose-stack-removal';
-import { retireWorktree } from './worktree-cleanup';
+import { FINISHED, retireWorktree } from './worktree-cleanup';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 import { ensureWorktreeWhole, reopenWorktreeBatch } from './worktree-repair';
 
@@ -3265,10 +3266,18 @@ export function createShipper(deps: ShipperDeps): Shipper {
       if (holder !== null && !kept) {
         // A CI fix of this pull request that still runs lets go of the branch when it ends: asked
         // again next round. Until then the pull request says it conflicts, as no card does yet.
-        if (heldByRunningFix(batch, holder)) {
+        const fix = fixHolding(batch, holder);
+        if (fix !== undefined && fixStillRuns(fix)) {
           if (cause !== 'conflict') return;
           lastCatchUp.delete(batchId);
           showWaiting(batchId);
+          return;
+        }
+        // An ended fix's copy that was kept: the card still names what conflicts, and says why it is there.
+        const ended = fix !== undefined && FINISHED.includes(fix.state);
+        if (ended && cause === 'conflict' && status.headSha !== null) {
+          const held = { fix, path: holder, head: status.headSha };
+          stop(await heldCopyStop(deps, batch, held, signal));
           return;
         }
         stop({
@@ -3591,17 +3600,14 @@ export function createShipper(deps: ShipperDeps): Shipper {
   }
 
   /**
-   * True when `holder` is the worktree of a CI fix or a resolve step of this batch's pull request
-   * that is still running. Any other holder, such as one that failed and kept its worktree, does not
-   * let go of the branch by itself, so waiting for it would hide that the pull request conflicts.
+   * The CI fix or resolve step of this batch's pull request whose worktree is `holder`. Only one
+   * that still runs lets go of the branch by itself, so waiting for any other, such as one that failed
+   * and kept its worktree, would hide that the pull request conflicts.
    */
-  function heldByRunningFix(batch: BatchDto, holder: string): boolean {
+  function fixHolding(batch: BatchDto, holder: string): BatchDto | undefined {
     const where = comparablePath(holder);
-    return fixesOf(db, batch).some(
-      (fix) =>
-        fix.worktreePath !== null &&
-        fixStillRuns(fix) &&
-        samePath(comparablePath(fix.worktreePath), where),
+    return fixesOf(db, batch).find(
+      (fix) => fix.worktreePath !== null && samePath(comparablePath(fix.worktreePath), where),
     );
   }
 

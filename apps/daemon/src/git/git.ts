@@ -789,6 +789,11 @@ export interface Git extends ChatGit {
    */
   mergedCommit(input: MergedCommitInput): Promise<string | null>;
   /**
+   * The files that conflict when `theirs` is merged into `ours`, sorted; none when git merges them
+   * cleanly. Writes objects only: no file, index, ref or branch is touched.
+   */
+  conflictingPaths(repo: string, ours: string, theirs: string): Promise<string[]>;
+  /**
    * The files among `paths` whose committed content at `rev` (HEAD unless named) holds conflict
    * markers (a line opening with seven `<` and one with seven `>`): those a merge left with
    * `resolve.leaveMarkers` that nobody had resolved by then. A path `rev` lacks, or that isn't small
@@ -2796,6 +2801,15 @@ export function createGit(opts: GitOptions = {}): Git {
       await git(c, ['update-ref', '--no-deref', '-m', '10db: kept merge', input.ref, sha]);
       return sha;
     });
+  }
+
+  async function conflictingPaths(repo: string, ours: string, theirs: string): Promise<string[]> {
+    const c = await pinned(repo);
+    const from = await revParse(c, `${ours}^{commit}`);
+    const into = await revParse(c, `${theirs}^{commit}`);
+    if (from === null || into === null)
+      throw new InvalidError(`${from === null ? ours : theirs} names no commit`);
+    return (await mergeTree(c, from, into)).conflicted;
   }
 
   async function keepWork(input: KeepWorkInput): Promise<KeptCommit> {
@@ -5377,6 +5391,7 @@ export function createGit(opts: GitOptions = {}): Git {
     finishPromotion,
     revertCommits,
     mergedCommit,
+    conflictingPaths,
     keepWork,
     keepReview,
     pageChanges,
