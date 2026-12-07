@@ -28,6 +28,7 @@ import type { NoulQuestion } from './noul-questions';
 import type { BedrockClientFactory } from './bedrock';
 import { isTypeSafeModel, ModelApi, modelApi, optionsText } from './openrouter';
 import { NO_DECISION_CREDENTIAL, secretsOf, type JudgeCredential } from './credential';
+import { JudgeTransientError } from './transient';
 import type { JudgeCallHealth } from './outage';
 import {
   parseSessionChoice,
@@ -120,6 +121,8 @@ export type JudgeAnswer =
       readonly kind: 'fallback';
       readonly reason: 'off' | 'no_key' | 'timeout' | 'error' | 'stopped';
       readonly detail: string;
+      /** The last try's error may clear on its own (HTTP 408, 429 or 5xx, a dropped connection). */
+      readonly transient?: true;
       readonly callId: JudgeCallId;
     };
 
@@ -136,6 +139,11 @@ export interface AssessRequest {
   readonly timeoutMs?: number;
   /** Who waits on the call; attended when absent. */
   readonly budget?: JudgeBudget;
+  /**
+   * Tries for a call that may be asked again after a timeout or a transient error, all of them within `withinMs`
+   * of the first; the budget's own tries, with no shared deadline, when absent.
+   */
+  readonly retry?: JudgeRetry;
   /**
    * A second opinion: its failures are its own, so they neither raise the judge's outage card nor show as the
    * account falling back to rules.
@@ -275,7 +283,27 @@ type Bounded<T> =
       readonly reason: 'timeout' | 'error' | 'stopped';
       readonly detail: string;
       readonly latencyMs: number;
+      /** Set for an error that may clear on its own, with the wait the provider asked for. */
+      readonly transient?: Transient;
     };
+
+/** An error worth another try, and the wait its provider asked for (null: none). */
+interface Transient {
+  readonly retryAfterMs: number | null;
+}
+
+/** How many tries a call makes, and the deadline they share. */
+export interface JudgeRetry {
+  readonly attempts: number;
+  readonly withinMs: number;
+}
+
+/** The wait before trying again after a transient error with no Retry-After, doubled each try. */
+export const RETRY_BACKOFF_MS = 1_000;
+/** The longest Retry-After waited for: a provider asking for longer is down for this call. */
+const RETRY_AFTER_MAX_MS = 10_000;
+/** The least time worth a try: a deadline nearer than this ends the tries. */
+const RETRY_MIN_TRY_MS = 1_000;
 
 const FALLBACK_OUTCOME = {
   off: 'fallback_off',
@@ -301,6 +329,7 @@ type Attempt<T> =
       readonly detail: string;
       readonly latencyMs: number | null;
       readonly accountKind: TriedOn;
+      readonly transient?: Transient;
     };
 
 const TEST_STATE =
@@ -434,6 +463,41 @@ export function createJudge(deps: JudgeDeps): JudgeService {
   }
 
   /**
+   * How long to wait before another try of a failed one, the `tries`th: none after a timeout, the provider's
+   * Retry-After or a doubling backoff after a transient error; null when another try would fail the same way or
+   * the provider asked for longer than `RETRY_AFTER_MAX_MS`.
+   */
+  function retryWait(
+    failed: { readonly reason: string; readonly transient?: Transient },
+    tries: number,
+  ): number | null {
+    if (failed.reason === 'timeout') return 0;
+    if (failed.reason !== 'error' || failed.transient === undefined) return null;
+    const asked = failed.transient.retryAfterMs;
+    if (asked === null) return RETRY_BACKOFF_MS * 2 ** (tries - 1);
+    return asked > RETRY_AFTER_MAX_MS ? null : asked;
+  }
+
+  /** Waits `ms` on the injected clock; false when the caller's signal stopped the wait. */
+  function pause(ms: number, signal: AbortSignal | undefined): Promise<boolean> {
+    return new Promise((resolve) => {
+      if (signal?.aborted === true) {
+        resolve(false);
+        return;
+      }
+      const onAbort = (): void => {
+        timer.cancel();
+        resolve(false);
+      };
+      const timer = deps.clock.setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve(true);
+      }, ms);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  /**
    * Runs `run` bounded by `timeoutMs` on the injected clock and by the caller's signal: a timeout, a stop by the
    * caller and an error each come back as a fallback, `errorText` giving an error's detail.
    */
@@ -475,7 +539,15 @@ export function createJudge(deps: JudgeDeps): JudgeService {
           detail: 'Stopped by a cancel or a shutdown',
           latencyMs: elapsed(),
         };
-      return { kind: 'fallback', reason: 'error', detail: errorText(error), latencyMs: elapsed() };
+      return {
+        kind: 'fallback',
+        reason: 'error',
+        detail: errorText(error),
+        latencyMs: elapsed(),
+        ...(error instanceof JudgeTransientError
+          ? { transient: { retryAfterMs: error.retryAfterMs } }
+          : {}),
+      };
     } finally {
       timer.cancel();
       callerSignal?.removeEventListener('abort', onCallerAbort);
@@ -545,6 +617,7 @@ export function createJudge(deps: JudgeDeps): JudgeService {
       readonly signal?: AbortSignal | undefined;
       readonly timeoutMs?: number | undefined;
       readonly budget?: JudgeBudget | undefined;
+      readonly retry?: JudgeRetry | undefined;
       readonly secondary?: boolean | undefined;
       readonly precedentId?: TrustPrecedentId | undefined;
       readonly programKey?: string | null | undefined;
@@ -587,10 +660,12 @@ export function createJudge(deps: JudgeDeps): JudgeService {
         reason: keyof typeof FALLBACK_OUTCOME,
         detail: string,
         latencyMs: number | null,
+        transient = false,
       ): Decided<T> => ({
         kind: 'fallback',
         reason,
         detail,
+        ...(transient ? { transient: true } : {}),
         callId: log({
           answer: null,
           confidence: null,
@@ -663,30 +738,33 @@ export function createJudge(deps: JudgeDeps): JudgeService {
       }
 
       const unattended = req.budget === JudgeBudget.Unattended;
-      const timeoutMs =
+      const tryMs =
         req.timeoutMs ??
         (unattended ? JUDGE_UNATTENDED_TIMEOUT_MS : (deps.timeoutMs ?? JUDGE_TIMEOUT_MS));
-      const maxAttempts = unattended ? JUDGE_UNATTENDED_ATTEMPTS : 1;
-      let result = await attempt(model, config.accountId, req, timeoutMs, send);
-      let waitedMs = result.latencyMs ?? 0;
-      // Only a slow answer is tried again: an error or a missing key would fail the same way.
-      while (
-        result.kind === 'fallback' &&
-        result.reason === 'timeout' &&
-        attempts < maxAttempts &&
-        req.signal?.aborted !== true
-      ) {
+      const maxAttempts = req.retry?.attempts ?? (unattended ? JUDGE_UNATTENDED_ATTEMPTS : 1);
+      const started = deps.clock.now().getTime();
+      const deadline = req.retry === undefined ? null : started + req.retry.withinMs;
+      const leftMs = (): number =>
+        deadline === null ? tryMs : Math.min(tryMs, deadline - deps.clock.now().getTime());
+      let result = await attempt(model, config.accountId, req, leftMs(), send);
+      // A slow answer and an error that may clear are tried again; any other would fail the same way.
+      while (result.kind === 'fallback' && attempts < maxAttempts && req.signal?.aborted !== true) {
+        const waitMs = retryWait(result, attempts);
+        if (waitMs === null) break;
+        if (deadline !== null && deadline - deps.clock.now().getTime() - waitMs < RETRY_MIN_TRY_MS)
+          break;
+        if (waitMs > 0 && !(await pause(waitMs, req.signal))) break;
         attempts += 1;
-        result = await attempt(model, config.accountId, req, timeoutMs, send);
-        waitedMs += result.latencyMs ?? 0;
+        result = await attempt(model, config.accountId, req, leftMs(), send);
       }
       if (attempts > 1) {
+        const waitedMs = deps.clock.now().getTime() - started;
         if (result.kind === 'answered') result = { ...result, latencyMs: waitedMs };
         else
           result = {
             ...result,
             latencyMs: waitedMs,
-            ...(result.reason === 'timeout'
+            ...(result.reason === 'timeout' || result.transient !== undefined
               ? { detail: `${result.detail} in ${String(attempts)} tries` }
               : {}),
           };
@@ -709,7 +787,12 @@ export function createJudge(deps: JudgeDeps): JudgeService {
             ...(req.taskId === undefined ? {} : { taskId: req.taskId }),
             ...(req.workstreamId === undefined ? {} : { workstreamId: req.workstreamId }),
           });
-        return fallback(result.reason, result.detail, result.latencyMs);
+        return fallback(
+          result.reason,
+          result.detail,
+          result.latencyMs,
+          result.transient !== undefined,
+        );
       }
       health({ kind: 'answered' });
       const callId = log({

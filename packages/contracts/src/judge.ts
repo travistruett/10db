@@ -10,7 +10,7 @@ export type JudgeBudget = (typeof JudgeBudget)[keyof typeof JudgeBudget];
 
 /** How long one try of an unattended call waits: long enough for a slow answer or a large prompt. */
 export const JUDGE_UNATTENDED_TIMEOUT_MS = 12_000;
-/** The tries an unattended call makes before today's rule applies; only a timeout is tried again. */
+/** The tries an unattended call makes before today's rule applies; a timeout or a transient error is tried again. */
 export const JUDGE_UNATTENDED_ATTEMPTS = 2;
 
 /** A routine decision the daemon can ask a fast model to make. */
