@@ -13,8 +13,10 @@ import {
   getLocalCopy,
   getProject,
   getPullRequestCopy,
+  passOfBatch,
   patchLocalCopy,
   retirePullRequestCopy,
+  skipPullRequestCopyTeardown,
   type PullRequestCopy,
 } from '@10db/db';
 import { BY_ANSWER, CardTier, decidedByBuilder } from '../inbox';
@@ -23,9 +25,11 @@ import { projectAtCheckout } from './checkout';
 import { withdraw, raise, type DeliveryContext } from './context';
 import { teardownRef } from './copy-refs';
 import { clearShipCheck } from './gate-fix';
+import { writeCopy as writePassCopy } from './pass-copy-write';
 import { removeScratch, SCRATCH_PREFIX } from './scratch-gate';
 import { FINISHED, retireWorktree } from './worktree-cleanup';
 import { worktreeLockReason } from './worktree-cut';
+import { withTeardownLock } from './worktree-lock';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 
 /** The ref that keeps a copy's teardown commit reachable (see `copy-refs.ts`). */
@@ -36,7 +40,7 @@ const teardownFoldKey = (batchId: BatchId): string => `copy-teardown:${batchId}`
 /** Read through a call so a stop that came during a run isn't narrowed away. */
 const stopped = (signal: AbortSignal): boolean => signal.aborted;
 
-/** The card for a teardown that did not succeed: what went wrong, and a Retry that runs `retireCopy` again. */
+/** The card for a teardown that did not succeed: what went wrong, a Retry, and Remove anyway. */
 function teardownFailed(batch: BatchDto, what: string): Card {
   return {
     tier: CardTier.Ask,
@@ -44,11 +48,32 @@ function teardownFailed(batch: BatchDto, what: string): Card {
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
     title: `The copy of "${batch.title}" was not cleaned up: its teardown did not finish`,
-    body: `10db kept the copy's worktree until the command that drops the copy's databases succeeds. The command must be safe to run again.\n\n${what}`,
+    body: `10db kept the copy's worktree until the command that drops the copy's databases succeeds. The command must be safe to run again. Remove anyway removes the copy without running it, and what it would drop stays.\n\n${what}`,
     foldKey: teardownFoldKey(batch.id),
     refresh: true,
     ...worktreeOffer({ kind: 'teardown', batchId: batch.id }, { batchId: batch.id }),
   };
+}
+
+/**
+ * Remove anyway: the copy forgets the commit its teardown was pinned at, so no later retirement runs
+ * it, and what the command would drop stays. It is written down rather than passed along because a
+ * worktree kept for its files is retired again from another card. Waits for a teardown that is running,
+ * and closes the card that one raised.
+ */
+export async function skipTeardown(ctx: DeliveryContext, batchId: BatchId): Promise<void> {
+  await withTeardownLock(batchId, () => {
+    const db = ctx.state.db;
+    const pass = passOfBatch(db, batchId);
+    const local = getLocalCopy(db, batchId);
+    ctx.state.write((w) => {
+      if (pass !== undefined) writePassCopy(w, pass.id, { teardownSha: null });
+      else if (local !== null) patchLocalCopy(w, batchId, { teardownSha: null });
+      else skipPullRequestCopyTeardown(w, batchId);
+    });
+    withdraw(ctx.state, ctx.inbox, getBatch(db, batchId).projectId, [teardownFoldKey(batchId)]);
+    return Promise.resolve();
+  });
 }
 
 /**
@@ -65,7 +90,11 @@ export async function retireCopy(
   batchId: BatchId,
   signal: AbortSignal,
 ): Promise<'retired' | 'failed'> {
-  if (signal.aborted) return 'failed';
+  if (signal.aborted) {
+    // A stop leaves a teardown to recovery; a pull-request copy with none to run still goes.
+    const prCopy = getPullRequestCopy(ctx.state.db, batchId);
+    if (prCopy === null || tearsDown(prCopy)) return 'failed';
+  }
   const batch = getBatch(ctx.state.db, batchId);
   try {
     return await retire(ctx, batch, signal);
@@ -211,7 +240,8 @@ async function tearDown(
 
 /**
  * Runs the pinned teardown in a scratch worktree of its commit; true when it exited 0 or there is nothing
- * to run. A failure raises the teardown card with its Retry. Throws what stopped it.
+ * to run. A failure raises the teardown card with its Retry. Throws what stopped it. One runs at a time
+ * per batch, whoever asks; a caller stopped while it waited runs nothing.
  */
 export async function runPinnedTeardown(
   ctx: DeliveryContext,
@@ -220,6 +250,17 @@ export async function runPinnedTeardown(
   signal: AbortSignal,
 ): Promise<boolean> {
   if (!tearsDown(copy)) return true;
+  return withTeardownLock(batch.id, () =>
+    stopped(signal) ? Promise.resolve(false) : runTeardown(ctx, batch, copy, signal),
+  );
+}
+
+async function runTeardown(
+  ctx: DeliveryContext,
+  batch: BatchDto,
+  copy: PinnedTeardown,
+  signal: AbortSignal,
+): Promise<boolean> {
   const project = getProject(ctx.state.db, batch.projectId);
   const main = project.repoPath;
   const branch = `${SCRATCH_PREFIX}teardown-${batch.id.slice(-6)}`;

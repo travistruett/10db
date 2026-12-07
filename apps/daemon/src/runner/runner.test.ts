@@ -8782,7 +8782,12 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     ],
   ];
 
-  async function startBothLanes(alphaFile: string, betaSessions = settlesInSession, git?: Git) {
+  async function startBothLanes(
+    alphaFile: string,
+    betaSessions = settlesInSession,
+    git?: Git,
+    onLaneFreed?: () => void,
+  ) {
     // The engine's state store is made with the engine, and the runner reads the waits through this.
     const held: { waits?: ReturnType<typeof createQueueWaits> } = {};
     engine = await createTestEngine(
@@ -8793,6 +8798,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
       { delivery: 'local', gateCommand: 'true', changedCheckCommand: folderCheck },
       {
         ...(git ? { git } : {}),
+        ...(onLaneFreed ? { onLaneFreed } : {}),
         gateWaits: {
           gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
           gateTurn: (id) => held.waits?.gateTurn(id),
@@ -8926,12 +8932,73 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     await waitFor(() => waits.get(alpha.id)?.kind === 'gate' || undefined);
 
     engine.adapter.signal('beta-ends');
-    // Beta's gate names Alpha's file, and Alpha's gate is held: Beta waits for a fix task instead.
-    await waitFor(() => waits.get(beta.id)?.kind === 'gate' || undefined);
-    expect(waits.get(beta.id)?.line).toContain('fix task');
-    expect(ws(beta.id)).toMatchObject({ state: 'VERIFYING', attempt: 0 });
+    // Beta's gate names Alpha's file, and Alpha's gate is held: a fix task for it would need the area
+    // Alpha keeps, so Beta is sent back instead of waiting for one.
+    await waitFor(() => ws(beta.id).state === 'QUEUED' || undefined);
+    expect(ws(beta.id)).toMatchObject({ attempt: 1, nextAction: { kind: 'fix' } });
+    // No fix task was filed.
+    expect(listWorkstreams(engine.store.db, {})).toHaveLength(2);
     await engine.runner.cancel(alpha.id);
-    await engine.runner.cancel(beta.id);
+  });
+
+  // Value: protects=a gate already waiting for a fix task stops waiting once a gate-held run keeps an
+  // area the task needs; fails_when=only the run's own claims are read, so two held runs wait on fix
+  // tasks that can never start; why_new=recovery (gate hold deadlock); no_claim=a ship gate's wait.
+  it('stops waiting for a fix task once a held run keeps the area it needs', async () => {
+    // The first gate (Beta's) names a file nobody claims in api, the second (Alpha's) one in docs, and
+    // every later one the api file again.
+    const check = [
+      `if mkdir .git/first 2>/dev/null; then echo 'src/api/z.txt:1:1: E501'; exit 1; fi`,
+      `if mkdir .git/second 2>/dev/null; then echo 'docs/w.txt:1:1: E501'; exit 1; fi`,
+      `echo 'src/api/z.txt:1:1: E501'`,
+      'exit 1',
+    ].join('; ');
+    const held: { waits?: ReturnType<typeof createQueueWaits> } = {};
+    engine = await createTestEngine(
+      {
+        Alpha: [[write('src/api/a.txt'), commit('op-late-alpha', ['src/api/a.txt']), turn]],
+        Beta: [[write('src/ui/x.py'), commit('op-late-beta', ['src/ui/x.py']), turn]],
+      },
+      {
+        delivery: 'local',
+        gateCommand: 'true',
+        changedCheckCommand: check,
+        areas: ['api', 'ui', 'docs'].map((name) => ({
+          name,
+          globs: [name === 'docs' ? 'docs/**' : `src/${name}/**`],
+        })),
+      },
+      {
+        gateWaits: {
+          gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
+          gateTurn: (id) => held.waits?.gateTurn(id),
+          gateFiles: (id, input) => held.waits?.gateFiles(id, input),
+          gateFix: (id, input) => held.waits?.gateFix(id, input),
+          gateCrash: (id, input) => held.waits?.gateCrash(id, input),
+          gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
+          endGate: (id) => held.waits?.endGate(id),
+        },
+      },
+    );
+    const waits = createQueueWaits({ state: engine.state, clock: engine.clock });
+    held.waits = waits;
+    for (const path of ['src/api/z.txt', 'docs/w.txt']) {
+      mkdirSync(dirname(join(engine.repoPath, path)), { recursive: true });
+      writeFileSync(join(engine.repoPath, path), 'left by hand\n');
+    }
+    const beta = engine.addTask('Beta', ['ui']).workstream;
+    const alpha = engine.addTask('Alpha', ['api']).workstream;
+    engine.launch(beta.id);
+    await waitFor(() => waits.get(beta.id)?.line.includes('fix task'));
+    // Alpha claims api, which Beta's fix task needs, and its own gate is then held.
+    engine.launch(alpha.id);
+    await waitFor(() => waits.get(alpha.id)?.line.includes('fix task'));
+    await waitFor(() => {
+      engine.clock.advance(GATE_FILES_POLL_MS);
+      return ws(beta.id).state === 'QUEUED' || undefined;
+    });
+    expect(ws(beta.id)).toMatchObject({ attempt: 1, nextAction: { kind: 'fix' } });
+    await engine.runner.cancel(alpha.id);
   });
 
   it('still sends the run back when the failure names a file it committed itself', async () => {
@@ -8943,8 +9010,18 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     expect(ws(alpha.id).attempt).toBe(1);
   });
 
-  it('ends the hold when its owner is cancelled, and reads the gate afresh', async () => {
-    const { alpha, beta, waits } = await startBothLanes('src/api/a.txt');
+  // Value: protects=a fix task a lane gate files starts without waiting for the periodic tick;
+  // fails_when=the hold files it and asks the scheduler for nothing; why_new=escaped bug (unowned
+  // fix left queued); no_claim=that the scheduler then launches it.
+  it('ends the hold when its owner is cancelled, reads the gate afresh and asks for the fix task to be scheduled', async () => {
+    // The number of runs there were at each request for a scheduler tick.
+    const ticks: number[] = [];
+    const { alpha, beta, waits } = await startBothLanes(
+      'src/api/a.txt',
+      settlesInSession,
+      undefined,
+      () => ticks.push(listWorkstreams(engine.store.db, {}).length),
+    );
     await waitFor(() => waits.get(alpha.id)?.kind === 'gate' || undefined);
     expect(ws(alpha.id)).toMatchObject({ state: 'VERIFYING', attempt: 0 });
 
@@ -8958,6 +9035,13 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     });
     expect(ws(alpha.id)).toMatchObject({ state: 'VERIFYING', attempt: 0 });
     expect(gateEvidence(alpha.id)).toEqual([]);
+    // Alpha, Beta and the fix task's run: a request made once all three were there.
+    expect(ticks).toContain(3);
+    // Alpha fills a lane until the fix task has run, so the scheduler may start it over the caps.
+    const fixRuns = listWorkstreams(engine.store.db, {}).filter(
+      (w) => w.id !== alpha.id && w.id !== beta.id,
+    );
+    expect([...engine.runner.gateAwaited()]).toEqual(fixRuns.map((w) => w.id));
   });
 });
 
@@ -8986,6 +9070,39 @@ describe('a gate whose database connection drops', () => {
         .filter((e) => e.kind === 'gate')
         .map((e) => e.exitCode),
     ).toEqual([1, 0]);
+  });
+
+  // Value: protects=a drop printed only in a failing step's log costs no attempt and is on record for
+  // the two-run rule; fails_when=only the gate's own output is read for a crash; why_new=escaped bug
+  // (a run charged for a dropped Postgres connection); no_claim=a log from any runner but this shape.
+  it('reads the drop from the failing step’s log when the gate’s output only names the log', async () => {
+    const loggedDrop = [
+      'if test -f .git/dropped-once; then exit 0; fi',
+      'touch .git/dropped-once',
+      'echo .gate/ >> .git/info/exclude',
+      'mkdir -p .gate',
+      "printf '%s\\n' '=== FAILURES ===' '___ test_orders ___' " +
+        "'E   psycopg.OperationalError: server closed the connection unexpectedly' " +
+        "'=== short test summary info ===' 'FAILED src/api/test_a.py::test_orders - psycopg.Op...' " +
+        '> .gate/test.log',
+      "echo 'FAILED test: pytest (log .gate/test.log)'",
+      'exit 1',
+    ].join('; ');
+    engine = await createTestEngine(
+      {
+        Alpha: [
+          [write('src/api/test_a.py', 'a'), commit('op-logged-drop', ['src/api/test_a.py']), turn],
+        ],
+      },
+      { delivery: 'local', gateCommand: 'true', changedCheckCommand: loggedDrop },
+    );
+    const alpha = engine.addTask('Alpha', ['api']).workstream;
+    engine.launch(alpha.id);
+
+    await waitFor(() => ws(alpha.id).state === 'DONE' || ws(alpha.id).attempt > 0 || undefined);
+    expect(ws(alpha.id).attempt).toBe(0);
+    const [crash] = listEvidence(engine.store.db, alpha.id).filter((e) => e.kind === 'gate');
+    expect(crash?.summary).toContain('server closed the connection unexpectedly');
   });
 });
 

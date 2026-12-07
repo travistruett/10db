@@ -185,6 +185,7 @@ import {
   latestHandoffForStep,
   latestPassTurn,
   latestToolOp,
+  latestWorkstreamOf,
   listPermissionRules,
   listPersonas,
   listSessions,
@@ -359,6 +360,7 @@ import {
   otherTasksRuns,
   copyIdForBatch,
   CopyJournalMissingError,
+  qaAppCommandFor,
   finalCheck,
   stepCheck,
   uncarriedSaid,
@@ -371,6 +373,7 @@ import {
   INFRA_RERUN_MS,
   readGateFailures,
   waitForUnownedFix,
+  withLoggedCrash,
   type BaseUpdate,
   type BaseUpdates,
   type BatchStarter,
@@ -538,6 +541,7 @@ import {
 } from '../team';
 import { addedStepWhy, noteStepsAdded } from './steps-added';
 import { gateFacts } from './gate-facts';
+import { unownedFixBlocked } from './gate-fix-blocked';
 import { GATE_FILES_POLL_MS, waitForForeignFiles } from './gate-foreign-hold';
 import { foreignOwner, type GateHoldOf } from './gate-foreign-owner';
 import { gateReadGitState } from './gate-git-state';
@@ -814,6 +818,7 @@ export interface RunnerOptions {
    * to the queue, where the scheduler holds it. Absent, nothing is held.
    */
   readonly ceiling?: Pick<AutoCeiling, 'reached'>;
+  /** Asks the scheduler to look again: a lane or its claims came free, or the runner queued a run. */
   onLaneFreed(): void;
   /** Runs after every session ends (the watcher's step-end diff). Errors are logged, never thrown. */
   readonly afterSession?: (workstreamId: WorkstreamId) => Promise<void>;
@@ -895,8 +900,9 @@ export interface Runner {
   /** What the run's held gate waits on: null while its gate is not held. */
   readonly gateHoldOf: GateHoldOf;
   /**
-   * The runs that held gates wait on to settle files. The scheduler starts a queued one over the lane
-   * caps, since the held runs fill lanes until it has run.
+   * The runs that held gates wait on: the owners that must settle files, and the queued run of a fix
+   * task. The scheduler starts a queued one over the lane caps, since the held runs fill lanes until it
+   * has run.
    */
   gateAwaited(): ReadonlySet<WorkstreamId>;
   isRunning(id: WorkstreamId): boolean;
@@ -1376,6 +1382,8 @@ interface Control {
    * restart runs the gate again and reads afresh.
    */
   gateHold: readonly string[] | null;
+  /** While the gate is held for the project's fix task, that task. In memory, like `gateHold`. */
+  gateFix: TaskId | null;
   /**
    * The acceptance check's calls. A stop ends them, a pause excepted: the decisions account's judge is not the
    * build account whose limit paused the run.
@@ -4491,13 +4499,13 @@ export function createRunner(opts: RunnerOptions): Runner {
     const nameOfCopy = (copyId: CopyId) => getCopyName(db, copyId);
     const sessionCopyName = sessionCopyId === null ? null : nameOfCopy(sessionCopyId);
     // A QA step is read-only but drives the app in its browser, which reaches only servers the lane
-    // started: in a copy it may run the project's copy app command, exactly, to start the app there.
-    // With no copy the command would run outside one, on names every such lane shares, so the brief
-    // and the guard both go without it and QA checks by reading.
-    const qaAppCommand =
-      step.role === StepRole.Qa && sessionCopyId !== null
-        ? (getProject(db, row.projectId).copyAppCommand ?? null)
-        : null;
+    // started: where its copy starts an app it may run the project's copy app command, exactly.
+    // Elsewhere the brief and the guard both go without it and QA checks by reading.
+    const qaAppCommand = qaAppCommandFor(db, {
+      role: step.role,
+      projectId: row.projectId,
+      batchId: row.batchId,
+    });
     // A QA step in the builder's own folder drives their running app instead, which the lane browser
     // reaches too and is signed in to. Read once: the app is fixed for the session.
     const stored = getProject(db, row.projectId);
@@ -7819,6 +7827,9 @@ export function createRunner(opts: RunnerOptions): Runner {
       // One gate of a batch at a time: its gates share the batch's checkout.
       result = (await inTurn(request)) ?? stoppedWaiting(logPath);
     } while (wasHeldAgain());
+    // Read while the step logs are this run's: everything after reads a crash from the output.
+    if (result.exitCode !== 0 && !result.timedOut && !result.aborted)
+      result = { ...result, tail: await withLoggedCrash(checkout, result.tail) };
     // A check that failed only in tests is run once more, on just the failing files, before it counts
     // as a failure: a loaded Mac makes tests time out, and a fix session cannot repair that. A rerun
     // that passes lets the step go on with no attempt used; one that fails is the failure it was.
@@ -8365,13 +8376,17 @@ export function createRunner(opts: RunnerOptions): Runner {
           ownShas: gate.ownShas,
           baseChanged: [],
           rerunUsed: gate.rerunUsed,
-          // A held run keeps its claims, so a fix task needing one of its areas would wait on it.
-          heldAreas: activeClaims(db, row.id)
-            .filter((c) => c.kind === ClaimKind.Area)
-            .map((c) => c.name),
+          heldAreas: areasOf(row.id),
         },
       ),
     );
+  }
+
+  /** The areas a run claims, which it keeps while its gate is held. */
+  function areasOf(id: WorkstreamId): string[] {
+    return activeClaims(db, id)
+      .filter((c) => c.kind === ClaimKind.Area)
+      .map((c) => c.name);
   }
 
   /**
@@ -8409,12 +8424,20 @@ export function createRunner(opts: RunnerOptions): Runner {
     };
     // The builder's Run Gate Again ends a crash's wait like an abort that is not a stop: a stop still wins.
     const release = { requested: false };
+    const fixBlocked = (paths: readonly string[], signature: string): boolean =>
+      unownedFixBlocked(
+        db,
+        runner.gateHoldOf,
+        { ...row, areas: areasOf(id) },
+        { signature, paths },
+      );
     // Read and recorded with no await between: of two runs whose gates blame each other, the second sees
-    // the first held on it and reads its own gate again instead of holding. Every file needs an owner
-    // still, as for the blame itself: one whose owner now waits on this run would hold both.
+    // the first held and reads its own gate again instead of holding. A hold on files needs an owner for
+    // every one still, as for the blame itself: one whose owner now waits on this run would hold both.
     const stale =
-      blame.kind === 'foreign' &&
-      blame.paths.some((path) => foreignOwner(db, row, [path], runner.gateHoldOf) === null);
+      (blame.kind === 'foreign' &&
+        blame.paths.some((path) => foreignOwner(db, row, [path], runner.gateHoldOf) === null)) ||
+      (blame.kind === 'unowned' && fixBlocked(blame.paths, blame.signature));
     ctl.gateHold = blame.kind === 'foreign' ? blame.paths : [];
     try {
       let outcome: 'settled' | 'stopped';
@@ -8462,6 +8485,10 @@ export function createRunner(opts: RunnerOptions): Runner {
           break;
         }
         case 'unowned': {
+          if (stale) {
+            outcome = 'settled';
+            break;
+          }
           const fix = opts.state.write((ctx) =>
             fileUnownedFix(ctx, {
               projectId: row.projectId,
@@ -8471,6 +8498,10 @@ export function createRunner(opts: RunnerOptions): Runner {
               command: stepCheck(getProject(ctx.tx, row.projectId))?.command ?? 'the check',
             }),
           );
+          // This run keeps its lane while it waits, so the scheduler is asked to look for the fix task,
+          // which `gateAwaited` lets over the lane caps.
+          ctl.gateFix = fix.taskId;
+          opts.onLaneFreed();
           const fixTitle = getTask(db, fix.taskId).title;
           opts.gateWaits?.gateFix(id, { title: fixTitle, paths: blame.paths, taskId: fix.taskId });
           notice(
@@ -8479,7 +8510,14 @@ export function createRunner(opts: RunnerOptions): Runner {
           );
           outcome = await waitForUnownedFix(
             { db, git: opts.git, clock: opts.clock },
-            { taskId: fix.taskId, checkout, paths: blame.paths, signal: abort.signal },
+            {
+              taskId: fix.taskId,
+              checkout,
+              paths: blame.paths,
+              signal: abort.signal,
+              // A run that comes to be held while it keeps an area the task needs ends the wait.
+              blocked: () => fixBlocked(blame.paths, blame.signature),
+            },
           );
           break;
         }
@@ -8527,6 +8565,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       ctl.gateAbort = null;
       ctl.releaseHold = null;
       ctl.gateHold = null;
+      ctl.gateFix = null;
       opts.gateWaits?.endGate(id);
     }
   }
@@ -9023,6 +9062,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         gateAbort: null,
         releaseHold: null,
         gateHold: null,
+        gateFix: null,
         acceptAbort: null,
         holdAbort: null,
         parked: false,
@@ -9090,6 +9130,11 @@ export function createRunner(opts: RunnerOptions): Runner {
     gateAwaited() {
       const awaited = new Set<WorkstreamId>();
       for (const [id, ctl] of active) {
+        // Read each time: a retried fix task has a new run, and one between steps is queued again.
+        if (ctl.gateFix !== null) {
+          const fixRun = latestWorkstreamOf(db, ctl.gateFix);
+          if (fixRun?.state === S.Queued) awaited.add(fixRun.id);
+        }
         if (ctl.gateHold === null || ctl.gateHold.length === 0) continue;
         const row = getWorkstreamRow(db, id);
         const owner = foreignOwner(db, row, ctl.gateHold, runner.gateHoldOf);
