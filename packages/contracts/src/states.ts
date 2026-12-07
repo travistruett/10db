@@ -398,6 +398,16 @@ export const CiStopped = {
 } as const;
 export type CiStopped = ValueOf<typeof CiStopped>;
 
+/**
+ * What a fix batch was made to do: answer a pull request's failing checks, or resolve its conflict
+ * with the base. One head of a pull request takes one of each.
+ */
+export const FixBatchKind = {
+  Ci: 'ci',
+  Resolve: 'resolve',
+} as const;
+export type FixBatchKind = ValueOf<typeof FixBatchKind>;
+
 /** Why shipping stopped; the batch's flag card carries the detail. */
 export const BatchFailure = {
   WrongBranch: 'wrong_branch',

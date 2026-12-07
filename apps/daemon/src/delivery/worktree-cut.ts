@@ -32,6 +32,7 @@ import { ghCall, networkCall, raiseIn, showNotice, type DeliveryContext } from '
 import { teardownRef } from './copy-refs';
 import { unmergedDependencies } from './deps';
 import { noticeUnbuilt, recordInstall } from './installed-lockfile';
+import { releaseFinishedCopy } from './kept-worktree-branch';
 import { landingWarnings, missingLandingBranch, type SameStart } from './landing';
 import { seedNotices } from './notices';
 import { forgetStartSiblings } from './start-siblings';
@@ -185,7 +186,7 @@ export async function cutWorktree(
   // A CI fix batch is cut on the pull request's own branch, at the head CI failed on.
   const fix =
     batch.ciFixOf !== null && batch.ciFixHead !== null && batch.branch !== null
-      ? { branch: batch.branch, head: batch.ciFixHead }
+      ? { of: batch.ciFixOf, branch: batch.branch, head: batch.ciFixHead }
       : null;
   if (batch.ciFixOf !== null && fix === null)
     throw new InvalidError(`Fix batch "${batch.title}" has no branch or failing head to cut on`);
@@ -316,8 +317,9 @@ export async function cutWorktree(
     }
     if (stopped()) return;
     if (fix) {
-      // The pull request's branch as origin has it, then the local branch fast-forwarded to the head
-      // CI failed on. Nothing here is ever reset or forced, and a refusal leaves the branch as it was.
+      // The pull request's branch as origin has it, taken off a finished batch's clean kept worktree,
+      // then the local branch fast-forwarded to the head CI failed on. Nothing here is ever reset or
+      // forced, and a refusal leaves the branch as it was.
       try {
         await ctx.git.fetch(main, fix.branch, networkCall(ctx, signal));
       } catch (error) {
@@ -329,6 +331,19 @@ export async function cutWorktree(
           throw new InvalidError(
             `origin's ${fix.branch} does not have commit ${fix.head}; the branch was rewritten`,
           );
+        const holder = await ctx.git.branchInUse(main, fix.branch);
+        if (holder !== null) {
+          const tip = await ctx.git.branchTip(main, fix.branch);
+          // Only for a cut that can then go ahead: a branch past the failing head refuses it anyway.
+          if (
+            tip !== null &&
+            (await ctx.git.isAncestor(main, tip, fix.head)) &&
+            (await releaseFinishedCopy(ctx, getBatch(db, fix.of), holder)) === 'dirty'
+          )
+            throw new InvalidError(
+              `${fix.branch} is checked out in 10db's kept worktree at ${holder}, which has uncommitted changes`,
+            );
+        }
         await ctx.git.fastForwardBranch(main, fix.branch, fix.head);
       } catch (error) {
         if (!stopped()) await refuse(startCards.notStarted(error));

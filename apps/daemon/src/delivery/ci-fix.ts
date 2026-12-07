@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import {
   CiStopped,
+  FixBatchKind,
   mintId,
   type BatchDto,
   type RequiredCheckJobDto,
@@ -139,7 +140,7 @@ export async function startCiFix(input: {
   // A session that failed resolving a conflict on an earlier commit gives up the branch first.
   await ctx.git.operation(() => endSupersededResolves(ctx, root, head, signal, onWork));
   // A session resolving a conflict with the base is on the branch, and the head it was made for
-  // takes no second fix batch: neither counts against the CI fixes, and both are waited for.
+  // takes no CI fix after it: neither counts against the CI fixes, and both are waited for.
   const resolving = (reader: DbReader, of: BatchDto): boolean =>
     resolvesOf(reader, of).some(
       (fix) => resolveStanding(reader, fix) === ResolveStanding.Running || fix.ciFixHead === head,
@@ -249,6 +250,10 @@ export async function startCiFix(input: {
       workspaceMode: 'worktree',
       ...(landing === undefined ? {} : { landing }),
     });
+    // A fix of this head made before the builder spent more attempts no longer counts, so it gives
+    // up its place as the head's one CI fix.
+    for (const earlier of ciFixesOf(w.tx, now))
+      if (earlier.ciFixHead === head) patchBatch(w, earlier.id, { ciFixKind: null });
     const batch = insertBatch(w, {
       id,
       projectId: project.id,
@@ -256,7 +261,7 @@ export async function startCiFix(input: {
       baseBranch: now.baseBranch,
       autoMerge: now.autoMerge,
       worktreePath: copyPath,
-      ciFix: { of: now.id, head },
+      ciFix: { of: now.id, head, kind: FixBatchKind.Ci },
     });
     patchBatch(w, id, { branch });
     if (stored.note !== null) patchCiOutOfMoves(w, now.id, { note: null });

@@ -1510,6 +1510,11 @@ export type CatchUpStop =
     }
   /** Something else kept the base out, or the update could not finish: `why` says what. */
   | { readonly kind: 'other'; readonly why: string }
+  /**
+   * 10db's own copy for an earlier fix still has the branch, so nothing was merged: `paths` conflict,
+   * and `why` says why the copy is still there.
+   */
+  | { readonly kind: 'held'; readonly paths: readonly string[]; readonly why: string }
   /** The session 10db started to resolve the conflict did not: `why` says how it ended. */
   | { readonly kind: 'resolve'; readonly paths: readonly string[]; readonly why: string };
 
@@ -1577,6 +1582,22 @@ export const prCards = {
           decision: decidedByRule(),
           title: `Pull request for "${batch.title}" conflicts with ${base}`,
           body: `${prUrl}\n\n${base} changed these files in ways that conflict with this work's own changes:\n${listPaths(stop.paths)}\n\nWhat 10db tried: it started a session to merge origin/${base} into ${batch.branch ?? 'the branch'}, resolve the conflicts keeping what both sides intended, run the related typecheck and tests, and push the result. It did not finish: ${stop.why}\n\n${resolveOnGitHub}`,
+          foldKey: prCardKey.catchUp(batch.id),
+          refresh: true,
+          escalation: catchUpEscalation,
+          detail: prDetail(batch, prUrl),
+        };
+      case 'held':
+        return {
+          tier: CardTier.Status,
+          urgency: Urgency.High,
+          closesWhen: {
+            by: 'withdrawn',
+            when: 'GitHub reads the pull request as mergeable (pr-watch, ship)',
+          },
+          decision: decidedByRule(),
+          title: `Pull request for "${batch.title}" conflicts with ${base}`,
+          body: `${prUrl}\n\n${stop.paths.length === 0 ? '' : `${base} changed these files in ways that conflict with this work's own changes:\n${listPaths(stop.paths)}\n\n`}${stop.why}\n\n${resolveOnGitHub}`,
           foldKey: prCardKey.catchUp(batch.id),
           refresh: true,
           escalation: catchUpEscalation,

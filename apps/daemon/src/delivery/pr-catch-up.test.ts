@@ -1,14 +1,16 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { BatchDto } from '@10db/contracts';
+import { FixBatchKind, mintId, type BatchDto } from '@10db/contracts';
 import {
   getBatch,
   getTask,
+  insertBatch,
   listBatches,
   listWorkstreams,
   patchBatch,
   patchProject,
+  transitionBatch,
   skipPullRequestCopyTeardown,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1239,13 +1241,27 @@ describe('a shipped pull request that conflicts with its base', () => {
     const teammate = h.teammatePush('main', path, list(['laneBranchOf']));
     const before = tipOnOrigin(batch.branch);
     const url = conflicts(batch);
+    // A CI fix of this same commit already ran, and wrote nothing before main moved.
+    const ciFix = mintId('Batch');
+    h.state.write((w) => {
+      insertBatch(w, {
+        id: ciFix,
+        projectId: h.project.id,
+        title: 'Fix CI',
+        baseBranch: 'main',
+        ciFix: { of: batch.id, head: before, kind: FixBatchKind.Ci },
+      });
+      for (const to of ['OPEN', 'SHIPPING', 'CLOSED'] as const) transitionBatch(w, ciFix, { to });
+    });
 
     await catchUp(batch);
 
     expect(h.cards()).toEqual([]);
     expect(tipOnOrigin(batch.branch)).toBe(before);
     const fixes = (): BatchDto[] =>
-      listBatches(h.store.db, { projectId: h.project.id }).filter((b) => b.ciFixOf === batch.id);
+      listBatches(h.store.db, { projectId: h.project.id }).filter(
+        (b) => b.ciFixOf === batch.id && b.id !== ciFix,
+      );
     const resolve = h.only(fixes());
     expect(resolve).toMatchObject({ state: 'OPEN', branch: batch.branch, autoMerge: true });
     const run = h.only(listWorkstreams(h.store.db, { batchId: resolve.id }));
@@ -1339,8 +1355,165 @@ describe('a shipped pull request that conflicts with its base', () => {
     expect(h.gh.merged).toEqual([url]);
   });
 
-  it("starts a new resolving session once the pull request's head moved past one that failed: the failed one ends, its commits are kept at a ref and the branch takes the new head", async () => {
+  /** Rewrites the pull request's branch on GitHub back to `to`, as a force-push does. */
+  const forceBack = (branch: string, to: string): void => {
+    h.origin$('update-ref', `refs/heads/${branch}`, to);
+  };
+  const resolvesFor = (batch: BatchDto): BatchDto[] =>
+    listBatches(h.store.db, { projectId: h.project.id }).filter((b) => b.ciFixOf === batch.id);
+  const failRun = (fix: BatchDto): void => {
+    h.settle(h.only(listWorkstreams(h.store.db, { batchId: fix.id })).id, 'FAILED');
+  };
+  const pushMore = (branch: string): string =>
+    h.teammatePush(branch, 'src/other.ts', 'export {};\n');
+
+  it.each([
+    { how: 'another commit', launched: true, move: pushMore },
+    {
+      how: 'a force-push that replaces it',
+      launched: true,
+      move: (branch: string) => {
+        forceBack(branch, h.origin$('rev-parse', `refs/heads/${branch}~1`));
+        return pushMore(branch);
+      },
+    },
+    {
+      how: 'a force-push that drops its last commit',
+      launched: true,
+      move: (branch: string) => {
+        const dropped = h.origin$('rev-parse', `refs/heads/${branch}~1`);
+        forceBack(branch, dropped);
+        return dropped;
+      },
+    },
+    {
+      how: 'a force-push that replaces it, its session never launched',
+      launched: false,
+      move: (branch: string) => {
+        forceBack(branch, h.origin$('rev-parse', `refs/heads/${branch}~1`));
+        return pushMore(branch);
+      },
+    },
+  ])(
+    "starts a new resolving session once the pull request's head moved past one that failed, by $how: the failed one ends, its commits are kept at a ref and the branch takes the new head",
+    async ({ launched, move }) => {
+      const batch = await shippedWith('README.md', '# ours\n');
+      const branch = batch.branch ?? '';
+      h.teammatePush(branch, 'src/second.ts', 'export {};\n');
+      h.teammatePush('main', 'README.md', '# theirs\n');
+      conflicts(batch);
+      await catchUp(batch);
+      const failed = h.only(resolvesFor(batch));
+      // Its session starts on 10db's merge of main, commits something, and fails.
+      if (launched) {
+        await createBaseUpdates(h.ctx).atLaunch(failed.id, new AbortController().signal);
+        await commitIn(h, getBatch(h.store.db, failed.id), 'src/partial.ts');
+      }
+      const partial = h.git$('rev-parse', `refs/heads/${branch}`);
+      failRun(failed);
+      await catchUp(batch);
+      expect(h.cards()).toHaveLength(1);
+
+      // Someone moves the pull request's branch, and main moves again.
+      const pushed = move(branch);
+      h.teammatePush('main', 'README.md', '# theirs again\n');
+      conflicts(batch);
+      h.shipClock.advance(31 * 60_000);
+
+      await catchUp(batch);
+
+      expect(h.cards()).toEqual([]);
+      expect(getBatch(h.store.db, failed.id)).toMatchObject({
+        state: 'ABANDONED',
+        worktreePath: null,
+      });
+      const next = h.only(resolvesFor(batch).filter((b) => b.id !== failed.id));
+      expect(next).toMatchObject({ state: 'OPEN', branch, ciFixHead: pushed });
+      expect(h.git$('rev-parse', `refs/heads/${branch}`)).toBe(pushed);
+      expect(h.git$('for-each-ref', '--contains', partial, '--format=%(refname)')).toContain(
+        'refs/10db/',
+      );
+    },
+  );
+
+  it('says again that a session failed, once, when a force-push goes back to the commit it was made for', async () => {
     const batch = await shippedWith('README.md', '# ours\n');
+    const branch = batch.branch ?? '';
+    h.teammatePush('main', 'README.md', '# theirs\n');
+    const first = tipOnOrigin(branch);
+    conflicts(batch);
+    await catchUp(batch);
+    const failed = h.only(resolvesFor(batch));
+    failRun(failed);
+    await catchUp(batch);
+    pushMore(branch);
+    conflicts(batch);
+    await catchUp(batch);
+    failRun(h.only(resolvesFor(batch).filter((b) => b.id !== failed.id)));
+    expect(h.cards()).toEqual([]);
+
+    forceBack(branch, first);
+    conflicts(batch);
+    await catchUp(batch);
+    await catchUp(batch);
+
+    expect(h.only(h.cards()).body).toContain('What 10db tried');
+    expect(h.git$('rev-parse', `refs/heads/${branch}`)).toBe(first);
+    expect(resolvesFor(batch)).toHaveLength(2);
+  });
+
+  it.each([
+    {
+      keptBy: 'its uncommitted file',
+      teardown: null,
+      says: ['uncommitted changes', 'notes.txt', 'offers Remove worktree'],
+      never: 'offers Retry',
+    },
+    {
+      keptBy: 'its failed teardown',
+      teardown: 'false',
+      says: ['teardown', 'offers Retry'],
+      never: 'Remove worktree',
+    },
+  ])("names the conflicting files, and why 10db's own copy is still held: $keptBy", async (row) => {
+    const batch = await shippedWith('README.md', '# ours\n');
+    const branch = batch.branch ?? '';
+    h.state.write((c) => patchProject(c, h.project.id, { copyTeardownCommand: row.teardown }));
+    h.teammatePush('main', 'README.md', '# theirs\n');
+    conflicts(batch);
+    const fixes = (): BatchDto[] =>
+      listBatches(h.store.db, { projectId: h.project.id }).filter((b) => b.ciFixOf === batch.id);
+    await catchUp(batch);
+    const failed = h.only(fixes());
+    // Its session leaves a file uncommitted and fails; with the saving rule asking, its copy stays.
+    const copy = pathOf(getBatch(h.store.db, failed.id));
+    h.askBeforeSaving();
+    writeFileSync(join(copy, 'notes.txt'), 'half done\n');
+    h.settle(h.only(listWorkstreams(h.store.db, { batchId: failed.id })).id, 'FAILED');
+    await catchUp(batch);
+
+    // Someone pushes to the pull request, and main moves into a conflict in a second file.
+    h.teammatePush(branch, 'src/other.ts', 'export const mine = 1;\n');
+    h.teammatePush('main', 'src/other.ts', 'export const theirs = 1;\n');
+    conflicts(batch);
+    h.shipClock.advance(31 * 60_000);
+
+    await catchUp(batch);
+
+    const card = h.only(h.cards().filter((c) => c.title.includes('conflicts with main')));
+    // The files as they conflict now, not those the failed session was given.
+    expect(card.body).toContain('README.md');
+    expect(card.body).toContain('src/other.ts');
+    expect(card.body).toContain(copy);
+    for (const said of row.says) expect(card.body).toContain(said);
+    expect(card.body).not.toContain(row.never);
+    expect(readFileSync(join(copy, 'notes.txt'), 'utf8')).toBe('half done\n');
+    expect(fixes()).toHaveLength(1);
+  });
+
+  it("takes the branch off an earlier fix's clean kept copy for the next resolving session, keeping its files", async () => {
+    const batch = await shippedWith('README.md', '# ours\n', { keepWorktree: true });
+    const kept = batch.worktreePath ?? '';
     const branch = batch.branch ?? '';
     h.teammatePush('main', 'README.md', '# theirs\n');
     conflicts(batch);
@@ -1348,33 +1521,24 @@ describe('a shipped pull request that conflicts with its base', () => {
       listBatches(h.store.db, { projectId: h.project.id }).filter((b) => b.ciFixOf === batch.id);
     await catchUp(batch);
     const failed = h.only(fixes());
-    // Its session starts on 10db's merge of main, commits something, and fails.
-    await createBaseUpdates(h.ctx).atLaunch(failed.id, new AbortController().signal);
-    await commitIn(h, getBatch(h.store.db, failed.id), 'src/partial.ts');
-    const partial = h.git$('rev-parse', `refs/heads/${branch}`);
+    // Its session fails leaving only a git-ignored file, so its copy stays, clean, on the branch.
+    const copy = pathOf(getBatch(h.store.db, failed.id));
+    writeFileSync(join(copy, '.env'), 'SECRET=2\n');
     h.settle(h.only(listWorkstreams(h.store.db, { batchId: failed.id })).id, 'FAILED');
     await catchUp(batch);
-    expect(h.cards()).toHaveLength(1);
-
-    // Someone pushes to the pull request, and main moves again.
-    const pushed = h.teammatePush(branch, 'src/other.ts', 'export {};\n');
-    h.teammatePush('main', 'README.md', '# theirs again\n');
+    h.teammatePush(branch, 'src/other.ts', 'export const mine = 1;\n');
     conflicts(batch);
     h.shipClock.advance(31 * 60_000);
 
     await catchUp(batch);
 
-    expect(h.cards()).toEqual([]);
-    expect(getBatch(h.store.db, failed.id)).toMatchObject({
-      state: 'ABANDONED',
-      worktreePath: null,
-    });
+    expect(h.cards().filter((c) => c.title.includes('conflicts with main'))).toEqual([]);
     const next = h.only(fixes().filter((b) => b.id !== failed.id));
-    expect(next).toMatchObject({ state: 'OPEN', branch, ciFixHead: pushed });
-    expect(h.git$('rev-parse', `refs/heads/${branch}`)).toBe(pushed);
-    expect(h.git$('for-each-ref', '--contains', partial, '--format=%(refname)')).toContain(
-      'refs/10db/',
-    );
+    expect(next).toMatchObject({ state: 'OPEN', branch });
+    expect(h.git$('-C', copy, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('HEAD');
+    expect(readFileSync(join(copy, '.env'), 'utf8')).toBe('SECRET=2\n');
+    expect(readFileSync(join(kept, '.env'), 'utf8')).toBe('SECRET=1\n');
+    expect(h.notices().some((n) => n.body.includes(`${copy} was kept`))).toBe(true);
   });
 
   it("names only the builder's commit, and 10db's own unpushed merge as 10db's, in the kept worktree", async () => {
@@ -1414,6 +1578,71 @@ describe('a shipped pull request that conflicts with its base', () => {
     );
     expect(card.body).not.toContain('Push it to the pull request');
     expect(kept).not.toBe('');
+  });
+
+  it('takes the branch off the kept worktree for a resolving session and says so, keeping its files, and puts the worktree back on it at the next conflict unless that would write over uncommitted work', async () => {
+    const batch = await shippedWith('README.md', '# ours\n', { keepWorktree: true });
+    const kept = batch.worktreePath ?? '';
+    const branch = batch.branch ?? '';
+    h.teammatePush('main', 'README.md', '# theirs\n');
+    const before = tipOnOrigin(branch);
+    conflicts(batch);
+    const fixes = (): BatchDto[] =>
+      listBatches(h.store.db, { projectId: h.project.id }).filter((b) => b.ciFixOf === batch.id);
+    const conflictCards = () => h.cards().filter((c) => c.title.includes('conflicts with main'));
+    const onBranch = (): string => h.git$('-C', kept, 'rev-parse', '--abbrev-ref', 'HEAD');
+    const detachNotices = () => h.notices().filter((n) => n.body.includes('detached'));
+
+    await catchUp(batch);
+
+    expect(conflictCards()).toEqual([]);
+    const resolve = h.only(fixes());
+    expect(resolve).toMatchObject({ state: 'OPEN', branch });
+    expect(onBranch()).toBe('HEAD');
+    expect(readFileSync(join(kept, '.env'), 'utf8')).toBe('SECRET=1\n');
+    const told = h.only(detachNotices());
+    expect(told.body).toContain(kept);
+    expect(told.body).toContain(branch);
+
+    // The session resolves it and its work is pushed.
+    const run = h.only(listWorkstreams(h.store.db, { batchId: resolve.id }));
+    await createBaseUpdates(h.ctx).atLaunch(resolve.id, new AbortController().signal);
+    await commitIn(h, getBatch(h.store.db, resolve.id), 'README.md', '# both\n');
+    h.settle(run.id, 'DONE');
+    h.shipper.checkBatch(resolve.id);
+    await h.jobs.idle();
+    const resolved = tipOnOrigin(branch);
+    expect(resolved).not.toBe(before);
+
+    // Main moves into a conflict again, while the builder has unfinished work in the kept worktree:
+    // an edit that putting the branch back would write over, and a file of their own.
+    h.teammatePush('main', 'README.md', '# theirs again\n');
+    conflicts(batch);
+    writeFileSync(join(kept, 'README.md'), '# half done\n');
+    writeFileSync(join(kept, 'notes.txt'), 'half done\n');
+    h.shipClock.advance(31 * 60_000);
+
+    await catchUp(batch);
+
+    expect(onBranch()).toBe('HEAD');
+    expect(readFileSync(join(kept, 'README.md'), 'utf8')).toBe('# half done\n');
+    expect(h.only(conflictCards()).body).toContain('README.md');
+    expect(fixes()).toHaveLength(1);
+
+    // The edit is undone and the retry time passes: the worktree goes back, and gives the branch to a
+    // second session with the untracked file still in it.
+    writeFileSync(join(kept, 'README.md'), '# ours\n');
+    h.shipClock.advance(31 * 60_000);
+
+    await catchUp(batch);
+
+    expect(conflictCards()).toEqual([]);
+    expect(fixes()).toHaveLength(2);
+    expect(onBranch()).toBe('HEAD');
+    expect(readFileSync(join(kept, 'README.md'), 'utf8')).toBe('# both\n');
+    expect(readFileSync(join(kept, 'notes.txt'), 'utf8')).toBe('half done\n');
+    expect(readFileSync(join(kept, '.env'), 'utf8')).toBe('SECRET=1\n');
+    expect(detachNotices()).toHaveLength(2);
   });
 
   it('raises one card when a checkout 10db did not make holds the branch', async () => {

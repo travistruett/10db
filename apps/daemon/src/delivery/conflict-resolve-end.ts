@@ -17,6 +17,7 @@ import {
 import { networkCall, type DeliveryContext } from './context';
 import { retireCopy } from './copy-retire';
 import { clearGateFix } from './gate-fix';
+import { keepTip } from './kept-tip';
 import { settleLeftOutCards } from './left-out-settle';
 import { retireWorktree } from './worktree-cleanup';
 import { withWorktreeLock } from './worktree-lock';
@@ -47,6 +48,13 @@ async function end(ctx: DeliveryContext, id: BatchId, signal: AbortSignal): Prom
     });
   }
   for (const ws of members) ctx.inbox.cancelForWorkstream(ws.id);
+  // A card about it is about a commit the pull request has left: should a force-push go back to that
+  // commit, its failure is said again, since no other session is made for it.
+  const resolve = readConflictResolve(db, id);
+  if (resolve?.carded === true)
+    ctx.state.write((w) => {
+      writeConflictResolve(w, id, { ...resolve, carded: false });
+    });
   // Its copy's teardown runs before the worktree goes, as for any pull-request copy.
   if (worktreePath !== null)
     await (getPullRequestCopy(db, id) === null
@@ -56,10 +64,11 @@ async function end(ctx: DeliveryContext, id: BatchId, signal: AbortSignal): Prom
 }
 
 /**
- * Puts the pull request's local branch back to the head the step was made for, when it still holds
- * 10db's merge of the base and the pull request does not: that merge, and whatever was committed on
- * it, stays at a kept ref. A branch someone has checked out, or one without that merge, is left as it
- * is. Done once per step, so commits brought back from the ref afterwards stay.
+ * Puts the pull request's local branch back under a failed step, to the newest commit the step's head
+ * shares with `head`: the step's head itself, unless a force-push left that behind. What the branch
+ * held stays at a kept ref. Only a branch that is at the step's head, or still holds 10db's merge of
+ * the base while the pull request does not, is moved, and never one someone has checked out. The merge
+ * is taken off once per step, so commits brought back from the ref afterwards stay.
  */
 async function putBranchBack(
   ctx: DeliveryContext,
@@ -68,24 +77,31 @@ async function putBranchBack(
   signal: AbortSignal,
 ): Promise<void> {
   const resolve = readConflictResolve(ctx.state.db, fix.id);
-  const merge = resolve?.merge ?? null;
   const { branch } = fix;
-  if (resolve === null || merge === null || branch === null) return;
+  if (resolve === null || branch === null) return;
   const main = getProject(ctx.state.db, fix.projectId).repoPath;
   if ((await ctx.git.branchInUse(main, branch)) !== null) return;
   const tip = await ctx.git.branchTip(main, branch);
-  if (tip === null || !(await ctx.git.isAncestor(main, merge, tip))) return;
+  if (tip === null) return;
+  const merge =
+    resolve.merge !== null && (await ctx.git.isAncestor(main, resolve.merge, tip))
+      ? resolve.merge
+      : null;
+  if (merge === null && tip !== resolve.head) return;
   if (!(await ctx.git.hasCommit(main, head)))
     await ctx.git.fetchCommit(main, head, networkCall(ctx, signal));
   // The merge is on the pull request: someone pushed it, so it is theirs now.
-  if (await ctx.git.isAncestor(main, merge, head)) return;
-  await ctx.git.keepRef(main, supersededRef(ctx.worktreeRoot, fix.id), tip);
-  await ctx.git.rewindBranch(main, branch, tip, resolve.head);
+  if (merge !== null && (await ctx.git.isAncestor(main, merge, head))) return;
+  const to = await ctx.git.mergeBase(main, resolve.head, head);
+  if (to === null || to === tip) return;
+  const ref = supersededRef(ctx.worktreeRoot, fix.id);
+  if ((await keepTip(ctx.git, main, [ref], tip)) === null) return;
+  await ctx.git.rewindBranch(main, branch, tip, to);
   ctx.state.write((w) => {
     writeConflictResolve(w, fix.id, { ...resolve, merge: null });
   });
   ctx.logger.info(
-    { batchId: fix.id, branch, from: tip, to: resolve.head },
+    { batchId: fix.id, branch, from: tip, to },
     'put a branch back under a failed resolve step; its commits are kept at a ref',
   );
 }

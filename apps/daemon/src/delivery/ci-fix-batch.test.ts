@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { mintId, type BatchDto, type WorkstreamDto } from '@10db/contracts';
+import { FixBatchKind, mintId, type BatchDto, type WorkstreamDto } from '@10db/contracts';
 import {
   findOpenByFoldKey,
   getBatch,
@@ -15,7 +15,14 @@ import {
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { branchOf, commitIn, onOrigin, pathOf, shipped } from '../../test/delivery-worlds';
+import {
+  branchOf,
+  commitIn,
+  committed,
+  onOrigin,
+  pathOf,
+  shipped,
+} from '../../test/delivery-worlds';
 import { createTempClone, isolatedGitEnv } from '../../test/fixtures';
 import { GhError, PrState } from '../github';
 import { createInboxService, type InboxService } from '../inbox';
@@ -84,7 +91,7 @@ function fixBatchOf(
       baseBranch: root.baseBranch,
       autoMerge: root.autoMerge,
       worktreePath: worktreePathFor(realpathSync(h.worktreeRoot), h.project, `fix-${id}`),
-      ciFix: { of: root.id, head },
+      ciFix: { of: root.id, head, kind: FixBatchKind.Ci },
     });
     patchBatch(w, id, { branch: branchOf(root) });
     for (const [taskId, plan] of plans) insertPlannedWorkstream(w, taskId, plan, id);
@@ -234,6 +241,34 @@ describe('cutting a fix batch', () => {
       expect(h.git$('worktree', 'list', '--porcelain')).not.toContain(pathOf(fix));
     },
   );
+
+  it("takes the branch off the root's kept worktree when it is clean, and is refused, leaving it as it is, while it holds uncommitted work", async () => {
+    const world = await committed(h);
+    // A hand-made, git-ignored .env 10db didn't seed: with the saving rule asking, the worktree
+    // stays after the ship.
+    h.askBeforeSaving();
+    writeFileSync(join(h.repo, '.git', 'info', 'exclude'), '.env\n');
+    writeFileSync(join(pathOf(world.batch), '.env'), 'SECRET=1\n');
+    const { batch: root, head } = await shipped(h, { from: world });
+    const branch = branchOf(root);
+    const kept = pathOf(root);
+    writeFileSync(join(kept, 'notes.txt'), 'half done\n');
+    const { fix: refused, plans } = fixBatchOf(root, head);
+
+    await cutWorktree(h.ctx, refused.id, plans, new AbortController().signal);
+
+    expect(listBatches(h.store.db, {}).map((b) => b.id)).toEqual([root.id]);
+    expect(gitIn(kept, 'branch', '--show-current')).toBe(branch);
+    expect(readFileSync(join(kept, 'notes.txt'), 'utf8')).toBe('half done\n');
+    expect(h.cards().some((c) => c.title.includes('uncommitted changes'))).toBe(true);
+
+    rmSync(join(kept, 'notes.txt'));
+    const { fix } = await cutFix(root, head);
+
+    expect(fix).toMatchObject({ state: 'OPEN', branch });
+    expect(gitIn(kept, 'branch', '--show-current')).toBe('');
+    expect(readFileSync(join(kept, '.env'), 'utf8')).toBe('SECRET=1\n');
+  });
 
   it('is refused when origin cannot give the failing head, leaving the branch in place', async () => {
     const { batch: root, head } = await shipped(h);
