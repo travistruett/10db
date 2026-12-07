@@ -370,6 +370,7 @@ import {
   INFRA_RERUN_MS,
   readGateFailures,
   waitForUnownedFix,
+  withLoggedCrash,
   type BaseUpdate,
   type BaseUpdates,
   type BatchStarter,
@@ -7811,6 +7812,9 @@ export function createRunner(opts: RunnerOptions): Runner {
       // One gate of a batch at a time: its gates share the batch's checkout.
       result = (await inTurn(request)) ?? stoppedWaiting(logPath);
     } while (wasHeldAgain());
+    // Read while the step logs are this run's: everything after reads a crash from the output.
+    if (result.exitCode !== 0 && !result.timedOut && !result.aborted)
+      result = { ...result, tail: await withLoggedCrash(checkout, result.tail) };
     // A check that failed only in tests is run once more, on just the failing files, before it counts
     // as a failure: a loaded Mac makes tests time out, and a fix session cannot repair that. A rerun
     // that passes lets the step go on with no attempt used; one that fails is the failure it was.

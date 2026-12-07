@@ -9003,6 +9003,39 @@ describe('a gate whose database connection drops', () => {
         .map((e) => e.exitCode),
     ).toEqual([1, 0]);
   });
+
+  // Value: protects=a drop printed only in a failing step's log costs no attempt and is on record for
+  // the two-run rule; fails_when=only the gate's own output is read for a crash; why_new=escaped bug
+  // (a run charged for a dropped Postgres connection); no_claim=a log from any runner but this shape.
+  it('reads the drop from the failing step’s log when the gate’s output only names the log', async () => {
+    const loggedDrop = [
+      'if test -f .git/dropped-once; then exit 0; fi',
+      'touch .git/dropped-once',
+      'echo .gate/ >> .git/info/exclude',
+      'mkdir -p .gate',
+      "printf '%s\\n' '=== FAILURES ===' '___ test_orders ___' " +
+        "'E   psycopg.OperationalError: server closed the connection unexpectedly' " +
+        "'=== short test summary info ===' 'FAILED src/api/test_a.py::test_orders - psycopg.Op...' " +
+        '> .gate/test.log',
+      "echo 'FAILED test: pytest (log .gate/test.log)'",
+      'exit 1',
+    ].join('; ');
+    engine = await createTestEngine(
+      {
+        Alpha: [
+          [write('src/api/test_a.py', 'a'), commit('op-logged-drop', ['src/api/test_a.py']), turn],
+        ],
+      },
+      { delivery: 'local', gateCommand: 'true', changedCheckCommand: loggedDrop },
+    );
+    const alpha = engine.addTask('Alpha', ['api']).workstream;
+    engine.launch(alpha.id);
+
+    await waitFor(() => ws(alpha.id).state === 'DONE' || ws(alpha.id).attempt > 0 || undefined);
+    expect(ws(alpha.id).attempt).toBe(0);
+    const [crash] = listEvidence(engine.store.db, alpha.id).filter((e) => e.kind === 'gate');
+    expect(crash?.summary).toContain('server closed the connection unexpectedly');
+  });
 });
 
 describe('a gate that fails on a file another task committed after this run started', () => {
