@@ -80,6 +80,7 @@ const BY_PATH: Record<string, string> = {
   'conversation/pictures.ts': DATA_DIR,
   'daemon/frozen-kill.ts': DATA_DIR,
   'daemon/instance-lock.ts': DATA_DIR,
+  'delivery/cleanup-report.ts': `${DATA_DIR}: the list of backups the last install pruned`,
   'delivery/kept-files.ts': DESCRIPTOR_ONLY,
   'delivery/lockfile-checksum.ts': `${DATA_DIR}: the lockfile's backup; the lockfile itself opens by openInRoot`,
   'delivery/migration-carry.ts':
