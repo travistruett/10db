@@ -332,6 +332,8 @@ export function createDeliveryHarness(
     readonly clock?: Pick<Clock, 'now'>;
     /** How many processes work inside a directory, in place of `lsof`; no process anywhere when not given. */
     readonly processesIn?: (path: string) => Promise<number | null>;
+    /** What a copy's retirement asks to hold the pictures of its tasks; nothing is held when not given. */
+    readonly holdCopyCaptures?: DeliveryContext['holdCopyCaptures'];
   } = {},
 ): DeliveryHarness {
   const remote = createTempRepoWithOrigin();
@@ -430,6 +432,7 @@ export function createDeliveryHarness(
     processesIn: opts.processesIn ?? (() => Promise.resolve(0)),
     dependencies: createWorktreeDependencies(worktreeTools),
     generators: createWorktreeGenerators(worktreeTools),
+    ...(opts.holdCopyCaptures ? { holdCopyCaptures: opts.holdCopyCaptures } : {}),
     copyTeardown: createCopyTeardown({
       ...worktreeTools,
       logger: logs.logger,

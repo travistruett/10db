@@ -11,7 +11,16 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
-import { BuilderOwns, StepRole, type BatchDto, type WorkstreamDto } from '@10db/contracts';
+import {
+  AppUrl,
+  AreaRole,
+  BuilderOwns,
+  DesignCheckPurpose,
+  ScreenKind,
+  StepRole,
+  type BatchDto,
+  type WorkstreamDto,
+} from '@10db/contracts';
 import {
   getAppSetting,
   getBatch,
@@ -19,6 +28,7 @@ import {
   getPullRequestCopy,
   getTask,
   getWorkstream,
+  hasTaskScreen,
   insertLocalCopy,
   listInbox,
   listTasks,
@@ -32,11 +42,16 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { commitIn, onOrigin, opened, pathOf } from '../../test/delivery-worlds';
+import { FakeCamera } from '../../test/fake-camera';
 import { isolatedGitEnv } from '../../test/fixtures';
+import { ManualClock } from '../clock';
 import { createGit, parseWorktreeList, type GitTrustError } from '../git';
 import { createInboxService, decidedByBuilder } from '../inbox';
+import { silentLogger } from '../log';
+import { createSignInReporter, startPictures, type Pictures } from '../pictures';
 import { recordedStacks, recordStacks } from '../sandbox';
 import { retryWorkstream } from '../team';
+import { createGateRunner } from '../verify';
 import {
   batchCardFields,
   copyIdForBatch,
@@ -218,6 +233,76 @@ describe('shipping a worktree batch', () => {
     expect(readFileSync(tornDown, 'utf8')).toBe('ran\n');
     expect(getPullRequestCopy(h.store.db, batch.id)?.retiredAt).not.toBeNull();
     expect(h.cards()).toEqual([]);
+  });
+
+  it("takes a pull-request task's after in its own copy's app before the copy is torn down, and none in the shared app once it is gone", async () => {
+    let pictures: Pictures | undefined;
+    h.close();
+    h = createDeliveryHarness(
+      { workspaceMode: 'worktree' },
+      {
+        trigger: false,
+        holdCopyCaptures: (batchId, signal) =>
+          pictures?.holdCopy(batchId, signal) ?? Promise.resolve(() => undefined),
+      },
+    );
+    const ran = join(h.dataDir, 'copy-app-and-teardown');
+    h.state.write((c) =>
+      patchProject(c, h.project.id, {
+        appUrl: AppUrl.parse('http://127.0.0.1:8801'),
+        areas: [{ name: 'api', globs: ['src/api/**'], role: AreaRole.Page, route: '/' }],
+        copyAppCommand: `echo up >> '${ran}' && echo http://127.0.0.1:9100`,
+        copyTeardownCommand: `echo down >> '${ran}'`,
+      }),
+    );
+    const camera = new FakeCamera();
+    pictures = startPictures({
+      state: h.state,
+      bus: h.bus,
+      camera,
+      daemonPort: Promise.resolve(8800),
+      prepareBrowser: () => undefined,
+      git: h.git,
+      signIn: {
+        gate: createGateRunner({ sandbox: null, logger: silentLogger }),
+        dataDir: h.dataDir,
+        now: () => Date.now(),
+        sessionEnv: () => ({ PATH: '/usr/bin:/bin' }),
+        rules: () => [],
+        checkouts: () => [],
+      },
+      signInReporter: createSignInReporter({ state: h.state }),
+      dataDir: h.dataDir,
+      clock: new ManualClock(),
+      logger: silentLogger,
+      devUi: null,
+    });
+    try {
+      const { batch, ws } = await opened(h);
+      await commitIn(h, batch, 'src/api/alpha.txt');
+      h.settle(ws.id, 'DONE');
+      h.shipper.checkBatch(batch.id);
+      await h.jobs.idle();
+
+      expect(getBatch(h.store.db, batch.id)).toMatchObject({
+        state: 'SHIPPED',
+        worktreePath: null,
+      });
+      expect(hasTaskScreen(h.store.db, ws.taskId, ScreenKind.After)).toBe(true);
+      expect(camera.shots.map((s) => s.appUrl)).toEqual(['http://127.0.0.1:9100']);
+      expect(readFileSync(ran, 'utf8')).toBe('up\ndown\n');
+      // The copy is gone: the shared app does not hold its work, so it is shot nowhere.
+      const now = await pictures.shootNow({
+        projectId: h.project.id,
+        routes: ['/'],
+        purpose: DesignCheckPurpose.LaneCheck,
+        taskId: ws.taskId,
+      });
+      expect(now.shots).toEqual([]);
+      expect(camera.shots).toHaveLength(1);
+    } finally {
+      await pictures.stop();
+    }
   });
 
   it('removes a pull-request copy whose pinned teardown keeps failing when the builder answers Remove anyway, freeing its branch', async () => {
