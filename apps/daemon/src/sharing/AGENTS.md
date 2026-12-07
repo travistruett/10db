@@ -54,6 +54,9 @@ Shares this Mac's daemon on the builder's tailnet through `tailscale serve`.
 - A daemon that is not sharing (no listener, not enabled) neither unserves its port on Stop or shutdown nor records an owed
   unserve: the port's mapping may be another daemon's (`notSharing` in `sharing-service.ts`). An unserve an earlier Stop
   owed is still retried by the monitor and at start.
+- Both listeners leave an idle kept-alive socket open until the client closes it (`IDLE_SOCKETS_STAY_OPEN` in
+  `listeners/index.ts`): Node's default closes one after about six seconds, and a client that reuses it just then
+  loses its request.
 - `share-listener.ts` is the second `serve()` on `127.0.0.1:<port>` with its own `WebSocketServer({ noServer: true })`
   and the same app. `start.ts` hands it `keepAlive` (`daemon/socket-keepalive.ts`), as it does its own: a 30 s ping, and a
   socket that missed one or holds more than 8 MiB unsent is terminated. Its fetch wrapper (and the main listener's in `start.ts`) marks the **env object in place**

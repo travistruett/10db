@@ -411,7 +411,9 @@ test('an agent answers an acceptance card for the builder only once they let it 
     ).toBeVisible();
   } finally {
     // Later specs run with delegation off.
+    // The switch is drawn off until the setting is read, and a forced click before that changes nothing.
     await page.goto('/settings/lane-permissions');
+    await expect(delegation).toBeChecked();
     await delegation.click({ force: true });
     await expect(delegation).not.toBeChecked();
   }

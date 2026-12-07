@@ -649,6 +649,14 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
 
 // Pick on Page spec §4, §5: in the desktop app a page's Preview hands its picks to the page's draft.
 // The shell's edge is stood in for (`tauri-window.ts`); the UI and the daemon are the real ones.
+/**
+ * Waits for the Report's band at the top of Open. It can be drawn a moment after the rows, and it moves them
+ * down one place, from under a click aimed before it came.
+ */
+async function reportBand(page: Page): Promise<void> {
+  await expect(page.getByRole('button', { name: /^Open the Report/ })).toBeVisible();
+}
+
 test('a pick from the Preview becomes a chip, and Send makes one message with its crop', async ({
   page,
   request,
@@ -765,6 +773,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   );
   await page.goto('/inbox');
   await page.reload();
+  await reportBand(page);
   await page.getByText('Mark left 2 notes on Settings').first().click();
   const card = page.getByRole('main');
   await expect(card.getByText('The page is still open in the Workbench.')).toBeVisible();
@@ -808,6 +817,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
 
   // The card closed the sent note by the daemon's event and now reads the one left; Dismiss closes it.
   await page.goto('/inbox');
+  await reportBand(page);
   await page.getByText('Mark left 1 note on Settings').first().click();
   await expect(card.getByText('This button is too small to hit on a phone.')).toBeVisible();
   await expect(card.getByText('The page title is cut off at the top.')).toHaveCount(0);

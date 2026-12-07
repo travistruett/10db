@@ -9,7 +9,8 @@ import { LinearProjectRow, ProjectRows } from './project-rows';
 export function LinearCard() {
   const linear = useLinearSignIns();
   const projects = useProjects();
-  if (linear.isPending) return <Skeleton height={90} radius="md" />;
+  if (linear.isPending)
+    return <Skeleton height={90} radius="md" role="status" aria-label="Loading Linear" />;
   const rows = linear.data?.rows ?? [];
   const list = projects.data ?? [];
   return (
