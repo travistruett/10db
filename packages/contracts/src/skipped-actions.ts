@@ -83,6 +83,19 @@ export const SkippedActionDto = z.object({
 export type SkippedActionDto = z.infer<typeof SkippedActionDto>;
 
 /**
+ * A skip 10db's judge made because it wasn't sure, not because it found a limit: its own classifier's, with no
+ * limit named (an unclear reading, a second opinion that couldn't settle it or didn't answer, a call too long to
+ * read). A run never waits on the builder for one.
+ */
+export function isJudgeDoubt(skip: Pick<SkippedActionDto, 'kind' | 'limit' | 'source'>): boolean {
+  return (
+    skip.source === SkipSource.TendbJudge &&
+    skip.kind === SkipKind.Classifier &&
+    skip.limit === null
+  );
+}
+
+/**
  * How each kind is cleared: the classifier's denials by intent; the guard's and the broker's asks a
  * person may clear by their exact call; a refused host by seeding it into the run; the rest not at
  * all, since the builder clears them elsewhere (a switch, a claim, the editor). A call whose summary
