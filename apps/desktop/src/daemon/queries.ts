@@ -4,6 +4,7 @@ import {
   BatchDto,
   AgentSkillStatus,
   BoardColumnDto,
+  CleanupReport,
   InboxItemDto,
   InboxPageDto,
   InboxDelegationDto,
@@ -94,6 +95,7 @@ export const queryKeys = {
   keepAwake: ['keep-awake'],
   offsiteBackup: ['offsite-backup'],
   agentSkill: ['agent-skill'],
+  cleanupReport: ['cleanup-report'],
   lanePermissions: ['lane-permissions'],
   inboxDelegation: ['inbox-delegation'],
   system: ['system'],
@@ -482,6 +484,15 @@ export function useAgentSkill() {
   return useQuery({
     queryKey: queryKeys.agentSkill,
     queryFn: async () => readJson(await client.settings['agent-skill'].$get(), AgentSkillStatus),
+  });
+}
+
+/** Settings › Capacity › Cleanup: what the cleanup of finished work removed (`GET /settings/cleanup`). */
+export function useCleanupReport() {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: queryKeys.cleanupReport,
+    queryFn: async () => readJson(await client.settings.cleanup.$get(), CleanupReport),
   });
 }
 

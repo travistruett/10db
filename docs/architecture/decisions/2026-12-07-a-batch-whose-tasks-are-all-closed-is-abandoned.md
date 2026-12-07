@@ -17,6 +17,15 @@ hours (`delivery/finished-work-sweep.ts`). It does three things.
    migrations first), a batch an open card names, one whose kept worktree the builder answered Keep for, one with
    a run still in a lane, and a pass's.
 3. **Queues the sweep of ended runs' lane branches** for each active project.
+4. **Deletes pushed 10db branches whose work landed or was dropped.** A branch on origin goes once its
+   batch has finished and its pull request merged or closed, a pass's only once the pass settled. It stays
+   while any batch that has not ended uses it as its branch or as its pull request's base, and it is deleted
+   with a lease: only while origin's tip is the commit 10db pushed, or, with no remote-tracking ref left, the
+   head GitHub says the pull request had. A branch someone else pushed to stays.
+
+What the sweep removes is counted in the app setting `cleanup.report`: each folder's size, measured before it
+goes, each branch, when it last looked and how many folders it left held. Settings › Capacity › Cleanup shows
+it. Start-up recovery's removals are not counted.
 
 Abandoning here is the same abandon the builder uses: the branch's tip is kept at
 `refs/10db/abandoned/<batch>`, and what only the worktree holds is saved under the kept folder and checked

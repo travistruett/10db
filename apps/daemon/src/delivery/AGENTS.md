@@ -67,6 +67,11 @@
 - A pull request held for a required check no workflow reports gets one `required-check-missing` notice naming the contexts, and a CI fix logs the failed jobs behind an aggregate required check (`required-check-missing.ts`, `withRunFailures` in `ci-fix.ts`): `decisions/2026-12-06-a-required-check-no-workflow-reports-is-a-notice-naming-it.md`.
 - `copy-edits.ts`: at ship, a batch's own copy (`ship.ts`, `copy-landing.ts`) copies its uncommitted files to `~/.10db/kept/ship-<batch>/`, checks each copy, logs and posts the folder first, then puts every file back through `Git.restoreAllFiles`, all or none. A folder entry, a bad copy or a file changed after its copy fails `dirty_checkout` with nothing put back, the card naming the folder. Your folder is never set aside (`decisions/2026-12-07-a-set-aside-keeps-its-tasks-saved-work.md`).
 - `finished-work-sweep.ts` runs from the pull request watch's `afterRound`, six-hourly at most: it abandons
-  dropped batches, retries finished batches' worktree removals and queues the lane-branch sweep. It never calls
+  dropped batches, retries finished batches' worktree removals, queues the lane-branch sweep and deletes
+  pushed 10db branches whose pull request merged or closed (`pushed-branches.ts`: only while origin's tip
+  is what 10db pushed, never one an unended batch uses as its branch or base, a pass's only once it
+  settled). `cleanup-report.ts` counts each removal it makes (a folder's size by `du` before it goes)
+  in app setting `cleanup.report`, read by `GET /settings/cleanup` (Settings › Capacity › Cleanup);
+  start-up recovery's removals are not counted. It never calls
   `sweepWorktrees`, which on a running daemon could take a scratch worktree in use for an orphan
   (`decisions/2026-12-07-a-batch-whose-tasks-are-all-closed-is-abandoned.md`).

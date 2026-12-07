@@ -9,6 +9,7 @@ import { BackupsSection } from './backups-section';
 import { RadarSection } from './radar-section';
 import { BoardColumnsSection } from './board-columns-section';
 import { CapacitySection } from './capacity-section';
+import { CleanupCard } from './cleanup-card';
 import { DecisionsSection } from './decisions-section';
 import { IntegrationsSection } from './integrations-section';
 import { AppearanceSection } from './appearance-section';
@@ -212,6 +213,7 @@ export function SectionBody({
         <>
           {heading}
           <CapacitySection />
+          <CleanupCard />
         </>
       );
     case SettingsSectionKey.AgentSkill:
