@@ -85,6 +85,16 @@ function expectedSeen(expect: AccountExpectation): SeenAccount {
   }
 }
 
+/** Codex names the page to open; Claude Code opens the browser itself. */
+function fakeAuthUrl(harness: Provider): string | null {
+  switch (harness) {
+    case Provider.Codex:
+      return 'https://auth.openai.com/oauth/authorize?state=fake';
+    case Provider.Claude:
+      return null;
+  }
+}
+
 /** Stands in for Claude Code at the adapter boundary; scripts drive every event. */
 export class FakeAdapter implements AgentAdapter {
   readonly observations: FakeObservation[] = [];
@@ -277,11 +287,7 @@ export class FakeAdapter implements AgentAdapter {
     const record = { spec, end, cancelled: false };
     this.logins.push(record);
     return Promise.resolve({
-      // Codex names the page to open; Claude Code opens the browser itself.
-      authUrl:
-        spec.harness === Provider.Codex
-          ? 'https://auth.openai.com/oauth/authorize?state=fake'
-          : null,
+      authUrl: fakeAuthUrl(spec.harness),
       outcome,
       cancel() {
         record.cancelled = true;
