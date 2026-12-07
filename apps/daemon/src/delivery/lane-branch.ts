@@ -1,4 +1,4 @@
-import { Delivery, WorkstreamId, type ProjectId, type TaskId } from '@10db/contracts';
+import { Delivery, WorkstreamId, type BatchId, type ProjectId, type TaskId } from '@10db/contracts';
 import { getProject, getTask, passHoldingTask, type DbReader } from '@10db/db';
 import type { Git } from '../git';
 import { laneBranchName } from './branch-name';
@@ -9,14 +9,30 @@ import { laneBranchName } from './branch-name';
  */
 export const LANDED_LANE_REF_PREFIX = 'refs/10db/landed/';
 
+/**
+ * Where the tip of a branch whose work ended without landing is kept before the branch goes: a
+ * cancelled run's lane branch, or a failed one's once its task is closed, by run id, and an abandoned
+ * batch's branch, by batch id. It keeps the commits from git's gc, and `git branch <name> <ref>`
+ * brings the branch back.
+ */
+export const ABANDONED_REF_PREFIX = 'refs/10db/abandoned/';
+
+/** The prefixes a removed lane branch's tip is kept under. */
+export const KEPT_LANE_REF_PREFIXES = [LANDED_LANE_REF_PREFIX, ABANDONED_REF_PREFIX] as const;
+
 export function landedLaneRef(id: WorkstreamId): string {
   return `${LANDED_LANE_REF_PREFIX}${id}`;
 }
 
+export function abandonedRef(id: WorkstreamId | BatchId): string {
+  return `${ABANDONED_REF_PREFIX}${id}`;
+}
+
 /** The lane branch whose tip `ref` keeps, or null for a ref that keeps none. */
-export function landedLaneBranch(ref: string): string | null {
-  if (!ref.startsWith(LANDED_LANE_REF_PREFIX)) return null;
-  const id = WorkstreamId.safeParse(ref.slice(LANDED_LANE_REF_PREFIX.length));
+export function keptLaneBranch(ref: string): string | null {
+  const prefix = KEPT_LANE_REF_PREFIXES.find((p) => ref.startsWith(p));
+  if (prefix === undefined) return null;
+  const id = WorkstreamId.safeParse(ref.slice(prefix.length));
   return id.success ? laneBranchName(id.data) : null;
 }
 
@@ -29,8 +45,9 @@ export async function laneTip(
 ): Promise<string | null> {
   const tip = await git.branchTip(checkout, lane.lane);
   if (tip !== null) return tip;
-  const ref = landedLaneRef(id);
-  return (await git.keptRefs(checkout, ref)).includes(ref) ? git.commitAt(checkout, ref) : null;
+  for (const ref of [landedLaneRef(id), abandonedRef(id)])
+    if ((await git.keptRefs(checkout, ref)).includes(ref)) return git.commitAt(checkout, ref);
+  return null;
 }
 
 /** What choosing a run's lane branch reads of its workstream row. */

@@ -30,7 +30,7 @@ import { existsAsEntry, WorktreeNotOursError, worktreePinKey, type Git } from '.
 import type { InboxService } from '../inbox';
 import type { Logger } from '../log';
 import { batchBranchName } from './branch-name';
-import { listStrayBranches, queueLandedLaneSweep, settleAbandonedBranches } from './branch-sweep';
+import { listStrayBranches, queueLaneBranchSweep, settleAbandonedBranches } from './branch-sweep';
 import { batchCheckout } from './checkout';
 import { stopCiFixing } from './ci-stop';
 import { refuseResolve } from './conflict-resolve-state';
@@ -372,14 +372,15 @@ export async function recoverBatches(deps: {
   if (deps.worktrees) await removeScratchLeftovers(deps.worktrees.ctx);
 
   // 6b. Abandoned batches whose worktree is gone but whose branch was never settled get their branch
-  // deleted or offered, after step 5 retired what it could. Then one card for the 10db branches no
-  // batch names. The branches of merged pull requests go in the pull request watch's first round,
-  // which reads gh. The lane branches of finished runs are queued, so many of them delay nothing.
+  // deleted, its tip kept first when it holds commits found nowhere else, after step 5 retired what it
+  // could. Then one card for the 10db branches no batch names. The branches of merged pull requests go
+  // in the pull request watch's first round, which reads gh. The lane branches of ended runs are
+  // queued, so many of them delay nothing.
   if (deps.worktrees) {
     await settleAbandonedBranches(deps.worktrees.ctx);
     await listStrayBranches(deps.worktrees.ctx);
     const ctx = deps.worktrees.ctx;
-    for (const project of listActiveProjects(db)) queueLandedLaneSweep(ctx, project.id);
+    for (const project of listActiveProjects(db)) queueLaneBranchSweep(ctx, project.id);
     for (const { batch, landing } of copiesToRetire)
       deps.jobs.run(jobKey(batch, JobQueue.Ship), async (signal) => {
         if (landing !== null)

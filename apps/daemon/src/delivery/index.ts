@@ -1,8 +1,8 @@
 export { finished as taskFinished, unfinishedDependencies } from './deps';
 export { batchBranchName, LANE_BRANCH_PREFIX } from './branch-name';
 export {
-  LANDED_LANE_REF_PREFIX,
-  landedLaneBranch,
+  KEPT_LANE_REF_PREFIXES,
+  keptLaneBranch,
   laneBranchFor,
   laneBranchOf,
   type LaneBranch,
@@ -185,8 +185,8 @@ export { createStartCardAnswers } from './start-card';
 export { createLostMigrationsAnswers } from './lost-migrations';
 export {
   removeMergedBranches,
-  subscribeLandedLaneSweep,
-  sweepLandedLaneBranches,
+  subscribeLaneBranchSweep,
+  sweepEndedLaneBranches,
 } from './branch-sweep';
 export { closeGoneMergedWorktreeCards, createHandMadeFolderLook } from './hand-made-worktrees';
 export { undoHandMadeRemoval } from './hand-made-undo';

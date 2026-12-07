@@ -2,8 +2,8 @@ import {
   createDeliveryJobs,
   jobKey,
   JobQueue,
-  subscribeLandedLaneSweep,
-  sweepLandedLaneBranches,
+  subscribeLaneBranchSweep,
+  sweepEndedLaneBranches,
   taskChangedFiles,
   workstreamChanges,
 } from '../delivery';
@@ -4107,13 +4107,13 @@ describe('a step that ends with changes in its claims', () => {
       jobs: engine.jobs,
       logger: silentLogger,
     };
-    subscribeLandedLaneSweep(engine.bus, sweeper);
+    subscribeLaneBranchSweep(engine.bus, sweeper);
     engine.launch(workstream.id);
     await engine.runner.idle();
     await engine.jobs.idle();
     expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'session_failed' });
     // A failed run's branch holds its work, so no sweep takes it.
-    await sweepLandedLaneBranches(sweeper, engine.project.id);
+    await sweepEndedLaneBranches(sweeper, engine.project.id);
     expect(laneRefs()).toBe(`refs/heads/${lane}`);
     // The base never had the run's commit, and Your folder no longer holds its file.
     expect(repoGit('rev-parse', 'HEAD')).toBe(start);
@@ -4197,12 +4197,12 @@ describe('a step that ends with changes in its claims', () => {
     engine.state.write((ctx) => {
       setTaskKeptWork(ctx, task.id, { keptSha: second, keptBaseSha: start, claims: [] });
     });
-    await sweepLandedLaneBranches(sweeper, engine.project.id);
+    await sweepEndedLaneBranches(sweeper, engine.project.id);
     expect(laneRefs()).toBe(`refs/heads/${lane}`);
     engine.state.write((ctx) => {
       setTaskKeptWork(ctx, task.id, null);
     });
-    await sweepLandedLaneBranches(sweeper, engine.project.id);
+    await sweepEndedLaneBranches(sweeper, engine.project.id);
     expect(laneRefs()).toBe('');
   });
 

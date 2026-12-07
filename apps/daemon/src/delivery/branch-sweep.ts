@@ -6,21 +6,26 @@ import {
   EventType,
   PassState,
   PullRequestState,
+  TaskStatus,
   WorkstreamId,
   WorkstreamState,
   type BatchId,
   type ProjectDto,
   type ProjectId,
+  type TaskId,
 } from '@10db/contracts';
 import {
+  activeClaims,
   findRunsByLaneBranch,
   getPass,
   getProject,
+  getTask,
   getTaskKeptWork,
   getWorkstreamRow,
   hasAnsweredByFoldKey,
   listBatches,
   listActiveProjects,
+  type DbReader,
 } from '@10db/db';
 import type { EventBus } from '../events';
 import { PrState } from '../github';
@@ -29,7 +34,7 @@ import { batchBranchName, LANE_BRANCH_PREFIX } from './branch-name';
 import { branchCardKey, branchCards, detailOf, type CardCommit } from './cards';
 import { ghCall, networkCall, post, raise, withdraw, type DeliveryContext } from './context';
 import { jobKey, JobQueue } from './jobs';
-import { landedLaneRef } from './lane-branch';
+import { abandonedRef, landedLaneRef } from './lane-branch';
 import { ghDown } from './pr-watch';
 
 /**
@@ -159,11 +164,12 @@ export async function haveCommit(
 
 /**
  * Settles, at startup, the branch of every ABANDONED batch whose worktree is gone and whose branch
- * is still local: one abandoned before 10db cleaned branches, or in a shared checkout whose settle
- * failed. Like the end of the batch, it deletes a branch still at its base and offers one holding
- * commits on a card. A batch whose card the builder answered (Keep, or a Delete Branch git refused)
- * is left, so Keep holds across restarts; a worktree still kept is left to its own card. Git is
- * asked once per project unless some batch's branch is still local. It never rejects.
+ * is still local: one abandoned before 10db cleaned branches, one git had checked out, or one in a
+ * shared checkout whose settle failed. Like the end of the batch (`settleBranch`), it deletes the
+ * branch, keeping a tip that holds commits found nowhere else at the batch's abandoned ref. A batch
+ * whose offer card the builder answered (Keep, or a Delete Branch git refused) is left, so Keep holds
+ * across restarts; a worktree still kept is left to its own card. Git is asked once per project
+ * unless some batch's branch is still local. It never rejects.
  */
 export async function settleAbandonedBranches(ctx: DeliveryContext): Promise<void> {
   for (const project of listActiveProjects(ctx.state.db)) {
@@ -196,13 +202,39 @@ export async function settleAbandonedBranches(ctx: DeliveryContext): Promise<voi
 type LaneSweepContext = Pick<DeliveryContext, 'state' | 'git' | 'logger'>;
 
 /**
- * Deletes each Commit Directly lane branch nothing needs: every run pinned to it is Done, so its
- * work has landed or it had none to land, and no run's task has saved work. The branch of a run in
- * any other state may hold the only copy of its work, and stays, as does one no run names or one
- * git has checked out. The tip is kept at the run's landed ref before the branch goes, so the run's
- * commits are still read. With `only`, that project alone. It never rejects.
+ * Where an ended run's lane tip is kept before its branch goes, or null while something may still
+ * need the branch. A Done run's work landed or it had none: its landed ref. A cancelled run, or a
+ * failed one whose task is closed so no Retry can need it, ended without landing: its abandoned ref.
+ * A run still holding claims owes a park that writes to the branch, and a task with saved work may
+ * put it back from there, so neither goes.
  */
-export async function sweepLandedLaneBranches(
+function keptRefOfEnded(db: DbReader, run: { id: WorkstreamId; taskId: TaskId }): string | null {
+  if (getTaskKeptWork(db, run.taskId) !== null || activeClaims(db, run.id).length > 0) return null;
+  switch (getWorkstreamRow(db, run.id).state) {
+    case WorkstreamState.Done:
+      return landedLaneRef(run.id);
+    case WorkstreamState.Cancelled:
+      return abandonedRef(run.id);
+    case WorkstreamState.Failed:
+      return getTask(db, run.taskId).status === TaskStatus.Open ? null : abandonedRef(run.id);
+    case WorkstreamState.Queued:
+    case WorkstreamState.Held:
+    case WorkstreamState.Starting:
+    case WorkstreamState.Running:
+    case WorkstreamState.Verifying:
+    case WorkstreamState.WaitingHuman:
+    case WorkstreamState.PausedLimit:
+      return null;
+  }
+}
+
+/**
+ * Deletes each Commit Directly lane branch nothing needs: every run pinned to it has ended for good
+ * (`keptRefOfEnded`). The branch of a run that may still go on holds the only copy of its work, and
+ * stays, as does one no run names or one git has checked out. Each run's tip is kept at its ref before
+ * the branch goes, so its commits are still read. With `only`, that project alone. It never rejects.
+ */
+export async function sweepEndedLaneBranches(
   ctx: LaneSweepContext,
   only?: ProjectId,
 ): Promise<void> {
@@ -213,58 +245,61 @@ export async function sweepLandedLaneBranches(
       const repo = project.repoPath;
       for (const { name } of await ctx.git.localBranches(repo, LANE_BRANCH_PREFIX)) {
         const runs = findRunsByLaneBranch(db, project.id, name);
-        const finished = runs.every(
-          (run) =>
-            getWorkstreamRow(db, run.id).state === WorkstreamState.Done &&
-            getTaskKeptWork(db, run.taskId) === null,
-        );
-        if (runs.length === 0 || !finished) continue;
+        const refs = runs.map((run) => keptRefOfEnded(db, run));
+        if (runs.length === 0 || refs.includes(null)) continue;
         // `removeBranch` asks about the branch's tip first, then about its remote-tracking ref's,
         // which holds something else if it is asked about, and stays.
         const seen: { tip: string | null } = { tip: null };
         const removal = await removeBranch(ctx.git, repo, name, async (sha) => {
           if (seen.tip !== null) return false;
           seen.tip = sha;
-          for (const run of runs) await ctx.git.keepRef(repo, landedLaneRef(run.id), sha);
+          for (const ref of refs) if (ref !== null) await ctx.git.keepRef(repo, ref, sha);
           return true;
         });
         if (removal.kind === 'removed')
           ctx.logger.info(
-            { projectId: project.id, branch: name, tip: seen.tip },
-            'landed lane branch deleted',
+            { projectId: project.id, branch: name, tip: seen.tip, kept: refs },
+            'ended lane branch deleted',
           );
       }
     } catch (error) {
       ctx.logger.warn(
         { projectId: project.id, err: detailOf(error) },
-        'landed lane branches not swept',
+        'ended lane branches not swept',
       );
     }
   }
 }
 
-/** Queues `sweepLandedLaneBranches` for one project behind its Your-folder git work. */
-export function queueLandedLaneSweep(
+/** Queues `sweepEndedLaneBranches` for one project behind its Your-folder git work. */
+export function queueLaneBranchSweep(
   ctx: LaneSweepContext & Pick<DeliveryContext, 'jobs'>,
   projectId: ProjectId,
 ): void {
   ctx.jobs.run(jobKey({ projectId, worktreePath: null }, JobQueue.Cut), () =>
-    sweepLandedLaneBranches(ctx, projectId),
+    sweepEndedLaneBranches(ctx, projectId),
   );
 }
 
-/** Sweeps a project's lane branches when one of its lane runs is Done. */
-export function subscribeLandedLaneSweep(
+/** The run states after which a lane branch may be swept: a failed run's goes once its task is closed. */
+const ENDED: readonly unknown[] = [
+  WorkstreamState.Done,
+  WorkstreamState.Cancelled,
+  WorkstreamState.Failed,
+];
+
+/** Sweeps a project's lane branches when one of its lane runs ends. */
+export function subscribeLaneBranchSweep(
   bus: EventBus,
   ctx: LaneSweepContext & Pick<DeliveryContext, 'jobs'>,
 ): () => void {
   return bus.subscribe((event) => {
     if (event.type !== EventType.WorkstreamChanged) return;
-    if (event.data['to'] !== WorkstreamState.Done) return;
+    if (!ENDED.includes(event.data['to'])) return;
     const id = WorkstreamId.safeParse(event.entityId);
     if (!id.success) return;
     const run = getWorkstreamRow(ctx.state.db, id.data);
-    if (run.laneBranch !== null) queueLandedLaneSweep(ctx, run.projectId);
+    if (run.laneBranch !== null) queueLaneBranchSweep(ctx, run.projectId);
   });
 }
 

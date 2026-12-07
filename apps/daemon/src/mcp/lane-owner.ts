@@ -2,8 +2,8 @@ import { findRunsByLaneBranch, getWorkstreamRow, type DbReader } from '@10db/db'
 import type { ProjectId, TaskId, WorkstreamId } from '@10db/contracts';
 import {
   checkoutOf,
-  LANDED_LANE_REF_PREFIX,
-  landedLaneBranch,
+  KEPT_LANE_REF_PREFIXES,
+  keptLaneBranch,
   LANE_BRANCH_PREFIX,
 } from '../delivery';
 import { GitError, type Git } from '../git';
@@ -72,10 +72,11 @@ async function lanesHolding(git: Git, checkout: string, commit: string): Promise
   const holding: string[] = [];
   for (const lane of await git.localBranches(checkout, LANE_BRANCH_PREFIX))
     if (await git.isAncestor(checkout, commit, lane.sha)) holding.push(lane.name);
-  for (const ref of await git.keptRefs(checkout, LANDED_LANE_REF_PREFIX, commit)) {
-    const branch = landedLaneBranch(ref);
-    if (branch !== null) holding.push(branch);
-  }
+  for (const prefix of KEPT_LANE_REF_PREFIXES)
+    for (const ref of await git.keptRefs(checkout, prefix, commit)) {
+      const branch = keptLaneBranch(ref);
+      if (branch !== null) holding.push(branch);
+    }
   return holding;
 }
 
