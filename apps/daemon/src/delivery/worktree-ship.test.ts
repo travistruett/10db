@@ -823,16 +823,15 @@ describe('Abandon of a worktree batch', () => {
   it('removes a clean worktree and clears its path', async () => {
     const { batch } = await opened(h);
     const wt = pathOf(batch);
-    await commitIn(h, batch, 'src/api/alpha.txt');
+    const tip = await commitIn(h, batch, 'src/api/alpha.txt');
     expect(h.shipper.abandon(batch.id).state).toBe('ABANDONED');
     await h.jobs.idle();
     expect(getBatch(h.store.db, batch.id).worktreePath).toBeNull();
     expect(existsSync(wt)).toBe(false);
     expect(worktreePaths()).toEqual([realpathSync(h.repo)]);
-    expect(h.git$('branch', '--list', batch.branch ?? '')).toContain(batch.branch ?? '');
-    expect(h.cards().map((c) => c.title)).toEqual([
-      `Delete ${batch.branch ?? ''}? It holds 1 commit`,
-    ]);
+    expect(h.git$('branch', '--list', batch.branch ?? '')).toBe('');
+    expect(h.git$('rev-parse', `refs/10db/abandoned/${batch.id}`)).toBe(tip);
+    expect(h.cards()).toEqual([]);
   });
 
   it('keeps a dirty worktree and its path, from Abandon and from retireWorktree itself, and names it with --force --force and every git-ignored file that command removes', async () => {
