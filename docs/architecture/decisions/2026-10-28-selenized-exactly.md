@@ -2,7 +2,7 @@
 
 - **Date:** 2026-10-28
 - **Supersedes:** the M1b plan's WCAG AA theme step
-  (`docs/superpowers/plans/2026-10-13-10db-03-m1b-sessions-and-ui.md`, "Make the theme meet WCAG AA in
+  (`~/Agents/notes/10db/plans/2026-10-13-10db-03-m1b-sessions-and-ui.md`, "Make the theme meet WCAG AA in
   both color schemes")
 
 ## Decision

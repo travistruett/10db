@@ -23,7 +23,7 @@ import { PullRequestState, WorkstreamState } from './states';
 import { PageRoute } from './task-screens';
 import { TASK_MESSAGE_MAX_CHARS } from './task-thread';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §5, §11. A pass is the
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §5, §11. A pass is the
 // builder working through pages with the agents, live in Your folder, on a branch of its own.
 
 const Timestamp = z.iso.datetime();

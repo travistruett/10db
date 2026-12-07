@@ -14,7 +14,7 @@ started later by itself.
 
 The allowance has its own day key (`evalAllowanceDayKey`) and its own carry-on count, apart from the daily
 ceiling's. Spent today is the settled spend of the day's evals plus each unsettled eval's key limit. The design is
-`docs/superpowers/specs/2026-11-28-10db-live-evals-design.md` §2.
+`~/Agents/notes/10db/specs/2026-11-28-10db-live-evals-design.md` §2.
 
 ## Why
 

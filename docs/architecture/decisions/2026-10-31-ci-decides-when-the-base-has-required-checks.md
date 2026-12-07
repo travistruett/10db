@@ -8,7 +8,7 @@
 
 ## Decision
 
-Design: `docs/superpowers/specs/2026-10-31-10db-ci-decides-design.md`.
+Design: `~/Agents/notes/10db/specs/2026-10-31-10db-ci-decides-design.md`.
 
 - **A per-project pre-check** (`projects.precheck_command`, unset by default, refused without a gate command)
   runs on the Mac in place of the gate, after each implement step and before the push, for pull request

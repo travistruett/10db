@@ -1,4 +1,4 @@
-// The Shape module (spec docs/superpowers/specs/2026-11-02-10db-brainstorm-chat-design.md): a
+// The Shape module (spec ~/Agents/notes/10db/specs/2026-11-02-10db-brainstorm-chat-design.md): a
 // conversation's read-only session, its plan drafts and Convert. `createShapeService` (service.ts)
 // joins the composition root with the HTTP routes (daemon/shape-services.ts).
 

@@ -2,7 +2,7 @@
 
 - **Date:** 2026-10-29
 - **Amends:** decision 129, and the batch delivery spec's rule that a `SHIPPED` batch's checkout stays on the
-  branch until the next batch cuts (`docs/superpowers/specs/2026-10-21-10db-batch-delivery-design.md` §4)
+  branch until the next batch cuts (`~/Agents/notes/10db/specs/2026-10-21-10db-batch-delivery-design.md` §4)
 
 ## Decision
 

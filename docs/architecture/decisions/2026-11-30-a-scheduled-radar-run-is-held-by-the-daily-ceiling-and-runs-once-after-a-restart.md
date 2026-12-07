@@ -4,7 +4,7 @@
 
 ## Decision
 
-Spec: `docs/superpowers/specs/2026-11-30-10db-radar-design.md`, "M2".
+Spec: `~/Agents/notes/10db/specs/2026-11-30-10db-radar-design.md`, "M2".
 
 - One daemon timer sits at the earliest `next_due_at` of an active topic and re-arms when a topic or Settings ›
   Radar changes. Pause Radar clears it.

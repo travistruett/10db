@@ -55,7 +55,7 @@ work, so every provider behaves the same.
 
 On Ampsio a run burned its attempts on lint errors in files another lane had committed, and on a dropped database
 connection and a crashed type checker it could not fix
-(`docs/superpowers/specs/2026-12-02-a-card-names-its-cause-design.md` §1, §4). The uncommitted-only hold missed
+(`~/Agents/notes/10db/specs/2026-12-02-a-card-names-its-cause-design.md` §1, §4). The uncommitted-only hold missed
 committed files; charging every failure with no owner to the run punished it for the folder's state.
 
 Turned down: charging a first timeout at once (the spec's row 7 charges a run that times out twice); reading a

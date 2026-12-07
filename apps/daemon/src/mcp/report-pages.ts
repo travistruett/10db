@@ -11,7 +11,7 @@ import {
 } from '@10db/contracts';
 import { keptRoute, pageRouteLoads } from '../pictures';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10 "Which pages": what
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10 "Which pages": what
 // report_pages keeps of the routes an agent names. The browser loads each one signed in as the
 // builder's dev login, so an agent must not be able to name any path at all: that would make 10db a
 // confused deputy, doing a signed-in GET (one that changes data, say) the agent cannot do itself. A

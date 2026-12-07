@@ -5,7 +5,7 @@
 
 ## Decision
 
-Spec: `docs/superpowers/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design.md` §6.3, §6.4.
+Spec: `~/Agents/notes/10db/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design.md` §6.3, §6.4.
 
 - On a pull request project the close moves nothing in Your folder; the pass ends when its pull request merges.
 - Where nothing can merge (local delivery, or no GitHub remote), Merge to `<base>`:
@@ -16,7 +16,7 @@ Spec: `docs/superpowers/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design
   - step 7 is one re-enterable landing whose state is on the pass (`land_step`, `land_base`, `land_candidate`,
     `land_attempt`, the wait), since a close step is never recorded below the last: `Git.promoteFastForward` on
     Your folder with `T` and `C`, its outcomes as the local copy landing's table
-    (`docs/superpowers/specs/2026-11-24-10db-local-copy-landing-design.md` §5 step 4), a moved base merged and
+    (`~/Agents/notes/10db/specs/2026-11-24-10db-local-copy-landing-design.md` §5 step 4), a moved base merged and
     gated again inside step 7, each wait a header notice with Continue Close and no command in its words.
 - Step 7 runs in the project's ship queue with local copies' landings; a wait ends the job.
 - At recovery during `promoting`, `Git.classifyFolder` reads Your folder with the stored `T` and `C` first.

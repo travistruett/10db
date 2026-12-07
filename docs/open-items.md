@@ -63,7 +63,7 @@
 - [ ] AA: a real sync confirmed the free API's slugs and its `page` query parameter match the catalogue's and the client's. Still open: AA's index versions may shift scores between syncs, and 10db's needs and floors are absolute index points. The status flags a major-version change (AA says scores are comparable within a major version); patch versions aren't reported, so they can't be detected. AA's free API gives no Coding or Agentic Index for some models; those roles route on Intelligence (decision 66) until it does. The sync status lists the profiles routing can't use (`unmeasuredProfiles`) and the score kinds missing from the rest (`missingScores`).
 - [ ] M2a read-only shell: a read-only step's shell accepts only plain words and simple quoting, so unquoted globs, ~, $, braces and backslashes are refused (quote them), and so is any `=` at the start of a word or right after `=` or `:`, quoted or not (for example `'==='` or `'a:=b'`), so reviewers use the Grep tool for those. Revisit if real reviews hit it.
 - [ ] M2a read-only shell: aliases and functions in the user's shell configuration can rewrite plain words, which the read-only grammar cannot see; check whether Claude Code's Bash tool loads them.
-- [x] Batch delivery: worktrees and one PR per task (workspace_mode = worktree), the spec's expected fast-follow (batch delivery spec §9). Built: `docs/superpowers/specs/2026-10-27-10db-worktree-mode-design.md`, `docs/architecture/02-batch-delivery.md`.
+- [x] Batch delivery: worktrees and one PR per task (workspace_mode = worktree), the spec's expected fast-follow (batch delivery spec §9). Built: `~/Agents/notes/10db/specs/2026-10-27-10db-worktree-mode-design.md`, `docs/architecture/02-batch-delivery.md`.
 - [ ] Worktree mode: a port block per worktree (a project-wide hazard, the default for a hazard the builder adds, still serializes the shared ports, spec §11; `harness` and `deps` are per copy, `decisions/2026-10-29-per-copy-hazards-and-waiting-claims.md`).
 - [x] Worktree mode: a worktree whose lockfile is newer than the main checkout's install installs without the builder. Built for pnpm projects: `pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile` under the gate sandbox after the seed (`decisions/2026-10-28-worktree-dependency-install.md`). Not built: a setup command of the project's own, and an install inside a lane.
 - [x] A project's hazards are read from its repository: when it is added, when a commit changes a manifest, lockfile, makefile, compose file or `AGENTS.md`, and from Settings › Areas and hazards › Look again. Additions apply on their own; a removal asks on one Inbox card (`decisions/2026-11-08-hazards-are-read-from-the-repository-and-additions-apply.md`).
@@ -79,7 +79,7 @@
       and dependencies are the inputs; the planner proposes the lane count and each task's placement, and the
       builder confirms. Worktrees make rapid UI iteration across screens harder, so a project-wide switch isn't
       enough. Keep `tasks.workspace_mode` for this rather than dropping it. Designed:
-      `docs/superpowers/specs/2026-10-29-10db-task-placement-design.md`. Built in the daemon: the stored
+      `~/Agents/notes/10db/specs/2026-10-29-10db-task-placement-design.md`. Built in the daemon: the stored
       placement and the project's `isolate` list, the proposal rule that sets a task's placement and reason when
       it is made (`placement/`), start by placement, and the shared cut and switch back counting only lanes in the
       main checkout, so a shared batch and separate copies run together, with a copy cut beside an unfinished
@@ -109,7 +109,7 @@
 - [ ] Batch delivery: agents' gh api is GET only, so read-only GraphQL queries (always POST) are denied too; allow them if a persona needs them.
 - [ ] Batch delivery: the manual acceptance on a throwaway GitHub repository (plan 08 Task 13).
 - [ ] Batch delivery: fork support. The cut records the repository from `gh repo view` without `-R`, which picks the base repository by remote priority (`upstream`, then `github`, then `origin`), so a fork with an `upstream` remote records the parent repository while the push goes to `origin`. Record it from `git remote get-url origin` instead, and test a fork.
-- [x] Accounts: the Accounts Settings screen (accounts spec §7, §12 point 4): list accounts with kind, verified identity and this month's usage against the cap, sign-in steps, secret entry and confirmation (plan 13, `docs/superpowers/plans/2026-10-26-10db-13-accounts-settings.md`).
+- [x] Accounts: the Accounts Settings screen (accounts spec §7, §12 point 4): list accounts with kind, verified identity and this month's usage against the cap, sign-in steps, secret entry and confirmation (plan 13, `~/Agents/notes/10db/plans/2026-10-26-10db-13-accounts-settings.md`).
 - [ ] Accounts: relax staggered subscription starts once the refresh question is answered (decision 112; spike 12 refresh rerun).
 - [ ] Accounts: the Factory view shows a paused workstream's account and pause reason; today the inbox card says why.
 - [ ] Accounts: an account card folds per project, so an account two projects share can raise one card in each.
@@ -127,7 +127,7 @@
 - [ ] First run: Codex as a second agent in the setup check's Agents card.
 - [ ] Settings: the base branch as a Select of the checkout's branches; it needs inspection of an existing project's checkout, so it stays a text input.
 - [ ] Settings: the global Models section, and the fallback model as two selects.
-- [ ] Goals and Factory as goal mission control, designed in `docs/superpowers/specs/2026-10-29-10db-goals-design.md` (phases 1–4; its §14 lists what is open).
+- [ ] Goals and Factory as goal mission control, designed in `~/Agents/notes/10db/specs/2026-10-29-10db-goals-design.md` (phases 1–4; its §14 lists what is open).
 - [ ] Board: a sharpen assist that rewrites vague acceptance criteria.
 - [ ] Factory: row keys like the Inbox's (up/down or j/k between goals, Enter to open, a ? list), sharing `use-inbox-keys.ts`'s approach; after the goals spec's phase 1 Factory.
 - [ ] Desktop: a written type scale and spacing rhythm in `DESIGN.md`, with one pass over every view.
@@ -141,7 +141,7 @@
 - [ ] Sandbox: Playwright's WebKit can't run in a sandboxed gate (its XPC services start outside the sandbox), so 10db's e2e runs only in CI and an unsandboxed `make gate`. Measure Chromium under srt before any project relies on browser tests in its gate.
 - [ ] Sandbox: a project's sandbox additions in Settings (read paths, hosts, `.env*` exceptions such as `.env.example`), for lanes and the gate alike (D9, R3).
 - [ ] Sandbox: each gate run downloads and rebuilds its cargo crates (its `CARGO_HOME` goes with its temp dir). A cache shared between runs needs a fetch that runs inside a sandbox, never outside one.
-- [ ] Stakeholder questions slices 2–4 (`docs/superpowers/specs/2026-11-11-10db-stakeholder-questions-design.md` §12). Before each, read a week of real sends: how often a preview was edited, how many replies were in a person's own words, and how often triage, `thread_answer`, `reply_match` and `approval_read` fell below the floor.
+- [ ] Stakeholder questions slices 2–4 (`~/Agents/notes/10db/specs/2026-11-11-10db-stakeholder-questions-design.md` §12). Before each, read a week of real sends: how often a preview was edited, how many replies were in a person's own words, and how often triage, `thread_answer`, `reply_match` and `approval_read` fell below the floor.
 - [ ] Stakeholder questions: someone outside the builder's Slack workspace (spec §9.3).
 - [ ] Stakeholder questions: guess the builder's Slack member in "Which one is you?" (git `user.email` against members' emails, or the Mac's full name) and pre-select it.
 - [ ] Stakeholder questions: the builder's own Inbox cards go to Slack and are answered there, using the member picked in "Which one is you?".

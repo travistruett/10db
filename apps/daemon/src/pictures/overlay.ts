@@ -1,4 +1,4 @@
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §12: a dev server's error
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §12: a dev server's error
 // overlay over the page is a broken preview. Playwright's CSS selectors pierce open shadow roots, where
 // both overlays live.
 

@@ -9,7 +9,8 @@
  *   pnpm --filter @10db/daemon measure:lane-calls [--days 30] [--write]
  */
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { CHAIN_SENTENCE, JUDGED_BRIEF_MARKS } from '../src/briefing';
@@ -19,8 +20,7 @@ class LaneCallsError extends Error {
   override readonly name = 'LaneCallsError';
 }
 
-const REPO_ROOT = resolve(import.meta.dirname, '../../..');
-const NOTE = join(REPO_ROOT, 'docs/architecture/research/2026-11-29-lane-calls-per-task.md');
+const NOTE = join(homedir(), 'Agents/notes/10db/research/2026-11-29-lane-calls-per-task.md');
 const BEGIN = '<!-- lane-calls:begin -->';
 const END = '<!-- lane-calls:end -->';
 const LANE_BRIEF = 'You are working on one task';

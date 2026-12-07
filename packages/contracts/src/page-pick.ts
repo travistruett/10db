@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ProjectId, TaskId } from './ids';
 import { CopyId } from './local-copy';
 
-// Pick on Page spec docs/superpowers/specs/2026-11-25-10db-pick-on-page-design.md §3-§5: a pick made in
+// Pick on Page spec ~/Agents/notes/10db/specs/2026-11-25-10db-pick-on-page-design.md §3-§5: a pick made in
 // a project's Preview window. It is built by a page running agent-written code, checked by the shell,
 // and parsed here again by the UI, which only ever puts it in one page's draft as a chip.
 

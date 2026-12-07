@@ -24,4 +24,4 @@
 - The same split already holds for a write outside every claim, so the two cases now agree: only a path that can
   change what runs, or read secrets, is the builder's.
 - Turned down: attaching these notices to a folder cause card. That card does not exist yet; a later stage adds it
-  and these notices become lines on it (`docs/superpowers/specs/2026-12-02-a-card-names-its-cause-design.md`).
+  and these notices become lines on it (`~/Agents/notes/10db/specs/2026-12-02-a-card-names-its-cause-design.md`).

@@ -1,7 +1,7 @@
 # apps/daemon/src/watchpoints
 
 - `watchpoints/` matches a finished run's change against the builder's watchpoints
-  (`docs/superpowers/specs/2026-11-25-watchpoints-design.md`). The shapes, `effectiveWatchpoints` and the starters are
+  (`~/Agents/notes/10db/specs/2026-11-25-watchpoints-design.md`). The shapes, `effectiveWatchpoints` and the starters are
   in `@10db/contracts` (`watchpoints.ts`, `watchpoint-hit.ts`); the lists are app settings read through
   `readYourWatchpoints` and `readProjectWatchpoints` (`packages/db`). Loudness `show` and `ask` act; `hold` is not offered yet. Migrations starts at ask; Contracts starts at show (a clean hit is a notice and no card; only a reviewer ⚠ on its file raises one). `readYourWatchpoints` applies `revisedWatchpoints`, which moves a stored copy still equal to an earlier revision of the starter (and no edited one) to the starter's loudness and guidance; revision 4 moved an unedited Contracts copy from ask to show. A Look card without a held pull request calls an unedited starter (`isUnchangedStarter`) "10db's starter check" and says "you asked" only for a watchpoint the builder wrote or edited.
 - `match.ts` is the pure rule table: `matchWatchpoints(files, watchpoints)` with `areaMatches`, so a dot folder matches.

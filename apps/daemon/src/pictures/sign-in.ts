@@ -22,7 +22,7 @@ import type { TaskCopy } from './copy-task';
 import { loginOutputTail } from './sign-in-output';
 import { browserDir, writeStorageState, type StorageState } from './storage-state';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10, §13: signing the
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10, §13: signing the
 // browser for pictures in. The builder's dev login command runs under the gate's sandbox, through the
 // unslotted gate runner as a worktree's install does, with no project id, so it never turns the
 // project's Docker on. Its output holds a sign-in token, so its log lies under the data directory,

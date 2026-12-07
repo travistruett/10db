@@ -25,5 +25,5 @@ every Undo exact: later Accepts can depend on what earlier ones wrote. Turned do
 (what a later Accept built on would dangle), and cancelling runs as part of Undo (it would hide lost work behind one
 click).
 
-The spec is `docs/superpowers/specs/2026-11-19-10db-plan-in-sessions-design.md` and the plan is
-`docs/superpowers/plans/2026-11-20-10db-plan-in-sessions-s3.md`.
+The spec is `~/Agents/notes/10db/specs/2026-11-19-10db-plan-in-sessions-design.md` and the plan is
+`~/Agents/notes/10db/plans/2026-11-20-10db-plan-in-sessions-s3.md`.

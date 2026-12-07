@@ -9,7 +9,7 @@
   it, no later record there lacks it, and none of the commits that may have brought it is the task's own. The
   base line is every commit a shared folder's HEAD holds, or every commit a worktree's or copy's merged base
   holds. The hold counts no fix attempt, and the task gates again when the base moves, one held task per card
-  at a time (`docs/superpowers/specs/2026-11-26-base-red-gate-waits-for-the-base-design.md`).
+  at a time (`~/Agents/notes/10db/specs/2026-11-26-base-red-gate-waits-for-the-base-design.md`).
 - 10db never runs a gate only to learn the base's state. A base's verdict comes from gates 10db already runs: a
   gate in a shared folder on a clean tree, a copy's landing gate that passed, two unrelated tasks in worktrees
   or copies failing the same way on one base line (recorded at the older base, which both hold), or a held

@@ -42,7 +42,7 @@
 
 ## Why
 
-- **The numbers** (`docs/superpowers/specs/2026-11-17-10db-inbox-signal-design.md` §1): of 770 cards since
+- **The numbers** (`~/Agents/notes/10db/specs/2026-11-17-10db-inbox-signal-design.md` §1): of 770 cards since
   2026-10-28, 325 flags offered only Dismiss and were never answered (205 dismissed, 107 withdrawn by 10db), while 75
   of the 77 flags that offered a real choice were answered. 71 of the 73 flags of the last week offered only Dismiss.
 - **Four mechanisms kept the noise coming**, and each is closed at its source:

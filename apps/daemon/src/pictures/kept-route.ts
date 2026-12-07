@@ -1,6 +1,6 @@
 import { AreaRole, type AppUrl, type AreaDef } from '@10db/contracts';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10 "Which pages": the
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10 "Which pages": the
 // browser loads a route an agent reports signed in as the builder's dev login, so it loads one only as
 // a page area's route, never any path the agent names: each parameter segment (`[id]`, `[...slug]`,
 // `:id`) filled with one plain value that no page area's route uses as a literal segment at that depth,

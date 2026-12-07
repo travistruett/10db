@@ -14,7 +14,7 @@ import * as schema from '../schema';
 import { getPass } from './passes';
 import type { DbReader, WriteContext } from './store';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §8.2, §11: how the pass's
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §8.2, §11: how the pass's
 // last judged page load went, and the marks on the pages whose turns broke the preview.
 
 export type PassPreviewMarkRow = typeof schema.passPreviewMarks.$inferSelect;

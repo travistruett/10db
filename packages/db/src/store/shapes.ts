@@ -32,7 +32,7 @@ import {
 import { getProject } from './projects';
 import type { DbReader, WriteContext } from './store';
 
-// Shape spec docs/superpowers/specs/2026-11-02-10db-brainstorm-chat-design.md §13. The daemon's
+// Shape spec ~/Agents/notes/10db/specs/2026-11-02-10db-brainstorm-chat-design.md §13. The daemon's
 // shape module owns the conversation's state; these are its rows.
 
 type ShapeRow = typeof schema.shapes.$inferSelect & {

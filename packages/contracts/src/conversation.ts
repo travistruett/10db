@@ -3,7 +3,7 @@ import { InvalidError } from './errors';
 import { InboxItemId, TaskId } from './ids';
 import { ToolCallView } from './tool-call-view';
 
-// Sessions spec docs/superpowers/specs/2026-11-11-10db-sessions-design.md §6.2, §6.7, §9.1: a
+// Sessions spec ~/Agents/notes/10db/specs/2026-11-11-10db-sessions-design.md §6.2, §6.7, §9.1: a
 // conversation (a chat's, a Plan's or a task's) and the items its transcript holds.
 
 type ValueOf<T> = T[keyof T];

@@ -1,7 +1,7 @@
 # A chat's or Plan's call to an MCP tool goes to the session's judge, as a lane's does
 
 - **Date:** 2026-11-21
-- **Amends:** spec `docs/superpowers/specs/2026-11-02-10db-brainstorm-chat-design.md` §5.2 (a project tool "answers `ask`, so each is carded").
+- **Amends:** spec `~/Agents/notes/10db/specs/2026-11-02-10db-brainstorm-chat-design.md` §5.2 (a project tool "answers `ask`, so each is carded").
 - **Supersedes:** the part of `decisions/2026-11-05-plan-runs-commands-and-project-tools-through-the-lane-broker.md`
   that makes a call to a project MCP tool always answer `ask`. The rest of that record and
   `decisions/2026-11-05-one-answer-allows-every-tool-an-approved-mcp-server-listed.md` stand.

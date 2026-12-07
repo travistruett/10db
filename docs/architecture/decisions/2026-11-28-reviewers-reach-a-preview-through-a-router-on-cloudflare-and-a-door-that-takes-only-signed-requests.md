@@ -6,7 +6,7 @@
 
 ## Decision
 
-Designed, not built. The design is `docs/superpowers/specs/2026-11-28-10db-review-loop-design.md` (§2, §3.2, §4.1,
+Designed, not built. The design is `~/Agents/notes/10db/specs/2026-11-28-10db-review-loop-design.md` (§2, §3.2, §4.1,
 §5, §6).
 
 - **A router on Cloudflare is the front door and the mailbox.** It is a Worker and one SQLite-backed Durable

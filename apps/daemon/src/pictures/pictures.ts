@@ -158,7 +158,7 @@ import { decodePicture } from './picture-diff';
 import { GIF_HEIGHT, GIF_MAX_BYTES, GIF_WIDTH, stepGif } from './story-frames';
 import { liveSetAside, taskVerdicts, type TaskVerdicts } from './verdict';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10, §12: the pictures of a
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10, §12: the pictures of a
 // task's pages, taken by the daemon's browser through one queue. A pass page gets a before when the pass
 // opens or it joins, a picture after each Ready turn that changed something, and an after at sign-off; a
 // Your-folder task naming a routed page gets a before at its first launch and an after once done. Each

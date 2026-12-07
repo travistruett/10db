@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { PassTurnId, WorkstreamId } from './ids';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §4.3: while a turn works, the
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §4.3: while a turn works, the
 // Workbench says what the agent is doing ("editing settings/page.tsx") and how many files it touched.
 
 const Timestamp = z.iso.datetime();

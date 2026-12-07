@@ -5,7 +5,7 @@
 
 ## Decision
 
-A Workbench pass (`docs/superpowers/specs/2026-11-09-10db-workbench-design.md` §5) is a `passes` row with one
+A Workbench pass (`~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md` §5) is a `passes` row with one
 batch, `batches.pass_id` set and no worktree. Its tasks carry `tasks.pass_id`. One pass per project is `OPEN`,
 `CLOSING` or `ABANDONING` (partial unique index `passes_one_open`).
 

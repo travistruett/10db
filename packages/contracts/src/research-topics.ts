@@ -10,7 +10,7 @@ import {
 import { HttpsUrl, ResearchProjects, ResearchRunDto, ResearchSearchMode } from './research';
 import { Effort } from './states';
 
-// Radar topics (docs/superpowers/specs/2026-11-30-10db-radar-design.md, "M2"): standing questions that run on a
+// Radar topics (~/Agents/notes/10db/specs/2026-11-30-10db-radar-design.md, "M2"): standing questions that run on a
 // rhythm, the settings that govern every topic, and the tools New Topic's conversation fills a draft with.
 
 const Text = (max: number) => z.string().trim().min(1).max(max);

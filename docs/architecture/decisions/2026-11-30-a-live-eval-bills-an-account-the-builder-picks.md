@@ -24,7 +24,7 @@ How spend is read depends on the account's kind, a pure table:
 
 An OpenRouter eval whose starting usage can't be read is refused (`spend_unreadable`) rather than run uncapped.
 Automatic evals use the same account and cap, under the project's daily eval allowance. The design is
-`docs/superpowers/specs/2026-11-28-10db-live-evals-design.md` §2 and §3.
+`~/Agents/notes/10db/specs/2026-11-28-10db-live-evals-design.md` §2 and §3.
 
 ## Why
 

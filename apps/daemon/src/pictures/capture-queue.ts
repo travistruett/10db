@@ -8,7 +8,7 @@ import {
   type TaskPageReportId,
 } from '@10db/contracts';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10, §12: the daemon's one
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10, §12: the daemon's one
 // capture queue, as a pure step. One capture loads at a time; what waits is replaced, dropped or held
 // back as turns, sign-off, take-out, a close, an Abandon, the app address and the browser's download
 // race it. Whether a before is still right is the before rule's (`before-rule.ts`), decided at the shot.

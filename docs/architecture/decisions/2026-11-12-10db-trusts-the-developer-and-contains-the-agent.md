@@ -7,8 +7,8 @@
   `decisions/2026-11-03-plan-researches-the-web-through-a-researcher.md`,
   `decisions/2026-11-05-plan-runs-commands-and-project-tools-through-the-lane-broker.md`,
   `decisions/2026-11-05-codex-lanes-use-codex-sandbox-and-hooks.md`, and the factory spec's exclusion of
-  user-level plugins (`docs/superpowers/specs/2026-10-13-10db-factory-loop-design.md`). The design that carries
-  it out is `docs/superpowers/specs/2026-11-12-10db-trust-line-design.md`.
+  user-level plugins (`~/Agents/notes/10db/specs/2026-10-13-10db-factory-loop-design.md`). The design that carries
+  it out is `~/Agents/notes/10db/specs/2026-11-12-10db-trust-line-design.md`.
 
 ## Decision
 
@@ -66,7 +66,7 @@ agent.
   blocked action doesn't run and the agent keeps working. It runs on every Claude plan, the API, Bedrock and
   Vertex on current models. Codex's Auto-review checks for exfiltration, credential probing, weakening
   security and destructive actions, with a replaceable policy file. Sources:
-  `docs/architecture/research/2026-11-12-trust-line-research.md`.
+  `~/Agents/notes/10db/research/2026-11-12-trust-line-research.md`.
 - **Prior art.** Multi-provider harnesses (Pi, OpenCode) trust the developer fully and load Claude-style
   skills, but ship no sandbox. Factory states that "command rules are not operating-system isolation".
   Orchestrators that run unattended (Factory's `droid exec`) stop at the first action above their level; none

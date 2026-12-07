@@ -1,7 +1,7 @@
 import { PassPreview, ScreenKind } from '@10db/contracts';
 import { ShotOutcome } from './camera';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §8.2: who broke the preview,
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §8.2: who broke the preview,
 // read from the page load that takes a task's picture. Blame is pass-wide: a turn breaks the preview
 // only when the pass's last judged load was clean, and a load that may show half a turn counts for
 // nothing. Before and after loads set the preview and blame nobody.

@@ -24,7 +24,7 @@
   page's ref, not HEAD) are refused with an error. The hazard deny in `guard/judge.ts` (outside a pass), the
   `git restore`/`git checkout` deny in `guard/git-rules.ts` and the migrations base's `uncommitted`
   instruction (`delivery/migrations-base.ts`, naming only the hazard files) name the tool.
-- Which lane tools load up front (`docs/architecture/research/2026-11-29-lane-starting-context.md`): the Claude
+- Which lane tools load up front (`~/Agents/notes/10db/research/2026-11-29-lane-starting-context.md`): the Claude
   server config keeps `alwaysLoad: true` (`sessions/claude-session.ts`), which loads every tool and makes the
   first turn wait for the server. Every lane tool outside `ALWAYS_LOADED_LANE_TOOLS` (`server.ts`) is listed
   with `_meta['anthropic/alwaysLoad']: false` (`ALWAYS_LOAD_META`), so Claude Code names it at the start and

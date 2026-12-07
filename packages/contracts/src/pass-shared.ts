@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { GitObjectName } from './git-names';
 import { ClaimId, PassId, TaskId, WorkstreamId } from './ids';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §7.2, §11: a pass task's
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §7.2, §11: a pass task's
 // hold on a shared area for one turn, the shared changes those holds keep on the pass's chain, and the
 // question asked before a second task of the pass changes a shared area.
 

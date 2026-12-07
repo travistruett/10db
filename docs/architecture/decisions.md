@@ -4,7 +4,7 @@ Closed at 133. A new decision is its own file in [`decisions/`](decisions/README
 
 ## Repository governance
 
-Decided in `docs/superpowers/specs/2026-10-14-10db-repo-governance-design.md` §2, which gives the reasons. The numbering is the spec's and independent of the decision log below.
+Decided in `~/Agents/notes/10db/specs/2026-10-14-10db-repo-governance-design.md` §2, which gives the reasons. The numbering is the spec's and independent of the decision log below.
 
 | # | Decision | Enforced by |
 |---|---|---|

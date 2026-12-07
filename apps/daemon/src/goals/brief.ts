@@ -2,7 +2,7 @@ import { GoalBrief, type GoalAdoptIssue } from '@10db/contracts';
 import { parseDocument } from 'yaml';
 import type { z } from 'zod';
 
-// Goals spec docs/superpowers/specs/2026-10-29-10db-goals-design.md §11: a brief is Markdown with
+// Goals spec ~/Agents/notes/10db/specs/2026-10-29-10db-goals-design.md §11: a brief is Markdown with
 // YAML front matter. Reading it is pure, so a refusal and a dry run write and touch nothing.
 
 export type BriefParse =

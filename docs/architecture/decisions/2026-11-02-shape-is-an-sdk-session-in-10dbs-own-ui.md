@@ -1,13 +1,13 @@
 # Work is shaped in a structured chat: an Agent SDK session in 10db's own UI, not a terminal
 
 - **Date:** 2026-11-02
-- **Amends:** `docs/superpowers/specs/2026-10-29-10db-goals-design.md` §12, phase 4 ("New Goal as a native
+- **Amends:** `~/Agents/notes/10db/specs/2026-10-29-10db-goals-design.md` §12, phase 4 ("New Goal as a native
   conversation in 10db, its own terminal-like session")
 
 ## Decision
 
 New goals and tasks are shaped in **Shape**, a structured chat that replaces Adopt a Plan… as Factory's call to
-action (`docs/superpowers/specs/2026-11-02-10db-brainstorm-chat-design.md`):
+action (`~/Agents/notes/10db/specs/2026-11-02-10db-brainstorm-chat-design.md`):
 
 - The conversation is a Claude Agent SDK session the daemon runs, as it runs lanes, read-only on the project's
   checkout: its tool lists allow only `Read`, `Grep`, `Glob`, `Agent` and its own MCP tools, and the PreToolUse

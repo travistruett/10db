@@ -6,8 +6,8 @@
 
 ## Decision
 
-Design: `docs/superpowers/specs/2026-11-21-10db-accounts-harnesses-and-sign-ins-design.md`, "OpenRouter runs
-projects on Codex". Evidence: `docs/architecture/research/spike-18-codex-on-openrouter.md`.
+Design: `~/Agents/notes/10db/specs/2026-11-21-10db-accounts-harnesses-and-sign-ins-design.md`, "OpenRouter runs
+projects on Codex". Evidence: `~/Agents/notes/10db/research/spike-18-codex-on-openrouter.md`.
 
 - An `openrouter` account runs the Codex harness in its own `CODEX_HOME`, with its key in `OPENROUTER_API_KEY`
   from the Keychain. A project, a chat, Plan and 10db's errands (Codex on the Efficient tier model) may use it.

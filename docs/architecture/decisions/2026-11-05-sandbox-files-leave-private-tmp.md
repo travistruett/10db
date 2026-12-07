@@ -46,5 +46,5 @@ As built:
 
 The goal is that ChatGPT lanes can't read what Claude lanes, gates and MCP servers use, or forge what 10db trusts,
 without building a second sandbox. Moving 10db's files closes that for everything 10db owns, and leaves only other
-software's files, which is Codex's own bar. The design is `docs/superpowers/specs/2026-11-05-10db-chatgpt-plan-design.md`
+software's files, which is Codex's own bar. The design is `~/Agents/notes/10db/specs/2026-11-05-10db-chatgpt-plan-design.md`
 (Temp files), and it cites `decisions/2026-10-29-sandbox-is-the-boundary.md` for why the kernel, not the guard, holds the line.

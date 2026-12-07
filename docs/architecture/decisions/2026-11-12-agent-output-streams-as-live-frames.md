@@ -35,7 +35,7 @@
   that ends early (Stop, error, rate limit, restart) stores what streamed as an agent message marked partial, and
   its running tool calls as failed. The adapter events above are built with this record; the frames, the stored
   items and the partial capture are the conversation engine's
-  (`docs/superpowers/specs/2026-11-11-10db-sessions-design.md` §6.3, §6.5), and until it lands the events are
+  (`~/Agents/notes/10db/specs/2026-11-11-10db-sessions-design.md` §6.3, §6.5), and until it lands the events are
   logged by id and size, never by text.
 
 ## Why

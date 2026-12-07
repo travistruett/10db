@@ -20,7 +20,7 @@ import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import { removeUnnamed } from './picture-files';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10 "When", §11: a turn
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10 "When", §11: a turn
 // picture, and a design check, is kept 14 days after its task is done or cancelled; a before and an after
 // are kept for good.
 // No thread message can show a turn picture yet, so none is exempt. A pruned row stays as a record,
