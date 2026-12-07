@@ -1021,13 +1021,13 @@ test('a stop skipping card says what each command does and what to press, and Sa
     main.getByText("Copies files into running Docker containers, such as your shared dev stack's."),
   ).toBeVisible();
   await expect(main.getByText("Nothing is being skipped today, so this isn't")).toHaveCount(1);
-  // Each kind starts on the answer 10db recommends for it.
+  // Each kind starts on the answer 10db recommends for it: the seeded runs ran in the project folder, not a copy.
   const answerFor = (key: string) =>
     main.getByRole('radiogroup', {
       name: `Answer for \`${key}\` with arguments like the examples`,
     });
   await expect(
-    answerFor('make test-frontend-e2e').getByRole('radio', { name: 'Approve' }),
+    answerFor('make test-frontend-e2e').getByRole('radio', { name: 'Keep Skipping' }),
   ).toBeChecked();
   await expect(answerFor('docker cp').getByRole('radio', { name: 'Keep Skipping' })).toBeChecked();
   await page.getByRole('button', { name: 'Save Answers' }).click();

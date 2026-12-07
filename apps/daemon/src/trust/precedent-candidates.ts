@@ -24,7 +24,6 @@ import { callRuns, type CallRuns, type RunText } from './call-runs';
 import { LIMIT_ORDER, LIMITS } from './limits';
 import { keyPackageFile } from './program-key';
 import { packageScriptLine, runsHash } from './precedents';
-import { precedentReading, UNREAD, type PrecedentReading } from './precedent-reading';
 
 // Candidates for a standing approval are computed from what 10db's judge left doubtful, never stored: a key is
 // offered when it keeps being doubted, and the card's write drops those that already have a row.
@@ -102,44 +101,27 @@ function runsText(runs: readonly RunText[]): string | null {
   return text.length > RUNS_SHOWN_MAX ? `${text.slice(0, RUNS_SHOWN_MAX)}…` : text;
 }
 
-/** A candidate with the daemon's own reading of what it runs, which the advice reads and the API never carries. */
-export interface PrecedentCandidate extends PrecedentCandidateDto {
-  readonly reading: PrecedentReading;
-}
-
-interface Runs {
-  readonly runs: string | null;
-  readonly hash: string | null;
-  readonly reading: PrecedentReading;
-}
-const NOT_READ: Runs = { runs: null, hash: null, reading: UNREAD };
-
 /**
- * What the newest example runs, as committed: the excerpt the card shows, the hash a precedent compares later and
- * the whole reading the advice weighs. Nothing is read where the checkout differs from the base or the reader
- * isn't there. The call is read from the checkout's root, as the hook judge reads a call that names no other
- * folder.
+ * What the newest example runs, as committed, and the hash a precedent compares later: both null where nothing is
+ * read, the checkout differs from the base, or the reader isn't there. The call is read from the checkout's
+ * root, as the hook judge reads a call that names no other folder.
  */
 async function readRuns(
   key: string,
   call: string | null,
   checkout: string,
   read: CommittedReader | null,
-): Promise<Runs> {
-  if (read === null || call === null) return NOT_READ;
+): Promise<{ readonly runs: string | null; readonly hash: string | null }> {
+  if (read === null || call === null) return { runs: null, hash: null };
   try {
     const found: CallRuns = await callRuns(call, checkout, checkout, read);
-    if (found.differs) return NOT_READ;
+    if (found.differs) return { runs: null, hash: null };
     const file = keyPackageFile(key, checkout, checkout);
     const packageJson = file === null ? null : await read(file);
     const script = packageJson?.kind === 'same' ? packageScriptLine(packageJson.text, key) : null;
-    return {
-      runs: runsText(found.runs),
-      hash: runsHash(found, script),
-      reading: precedentReading(call, found, script, checkout),
-    };
+    return { runs: runsText(found.runs), hash: runsHash(found, script) };
   } catch {
-    return NOT_READ;
+    return { runs: null, hash: null };
   }
 }
 
@@ -171,7 +153,7 @@ export async function precedentCandidates(
   projectId: ProjectId,
   now: Date,
   read: CommittedReader | null,
-): Promise<PrecedentCandidate[]> {
+): Promise<PrecedentCandidateDto[]> {
   const since = new Date(now.getTime() - PRECEDENT_WINDOW_DAYS * DAY_MS).toISOString();
   const stoppedSince = new Date(now.getTime() - PRECEDENT_STOPPED_DAYS * DAY_MS).toISOString();
   const doubtSkips = listDoubtSkips(db, projectId, since).filter((s) => s.limitName === null);
@@ -233,7 +215,7 @@ export async function precedentCandidates(
   }
 
   const project = getProject(db, projectId);
-  const candidates: PrecedentCandidate[] = [];
+  const candidates: PrecedentCandidateDto[] = [];
   for (const [key, found] of byKey) {
     // A key the store would refuse can't be approved, so it is never offered.
     if (!isStorableProgramKey(key)) continue;
@@ -270,7 +252,6 @@ export async function precedentCandidates(
       taskCount: new Set(all.map((o) => o.taskId)).size,
       topWorry: topWorryOf(newestUnclear?.probabilities ?? null),
       stoppedAtLimit: [...(stops.get(key) ?? [])],
-      reading: runs.reading,
     });
   }
   return candidates

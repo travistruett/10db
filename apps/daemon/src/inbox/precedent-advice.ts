@@ -1,91 +1,67 @@
-import { PrecedentChoice, PrecedentScope, type PrecedentOfferDto } from '@10db/contracts';
-import type { PrecedentCandidate } from '../trust';
+import {
+  PrecedentChoice,
+  PrecedentScope,
+  type PrecedentCandidateDto,
+  type PrecedentOfferDto,
+} from '@10db/contracts';
+import { LIMITS } from '../trust';
 
-// What a kind of command does, in plain words, and the answer 10db recommends for it. Read from the command's
-// name, the whole of what 10db read of what it runs and the calls seen, by fixed rules, so every account reads
-// the same. It only words the card: nothing here lets a call run. A command it can't place, or one whose reading
-// left something unread, is never recommended.
-
-/** What a command is for. */
-interface Deed {
-  /** The sentence's start; where it runs ends it. */
-  readonly does: string;
-  /** Why to keep skipping it; null for an everyday check of the project. */
-  readonly keep: string | null;
-}
+// What a kind of command does, in plain words, and the answer 10db recommends for it, by fixed rules from facts
+// 10db already holds, so every account reads the same: a kind that runs only in tasks' own copies and reaches no
+// container is recommended Approve, any other Keep Skipping. It only words the card: nothing here lets a call run,
+// and the judge still holds every call to the hard limits.
 
 /** Words of a task's or script's name, read in this order: one name holding several takes the first. */
-const NAMED: readonly (Deed & { readonly words: readonly string[] })[] = [
+const NAMED: readonly { readonly words: readonly string[]; readonly does: string }[] = [
   {
     words: ['deploy', 'publish', 'release', 'push', 'ship', 'upload'],
     does: 'Deploys or publishes the project, started',
-    keep: 'It can change something live.',
   },
   {
     words: ['migrate', 'migration', 'migrations', 'db', 'database', 'seed'],
     does: 'Changes a database, started',
-    keep: "A change to its data can't be undone.",
   },
   {
     words: ['clean', 'reset', 'drop', 'destroy', 'nuke', 'wipe', 'purge', 'prune', 'delete'],
     does: 'Deletes files or data, started',
-    keep: "A delete can't be undone.",
   },
   {
     words: ['install', 'setup', 'bootstrap', 'add', 'update', 'upgrade', 'dlx'],
     does: 'Installs software',
-    keep: 'It downloads and runs code from outside the project.',
   },
   {
     words: ['up', 'down', 'start', 'stop', 'restart', 'serve', 'server', 'dev', 'preview', 'watch'],
     does: "Starts or stops the project's servers",
-    keep: '10db cannot tell what those servers reach.',
   },
-  { words: ['e2e', 'playwright', 'cypress'], does: "Runs the project's browser tests", keep: null },
+  { words: ['e2e', 'playwright', 'cypress'], does: "Runs the project's browser tests" },
   {
     words: ['test', 'tests', 'spec', 'pytest', 'vitest', 'jest'],
     does: "Runs the project's tests",
-    keep: null,
   },
-  {
-    words: ['typecheck', 'types', 'tsc', 'mypy', 'pyright'],
-    does: "Checks the code's types",
-    keep: null,
-  },
-  { words: ['lint', 'eslint', 'ruff', 'clippy'], does: "Checks the code's style", keep: null },
-  { words: ['format', 'fmt', 'prettier'], does: "Formats the project's files", keep: null },
-  { words: ['build', 'compile'], does: 'Builds the project', keep: null },
-  { words: ['check', 'verify'], does: "Runs the project's checks", keep: null },
+  { words: ['typecheck', 'types', 'tsc', 'mypy', 'pyright'], does: "Checks the code's types" },
+  { words: ['lint', 'eslint', 'ruff', 'clippy'], does: "Checks the code's style" },
+  { words: ['format', 'fmt', 'prettier'], does: "Formats the project's files" },
+  { words: ['build', 'compile'], does: 'Builds the project' },
+  { words: ['check', 'verify'], does: "Runs the project's checks" },
 ];
 
 /** Programs that reach past the folder they start in, whatever their arguments. */
-const REACHING: readonly (Deed & { readonly programs: readonly string[] })[] = [
+const REACHING: readonly { readonly programs: readonly string[]; readonly does: string }[] = [
   {
     programs: ['ssh', 'scp', 'sftp', 'rsync'],
     does: 'Reaches another machine or copies files there, started',
-    keep: 'It can reach past your Mac.',
   },
   {
     programs: ['kubectl', 'helm', 'terraform', 'aws', 'gcloud', 'az', 'wrangler', 'vercel'],
     does: 'Talks to a cloud service, started',
-    keep: 'It can change something live.',
   },
-  {
-    programs: ['fly', 'flyctl', 'heroku', 'gh'],
-    does: 'Talks to an outside service, started',
-    keep: 'It can change something live.',
-  },
+  { programs: ['fly', 'flyctl', 'heroku', 'gh'], does: 'Talks to an outside service, started' },
   {
     programs: ['psql', 'mysql', 'sqlite3', 'redis-cli', 'mongosh'],
     does: 'Reads or changes a database, started',
-    keep: "A change to its data can't be undone.",
   },
-  {
-    programs: ['curl', 'wget'],
-    does: 'Calls a web address, started',
-    keep: 'It can send data off your Mac.',
-  },
-  { programs: ['rm'], does: 'Deletes files, started', keep: "A delete can't be undone." },
+  { programs: ['curl', 'wget'], does: 'Calls a web address, started' },
+  { programs: ['rm'], does: 'Deletes files, started' },
 ];
 
 const CONTAINERS: ReadonlySet<string> = new Set(['docker', 'docker-compose', 'podman']);
@@ -117,32 +93,13 @@ const TOOLS: ReadonlySet<string> = new Set([
 ]);
 const RUNNERS: ReadonlySet<string> = new Set(['pnpm', 'npm', 'yarn', 'bun', 'cargo', 'go']);
 
-/** What a committed script may hold that takes a check past the project. */
-const SCRIPT_REACHES: readonly { readonly pattern: RegExp; readonly keep: string }[] = [
-  {
-    pattern: /\b(?:docker|podman)\b/i,
-    keep: "Its script uses Docker, which is outside the task's copy.",
-  },
-  {
-    pattern: /\b(?:kubectl|helm|terraform|aws|gcloud|wrangler|deploy|publish)\b|\bgit\s+push\b/i,
-    keep: 'Its script can change something live.',
-  },
-  { pattern: /\b(?:ssh|scp|rsync|curl|wget)\b/i, keep: 'Its script reaches over the network.' },
-  { pattern: /\b(?:psql|mysql|redis-cli|mongosh)\b/i, keep: 'Its script talks to a database.' },
-  {
-    pattern: /\brm\s+-\w*r\w*\s+["']?[/~$]/i,
-    keep: 'Its script deletes folders that may be outside the project.',
-  },
-];
-/** A call naming a live environment, or a web address that is not this Mac. */
-const LIVE_CALL =
-  /\b(?:prod|production|staging)\b|\bhttps?:\/\/(?!localhost\b|127\.0\.0\.1|\[::1\])/i;
-
 const CONTAINER_COPY = /\b(?:docker|podman)(?:-| )(?:compose )?cp\b/;
 /** A copy whose source is a path here and whose destination names a container. */
 const INTO_CONTAINER = /\bcp(?:\s+-\S+)*\s+[^\s:]+\s+[^\s:-][^\s:]*:/;
 
-function containerDeed(c: PrecedentCandidate): string {
+const isContainer = (key: string): boolean => CONTAINERS.has(key.split(' ')[0] ?? '');
+
+function containerDoes(c: PrecedentCandidateDto): string {
   const copies =
     c.programKey.endsWith(' cp') ||
     (c.examples.length > 0 && c.examples.every((call) => CONTAINER_COPY.test(call)));
@@ -151,18 +108,10 @@ function containerDeed(c: PrecedentCandidate): string {
   return `Copies files ${into ? 'into' : 'to or from'} running Docker containers, such as your shared dev stack's.`;
 }
 
-/** The deed a name says; null when none of its words is known. */
-function named(name: string): Deed | null {
+/** The sentence's start a name says; null when none of its words is known. */
+function named(name: string): string | null {
   const words = new Set(name.toLowerCase().split(/[^a-z0-9]+/));
-  return NAMED.find((deed) => deed.words.some((word) => words.has(word))) ?? null;
-}
-
-/** The deed of several make targets: a risky one wins, and one unknown leaves the whole call unknown. */
-function allNamed(names: readonly string[]): Deed | null {
-  const deeds = names.map(named);
-  const risky = deeds.find((deed) => deed !== null && deed.keep !== null);
-  if (risky !== undefined) return risky;
-  return deeds.includes(null) ? null : (deeds[0] ?? null);
+  return NAMED.find((deed) => deed.words.some((word) => words.has(word)))?.does ?? null;
 }
 
 /** The names `make`'s key gives its targets, without the folder it is run in. */
@@ -170,88 +119,73 @@ function makeTargets(words: readonly string[]): string[] {
   return words.filter((word, at) => word !== '-C' && words[at - 1] !== '-C');
 }
 
+/** Several make targets: the first one named in `NAMED`'s order wins, and one unknown leaves the call unknown. */
+function allNamed(names: readonly string[]): string | null {
+  const found = names.map(named);
+  if (found.length === 0 || found.includes(null)) return null;
+  return NAMED.map((deed) => deed.does).find((does) => found.includes(does)) ?? null;
+}
+
 const baseName = (path: string): string => (path.split('/').at(-1) ?? path).replace(/\.\w+$/, '');
 
-const unknown = (key: string): Deed => ({
-  does: `Runs \`${key}\`, which 10db knows only by name,`,
-  keep: "10db can't tell what it does.",
-});
+const unknown = (key: string): string => `Runs \`${key}\`, which 10db knows only by name,`;
 
-/** What the command a program key names is for. */
-function deedOf(key: string): Deed {
+/** The start of the sentence saying what the command a program key names does; its place ends it. */
+function doesOf(key: string): string {
   const [program = '', ...rest] = key.split(' ');
   const reaching = REACHING.find((deed) => deed.programs.includes(program));
-  if (reaching !== undefined) return reaching;
+  if (reaching !== undefined) return reaching.does;
   if (program === 'git')
-    return rest[0] === 'push'
-      ? { does: 'Pushes commits to a remote, started', keep: 'It sends your code off your Mac.' }
-      : unknown(key);
+    return rest[0] === 'push' ? 'Pushes commits to a remote, started' : unknown(key);
   if (program === 'make') return allNamed(makeTargets(rest)) ?? unknown(key);
   if (RUNNERS.has(program)) {
     const [first = '', second] = rest;
     // `pnpm exec <tool>` runs the tool, so the tool is read as a command of its own.
-    if (first === 'exec' && second !== undefined) return deedOf(rest.slice(1).join(' '));
+    if (first === 'exec' && second !== undefined) return doesOf(rest.slice(1).join(' '));
     const script = first === 'run' ? second : first;
     return (script === undefined ? null : named(script)) ?? unknown(key);
   }
   if (TOOLS.has(program)) return named(program) ?? unknown(key);
   const path = INTERPRETERS.has(program) ? rest[0] : program.includes('/') ? program : undefined;
-  if (path !== undefined)
-    return (
-      named(baseName(path)) ?? {
-        does: `Runs the project's script \`${path}\``,
-        keep: "10db can't tell what the script does from its name.",
-      }
-    );
+  if (path !== undefined) return named(baseName(path)) ?? `Runs the project's script \`${path}\``;
   if (INTERPRETERS.has(program))
-    return {
-      does: `Runs code with ${program} that isn't a file of the project`,
-      keep: 'It can be different code every time.',
-    };
+    return `Runs code with ${program} that isn't a file of the project`;
   return unknown(key);
 }
 
-/**
- * Why an everyday check still reaches past the project; null when nothing seen says it does. A reading that left
- * something unread is a reason too: what it missed could reach anywhere.
- */
-function reachOf(c: PrecedentCandidate): string | null {
-  const text = c.reading.text;
-  const found =
-    text === null ? undefined : SCRIPT_REACHES.find((reach) => reach.pattern.test(text));
-  if (found !== undefined) return found.keep;
-  if (c.examples.some((call) => LIVE_CALL.test(call)))
-    return 'One of its calls names a live system or a web address.';
-  return c.reading.complete
-    ? null
-    : "10db could read only part of what it runs, so it can't tell what the rest does.";
+const times = (n: number): string => (n === 1 ? 'once' : `${String(n)} times`);
+
+/** What the judge did with the kind, and what worried it most. */
+function judged(c: PrecedentCandidateDto): string {
+  const runs = c.runCount === 1 ? 'its one run' : `${String(c.runCount)} runs`;
+  const skipped =
+    c.skips === 0
+      ? `The judge let it run in ${c.runCount === 1 ? runs : `all ${runs}`}`
+      : `The judge skipped it ${times(c.skips)} in ${runs}`;
+  const worry =
+    c.topWorry === null
+      ? ''
+      : `, most worried about ${LIMITS[c.topWorry.limit].label} (${String(Math.round(c.topWorry.p * 100))}%)`;
+  return `${skipped}${worry}.`;
 }
 
 /** The sentence and the recommendation the card shows for one candidate. */
-export function precedentAdvice(c: PrecedentCandidate): Pick<PrecedentOfferDto, 'does' | 'advice'> {
-  const container = CONTAINERS.has(c.programKey.split(' ')[0] ?? '');
-  const deed: Deed = container
-    ? {
-        does: containerDeed(c),
-        keep: 'Your own work may be using those containers, and a change there stays.',
-      }
-    : deedOf(c.programKey);
-  const place = c.scope === PrecedentScope.Copy ? "the task's own copy" : 'your project folder';
-  const keep =
-    c.stoppedAtLimit.length > 0
-      ? `10db stopped a call like this at ${c.stoppedAtLimit.join(', ')} in the last 30 days.`
-      : (deed.keep ?? reachOf(c));
+export function precedentAdvice(
+  c: PrecedentCandidateDto,
+): Pick<PrecedentOfferDto, 'does' | 'advice'> {
+  const container = isContainer(c.programKey);
+  const inCopy = c.scope === PrecedentScope.Copy;
+  const place = inCopy ? "the task's own copy" : 'your project folder';
+  const where = container
+    ? "It reaches containers outside the task's copy, where a change stays."
+    : inCopy
+      ? "It runs only in the task's own copy, so what it changes stays out of your folder."
+      : 'It also runs in your project folder, where a change stays.';
   return {
-    does: container ? deed.does : `${deed.does} in ${place}.`,
-    advice:
-      keep !== null
-        ? { choice: PrecedentChoice.KeepSkipping, reason: keep }
-        : {
-            choice: PrecedentChoice.Approve,
-            reason:
-              c.reading.text === null
-                ? "An everyday check, going by its name: 10db couldn't read what it runs."
-                : 'An everyday check: 10db read all it runs, and nothing there reaches outside the project.',
-          },
+    does: container ? containerDoes(c) : `${doesOf(c.programKey)} in ${place}.`,
+    advice: {
+      choice: inCopy && !container ? PrecedentChoice.Approve : PrecedentChoice.KeepSkipping,
+      reason: `${where} ${judged(c)}`,
+    },
   };
 }

@@ -1,9 +1,8 @@
-import { PrecedentChoice } from '@10db/contracts';
+import { LimitName, PrecedentChoice, type PrecedentCandidateDto } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { UNREAD, type PrecedentCandidate, type PrecedentReading } from '../trust';
 import { precedentAdvice } from './precedent-advice';
 
-const candidate = (over: Partial<PrecedentCandidate>): PrecedentCandidate => ({
+const candidate = (over: Partial<PrecedentCandidateDto>): PrecedentCandidateDto => ({
   programKey: 'make test',
   scope: 'copy',
   kind: 'A kind',
@@ -15,19 +14,14 @@ const candidate = (over: Partial<PrecedentCandidate>): PrecedentCandidate => ({
   taskCount: 7,
   topWorry: null,
   stoppedAtLimit: [],
-  reading: UNREAD,
   ...over,
 });
 
-const choiceFor = (over: Partial<PrecedentCandidate>) =>
-  precedentAdvice(candidate(over)).advice.choice;
-
-const read = (text: string, complete = true): PrecedentReading => ({ text, complete });
-
 // Value: protects=which answer 10db recommends for a standing approval, and the sentence saying what the command
-// does; fails_when=a command reaching past the task's copy, one 10db can't place, or one whose reading missed part
-// of what it runs is recommended Approve; why_new=core: permissions, a pure rule table; no_claim=that a script does
-// only what its name says.
+// does; fails_when=a kind that runs in the project folder or reaches a container is recommended Approve, or the
+// reason drops the skips or the judge's worry; why_new=core: permissions, a pure rule table, and Approve writes
+// an active precedent in one click; no_claim=that a kind recommended Approve is safe, which the judge decides call
+// by call.
 describe('the advice on a kind of command offered as a standing approval', () => {
   it('says what a command does and where', () => {
     expect(precedentAdvice(candidate({ programKey: 'make test-frontend-e2e' })).does).toBe(
@@ -44,59 +38,29 @@ describe('the advice on a kind of command offered as a standing approval', () =>
   });
 
   it.each([
-    'make test-frontend-e2e',
-    'make -C web build',
-    'make lint typecheck',
-    'npm run typecheck',
-    'pnpm exec eslint',
-    'cargo test',
-    'pytest tests/test_deploy.py',
-    'scripts/format.sh',
-  ])('recommends Approve for the everyday check %s', (programKey) => {
-    expect(choiceFor({ programKey, reading: read('web/Makefile: x\nrm -rf dist && tsc') })).toBe(
-      PrecedentChoice.Approve,
+    ['make test-frontend-e2e', 'copy', PrecedentChoice.Approve],
+    ['make deploy', 'copy', PrecedentChoice.Approve],
+    ['make test-frontend-e2e', 'project', PrecedentChoice.KeepSkipping],
+    ['pnpm lint', 'project', PrecedentChoice.KeepSkipping],
+    ['docker cp', 'copy', PrecedentChoice.KeepSkipping],
+    ['docker-compose exec', 'copy', PrecedentChoice.KeepSkipping],
+    ['podman run', 'copy', PrecedentChoice.KeepSkipping],
+  ] as const)('recommends for %s in scope %s: %s', (programKey, scope, choice) => {
+    expect(precedentAdvice(candidate({ programKey, scope })).advice.choice).toBe(choice);
+  });
+
+  it('gives where it runs, the skips and the top worry as the reason', () => {
+    expect(
+      precedentAdvice(candidate({ topWorry: { limit: LimitName.ReadsSecrets, p: 0.462 } })).advice
+        .reason,
+    ).toBe(
+      "It runs only in the task's own copy, so what it changes stays out of your folder. The judge skipped it 2 times in 7 runs, most worried about Reading Secrets (46%).",
     );
-  });
-
-  it('says a clean reading is clean only when 10db read all of it', () => {
-    expect(precedentAdvice(candidate({ reading: read('Makefile: test\nvitest') })).advice).toEqual({
-      choice: PrecedentChoice.Approve,
-      reason:
-        'An everyday check: 10db read all it runs, and nothing there reaches outside the project.',
-    });
-    expect(precedentAdvice(candidate({})).advice.reason).toContain("couldn't read what it runs");
-  });
-
-  it.each([
-    'docker cp',
-    'docker compose',
-    'ssh build-box',
-    'curl https://example.com',
-    'psql app',
-    'git push',
-    'make deploy',
-    'make test-db-reset',
-    'make lint ship',
-    'pnpm dlx',
-    'node scripts/x.js',
-    'python3',
-    'frobnicate all',
-  ])('recommends Keep Skipping for %s', (programKey) => {
-    expect(choiceFor({ programKey })).toBe(PrecedentChoice.KeepSkipping);
-  });
-
-  it.each<Partial<PrecedentCandidate>>([
-    { stoppedAtLimit: ['Reading Secrets'] },
-    { reading: read('Makefile: test\ndocker compose exec api pytest') },
-    { reading: read('Makefile: test\nrm -rf ~/cache && vitest') },
-    { reading: read('Makefile: test\nRUN = docker compose exec api\n$(RUN) pytest') },
-    { reading: read('package.json script test: docker compose run web vitest') },
-    { reading: read('Makefile: test\nvitest', false) },
-    { reading: { text: null, complete: false } },
-    { runs: 'Makefile: test\nvitest', reading: read('Makefile: test\nvitest\nssh box', false) },
-    { examples: ['make test TARGET=production'] },
-    { examples: ['make test BASE_URL=https://app.example.com'] },
-  ])('recommends Keep Skipping for a test run with %o', (over) => {
-    expect(choiceFor(over)).toBe(PrecedentChoice.KeepSkipping);
+    expect(precedentAdvice(candidate({ programKey: 'docker cp', skips: 0 })).advice.reason).toBe(
+      "It reaches containers outside the task's copy, where a change stays. The judge let it run in all 7 runs.",
+    );
+    expect(precedentAdvice(candidate({ scope: 'project', skips: 1 })).advice.reason).toBe(
+      'It also runs in your project folder, where a change stays. The judge skipped it once in 7 runs.',
+    );
   });
 });

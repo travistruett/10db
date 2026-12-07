@@ -11,9 +11,6 @@ import {
   transitionWorkstream,
   type Store,
 } from '@10db/db';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import {
   PrecedentKind,
   SkipKind,
@@ -24,10 +21,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ManualClock } from '../clock';
 import { createEventBus, createStateStore } from '../events';
-import type { CommittedFile } from '../folders';
 import { silentLogger } from '../log';
 import { precedentCandidates, precedentFor } from '../trust';
-import { precedentAdvice } from './precedent-advice';
 import { precedentFoldKey, refreshPrecedentCard } from './precedent-card';
 import { createPrecedentService } from './precedent-service';
 import { createInboxService } from './service';
@@ -43,8 +38,8 @@ afterEach(() => {
   close();
 });
 
-function setup(over: { repoPath?: string } = {}) {
-  const project = seedProject(store, over);
+function setup() {
+  const project = seedProject(store);
   const runs: WorkstreamId[] = [];
   for (const title of ['Alpha', 'Beta']) {
     const task = store.write((ctx) =>
@@ -258,85 +253,5 @@ describe('standing approvals proposed on one card', () => {
       kinds: [{ programKey: deep, scope: 'project', choice: 'approve' }],
     });
     expect(listPrecedents(store.db, project.id).map((r) => r.programKey)).toEqual([deep]);
-  });
-
-  // Value: protects=the recommendation weighs all 10db read of what a kind runs; fails_when=a make variable, a
-  // package.json script line, text past the card's excerpt, a script too big to read or a call nobody read is
-  // left out and the kind is recommended Approve; why_new=core: permissions, Approve writes a standing approval
-  // in one click; no_claim=that a fully read script is safe, which the judge still decides call by call.
-  it('recommends from the whole reading of what each kind runs', async () => {
-    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'precedent-reading-')));
-    try {
-      writeFileSync(
-        join(repo, 'package.json'),
-        JSON.stringify({ scripts: { test: 'docker compose run web vitest' } }),
-      );
-      const files: Record<string, CommittedFile> = {
-        Makefile: {
-          kind: 'same',
-          text: [
-            'RUN = docker compose exec api',
-            'test-api:',
-            '\t$(RUN) pytest',
-            'test-big:',
-            '\t./big.sh',
-            'e2e:',
-            '\tcd web && npm run e2e',
-            'test-long:',
-            ...Array.from({ length: 300 }, () => '\techo checking'),
-            '\tdocker ps',
-            'lint:',
-            '\tpnpm exec eslint .',
-            '',
-          ].join('\n'),
-        },
-        'big.sh': { kind: 'same', text: `# ${'x'.repeat(17 * 1024)}\n` },
-        'package.json': {
-          kind: 'same',
-          text: JSON.stringify({ scripts: { test: 'docker compose run web vitest' } }),
-        },
-      };
-      const read = (path: string): Promise<CommittedFile> =>
-        Promise.resolve(files[path] ?? { kind: 'absent' });
-      const { project, runs } = setup({ repoPath: repo });
-      const [a, b] = runs;
-      if (a === undefined || b === undefined) throw new Error('two runs');
-      const keys = [
-        'make test-api',
-        'make test-big',
-        'make e2e',
-        'make test-long',
-        'make lint',
-        'pnpm test',
-      ];
-      for (const key of keys) for (const run of [a, a, b]) skip(run, key, key);
-      const offered = await precedentCandidates(store.db, project.id, clock.now(), read);
-      const advice = Object.fromEntries(
-        offered.map((c) => [c.programKey, precedentAdvice(c).advice]),
-      );
-      const docker = {
-        choice: 'keep_skipping',
-        reason: "Its script uses Docker, which is outside the task's copy.",
-      };
-      const partly = {
-        choice: 'keep_skipping',
-        reason: "10db could read only part of what it runs, so it can't tell what the rest does.",
-      };
-      expect(advice).toEqual({
-        'make test-api': docker,
-        'make test-big': partly,
-        'make e2e': partly,
-        'make test-long': docker,
-        'make lint': {
-          choice: 'approve',
-          reason:
-            'An everyday check: 10db read all it runs, and nothing there reaches outside the project.',
-        },
-        'pnpm test': docker,
-      });
-      expect(offered.find((c) => c.programKey === 'make test-long')?.runs).not.toContain('docker');
-    } finally {
-      rmSync(repo, { recursive: true, force: true });
-    }
   });
 });
