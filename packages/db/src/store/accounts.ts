@@ -17,6 +17,7 @@ import {
   requireHarness,
   type AccountDto,
   type AccountSettings,
+  type SupportedAccountKind,
 } from '@10db/contracts';
 import { and, asc, eq, isNull, ne } from 'drizzle-orm';
 import { z } from 'zod';
@@ -182,6 +183,21 @@ function settingsFor(row: AccountRow, raw: unknown): AccountSettings {
   }
 }
 
+/** What each kind's expected identity must look like; a ChatGPT plan's or a key's is read as the agent reports it. */
+function refuseBadIdentity(kind: SupportedAccountKind, identity: string): void {
+  switch (kind) {
+    case AccountKind.ClaudeSubscription:
+      if (!Email.safeParse(identity).success)
+        throw new InvalidError("A subscription's expected identity is the email it signs in as");
+      return;
+    case AccountKind.AnthropicApiKey:
+    case AccountKind.Bedrock:
+    case AccountKind.CodexSignin:
+    case AccountKind.OpenRouter:
+      return;
+  }
+}
+
 export function patchAccount(ctx: WriteContext, id: AccountId, patch: AccountPatch): AccountDto {
   const changes = AccountPatch.parse(patch);
   const row = getAccountRow(ctx.tx, id);
@@ -195,13 +211,8 @@ export function patchAccount(ctx: WriteContext, id: AccountId, patch: AccountPat
     throw new InvalidError(
       'An OpenRouter key is identified by its fingerprint, so it has no expected identity',
     );
-  if (typeof changes.expectedIdentity === 'string') {
-    if (
-      row.kind === AccountKind.ClaudeSubscription &&
-      !Email.safeParse(changes.expectedIdentity).success
-    )
-      throw new InvalidError("A subscription's expected identity is the email it signs in as");
-  }
+  if (typeof changes.expectedIdentity === 'string')
+    refuseBadIdentity(row.kind, changes.expectedIdentity);
   const settings = changes.settings === undefined ? undefined : settingsFor(row, changes.settings);
   // A Bedrock account moving between a profile and a bearer token gains or loses its secret.
   const secretRef =

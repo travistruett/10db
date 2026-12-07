@@ -79,3 +79,5 @@
 - `ended.beforeFirstTurn` is set by an adapter only for a transient failure with no prompt handed over: Claude's
   `error` end before `promptSent` (its last start with no account too), and Codex's unanswered reads, client-error reads, start calls and RPC errors before `firstTurnSent` (set
   before `startTurn`). Never a refusal. The fake session's `start_fails` step ends this way.
+- How a harness behaves as data is `HARNESS_TRAITS` in `environment/harness-traits.ts` (see `environment/AGENTS.md`); adapters read it, and
+  nothing outside the single-harness adapter files compares a harness with `Provider.Claude` or `Provider.Codex` (lint, from task 5).
