@@ -376,6 +376,8 @@ import {
   readGateFailures,
   waitForUnownedFix,
   withLoggedCrash,
+  heldFiles,
+  type BaseHeld,
   type BaseUpdate,
   type BaseUpdates,
   type BatchStarter,
@@ -7070,7 +7072,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         });
     });
     if (stuck?.held !== undefined) {
-      failForUnmergedBase(id, ctl, stuck.held.paths);
+      failForUnmergedBase(id, ctl, stuck.held);
       return true;
     }
     if (update?.kind !== 'conflicted') return false;
@@ -7083,14 +7085,12 @@ export function createRunner(opts: RunnerOptions): Runner {
    * step could settle it: fails the run once, naming the files and the builder's ways on. Retrying the
    * run once the files agree meets the base again.
    */
-  function failForUnmergedBase(id: WorkstreamId, ctl: Control, paths: readonly string[]): void {
+  function failForUnmergedBase(id: WorkstreamId, ctl: Control, held: BaseHeld): void {
     const row = getWorkstreamRow(db, id);
     const batch = row.batchId === null ? null : getBatch(db, row.batchId);
     const base = batch?.baseBranch ?? 'the base';
-    const shown = paths.slice(0, 10).join(', ');
-    const more = paths.length > 10 ? ` and ${String(paths.length - 10)} more` : '';
     opts.logger.warn(
-      { workstreamId: id, batchId: row.batchId, base, files: paths.length },
+      { workstreamId: id, batchId: row.batchId, base, files: held.paths.length },
       'run stopped: the base conflicts with the batch in files no merge step can lay out',
     );
     fail(
@@ -7098,7 +7098,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       ctl.fence,
       {
         kind: WorkstreamFailure.BaseNotMerged,
-        reason: `${base} conflicts with this batch's branch in ${shown}${more}, in a way git can't lay out as conflict markers for a session to resolve (a file one side deleted and the other changed, a binary or oversized file, or a lockfile), and a claim this run needs waits on it. A merge step could not settle it, so the run stopped here instead of repeating its rounds. To go on, bring ${base} and the batch's branch together yourself, in the batch's copy${batch?.worktreePath ? ` (${batch.worktreePath})` : ''} or in your own tools, then Retry this run; or change the batch's base to a branch that does not conflict.`,
+        reason: `${base} conflicts with this batch's branch in ${heldFiles(held, 10)}. Git can't lay that out as conflict markers for a session to resolve, and a claim this run needs waits on it. A merge step could not settle it, so the run stopped here instead of repeating its rounds. To go on, bring ${base} and the batch's branch together yourself, in the batch's copy${batch?.worktreePath ? ` (${batch.worktreePath})` : ''} or in your own tools, then Retry this run; or change the batch's base to a branch that does not conflict.`,
       },
       undefined,
       false,
@@ -8620,7 +8620,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         reason: 'the conflict with the base cannot be laid out for a session',
       });
     });
-    failForUnmergedBase(id, ctl, held.paths);
+    failForUnmergedBase(id, ctl, held);
     return true;
   }
 

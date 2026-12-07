@@ -1,7 +1,7 @@
 import { McpToolName, MergeBaseResult, type BatchId, type McpToolOutputs } from '@10db/contracts';
 import { getBatch } from '@10db/db';
 import type { z } from 'zod';
-import type { BaseHeld, BaseUpdate, BaseUpdates } from './base-update';
+import { heldFiles, type BaseHeld, type BaseUpdate, type BaseUpdates } from './base-update';
 import type { DeliveryContext } from './context';
 
 /** What `merge_base` answers the lane. */
@@ -28,13 +28,14 @@ const answer = (
   files: readonly string[] = [],
 ): LaneBaseMerge => ({ result, files: [...files], instruction });
 
-function heldOut({ reason, paths }: BaseHeld): LaneBaseMerge {
+function heldOut(held: BaseHeld): LaneBaseMerge {
+  const { reason, paths } = held;
   const files = paths.join(', ');
   switch (reason) {
     case 'conflict':
       return answer(
         MergeBaseResult.NotMerged,
-        `Both sides changed ${files} in a way git can't mark for you to resolve (such as a file one side deleted, a binary or a lockfile), so your copy is as it was. Carry on without the base's newer commits, and name these files in your handoff.`,
+        `Both sides changed ${heldFiles(held)} in a way git can't mark for you to resolve, so your copy is as it was. Carry on without the base's newer commits, and name these files in your handoff.`,
         paths,
       );
     case 'uncommitted':

@@ -14,6 +14,8 @@ export { laneLandingDetail, recordLanding } from './landing-record';
 export {
   createBaseUpdates,
   gateNote,
+  heldFiles,
+  type BaseHeld,
   type BaseUpdate,
   type BaseUpdates,
   type BeforeGateOptions,
