@@ -1,6 +1,6 @@
 import type { AccountDto } from '@10db/contracts';
-import { Alert, Button, Divider, Group, Paper, Stack } from '@mantine/core';
-import { IconAlertTriangle } from '@tabler/icons-react';
+import { Button, Divider, Group, Paper, Skeleton, Stack, Text } from '@mantine/core';
+import { IconAlertTriangle, IconCircleCheck } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Fragment } from 'react';
@@ -12,6 +12,7 @@ import { useCatalogueStatus } from '../../daemon/model-queries';
 import { useSlackStatus } from '../../daemon/people';
 import { useProjects, useSystemCheck } from '../../daemon/queries';
 import { useSelfUpdate } from '../../daemon/self-update-queries';
+import { SKELETON_ON_PANEL } from '../../shell/page-loading';
 import { useNow } from '../../shell/relative';
 import { accountUsedBy } from './accounts/used-by';
 import { ArchivedProjectsCard } from './archived-projects-card';
@@ -88,6 +89,9 @@ function accountRows(
     }));
 }
 
+/** The agent CLIs the daemon pins, one row each once `/system` answers. */
+const AGENT_NAMES = ['Claude Code', 'Codex'] as const;
+
 /** Every connection's row, built from the queries the cards and sections already use. */
 function useOverviewRows(): OverviewRow[] {
   const now = useNow();
@@ -104,15 +108,16 @@ function useOverviewRows(): OverviewRow[] {
   const updates = { section: SettingsSectionKey.Updates, focus: null };
   const agentRows: OverviewRow[] =
     system.data === undefined
-      ? [
+      ? // One row per agent the daemon pins, so the group holds its loaded height while it reads.
+        AGENT_NAMES.map((name, i) =>
           unread(system, {
-            id: 'agent-copies',
-            name: 'Claude Code and Codex',
+            id: `agent-copies-${String(i)}`,
+            name,
             group: OverviewGroup.Data,
             mark: 'terminal',
             link: updates,
           }),
-        ]
+        )
       : (system.data.agents ?? []).map((agent) => ({
           id: `agent-${agent.tool}`,
           name: agent.label,
@@ -195,44 +200,90 @@ const GROUPS: readonly OverviewGroup[] = [
   OverviewGroup.Data,
 ];
 
-/** Says only what needs the builder: each row already shows its own state. */
+/** The summary's one height in every state, so its answer never moves the rows under it. */
+const SUMMARY_HEIGHT = 48;
+const CENTRED = { alignItems: 'center' } as const;
+
+/** "Is anything broken?": a placeholder until every row has answered, then what needs the builder, or that nothing does. */
 function SummaryLine({ summary }: { readonly summary: Summary }) {
   switch (summary.kind) {
     case 'loading':
+      return (
+        <Paper
+          withBorder
+          radius="md"
+          px="md"
+          h={SUMMARY_HEIGHT}
+          display="flex"
+          style={CENTRED}
+          className={SKELETON_ON_PANEL}
+          role="status"
+          aria-label="Loading what needs you"
+        >
+          <Group gap="sm" wrap="nowrap" w="100%">
+            <Skeleton height={18} circle />
+            <Skeleton height={12} width={180} />
+          </Group>
+        </Paper>
+      );
     case 'ok':
-      return null;
+      return (
+        <Paper withBorder radius="md" px="md" h={SUMMARY_HEIGHT} display="flex" style={CENTRED}>
+          <Group gap="sm" wrap="nowrap">
+            <IconCircleCheck size={18} color="var(--mantine-color-teal-filled)" aria-hidden />
+            <Text size="sm">Nothing needs you</Text>
+          </Group>
+        </Paper>
+      );
     case 'needs':
       return (
-        <Alert
-          variant="light"
-          color="yellow"
-          icon={<IconAlertTriangle size={18} />}
-          title={
-            summary.rows.length === 1
-              ? '1 connection needs you'
-              : `${String(summary.rows.length)} connections need you`
-          }
+        <Paper
+          radius="md"
+          px="md"
+          py={8}
+          mih={SUMMARY_HEIGHT}
+          bg="var(--mantine-color-yellow-light)"
+          display="flex"
+          style={CENTRED}
         >
-          <Group gap="xs">
-            {summary.rows.map((row) => (
-              <Button
-                key={row.id}
-                size="compact-sm"
-                variant="default"
-                renderRoot={(props) => (
-                  <Link
-                    {...props}
-                    to="/settings/$section"
-                    params={{ section: row.link.section }}
-                    search={row.link.focus === null ? {} : { focus: row.link.focus }}
-                  />
-                )}
-              >
-                {row.name}
-              </Button>
-            ))}
+          <Group gap="sm" wrap="nowrap" align="center">
+            <IconAlertTriangle
+              size={18}
+              color="var(--mantine-color-yellow-light-color)"
+              aria-hidden
+              style={{ flex: 'none' }}
+            />
+            <Text
+              size="sm"
+              fw={500}
+              c="var(--mantine-color-yellow-light-color)"
+              style={{ flex: 'none' }}
+            >
+              {summary.rows.length === 1
+                ? '1 connection needs you'
+                : `${String(summary.rows.length)} connections need you`}
+            </Text>
+            <Group gap="xs">
+              {summary.rows.map((row) => (
+                <Button
+                  key={row.id}
+                  size="compact-sm"
+                  variant="default"
+                  renderRoot={(props) => (
+                    <Link
+                      {...props}
+                      to="/settings/$section"
+                      params={{ section: row.link.section }}
+                      search={row.link.focus === null ? {} : { focus: row.link.focus }}
+                    />
+                  )}
+                >
+                  {row.name}
+                </Button>
+              ))}
+            </Group>
           </Group>
-        </Alert>
+        </Paper>
       );
   }
 }

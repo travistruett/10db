@@ -1,13 +1,19 @@
-import { Box, Button, Group, Skeleton, Stack, Text, UnstyledButton } from '@mantine/core';
+import { Box, Button, Group, Stack, Text, UnstyledButton } from '@mantine/core';
 import { IconChevronRight } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
+import { LoadingTextLine, SKELETON_ON_PANEL } from '../../shell/page-loading';
 import { ConnectionStatus, ConnectionTone } from './connection-status';
 import { useFocusTarget } from './focus-target';
 import type { OverviewRow } from './overview-rows';
 import { RowMarkIcon } from './row-mark';
 
 const MARK_SIZE = 16;
-const ROW_HEIGHT = 52;
+/**
+ * As tall as a row whose state has its dimmed second line, padding included, so a row that loads, gains a
+ * second line or fails never moves what is below it. A row of one line sits in the middle of it.
+ */
+const ROW_HEIGHT =
+  'calc(2 * var(--mantine-spacing-sm) + var(--mantine-font-size-sm) * var(--mantine-line-height-sm) + 2px + var(--mantine-font-size-xs) * var(--mantine-line-height-xs))';
 
 /** The mark and the name: the left of every row. */
 function Name({ row }: { readonly row: OverviewRow }) {
@@ -27,7 +33,23 @@ export function OverviewRowView({ row }: { readonly row: OverviewRow }) {
   const state = row.state;
   if (state.kind === 'loading')
     return (
-      <Skeleton height={ROW_HEIGHT} radius={0} role="status" aria-label={`Loading ${row.name}`} />
+      <Group
+        px="md"
+        py="sm"
+        gap="md"
+        wrap="nowrap"
+        align="flex-start"
+        mih={ROW_HEIGHT}
+        className={SKELETON_ON_PANEL}
+        role="status"
+        aria-label={`Loading ${row.name}`}
+      >
+        <Name row={row} />
+        <Stack gap={2} style={{ flex: 1 }} miw={0}>
+          <LoadingTextLine size="sm" width="35%" bar={12} />
+          <LoadingTextLine size="xs" width="55%" bar={10} />
+        </Stack>
+      </Group>
     );
   if (state.kind === 'failed')
     return (
@@ -73,7 +95,8 @@ export function OverviewRowView({ row }: { readonly row: OverviewRow }) {
           <Stack gap={2} style={{ flex: 1 }} miw={0}>
             <ConnectionStatus tone={state.tone} label={state.label} />
             {state.detail === null ? null : (
-              <Text size="xs" c="dimmed">
+              // One line, so a longer answer never makes the row taller than its placeholder; the whole is its title.
+              <Text size="xs" c="dimmed" truncate title={state.detail}>
                 {state.detail}
               </Text>
             )}
