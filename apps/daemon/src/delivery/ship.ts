@@ -207,7 +207,12 @@ import {
   type GuardrailReading,
 } from './guardrail-hold';
 import { jobKey, JobQueue } from './jobs';
-import { releaseKeptBranch, takeBackKeptBranch, type KeptWorktree } from './kept-worktree-branch';
+import {
+  releaseFinishedCopy,
+  releaseKeptBranch,
+  takeBackKeptBranch,
+  type KeptWorktree,
+} from './kept-worktree-branch';
 import { shipCheck, type LocalCheck } from './local-check';
 import {
   gateNotices,
@@ -3263,33 +3268,46 @@ export function createShipper(deps: ShipperDeps): Shipper {
     let pushed = false;
     let keptAt: string | null = null;
     try {
-      const holder = await deps.git.branchInUse(main, branch);
+      let holder = await deps.git.branchInUse(main, branch);
       const own = batch.worktreePath;
       // The batch's own worktree, kept after it shipped for a file 10db didn't seed: merged there, and kept.
       let kept =
         holder !== null && own !== null && samePath(comparablePath(holder), comparablePath(own));
+      /** Leaves the catch-up to a later round, once the fix that has the branch has ended. */
+      const waitForFix = (): void => {
+        if (cause !== 'conflict') return;
+        lastCatchUp.delete(batchId);
+        showWaiting(batchId);
+      };
+      // A fix being cut takes the branch from the kept worktree, so nothing is merged there meanwhile.
+      if (kept && fixesOf(db, batch).some(fixStillRuns)) {
+        waitForFix();
+        return;
+      }
       if (holder !== null && !kept) {
         // A CI fix of this pull request that still runs lets go of the branch when it ends: asked
         // again next round. Until then the pull request says it conflicts, as no card does yet.
         const fix = fixHolding(batch, holder);
         if (fix !== undefined && fixStillRuns(fix)) {
-          if (cause !== 'conflict') return;
-          lastCatchUp.delete(batchId);
-          showWaiting(batchId);
+          waitForFix();
           return;
         }
-        // An ended fix's copy that was kept: the card still names what conflicts, and says why it is there.
-        const ended = fix !== undefined && FINISHED.includes(fix.state);
-        if (ended && cause === 'conflict' && status.headSha !== null) {
-          const held = { fix, path: holder, head: status.headSha };
-          stop(await heldCopyStop(deps, batch, held, signal));
+        // An ended fix's clean kept copy gives the branch up. Any other checkout keeps it, with a card.
+        if ((await releaseFinishedCopy(deps, batch, holder)) !== 'released') {
+          // The card for an ended fix's copy still names what conflicts, and says why it is there.
+          const ended = fix !== undefined && FINISHED.includes(fix.state);
+          if (ended && cause === 'conflict' && status.headSha !== null) {
+            const held = { fix, path: holder, head: status.headSha };
+            stop(await heldCopyStop(deps, batch, held, signal));
+            return;
+          }
+          stop({
+            kind: 'other',
+            why: `${branch} is checked out at ${holder}, so 10db can't merge ${batch.baseBranch} into it. Close that checkout, or update the pull request on GitHub.`,
+          });
           return;
         }
-        stop({
-          kind: 'other',
-          why: `${branch} is checked out at ${holder}, so 10db can't merge ${batch.baseBranch} into it. Close that checkout, or update the pull request on GitHub.`,
-        });
-        return;
+        holder = null;
       }
       if (own !== null && existsAsEntry(own)) {
         // Undefined when git can't read the worktree, which making it whole below answers.
@@ -3299,9 +3317,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
         if (current !== undefined && current !== branch) {
           // A fix on its way to the branch has it next.
           if (fixesOf(db, batch).some(fixStillRuns)) {
-            if (cause !== 'conflict') return;
-            lastCatchUp.delete(batchId);
-            showWaiting(batchId);
+            waitForFix();
             return;
           }
           const why = await takeBackKeptBranch(deps.git, {
@@ -3711,7 +3727,8 @@ export function createShipper(deps: ShipperDeps): Shipper {
           // Said as soon as it is detached: it stays so whatever becomes of the session.
           if (why === null) {
             const { projectId } = getBatch(db, batchId);
-            post(deps.inbox, projectId, worktreeNotices.detached(kept.path, kept.branch, head));
+            const notice = worktreeNotices.detached(kept.path, kept.branch, head, true);
+            post(deps.inbox, projectId, notice);
           }
           return why;
         },

@@ -1,5 +1,12 @@
-import type { Git } from '../git';
+import type { BatchDto } from '@10db/contracts';
+import { getBatch } from '@10db/db';
+import { comparablePath, existsAsEntry, GitTrustError, samePath, type Git } from '../git';
 import { listPaths } from './cards';
+import { fixesOf } from './ci-stop';
+import { post, type DeliveryContext } from './context';
+import { worktreeNotices } from './notices';
+import { FINISHED } from './worktree-cleanup';
+import { withWorktreeLock } from './worktree-lock';
 
 /** A shipped batch's own worktree, kept for what it holds, and the pull request's branch. */
 export interface KeptWorktree {
@@ -25,6 +32,52 @@ export async function releaseKeptBranch(
   return outcome.kind === 'switched'
     ? null
     : `10db started no session to resolve them: this work's own worktree at ${path} was kept and holds the branch.`;
+}
+
+/** What `releaseFinishedCopy` did with the checkout that holds the branch. */
+export type CopyRelease =
+  | 'released'
+  /** A finished batch's copy with uncommitted work, left on the branch. */
+  | 'dirty'
+  /** Not a copy 10db may take the branch from, or one it can't read: left as it is. */
+  | 'held';
+
+/**
+ * Takes the pull request's branch off the checkout at `holder` when that is the clean worktree of a
+ * finished batch of the pull request, `root`'s own or one of its fixes', and says so in Activity. It
+ * writes no file there. A checkout 10db did not make, a batch that may still run and a copy with
+ * uncommitted or untracked work stay on the branch.
+ */
+export async function releaseFinishedCopy(
+  ctx: DeliveryContext,
+  root: BatchDto,
+  holder: string,
+): Promise<CopyRelease> {
+  const branch = root.branch;
+  const where = comparablePath(holder);
+  const owner = [root, ...fixesOf(ctx.state.db, root)].find(
+    (batch) => batch.worktreePath !== null && samePath(comparablePath(batch.worktreePath), where),
+  );
+  if (branch === null || owner === undefined) return 'held';
+  // A removal of the copy takes the same lock.
+  return withWorktreeLock(owner.id, async () => {
+    if (!FINISHED.includes(getBatch(ctx.state.db, owner.id).state) || !existsAsEntry(holder))
+      return 'held';
+    try {
+      const head = await ctx.git.head(holder);
+      const outcome = await ctx.git.switchBack(holder, branch, { branch: null, sha: head });
+      if (outcome.kind !== 'switched') return outcome.kind === 'dirty' ? 'dirty' : 'held';
+      post(
+        ctx.inbox,
+        root.projectId,
+        worktreeNotices.detached(holder, branch, head, owner.id === root.id),
+      );
+      return 'released';
+    } catch (error) {
+      if (!(error instanceof GitTrustError)) throw error;
+      return 'held';
+    }
+  });
 }
 
 /**

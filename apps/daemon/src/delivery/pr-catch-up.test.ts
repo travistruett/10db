@@ -1511,6 +1511,36 @@ describe('a shipped pull request that conflicts with its base', () => {
     expect(fixes()).toHaveLength(1);
   });
 
+  it("takes the branch off an earlier fix's clean kept copy for the next resolving session, keeping its files", async () => {
+    const batch = await shippedWith('README.md', '# ours\n', { keepWorktree: true });
+    const kept = batch.worktreePath ?? '';
+    const branch = batch.branch ?? '';
+    h.teammatePush('main', 'README.md', '# theirs\n');
+    conflicts(batch);
+    const fixes = (): BatchDto[] =>
+      listBatches(h.store.db, { projectId: h.project.id }).filter((b) => b.ciFixOf === batch.id);
+    await catchUp(batch);
+    const failed = h.only(fixes());
+    // Its session fails leaving only a git-ignored file, so its copy stays, clean, on the branch.
+    const copy = pathOf(getBatch(h.store.db, failed.id));
+    writeFileSync(join(copy, '.env'), 'SECRET=2\n');
+    h.settle(h.only(listWorkstreams(h.store.db, { batchId: failed.id })).id, 'FAILED');
+    await catchUp(batch);
+    h.teammatePush(branch, 'src/other.ts', 'export const mine = 1;\n');
+    conflicts(batch);
+    h.shipClock.advance(31 * 60_000);
+
+    await catchUp(batch);
+
+    expect(h.cards().filter((c) => c.title.includes('conflicts with main'))).toEqual([]);
+    const next = h.only(fixes().filter((b) => b.id !== failed.id));
+    expect(next).toMatchObject({ state: 'OPEN', branch });
+    expect(h.git$('-C', copy, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('HEAD');
+    expect(readFileSync(join(copy, '.env'), 'utf8')).toBe('SECRET=2\n');
+    expect(readFileSync(join(kept, '.env'), 'utf8')).toBe('SECRET=1\n');
+    expect(h.notices().some((n) => n.body.includes(`${copy} was kept`))).toBe(true);
+  });
+
   it("names only the builder's commit, and 10db's own unpushed merge as 10db's, in the kept worktree", async () => {
     const batch = await shippedWith('src/index.ts', BOTH.mine, { keepWorktree: true });
     const kept = batch.worktreePath ?? '';
