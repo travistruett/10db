@@ -20,8 +20,8 @@ import {
 } from '@10db/contracts';
 import { getAccountRow, getProject } from '@10db/db';
 import { z } from 'zod';
-import type { McpSignIns } from '../accounts';
-import { AgentState, AgentTool, AUTOUPDATE_OFF, type AgentTools } from '../environment';
+import { harnessReadsServer, type McpSignIns } from '../accounts';
+import { AgentState, AUTOUPDATE_OFF, HARNESS_TRAITS, type AgentTools } from '../environment';
 import type { EventBus, StateStore } from '../events';
 
 /** One service Connect sets up: the name its server gets and its address. Only its own host is ever approved. */
@@ -81,13 +81,38 @@ const hostOf = (url: string | null): string | null => {
   }
 };
 
+/** The config file a harness's own `mcp add` writes the server into. */
+function configSourceOf(harness: Provider): YourMcpSource {
+  switch (harness) {
+    case Provider.Codex:
+      return YourMcpSource.CodexConfig;
+    case Provider.Claude:
+      return YourMcpSource.ClaudeJson;
+  }
+}
+
+/** The harness CLI's arguments to add a remote server. */
+function addArgsOf(harness: Provider, entry: ConnectableEntry): string[] {
+  switch (harness) {
+    case Provider.Codex:
+      return ['mcp', 'add', entry.name, '--url', entry.url];
+    case Provider.Claude:
+      return ['mcp', 'add', '--transport', 'http', '--scope', 'user', entry.name, entry.url];
+  }
+}
+
 /**
- * Whether an account can use a server of the builder's from this key's source. Every session gets the approved
- * servers of every source, and Codex signs in any of them; Claude Code's `/mcp` signs in only what its own
- * config holds.
+ * `codex mcp add --url` starts an OAuth login in the builder's own Codex and opens their browser. Its
+ * discovery request goes through a proxy that refuses connections, so the entry is written and the CLI
+ * exits at once; the account's own sign-in is the only one 10db starts. Claude Code's add needs none.
  */
-export function harnessReadsServer(harness: Provider, key: YourMcpServerKey): boolean {
-  return harness === Provider.Codex || !key.startsWith(`${YourMcpSource.CodexConfig}:`);
+function addEnvOf(harness: Provider): Readonly<Record<string, string>> {
+  switch (harness) {
+    case Provider.Codex:
+      return DEAD_PROXY;
+    case Provider.Claude:
+      return {};
+  }
 }
 
 /** The builder's servers as a project's sessions would see them, with the project's switch for them. */
@@ -152,7 +177,7 @@ export function createServiceConnector(deps: {
 
   /** The agent's own CLI adds the server to the builder's own config, as the builder would by hand. */
   const add = async (harness: Provider, entry: ConnectableEntry, label: string): Promise<void> => {
-    const tool = harness === Provider.Codex ? AgentTool.Codex : AgentTool.Claude;
+    const tool = HARNESS_TRAITS[harness].tool;
     const status = deps
       .agents()
       ?.statuses()
@@ -165,21 +190,13 @@ export function createServiceConnector(deps: {
     const rest = Object.entries(deps.loginEnv()).filter(
       ([name]) => name !== 'CODEX_HOME' && name !== 'CLAUDE_CONFIG_DIR',
     );
-    // `codex mcp add --url` starts an OAuth login in the builder's own Codex and opens their browser. Its
-    // discovery request goes through a proxy that refuses connections, so the entry is written and the CLI
-    // exits at once; the account's own sign-in is the only one 10db starts.
-    const noLogin = DEAD_PROXY;
     const env = {
       ...Object.fromEntries(rest),
       ...AUTOUPDATE_OFF,
-      ...(harness === Provider.Codex ? noLogin : {}),
+      ...addEnvOf(harness),
       HOME: deps.builderHome,
     };
-    const args =
-      harness === Provider.Codex
-        ? ['mcp', 'add', entry.name, '--url', entry.url]
-        : ['mcp', 'add', '--transport', 'http', '--scope', 'user', entry.name, entry.url];
-    const result = await run(status.path, args, env);
+    const result = await run(status.path, addArgsOf(harness, entry), env);
     if (result.code !== 0) {
       const said =
         (result.stderr === '' ? result.stdout : result.stderr).trim().split('\n')[0] ?? '';
@@ -221,8 +238,7 @@ export function createServiceConnector(deps: {
           throw new ConflictError(
             `${label} comes from the ${off.pluginName} plugin, which is off for this project, so it was not added again. Turn the plugin on under Settings › Trust.`,
           );
-        const source =
-          harness === Provider.Codex ? YourMcpSource.CodexConfig : YourMcpSource.ClaudeJson;
+        const source = configSourceOf(harness);
         const clash = deps
           .mcp(projectId)
           .servers.find((s) => s.source === source && s.name === entry.name);
@@ -266,7 +282,8 @@ export function createServiceConnector(deps: {
         server = other;
       }
 
-      if (harness !== Provider.Codex) return { next: ConnectNext.ClaudeCode };
+      if (HARNESS_TRAITS[harness].mcpSignIn === 'agent_terminal')
+        return { next: ConnectNext.ClaudeCode };
       const { rows } = await deps.mcpSignIns.list();
       const mine = rows.find((r) => r.accountId === account.id && r.key === server.key);
       if (mine?.state === McpSignInState.SignedIn) {

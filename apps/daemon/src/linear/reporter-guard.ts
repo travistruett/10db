@@ -1,5 +1,7 @@
 import type { ExternalLink, LinearPostId } from '@10db/contracts';
-import { Provider, ReporterToolName } from '@10db/contracts';
+import type { Provider } from '@10db/contracts';
+import { ReporterToolName } from '@10db/contracts';
+import { HARNESS_TRAITS } from '../environment';
 import type { GuardVerdict } from '../guard';
 import { mcpToolPrefix } from '../sessions';
 import { OUTBOUND_PATTERNS, SECRET_PATTERN_NAMES } from '../stakeholders';
@@ -337,6 +339,7 @@ export function linearToolPrefixes(via: {
   harness: Provider;
 }): string[] {
   const prefixes = via.entries.map((name) => `mcp__${mcpToolPrefix(name)}__`);
-  if (via.connector && via.harness === Provider.Claude) prefixes.unshift(CONNECTOR_PREFIX);
+  if (via.connector && HARNESS_TRAITS[via.harness].claudeAiConnectors)
+    prefixes.unshift(CONNECTOR_PREFIX);
   return [...new Set(prefixes)];
 }

@@ -7,7 +7,6 @@ import {
   NotFoundError,
   YourMcpServerState,
   YourMcpSource,
-  Provider,
   requireHarness,
   type LiveSystemsDto,
   type ProjectId,
@@ -27,6 +26,7 @@ import {
 } from '@10db/db';
 import type { ApiServices } from '../api';
 import { allCheckouts } from '../delivery';
+import { HARNESS_TRAITS } from '../environment';
 import type { StateStore } from '../events';
 import type { Judge } from '../judge';
 import {
@@ -300,8 +300,10 @@ export function createTrustServices(deps: {
             leftOut: [],
           }
         : await deps.laneSandbox.judgeSetup(project, plan.input, checkouts);
-    // Codex takes a plugin's skills and nothing else of it: the preview says what the session gets.
-    const codex = requireHarness(getAccountRow(db, project.accountId)) === Provider.Codex;
+    // A harness that takes inline skills takes a plugin's skills and nothing else of it: the preview says what
+    // the session gets.
+    const skillsOnly =
+      HARNESS_TRAITS[requireHarness(getAccountRow(db, project.accountId))].skills === 'inline';
     const planned = plan.leftOut.map((item) => ({
       what: item.what,
       why: item.why,
@@ -322,7 +324,7 @@ export function createTrustServices(deps: {
         })),
       ],
       plugins: judged.loaded.plugins.map((id) => ({
-        what: codex ? `${id} (its skills only)` : id,
+        what: skillsOnly ? `${id} (its skills only)` : id,
         from: 'yourPlugins' as const,
       })),
       leftOut: [...planned, ...refused],
@@ -333,7 +335,12 @@ export function createTrustServices(deps: {
   const connectorNames = (projectId: ProjectId): string[] | null => {
     const account = getAccountRow(db, getProject(db, projectId).accountId);
     const harness = harnessOf(account);
-    if (account.kind !== AccountKind.ClaudeSubscription || harness === null) return null;
+    if (
+      harness === null ||
+      !HARNESS_TRAITS[harness].claudeAiConnectors ||
+      account.kind !== AccountKind.ClaudeSubscription
+    )
+      return null;
     const names = deps.adapter.cachedConnectorNames?.({
       id: account.id,
       kind: account.kind,

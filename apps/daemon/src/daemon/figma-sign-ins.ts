@@ -3,17 +3,17 @@ import {
   FigmaVia,
   McpSignInState,
   harnessOf,
-  Provider,
+  type Provider,
   type AccountId,
   type SupportedAccountKind,
   type FigmaSignInRowDto,
   type FigmaSignInsDto,
 } from '@10db/contracts';
 import { listAccounts } from '@10db/db';
-import type { McpSignIns } from '../accounts';
+import { harnessReadsServer, type McpSignIns } from '../accounts';
+import { HARNESS_TRAITS } from '../environment';
 import type { StateStore } from '../events';
 import type { YourMcpPlan } from '../session-setup';
-import { harnessReadsServer } from './connect-service';
 
 const FIGMA_HOST = 'mcp.figma.com';
 
@@ -72,10 +72,13 @@ export function createFigmaSignIns(deps: {
         const harness = harnessOf(account);
         return harness === null ? [] : [{ ...account, harness }];
       });
-      const codexRows =
-        serversOf(Provider.Codex).length > 0 && accounts.some((a) => a.harness === Provider.Codex)
-          ? (await deps.mcpSignIns.list()).rows
-          : [];
+      const drivenBy10db = (harness: Provider): boolean =>
+        HARNESS_TRAITS[harness].mcpSignIn === 'driven_by_10db';
+      const drivenRows = accounts.some(
+        (a) => drivenBy10db(a.harness) && serversOf(a.harness).length > 0,
+      )
+        ? (await deps.mcpSignIns.list()).rows
+        : [];
       const rows = accounts.map((account): FigmaSignInRowDto => {
         const servers = serversOf(account.harness);
         const serverNote = noteOf(account.harness);
@@ -85,8 +88,8 @@ export function createFigmaSignIns(deps: {
           unchecked: false,
           serverKey: null,
         };
-        if (account.harness === Provider.Codex) {
-          const own = codexRows.filter(
+        if (drivenBy10db(account.harness)) {
+          const own = drivenRows.filter(
             (r) => r.accountId === account.id && servers.includes(r.name),
           );
           if (own.length === 0)
@@ -100,7 +103,10 @@ export function createFigmaSignIns(deps: {
             serverKey: own[0]?.key ?? null,
           };
         }
-        if (account.kind === AccountKind.ClaudeSubscription) {
+        if (
+          HARNESS_TRAITS[account.harness].claudeAiConnectors &&
+          account.kind === AccountKind.ClaudeSubscription
+        ) {
           const names = deps.connectorNames(account);
           if (names?.some((name) => /figma/i.test(name)) === true)
             return { ...base, via: FigmaVia.Connector, signedIn: null, note: VIA_CONNECTOR };
