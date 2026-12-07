@@ -10,6 +10,8 @@ import {
   decisionDetail,
   EventType,
   InvalidError,
+  isParkChoice,
+  PARK_TASK_OPTION,
   blockingFindings,
   findingsRefusal,
   KnowledgeKindFilter,
@@ -138,8 +140,11 @@ import {
   CardTier,
   carriesKinds,
   closeCardAsFiled,
+  createLanePrerequisite,
   declaredKinds,
   fileProposalByItself,
+  lanePrerequisiteDetail,
+  type LanePrerequisite,
   joinProposalCard,
   PLAN_REVIEW_WORKSTREAM_DETAIL,
   askPlanReview,
@@ -200,6 +205,11 @@ import type { SignInSetup } from './sign-in-setup-tool';
 import type { ToolImages } from './tool-images';
 import { recordAssumption, unassumedQuestionOf } from '../assumptions';
 import { ASSUMED_NOTE, HOLD_NOTE, type AwayLane } from '../trust';
+
+/** A lane's own words for the park choice. */
+const PARK_WORDS = /^park (this|the) task$/i;
+/** A choice's label that says picking it creates a prerequisite. */
+const CREATES_PREREQUISITE = /^(create|file|add)\b.*\bprerequisite\b/i;
 
 /** What a lane is told once its prerequisite is a task: it waits on it, rather than asking anyone. */
 function waitOnNote(task: Pick<TaskDto, 'id' | 'title'>): string {
@@ -632,6 +642,79 @@ export function createToolHandlers(
   }
 
   /**
+   * The options and the assumed one that a question's card carries, and the lane-branch owner its
+   * prerequisite names. A lane's choices must do what they say: its own words for parking are the park
+   * choice, which parks, and a choice that says it creates a prerequisite names which.
+   */
+  async function laneChoices(
+    input: In<'ask_human'>,
+    task: TaskDto,
+    lane: boolean,
+  ): Promise<{
+    readonly options: InboxOption[];
+    readonly assume: string | undefined;
+    readonly owner: TaskId | null;
+  }> {
+    const named = input.prerequisite;
+    const pass = lane && passHoldingTask(db, task) !== undefined;
+    if (named !== undefined && (!lane || pass))
+      throw new InvalidError(
+        "The prerequisite field is only for a lane's question. Call propose with prerequisite: true instead.",
+      );
+    if (!lane) return { options: input.options, assume: input.assume, owner: null };
+    const parks = (label: string): boolean => !pass && PARK_WORDS.test(label.trim());
+    const options = input.options
+      .map((option) => (parks(option.label) ? PARK_TASK_OPTION : option))
+      .filter((option, i, all) => all.findIndex((o) => o.label === option.label) === i);
+    const assume =
+      input.assume !== undefined && parks(input.assume) ? PARK_TASK_OPTION.label : input.assume;
+    if (
+      named !== undefined &&
+      (isParkChoice(named.option) || !options.some((o) => o.label === named.option))
+    )
+      throw new InvalidError(
+        'prerequisite.option must be the label of one of your options, other than parking.',
+      );
+    const unnamed = options.find(
+      (o) => CREATES_PREREQUISITE.test(o.label.trim()) && o.label !== named?.option,
+    );
+    if (unnamed !== undefined)
+      throw new InvalidError(
+        `The choice "${unnamed.label}" would create nothing. Name the task in the prerequisite field, or, if your task needs it either way, don't ask: call propose with prerequisite: true.`,
+      );
+    if (named === undefined) return { options, assume, owner: null };
+    const text = `${named.title}\n${named.description}`;
+    refuseBaseReconciliation(text);
+    const refusal = await capabilityRefusalFor(text, 'propose', 'filed');
+    if (refusal !== null) throw new InvalidError(refusal);
+    const owner = await ownerNamedIn({ db, git: deps.git }, workstreamId, text);
+    return { options, assume, owner };
+  }
+
+  /** The task a question's option files, with what already is that work. */
+  function prerequisiteSpec(
+    reader: DbReader,
+    named: NonNullable<In<'ask_human'>['prerequisite']>,
+    owner: TaskId | null,
+  ): LanePrerequisite {
+    const { project, task } = context();
+    const titled = findTitleRepeat(reader, {
+      projectId: project.id,
+      ownTaskId: task.id,
+      title: named.title,
+      prerequisite: true,
+    });
+    return {
+      ...named,
+      existingTaskId: owner ?? (titled?.kind === 'task' ? titled.taskId : null),
+      cardId:
+        titled?.kind === 'proposal'
+          ? (findOpenProposalCard(reader, titled.proposalId)?.id ?? null)
+          : null,
+    };
+  }
+
+  /**
    * Brings the base into the task's branch before the migrations hazard just granted counts, so a
    * migration the task generates is numbered after the base's latest. Null once it may have the hazard;
    * otherwise what the call answers, unrecorded, so a retry with the same opId asks again. A branch that
@@ -701,15 +784,16 @@ export function createToolHandlers(
     ask_human: async (input) => {
       const done = prior(input.opId, McpToolName.AskHuman);
       if (done !== undefined) return McpToolOutputs.ask_human.parse(done);
-      const { project } = context();
+      const { project, task } = context();
       const away = deps.awayFor?.(sessionId);
+      const { options, assume, owner } = await laneChoices(input, task, away !== undefined);
       const card = {
         projectId: project.id,
         workstreamId,
         sessionId,
         kind: 'question',
         title: input.question,
-        options: input.options,
+        options,
         category: input.category,
         ...(input.topic === undefined ? {} : { topic: input.topic }),
         urgency: input.urgency,
@@ -722,13 +806,12 @@ export function createToolHandlers(
       if (away !== undefined) {
         // A lane never waits for an answer: it goes ahead with its own option, or is told to hold.
         const assumable = !input.oneWayDoor && input.category !== QuestionCategory.Access;
-        const assume = input.assume;
         const undo = input.undo?.trim() ?? '';
         if (
           assumable &&
           (assume === undefined ||
             undo === '' ||
-            !input.options.some((option) => option.label === assume))
+            !options.some((option) => option.label === assume))
         )
           throw new InvalidError(
             "This run doesn't wait for answers: name the option you'll go ahead with in assume and how to undo it in undo, then ask again.",
@@ -742,16 +825,50 @@ export function createToolHandlers(
           category: input.category,
           topic: input.topic ?? null,
           question: input.question,
-          options: input.options.map((option) => option.label),
+          options: options.map((option) => option.label),
           assumed,
           undo: undo === '' ? null : undo,
           inboxId,
         });
         const { afterCommit, result } = deps.state.write((ctx) => {
+          const named = input.prerequisite;
+          let spec = named === undefined ? null : prerequisiteSpec(ctx.tx, named, owner);
+          // Assumed, the lane needs the task now, to wait on it.
+          let filed: TaskDto | null = null;
+          if (spec !== null && assumed === spec.option) {
+            // What the builder answered Not Now is not filed by a lane assuming its way past that.
+            const held =
+              spec.existingTaskId === null
+                ? overlappingNotNow(
+                    { title: spec.title, body: spec.description },
+                    answeredNoCandidates(ctx.tx, project.id, away.taskId),
+                  )
+                : null;
+            if (held !== null) throw new InvalidError(heldNote(held));
+            filed = createLanePrerequisite(ctx, {
+              projectId: project.id,
+              laneTaskId: away.taskId,
+              workstreamId,
+              sessionId,
+              spec,
+            });
+            spec = { ...spec, existingTaskId: filed.id };
+          }
+          const detail = {
+            ...(assumed === null ? {} : { [ASSUMED_OPTION_DETAIL]: assumed }),
+            ...(spec === null ? {} : lanePrerequisiteDetail(spec)),
+          };
           const raised = deps.inbox.raiseQuestion(ctx, {
             ...card,
             body: [
               ...consequences,
+              ...(spec === null
+                ? []
+                : [
+                    filed === null
+                      ? `"${spec.option}" files the task "${spec.title}", which this one then waits on.`
+                      : `10db filed the task "${filed.title}" for "${spec.option}".`,
+                  ]),
               ...(assumed === null
                 ? []
                 : [`This run went ahead assuming ${assumed}. To undo: ${undo}`]),
@@ -760,7 +877,7 @@ export function createToolHandlers(
             signal,
             foldPerLane: true,
             noPark: assumed !== null,
-            detail: assumed === null ? null : { [ASSUMED_OPTION_DETAIL]: assumed },
+            detail: Object.keys(detail).length === 0 ? null : detail,
             // The row exists before the card is drafted for a stakeholder, whose message reads it.
             onCreated: (inner, created) => {
               recordAssumption(inner, assumption(created.id));
@@ -771,7 +888,12 @@ export function createToolHandlers(
           const out =
             assumed === null
               ? { inboxId: raised.item.id, answer: HOLD_NOTE, note: null, assumed: false }
-              : { inboxId: raised.item.id, answer: assumed, note: ASSUMED_NOTE, assumed: true };
+              : {
+                  inboxId: raised.item.id,
+                  answer: assumed,
+                  note: filed === null ? ASSUMED_NOTE : `${ASSUMED_NOTE} ${waitOnNote(filed)}`,
+                  assumed: true,
+                };
           return {
             afterCommit: raised.afterCommit,
             result: record('ask_human', input.opId, out, ctx),

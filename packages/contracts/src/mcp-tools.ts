@@ -276,6 +276,16 @@ export const McpToolInputs = {
       .describe(
         "True when the choice can't be undone or needs access this lane doesn't have: the lane goes ahead with nothing, finishes what doesn't depend on it, commits and calls report_blocked",
       ),
+    prerequisite: z
+      .object({
+        option: z.string().min(1).describe('The label of the option that files the task'),
+        title: Title,
+        description: z.string().min(1).max(4000),
+      })
+      .optional()
+      .describe(
+        'In a task nobody is watching: the task one of your options creates, as a prerequisite of yours. Choosing that option files it and makes your task depend on it. To need a prerequisite without asking, call propose with prerequisite: true instead',
+      ),
   }),
   record_decision: z.object({
     opId: OpId,

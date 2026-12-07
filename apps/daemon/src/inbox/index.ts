@@ -79,7 +79,13 @@ export {
   prerequisiteKinds,
 } from './proposal-task';
 export { joinProposalCard, joinedProposalIds } from './proposal-join';
-export { closeCardAsFiled } from './lane-prerequisite';
+export {
+  closeCardAsFiled,
+  createLanePrerequisite,
+  lanePrerequisiteDetail,
+  lanePrerequisiteOf,
+  type LanePrerequisite,
+} from './lane-prerequisite';
 export { createParkAnswers } from './park-answer';
 export {
   holdOffBaseCard,

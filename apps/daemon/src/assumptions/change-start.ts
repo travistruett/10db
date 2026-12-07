@@ -29,8 +29,11 @@ export function startPendingChangeTasks(deps: SkipFollowUpDeps): void {
     try {
       const source = getWorkstreamRow(db, change.workstreamId);
       // A failed source's batch is not joined: the task depends on the source and starts from the base.
+      // Nor is the batch of a source that depends on the task, a prerequisite the answer filed: joining it,
+      // or waiting for the source to land, would wait for ever.
       const start =
-        source.state === WorkstreamState.Failed
+        source.state === WorkstreamState.Failed ||
+        getTask(db, change.taskId).dependsOn.includes(taskId)
           ? ({ kind: 'base', note: null } as const)
           : followUpStart(sourceStateOf(db, change.workstreamId));
       if (start.kind === 'wait') {
