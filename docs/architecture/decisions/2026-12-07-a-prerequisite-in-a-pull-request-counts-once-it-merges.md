@@ -18,8 +18,8 @@ the Factory and the run's drawer reads "for <prerequisite>'s pull request to mer
   request merged; waiting while the batch is cutting, open, shipping, failed, or shipped with its pull request
   open, unknown or not read yet; ended (`ended: 'failed'`) when the pull request closed without merging or the
   batch was abandoned. An ended prerequisite gets the handling a failed one has: the waiter is listed on the
-  ended-prerequisite card or a Stuck card, and is not left queued without a card. A pull request reopened later
-  makes it a wait again.
+  ended-prerequisite card or a Stuck card, and is not left queued without a card. The pull-request watch reads
+  a closed pull request no more (`listWatchedPullRequests`), so one reopened later stays ended to 10db.
 
 A run whose last session called `wait_on_prerequisite` takes the base again at its next launch
 (`baseFirst` in the runner calls `BaseUpdates.atLaunch` even though the run already ran a session), so the
