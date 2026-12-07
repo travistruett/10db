@@ -592,6 +592,19 @@ describe('the hook judge in a lane', () => {
     expect(listed()).toMatchObject([{ source: 'tendb_judge', limit: null }]);
   });
 
+  // The rules' answer in a lane can record a skip, so a stopped call never reaches it.
+  it('a call stopped by a cancel or a shutdown is refused without asking the rules', async () => {
+    const { judgeCall, listed } = lane();
+    const controller = new AbortController();
+    controller.abort();
+    expect(await judgeCall({ ...bash(DEPLOY, 'toolu_6'), signal: controller.signal })).toEqual({
+      decision: 'deny',
+      reason: 'Stopped by a cancel or a shutdown',
+    });
+    expect(floors).toEqual([]);
+    expect(listed()).toEqual([]);
+  });
+
   it("no key in a lane answers the floor's verdict, never a tendb_judge row", async () => {
     const { judgeCall, listed } = lane();
     model = 'no_key';

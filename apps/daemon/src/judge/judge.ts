@@ -24,11 +24,12 @@ import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import { askModel, askModelNouls, type ModelQuestion } from './ask';
+import { createBackoff, RETRY_BACKOFF_MS } from './backoff';
 import type { NoulQuestion } from './noul-questions';
 import type { BedrockClientFactory } from './bedrock';
 import { isTypeSafeModel, ModelApi, modelApi, optionsText } from './openrouter';
 import { NO_DECISION_CREDENTIAL, secretsOf, type JudgeCredential } from './credential';
-import { JudgeTransientError } from './transient';
+import { JudgeTransientError, retryAfterMs } from './transient';
 import type { JudgeCallHealth } from './outage';
 import {
   parseSessionChoice,
@@ -298,12 +299,12 @@ export interface JudgeRetry {
   readonly withinMs: number;
 }
 
-/** The wait before trying again after a transient error with no Retry-After, doubled each try. */
-export const RETRY_BACKOFF_MS = 1_000;
 /** The longest Retry-After waited for: a provider asking for longer is down for this call. */
 const RETRY_AFTER_MAX_MS = 10_000;
 /** The least time worth a try: a deadline nearer than this ends the tries. */
 const RETRY_MIN_TRY_MS = 1_000;
+/** What a call's fallback says when the caller's signal ended it. */
+const STOPPED_DETAIL = 'Stopped by a cancel or a shutdown';
 
 const FALLBACK_OUTCOME = {
   off: 'fallback_off',
@@ -350,7 +351,7 @@ export type JudgeTestKind = (typeof JudgeTestKind)[keyof typeof JudgeTestKind];
 /** What every call carries to its transport, whatever it asks. */
 type Transport = Pick<
   ModelQuestion,
-  'model' | 'api' | 'price' | 'credential' | 'bedrockClient' | 'fetch' | 'signal'
+  'model' | 'api' | 'price' | 'credential' | 'bedrockClient' | 'maxAttempts' | 'fetch' | 'signal'
 >;
 
 /** The choice a request asks, as the transport takes it. */
@@ -391,6 +392,9 @@ export function createJudge(deps: JudgeDeps): JudgeService {
   /** The latest outcome of a call on each account: the reason it fell back, or null when it answered. */
   const lastFallbacks = new Map<AccountId, string | null>();
 
+  /** The accounts and models a call with its own `retry` leaves alone for now. */
+  const backoff = createBackoff(deps.clock);
+
   /** What the account lists as the model's price per million tokens; undefined when it lists none. */
   function listedPrice(accountId: AccountId | null, model: string): ModelQuestion['price'] {
     if (accountId === null) return undefined;
@@ -407,7 +411,7 @@ export function createJudge(deps: JudgeDeps): JudgeService {
   async function attempt<T>(
     model: string,
     accountId: AccountId | null,
-    q: { readonly signal?: AbortSignal | undefined },
+    q: { readonly signal?: AbortSignal | undefined; readonly retry?: JudgeRetry | undefined },
     timeoutMs: number,
     send: (transport: Transport) => Promise<T>,
   ): Promise<Attempt<T>> {
@@ -434,6 +438,8 @@ export function createJudge(deps: JudgeDeps): JudgeService {
             ...(price === undefined ? {} : { price }),
             credential,
             ...(deps.bedrockClient === undefined ? {} : { bedrockClient: deps.bedrockClient }),
+            // A call with its own tries counts every request, so its client makes one a try.
+            ...(q.retry === undefined ? {} : { maxAttempts: 1 }),
             fetch: deps.fetch,
             signal,
           }),
@@ -537,7 +543,7 @@ export function createJudge(deps: JudgeDeps): JudgeService {
         return {
           kind: 'fallback',
           reason: 'stopped',
-          detail: 'Stopped by a cancel or a shutdown',
+          detail: STOPPED_DETAIL,
           latencyMs: elapsed(),
         };
       return {
@@ -546,7 +552,11 @@ export function createJudge(deps: JudgeDeps): JudgeService {
         detail: errorText(error),
         latencyMs: elapsed(),
         ...(error instanceof JudgeTransientError
-          ? { transient: { retryAfterMs: error.retryAfterMs } }
+          ? {
+              transient: {
+                retryAfterMs: retryAfterMs(error.retryAfter, deps.clock.now().getTime()),
+              },
+            }
           : {}),
       };
     } finally {
@@ -742,7 +752,17 @@ export function createJudge(deps: JudgeDeps): JudgeService {
       const tryMs =
         req.timeoutMs ??
         (unattended ? JUDGE_UNATTENDED_TIMEOUT_MS : (deps.timeoutMs ?? JUDGE_TIMEOUT_MS));
-      const maxAttempts = req.retry?.attempts ?? (unattended ? JUDGE_UNATTENDED_ATTEMPTS : 1);
+      // A call with its own `retry` shares one backoff per account and model with every session's calls.
+      const gate = req.retry === undefined ? null : `${config.accountId ?? ''}|${model}`;
+      const turn = gate === null ? null : backoff.enter(gate);
+      // A transient fallback, so the caller does not take the provider for down: its window ends by itself.
+      if (turn?.kind === 'held') return fallback('error', turn.detail, null, true);
+      const probe = turn?.kind === 'probe';
+      const maxAttempts = probe
+        ? 1
+        : (req.retry?.attempts ?? (unattended ? JUDGE_UNATTENDED_ATTEMPTS : 1));
+      // Set when another call opened the window while this one waited: this one tries no more and leaves it be.
+      let yielded = false;
       const started = deps.clock.now().getTime();
       const deadline = req.retry === undefined ? null : started + req.retry.withinMs;
       const leftMs = (): number =>
@@ -756,8 +776,29 @@ export function createJudge(deps: JudgeDeps): JudgeService {
         if (deadline !== null && deadline - deps.clock.now().getTime() - waitMs < RETRY_MIN_TRY_MS)
           break;
         if (waitMs > 0 && !(await pause(waitMs, req.signal))) break;
+        if (gate !== null && backoff.isOpen(gate)) {
+          yielded = true;
+          break;
+        }
         attempts += 1;
         result = await attempt(model, config.accountId, req, leftMs(), send);
+      }
+      // A cancel or a shutdown between tries, or during the wait for one, stopped the call: it did not fail.
+      if (result.kind === 'fallback' && req.signal?.aborted === true)
+        result = {
+          kind: 'fallback',
+          reason: 'stopped',
+          detail: STOPPED_DETAIL,
+          latencyMs: result.latencyMs,
+          accountKind: result.accountKind,
+        };
+      if (gate !== null) {
+        if (result.kind === 'answered') backoff.close(gate);
+        else if (result.reason === 'stopped') {
+          if (probe) backoff.release(gate);
+        } else if (result.transient !== undefined) {
+          if (!yielded) backoff.open(gate, result.detail, result.transient.retryAfterMs);
+        } else if (probe) backoff.close(gate);
       }
       if (attempts > 1) {
         const waitedMs = deps.clock.now().getTime() - started;

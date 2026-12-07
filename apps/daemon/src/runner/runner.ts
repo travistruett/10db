@@ -189,6 +189,7 @@ import {
   listPermissionRules,
   listPersonas,
   listSessions,
+  stepStartedAt,
   listEvidence,
   newestEvidenceOfKind,
   readProjectWatchpoints,
@@ -3504,11 +3505,8 @@ export function createRunner(opts: RunnerOptions): Runner {
   ): void {
     const afterCommit = opts.state.write((ctx) => {
       const run = getWorkstreamRow(ctx.tx, id);
-      const question = unassumedQuestionOf(
-        ctx.tx,
-        id,
-        listSessions(ctx.tx, id).at(-1)?.startedAt ?? '',
-      );
+      // Asked by any session of the step, as `report_blocked` reads it.
+      const question = unassumedQuestionOf(ctx.tx, id, stepStartedAt(ctx.tx, run) ?? '');
       const card = question === undefined ? undefined : getInboxItem(ctx.tx, question.inboxId);
       if (question !== undefined && card?.answer != null) {
         // The answer landed before the turn ended: it is delivered, not held.

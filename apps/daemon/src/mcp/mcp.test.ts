@@ -1112,6 +1112,20 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     expect(report.json).toMatchObject({ ok: true });
     expect(blocked).toHaveLength(1);
     expect(notices()).toHaveLength(1);
+
+    // A later session of the same step, after a handoff, is still blocked by what an earlier one skipped.
+    const next = await connectSession(lane.workstream.id);
+    awaySessions.set(next.session.id, {
+      skips: createSkipRecorder(
+        { state, log: capturingLogger },
+        { workstreamId: lane.workstream.id, sessionId: next.session.id },
+      ),
+      taskId: lane.task.id,
+      projectId: lane.project.id,
+      block: (reason) => blocked.push(reason),
+    });
+    const later = await next.call('report_blocked', { reason: 'make gate was skipped.' });
+    expect(later.json).toMatchObject({ ok: true });
   });
 
   it('holds a prerequisite that needs a Read grant on that card, and starts it once the builder answers', async () => {
