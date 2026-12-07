@@ -8,7 +8,8 @@ import { keptRoot, saveKept } from './kept-files';
 // aside, never shipped or thrown away, so the ship goes on with what they committed
 // (`decisions/2026-12-07-saved-work-goes-back-whole-or-not-at-all.md`,
 // `decisions/2026-12-07-a-set-aside-keeps-its-tasks-saved-work.md`). Saved work among them is settled
-// when the batch ends (`kept-work-landing.ts`).
+// when the batch ends (`kept-work-landing.ts`,
+// `decisions/2026-12-07-saved-work-is-judged-by-what-shipped.md`).
 
 /** What setting aside a copy's uncommitted files reads and writes. */
 export type CopyEditsContext = Pick<
