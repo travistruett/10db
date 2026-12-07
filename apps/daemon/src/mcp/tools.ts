@@ -41,6 +41,7 @@ import {
   ToolAccess,
   JudgeKind,
   HandoffCause,
+  Provider,
   JudgeOutcome,
   isJudgeDoubt,
   SkipKind,
@@ -343,6 +344,13 @@ const PLAN_RECORDED =
 /** Why a build step that plans first may not commit yet: the plan comes before the code. */
 const PLAN_BEFORE_COMMIT = 'Record your plan with mcp__10db__complete_step first.';
 
+/**
+ * write_handoff's answer for a session 10db has not asked to hand off: what to do instead, by why it
+ * wanted to stop.
+ */
+const HANDOFF_NOT_ASKED =
+  "Not recorded: 10db has not asked this session to hand off, so no fresh session will start. Keep working in this session on what you named as left; it has the room, and 10db asks for a handoff itself when your context fills. If the step's work is done, end your turn. If it can't go on until another task's work lands, call wait_on_prerequisite. If it can't go on without something only the builder can give (access you lack, a choice that can't be undone), ask with ask_human with oneWayDoor set, then call report_blocked naming that question. A command that failed, hung or was skipped is not a reason to stop: try another way, or attach it with record_evidence and finish the rest. What a handoff would have said (skipped calls, what you assumed, what is missing) goes in your last message when you end your turn.";
+
 /** keep_context's answer for a session that has not been asked to hand off now. */
 export const KEEP_NOT_OFFERED: KeepAnswer = {
   kept: false,
@@ -459,7 +467,7 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
   report_pages:
     "Name the app's routes this turn's pictures should load, beyond the page areas your task names: a page area's route with its parameter filled in (/people/42 for /people/[id]), or the pages a change only in shared code shows. Only a page area's route is loaded: each parameter one plain value of letters, digits, _ or -, and your query dropped (the area route's own query is kept); any other path is refused. At most four a turn (a task outside a Workbench pass: a run); a read-only step can't call it, except QA, which names the flows it drove that show the change. 10db only takes pictures for the builder; nothing is sent back to you. Optional stories: up to 12 steps a route (click, fill, select, press, wait_for, goto), each with a caption of at most 80 characters, targets by role and name, label, text or test id. 10db rehearses a story at once and answers each step's result; a story it could not finish in time is answered in your next tool call. When the task is done it is replayed into a GIF whose first frame, labeled the result, is the story's last page, so a story ends on what your change shows: when no steps can reach it (it needs a file upload, or data the dev login lacks), name the route with no story. The steps run as the app's dev login test user and must be safe to repeat: they run at least twice (a rehearsal and a replay), and again whenever another picture interrupts a run.",
   write_handoff:
-    'Write the six-part handoff when 10db asks you to hand off, or when you must stop with work left: name that work under progress.notDone. 10db adds the git facts. End your turn after calling it. Never call it to finish a step: ending your turn finishes the step, and a handoff that names nothing left ends it too.',
+    "Write the six-part handoff when 10db asks you to hand off (a 10db message about your context or account, or a tool's answer that says to write the handoff): name the work left under progress.notDone. 10db adds the git facts. End your turn after calling it. Never call it to finish a step, to checkpoint or to report progress: ending your turn finishes the step, and 10db may refuse a handoff it did not ask for and record nothing. When the step can't go on, call wait_on_prerequisite or report_blocked instead.",
   keep_context:
     "Only after 10db's firm handoff nudge: say once why the context you hold is worth more than a fresh session's, and go on. At the band's stop you hand off regardless.",
   report_blocked:
@@ -467,7 +475,7 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
   resize_task:
     "Change the rigor your own task runs at, when its size is not what it was filed as: a plan or build session only. The steps still to come follow the new rigor, and the builder is told why. You can't go below what the task's kinds ask for, can't change a rigor the builder set, and a Workbench page has none to change. A refusal comes back as the result, with what to do.",
   wait_on_prerequisite:
-    "Say your task can't go on until another task lands: the task you filed with propose (prerequisite: true) or an existing task of this project that your work needs (for example one the plan names that is not built yet). When the work you need is already committed on another task's lane branch (10db/lane/<id>) that has not landed, give that branch, or a commit on it, instead of a taskId: 10db finds the task that owns it, so you never propose a task to land or recover another lane's work. That task becomes your task's dependency and leaves the Icebox, 10db starts it, and your run waits for it with no further session: commit what you have, write the handoff naming what is left, and end your turn. When it lands, your task starts again from your handoff. Call it instead of handing off to check whether the prerequisite landed. The builder is told what you wait on; nothing is checked against your acceptance criteria while you wait. A refusal comes back as the result, with what to do (a task of another project, a removed task, one that already waits on yours, or one that failed or was cancelled: the builder has its card, so hand off naming it).",
+    "Say your task can't go on until another task lands: the task you filed with propose (prerequisite: true) or an existing task of this project that your work needs (for example one the plan names that is not built yet). When the work you need is already committed on another task's lane branch (10db/lane/<id>) that has not landed, give that branch, or a commit on it, instead of a taskId: 10db finds the task that owns it, so you never propose a task to land or recover another lane's work. That task becomes your task's dependency and leaves the Icebox, 10db starts it, and your run waits for it with no further session: commit what you have, write the handoff naming what is left, and end your turn. When it lands, your task starts again from your handoff. Call it instead of handing off to check whether the prerequisite landed. The builder is told what you wait on; nothing is checked against your acceptance criteria while you wait. A refusal comes back as the result, with what to do (a task of another project, a removed task, one that already waits on yours, or one that failed or was cancelled: the builder has its card).",
   complete_step: `Finish a plan, plan-review, review or QA step: your plan or findings as the summary and, for a review, a verdict. The summary holds at most ${String(MAX_STEP_SUMMARY)} characters; a longer one is refused and must be rewritten. A review, plan review or QA step also sends findings: every finding, each with blocking true or false (from round 2 a blocker names the earlier blocking finding it re-raises, sets fromFix, or sets newRisk for a new security or data-loss problem), and rejects if and only if one blocks. No task is filed for a finding; followUps are recorded as non-blocking findings. An implement step calls this only when its brief says to plan first: it records the plan (summary only), then builds; any other implement step ends by ending the turn.`,
 };
 
@@ -1989,7 +1997,7 @@ export function createToolHandlers(
         return answered(McpToolOutputs.wait_on_prerequisite.parse(earlier.result));
       const refused = (message: string) => ({ waiting: false, message });
       if (passHoldingTask(db, task) !== undefined)
-        return refused('A Workbench page waits on nothing: hand off and say what is missing');
+        return refused('A Workbench page waits on nothing: say what is missing and end your turn');
       const named = [input.taskId, input.branch, input.commit].filter((n) => n !== undefined);
       if (named.length !== 1)
         return refused('Name the prerequisite with exactly one of taskId, branch and commit.');
@@ -2255,7 +2263,7 @@ export function createToolHandlers(
           return {
             ok: false,
             message:
-              'Nothing was skipped and no question is open without an option to go ahead with; finish the step or hand off.',
+              "Nothing was skipped and no question is open without an option to go ahead with. If the step can't go on without something only the builder can give, ask for it with ask_human with oneWayDoor set, then call report_blocked naming that question; otherwise carry on with the step.",
           };
         deps.state.write((ctx) => {
           recordDoubtBlocked(ctx, { workstreamId, sessionId, reason: input.reason });
@@ -2276,6 +2284,13 @@ export function createToolHandlers(
     write_handoff: async ({ opId, ...content }) => {
       const done = prior(opId, McpToolName.WriteHandoff);
       if (done !== undefined) return McpToolOutputs.write_handoff.parse(done);
+      // A Codex model hands off to checkpoint, to report progress or when a command fails, and each fresh
+      // session starts again from less. Its live session that 10db has not asked is told to go on, and
+      // nothing is kept under the opId, so the call 10db later asks for is recorded. A session the runner
+      // no longer holds has nobody to ask it, and its handoff is still written.
+      const asked = deps.handoffCauseOf?.(sessionId) ?? null;
+      if (asked === HandoffCause.Unasked && getSession(db, sessionId).provider === Provider.Codex)
+        return { handoffId: null, instruction: HANDOFF_NOT_ASKED };
       const row = getWorkstreamRow(db, workstreamId);
       const checkout = checkoutOf(db, row);
       // A run on a lane branch commits there, not on the checkout's head.
@@ -2289,7 +2304,7 @@ export function createToolHandlers(
         runCommits({ db, git: deps.git }, row, checkout, base, head),
       ]);
       const commits = [...run.commits];
-      const cause = deps.handoffCauseOf?.(sessionId) ?? HandoffCause.Unasked;
+      const cause = asked ?? HandoffCause.Unasked;
       const answer = deps.state.write((ctx) => {
         const handoff = insertHandoff(ctx, {
           workstreamId,

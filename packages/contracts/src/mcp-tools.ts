@@ -632,7 +632,8 @@ export const McpToolOutputs = {
     instruction: z.string(),
   }),
   record_evidence: z.object({ evidenceId: EvidenceId }),
-  write_handoff: z.object({ handoffId: HandoffId, instruction: z.string() }),
+  /** `handoffId` is null when 10db refused a handoff it had not asked for: nothing is recorded, and `instruction` says what to do instead. */
+  write_handoff: z.object({ handoffId: HandoffId.nullable(), instruction: z.string() }),
   /** `kept` is false when the call was refused; `message` says why, or how far the session may go. */
   keep_context: z.object({ kept: z.boolean(), message: z.string() }),
   report_blocked: z.object({ ok: z.boolean(), message: z.string() }),
