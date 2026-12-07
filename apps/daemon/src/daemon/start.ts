@@ -661,6 +661,7 @@ import {
   createScriptInstaller,
   createSelfUpdate,
   createSelfUpdateCardAnswers,
+  githubCommitSubjects,
   githubHeadOfMain,
   githubMainIsAhead,
   holdBoth,
@@ -4689,6 +4690,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           opts.selfUpdate?.headOf ??
           githubBudget.paced(updateIntervalMs, githubHeadOfMain(ghExec, ghCall)),
         isAhead: opts.selfUpdate?.isAhead ?? githubMainIsAhead(ghExec, ghCall),
+        commitSubjects: githubCommitSubjects(ghExec, ghCall),
         stage: (target, running, skip, keep) => installer.stage(target, running, skip, keep),
         mayStage: (lastAt) => githubBudget.mayRead(updateIntervalMs, lastAt),
         stopStage: () => installer.stop(),

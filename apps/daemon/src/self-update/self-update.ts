@@ -34,6 +34,7 @@ import {
   SELF_UPDATE_INSTALLED_AT_KEY,
   UPDATE_WAIT_STATUS_KEY,
 } from './update-window';
+import { carriesUrgentFix } from './urgent-fix';
 
 /**
  * How long a drain may be held by shaping conversations alone before the builder is told. A turn
@@ -155,6 +156,8 @@ export interface SelfUpdateDeps {
    * Rejects when GitHub can't be asked.
    */
   isAhead(repo: string, base: string, head: string): Promise<boolean>;
+  /** The subject lines of the commits `head` has beyond `base`. Rejects when GitHub can't be asked. */
+  commitSubjects(repo: string, base: string, head: string): Promise<readonly string[]>;
   /**
    * Fetches and checks the newest finished build of main while the app goes on running, unless that
    * is the build of `running` or of `skip` (the commit the builder rolled back from). When it is
@@ -450,6 +453,8 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
   let staged:
     | (StagedBuild & {
         readonly head: string;
+        /** It carries a fix that does not wait for the install window. */
+        readonly urgent: boolean;
         /**
          * The build for `head` failed to fetch while this older one stayed staged. `head` alone can't
          * say it: it equals main's head both when nothing moved since staging and after that failure,
@@ -501,7 +506,9 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     return drainNotBefore({
       stagedAt: (waitingSince ?? deps.clock.now()).getTime(),
       waitLimitMs: deps.waitLimitMs(),
-      lastInstallAt: lastInstallAt(),
+      // A fix does not wait out the window of the last install. A drain released at its cap still
+      // does: the gate that held it needs the time.
+      lastInstallAt: staged?.urgent === true ? null : lastInstallAt(),
       releasedAt,
     });
   }
@@ -790,6 +797,16 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     });
   }
 
+  /** Whether the build carries an urgent fix; not, when GitHub can't say, so it waits as any other. */
+  async function isUrgent(runningCommit: string, commit: string): Promise<boolean> {
+    try {
+      return carriesUrgentFix(await deps.commitSubjects(deps.repository, runningCommit, commit));
+    } catch (error) {
+      if (!isStopped()) logger.warn({ err: error }, 'could not read what the staged build carries');
+      return false;
+    }
+  }
+
   async function check(runningCommit: string): Promise<TickResult> {
     if (!deps.enabled()) {
       clearWaiting();
@@ -961,7 +978,14 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
         );
         return TickResult.NoNewerBuild;
       }
-      staged = { dir: result.dir, commit: result.commit, head };
+      const urgent = await isUrgent(runningCommit, result.commit);
+      if (isStopped()) return TickResult.Working;
+      // The switch may have gone off while GitHub answered, which forgets the staged build.
+      if (!deps.enabled()) {
+        clearWaiting();
+        return TickResult.Off;
+      }
+      staged = { dir: result.dir, commit: result.commit, head, urgent };
       fetching = false;
       // A newer head restages while the update waits: the wait goes on from the first staging.
       waitingSince ??= deps.clock.now();

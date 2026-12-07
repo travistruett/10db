@@ -41,6 +41,10 @@ interface World {
   ahead: boolean | Error;
   /** Whether the staged build is ahead of the running commit; an error when GitHub can't say. */
   stagedAhead: boolean | Error;
+  /** The subjects of the commits between the running build and the staged one. */
+  subjects: string[];
+  /** The two commits each read of those subjects asked about. */
+  subjectsAsked: [string, string][];
   /** The repositories and running commits stage was asked about. */
   stagedFrom: string[];
   stagedFor: string[];
@@ -124,6 +128,10 @@ function make(
           ? Promise.reject(world.stagedAhead)
           : Promise.resolve(world.stagedAhead);
       }),
+    commitSubjects: (_repo, base, head) => {
+      world.subjectsAsked.push([base, head]);
+      return Promise.resolve(world.subjects);
+    },
     stage: (target, running, skip, keep) => {
       world.calls.push('stage');
       world.stagedFrom.push(target.repo);
@@ -203,6 +211,8 @@ beforeEach(() => {
     head: NEW,
     ahead: true,
     stagedAhead: true,
+    subjects: [],
+    subjectsAsked: [],
     stagedFrom: [],
     stagedFor: [],
     stagedSkipping: [],
@@ -340,6 +350,24 @@ describe('merges of one window install together', () => {
 
     world.busy = 0;
     expect(await update.tick()).toBe('applying');
+  });
+
+  it('does not hold a staged fix for the daemon until the window ends', async () => {
+    installedAgo(10 * 60_000);
+    world.busy = 2;
+    world.subjects = ['feat: a new view (#1)'];
+    const feature = make();
+    expect(await feature.tick()).toBe('busy');
+    clock.advance(WAIT_LIMIT_MS);
+    expect(await feature.tick()).toBe('busy');
+
+    world.subjects = ['feat: a new view (#1)', 'fix(daemon): free a stuck lane (#2)'];
+    const fix = make();
+    expect(await fix.tick()).toBe('busy');
+    // Running work still gets the builder's own wait before the factory drains.
+    clock.advance(WAIT_LIMIT_MS);
+    expect(await fix.tick()).toBe('draining');
+    expect(world.subjectsAsked.at(-1)).toEqual([RUNNING, NEW]);
   });
 
   it('does not drain or install while a pass copy is on its way to ready, and goes on once it is or the wait runs out', async () => {
