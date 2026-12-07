@@ -71,7 +71,8 @@ async function chooseScope(page: Page, scope: 'This Project' | 'All Projects'): 
 
 async function open(page: Page, view: View): Promise<void> {
   await page
-    .getByRole('navigation', { name: 'Sections' })
+    // Exact: the Settings panel's "Settings sections" holds links such as Board Columns.
+    .getByRole('navigation', { name: 'Sections', exact: true })
     // A count or the Factory's status dot follows the name.
     .getByRole('link', { name: new RegExp(`^${view}(\\s|$)`) })
     .click();

@@ -1225,7 +1225,7 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     };
 
     // The rail names the host, and its switcher lists This Mac, the host and Add Host.
-    const rail = laptop.getByRole('navigation', { name: 'Sections' });
+    const rail = laptop.getByRole('navigation', { name: 'Sections', exact: true });
     await rail.getByRole('button', { name: 'Host: mac' }).click();
     const menu = laptop.getByRole('menu');
     await expect(menu.getByRole('menuitem', { name: 'This Mac' })).toBeVisible();
