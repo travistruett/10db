@@ -12,6 +12,8 @@ import {
   DEFAULT_BOARD_COLUMN,
   endedOnBranch,
   Delivery,
+  DependencyHold,
+  type UnmetDependency,
   effectiveRigor,
   EventType,
   ExternalKind,
@@ -1016,6 +1018,15 @@ export interface DependencyWait {
   readonly heldTitle: string | null;
 }
 
+/** Why an unfinished dependency can't finish by itself, from its status and its latest run's state. */
+function endedUnfinished(
+  status: TaskStatus,
+  runState: WorkstreamState | undefined,
+): 'cancelled' | 'failed' | null {
+  if (status === TaskStatus.Cancelled || runState === WorkstreamState.Cancelled) return 'cancelled';
+  return runState === WorkstreamState.Failed ? 'failed' : null;
+}
+
 /** Each dependency of the task that is not done (`dependenciesDone`), with what it waits for. */
 export function dependencyWaits(db: DbReader, taskId: TaskId): DependencyWait[] {
   const deps = db
@@ -1068,11 +1079,10 @@ export function dependencyWaits(db: DbReader, taskId: TaskId): DependencyWait[] 
       }
     }
     if (mergedDespiteFailure(db, id)) return [];
-    if (status === TaskStatus.Cancelled) return [{ ...base, ended: 'cancelled' }];
     const latest = latestRun(db, id);
-    if (latest?.state === WorkstreamState.Cancelled) return [{ ...base, ended: 'cancelled' }];
-    if (latest?.state === WorkstreamState.Failed)
-      return [{ ...base, ended: 'failed', failedRunId: latest.id }];
+    const ended = endedUnfinished(status, latest?.state);
+    if (ended !== null)
+      return [{ ...base, ended, failedRunId: ended === 'failed' ? (latest?.id ?? null) : null }];
     const card = latest === undefined ? null : liveHeldCard(db, latest);
     if (latest !== undefined && card !== null)
       return [
@@ -1367,7 +1377,8 @@ interface LatestRunFacts {
 /** What a task's DTO reads besides its own row: its dependencies, its latest run and its pass. */
 interface TaskFacts {
   readonly dependsOn: readonly TaskId[];
-  readonly depsDone: boolean;
+  /** The dependencies that are not done. */
+  readonly unmet: readonly UnmetDependency[];
   readonly latest: LatestRunFacts | undefined;
   readonly inPass: boolean;
   /** Why the latest run was held; null when it is not held or no reason was recorded. */
@@ -1439,7 +1450,13 @@ function taskFacts(db: DbReader, row: typeof schema.tasks.$inferSelect): TaskFac
     .get();
   return {
     dependsOn: deps.map((d) => d.id),
-    depsDone: dependenciesDone(db, row.id),
+    unmet: dependencyWaits(db, row.id).map((wait) => ({
+      taskId: wait.taskId,
+      title: wait.title,
+      hold:
+        wait.ended ??
+        (wait.landing || wait.merge !== null ? DependencyHold.Unlanded : DependencyHold.Unfinished),
+    })),
     latest,
     inPass: passHolds(db, row.passId),
     holdReason: (latest && holdReasons(db, [latest]).get(latest.id)) ?? null,
@@ -1451,11 +1468,11 @@ function taskFacts(db: DbReader, row: typeof schema.tasks.$inferSelect): TaskFac
 function toTaskDto(
   row: typeof schema.tasks.$inferSelect,
   inputs: RigorInputs,
-  { dependsOn, depsDone, latest, inPass, holdReason, heldTitle, criterionMarks }: TaskFacts,
+  { dependsOn, unmet, latest, inPass, holdReason, heldTitle, criterionMarks }: TaskFacts,
 ): TaskDto {
   const boardStatus = deriveBoardStatus({
     taskStatus: row.status,
-    depsDone,
+    depsDone: unmet.length === 0,
     workstreamState: latest?.state ?? null,
     batchState: latest?.batchState ?? null,
     pullRequest: latest
@@ -1523,6 +1540,9 @@ function toTaskDto(
     boardOrder: row.boardOrder,
     boardColumnId: row.boardColumnId,
     dependsOn: [...dependsOn],
+    ...(row.status === TaskStatus.Open && unmet.length > 0
+      ? { unmetDependencies: [...unmet].sort((a, b) => a.taskId.localeCompare(b.taskId)) }
+      : {}),
     boardStatus,
     ...(blocked === undefined ? {} : { blocked }),
     workstreamId: latest?.id ?? null,
@@ -1645,26 +1665,34 @@ function projectTaskFacts(
       .all()
       .map((pass) => [pass.id, pass.state]),
   );
-  const statusOf = new Map(
+  const taskOf = new Map(
     db
-      .select({ id: schema.tasks.id, status: schema.tasks.status })
+      .select({ id: schema.tasks.id, status: schema.tasks.status, title: schema.tasks.title })
       .from(schema.tasks)
       .where(eq(schema.tasks.projectId, projectId))
       .all()
-      .map((task) => [task.id, task.status]),
+      .map((task) => [task.id, task]),
   );
   const heldWith = holdReasons(db, [...latestOf.values()]);
   const marksOf = criterionMarksOfProject(db, projectId);
 
-  const dependencyDone = (dependencyId: TaskId, dependentBatch: BatchId | null): boolean => {
+  /** `dependencyWaits` for one dependency, from the rows already read: empty once it is done. */
+  const unmetBy = (dependencyId: TaskId, dependentBatch: BatchId | null): UnmetDependency[] => {
+    const task = taskOf.get(dependencyId);
+    if (task === undefined) return [];
     const latest = latestOf.get(dependencyId);
-    if (statusOf.get(dependencyId) === TaskStatus.Done)
-      return doneWorkLeftOf(latest, dependentBatch).kind === 'landed';
-    return (
+    const wait = (hold: DependencyHold) => [{ taskId: dependencyId, title: task.title, hold }];
+    if (task.status === TaskStatus.Done) {
+      const { kind } = doneWorkLeftOf(latest, dependentBatch);
+      if (kind === 'landed') return [];
+      return wait(kind === 'unmerged' ? DependencyHold.Unmerged : DependencyHold.Unlanded);
+    }
+    const mergedAnyway =
       latest?.state === WorkstreamState.Failed &&
       latest.batchState === BatchState.Shipped &&
-      latest.prState === PullRequestState.Merged
-    );
+      latest.prState === PullRequestState.Merged;
+    if (mergedAnyway) return [];
+    return wait(endedUnfinished(task.status, latest?.state) ?? DependencyHold.Unfinished);
   };
 
   return (row) => {
@@ -1673,7 +1701,7 @@ function projectTaskFacts(
     const passState = row.passId === null ? undefined : passStates.get(row.passId);
     return {
       dependsOn,
-      depsDone: dependsOn.every((id) => dependencyDone(id, latest?.batchId ?? null)),
+      unmet: dependsOn.flatMap((id) => unmetBy(id, latest?.batchId ?? null)),
       latest,
       inPass: passState !== undefined && passHoldsTasks(passState),
       holdReason: (latest && heldWith.get(latest.id)) ?? null,

@@ -303,6 +303,58 @@ describe('the lane pull', () => {
     expect(runs().filter((r) => r.state === WorkstreamState.Queued)).toHaveLength(3);
   });
 
+  it('passes over a task whose prerequisite ended or has not landed, and says which', async () => {
+    const { tried, file, tick, turn, runs } = await pulling({});
+    /** A prerequisite whose one run ended in `state`, with nothing in a batch. */
+    const ended = (title: string, state: WorkstreamState): TaskDto => {
+      const task = file(title);
+      engine.state.write((ctx) => {
+        const run = insertWorkstream(ctx, task.id, {
+          first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+        });
+        ctx.tx
+          .update(schema.workstreams)
+          .set({ state })
+          .where(eq(schema.workstreams.id, run.id))
+          .run();
+      });
+      return task;
+    };
+    // Not started, and in Your folder so the pull never takes it itself.
+    const unfinished = file('Unfinished');
+    engine.state.write((ctx) =>
+      patchTask(ctx, unfinished.id, { workspaceMode: WorkspaceMode.Shared }),
+    );
+    const dependents = [
+      file('After cancelled', [ended('Cancelled', WorkstreamState.Cancelled).id]),
+      file('After failed', [ended('Failed', WorkstreamState.Failed).id]),
+      file('After unfinished', [unfinished.id]),
+    ];
+    file('Other');
+
+    turn(true, 10);
+    await tick();
+    expect(tried).toEqual(['Other']);
+    expect(dependents.map((t) => getTask(engine.store.db, t.id).unmetDependencies)).toMatchObject([
+      [{ title: 'Cancelled', hold: 'cancelled' }],
+      [{ title: 'Failed', hold: 'failed' }],
+      [{ title: 'Unfinished', hold: 'unfinished' }],
+    ]);
+
+    const other = runs().find((r) => r.taskTitle === 'Other');
+    if (!other) throw new Error('Other was not started');
+    engine.state.write((ctx) => {
+      ctx.tx
+        .update(schema.workstreams)
+        .set({ state: 'DONE' })
+        .where(eq(schema.workstreams.id, other.id))
+        .run();
+      setTaskStatus(ctx, unfinished.id, TaskStatus.Done);
+    });
+    await tick();
+    expect(tried).toEqual(['Other', 'After unfinished']);
+  });
+
   it('passes over a task whose dependency’s pull request is not merged until it merges', async () => {
     const { tried, file, tick, turn, runs } = await pulling({}, { delivery: Delivery.PullRequest });
     const landed = file('Landed');

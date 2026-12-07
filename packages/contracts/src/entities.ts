@@ -1168,6 +1168,29 @@ export const BlockedReason = z.object({
 });
 export type BlockedReason = z.infer<typeof BlockedReason>;
 
+/** Why a dependency still holds up the task that waits on it. */
+export const DependencyHold = {
+  /** It is not finished yet. */
+  Unfinished: 'unfinished',
+  /** It finished, and its work is not on the base yet. */
+  Unlanded: 'unlanded',
+  /** It, or its latest run, was cancelled. */
+  Cancelled: 'cancelled',
+  /** Its latest run failed. */
+  Failed: 'failed',
+  /** It finished, but its pull request closed without merging or its batch was abandoned. */
+  Unmerged: 'unmerged',
+} as const;
+export type DependencyHold = (typeof DependencyHold)[keyof typeof DependencyHold];
+
+/** A dependency that is not done, as the task that waits on it names it. */
+export const UnmetDependency = z.object({
+  taskId: TaskId,
+  title: z.string(),
+  hold: z.enum(DependencyHold),
+});
+export type UnmetDependency = z.infer<typeof UnmetDependency>;
+
 export const TaskDto = z.object({
   id: TaskId,
   projectId: ProjectId,
@@ -1233,6 +1256,8 @@ export const TaskDto = z.object({
   boardOrder: z.number(),
   boardColumnId: BoardColumnId.nullable(),
   dependsOn: z.array(TaskId),
+  /** The dependencies that are not done, set on an open task that has one; absent otherwise. */
+  unmetDependencies: z.array(UnmetDependency).min(1).optional(),
   boardStatus: z.enum(BoardStatus),
   /** Set only while `boardStatus` is Blocked. */
   blocked: BlockedReason.optional(),
