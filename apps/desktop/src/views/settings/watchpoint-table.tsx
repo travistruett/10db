@@ -3,7 +3,7 @@ import {
   type WatchpointCostDto,
   type WatchpointCoverage,
 } from '@10db/contracts';
-import { Box, Code, Group, Switch, Text, Tooltip } from '@mantine/core';
+import { Box, Group, Switch, Text, Tooltip } from '@mantine/core';
 import { IconChevronRight } from '@tabler/icons-react';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { CoverageCount } from './watchpoint-cells';
@@ -85,48 +85,22 @@ function bandTotal(level: FaderLevel, rows: readonly WatchpointTableRow[]): stri
   )} in 14 days`;
 }
 
-/** The files a watchpoint covers, then its first path; the rest of the paths are one hover away. */
-function Reach({ row }: { readonly row: WatchpointTableRow }) {
+/** The first path in full, dimmed, with "+N more" after it; the whole list is its tooltip. */
+function Paths({ row }: { readonly row: WatchpointTableRow }) {
   const [first] = row.globs;
+  if (first === undefined) return null;
+  const all = row.globs.join('\n');
   return (
-    <>
-      <Box style={{ flex: 'none' }}>
-        <CoverageCount coverage={row.coverage} />
-      </Box>
-      {first === undefined ? null : (
-        <Tooltip
-          withinPortal
-          multiline
-          label={
-            <Box>
-              {row.globs.map((glob) => (
-                <Text key={glob} size="xs" ff="monospace">
-                  {glob}
-                </Text>
-              ))}
-            </Box>
-          }
-        >
-          <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-            <Code
-              style={{
-                minWidth: 76,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {first}
-            </Code>
-            {row.globs.length > 1 ? (
-              <Text size="xs" c="dimmed" style={{ flex: 'none' }}>
-                {`+${String(row.globs.length - 1)}`}
-              </Text>
-            ) : null}
-          </Group>
-        </Tooltip>
-      )}
-    </>
+    <Group gap={8} wrap="nowrap" style={{ minWidth: 0 }} title={all}>
+      <Text size="xs" c="dimmed" ff="monospace" truncate style={{ minWidth: 0 }}>
+        {first}
+      </Text>
+      {row.globs.length > 1 ? (
+        <Text size="xs" c="dimmed" style={{ flex: 'none' }}>
+          {`+${String(row.globs.length - 1)} more`}
+        </Text>
+      ) : null}
+    </Group>
   );
 }
 
@@ -197,20 +171,25 @@ function Row({
         }
       }}
     >
-      <Group role="cell" gap="md" wrap="nowrap" style={{ minWidth: 0, overflow: 'hidden' }}>
-        <Text
-          size="sm"
-          fw={600}
-          title={row.why === '' ? undefined : row.why}
-          style={{ flex: 'none', maxWidth: '55%' }}
-          truncate
-          {...(off ? { c: 'dimmed' } : {})}
-        >
-          {row.label}
-        </Text>
-        {row.marks}
-        <Reach row={row} />
-      </Group>
+      <Box role="cell" style={{ minWidth: 0 }}>
+        <Group gap="md" wrap="nowrap" style={{ minWidth: 0 }}>
+          <Text
+            size="sm"
+            fw={600}
+            title={row.why === '' ? undefined : row.why}
+            style={{ flex: 'none', maxWidth: '60%' }}
+            truncate
+            {...(off ? { c: 'dimmed' } : {})}
+          >
+            {row.label}
+          </Text>
+          {row.marks}
+          <Box style={{ flex: 'none' }}>
+            <CoverageCount coverage={row.coverage} />
+          </Box>
+        </Group>
+        <Paths row={row} />
+      </Box>
       <Box
         role="cell"
         onClick={(e) => {
