@@ -10,6 +10,13 @@ export const RECOMMENDATION_REASON_DETAIL = 'recommendationReason';
 /** The `detail` key of the note a card's try-again answer starts with, which the builder can edit. */
 export const RETRY_NOTE_DETAIL = 'retryNote';
 
+/** The try-again answer's label, and the note its field starts with. */
+export const RetryNote = z.strictObject({
+  choice: z.string().min(1),
+  note: z.string().min(1),
+});
+export type RetryNote = z.infer<typeof RetryNote>;
+
 /**
  * What a builder card opens with, in 10db's words and never a model's: what happened, why the card is the
  * builder's, what a leftover does, and any facts 10db checked. What each button does is the option's own

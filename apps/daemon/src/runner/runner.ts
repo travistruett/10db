@@ -2093,7 +2093,9 @@ export function createRunner(opts: RunnerOptions): Runner {
                 ...(review ? { [REVIEW_CARD_DETAIL]: review } : {}),
                 ...(blocked?.skipped.length ? { [SKIPPED_CALLS_DETAIL]: blocked.skipped } : {}),
                 ...(advised === null ? {} : { [RECOMMENDATION_REASON_DETAIL]: advised.why }),
-                ...(retries && words !== undefined ? { [RETRY_NOTE_DETAIL]: words.retryNote } : {}),
+                ...(retries && words !== undefined
+                  ? { [RETRY_NOTE_DETAIL]: { choice: tryAgain, note: words.retryNote } }
+                  : {}),
               },
             }
           : {}),
@@ -7068,7 +7070,7 @@ export function createRunner(opts: RunnerOptions): Runner {
    * so no card is raised here. A session that leaves them again counts against the retry limit.
    * A step that has used all its fix attempts still gets one session for a new base merge, since
    * the merge is 10db's doing and not a failed attempt of the step's: the limit for these sends is
-   * one past the fix limit.
+   * one past the fix limit. Markers no session has seen yet get one send beyond that.
    */
   function sendToMerge(
     id: WorkstreamId,
@@ -7078,11 +7080,10 @@ export function createRunner(opts: RunnerOptions): Runner {
   ): void {
     const attempt = row.attempt + 1;
     const batch = row.batchId === null ? null : getBatch(db, row.batchId);
-    // Markers no session has seen get one, once more past that limit: resolving them needs nobody's call.
     if (attempt > opts.limits.maxFixAttempts + (update.fresh === true ? 2 : 1)) {
       const base = batch?.baseBranch ?? 'the base';
       const sessions = `${String(row.attempt)} fix and merge sessions of this step`;
-      const limit = `its retry limit (${String(opts.limits.maxFixAttempts)}, and one more session for a merge) is used up`;
+      const limit = `its retry limit (${String(opts.limits.maxFixAttempts)}, and the room past it for merges) is used up`;
       fail(
         id,
         ctl.fence,

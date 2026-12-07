@@ -10,6 +10,7 @@ import {
   isParkChoice,
   PROPOSAL_ATTACH_FILES,
   PROPOSAL_ATTACH_TASK_DETAIL,
+  RECOMMENDATION_REASON_DETAIL,
   TaskId,
   UNSANDBOXED_DETAIL,
   type DecisionRecording,
@@ -198,6 +199,12 @@ function needsAccountModels(item: InboxItemDto): boolean {
   return card.success && card.data.problem === AccountProblem.NoUsableModel;
 }
 
+/** The one line saying why the card recommends its answer (`detail.recommendationReason`), or null. */
+function recommendationReasonOf(item: InboxItemDto): string | null {
+  const reason = z.string().min(1).safeParse(item.detail?.[RECOMMENDATION_REASON_DETAIL]);
+  return reason.success ? reason.data : null;
+}
+
 /** The Integrations card a flag card sends the builder to (`detail.openIntegrations`), or null. */
 function integrationsFocusOf(item: InboxItemDto): string | null {
   const focus = z.string().min(1).safeParse(item.detail?.[OPEN_INTEGRATIONS_DETAIL]);
@@ -362,6 +369,7 @@ export function InboxCard({
   const noteRequired = item.options.find((option) => option.label === choice)?.needsNote === true;
   const noteMissing = noteRequired && note.trim() === '';
   const attachTo = attachTaskOf(item);
+  const why = recommendationReasonOf(item);
   const link = cardLink(item);
   const opens = cardOpens(item);
   // A report is what its card is for, so reading it is a button in the bar, and what it holds is a line of its own.
@@ -480,6 +488,11 @@ export function InboxCard({
                       {marks(option) === '' ? null : (
                         <Text size="xs" c="dimmed">
                           {marks(option)}
+                        </Text>
+                      )}
+                      {why === null || item.recommendation !== option.label ? null : (
+                        <Text size="xs" mt={4}>
+                          {why}
                         </Text>
                       )}
                     </div>

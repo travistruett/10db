@@ -1004,6 +1004,47 @@ describe('runner', () => {
     });
   });
 
+  // Value: protects=a lint-only gate past the retry limit gets one more session before it asks the builder;
+  // fails_when=a mechanical failure cards at once, or is given another session every time;
+  // why_new=recovery (core); no_claim=that the extra session fixes it.
+  it('gives a gate that fails only lint one more session past the limit, then cards it with what failed', async () => {
+    // The gate fails only over the run's own file, so the base is not read as red.
+    engine = await createTestEngine(
+      {
+        Alpha: [
+          [write('src/api/a.txt'), commit('op-lintonly-0001', ['src/api/a.txt']), turn],
+          [turn],
+        ],
+      },
+      {
+        gateCommand:
+          "test ! -f src/api/a.txt || { mkdir -p .gate; echo 'error: a.txt is unused' > .gate/lint.log; echo 'FAILED lint: pnpm lint (log .gate/lint.log)'; exit 2; }",
+      },
+    );
+    const { workstream } = engine.addTask('Alpha');
+    engine.state.write((ctx) => {
+      patchWorkstream(ctx, workstream.id, null, { attempt: DEFAULT_RUNNER_LIMITS.maxFixAttempts });
+    });
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(ws(workstream.id)).toMatchObject({ state: 'QUEUED', nextAction: { kind: 'fix' } });
+    expect(openCard()).toBeUndefined();
+
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'gate_failed' });
+    expect(openCard()).toMatchObject({
+      recommendation: 'Spend More Attempts',
+      detail: {
+        brief: { happened: 'The lint check failed: error: a.txt is unused' },
+        retryNote: {
+          choice: 'Spend More Attempts',
+          note: expect.stringContaining('Failing check: lint (`pnpm lint`)') as string,
+        },
+      },
+    });
+  });
+
   // Value: protects=a failed gate says a lane run's commits are on its branch only when it has some;
   // fails_when=a run that committed nothing is told of commits on a branch that does not exist;
   // why_new=an escaped bug in recovery and git (core); no_claim=which gate output points at git's state.
@@ -7404,12 +7445,16 @@ describe('the base merge leaving conflict markers in a task that used its fix at
     expect(ws(workstream.id).failureKind).toBe('retry_limit');
   });
 
-  it('does not say the markers are still there when a new base merge made them after the merge session', async () => {
-    const workstream = await usedUp([conflicted, { ...conflicted, fresh: true }], [[turn], [turn]]);
+  it('gives a new base merge after the merge session one more, then does not say its markers are still there', async () => {
+    const fresh: BaseUpdate = { ...conflicted, fresh: true };
+    const workstream = await usedUp([conflicted, fresh, fresh], [[turn], [turn], [turn]]);
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(ws(workstream.id)).toMatchObject({ state: 'QUEUED', nextAction: { kind: 'merge' } });
     engine.launch(workstream.id);
     await engine.runner.idle();
     expect(ws(workstream.id).state).toBe('FAILED');
-    expect(engine.adapter.prompts).toHaveLength(2);
+    expect(engine.adapter.prompts).toHaveLength(3);
     const reason = ws(workstream.id).failureReason ?? '';
     expect(reason).toContain('README.md');
     expect(reason).toContain('retry limit');
