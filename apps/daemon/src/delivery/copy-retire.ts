@@ -90,7 +90,11 @@ export async function retireCopy(
   batchId: BatchId,
   signal: AbortSignal,
 ): Promise<'retired' | 'failed'> {
-  if (signal.aborted) return 'failed';
+  if (signal.aborted) {
+    // A stop leaves a teardown to recovery; a pull-request copy with none to run still goes.
+    const prCopy = getPullRequestCopy(ctx.state.db, batchId);
+    if (prCopy === null || tearsDown(prCopy)) return 'failed';
+  }
   const batch = getBatch(ctx.state.db, batchId);
   try {
     return await retire(ctx, batch, signal);
