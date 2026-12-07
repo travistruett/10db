@@ -7,7 +7,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
 - Radar follows the rail's project picker; there is no project filter and no `?project=` on Home, a report or a
   topic. `/radar/topics/new?project=` only names the project a blank draft starts in (else the rail's);
   `?from=<runId>` is Track This, `?starter=<id>` a template and `?help=1` opens Help Me Draft docked. `?task=` opens `RadarTaskDrawer` over a report.
-- New Topic (`new-topic-modal.tsx`, from the panel's New Topic and Ideas, the sparkles beside Check) is where a topic
+- New Topic (`new-topic-modal.tsx`, from the panel's New Topic and Ideas, the sparkles beside Check; from Home it takes Home's project picker, not the rail's) is where a topic
   starts from a blank form: Help Me Draft, the templates (`topic-templates.tsx`: names, lines, rhythms) or Start From
   Scratch. An idea's Watch weekly in the Check box also starts one (`useStartWatch`: draft, save, first run).
   A "For <project>" section leads it (one per project with any, three at most) with the release watches the daemon
@@ -32,7 +32,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   for a topic. Search adds `GET /radar/search` hits.
 - Home (`radar-home.tsx`): a row with the project picker (`ProjectsField`, which starts on the rail's
   project; a row picks one project, its tick adds more) and the right-aligned "How Radar works" link, the only help, over the Check
-  box (`research-box.tsx`: the chat's `Composer` (model chip on the left, Ideas, a bordered button, and a light, bordered Check on the right,
+  box (`research-box.tsx`: the chat's `Composer` (model chip on the left, Ideas, a bordered button, and a filled (primary) Check on the right,
   the same height; Enter and ⌘↵ send, no Attach); Ideas opens New Topic), then Reports; the box and the list share one gutter. The title row says what waits ("2 reports to read"), not "Radar"
   (`report-lists.tsx`: one list, the newest 8 plus any still to read; a row leads with the brief's first sentence,
   one to read is bright and marked New until opened, its open findings at the right from `finding-pills.tsx`). Every state
@@ -68,7 +68,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
 - The topic page: status badge, three facts (next check or run, last seen or report, acted on) and Reports | Settings
   tabs (the open tab is local state). Watch It Work on a running report, and See What It Did in a report's ⋯, open
   `run-session-drawer.tsx`, read only, every step unfolded.
-- Archive (`useArchiveRun`) is in a one-off check's rail ⋯ and its report's ⋯; an archived report, still readable by URL, shows a dim "Archived" in its byline and Unarchive in its ⋯. The daemon leaves archived runs out of the runs list, so the rail and Home drop it on the run event; opening it from the rail stays on the report.
+- Archive (`useArchiveRun`) is in a one-off check's rail ⋯ and its report's ⋯, and archiving the report that is open goes to Home; an archived report, still readable by URL, shows a dim "Archived" in its byline and Unarchive in its ⋯. The daemon leaves archived runs out of the runs list, so the rail and Home drop it on the run event; opening it from the rail stays on the report.
 - A finding or a report is discussed where it is read (`discussion.tsx`): an "Ask about this finding…" box (the
   chat's `Composer`, dictation and the model chip, no Attach; before the first question the chip is the pre-pick `RadarModelChip` over the project's default account, applied to the chat before the question is sent with the switch `DockedModel` uses, and kept until it has been applied) in the finding drawer's foot over Not
   Now and Make a Task, and under a filed report in `PinnedBarPage`'s bar. The first question makes the chat
@@ -80,7 +80,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   remembered share for every finding, double-click resets to 55/45, 160 px minimums, each pane scrolling on its own).
   The finding drawer's body is `fill` (its split scrolls, not the body). A report's discussion chat is
   `ResearchRunDto.discussionChatId`, a finding's is `chatId`; both are read by id (`GET /chats/:chatId`), so a
-  discussion whose tab was closed still shows and takes questions; an archived one is started afresh. Run Again, Rename and Check This Regularly are in the report's ⋯.
+  discussion whose tab was closed still shows and takes questions; an archived one is started afresh. Run Again, Rename and Check This Regularly are in the report's ⋯. A thread has a × ("Hide discussion") in its header that collapses it to the ask box, and the box offers "Show discussion" (typing or sending also reopens it): the chat stays on its report or finding, and which are hidden is kept per chat in localStorage (`discussion-hidden.ts`).
 - A discussion (and the topic conversation) docks what its chat waits on in place, as Sessions does: the question cards
   (`PermissionRequest`) and, in the composer's place, the first permission ask (`DockedAsk`), so a refusal that becomes
   an approval card, a question or a judge's hold is answered there. It also asks where the work happens: while its chat's work state is
