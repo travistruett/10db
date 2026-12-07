@@ -313,6 +313,7 @@ import {
   settleLeftOutByReviewCards,
   runSecondReviews,
   closeGoneMergedWorktreeCards,
+  createFinishedWorkSweep,
   createHandMadeFolderLook,
   removeMergedBranches,
   resolvePnpm,
@@ -3930,6 +3931,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   passCloses.resume();
   // Outside the delivery job queues: a slow or offline gh never holds a cut or a ship.
   const lookAtHandMadeFolders = createHandMadeFolderLook(delivery);
+  const sweepFinishedWork = createFinishedWorkSweep(delivery, {
+    abandon: (id, reason) => shipper.abandon(id, reason),
+  });
   const prWatch = createPrWatch({
     ctx: delivery,
     clock,
@@ -3947,10 +3951,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     ...(opts.prWatchIntervalMs ? { intervalMs: opts.prWatchIntervalMs } : {}),
     budget: githubBudget,
     // A merged pull request's local branch goes in the round that reads the merge. Then, now and
-    // then, with `monitors`, the builder's hand-made worktrees whose pull request merged are offered
-    // for removal: that look reads every process's working directory.
+    // then, what finished and dropped work left is cleared, and, with `monitors`, the builder's
+    // hand-made worktrees whose pull request merged are offered for removal: that look reads every
+    // process's working directory.
     afterRound: async (signal) => {
       await removeMergedBranches(delivery, signal);
+      // A sweep that fails is tried at the next round, and never holds the look below.
+      await sweepFinishedWork(signal).catch((error: unknown) => {
+        logger.warn({ err: error }, 'finished work not swept');
+      });
       if (opts.monitors === true) await lookAtHandMadeFolders(signal);
     },
   });

@@ -70,7 +70,7 @@ export function leavesOutBySelf(db: DbReader, member: WorkstreamDto): boolean {
  * its cut was refused and detached it from any batch, leaving it cancelled before it ran. In both
  * cases the builder could still want the old batch to keep the attempt.
  */
-function replacementUnsettled(db: DbReader, member: WorkstreamDto): boolean {
+export function replacementUnsettled(db: DbReader, member: Pick<WorkstreamDto, 'taskId'>): boolean {
   const task = getTask(db, member.taskId);
   // A closed task will not start again, so nothing is left to wait for.
   if (task.status === TaskStatus.Cancelled || task.workstreamId === null) return false;

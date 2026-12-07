@@ -1,0 +1,112 @@
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { BatchDto, WorkstreamDto } from '@10db/contracts';
+import { closeTask, getBatch, getWorkstreamRow, setAppSetting, transitionBatch } from '@10db/db';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import { branchOf, commitIn, opened, pathOf } from '../../test/delivery-worlds';
+import { ManualClock } from '../clock';
+import { flagFailedRun } from '../inbox';
+import { raise } from './context';
+import { worktreeCards, WorktreeChoice } from './cards';
+import { createFinishedWorkSweep } from './finished-work-sweep';
+import { retireWorktree } from './worktree-cleanup';
+
+let h: DeliveryHarness;
+let clock: ManualClock;
+beforeEach(() => {
+  h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
+  clock = new ManualClock();
+});
+afterEach(() => {
+  h.close();
+});
+
+/** The sweep as the daemon wires it, on a clock the test moves. */
+function createSweep(): () => Promise<void> {
+  const sweep = createFinishedWorkSweep(
+    { ...h.ctx, clock },
+    { abandon: (batchId, reason) => h.shipper.abandon(batchId, reason) },
+  );
+  return async () => {
+    await sweep(new AbortController().signal);
+    await h.jobs.idle();
+  };
+}
+
+/** A run that failed after one commit, with the card the runner raises for it. */
+async function failed(
+  title: string,
+): Promise<{ batch: BatchDto; ws: WorkstreamDto; head: string }> {
+  const { batch, ws } = await opened(h, { title });
+  const head = await commitIn(h, batch, `src/api/${title.toLowerCase()}.txt`);
+  h.settle(ws.id, 'FAILED');
+  h.state.write((w) => {
+    flagFailedRun(w, getWorkstreamRow(h.store.db, ws.id), { body: 'The gate failed' });
+  });
+  return { batch, ws, head };
+}
+
+const branchExists = (batch: BatchDto): boolean =>
+  h.git$('branch', '--list', branchOf(batch)) !== '';
+
+describe('the finished work sweep', () => {
+  it('abandons a failed batch whose task was closed, and leaves one whose task is open', async () => {
+    const dropped = await failed('Alpha');
+    const wanted = await failed('Beta');
+    raise(
+      h.inbox,
+      h.project.id,
+      worktreeCards.missing(dropped.batch, pathOf(dropped.batch), 'waits'),
+    );
+    h.state.write((w) => closeTask(w, dropped.ws.taskId));
+
+    await createSweep()();
+
+    expect(getBatch(h.store.db, dropped.batch.id).state).toBe('ABANDONED');
+    expect(existsSync(pathOf(dropped.batch))).toBe(false);
+    expect(branchExists(dropped.batch)).toBe(false);
+    expect(h.git$('rev-parse', `refs/10db/abandoned/${dropped.batch.id}`)).toBe(dropped.head);
+
+    expect(getBatch(h.store.db, wanted.batch.id).state).toBe('OPEN');
+    expect(existsSync(pathOf(wanted.batch))).toBe(true);
+    expect(branchExists(wanted.batch)).toBe(true);
+    expect(h.only(h.cards()).targets.map((t) => t.workstreamId)).toEqual([wanted.ws.id]);
+  });
+
+  it('retries a finished batch removal every six hours, but not one the builder kept', async () => {
+    h.askBeforeSaving();
+    const sweep = createSweep();
+    await sweep();
+
+    const shipped = await opened(h, { title: 'Alpha' });
+    await commitIn(h, shipped.batch, 'src/api/alpha.txt');
+    h.settle(shipped.ws.id, 'DONE');
+    h.state.write((w) => {
+      transitionBatch(w, shipped.batch.id, { to: 'SHIPPING' });
+      transitionBatch(w, shipped.batch.id, {
+        to: 'SHIPPED',
+        patch: { prUrl: 'https://github.com/acme/widgets/pull/9' },
+      });
+      setAppSetting(w, `checkout_pin.${shipped.batch.id}`, { kept: true });
+    });
+
+    const kept = await opened(h, { title: 'Beta' });
+    writeFileSync(join(pathOf(kept.batch), 'notes.txt'), 'only here\n');
+    h.settle(kept.ws.id, 'CANCELLED');
+    h.state.write((w) => transitionBatch(w, kept.batch.id, { to: 'ABANDONED' }));
+    await retireWorktree(h.ctx, kept.batch.id);
+    h.inbox.answer(h.only(h.cards()).id, { choice: WorktreeChoice.Keep });
+
+    await sweep();
+    expect(existsSync(pathOf(shipped.batch))).toBe(true);
+
+    clock.advance(6 * 60 * 60_000);
+    await sweep();
+
+    expect(existsSync(pathOf(shipped.batch))).toBe(false);
+    expect(getBatch(h.store.db, shipped.batch.id).worktreePath).toBeNull();
+    expect(existsSync(pathOf(kept.batch))).toBe(true);
+    expect(h.cards()).toEqual([]);
+  });
+});
