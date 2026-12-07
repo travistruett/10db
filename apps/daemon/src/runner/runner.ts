@@ -78,6 +78,7 @@ import {
   type ProjectId,
   type ReviewCardDetail,
   type SessionId,
+  type BatchDto,
   type TaskMessageId,
   type WorkstreamId,
   type WorkstreamStep,
@@ -238,6 +239,7 @@ import {
   recordTaskStartDirt,
   taskHasRunASession,
   listToolOpResults,
+  listSessionToolOpResults,
   latestEventSeq,
   listWorkstreamCommitPaths,
   listPrecedents,
@@ -378,6 +380,7 @@ import {
   readGateFailures,
   waitForUnownedFix,
   withLoggedCrash,
+  type BaseHeld,
   type BaseUpdate,
   type BaseUpdates,
   type BatchStarter,
@@ -3584,18 +3587,40 @@ export function createRunner(opts: RunnerOptions): Runner {
     });
   }
 
+  /** Whether the session's latest `wait_on_prerequisite` answer told it to wait. */
+  function toldToWait(sessionId: SessionId): boolean {
+    const latest = listSessionToolOpResults(db, sessionId, McpToolName.WaitOnPrerequisite).at(-1);
+    // The stored result is JSON read back from the database: a boundary, so parse it.
+    return McpToolOutputs.wait_on_prerequisite.safeParse(latest).data?.waiting === true;
+  }
+
+  /**
+   * Whether the run's last session left it waiting on a prerequisite: it was told to wait, or the run
+   * parked on one after it began. Read from what is recorded, so it still holds after a restart or a
+   * Retry that has started no session since.
+   */
+  function waitedOnPrerequisite(id: WorkstreamId): boolean {
+    const last = listSessions(db, id).at(-1);
+    return (
+      last !== undefined &&
+      (toldToWait(last.id) || parkedOnPrerequisiteSince(db, id, last.startedAt))
+    );
+  }
+
   /**
    * Whether the session that just ended left its task waiting on a prerequisite (`wait_on_prerequisite`
    * adds a dependency mid-run; every dependency a run launched with was done). The run goes back to the
    * queue, which the scheduler holds on a dependency wait until the prerequisite lands, and its next
-   * session continues from the last handoff. The step is not finished and nothing is verified or
-   * checked against the acceptance criteria, which the run never attempted.
+   * session continues from the last handoff. One told to wait parks even with nothing left to wait for:
+   * its work has landed, and only the next launch brings it into the checkout. The step is not finished
+   * and nothing is verified or checked against the acceptance criteria, which the run never attempted.
    */
   function parkedOnPrerequisite(id: WorkstreamId, ctl: Control): boolean {
     const row = getWorkstreamRow(db, id);
     const waits = dependencyWaits(db, row.taskId);
-    if (waits.length === 0) return false;
-    const on = waits.map((w) => w.title).join(', ');
+    const last = listSessions(db, id).at(-1);
+    if (waits.length === 0 && (last === undefined || !toldToWait(last.id))) return false;
+    const on = waits.length === 0 ? 'work that has landed' : waits.map((w) => w.title).join(', ');
     opts.state.write((ctx) => {
       transitionWorkstream(ctx, id, {
         to: S.PausedLimit,
@@ -3606,7 +3631,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       transitionWorkstream(ctx, id, {
         to: S.Queued,
         fence: ctl.fence,
-        reason: `waits for ${on}`,
+        reason: waits.length === 0 ? 'starts again on the base' : `waits for ${on}`,
       });
       // The prerequisite usually works in the same area, so a waiting run holds nothing or it could
       // never start; the launch takes the claims again. A lane run keeps them over its files until
@@ -8575,54 +8600,111 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
+   * A run that waited on a prerequisite and whose base 10db couldn't bring in: starting it would have
+   * it work without what it waited for, so it fails once, saying why. A Retry starts no session before
+   * this, so it merges the base or fails the same way.
+   */
+  function failForBaseNotBroughtIn(
+    id: WorkstreamId,
+    ctl: Control,
+    batch: BatchDto,
+    out: { readonly note: string; readonly held?: BaseHeld },
+  ): void {
+    const base = batch.baseBranch;
+    const where = batch.worktreePath ?? `Your folder (${getProject(db, batch.projectId).repoPath})`;
+    const { held } = out;
+    let why: string;
+    let next: string;
+    if (held === undefined) {
+      why = out.note;
+      next = 'Once that is sorted out, Retry this run.';
+    } else {
+      const shown = held.paths.slice(0, 10).join(', ');
+      const more = held.paths.length > 10 ? ` and ${String(held.paths.length - 10)} more` : '';
+      const files = `${shown}${more}`;
+      switch (held.reason) {
+        case 'conflict':
+          why = `${base} conflicts with the branch in ${files}.`;
+          next = `Bring ${base} and the branch together in ${where}, then Retry this run.`;
+          break;
+        case 'uncommitted':
+          why = `Uncommitted changes in ${files} are in the way.`;
+          next = `Commit or move those changes in ${where}, then Retry this run.`;
+          break;
+        case 'untracked':
+          why = `Files git doesn't track are in the way: ${files}.`;
+          next = `Move those files out of ${where}, then Retry this run.`;
+          break;
+      }
+    }
+    fail(id, ctl.fence, {
+      kind: WorkstreamFailure.BaseNotMerged,
+      reason: `This run waited on a prerequisite, and 10db couldn't bring ${base} into ${batch.branch ?? 'its branch'}, so no session started without that work. ${why} Your changes are as they were. ${next}`,
+    });
+  }
+
+  /**
    * A lane's first launch brings its batch's copy up to the base as it is now, so the lane sees what
    * merged while its task waited in the queue (a copy cut at an older base would send it to redo
    * work that is already there). A copy with no work of its own is fast-forwarded and one with
    * commits takes the base by 10db's base merge. A lane that already ran a session keeps its copy:
-   * its changes are in it. The exception is a run that parked on a prerequisite after its last session
-   * (`parkedOnPrerequisite`): it waited for that work to land on the base, which its copy predates, so it
-   * takes the base again before its next session. What kept the base out is a notice on the
-   * batch, never a stop to the lane. Stopped like a gate is.
+   * its changes are in it. What kept the base out is a notice on the batch, never a stop to the lane.
    *
-   * True when the run was failed instead: a session made to resolve a conflict git can't lay out as
-   * markers has nothing it can resolve.
+   * The exception is a run whose last session left it waiting on a prerequisite
+   * (`waitedOnPrerequisite`): its checkout predates that work, so it takes the base again before its
+   * next session, in Your folder too, and starts none without it. Stopped like a gate is.
+   *
+   * True when no session is to start now: the run was failed, or sent to resolve the base's conflicts.
    */
-  function parkedOnPrerequisiteSinceLastSession(id: WorkstreamId): boolean {
-    const last = listSessions(db, id).at(-1);
-    return last !== undefined && parkedOnPrerequisiteSince(db, id, last.startedAt);
-  }
-
   async function baseFirst(id: WorkstreamId, ctl: Control): Promise<boolean> {
     const row = getWorkstreamRow(db, id);
     if (row.batchId === null) return false;
-    if (row.baseHead !== null && !parkedOnPrerequisiteSinceLastSession(id)) return false;
+    const waited = waitedOnPrerequisite(id);
+    if (row.baseHead !== null && !waited) return false;
     if (row.nextAction.kind === 'verify' || row.state === S.Verifying) return false;
+    const batch = getBatch(db, row.batchId);
     const abort = new AbortController();
     ctl.gateAbort = abort;
     if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) abort.abort();
-    let update: BaseUpdate | null = null;
+    let update: BaseUpdate;
     try {
-      update = await opts.baseUpdates.atLaunch(row.batchId, abort.signal);
+      update = await opts.baseUpdates.atLaunch(row.batchId, abort.signal, {
+        afterPrerequisite: waited,
+        // Only an implement step can resolve markers, and none are ever left in Your folder.
+        inSession:
+          waited && batch.worktreePath !== null && currentStep(row).role === StepRole.Implement,
+      });
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
       opts.logger.warn(
-        { workstreamId: id, err: error instanceof Error ? error.message : String(error) },
+        { workstreamId: id, err: message },
         'base not brought into the copy at launch',
       );
+      update = { kind: 'not_merged', note: `${message}.` };
     } finally {
       ctl.gateAbort = null;
     }
-    const held =
-      update?.kind === 'not_merged' && update.held?.reason === 'conflict' ? update.held : null;
-    if (held === null || stopRequested(ctl) !== null) return false;
-    if (resolveAttempt(db, row.batchId) === null) return false;
-    opts.state.write((ctx) => {
-      transitionWorkstream(ctx, id, {
-        to: S.Verifying,
-        fence: ctl.fence,
-        reason: 'the conflict with the base cannot be laid out for a session',
+    if (stopRequested(ctl) !== null) return false;
+    const toVerifying = (reason: string): void => {
+      opts.state.write((ctx) => {
+        transitionWorkstream(ctx, id, { to: S.Verifying, fence: ctl.fence, reason });
       });
-    });
-    failForUnmergedBase(id, ctl, held.paths);
+    };
+    if (update.kind === 'conflicted') {
+      if (!waited || row.nextAction.kind === 'merge') return false;
+      toVerifying('the base conflicts with the branch');
+      sendToMerge(id, ctl, getWorkstreamRow(db, id), update);
+      return true;
+    }
+    if (update.kind !== 'not_merged') return false;
+    if (update.held?.reason === 'conflict' && resolveAttempt(db, row.batchId) !== null) {
+      toVerifying('the conflict with the base cannot be laid out for a session');
+      failForUnmergedBase(id, ctl, update.held.paths);
+      return true;
+    }
+    if (!waited) return false;
+    toVerifying("the base this run waited for couldn't be brought in");
+    failForBaseNotBroughtIn(id, ctl, batch, update);
     return true;
   }
 

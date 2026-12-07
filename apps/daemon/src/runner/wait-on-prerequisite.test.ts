@@ -1,23 +1,32 @@
-import { InboxState, TaskStatus, WorkstreamState } from '@10db/contracts';
+import {
+  BatchState,
+  InboxState,
+  TaskStatus,
+  WorkstreamFailure,
+  WorkstreamState,
+} from '@10db/contracts';
 import {
   activeClaims,
   findOpenByFoldKey,
   getInboxItem,
   getTask,
   getWorkstream,
+  insertBatch,
   insertTask,
   listInbox,
   listSessions,
   patchWorkstream,
+  schema,
   setTaskStatus,
   transitionWorkstream,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
+import type { BaseUpdate } from '../delivery';
 import { flagFailedRun } from '../inbox';
 import { silentLogger } from '../log';
 import { createStallSweep } from '../stalls';
-import { handoffArgs, waitForAsync } from '../../test/fixtures';
+import { handoffArgs, waitFor, waitForAsync } from '../../test/fixtures';
 import type { FakeScriptBook } from '../sessions';
 
 // A run that calls wait_on_prerequisite stops starting sessions, whichever way its session ends, and
@@ -106,6 +115,78 @@ describe('a run waiting on a prerequisite', () => {
       expect(listSessions(db, workstream.id)).toHaveLength(2);
     },
   );
+
+  // The base comes in only through `atLaunch`, so a wait that ends before the session does must still
+  // reach it, and a base it can't bring in must stop the run, a Retry of it included.
+  it('starts again on the base when the prerequisite lands before the turn ends, and stops without a session while the base is held out', async () => {
+    const script: FakeScriptBook['Alpha'] = [];
+    const launches: unknown[] = [];
+    const heldOut: BaseUpdate = {
+      kind: 'not_merged',
+      note: 'in the way',
+      held: { reason: 'uncommitted', paths: ['README.md'] },
+    };
+    engine = await createTestEngine(
+      { Alpha: script },
+      {},
+      {
+        baseUpdates: {
+          beforeGate: () => Promise.resolve({ kind: 'up_to_date', note: null }),
+          gate: (_batchId, _signal, run) => run(),
+          atLaunch: (_batchId, _signal, launch) => {
+            launches.push(launch);
+            return Promise.resolve(
+              launch?.afterPrerequisite ? heldOut : { kind: 'up_to_date', note: null },
+            );
+          },
+        },
+      },
+    );
+    const { db } = engine.store;
+    const { projectId } = engine.addTask('Other').task;
+    const batch = engine.state.write((ctx) =>
+      insertBatch(ctx, { projectId, title: 'Greetings', baseBranch: 'main' }),
+    );
+    const { workstream } = engine.addTask('Alpha', ['api'], [], undefined, batch.id);
+    const prerequisite = engine.state.write((ctx) =>
+      insertTask(ctx, projectId, {
+        title: 'Attribute the deal history',
+        acceptanceCriteria: ['x'],
+        areas: ['ui'],
+      }),
+    );
+    script.push([waitOn(prerequisite.id), { do: 'await_signal', name: 'landed' }, turn], [turn]);
+
+    engine.launch(workstream.id);
+    await waitFor(() => getTask(db, getWorkstream(db, workstream.id).taskId).dependsOn.length > 0);
+    engine.state.write((ctx) => {
+      setTaskStatus(ctx, prerequisite.id, TaskStatus.Done);
+    });
+    engine.adapter.signal('landed');
+    await engine.runner.idle();
+    expect(getWorkstream(db, workstream.id).state).toBe(WorkstreamState.Queued);
+
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    const failed = {
+      state: WorkstreamState.Failed,
+      failureKind: WorkstreamFailure.BaseNotMerged,
+    };
+    expect(getWorkstream(db, workstream.id)).toMatchObject(failed);
+    expect(getWorkstream(db, workstream.id).failureReason).toContain('README.md');
+
+    // Retry takes only an open batch; this one was never cut.
+    db.update(schema.batches).set({ state: BatchState.Open }).run();
+    engine.retry(workstream.id);
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(getWorkstream(db, workstream.id)).toMatchObject(failed);
+    expect(listSessions(db, workstream.id)).toHaveLength(1);
+    expect(launches.slice(1)).toEqual([
+      { afterPrerequisite: true, inSession: false },
+      { afterPrerequisite: true, inSession: false },
+    ]);
+  });
 
   it('lets a prerequisite on the same area run, then starts again after it', async () => {
     const script: FakeScriptBook['Alpha'] = [];
