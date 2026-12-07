@@ -10,7 +10,7 @@ export type ReportItem =
   | { readonly kind: 'finding'; readonly id: string; readonly finding: ResearchFindingDto }
   | { readonly kind: 'aside'; readonly id: string; readonly entry: ReportSetAside };
 
-/** A row's tag, and the list's filters: a finding's verdict, or Set aside. */
+/** A row's tag: a finding's verdict, or Set aside. */
 export const ItemTag = {
   Act: FindingVerdict.Act,
   Try: FindingVerdict.Try,
@@ -18,14 +18,6 @@ export const ItemTag = {
   SetAside: 'set_aside',
 } as const;
 export type ItemTag = (typeof ItemTag)[keyof typeof ItemTag];
-
-/** The tags in the order the list and its filters go. */
-export const TAG_ORDER: readonly ItemTag[] = [
-  ItemTag.Act,
-  ItemTag.Try,
-  ItemTag.Watch,
-  ItemTag.SetAside,
-];
 
 export function tagOf(item: ReportItem): ItemTag {
   return item.kind === 'finding' ? item.finding.verdict : ItemTag.SetAside;

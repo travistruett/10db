@@ -1341,12 +1341,21 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await expect(page.getByRole('heading', { name: 'Findings', exact: true })).toBeVisible({
     timeout: 60_000,
   });
-  // Every item is a tagged row, set-aside ones too, with a chip per tag; a row opens in the drawer.
+  // Rows sit under a header per verdict, the filtered ones fold behind a footer, and a row opens in the drawer.
   await expect(page.getByRole('heading', { name: 'Lane profile tool list' }).first()).toBeVisible();
   const actRow = page.getByRole('button', { name: /Drop the lane profile's disallowed list/ });
-  await expect(page.getByText('Act 1', { exact: true })).toBeVisible();
-  await expect(page.getByText('Filtered 1', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Act' }).getByText('· 1 · do these')).toBeVisible();
+  const showFiltered = page.getByRole('button', { name: /^Show 1 filtered/ });
+  await expect(showFiltered).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('region', { name: 'Filtered' })).toHaveCount(0);
   await scan(page, [1280, 480], 'a filed report');
+  await showFiltered.click();
+  const hideFiltered = page.getByRole('button', { name: 'Hide filtered' });
+  await expect(hideFiltered).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('region', { name: 'Filtered' })).toBeVisible();
+  await scan(page, [1280, 480], 'a filed report with its filtered rows open');
+  await hideFiltered.click();
+  await expect(page.getByRole('region', { name: 'Filtered' })).toHaveCount(0);
   await actRow.click();
   const finding = page
     .getByRole('complementary', { name: 'Finding' })
