@@ -58,6 +58,11 @@ export const NOTICE_KEY = {
   scriptsSkipped: 'install-scripts-skipped',
   /** The pull request's head has no run of the checks GitHub requires, and 10db could not start them. */
   checksNeverStarted: 'checks-never-started',
+  /**
+   * GitHub holds the pull request for a required check no workflow of its head reports. Its record is
+   * the head, so the base's rules are read once per head.
+   */
+  requiredCheckMissing: 'required-check-missing',
   /** A required check GitHub cancelled stayed cancelled after 10db ran it again, or 10db could not run it again. */
   checksCancelled: 'checks-cancelled',
   /**
@@ -631,6 +636,30 @@ export const ciNotices = {
       tone: 'warning',
       line: `Checks never started on ${named}`,
       body: `GitHub waits for the required checks of ${batch.baseBranch}, but the head of ${named}${prUrl === null ? '' : ` (${prUrl})`} has no run of them, minutes after it was pushed. GitHub skips a pull request's workflows when it cannot build the merge commit at push time, so the pull request waits for checks that will never come.\n\n${batch.autoMerge ? '10db tried to start them again by merging the base into the pull request, and they still did not start. ' : 'This pull request is held for you, so 10db pushes nothing to it. '}Push a commit to the branch, or merge ${batch.baseBranch} into it on GitHub (Update branch), to start the checks. This notice goes once any check appears on the head.`,
+    };
+  },
+  /**
+   * The base requires `missing` contexts that no check on the pull request's head reports, though every
+   * check there has finished: GitHub holds it, and auto-merge waits, for ever.
+   */
+  requiredMissing: (
+    batch: BatchDto,
+    base: string,
+    missing: readonly string[],
+    head: string,
+  ): Notice => {
+    const prUrl = batch.prUrl;
+    const number = prUrl === null ? null : /\/pull\/(\d+)$/.exec(prUrl)?.[1];
+    const named =
+      number === undefined || number === null ? 'the pull request' : `pull request #${number}`;
+    const list = missing.map((name) => `"${name}"`).join(', ');
+    const one = missing.length === 1;
+    return {
+      key: NOTICE_KEY.requiredCheckMissing,
+      tone: 'warning',
+      line: `${named[0]?.toUpperCase() ?? ''}${named.slice(1)} waits for ${one ? 'a required check' : 'required checks'} that never ${one ? 'reports' : 'report'}: ${list}`,
+      body: `${base} requires ${list} before a pull request merges, but no check by ${one ? 'that name' : 'those names'} reported on the head of ${named}${prUrl === null ? '' : ` (${prUrl})`}, and every other check there has finished. GitHub holds the pull request until ${one ? 'it reports' : 'they report'}, so it never merges, by itself or otherwise. Usually the job was renamed, or the workflow that runs it never landed on ${base}.\n\nEither land the workflow that reports ${list} on ${base} and update the pull request's branch, or drop ${list} from ${base}'s required checks on GitHub (Settings › Rules › Rulesets, or Settings › Branches for branch protection). This notice goes once the pull request can merge or a check by ${one ? 'that name' : 'those names'} reports.`,
+      record: head,
     };
   },
   /**

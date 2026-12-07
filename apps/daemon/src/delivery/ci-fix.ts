@@ -19,7 +19,7 @@ import {
   patchBatch,
   type DbReader,
 } from '@10db/db';
-import { GhError, GhFailure } from '../github';
+import { GhError, GhFailure, type CiJob, type GhCall } from '../github';
 import { insertPlannedWorkstream, planForStart } from '../team';
 import { ciFailureAction } from './ci-failure-action';
 import { CI_LOGS_IN_COPY, stageCiLogs, stagedCiLogsDir } from './ci-fix-logs';
@@ -56,9 +56,60 @@ const MAX_LOGGED_JOBS = 8;
 /** A failing check named in the task without a log. */
 const other = (job: RequiredCheckJobDto): CiFixOther => ({ name: job.name, link: job.link });
 
+/** A failing Actions job whose log a fix reads; `reportedBy` names the required check it failed behind. */
+type LoggedJob = RequiredCheckJobDto & { readonly reportedBy?: string };
+
+/**
+ * The failing required Actions jobs, each followed by the other jobs of its run that failed. A required
+ * check can be an aggregate (one job that needs the others and only reports how they ended), whose
+ * own log names no cause: the failure is in the jobs it waited on. One read per run; a run whose
+ * jobs GitHub won't list adds none. Throws gh's failure when gh itself is down.
+ */
+async function withRunFailures(
+  ctx: DeliveryContext,
+  root: BatchDto,
+  repo: string,
+  failing: readonly RequiredCheckJobDto[],
+  call: GhCall,
+  onWork: () => void,
+): Promise<LoggedJob[]> {
+  const required = failing.filter((job) => job.jobId !== null);
+  const listed = new Set(required.map((job) => job.jobId));
+  const byRun = new Map<string, LoggedJob[]>();
+  for (const job of required) {
+    if (job.runId === null || byRun.has(job.runId)) continue;
+    let failed: CiJob[];
+    onWork();
+    try {
+      failed = await ctx.gh.runFailedJobs({ repo, runId: job.runId }, call);
+    } catch (error) {
+      if (!(error instanceof GhError) || error.kind !== GhFailure.Failed) throw error;
+      ctx.logger.warn(
+        { batchId: root.id, runId: job.runId, err: error.message },
+        'could not list the failed jobs of a run',
+      );
+      failed = [];
+    }
+    const behind: LoggedJob[] = [];
+    for (const sibling of failed)
+      if (!listed.has(sibling.jobId)) {
+        listed.add(sibling.jobId);
+        behind.push({ ...sibling, reportedBy: job.name });
+      }
+    byRun.set(job.runId, behind);
+  }
+  return required.flatMap((job): LoggedJob[] => {
+    if (job.runId === null) return [job];
+    const behind = byRun.get(job.runId) ?? [];
+    byRun.delete(job.runId);
+    return [job, ...behind];
+  });
+}
+
 /**
  * Starts a fix for the root batch's pull request when `ciFailureAction` says so, with `head` the
- * commit its required checks failed on: reads the log of each failing Actions job, stages each in
+ * commit its required checks failed on: reads the log of each failing Actions job and of the other
+ * failed jobs of its run (`withRunFailures`, within the same cap), stages each in
  * full under the worktree root, then in one write makes the task and its fix batch, and queues the
  * cut of that batch on the pull request's own branch. The cut carries the staged logs into the fix
  * batch's copy (`carryCiLogs`), where the lane reads them at the paths the task's brief names.
@@ -109,15 +160,15 @@ export async function startCiFix(input: {
   }
   if (action.kind !== 'fix') return false;
 
-  const actions = required.failing.filter((job) => job.jobId !== null);
-  const logged = actions.slice(0, MAX_LOGGED_JOBS);
   const call = ghCall(ctx, signal);
+  const actions = await withRunFailures(ctx, root, repo, required.failing, call, onWork);
+  const logged = actions.slice(0, MAX_LOGGED_JOBS);
   // The fix batch's id and copy are known before its row, so the brief can name where a log will be.
   const id = mintId('Batch');
   const worktrees = madeWorktreeRoot(ctx.worktreeRoot);
   const copyPath = worktreePathFor(worktrees, getProject(db, root.projectId), `fix-${id}`);
-  const jobs: { readonly check: RequiredCheckJobDto; readonly shown: CiFixJob }[] = [];
-  const unread: RequiredCheckJobDto[] = [];
+  const jobs: { readonly check: LoggedJob; readonly shown: CiFixJob }[] = [];
+  const unread: LoggedJob[] = [];
   const logs: { readonly name: string; readonly text: string }[] = [];
   for (const check of logged) {
     if (check.jobId === null) continue;
@@ -145,6 +196,7 @@ export async function startCiFix(input: {
         link: check.link,
         excerpt: logExcerpt(log.log),
         logFile: join(copyPath, CI_LOGS_IN_COPY, name),
+        ...(check.reportedBy === undefined ? {} : { reportedBy: check.reportedBy }),
       },
     });
   }
@@ -159,9 +211,10 @@ export async function startCiFix(input: {
 
   stageCiLogs(stagedCiLogsDir(worktrees, id), logs);
 
-  const fixed = new Set(jobs.map((job) => job.check));
+  const fixed = new Set<LoggedJob>(jobs.map((job) => job.check));
   const others = [
-    ...required.failing.filter((job) => !fixed.has(job) && !unread.includes(job)).map(other),
+    ...actions.filter((job) => !fixed.has(job) && !unread.includes(job)).map(other),
+    ...required.failing.filter((job) => job.jobId === null).map(other),
     ...unread.map(other),
   ];
   const description = ciFixDescription({
@@ -169,7 +222,8 @@ export async function startCiFix(input: {
     jobs: jobs.map((job) => job.shown),
     others,
   });
-  const names = jobs.map((job) => job.check.name);
+  // A job that failed behind a required check is fixed under that check's name.
+  const names = [...new Set(jobs.map((job) => job.check.reportedBy ?? job.check.name))];
 
   const made = ctx.state.write((w) => {
     // Decided again on the rows the write sees, so a repeat of this round makes nothing twice.

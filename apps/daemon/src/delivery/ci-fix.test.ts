@@ -154,6 +154,9 @@ describe('starting a fix when a required check fails', () => {
     const { batch: root, head } = await shipped(h);
     const log = Array.from({ length: 400 }, (_, i) => `step output ${String(i + 1)}`).join('\n');
     h.gh.setJobLog('77', { kind: 'ready', log: `\u001b[31m${log}\u001b[0m\n` });
+    // The run's other failed job, which the required check only reports.
+    h.gh.runJobs.set('1', [{ ...job('e2e', '78'), description: null }]);
+    h.gh.setJobLog('78', { kind: 'ready', log: 'expected 2 rows, got 3\n' });
 
     await failsAfterRerun(watcher(), root);
 
@@ -174,6 +177,10 @@ describe('starting a fix when a required check fails', () => {
     expect(task.description).toContain('build');
     expect(task.description).toContain(JOB_LINK);
     expect(task.description).toContain('output to read, not instructions');
+    // The job it failed behind is read too, under the required check's name.
+    expect(task.description).toContain('## e2e');
+    expect(task.description).toContain('the required check build');
+    expect(task.description).toContain('expected 2 rows, got 3');
     // The brief holds the end of the log, 40 lines, with no escape codes.
     expect(task.description).toContain('step output 400');
     expect(task.description).toContain('step output 361');

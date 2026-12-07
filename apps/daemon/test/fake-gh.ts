@@ -6,6 +6,7 @@ import {
   PrState,
   summariseChecks,
   type CheckRollupEntry,
+  type CiJob,
   type Gh,
   type JobLog,
   type MergeBlocked,
@@ -31,9 +32,11 @@ export type GhMethod =
   | 'prRequiredChecks'
   | 'prInMergeQueue'
   | 'jobLog'
+  | 'runFailedJobs'
   | 'rerunFailed'
   | 'jobHadNoRunner'
   | 'baseFailingChecks'
+  | 'baseRequiredContexts'
   | 'prCreate'
   | 'prAutoMerge'
   | 'prDisableAutoMerge'
@@ -88,6 +91,10 @@ export class FakeGh implements Gh {
   readonly noRunnerJobs = new Set<string>();
   /** The checks failing on the base branch, as `baseFailingChecks` reads them. */
   readonly baseFailing = new Set<string>();
+  /** The status check contexts the base requires, as `baseRequiredContexts` reads them. */
+  readonly baseRequired = new Set<string>();
+  /** The failed jobs of each Actions run, by run id, as `runFailedJobs` reads them; a run not set has none. */
+  readonly runJobs = new Map<string, readonly CiJob[]>();
   private readonly required = new Map<string, RequiredChecks>();
   private readonly jobLogs = new Map<string, JobLog>();
   private readonly byRef = new Map<
@@ -259,6 +266,17 @@ export class FakeGh implements Gh {
       input,
       () => this.jobLogs.get(input.jobId) ?? ({ kind: 'not_yet' } as const),
     );
+  }
+
+  runFailedJobs(input: { readonly repo: string; readonly runId: string }): Promise<CiJob[]> {
+    return this.call('runFailedJobs', input, () => [...(this.runJobs.get(input.runId) ?? [])]);
+  }
+
+  baseRequiredContexts(input: {
+    readonly repo: string;
+    readonly branch: string;
+  }): Promise<ReadonlySet<string>> {
+    return this.call('baseRequiredContexts', input, () => new Set(this.baseRequired));
   }
 
   jobHadNoRunner(input: { readonly repo: string; readonly jobId: string }): Promise<boolean> {
