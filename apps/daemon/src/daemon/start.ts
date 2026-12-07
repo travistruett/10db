@@ -320,7 +320,7 @@ import {
   copyIdForBatch,
   subscribeCopyQueue,
   subscribeKeptWorkLanding,
-  subscribeLandedLaneSweep,
+  subscribeLaneBranchSweep,
   subscribePassSettles,
   subscribePrWatch,
   subscribeShipTrigger,
@@ -3868,7 +3868,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const unsubscribePassSettles = subscribePassSettles(bus, delivery);
   const unsubscribeKeptWork = subscribeKeptWorkLanding(bus, delivery);
   // A finished lane run's branch goes; recovery queued the ones the stopped daemon left.
-  const unsubscribeLaneSweep = subscribeLandedLaneSweep(bus, delivery);
+  const unsubscribeLaneSweep = subscribeLaneBranchSweep(bus, delivery);
   resumePassSettles(delivery);
   // A close a restart cut short goes on from its last step, once recovery has swept what the stopped
   // daemon left: its scratch gate's worktree and process are its own from here.

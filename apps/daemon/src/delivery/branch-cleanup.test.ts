@@ -1,7 +1,15 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { BatchDto, InboxItemDto } from '@10db/contracts';
-import { clearWorktreePath, getBatch, getInboxItem, transitionBatch } from '@10db/db';
+import type { BatchDto, InboxItemDto, WorkstreamState } from '@10db/contracts';
+import {
+  clearWorktreePath,
+  getBatch,
+  getInboxItem,
+  insertWorkstream,
+  patchWorkstream,
+  setTaskStatus,
+  transitionBatch,
+} from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { commitIn, opened, shipped } from '../../test/delivery-worlds';
@@ -18,7 +26,11 @@ import {
   type PrWatch,
 } from './index';
 import { removeBranch } from './branch-cleanup';
-import { listStrayBranches } from './branch-sweep';
+import { branchCards } from './cards';
+import { raise } from './context';
+import { laneTip } from './lane-branch';
+import { laneBranchName } from './branch-name';
+import { listStrayBranches, sweepEndedLaneBranches } from './branch-sweep';
 import { retireWorktree } from './worktree-cleanup';
 
 let h: DeliveryHarness;
@@ -108,41 +120,28 @@ function watch(): PrWatch {
 }
 
 describe('an abandoned task whose branch holds commits', () => {
-  it('raises one card naming the branch and its commit count, deletes the branch on Delete Branch, keeps it on Keep without asking again, refuses one checked out in another worktree, and never removes a branch outside 10db/', async () => {
+  // Value: protects=an abandoned task's branch goes without losing its commits; fails_when=the branch
+  // is left behind (cruft), or is deleted before its tip is kept so its commits can be gc'd;
+  // why_new=core git: branch deletion; no_claim=a branch git has checked out, which the startup test
+  // covers.
+  it("deletes the branch once its tip is kept at the batch's abandoned ref, says how to bring it back, raises no card, and never removes a branch outside 10db/", async () => {
     const counted = await opened(h, { title: 'Alpha' });
     await commitIn(h, counted.batch, 'src/api/alpha-one.txt');
-    await commitIn(h, counted.batch, 'src/api/alpha-two.txt');
-    const kept = await opened(h, { title: 'Beta' });
-    await commitIn(h, kept.batch, 'src/api/beta.txt');
-    const theirs = await opened(h, { title: 'Gamma' });
-    await commitIn(h, theirs.batch, 'src/api/gamma.txt');
-    for (const { batch } of [counted, kept, theirs]) h.shipper.abandon(batch.id);
+    const tip = await commitIn(h, counted.batch, 'src/api/alpha-two.txt');
+    h.shipper.abandon(counted.batch.id);
     await h.jobs.idle();
 
-    // One card per branch, naming its commit count; the branch stays until it is answered.
-    const branch = counted.batch.branch;
-    expect(exists(branch)).toBe(true);
-    const card = h.only(cardsAbout(branch));
-    expect(card.title).toBe(`Delete ${branch ?? ''}? It holds 2 commits`);
-    expect(card.options.map((o) => o.label)).toEqual(['Delete Branch', 'Keep']);
-    expect(inbox.answer(card.id, { choice: 'Delete Branch' }).state).toBe('RESOLVED');
-    await h.jobs.idle();
-    expect(exists(branch)).toBe(false);
-
-    // Keep keeps it, and 10db does not ask again.
-    inbox.answer(h.only(cardsAbout(kept.batch.branch)).id, { choice: 'Keep' });
-    await h.jobs.idle();
-    expect(exists(kept.batch.branch)).toBe(true);
-    expect(cardsAbout(kept.batch.branch)).toEqual([]);
-
-    // A branch checked out in another worktree is not deleted, and the card names where.
-    const theirCard = h.only(cardsAbout(theirs.batch.branch));
-    const elsewhere = join(h.dataDir, 'their-worktree');
-    h.git$('worktree', 'add', '-q', elsewhere, theirs.batch.branch ?? '');
-    inbox.answer(theirCard.id, { choice: 'Delete Branch' });
-    await h.jobs.idle();
-    expect(exists(theirs.batch.branch)).toBe(true);
-    expect(h.only(cardsAbout(theirs.batch.branch)).body).toContain(elsewhere);
+    const branch = counted.batch.branch ?? '?';
+    const ref = `refs/10db/abandoned/${counted.batch.id}`;
+    expect(leftOf(branch)).toEqual([]);
+    expect(h.git$('rev-parse', ref)).toBe(tip);
+    expect(h.git$('show', `${ref}:src/api/alpha-one.txt`)).toBe('src/api/alpha-one.txt');
+    expect(cardsAbout(branch)).toEqual([]);
+    const notice = h.only(
+      h.notices().filter((n) => n.key === `branch-deleted:${counted.batch.id}`),
+    );
+    expect(notice.line).toBe(`"Alpha" given up: ${branch} deleted`);
+    expect(notice.body).toContain(`git branch ${branch} ${ref}`);
 
     // Outside 10db/ nothing is removed, and a branch that is not there is reported.
     h.git$('branch', 'precious');
@@ -153,38 +152,6 @@ describe('an abandoned task whose branch holds commits', () => {
     await expect(
       removeBranch(h.git, h.repo, '10db/none', () => Promise.resolve(true)),
     ).resolves.toEqual({ kind: 'absent' });
-  });
-
-  it('refuses to delete a branch checked out in the main checkout, or being rebased there where it shows as detached, says so on a new card each time, and deletes it once the checkout is back on main', async () => {
-    const { batch } = await opened(h);
-    await commitIn(h, batch, 'src/api/one.txt');
-    h.shipper.abandon(batch.id);
-    await h.jobs.idle();
-    const card = h.only(cardsAbout(batch.branch));
-    h.git$('switch', '-q', batch.branch ?? '');
-    inbox.answer(card.id, { choice: 'Delete Branch' });
-    await h.jobs.idle();
-    expect(exists(batch.branch)).toBe(true);
-    const again = h.only(cardsAbout(batch.branch));
-    expect(again.id).not.toBe(card.id);
-    expect(again.title).toBe(`${batch.branch ?? ''} was not deleted: it is checked out`);
-    expect(again.options.map((o) => o.label)).toEqual(['Delete Branch', 'Keep']);
-
-    // A rebase that stops after its first pick leaves the checkout detached, mid-rebase.
-    expect(() => h.git$('rebase', '-q', '--exec', 'false', 'HEAD~1')).toThrow();
-    expect(h.git$('branch', '--show-current')).toBe('');
-    inbox.answer(again.id, { choice: 'Delete Branch' });
-    await h.jobs.idle();
-    expect(exists(batch.branch)).toBe(true);
-    const third = h.only(cardsAbout(batch.branch));
-    expect(third.title).toBe(`${batch.branch ?? ''} was not deleted: it is checked out`);
-
-    // The rebase over and the checkout back on main, the next answer deletes it.
-    h.git$('rebase', '--abort');
-    h.git$('switch', '-q', 'main');
-    inbox.answer(third.id, { choice: 'Delete Branch' });
-    await h.jobs.idle();
-    expect(exists(batch.branch)).toBe(false);
   });
 
   it("deletes the branch of an abandoned task that never moved off its base, saying so, does not say a worktree 10db left behind was deleted, and keeps a closed batch's branch that moved off its base without a card", async () => {
@@ -517,31 +484,26 @@ describe('the sweep at startup', () => {
     return getBatch(h.store.db, batch.id);
   }
 
-  it('offers once to delete an abandoned branch that holds commits found nowhere else, listing them and not those on origin/main, and not again after Keep, deletes one that never moved off its base or whose commits are all elsewhere saying so once, and leaves one whose branch is gone alone', async () => {
+  it('deletes an abandoned branch holding commits found nowhere else once its tip is kept, withdrawing the card that offered to delete it, leaves one whose card was answered Keep, deletes one that never moved off its base or whose commits are all elsewhere saying so once, and leaves one whose branch is gone alone', async () => {
     const holding = await unsettled('Alpha', 3);
     const bare = await unsettled('Beta', 0);
     const gone = await unsettled('Gamma', 1);
     const merged = await unsettled('Delta', 1);
+    const kept = await unsettled('Epsilon', 1);
     h.git$('branch', '-D', gone.branch ?? '');
-    // Origin's main, which the local main lags, holds Alpha's first two commits; origin's other
-    // branch holds Delta's.
-    h.git$(
-      'update-ref',
-      'refs/remotes/origin/main',
-      h.git$('rev-parse', `${holding.branch ?? ''}~1`),
-    );
     h.git$('update-ref', 'refs/remotes/origin/other', h.git$('rev-parse', merged.branch ?? ''));
+    // Cards an earlier daemon raised offering to delete two of them; the builder kept one.
+    raise(inbox, h.project.id, branchCards.checkedOut(holding, h.repo));
+    raise(inbox, h.project.id, branchCards.checkedOut(kept, h.repo));
+    inbox.answer(h.only(cardsAbout(kept.branch)).id, { choice: 'Keep' });
+    await h.jobs.idle();
+    const tip = h.git$('rev-parse', holding.branch ?? '');
     await recover();
     await recover();
-    const card = h.only(cardsAbout(holding.branch));
-    expect(card.title).toBe(`Delete ${holding.branch ?? ''}? It holds 1 commit`);
-    expect(card.body).toContain('Add src/api/alpha-2.txt');
-    // The commits' file names, not 'alpha-1' alone: the branch's random suffix can start with a 1.
-    expect(card.body).not.toContain('alpha-0.txt');
-    expect(card.body).not.toContain('alpha-1.txt');
-    expect(card.options.map((o) => o.label)).toEqual(['Delete Branch', 'Keep']);
-    // The holding branch's card is the only one: none for the bare branch, the merged one or the gone one.
-    expect(h.cards()).toEqual([card]);
+    expect(exists(holding.branch)).toBe(false);
+    expect(h.git$('rev-parse', `refs/10db/abandoned/${holding.id}`)).toBe(tip);
+    expect(h.cards()).toEqual([]);
+    expect(exists(kept.branch)).toBe(true);
     expect(exists(bare.branch)).toBe(false);
     expect(exists(merged.branch)).toBe(false);
     expect(
@@ -550,16 +512,74 @@ describe('the sweep at startup', () => {
         .map((n) => n.line)
         .sort(),
     ).toEqual([
+      `"Alpha" given up: ${holding.branch ?? ''} deleted`,
       `"Beta" given up: ${bare.branch ?? ''} deleted`,
       `"Delta" given up: ${merged.branch ?? ''} deleted`,
     ]);
     expect(
       h.only(h.notices().filter((n) => n.key === `branch-deleted:${merged.id}`)).body,
     ).toContain('is also on origin/other');
-    inbox.answer(card.id, { choice: 'Keep' });
-    await h.jobs.idle();
+  });
+
+  it('leaves an abandoned branch git has checked out in the main checkout, or is rebasing there where it shows as detached, raising no card, and deletes it at the first startup after the checkout is back on main', async () => {
+    const batch = await unsettled('Alpha', 2);
+    h.git$('switch', '-q', batch.branch ?? '');
     await recover();
-    expect(cardsAbout(holding.branch)).toEqual([]);
-    expect(exists(holding.branch)).toBe(true);
+    expect(exists(batch.branch)).toBe(true);
+    expect(h.cards()).toEqual([]);
+
+    // A rebase that stops after its first pick leaves the checkout detached, mid-rebase.
+    expect(() => h.git$('rebase', '-q', '--exec', 'false', 'HEAD~1')).toThrow();
+    expect(h.git$('branch', '--show-current')).toBe('');
+    await recover();
+    expect(exists(batch.branch)).toBe(true);
+
+    h.git$('rebase', '--abort');
+    h.git$('switch', '-q', 'main');
+    const tip = h.git$('rev-parse', batch.branch ?? '');
+    await recover();
+    expect(exists(batch.branch)).toBe(false);
+    expect(h.git$('rev-parse', `refs/10db/abandoned/${batch.id}`)).toBe(tip);
+  });
+});
+
+describe('the lane branches of ended runs', () => {
+  /** A Commit Directly run pinned to its own lane branch holding one commit, moved to `to`. */
+  function laneRun(title: string, to: WorkstreamState) {
+    const task = h.addTask(title);
+    const id = h.state.write(
+      (c) =>
+        insertWorkstream(c, task.id, { first: { model: 'claude-sonnet-5-5', effort: 'medium' } })
+          .id,
+    );
+    const lane = laneBranchName(id);
+    const tip = holdingOwn(lane, `${title} work`);
+    h.state.write((c) => {
+      patchWorkstream(c, id, null, { branch: 'main', laneBranch: lane });
+    });
+    h.settle(id, to);
+    return { id, taskId: task.id, lane, tip };
+  }
+
+  // Value: protects=a lane branch whose run ended without landing goes, its commits kept; fails_when=a
+  // cancelled run's branch is left (cruft), a failed run's branch goes while its task could still be
+  // retried, or the tip is not kept so the run's commits can no longer be read; why_new=core git:
+  // branch deletion; no_claim=a run that still holds claims or a task with saved work, which stay.
+  it("deletes a cancelled run's branch, and a failed run's once its task is closed, keeping each tip at the run's abandoned ref its commits are still read from, and leaves a failed run's whose task may be retried", async () => {
+    const cancelled = laneRun('Cancelled', 'CANCELLED');
+    const retryable = laneRun('Retryable', 'FAILED');
+    const closed = laneRun('Closed', 'FAILED');
+    h.state.write((c) => {
+      setTaskStatus(c, closed.taskId, 'cancelled');
+    });
+
+    await sweepEndedLaneBranches(h.ctx, h.project.id);
+
+    expect(exists(retryable.lane)).toBe(true);
+    for (const run of [cancelled, closed]) {
+      expect(exists(run.lane)).toBe(false);
+      expect(h.git$('rev-parse', `refs/10db/abandoned/${run.id}`)).toBe(run.tip);
+      expect(await laneTip(h.git, h.repo, { lane: run.lane, base: 'main' }, run.id)).toBe(run.tip);
+    }
   });
 });

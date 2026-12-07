@@ -1,8 +1,9 @@
 import { BRANCH_PREFIX, BatchState, type BatchId } from '@10db/contracts';
 import { getBatch, getProject, passOfBatch } from '@10db/db';
 import type { Git } from '../git';
-import { branchCards } from './cards';
-import { post, raise, type DeliveryContext } from './context';
+import { branchCardKey, branchCards } from './cards';
+import { post, raise, withdraw, type DeliveryContext } from './context';
+import { abandonedRef } from './lane-branch';
 
 /** What `removeBranch` did. */
 export type BranchRemoval =
@@ -48,13 +49,12 @@ export async function removeBranch(
 /**
  * After a batch is CLOSED or ABANDONED and nothing runs in its branch's worktree: deletes the
  * branch while it is still at the commit it was cut from, or when every commit on it is found on
- * another branch or on origin; an abandoned batch's posts one notice saying so. An abandoned batch
- * whose branch holds commits found nowhere else keeps it and raises one card listing them and
- * offering to delete the branch. A closed batch's branch that holds such commits is kept without a
- * card. `worktreeRemoved` is whether `retireWorktree` just removed the batch's worktree, which the
- * deleted notice then says; a shared batch never had one. Safe to repeat; the card is raised again
- * only while the branch still holds the commits and no card for it is open, so answer Keep before the
- * batch is retired again.
+ * another branch or on origin. An abandoned batch's branch that holds commits found nowhere else is
+ * deleted too, once its tip is kept at the batch's abandoned ref, which keeps those commits. Either
+ * way an abandoned batch's posts one notice saying so and withdraws a card that offered to delete it.
+ * A closed batch's branch that holds such commits is kept. A branch git has checked out stays, and the
+ * next sweep at startup tries again. `worktreeRemoved` is whether `retireWorktree` just removed the
+ * batch's worktree, which the deleted notice then says; a shared batch never had one. Safe to repeat.
  */
 export async function settleBranch(
   ctx: DeliveryContext,
@@ -69,28 +69,40 @@ export async function settleBranch(
   // A pass's branch stays whatever happens to its copy: it holds the committed pages and the pull request.
   if (passOfBatch(ctx.state.db, batch.id) !== undefined) return;
   if (batch.state !== BatchState.Closed && batch.state !== BatchState.Abandoned) return;
+  const abandoned = batch.state === BatchState.Abandoned;
   const repo = getProject(ctx.state.db, batch.projectId).repoPath;
   const { branch } = batch;
-  // `removeBranch` asks about the branch's tip first, then about its remote-tracking ref's.
-  const tipHeld: { by: readonly string[] | null } = { by: null };
+  // `removeBranch` asks about the branch's tip first, then about its remote-tracking ref's, which
+  // goes only when it is at the base or held elsewhere: the tip alone is kept.
+  const tip: { sha: string | null; heldBy: readonly string[]; kept: string | null } = {
+    sha: null,
+    heldBy: [],
+    kept: null,
+  };
   const removal = await removeBranch(ctx.git, repo, branch, async (sha) => {
+    const first = tip.sha === null;
+    if (first) tip.sha = sha;
     if (sha === base) return true;
     const holders = await ctx.git.refsHolding(repo, sha, branch);
-    tipHeld.by ??= holders;
-    return holders.length > 0;
+    if (first) tip.heldBy = holders;
+    if (holders.length > 0) return true;
+    if (!first || !abandoned) return false;
+    tip.kept = abandonedRef(batch.id);
+    await ctx.git.keepRef(repo, tip.kept, sha);
+    return true;
   });
-  if (batch.state !== BatchState.Abandoned) return;
+  if (!abandoned) return;
   if (removal.kind === 'removed') {
     post(
       ctx.inbox,
       batch.projectId,
-      branchCards.abandonedBranchDeleted(batch, worktreeRemoved, tipHeld.by ?? []),
+      branchCards.abandonedBranchDeleted(batch, worktreeRemoved, tip),
     );
+    withdraw(ctx.state, ctx.inbox, batch.projectId, [branchCardKey.offer(batch.id)]);
     return;
   }
-  if (removal.kind !== 'kept' && removal.kind !== 'checked_out') return;
-  const commits = await ctx.git.commitsOnlyOn(repo, branch);
-  if (commits.length > 0) raise(ctx.inbox, batch.projectId, branchCards.abandoned(batch, commits));
+  if (removal.kind !== 'foreign' && removal.kind !== 'absent')
+    ctx.logger.info({ batchId, branch, removal: removal.kind }, 'abandoned branch kept for now');
 }
 
 /**
