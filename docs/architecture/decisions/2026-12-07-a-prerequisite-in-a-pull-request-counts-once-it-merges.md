@@ -12,19 +12,22 @@ the Factory and the run's drawer reads "for <prerequisite>'s pull request to mer
 `listTasks`' `depsDone` (`packages/db/src/store/tasks.ts`) share one rule, `doneWorkLeftOf`:
 
 - the dependent's own batch holds the work (same branch): done, as before;
+- a run with no batch worked on the base itself: done;
 - a separate local copy: done once it ships (lands), as before;
-- direct delivery with no copy: done, as before;
-- pull-request delivery: done when the batch closed with no commits beyond the base, or shipped with its pull
-  request merged; waiting while the batch is cutting, open, shipping, failed, or shipped with its pull request
-  open, unknown or not read yet; ended (`ended: 'failed'`) when the pull request closed without merging or the
-  batch was abandoned. An ended prerequisite gets the handling a failed one has: the waiter is listed on the
-  ended-prerequisite card or a Stuck card, and is not left queued without a card. The pull-request watch reads
-  a closed pull request no more (`listWatchedPullRequests`), so one reopened later stays ended to 10db.
+- any other batch, judged by the batch alone and not by its project's delivery: done when it closed with no
+  commits beyond the base, or shipped with no pull request or with its pull request merged; waiting while it is
+  cutting, open, shipping, failed, or shipped with its pull request open, unknown or not read yet; ended
+  (`ended: 'unmerged'`) when the pull request closed without merging or the batch was abandoned. The waiter of
+  an ended one is listed on that prerequisite's ended-prerequisite card, which offers Drop and Cancel waiting
+  but no Retry, so it is not left queued without a card. The pull-request watch reads a closed pull request no
+  more (`listWatchedPullRequests`), so one reopened later stays ended to 10db.
 
-A run whose last session called `wait_on_prerequisite` takes the base again at its next launch
-(`baseFirst` in the runner calls `BaseUpdates.atLaunch` even though the run already ran a session), so the
-merged prerequisite is in its copy before the session starts: a fast-forward or 10db's base merge, as a first
-launch has. A run that never launched takes the base at its first launch already.
+A run whose last session was told to wait by `wait_on_prerequisite` (`waiting: true`), or that parked on a
+prerequisite after that session started, takes the base again at its next launch (`baseFirst` in the runner
+calls `BaseUpdates.atLaunch` even though the run already ran a session), so the merged prerequisite is in its
+copy before the session starts: a fast-forward or 10db's base merge, as a first launch has
+(`decisions/2026-12-07-a-run-that-waited-restarts-on-the-base.md`). A run that never launched takes the base
+at its first launch already.
 
 The rule is the same on every provider: it reads only the batch and its pull request.
 
