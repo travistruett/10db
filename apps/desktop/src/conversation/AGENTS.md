@@ -8,7 +8,9 @@
   lines) stay out of the fold, so what the agent does now and what needs the builder are always in view. The run's id
   is `work:<its first row's id>`, never that row's own, because open state is kept by id and opening the row inside
   must not close the run. A reader at the end of the list stays there when the window resizes (a `ResizeObserver` on
-  the viewport); one who scrolled up stays put. The content surface is exactly the window's height less the title row and scrolls
+  the viewport); one who scrolled up stays put. Only the reader's own scroll takes them off the end (a wheel, touch or
+  key in the list within a second before, or a press held on it): a scroll event is read a frame late, against a window
+  that may have shrunk since, so the list's own scroll or the browser pulling the position in never counts as scrolling up. The content surface is exactly the window's height less the title row and scrolls
   inside itself (`shell/app-frame.tsx`), so a list with its composer at the foot is bounded by the window; the
   Workbench e2e measures it in a 420 px tall window.
 - `ConversationLayout` gives its list `ListScrolledContext` (`list-scrolled.ts`): the bar gains a 1 px hairline (a

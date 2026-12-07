@@ -11,6 +11,7 @@ describe('packageCacheEnv', () => {
       pnpm_config_state_dir: '/c/pnpm-state',
       pnpm_config_cache_dir: '/c/pnpm-cache',
       pnpm_config_manage_package_manager_versions: 'false',
+      pnpm_config_verify_deps_before_run: 'false',
       CARGO_HOME: '/c/cargo',
       UV_CACHE_DIR: '/c/uv',
       UV_TOOL_DIR: '/c/uv-tools',

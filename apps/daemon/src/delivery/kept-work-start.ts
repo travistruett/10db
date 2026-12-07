@@ -31,8 +31,8 @@ import { jobKey, JobQueue } from './jobs';
 // saved work's ref goes once its work lands.
 
 /** Where taken-out tasks' saved work is kept, one ref each (the pass module's `keptRef`). */
-const KEPT_PREFIX = 'refs/10db/kept/';
-const keptWorkRef = (taskId: TaskId): string => `${KEPT_PREFIX}${taskId}`;
+export const KEPT_PREFIX = 'refs/10db/kept/';
+export const keptWorkRef = (taskId: TaskId): string => `${KEPT_PREFIX}${taskId}`;
 
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);

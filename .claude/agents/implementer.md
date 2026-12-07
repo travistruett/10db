@@ -1,6 +1,6 @@
 ---
 name: implementer
-description: Executes one task from a plan in docs/superpowers/plans/, test first, and commits it. Dispatch with the plan index path and the task's card.
+description: Executes one task from a plan in ~/Agents/notes/10db/plans/, test first, and commits it. Dispatch with the plan index path and the task's card.
 model: sonnet
 ---
 

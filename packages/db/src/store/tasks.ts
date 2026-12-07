@@ -81,7 +81,7 @@ import { criterionMarksOf, criterionMarksOfProject } from './criterion-marks';
 import { getBoardColumn, listBoardColumns } from './board-columns';
 import { checkTaskKinds, listKinds } from './kinds';
 import { dropPendingLinearPosts } from './linear-posts';
-import { isLocalCopy, queuedCopyBatchIds } from './local-copies';
+import { queuedCopyBatchIds } from './local-copies';
 import { getProposal } from './knowledge';
 import { getProject } from './projects';
 import type { DbReader, WriteContext } from './store';
@@ -966,6 +966,13 @@ export function dependenciesDone(db: DbReader, taskId: TaskId): boolean {
   return dependencyWaits(db, taskId).length === 0;
 }
 
+/**
+ * Why a dependency can't finish by itself: its latest run `failed`; the task or that run was `cancelled`;
+ * or it finished but its work will not reach the base (`unmerged`): its pull request closed without
+ * merging, or its batch was abandoned.
+ */
+export type PrerequisiteEnd = 'failed' | 'cancelled' | 'unmerged';
+
 /** A dependency that is not done yet, and why: the shape `dependencyWaits` answers. */
 export interface DependencyWait {
   readonly taskId: TaskId;
@@ -974,10 +981,18 @@ export interface DependencyWait {
   readonly landing: boolean;
   /** The copy's batch it waits to land, when `landing`. */
   readonly landingBatchId: BatchId | null;
-  /** Finished under pull-request delivery, with its work in a pull request that has not merged into the base. */
-  readonly merging: boolean;
-  /** The dependency can't finish by itself: the task or its latest run was cancelled, or that run failed. */
-  readonly ended: 'failed' | 'cancelled' | null;
+  /**
+   * Finished in a batch that is not a separate copy, with its work not on the base yet: `ship` while the
+   * batch has not shipped, `merge` while its pull request is open (or not read yet).
+   */
+  readonly merge: 'ship' | 'merge' | null;
+  /**
+   * The batch it waits to ship can't ship until this task is done: one of that batch's unfinished members
+   * waits on this task, directly or through other tasks. The wait never ends by itself.
+   */
+  readonly waitsForThis: boolean;
+  /** The dependency can't finish by itself, and why (`PrerequisiteEnd`). */
+  readonly ended: PrerequisiteEnd | null;
   /** Its latest run, when that run failed. */
   readonly failedRunId: WorkstreamId | null;
   /** The live card of its latest run when that run ended holding only its branch: the wait is on the answer. */
@@ -1010,7 +1025,8 @@ export function dependencyWaits(db: DbReader, taskId: TaskId): DependencyWait[] 
       title,
       landing: false,
       landingBatchId: null,
-      merging: false,
+      merge: null,
+      waitsForThis: false,
       failedRunId: null,
       heldOn: null,
       heldRunId: null,
@@ -1023,10 +1039,19 @@ export function dependencyWaits(db: DbReader, taskId: TaskId): DependencyWait[] 
           return [];
         case 'landing':
           return [{ ...base, landing: true, landingBatchId: left.batchId, ended: null }];
-        case 'merging':
-          return [{ ...base, merging: true, ended: null }];
+        case 'ship':
+          return [
+            {
+              ...base,
+              merge: 'ship',
+              waitsForThis: batchWaitsOn(db, left.batchId, taskId),
+              ended: null,
+            },
+          ];
+        case 'merge':
+          return [{ ...base, merge: 'merge', ended: null }];
         case 'unmerged':
-          return [{ ...base, ended: 'failed' }];
+          return [{ ...base, ended: 'unmerged' }];
       }
     }
     if (mergedDespiteFailure(db, id)) return [];
@@ -1049,8 +1074,10 @@ type DoneWorkLeft =
   | { readonly kind: 'landed' }
   /** A separate copy that has not landed on the local base. */
   | { readonly kind: 'landing'; readonly batchId: BatchId }
-  /** A pull request that has not merged yet (or a batch that has not opened one). */
-  | { readonly kind: 'merging' }
+  /** A batch that has not shipped. */
+  | { readonly kind: 'ship'; readonly batchId: BatchId }
+  /** A pull request that has not merged yet, or whose state has not been read. */
+  | { readonly kind: 'merge' }
   /** A pull request closed without merging, or a batch abandoned: the work reaches the base only if the builder acts. */
   | { readonly kind: 'unmerged' };
 
@@ -1058,18 +1085,19 @@ type DoneWorkLeft =
 interface DoneRunFacts {
   readonly batchId: BatchId | null;
   readonly batchState: BatchState | null;
+  readonly prUrl: string | null;
   readonly prState: PullRequestState | null;
-  readonly localCopy: boolean;
-  /** The delivery of the batch's project; null with no batch. */
-  readonly delivery: Delivery | null;
+  /** The batch's local copy journal row, when the batch is a separate copy. */
+  readonly copy: BatchId | null;
 }
 
 /**
- * Where a finished task's latest run left its work. A batch that is the dependent's own
- * (`dependentBatchId`) leaves nothing to wait for: the dependency's work is already on its branch and
- * the batch lands them together. A separate copy lands when it ships. Under pull-request delivery the
- * work is on the base only once its pull request has merged; a batch closed with no commits beyond the
- * base left nothing out. Direct delivery with no copy works on the base itself.
+ * Where a finished task's latest run left its work, read from its batch alone. A batch that is the
+ * dependent's own (`dependentBatchId`) leaves nothing to wait for: the dependency's work is already on
+ * its branch and the batch lands them together. A separate copy lands when it ships. Any other batch's
+ * work is on the base once it shipped with no pull request (it landed locally, as a pass's batch does at
+ * its close) or its pull request merged; a batch closed with no commits beyond the base left nothing
+ * out. A run with no batch worked on the base itself.
  */
 function doneWorkLeftOf(
   run: DoneRunFacts | undefined,
@@ -1077,24 +1105,23 @@ function doneWorkLeftOf(
 ): DoneWorkLeft {
   if (run?.batchId == null || run.batchId === dependentBatchId || run.batchState === null)
     return { kind: 'landed' };
-  if (run.localCopy)
+  if (run.copy !== null)
     return run.batchState === BatchState.Shipped
       ? { kind: 'landed' }
       : { kind: 'landing', batchId: run.batchId };
-  if (run.delivery !== Delivery.PullRequest) return { kind: 'landed' };
   switch (run.batchState) {
     case BatchState.Closed:
       return { kind: 'landed' };
     case BatchState.Abandoned:
       return { kind: 'unmerged' };
     case BatchState.Shipped:
-      if (run.prState === PullRequestState.Merged) return { kind: 'landed' };
-      return run.prState === PullRequestState.Closed ? { kind: 'unmerged' } : { kind: 'merging' };
+      if (run.prUrl === null || run.prState === PullRequestState.Merged) return { kind: 'landed' };
+      return run.prState === PullRequestState.Closed ? { kind: 'unmerged' } : { kind: 'merge' };
     case BatchState.Cutting:
     case BatchState.Open:
     case BatchState.Shipping:
     case BatchState.Failed:
-      return { kind: 'merging' };
+      return { kind: 'ship', batchId: run.batchId };
   }
 }
 
@@ -1107,23 +1134,48 @@ function doneWorkLeft(
     .select({
       batchId: schema.workstreams.batchId,
       batchState: schema.batches.state,
+      prUrl: schema.batches.prUrl,
       prState: schema.batches.prState,
-      delivery: schema.projects.delivery,
+      copy: schema.localCopies.batchId,
     })
     .from(schema.workstreams)
     .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
-    .leftJoin(schema.projects, eq(schema.projects.id, schema.batches.projectId))
+    .leftJoin(schema.localCopies, eq(schema.localCopies.batchId, schema.workstreams.batchId))
     .where(eq(schema.workstreams.taskId, taskId))
     .orderBy(desc(schema.workstreams.createdAt), desc(schema.workstreams.id))
     .limit(1)
     .get();
-  return doneWorkLeftOf(
-    latest && {
-      ...latest,
-      localCopy: latest.batchId !== null && isLocalCopy(db, latest.batchId),
-    },
-    dependentBatchId,
-  );
+  return doneWorkLeftOf(latest, dependentBatchId);
+}
+
+/**
+ * Whether an unfinished member of the batch waits on the task, directly or through other tasks. A batch
+ * ships only once every member has settled, so a task that waits for that batch to ship while such a
+ * member waits on it waits for itself.
+ */
+function batchWaitsOn(db: DbReader, batchId: BatchId, taskId: TaskId): boolean {
+  const members = new Map<TaskId, WorkstreamState>();
+  for (const run of db
+    .select({ taskId: schema.workstreams.taskId, state: schema.workstreams.state })
+    .from(schema.workstreams)
+    .where(eq(schema.workstreams.batchId, batchId))
+    .orderBy(asc(schema.workstreams.createdAt), asc(schema.workstreams.id))
+    .all())
+    members.set(run.taskId, run.state);
+  const waiting = [...members].filter(([, state]) => !isTerminal(state)).map(([id]) => id);
+  if (waiting.length === 0) return false;
+  const reached = db.all(sql`
+    WITH RECURSIVE reach(id) AS (
+      SELECT depends_on_id FROM task_deps WHERE task_id IN (${sql.join(
+        waiting.map((id) => sql`${id}`),
+        sql`, `,
+      )})
+      UNION
+      SELECT task_deps.depends_on_id FROM task_deps JOIN reach ON task_deps.task_id = reach.id
+    )
+    SELECT id FROM reach WHERE id = ${taskId} LIMIT 1
+  `);
+  return reached.length > 0;
 }
 
 /** Whether the task's latest run failed but shipped anyway, and its pull request has merged. */
@@ -1485,10 +1537,7 @@ function projectTaskFacts(
   const dependencyDone = (dependencyId: TaskId, dependentBatch: BatchId | null): boolean => {
     const latest = latestOf.get(dependencyId);
     if (statusOf.get(dependencyId) === TaskStatus.Done)
-      return (
-        doneWorkLeftOf(latest && { ...latest, localCopy: latest.copy !== null }, dependentBatch)
-          .kind === 'landed'
-      );
+      return doneWorkLeftOf(latest, dependentBatch).kind === 'landed';
     return (
       latest?.state === WorkstreamState.Failed &&
       latest.batchState === BatchState.Shipped &&
@@ -1549,12 +1598,10 @@ function projectLatestRuns(db: DbReader, projectId: ProjectId) {
       taskId: schema.workstreams.taskId,
       batchId: schema.workstreams.batchId,
       copy: schema.localCopies.batchId,
-      delivery: schema.projects.delivery,
     })
     .from(schema.workstreams)
     .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
     .leftJoin(schema.localCopies, eq(schema.localCopies.batchId, schema.workstreams.batchId))
-    .leftJoin(schema.projects, eq(schema.projects.id, schema.batches.projectId))
     .where(
       and(
         inArray(schema.workstreams.taskId, projectTaskIds(db, projectId)),

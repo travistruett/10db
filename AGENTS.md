@@ -73,14 +73,19 @@ A local macOS control plane that runs Claude Code sessions as a software factory
 - **A plan is sized first, by what its code touches.** A Feature milestone's plan is one page (brief, sizes, the
   parts and their tests) built by one implementer end to end; a plan longer than its code is cut.
 - **A Core milestone's plan is an index plus one card per task** (security, permissions, data loss, git,
-  recovery; 10db's Careful and Critical). The index (`docs/superpowers/plans/<date>-<name>.md`) holds the
+  recovery; 10db's Careful and Critical). The index (`~/Agents/notes/10db/plans/<date>-<name>.md`) holds the
   brief, Global Constraints, provider parity, Interfaces, the state table, the tracks and one line per task.
-  Each task is a card (`docs/superpowers/plans/<date>-<name>/task-<n>.md`) an implementer can work from alone: its
+  Each task is a card (`~/Agents/notes/10db/plans/<date>-<name>/task-<n>.md`) an implementer can work from alone: its
   files, the Interfaces signatures it implements or calls (quoted exactly), the state-table rows it handles (as
   design, not a test list), the tests it adds (only those `.claude/rules/testing.md` allows, often none), and the
   spec sections it implements, named by heading rather than restated. An implementer reads the
   index's brief and Global Constraints and its card, not the whole plan or spec, so a fresh one starts in
   minutes and a heavy track can run one implementer per card.
+- **Plans live outside the repository**, in the builder's notes (`~/Agents/notes/10db/plans/`), never in a commit
+  (`docs/architecture/decisions/2026-12-07-plans-live-outside-the-repository.md`):
+  - a fresh worktree has no copy, so a brief names each plan file by its absolute path;
+  - what outlives a plan goes in a decision, the module's `AGENTS.md` or the pull request;
+  - specs and decisions stay in the repository.
 - **A branch generates its migrations last**, after its final merge of `main`, and only one open pull request
   adds migrations at a time. Two branches that both number migrations renumber each other at every landing.
 - Done means the pull request's CI is green. While working, an agent or a person runs the tests that relate to
