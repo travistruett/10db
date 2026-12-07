@@ -384,13 +384,13 @@ describe('migrating a database that holds Review cards', () => {
 describe('migrating a database that has a gate command and evidence', () => {
   const AT = '2026-10-21T12:00:00.000Z';
 
-  /** Every migration through the last one that still had `projects.provider`, whatever later ones add. */
-  function allButLast(): string {
+  /** Every migration before 0169, which still had `projects.provider`, whatever later ones add. */
+  function migrationsBeforeCiFixKind(): string {
     return migrationsBefore(dir, '0169_ci_fix_kind');
   }
 
   it('keeps the rows that point at a project and an evidence row', () => {
-    migrateDatabase(db, allButLast());
+    migrateDatabase(db, migrationsBeforeCiFixKind());
     const run = (sql: string, ...args: string[]): void => {
       db.$client.prepare(sql).run(...args);
     };

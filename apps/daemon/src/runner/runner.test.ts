@@ -2973,7 +2973,7 @@ describe('moving accounts', () => {
     // The implementer's skills are in the briefing itself, as a Codex lane loads no plugin.
     expect(codex).toContain(readSkillBody('test-first') ?? 'missing');
     expect(claude).not.toContain(readSkillBody('test-first') ?? 'missing');
-    // The project's own provider is not what the briefing follows.
+    // The project's own record is not what the briefing follows.
     expect(getProject(engine.store.db, engine.project.id).harnesses).toEqual(
       engine.project.harnesses,
     );

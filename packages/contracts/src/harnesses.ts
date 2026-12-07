@@ -78,8 +78,10 @@ export const HARNESS_RULES = {
 /** The kind's allowed harnesses in table order; the first is its default. */
 export function harnessesOf(kind: SupportedAccountKind): readonly Provider[] {
   const row: Readonly<Record<Provider, HarnessRule>> = HARNESS_RULES[kind];
-  // Object.keys of a Provider-keyed record is its keys, in the table's order.
-  return (Object.keys(row) as Provider[]).filter((harness) => row[harness].allowed);
+  const order = Object.keys(row);
+  return Object.values(Provider)
+    .filter((harness) => row[harness].allowed)
+    .sort((a, b) => order.indexOf(a) - order.indexOf(b));
 }
 
 export function harnessRule(kind: SupportedAccountKind, harness: Provider): HarnessRule {

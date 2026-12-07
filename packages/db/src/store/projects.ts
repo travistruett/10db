@@ -183,8 +183,21 @@ export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDt
 /** A stored icon that no longer reads as one shows the initials rather than stopping the list. */
 const StoredIcon = ProjectIcon.nullable().catch(null);
 
-/** A stored map that no longer reads as one falls back to every account's default rather than stopping the list. */
-const StoredHarnesses = ProjectHarnesses.catch({});
+/**
+ * A stored map read entry by entry: one a later or earlier release wrote and this one can't read is left out,
+ * and the rest stay, so the next save doesn't erase them.
+ */
+const StoredHarnesses = z
+  .record(z.string(), z.unknown())
+  .catch({})
+  .transform((raw): ProjectHarnesses => {
+    const kept: ProjectHarnesses = {};
+    for (const [account, harness] of Object.entries(raw)) {
+      const entry = ProjectHarnesses.safeParse({ [account]: harness });
+      if (entry.success) Object.assign(kept, entry.data);
+    }
+    return kept;
+  });
 
 /** A project that declared no guest adapter reads with the defaults. */
 export function toProjectDto(row: typeof schema.projects.$inferSelect): ProjectDto {
