@@ -599,6 +599,13 @@ const DEPS_RULE =
   'To add or change a dependency, edit the package.json with an exact version (no ^, ~ or range), then call install_dependencies: 10db resolves it, writes pnpm-lock.yaml and installs, outside your sandbox. Never run pnpm add or pnpm install yourself, which your sandbox cannot do and which can leave the copy’s node_modules broken. Commit the manifests and the lockfile afterwards.';
 
 /**
+ * A lane's sandbox can't merge, so one that needs what landed on its base is told the tool that does;
+ * otherwise it asks the builder to merge and waits.
+ */
+const BASE_RULE =
+  'When you need work that landed on the base after your copy was cut (a CI fix, a prerequisite, a changed API), call mcp__10db__merge_base: 10db merges the base into your copy and answers merged, up to date or the conflicted files for you to resolve. Never run git merge or pull, and never ask the builder to merge it.';
+
+/**
  * The rule bullets an indexed brief leaves out, because a tool's refusal already says what to do
  * instead. A Codex lane keeps them: no check yet shows that Codex hands a hook's deny reason to the model.
  */
@@ -608,6 +615,7 @@ const RULES = [
   CLAIMS_RULE,
   COMMIT_ONLY_RULE,
   DEPS_RULE,
+  BASE_RULE,
   'Before you end your turn, commit every change in your claims through mcp__10db__commit. A step that ends with changes uncommitted is sent back to you, and no gate runs on it.',
   'When a decision is not yours to make, ask with ask_human (or your question tool). Record routine engineering decisions with record_decision.',
   'If you depart from the plan or a principle, call report_deviation with your reason.',

@@ -206,6 +206,11 @@ export interface BeforeGateOptions {
    * the batch, since no gate note will say that the lane started without the base's newer commits.
    */
   readonly atLaunch?: true;
+  /**
+   * A lane asked mid-session (`lane-base-merge.ts`) and is told what happened by the call's answer,
+   * so no Inbox card is raised about the base; the next gate raises what still stands.
+   */
+  readonly forLane?: true;
   /** The caller says on a card of its own that a migration was lost, as the shipping gate's failure does. */
   readonly raisesUncarried?: true;
   /**
@@ -1018,7 +1023,8 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
       if (
         options.forPullRequest !== true &&
         options.raisesUncarried !== true &&
-        options.standingOnly !== true
+        options.standingOnly !== true &&
+        options.forLane !== true
       )
         offerClear(batch, path);
       showUnreadable(batch, notice);

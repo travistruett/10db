@@ -258,6 +258,7 @@ import {
   createBaseUpdates,
   createDependencyChanges,
   type DependencyChanges,
+  createLaneBaseMerges,
   createMigrationsBase,
   createBatchCardAnswers,
   createBranchCardAnswers,
@@ -2231,6 +2232,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const baseUpdates = createBaseUpdates(delivery);
   // Before a task gets the migrations hazard, from request_claim or at its start.
   const migrationsBase = createMigrationsBase(delivery, baseUpdates);
+  // A lane's own ask for its base (merge_base), merged in the batch's turn too.
+  const laneBaseMerges = createLaneBaseMerges(delivery, baseUpdates);
   // A lane's dependency change, installed in the batch's turn by the daemon (install_dependencies).
   const installedChanges = createDependencyChanges(delivery, baseUpdates);
   // A served app of the pass's copy reads what the install changed: it starts again once an install lands.
@@ -5125,6 +5128,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         createdRunner.deliverMessage(taskId, messageId, { redo: false }),
       migrationsBase,
       dependencyChanges,
+      laneBaseMerges,
       startPrerequisite: (taskId) => {
         startOnItsOwn(taskId, 'prerequisite of a waiting task');
       },
