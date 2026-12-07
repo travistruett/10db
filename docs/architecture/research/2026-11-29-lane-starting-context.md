@@ -63,9 +63,9 @@ false` in the lane's settings). Your `~/.claude/CLAUDE.md` `@` line stays unexpa
   - **Still owed:** the same run with `--days 7` (the command under "Needed from you"), which only the
     builder's login can make. Until it runs, the edit steps keep EnterPlanMode, ExitPlanMode and
     NotebookEdit (see "Built-in tools a lane starts without").
-  - **Codex lanes are unchanged:** Codex ignores `disallowedTools`, so a Codex lane keeps its full tool set,
+  - **Codex lanes are unchanged:** Codex ignores `disallowedTools`, so a Codex lane keeps its built-in tools,
     gets none of this saving and has no per-step tool limit. The guard, the sandbox and the broker refuse
-    what they refused before. The follow-up that gives Codex a smaller tool set already covers it.
+    what they refused before. Its MCP tools are another matter: Codex defers them itself ("Each provider").
 - **Measured after #1088, #1091 and #1096** (plan login, claude-opus-5-5, 2026-11-30; the tables below).
   - **A lane's first response's input is 36,524 tokens**, by Claude Code's own count. The goal's 35k is about 1.5k
     away.
@@ -580,9 +580,28 @@ added or the pin moves; the pin can drop it by moving to 2.1.304.
   Bedrock lane-start table is the measurement that its first call is within 2k of the plan's. Where a model
   has no tool search the lane runs as before this change, with every tool in full, and the note in the
   brief names none of that: it is Claude Code's behaviour.
-- **ChatGPT/Codex plan.** Codex ignores `_meta` and has no tool deferral, so every 10db tool loads in full,
-  as before: the cut of 7,130 tokens does not reach a Codex lane. A follow-up closes that by giving Codex a
-  smaller tool set for lanes. The brief's shorter left-out text applies to every provider.
+- **ChatGPT/Codex plan.** Codex ignores `_meta` and defers MCP tools by itself, all of them, 10db's six
+  included. A lane on a model in Codex's catalog starts with no 10db tool schema and looks a tool up when it
+  needs one, so 10db gives Codex no smaller set
+  (`decisions/2026-12-06-10db-leaves-codex-tool-deferral-to-codex.md`). The brief's shorter left-out text
+  applies to every provider.
+- **OpenRouter** (runs on Codex). An OpenAI model is deferred the same way. A model Codex's catalog does not
+  list gets every 10db tool in full: it lacks the saving, and a follow-up task covers it.
+- **How the Codex lines were measured** (2026-12-06). The pinned Codex 0.174.0 ran `codex exec` against a
+  local fake Responses endpoint and a fake `10db` MCP server with 11 tools, and the first request was read.
+
+  | Provider and model                              | 10db tools in the first request | How the lane gets one |
+  | ----------------------------------------------- | ------------------------------: | --------------------- |
+  | OpenAI, `gpt-5.5`                               |                         0 of 11 | `tool_search`         |
+  | OpenAI, `gpt-6.2-sol` (Code Mode)               |                         0 of 11 | `ALL_TOOLS`           |
+  | OpenRouter, `openai/gpt-5.5`                    |                         0 of 11 | `tool_search`         |
+  | OpenRouter, `openai/gpt-6.2-sol`                |                         0 of 11 | `ALL_TOOLS`           |
+  | OpenRouter, `deepseek/deepseek-v4`, Qwen3 Coder |                        11 of 11 | loaded                |
+
+  The OpenAI rows used an API key, not a ChatGPT sign-in, so a model list the sign-in fetches was not tested.
+  No tokens were counted. 10db adopts later Codex releases of the same major by itself, so these lines hold
+  for 0.174.0 only.
+
 - **Auto memory.** Claude Code only. Codex has none, so a Codex lane loads nothing of the kind.
 - **Built-ins a lane starts without.** Claude plan and Claude through Bedrock or an API key: applies, the
   same set. ChatGPT/Codex plan: Codex ignores Claude's tool options, so a Codex lane keeps its whole tool

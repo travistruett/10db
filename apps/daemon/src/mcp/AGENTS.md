@@ -34,7 +34,9 @@
   `sessions/lane-tool-search.ts`: Claude Code's default is on for the plan, an API key and Bedrock, but only
   from 2.1.304 behind a gateway, so a lane says it outright), except for a model with no tool search, Foundry, the
   experimental betas off, or a variable the builder set; where it is off everything loads. Codex ignores
-  `_meta` and loads every tool.
+  `_meta` and defers every tool itself, the set's too, for a model in its catalog; for any other model it
+  loads them all. 10db filters no tools for Codex
+  (`docs/architecture/decisions/2026-12-06-10db-leaves-codex-tool-deferral-to-codex.md`).
 - `keep_context { reason, opId }` is a deferred lane tool; only the band's firm nudge names it. The runner
   answers (`McpDeps.keepContext`); a refusal is an answer (`kept: false`), never an error. `commit` (a new
   commit, outside a pass) and a plan-first build step's `complete_step` tell the runner through
