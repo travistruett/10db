@@ -11,7 +11,7 @@ const key = (projectId: ProjectId): string => `proposals.smallLimit.${projectId}
 /**
  * The size, in characters of title and body, up to which a lane's new-task proposal with no risk tag
  * is filed to the Icebox without a card. The default until the builder sets one; zero is a real value
- * and sends every proposal to the Inbox.
+ * and sends every proposal but a prerequisite, which no limit holds, to the Inbox.
  */
 export function getSmallProposalLimit(db: DbReader, projectId: ProjectId): number {
   const value = getAppSetting(db, key(projectId));

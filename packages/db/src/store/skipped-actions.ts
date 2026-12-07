@@ -17,6 +17,7 @@ import {
 } from '@10db/contracts';
 import { and, asc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm';
 import * as schema from '../schema';
+import { batchesInCopy } from './batch-copy';
 import type { DbReader, WriteContext } from './store';
 
 // Trust line §5: what an unattended lane skipped, one row per call in a run, and the
@@ -179,6 +180,7 @@ export interface DoubtSkip {
  * oldest first: the calls a precedent could have answered. A skip is the project's through its run.
  */
 export function listDoubtSkips(db: DbReader, projectId: ProjectId, since: string): DoubtSkip[] {
+  const inCopy = batchesInCopy(db);
   return db
     .select({
       id: schema.skippedActions.id,
@@ -187,12 +189,11 @@ export function listDoubtSkips(db: DbReader, projectId: ProjectId, since: string
       limitName: schema.skippedActions.limitName,
       workstreamId: schema.workstreams.id,
       taskId: schema.workstreams.taskId,
-      copy: schema.localCopies.batchId,
+      batchId: schema.workstreams.batchId,
       createdAt: schema.skippedActions.createdAt,
     })
     .from(schema.skippedActions)
     .innerJoin(schema.workstreams, eq(schema.workstreams.id, schema.skippedActions.workstreamId))
-    .leftJoin(schema.localCopies, eq(schema.localCopies.batchId, schema.workstreams.batchId))
     .where(
       and(
         eq(schema.workstreams.projectId, projectId),
@@ -216,7 +217,7 @@ export function listDoubtSkips(db: DbReader, projectId: ProjectId, since: string
               limitName: row.limitName,
               workstreamId: row.workstreamId,
               taskId: row.taskId,
-              inCopy: row.copy !== null,
+              inCopy: inCopy(row.batchId),
               createdAt: row.createdAt,
             },
           ],
