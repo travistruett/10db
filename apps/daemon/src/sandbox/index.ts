@@ -22,6 +22,15 @@ export {
   type ComposeStack,
 } from './compose-stacks';
 export { keepStacks, recordedStacks, recordStacks } from './compose-stack-marks';
+export {
+  ContainerStart,
+  copyContainers,
+  keepParked,
+  parkedContainers,
+  socketParkEngine,
+  type ParkedContainer,
+  type ParkEngine,
+} from './parked-containers';
 export { ContainerEngineError, distinctSockets, engineCall } from './engine-call';
 export { packageCacheEnv } from './package-cache';
 export { createLaneEnvFile, removeLaneEnvFile } from './env-file';

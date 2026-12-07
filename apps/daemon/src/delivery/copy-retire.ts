@@ -24,6 +24,7 @@ import { worktreeOffer, type Card } from './cards';
 import { projectAtCheckout } from './checkout';
 import { withdraw, raise, type DeliveryContext } from './context';
 import { teardownRef } from './copy-refs';
+import { stopCopyStack, wakeCopyStack } from './copy-stack-park';
 import { clearShipCheck } from './gate-fix';
 import { writeCopy as writePassCopy } from './pass-copy-write';
 import { removeScratch, SCRATCH_PREFIX } from './scratch-gate';
@@ -291,6 +292,7 @@ async function runTeardown(
   const main = project.repoPath;
   const branch = `${SCRATCH_PREFIX}teardown-${batch.id.slice(-6)}`;
   const path = worktreePathFor(madeWorktreeRoot(ctx.worktreeRoot), project, branch);
+  let woke = false;
   try {
     await removeScratch(ctx, main, branch, path);
     await ctx.git.addWorktree({
@@ -300,6 +302,8 @@ async function runTeardown(
       startPoint: copy.teardownSha,
       lockReason: worktreeLockReason(batch.id),
     });
+    // A teardown may run a command inside the copy's containers, which a failed check stopped.
+    woke = await wakeCopyStack(ctx, batch.id, signal);
     const result = await ctx.copyTeardown.run({
       project: projectAtCheckout(project, path),
       batchId: batch.id,
@@ -332,5 +336,7 @@ async function runTeardown(
         'copy teardown worktree not removed',
       );
     });
+    // What was started only for the teardown, and it left up, is stopped again.
+    if (woke && batch.worktreePath !== null) await stopCopyStack(ctx, batch.id, batch.worktreePath);
   }
 }

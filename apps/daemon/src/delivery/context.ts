@@ -7,7 +7,7 @@ import type { Git, NetworkCall } from '../git';
 import type { Gh, GhCall } from '../github';
 import { flagCard, postNotice, rewordCard, withdrawCard, type InboxService } from '../inbox';
 import type { Logger } from '../log';
-import type { ComposeEngine } from '../sandbox';
+import type { ComposeEngine, ParkEngine } from '../sandbox';
 import type { Card, DeliveryNotice } from './cards';
 import type { CopyTeardown } from './copy-teardown-run';
 import type { DevMigrate } from './dev-migrate';
@@ -71,6 +71,11 @@ export interface DeliveryContext {
    * nothing (a daemon without Docker, and delivery tests).
    */
   readonly composeEngine?: ComposeEngine | undefined;
+  /**
+   * The engines a failed copy's containers are stopped and started again through; none leaves them
+   * (a daemon without Docker, and most delivery tests).
+   */
+  readonly copyContainers?: ParkEngine | undefined;
   /** Runs a retiring local copy's pinned teardown command. */
   readonly copyTeardown: CopyTeardown;
   /**
