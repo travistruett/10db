@@ -6,7 +6,15 @@ import {
   TaskStatus,
   WORKSTREAM_FAILED_TITLE_PREFIX,
 } from '@10db/contracts';
-import { createTestStore, listInbox, recordSkip, schema, setTaskStatus } from '@10db/db';
+import {
+  createTestStore,
+  insertSession,
+  listInbox,
+  recordDoubtBlocked,
+  recordSkip,
+  schema,
+  setTaskStatus,
+} from '@10db/db';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { seedWorkstream } from '../../test/fixtures';
@@ -81,6 +89,55 @@ describe('the skipped-calls item of a run', () => {
     });
     // A done task's calls nobody ran are in its drawer, which offers Run These Now.
     expect(closeFinishedSkippedCards(world.store.db, inbox)).toBe(1);
+    expect(listInbox(world.store.db, { states: [InboxState.Open] })).toEqual([]);
+  });
+
+  it('leaves no card open on a finished task when a doubt its lane needed has nothing to run', async () => {
+    const world = createTestStore();
+    close = world.close;
+    const state = createStateStore(world.store, createEventBus());
+    const inbox = createInboxService({ state, onParkedAnswer: () => undefined });
+    const { task, workstream } = seedWorkstream(world.store);
+    world.store.write((ctx) => {
+      ctx.tx
+        .update(schema.workstreams)
+        .set({ state: 'DONE' })
+        .where(eq(schema.workstreams.id, workstream.id))
+        .run();
+      setTaskStatus(ctx, task.id, TaskStatus.Done);
+      const session = insertSession(ctx, {
+        workstreamId: workstream.id,
+        provider: 'claude',
+        model: 'sonnet',
+        effort: 'medium',
+        mode: 'managed',
+        mcpTokenHash: 'doubt',
+      });
+      recordSkip(ctx, {
+        workstreamId: workstream.id,
+        sessionId: session.id,
+        toolName: 'Bash',
+        toolUseId: 'toolu_1',
+        callKey: 'call-1',
+        summary: 'a command too long to show',
+        summaryCut: true,
+        kind: SkipKind.Classifier,
+        limit: null,
+        reason: "10db's judge wasn't sure",
+        source: SkipSource.Guard,
+      });
+      recordDoubtBlocked(ctx, { workstreamId: workstream.id, sessionId: session.id, reason: 'x' });
+    });
+
+    await raiseSkippedCard(
+      {
+        state,
+        git: { head: () => Promise.resolve('abc'), changedFilesSince: () => Promise.resolve([]) },
+        log: silentLogger,
+      },
+      workstream.id,
+    );
+
     expect(listInbox(world.store.db, { states: [InboxState.Open] })).toEqual([]);
   });
 });
