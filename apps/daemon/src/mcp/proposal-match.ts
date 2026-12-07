@@ -19,14 +19,16 @@ import { fenced, type Judge } from '../judge';
 import type { Logger } from '../log';
 import { wordOverlap } from './word-overlap';
 
-/** What a lane's new-task proposal repeats, as the judge was sure enough to say. */
+/**
+ * What a lane's new-task proposal repeats. `callId` is null when no judge was asked: the title showed it
+ * (`title-repeat.ts`), or the proposal named the owner's lane branch.
+ */
 export type ProposalRepeat =
-  /** `callId` is null when no judge was asked: the proposal named the owner's lane branch. */
   | { readonly kind: 'task'; readonly taskId: TaskId; readonly callId: JudgeCallId | null }
   | {
       readonly kind: 'proposal';
       readonly proposalId: ProposalId;
-      readonly callId: JudgeCallId;
+      readonly callId: JudgeCallId | null;
     }
   /** An earlier proposal of the same task that the builder turned down, asked for again. */
   | {
