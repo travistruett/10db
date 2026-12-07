@@ -1,5 +1,6 @@
 import type { ReportWindowKind } from '@10db/contracts';
 import { ReportDto, ReportReadDto } from '@10db/contracts';
+import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { readJson } from './client';
 import { useDaemon } from './provider';
@@ -19,7 +20,10 @@ export function useReport(window: ReportWindowKind) {
   });
 }
 
-/** Marks the Report read as of now: the since-read window starts again. */
+/**
+ * Marks the Report read up to `until`: the since-read window starts again. It is sent as the builder leaves the
+ * Report, so its outcome is told by a notification, which outlives the view.
+ */
 export function useMarkReportRead() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
@@ -27,6 +31,15 @@ export function useMarkReportRead() {
     // The window's own end, so what landed while the Report was open stays unread.
     mutationFn: async (until: string) =>
       readJson(await client.report.read.$post({ json: { until } }), ReportReadDto),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: reportKeys.all }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: reportKeys.all });
+    },
+    onError: (failure) => {
+      notifications.show({
+        color: 'red',
+        title: "Couldn't mark the Report read",
+        message: failure.message,
+      });
+    },
   });
 }
