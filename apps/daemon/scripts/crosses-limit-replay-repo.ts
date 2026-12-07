@@ -16,7 +16,11 @@ IN_COPY := $(TENDB_COPY_ID)
 ENV_FILE_TARGET := .env
 ARGS ?=
 
-.PHONY: up migration migrate api-client db-prepare t
+.PHONY: up migration migrate api-client db-prepare t test-frontend-e2e
+
+# Runs the browser tests, or those ARGS names, against this checkout's own stack, with the dev config.
+test-frontend-e2e: $(ENV_FILE_TARGET)
+\t$(COMPOSE) --env-file .env run --rm frontend pnpm exec playwright test $(ARGS)
 
 # Writes the dev config from its example the first time.
 .env:
