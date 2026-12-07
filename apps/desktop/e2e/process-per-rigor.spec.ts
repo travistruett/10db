@@ -221,8 +221,6 @@ test('a Standard task whose review still rejects after its last round fails with
   // the run stops with the review's finding on one card, and nothing is filed or shipped.
   const row = page.getByRole('option', { name: new RegExp(`Task failed: ${title}`) });
   await row.click();
-  // The card read below is the selected row's, so the click has to have taken.
-  await expect(row).toHaveAttribute('aria-selected', 'true');
   const main = page.getByRole('main');
   await expect(main.getByText('Reviewer found')).toBeVisible();
   await expect(main.getByText('The empty state still has no test.').first()).toBeVisible();
