@@ -48,7 +48,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   (Act, Try, Watch: a dot in the verdict's colour, Try's a ring, the name, "· N" and a dim gloss; a group with no rows is skipped;
   rows carry no tag and Act titles are bright at weight 500). Filtered items fold into one footer button (`aria-expanded`,
   "Show N filtered" with the reasons counted); it opens them in place under a "Filtered · N" header and becomes "Hide filtered".
-  `report-body.tsx` keeps that open state per report, collapsed unless a link's hash names a filtered item. There are no filter chips.
+  `report-body.tsx` keeps that open state per report, collapsed until the footer is pressed. There are no filter chips.
   `finding-drawer.tsx` opens one item at a time and steps through the list as shown, Act, Try, Watch, then the filtered rows
   only while they are open (J and K, never under a dialog); folding the filtered rows closes a drawer open on one.
   A finding reads as `finding-body.tsx`'s document (what changed, where it touches, trade-offs side by side, the next step as a callout, sources

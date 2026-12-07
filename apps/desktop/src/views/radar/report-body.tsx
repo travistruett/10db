@@ -45,17 +45,14 @@ export function ReportBody({
   readonly onOpenRecord: (record: RecordRef, label: string) => void;
 }): ReactNode {
   const items = reportItems(run, findings);
-  // Filtered rows are folded away until asked for; a link to one opens them.
-  const [filteredShown, setFilteredShown] = useState(hashed?.startsWith('aside-') ?? false);
+  // Filtered rows are folded away until asked for.
+  const [filteredShown, setFilteredShown] = useState(false);
   const [openId, setOpenId] = useState<string | null>(hashed);
   // A link to another finding opens it.
   const [linked, setLinked] = useState(hashed);
   if (hashed !== linked) {
     setLinked(hashed);
-    if (hashed !== null) {
-      setOpenId(hashed);
-      if (hashed.startsWith('aside-')) setFilteredShown(true);
-    }
+    if (hashed !== null) setOpenId(hashed);
   }
   // The drawer walks the list as shown: Act, Try, Watch, then the filtered rows only while they are open.
   const shown = filteredShown ? items : items.filter((item) => item.kind !== 'aside');

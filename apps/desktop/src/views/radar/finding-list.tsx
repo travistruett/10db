@@ -191,10 +191,12 @@ export function FindingList({
             type="button"
             className={classes['footer']}
             aria-expanded={filteredShown}
+            data-keeps-drawer
             onClick={onToggleFiltered}
           >
             <span className={classes['toggle']}>
               {filteredShown ? 'Hide filtered' : `Show ${String(filtered.length)} filtered`}
+              {filteredShown ? null : <IconChevronRight size={12} stroke={1.5} aria-hidden />}
             </span>
             {filteredShown ? null : (
               <span className={classes['summary']}>{`· ${reasonSummary(filtered)}`}</span>

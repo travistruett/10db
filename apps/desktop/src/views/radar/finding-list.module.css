@@ -121,6 +121,9 @@
 }
 
 .toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   color: var(--mantine-color-anchor);
 }
 
