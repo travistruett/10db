@@ -231,7 +231,11 @@ export function createAccountService(deps: {
             accountConfigDir(
               root,
               id,
-              harnessOf({ kind: input.kind, settings: 'settings' in input ? input.settings : {} }),
+              requireHarness({
+                kind: input.kind,
+                label: input.label,
+                settings: 'settings' in input ? input.settings : {},
+              }),
             ),
         });
         // Every created account, keyed kinds too, gets one. Inside the transaction: a directory that

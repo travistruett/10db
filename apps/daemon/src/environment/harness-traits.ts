@@ -1,13 +1,15 @@
-import { Provider, ToolName } from '@10db/contracts';
-import type { AgentTool } from '../environment';
+import { Provider } from '@10db/contracts';
+import { AgentTool } from './agent-pins';
+import { OPENROUTER_KEY_VAR } from './launch-vars';
 
 /**
  * How a harness behaves, where the difference is data. Code that differs is an exhaustive switch over
- * `Provider`, or a method on the adapter. Every field has a value for each harness; nothing else in the
- * daemon compares a harness with `Provider.Claude` or `Provider.Codex`.
+ * `Provider`, or a method on the adapter. Every field has a value for each harness. The rule: outside the
+ * single-harness adapter files, a harness is never compared with `Provider.Claude` or `Provider.Codex`; code
+ * reads a trait or switches exhaustively (enforced by lint).
  */
 export interface HarnessTraits {
-  /** The CLI 10db pins and runs (environment/agent-pins.ts); `ToolName` holds the same two values. */
+  /** The CLI 10db pins and runs (environment/agent-pins.ts). */
   readonly tool: AgentTool;
   /** The env var naming the agent's config dir, its default under $HOME, and the folder under an account's dir. */
   readonly home: {
@@ -50,7 +52,10 @@ export interface HarnessTraits {
    * - 'refuse': the session doesn't start.
    */
   readonly planWithoutLaneSandbox: 'deny_all_tools' | 'own_read_only' | 'refuse';
-  /** MCP sign-ins happen in the agent's own terminal (/mcp), or 10db drives them. */
+  /**
+   * MCP sign-ins happen in the agent's own terminal (/mcp), or 10db drives them. A new harness decides how its
+   * servers sign in and where their tokens live.
+   */
   readonly mcpSignIn: 'agent_terminal' | 'driven_by_10db';
   /** claude.ai connectors exist on this harness (with a ClaudeSubscription kind). */
   readonly claudeAiConnectors: boolean;
@@ -68,12 +73,12 @@ const CODEX_LOGIN_VARS: readonly string[] = [
   'OPENAI_BASE_URL',
   'CODEX_ACCESS_TOKEN',
   'CODEX_HOME',
-  'OPENROUTER_API_KEY',
+  OPENROUTER_KEY_VAR,
 ];
 
 export const HARNESS_TRAITS: Readonly<Record<Provider, HarnessTraits>> = {
   [Provider.Claude]: {
-    tool: ToolName.Claude,
+    tool: AgentTool.Claude,
     home: { envVar: 'CLAUDE_CONFIG_DIR', defaultDir: '.claude', accountFolder: 'claude' },
     loginVars: [],
     skills: 'plugin',
@@ -90,7 +95,7 @@ export const HARNESS_TRAITS: Readonly<Record<Provider, HarnessTraits>> = {
     toollessRunsUnsandboxed: true,
   },
   [Provider.Codex]: {
-    tool: ToolName.Codex,
+    tool: AgentTool.Codex,
     home: { envVar: 'CODEX_HOME', defaultDir: '.codex', accountFolder: 'codex' },
     loginVars: CODEX_LOGIN_VARS,
     skills: 'inline',

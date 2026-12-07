@@ -287,7 +287,6 @@ export class FakeAdapter implements AgentAdapter {
     const record = { spec, end, cancelled: false };
     this.logins.push(record);
     return Promise.resolve({
-      // Codex names the page to open; Claude Code opens the browser itself.
       authUrl: fakeAuthUrl(spec.harness),
       outcome,
       cancel() {

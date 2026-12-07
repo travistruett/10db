@@ -17,7 +17,8 @@ import { isAbsolute, join } from 'node:path';
 import type { AccountRow } from '@10db/db';
 import type { AccountAgent } from './account-agent';
 import { CLAUDE_CODE_VERIFIED_ON } from './agent-pins';
-import { HARNESS_TRAITS } from '../sessions';
+import { HARNESS_TRAITS } from './harness-traits';
+import { OPENROUTER_KEY_VAR } from './launch-vars';
 import { readAccountSecret } from './account-secret';
 import type { Keychain } from './keychain';
 import {
@@ -47,8 +48,6 @@ const AWS_LOGIN_VARS: readonly string[] = [
   'AWS_CONTAINER_AUTHORIZATION_TOKEN',
   'AWS_ENDPOINT_URL_BEDROCK_RUNTIME',
 ];
-/** The variable Codex reads an OpenRouter key from (`env_key` in its home's config). */
-const OPENROUTER_KEY_VAR = 'OPENROUTER_API_KEY';
 /** The families of provider switches a terminal clears, with 10db's own variables. */
 const UNSET_PREFIXES: readonly string[] = [...BILLING_SWITCH_PREFIXES, OWN_PREFIX];
 const CLIENT_APP_VAR = 'CLAUDE_AGENT_SDK_CLIENT_APP';

@@ -79,9 +79,5 @@
 - `ended.beforeFirstTurn` is set by an adapter only for a transient failure with no prompt handed over: Claude's
   `error` end before `promptSent` (its last start with no account too), and Codex's unanswered reads, client-error reads, start calls and RPC errors before `firstTurnSent` (set
   before `startTurn`). Never a refusal. The fake session's `start_fails` step ends this way.
-- `harness-traits.ts` is the one table of how a harness behaves (`HARNESS_TRAITS`, keyed by `Provider`): the CLI tool, the
-  config-dir variable and folders, the login variables a terminal drops, and the capability flags the lane, chat and
-  sign-in code read. Data that differs between harnesses is a trait; code that differs is an exhaustive `switch` over
-  `Provider` or a method on the adapter. Nothing outside the single-harness adapter files (`claude-*.ts`, `codex-*.ts`,
-  `full-access.ts`) compares a harness with `Provider.Claude` or `Provider.Codex`. A trait that marks today's two
-  behaviours as unclear says in its comment what a new harness must decide.
+- How a harness behaves as data is `HARNESS_TRAITS` in `environment/harness-traits.ts` (see `environment/AGENTS.md`); adapters read it, and
+  nothing outside the single-harness adapter files compares a harness with `Provider.Claude` or `Provider.Codex` (lint, from task 5).

@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { SystemCheckDto, ToolName, type AgentUpdatesDto } from '@10db/contracts';
 import { firstExecutable, installCandidates } from '../git';
-import { CODEX_VERIFIED_ON } from './agent-pins';
+import { AgentTool, CODEX_VERIFIED_ON } from './agent-pins';
 import { majorOf } from './agent-updates';
 import { ACCOUNT_NAMES_VERIFIED_ON } from './launch';
 import type { LoginEnv } from './login-env';
@@ -11,16 +11,15 @@ import type { AgentStatus } from './pinned-tools';
 
 const VERSION_PROBE_TIMEOUT_MS = 5_000;
 
-export const REQUIRED_TOOLS = [
-  // Either agent is enough to run tasks, so neither is required alone: a missing one is reported, and
-  // the first run asks for at least one of the two.
-  { name: ToolName.Claude, required: false },
-  { name: ToolName.Codex, required: false },
+export const REQUIRED_TOOLS: readonly { readonly name: ToolName; readonly required: boolean }[] = [
+  // Either agent is enough to run tasks, so none is required alone: a missing one is reported, and
+  // the first run asks for at least one.
+  ...Object.values(AgentTool).map((name) => ({ name, required: false })),
   { name: ToolName.Git, required: true },
   { name: ToolName.Docker, required: false },
   // Required only while a project delivers pull requests (markGhRequired).
   { name: ToolName.Gh, required: false },
-] as const;
+];
 
 /** gh is needed once any project ships pull requests (batch delivery spec §6). */
 export function markGhRequired(check: SystemCheckDto, needed: boolean): SystemCheckDto {

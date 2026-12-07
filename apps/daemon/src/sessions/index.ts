@@ -1,5 +1,4 @@
 export { markOnboarded } from './claude-onboarding';
-export { HARNESS_TRAITS } from './harness-traits';
 export { codexHomeProviderOf, codexHomes } from './codex-home';
 export { createClaudeAdapter } from './claude-adapter';
 export { claudeTakeoverNotes, keyHelper as apiKeyHelperCommand } from './claude-takeover';

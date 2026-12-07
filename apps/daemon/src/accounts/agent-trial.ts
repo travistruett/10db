@@ -1,7 +1,7 @@
 import { harnessOf } from '@10db/contracts';
 import { getAccountRow, listAccounts, type DbReader } from '@10db/db';
-import type { AgentTool, AgentTrial, Launcher } from '../environment';
-import { checkAccount, HARNESS_TRAITS, type AgentAdapter } from '../sessions';
+import { HARNESS_TRAITS, type AgentTool, type AgentTrial, type Launcher } from '../environment';
+import { checkAccount, type AgentAdapter } from '../sessions';
 import { unready } from './readiness';
 import type { StartGate } from './start-gate';
 

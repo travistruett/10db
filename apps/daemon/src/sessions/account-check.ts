@@ -183,7 +183,7 @@ export function checkAccount(
   if (expect.identity === null) return null;
   const login = signsInWithLogin(expect.kind);
   const codex = expect.kind === AccountKind.CodexSignin;
-  const reported = codex ? chatgptIdentity(seen) : login ? seen.email : seen.organization;
+  const reported = login ? loginIdentity(expect.kind, seen) : seen.organization;
   if (reported !== undefined && same(reported, expect.identity)) return null;
   const what = codex ? 'ChatGPT sign-in' : login ? 'email' : 'organization';
   return {
