@@ -684,6 +684,7 @@ function laneInput(
       ...(opts.hosts ?? []).map((host) => ({ toolName: 'SandboxNetworkAccess', pattern: host })),
       ...(opts.reads ?? []).map((path) => ({ toolName: 'Read', pattern: path })),
     ],
+    provider: opts.claude === true ? Provider.Claude : Provider.Codex,
     resumeProviderSessionId: opts.resume ?? null,
     configDir: world.codexHome,
     checkouts: [world.checkout, world.other],
@@ -691,7 +692,7 @@ function laneInput(
     ...(opts.yours === undefined ? {} : { yourMcpServers: opts.yours }),
     ...(opts.taskFiles === undefined ? {} : { taskFiles: opts.taskFiles }),
     ...(opts.setup === undefined ? {} : { setup: opts.setup }),
-    ...(opts.claude === true ? {} : { tempRoot: world.roots.codexLanes, provider: Provider.Codex }),
+    ...(opts.claude === true ? {} : { tempRoot: world.roots.codexLanes }),
   };
 }
 

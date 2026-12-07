@@ -31,6 +31,7 @@ import {
   type TaskDto,
   Verdict,
 } from '@10db/contracts';
+import { HARNESS_TRAITS } from '../environment';
 import { quotedWords, renderDecisionIndex, renderDecisions, renderRules } from '../knowledge';
 import type { BandLines } from '../runner';
 import { coreBudgetRule, isOutsideCopy } from '../sandbox';
@@ -660,7 +661,9 @@ const CODEX_IMAGE_SENTENCE =
   " If a screenshot's image doesn't show, open its path with view_image.";
 
 const browserRule = (provider: Provider | undefined): string =>
-  provider === Provider.Codex ? BROWSER_RULE + CODEX_IMAGE_SENTENCE : BROWSER_RULE;
+  provider !== undefined && HARNESS_TRAITS[provider].picturesAsFiles
+    ? BROWSER_RULE + CODEX_IMAGE_SENTENCE
+    : BROWSER_RULE;
 
 /** Told to a session whose pages 10db pictures for the builder (Workbench spec §10 "Which pages"). */
 const PICTURES_RULE =
@@ -744,6 +747,16 @@ function sandboxRulesFor(provider: Provider, setup: SetupLines): readonly string
         }),
         setup,
       );
+  }
+}
+
+/** A note naming the harness's own tools, for the harness whose tool names the briefing's rules don't use. */
+function toolNamesNote(provider: Provider): string | null {
+  switch (provider) {
+    case Provider.Claude:
+      return null;
+    case Provider.Codex:
+      return CODEX_TOOL_NAMES;
   }
 }
 
@@ -927,7 +940,8 @@ function planBlock(plan: ContextPack['plan'], brief: LaneBrief): string[] {
 
 /** The rule bullets as the brief carries them: an indexed Claude brief leaves out those a refusal covers. */
 function briefRules(rules: readonly string[], brief: LaneBrief, provider: Provider): string[] {
-  if (brief !== LaneBrief.Index || provider !== Provider.Claude) return [...rules];
+  if (brief !== LaneBrief.Index || !HARNESS_TRAITS[provider].refusalsExplainRules)
+    return [...rules];
   return rules.filter((rule) => !REFUSAL_COVERED_RULES.has(rule));
 }
 
@@ -1359,12 +1373,13 @@ function stepSection(input: PromptInput): string[] {
     lines.push(
       `Skills for this step, each used only when it says it applies: ${step.skills.join(', ')}.`,
     );
-  const codex = input.provider === Provider.Codex;
-  // A Codex session has no plugin, so the skills it names are in the briefing itself.
-  if (codex) for (const body of step.skillBodies ?? []) lines.push('', body);
+  // A session with no plugin has the skills it names in the briefing itself.
+  if (HARNESS_TRAITS[input.provider].skills === 'inline')
+    for (const body of step.skillBodies ?? []) lines.push('', body);
   if (step.instructions) lines.push('', `How you work:\n${step.instructions}`);
   if (step.plansFirst === true) lines.push('', PLAN_FIRST);
-  if (codex) lines.push('', CODEX_TOOL_NAMES);
+  const toolNames = toolNamesNote(input.provider);
+  if (toolNames !== null) lines.push('', toolNames);
   if (input.priorResults.length > 0) {
     lines.push('', 'Earlier steps:');
     for (const prior of input.priorResults) {

@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { mintId } from '@10db/contracts';
+import { mintId, Provider } from '@10db/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { projectAtCheckout } from '../src/delivery';
 import { createGit } from '../src/git';
@@ -54,6 +54,7 @@ describe.skipIf(!SEATBELT)('a session on its own branch (Seatbelt)', () => {
       project,
       env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: join(root, 'home') },
       rules: [],
+      provider: Provider.Claude,
       resumeProviderSessionId: null,
       configDir: join(root, 'home', '.claude'),
       // Every checkout 10db knows: the builder's, and this session's own worktree.

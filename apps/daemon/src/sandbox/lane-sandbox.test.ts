@@ -106,6 +106,7 @@ function input(overrides: Partial<LaneSessionInput> = {}): LaneSessionInput {
     },
     env: { PATH: '/usr/bin:/bin', HOME: home, ANTHROPIC_API_KEY: 'sk-test' },
     rules: [],
+    provider: Provider.Claude,
     resumeProviderSessionId: null,
     configDir: join(home, '.claude'),
     checkouts: [repo.path],

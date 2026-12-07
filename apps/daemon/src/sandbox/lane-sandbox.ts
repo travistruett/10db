@@ -224,10 +224,10 @@ export interface LaneSessionInput {
   /** The root this session's temp dir is made in; the temp root by default. */
   readonly tempRoot?: string;
   /**
-   * The agent the session runs, Claude's by default. Only a Codex session's temp dir may be longer
-   * than `MAX_SANDBOX_TMP_BYTES`: no Claude Code or srt runs in it.
+   * The agent the session runs. Only a Codex session's temp dir may be longer than
+   * `MAX_SANDBOX_TMP_BYTES`: no Claude Code or srt runs in it.
    */
-  readonly provider?: Provider;
+  readonly provider: Provider;
   /**
    * A session that changes nothing in the checkout, a Plan conversation's: its commands write only
    * its own temp dir, the checkout as a whole being denied over the write Claude Code opens itself.
@@ -525,7 +525,7 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
       const protectedList = access.protectedReads;
       const secretFiles = [...access.checkoutSecrets, ...toolchain.secretFiles];
       const secretsOnCard = input.attended === true ? [...access.checkoutSecrets] : [];
-      const tmpDir = createLaneTempDir(roots.temp, tempDirLimit(input.provider ?? Provider.Claude));
+      const tmpDir = createLaneTempDir(roots.temp, tempDirLimit(input.provider));
       // The session's own temp dir root is closed to every other sandbox too.
       const sandboxRoots = [...new Set([...access.sandboxRoots, roots.temp])];
       // Once per session, though the lane's profile and each repo server's leave each one out.

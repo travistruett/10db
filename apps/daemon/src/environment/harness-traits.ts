@@ -35,8 +35,9 @@ export interface HarnessTraits {
    */
   readonly refusalsExplainRules: boolean;
   /**
-   * Its transcript names write tools, so the pictures' before-rule can count its sessions as writers. A new
-   * harness decides whether its transcript reveals writes.
+   * It reports a tool call as it begins, so the pictures' before-rule sees a write before it lands. False: it
+   * reports a call only after it ran, so the rule counts a session started by then as a writer. A new harness
+   * decides which.
    */
   readonly reportsWriteTools: boolean;
   /**
@@ -59,6 +60,12 @@ export interface HarnessTraits {
   readonly mcpSignIn: 'agent_terminal' | 'driven_by_10db';
   /** claude.ai connectors exist on this harness (with a ClaudeSubscription kind). */
   readonly claudeAiConnectors: boolean;
+  /**
+   * Its usage report counts the session's model calls, so a continuation's re-orientation is the calls before
+   * the one that edited. False: 10db counts the tool calls it sees itself. A new harness decides whether its
+   * usage carries a call count.
+   */
+  readonly usageReportsCalls: boolean;
   /** A session with no built-in tools (the Linear reporter) may run with no lane sandbox. False refuses the start. */
   readonly toollessRunsUnsandboxed: boolean;
 }
@@ -92,6 +99,7 @@ export const HARNESS_TRAITS: Readonly<Record<Provider, HarnessTraits>> = {
     planWithoutLaneSandbox: 'deny_all_tools',
     mcpSignIn: 'agent_terminal',
     claudeAiConnectors: true,
+    usageReportsCalls: true,
     toollessRunsUnsandboxed: true,
   },
   [Provider.Codex]: {
@@ -109,6 +117,7 @@ export const HARNESS_TRAITS: Readonly<Record<Provider, HarnessTraits>> = {
     planWithoutLaneSandbox: 'own_read_only',
     mcpSignIn: 'driven_by_10db',
     claudeAiConnectors: false,
+    usageReportsCalls: false,
     toollessRunsUnsandboxed: false,
   },
 };

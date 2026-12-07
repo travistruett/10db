@@ -20,7 +20,8 @@ import { CardTier } from '../inbox';
 
 /**
  * The agents' own names for the tools that write a file. A session's activity row names the tool and
- * what it aimed at, so an edit by one of these names the file it wrote.
+ * what it aimed at, so an edit by one of these names the file it wrote. Claude Code's four and Codex's
+ * `apply_patch`; a new harness adds its own edit tool.
  */
 const EDIT_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'apply_patch'] as const;
 

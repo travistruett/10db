@@ -451,6 +451,7 @@ async function runLane(opts: {
         toolName: 'SandboxNetworkAccess',
         pattern: host,
       })),
+      provider: Provider.Claude,
       resumeProviderSessionId: null,
       configDir,
       checkouts: [opts.checkout],
