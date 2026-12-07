@@ -22,7 +22,6 @@ export * from './evidence';
 export * from './watchpoint-settings';
 export * from './watchpoint-reads';
 export * from './watchpoint-cost';
-export * from './watchpoint-stats';
 export * from './gate-history';
 export * from './goal-digest';
 export * from './goal-removal';

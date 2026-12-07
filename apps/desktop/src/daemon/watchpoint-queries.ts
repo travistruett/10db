@@ -21,6 +21,8 @@ export const watchpointKeys = {
   allStats: ['watchpoints', 'stats'],
   /** Each watchpoint's last 14 days of cards: an answer refetches it. */
   cost: ['watchpoints', 'cost'],
+  /** One project's cards; under {@link watchpointKeys.cost}, so the same refetches reach it. */
+  costOf: (id: ProjectId | null) => ['watchpoints', 'cost', id ?? 'all'] as const,
   /** Every count: a landed one refetches them all. */
   allCoverage: ['watchpoints', 'coverage'],
   /** The files each watchpoint covers: one project's, or All Projects' when no id. */
@@ -96,13 +98,18 @@ export function useWatchpointHits(id: WorkstreamId | undefined) {
   });
 }
 
-/** Each watchpoint's Look cards of the last 14 days across the projects, and how many were sent back. */
-export function useWatchpointCost() {
+/** Each watchpoint's Look cards of the last 14 days in the project, or across the projects when none, and how many were sent back. */
+export function useWatchpointCost(projectId: ProjectId | null) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: watchpointKeys.cost,
+    queryKey: watchpointKeys.costOf(projectId),
     queryFn: async () =>
-      readJson(await client.settings.watchpoints.cost.$get(), z.array(WatchpointCostDto)),
+      readJson(
+        projectId === null
+          ? await client.settings.watchpoints.cost.$get()
+          : await client.projects[':projectId'].watchpoints.cost.$get({ param: { projectId } }),
+        z.array(WatchpointCostDto),
+      ),
   });
 }
 
