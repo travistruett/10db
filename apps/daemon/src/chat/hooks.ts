@@ -29,6 +29,7 @@ import {
 } from '@10db/contracts';
 import {
   chatOfConversation,
+  chatOrigins,
   getChat,
   getConversation,
   getProject,
@@ -830,6 +831,9 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         fetchOnly
           ? `${prompt}\n\nOn this account you have WebFetch only and no web search: fetch pages you are given or know, and say when you could not search.`
           : prompt;
+      const radarChat = chatOrigins(state.db, [{ id: chat.id, title: chat.title ?? '' }]).has(
+        chat.id,
+      );
       const subagents = deps.subagentsOf(launch.account, launch.modelId);
       noSubagents = !subagents;
       // The web the session has: the chat's confinement refuses Claude's web tools on any judge but auto
@@ -860,7 +864,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       const parts = [
         ...(where === null ? [] : [where]),
         ...(ready?.note === null || ready?.note === undefined ? [] : [ready.note]),
-        ...(start.resume === null ? [principlesBrief(state.db, conv.projectId)] : []),
+        ...(start.resume === null ? [principlesBrief(state.db, conv.projectId, false)] : []),
         ...(start.digest === null ? [] : [start.digest]),
         ...(plan === undefined || shapeId === null ? [] : plan.opening(shapeId, conv, start)),
         start.first.text,
@@ -877,8 +881,8 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
             judge,
             systemPrompt:
               plan === undefined
-                ? withFetchNote(chatSystemPrompt(webOn, fullAgent, codexChat))
-                : `${withFetchNote(chatSystemPrompt(webOn, fullAgent, codexChat))}\n\n${
+                ? withFetchNote(chatSystemPrompt(webOn, fullAgent, codexChat, radarChat))
+                : `${withFetchNote(chatSystemPrompt(webOn, fullAgent, codexChat, radarChat))}\n\n${
                     shapeId === null
                       ? PLANNING_STUB
                       : plan.systemPrompt(launch.agentModels, subagents, web)

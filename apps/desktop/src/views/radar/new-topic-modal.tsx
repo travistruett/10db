@@ -102,7 +102,7 @@ function RecommendedSection({
 
 /**
  * The one place a topic starts: drafted with the assistant, from a template, or from scratch. Each opens the
- * New Topic wizard in the project given (the rail's).
+ * New Topic wizard in the project given (the rail's, or Radar Home's picker from Home).
  */
 export function NewTopicModal({
   opened,
