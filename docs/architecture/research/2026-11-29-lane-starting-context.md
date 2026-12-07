@@ -586,7 +586,14 @@ added or the pin moves; the pin can drop it by moving to 2.1.304.
   (`decisions/2026-12-06-10db-leaves-codex-tool-deferral-to-codex.md`). The brief's shorter left-out text
   applies to every provider.
 - **OpenRouter** (runs on Codex). An OpenAI model is deferred the same way. A model Codex's catalog does not
-  list gets every 10db tool in full: it lacks the saving, and a follow-up task covers it.
+  list gets every 10db tool in full and lacks the saving
+  (`decisions/2026-12-07-10db-keeps-every-tool-on-a-model-codex-does-not-list.md`).
+- **Telling Codex an unlisted model has tool search** (2026-12-07, the same set-up, with
+  `model_catalog_json`). With an entry for `deepseek/deepseek-v4` copied from `gpt-5.5`:
+  `supports_search_tool: true` put 0 of 11 schemas in the first request and offered `tool_search`, and a
+  deferred tool the fake model called ran; `false` put all 11 there. Under that file, which lists DeepSeek
+  alone, `openai/gpt-5.5` and Qwen3 Coder got 11 of 11. The fake endpoint accepts anything, so this says
+  nothing about what OpenRouter accepts.
 - **How the Codex lines were measured** (2026-12-06). The pinned Codex 0.174.0 ran `codex exec` against a
   local fake Responses endpoint and a fake `10db` MCP server with 11 tools, and the first request was read.
 
