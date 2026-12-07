@@ -9,6 +9,16 @@ import { accountAgentOf } from '../environment';
 import { capabilitiesOf } from '../sessions';
 import { searchModeOf } from './search-mode';
 
+/** The judge a harness is read with here, where the model is null: Claude's is auto mode; another harness answers for itself. */
+function assumedJudge(harness: Provider): { judge?: JudgeKind } {
+  switch (harness) {
+    case Provider.Claude:
+      return { judge: JudgeKind.Native };
+    case Provider.Codex:
+      return {};
+  }
+}
+
 /**
  * Each account's web for a research run, as the report header will say it. A Claude account is read at a current
  * model; Codex's live search is shown as the Web switch allows it, which is per project.
@@ -21,7 +31,7 @@ export function radarSearchStatus(db: DbReader): RadarSearchStatusDto {
       // launches on decides it for real.
       const capabilities = {
         ...capabilitiesOf(agent, null),
-        ...(agent.harness === Provider.Claude ? { judge: JudgeKind.Native } : {}),
+        ...assumedJudge(agent.harness),
       };
       return {
         accountId: account.id,

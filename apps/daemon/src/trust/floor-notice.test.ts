@@ -1,5 +1,6 @@
 import { AccountKind, requireHarness, type SupportedAccountKind } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
+import { capabilitiesOf } from '../sessions';
 import { FloorReason, floorNoticeText, floorReason } from './floor-notice';
 
 describe('floorReason', () => {
@@ -93,9 +94,10 @@ describe('floorReason', () => {
       expect
         .soft(
           floorReason({
-            kind,
-            harness: requireHarness({ kind, label: name, settings: {} }),
-            model,
+            judge: capabilitiesOf(
+              { kind, harness: requireHarness({ kind, label: name, settings: {} }) },
+              model,
+            ).judge,
             autoMode,
             tendbReady,
           }),

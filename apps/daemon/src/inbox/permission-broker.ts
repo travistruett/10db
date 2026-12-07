@@ -377,9 +377,10 @@ interface Ask {
   readonly title?: string;
   /**
    * A chat's command outside the sandbox: only the builder answers it, so no stored rule, carried allowance or
-   * project grant does. The one yes that is remembered is this exact call, for this session.
+   * project grant does. The one yes that is remembered is this exact call, for this session. The value is the
+   * agent that asks, which the card names.
    */
-  readonly chatOnce?: boolean;
+  readonly chatOnce?: Provider;
   /** A Read of the checkout's secret: its card is the builder's alone, never an agent's to answer. */
   readonly secret?: boolean;
 }
@@ -490,8 +491,6 @@ export function createPermissionBroker(
     const outside = ctx.sandbox?.unsandboxed;
     return outside === undefined ? OUTSIDE_NOT_AVAILABLE : outside.mayRun();
   };
-  /** The agent a chat's card for a command outside the sandbox names. */
-  const agentName = (): string => AGENT_NAME[ctx.sandbox?.unsandboxed?.agent ?? Provider.Claude];
   const denied = (toolName: string, summary: string, note: string | undefined): string =>
     isChat ? chatDenialMessage(toolName, summary, note) : denialMessage(toolName, summary, note);
   const owner: BrokerOwner =
@@ -633,7 +632,7 @@ export function createPermissionBroker(
     ask: Ask | null = null,
     notedIn?: LimitAt,
   ): Promise<ToolDecision> {
-    const chatOnce = ask?.chatOnce === true;
+    const chatOnce = ask?.chatOnce !== undefined;
     // A command outside the sandbox is the builder's alone, whatever a limit note says about it.
     const noted = chatOnce ? undefined : notedIn;
     if (chatOnce) {
@@ -719,7 +718,7 @@ export function createPermissionBroker(
     const noteNeeded = judged && !onceOnly && grantTargetOf(null, grantCall, req.toolName) === null;
     // A once-only call offers no rule to store, Always in this project included.
     const options = chatOnce
-      ? chatOnceOptions(agentName()).filter(
+      ? chatOnceOptions(AGENT_NAME[ask.chatOnce]).filter(
           (o) =>
             o.label !== PermissionChoice.AllowChat ||
             ctx.sandbox?.unsandboxed?.remembers() !== false,
@@ -921,10 +920,13 @@ export function createPermissionBroker(
         title: OUTSIDE_CARD_TITLE,
         // The command is the card's detail.summary, shown on its own in a code block; the body is only what
         // the agent says and 10db's warning, so nothing in the command can pass for either.
-        body: [reason === '' ? '' : `${agentName()}: ${reason}`, consequence]
+        body: [
+          reason === '' ? '' : `${AGENT_NAME[sandbox.unsandboxed.agent]}: ${reason}`,
+          consequence,
+        ]
           .filter((part) => part !== '')
           .join('\n'),
-        chatOnce: true,
+        chatOnce: sandbox.unsandboxed.agent,
       };
     }
     let hit: ReturnType<typeof hazardHit>;

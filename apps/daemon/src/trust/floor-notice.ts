@@ -1,5 +1,4 @@
-import { Provider, type SupportedAccountKind } from '@10db/contracts';
-import { autoModeRuns } from './auto-mode-models';
+import { JudgeKind } from '@10db/contracts';
 
 type ValueOf<T> = T[keyof T];
 
@@ -16,18 +15,17 @@ export type FloorReason = ValueOf<typeof FloorReason>;
 
 /**
  * The reason a session starts on the rules floor, or null when it starts on a judge. `autoMode` is
- * whether the lane asks for auto mode (the app-wide setting); `tendbReady` whether 10db's judge can answer,
- * for an account auto mode doesn't judge (the Codex harness, a model auto mode doesn't run on).
+ * whether the lane asks for auto mode (the app-wide setting); `judge` is who judges the session (its
+ * `AgentCapabilitiesDto.judge`, which trust can't read itself); `tendbReady` whether 10db's judge can answer,
+ * for a session auto mode doesn't judge.
  */
 export function floorReason(input: {
-  kind: SupportedAccountKind;
-  harness: Provider;
-  model: string | null;
+  judge: JudgeKind;
   autoMode: boolean;
   tendbReady: boolean;
 }): FloorReason | null {
   if (!input.autoMode) return FloorReason.Setting;
-  const tendb = input.harness === Provider.Codex || !autoModeRuns(input.kind, input.model);
+  const tendb = input.judge !== JudgeKind.Native;
   return tendb && !input.tendbReady ? FloorReason.NoJudge : null;
 }
 

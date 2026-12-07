@@ -371,6 +371,7 @@ import {
   type GhLoginProbe,
   type ResolvedTools,
   accountAgentOf,
+  HARNESS_TRAITS,
 } from '../environment';
 import { outboundFetch } from '../outbound';
 import {
@@ -2805,17 +2806,22 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     work: () => chatWork,
     fullAccessNotes: (projectId) => {
       const row = getAccountRow(db, getProject(db, projectId).accountId);
-      if (requireHarness(row) === Provider.Codex)
-        return [
-          '10db brings your instructions and MCP servers across.',
-          'Your ~/.codex settings don’t load yet.',
-        ];
-      return row.configDir === null
-        ? ['Your own settings, hooks, skills and MCP servers load.']
-        : [
-            '10db brings your plugins, instructions and MCP servers across.',
-            'Your ~/.claude settings and hooks don’t load on this account.',
+      // What Full access brings across, by harness: a new harness says here what loads from its own settings.
+      const harness = requireHarness(row);
+      switch (harness) {
+        case Provider.Codex:
+          return [
+            '10db brings your instructions and MCP servers across.',
+            'Your ~/.codex settings don’t load yet.',
           ];
+        case Provider.Claude:
+          return row.configDir === null
+            ? ['Your own settings, hooks, skills and MCP servers load.']
+            : [
+                '10db brings your plugins, instructions and MCP servers across.',
+                'Your ~/.claude settings and hooks don’t load on this account.',
+              ];
+      }
     },
     clock,
     dataDir: opts.dataDir,
@@ -3457,9 +3463,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     clock,
     paused: (id) => accountPauses.pausedFor(id) !== null,
     scratchRoot: tmpdir(),
-    codexReady: () => {
-      const status = opts.agents?.statuses().find((s) => s.tool === AgentTool.Codex);
-      return status?.state === AgentState.Ready && status.path !== null;
+    toolReady: (harness) => {
+      switch (HARNESS_TRAITS[harness].tool) {
+        case AgentTool.Codex: {
+          const status = opts.agents?.statuses().find((s) => s.tool === AgentTool.Codex);
+          return status?.state === AgentState.Ready && status.path !== null;
+        }
+        case AgentTool.Claude:
+          return true;
+      }
     },
   };
   const answerWriter = createAnswerWriter(projectQuestions);
