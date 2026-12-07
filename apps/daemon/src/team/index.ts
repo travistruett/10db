@@ -8,6 +8,7 @@ export {
   actionEntering,
   insertJoinedWorkstream,
   insertPlannedWorkstream,
+  neverRetried,
   planForStart,
   resolveStepPlan,
   retryWorkstream,

@@ -6,7 +6,6 @@ import {
   EventType,
   PassState,
   PullRequestState,
-  TaskStatus,
   WorkstreamId,
   WorkstreamState,
   type BatchId,
@@ -22,18 +21,20 @@ import {
   getTask,
   getTaskKeptWork,
   getWorkstreamRow,
-  hasAnsweredByFoldKey,
+  listAnsweredByFoldKey,
   listBatches,
   listActiveProjects,
   type DbReader,
 } from '@10db/db';
 import type { EventBus } from '../events';
 import { PrState } from '../github';
+import { neverRetried } from '../team';
 import { removeBranch, settleBranch } from './branch-cleanup';
 import { batchBranchName, LANE_BRANCH_PREFIX } from './branch-name';
-import { branchCardKey, branchCards, detailOf, type CardCommit } from './cards';
+import { BranchChoice, branchCardKey, branchCards, detailOf, type CardCommit } from './cards';
 import { ghCall, networkCall, post, raise, withdraw, type DeliveryContext } from './context';
 import { jobKey, JobQueue } from './jobs';
+import { keepTip } from './kept-tip';
 import { abandonedRef, landedLaneRef } from './lane-branch';
 import { ghDown } from './pr-watch';
 
@@ -166,9 +167,9 @@ export async function haveCommit(
  * Settles, at startup, the branch of every ABANDONED batch whose worktree is gone and whose branch
  * is still local: one abandoned before 10db cleaned branches, one git had checked out, or one in a
  * shared checkout whose settle failed. Like the end of the batch (`settleBranch`), it deletes the
- * branch, keeping a tip that holds commits found nowhere else at the batch's abandoned ref. A batch
- * whose offer card the builder answered (Keep, or a Delete Branch git refused) is left, so Keep holds
- * across restarts; a worktree still kept is left to its own card. Git is asked once per project
+ * branch, keeping its tip at the batch's abandoned ref. A batch whose offer card the builder last
+ * answered Keep is left, so Keep holds across restarts; one answered Delete Branch that git refused
+ * is taken; a worktree still kept is left to its own card. Git is asked once per project
  * unless some batch's branch is still local. It never rejects.
  */
 export async function settleAbandonedBranches(ctx: DeliveryContext): Promise<void> {
@@ -181,7 +182,8 @@ export async function settleAbandonedBranches(ctx: DeliveryContext): Promise<voi
       (b) =>
         b.worktreePath === null &&
         b.branch?.startsWith(BRANCH_PREFIX) &&
-        !hasAnsweredByFoldKey(ctx.state.db, project.id, branchCardKey.offer(b.id)),
+        listAnsweredByFoldKey(ctx.state.db, project.id, branchCardKey.offer(b.id))[0]?.answer
+          ?.choice !== BranchChoice.Keep,
     );
     if (abandoned.length === 0) continue;
     try {
@@ -201,22 +203,25 @@ export async function settleAbandonedBranches(ctx: DeliveryContext): Promise<voi
 
 type LaneSweepContext = Pick<DeliveryContext, 'state' | 'git' | 'logger'>;
 
+const isRef = (ref: string | null): ref is string => ref !== null;
+
 /**
  * Where an ended run's lane tip is kept before its branch goes, or null while something may still
  * need the branch. A Done run's work landed or it had none: its landed ref. A cancelled run, or a
- * failed one whose task is closed so no Retry can need it, ended without landing: its abandoned ref.
+ * failed one Retry can never take again (`neverRetried`), ended without landing: its abandoned ref.
  * A run still holding claims owes a park that writes to the branch, and a task with saved work may
  * put it back from there, so neither goes.
  */
 function keptRefOfEnded(db: DbReader, run: { id: WorkstreamId; taskId: TaskId }): string | null {
   if (getTaskKeptWork(db, run.taskId) !== null || activeClaims(db, run.id).length > 0) return null;
-  switch (getWorkstreamRow(db, run.id).state) {
+  const row = getWorkstreamRow(db, run.id);
+  switch (row.state) {
     case WorkstreamState.Done:
       return landedLaneRef(run.id);
     case WorkstreamState.Cancelled:
       return abandonedRef(run.id);
     case WorkstreamState.Failed:
-      return getTask(db, run.taskId).status === TaskStatus.Open ? null : abandonedRef(run.id);
+      return neverRetried(row, getTask(db, run.taskId)) === null ? null : abandonedRef(run.id);
     case WorkstreamState.Queued:
     case WorkstreamState.Held:
     case WorkstreamState.Starting:
@@ -249,16 +254,16 @@ export async function sweepEndedLaneBranches(
         if (runs.length === 0 || refs.includes(null)) continue;
         // `removeBranch` asks about the branch's tip first, then about its remote-tracking ref's,
         // which holds something else if it is asked about, and stays.
-        const seen: { tip: string | null } = { tip: null };
+        const seen: { tip: string | null; kept: string | null } = { tip: null, kept: null };
         const removal = await removeBranch(ctx.git, repo, name, async (sha) => {
           if (seen.tip !== null) return false;
           seen.tip = sha;
-          for (const ref of refs) if (ref !== null) await ctx.git.keepRef(repo, ref, sha);
-          return true;
+          seen.kept = await keepTip(ctx.git, repo, refs.filter(isRef), sha);
+          return seen.kept !== null;
         });
         if (removal.kind === 'removed')
           ctx.logger.info(
-            { projectId: project.id, branch: name, tip: seen.tip, kept: refs },
+            { projectId: project.id, branch: name, tip: seen.tip, kept: seen.kept },
             'ended lane branch deleted',
           );
       }
