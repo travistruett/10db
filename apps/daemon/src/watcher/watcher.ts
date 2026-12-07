@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, watch as fsWatch } from 'node:fs';
+import { existsSync, lstatSync, realpathSync, watch as fsWatch } from 'node:fs';
 import { join, sep } from 'node:path';
 import {
   ACTIVE_STATES,
@@ -236,6 +236,12 @@ export interface Watcher {
    * they are now: a batch or a step end that finds one unchanged since raises no card for it.
    */
   daemonWrote(root: string, paths: readonly string[]): Promise<void>;
+  /**
+   * For 10db's own removal of the checkout `root`: judges what was written there so far, then stops
+   * watching it, so nothing the removal deletes is read as a write. Resolves with the function to call
+   * once the removal ends, which watches the checkout again if it is still there and still wanted.
+   */
+  removing(root: string): Promise<() => void>;
   stop(): void;
 }
 
@@ -341,6 +347,19 @@ export function createWatcher(deps: {
   let stopped = false;
   // A function, so a check after an await is not narrowed to the value `stopped` had before it.
   const isStopped = (): boolean => stopped;
+  // The checkouts 10db is removing now (`removing`), by real path, each with how many removals of it are
+  // in progress.
+  const removals = new Map<string, number>();
+  // A path that is gone has no real path to read and is taken as written; nothing there is watched anyway.
+  function realRootOf(root: string): string {
+    try {
+      return realpathSync(root);
+    } catch {
+      return root;
+    }
+  }
+  const isBeingRemoved = (root: string): boolean =>
+    removals.size > 0 && removals.has(realRootOf(root));
 
   /** The batch a workstream works in when that batch has its own worktree. */
   function worktreeBatchOf(ws: { readonly batchId: BatchId | null }): BatchId | null {
@@ -2094,60 +2113,85 @@ export function createWatcher(deps: {
           },
         });
 
-  return {
-    sync() {
-      if (stopped) return;
-      runningByRoot = null;
-      forgetEndedLanes();
-      const wanted = new Map<string, { projectId: ProjectId; batchId: BatchId | null }>();
-      for (const ws of listWorkstreamPlaces(db, { states: WATCHED_STATES })) {
-        const root = placeRootOf(ws);
-        if (!wanted.has(root))
-          wanted.set(root, { projectId: ws.projectId, batchId: placeBatchOf(ws) });
-      }
-      for (const root of [...watched.keys()]) if (!wanted.has(root)) unwatch(root);
-      for (const [root, { projectId, batchId }] of wanted) {
-        if (watched.has(root) || !existsSync(root)) continue;
-        try {
-          const handle = watch(
-            root,
-            (rel) => {
-              enqueue(root, rel);
-            },
-            (error) => {
-              deps.logger.warn(
-                { projectId, root, err: error.message },
-                'file watcher failed; it restarts on the next lane change',
-              );
-              unwatch(root);
-            },
-          );
-          watched.set(root, { projectId, batchId, root, handle });
-          // Read now, not at the first batch, so the first change to the config is seen as one.
-          const config = configTextOf(root, GIT_CONFIG_PATH);
-          if (config !== null)
-            seenConfigs.set(
-              root,
-              new Map([[GIT_CONFIG_PATH, { baseline: config, carded: null, cardId: null }]]),
+  function sync(): void {
+    if (stopped) return;
+    runningByRoot = null;
+    forgetEndedLanes();
+    const wanted = new Map<string, { projectId: ProjectId; batchId: BatchId | null }>();
+    for (const ws of listWorkstreamPlaces(db, { states: WATCHED_STATES })) {
+      const root = placeRootOf(ws);
+      if (!wanted.has(root))
+        wanted.set(root, { projectId: ws.projectId, batchId: placeBatchOf(ws) });
+    }
+    // A checkout being removed stays watched until its pending writes are judged; `removing` ends the watch.
+    for (const root of [...watched.keys()])
+      if (!wanted.has(root) && !isBeingRemoved(root)) unwatch(root);
+    for (const [root, { projectId, batchId }] of wanted) {
+      if (watched.has(root) || isBeingRemoved(root) || !existsSync(root)) continue;
+      try {
+        const handle = watch(
+          root,
+          (rel) => {
+            enqueue(root, rel);
+          },
+          (error) => {
+            deps.logger.warn(
+              { projectId, root, err: error.message },
+              'file watcher failed; it restarts on the next lane change',
             );
-        } catch (error) {
-          deps.logger.warn({ projectId, root, err: String(error) }, 'could not watch the checkout');
-        }
+            unwatch(root);
+          },
+        );
+        watched.set(root, { projectId, batchId, root, handle });
+        // Read now, not at the first batch, so the first change to the config is seen as one.
+        const config = configTextOf(root, GIT_CONFIG_PATH);
+        if (config !== null)
+          seenConfigs.set(
+            root,
+            new Map([[GIT_CONFIG_PATH, { baseline: config, carded: null, cardId: null }]]),
+          );
+      } catch (error) {
+        deps.logger.warn({ projectId, root, err: String(error) }, 'could not watch the checkout');
       }
-      if (probe === null) return;
-      if (watched.size > 0) probe.start();
-      else {
-        probe.stop();
-        clearStallCards();
-      }
-    },
+    }
+    if (probe === null) return;
+    if (watched.size > 0) probe.start();
+    else {
+      probe.stop();
+      clearStallCards();
+    }
+  }
+
+  async function removing(root: string): Promise<() => void> {
+    const real = realRootOf(root);
+    removals.set(real, (removals.get(real) ?? 0) + 1);
+    const roots = [...watched.keys()].filter((at) => realRootOf(at) === real);
+    // What was written before the removal is still there to read, so it is judged first.
+    void flush();
+    await Promise.all(roots.map((at) => queues.get(at) ?? Promise.resolve()));
+    for (const at of roots) unwatch(at);
+    let ended = false;
+    return () => {
+      if (ended) return;
+      ended = true;
+      const others = (removals.get(real) ?? 1) - 1;
+      if (others > 0) removals.set(real, others);
+      else removals.delete(real);
+      sync();
+    };
+  }
+
+  return {
+    sync,
+
+    removing,
 
     async stepEnd(workstreamId) {
       const ws = getWorkstream(db, workstreamId);
       const batchId = worktreeBatchOf(ws);
       const project = forCheckout(getProject(db, ws.projectId), batchId);
       const root = checkoutOf(db, ws);
-      if (!existsSync(root)) return [];
+      if (!existsSync(root) || isBeingRemoved(root)) return [];
       // A file restored since its excused deletion is no longer in git's changes, so check every one here.
       forgetRestored(root);
       const changed = await withoutDaemonWrites(

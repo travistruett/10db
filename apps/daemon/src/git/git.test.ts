@@ -702,6 +702,23 @@ describe('untrackedAndIgnored', () => {
 });
 
 describe('changedPaths', () => {
+  // Value: protects=a path list of any size is read, a changed file under a named folder included;
+  // fails_when=a long list goes on one command line again, or matching it drops what lies under a folder;
+  // why_new=escaped bug: "spawn E2BIG" dropped a whole watcher batch; no_claim=other callers' lists
+  it('reads a list of paths too long for one command line', async () => {
+    // Past ARG_MAX on macOS and Linux.
+    const absent = Array.from({ length: 50_000 }, (_, i) => `${'x'.repeat(100)}/${String(i)}`);
+    mkdirSync(join(repo.path, 'notes'));
+    write('notes/new.txt', 'n');
+    write('unasked.txt', 'n');
+
+    expect(await git.changedPaths(repo.path, [...absent, 'notes'])).toEqual(['notes/new.txt']);
+    const blobs = await git.blobsAt(repo.path, 'HEAD', [...absent, 'README.md']);
+    expect(blobs.filter((entry) => entry.blob !== null)).toEqual([
+      { path: 'README.md', blob: rawGit('rev-parse', 'HEAD:README.md'), mode: '100644' },
+    ]);
+  });
+
   it('reports each kind of change, nothing for an ignored or only touched file, and only the paths it is asked about', async () => {
     const ROWS: readonly { name: string; arrange: () => void; expected: string[] }[] = [
       {

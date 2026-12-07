@@ -709,7 +709,7 @@ import {
   type GateRequest,
 } from '../verify';
 import { CLIENT_APP } from '../version';
-import { createWatcher, systemWatch, type WatchFn } from '../watcher';
+import { createWatcher, systemWatch, type WatchFn, type Watcher } from '../watcher';
 import { autoDocker } from './auto-docker';
 import { GATE_HOLD_RETRY_MS, holdStaleGates } from './gate-hold';
 import { commandCallsDocker, MAX_DOCKER_SCAN_BYTES, originBaseCommit } from './docker-need';
@@ -1765,7 +1765,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     laneCap: () => laneCaps.global,
     db: state.db,
   });
+  // The watcher is made after git, which it reads through; until then no copy is watched.
+  let watcherOfCopies: Pick<Watcher, 'removing'> | null = null;
   const git = createGit({
+    onRemoving: (path) => watcherOfCopies?.removing(path) ?? Promise.resolve(() => undefined),
     onRefused: createGitRefusalHandler({ db: state.db, inbox, logger }),
     onTrusted: createCheckoutTrustedHandler({ db: state.db, inbox }),
     onBookkeepingDropped: (root, dropped) => {
@@ -2422,6 +2425,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           watch: opts.watch ?? systemWatch,
           ...(opts.monitors === true ? { probeDir: join(opts.dataDir, 'file-event-probe') } : {}),
         });
+  watcherOfCopies = watcher;
   const sharingSettings = createSharingSettings(state);
   const keepAwake = createKeepAwake({
     state,

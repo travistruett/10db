@@ -196,8 +196,36 @@ const touch = (rel: string) => {
   mkdirSync(dirname(join(repo.path, rel)), { recursive: true });
   writeFileSync(join(repo.path, rel), 'x');
 };
+const commitAll = (rel: string, text: string): void => {
+  mkdirSync(dirname(join(repo.path, rel)), { recursive: true });
+  writeFileSync(join(repo.path, rel), text);
+  execFileSync('git', ['add', rel], { cwd: repo.path, env: isolatedGitEnv() });
+  execFileSync('git', ['commit', '-q', '-m', `Add ${rel}`], {
+    cwd: repo.path,
+    env: isolatedGitEnv(),
+  });
+};
 
 describe('watcher', () => {
+  // Value: protects=a batch of any size is checked and its stray writes still card or are told;
+  // fails_when=a long path list is put on one git command line again, dropping the whole batch;
+  // why_new=escaped bug: "watcher batch failed: spawn E2BIG" when node_modules was cloned or deleted;
+  // no_claim=how long such a batch takes
+  it('checks a batch too long for one command line and still cards the guardrail write in it', async () => {
+    running();
+    watcher.sync();
+    // Past ARG_MAX on macOS and Linux.
+    for (let i = 0; i < 50_000; i += 1) emit(`node_modules/${'x'.repeat(100)}/${String(i)}.js`);
+    touch('docs/AGENTS.md');
+    touch('docs/new.md');
+    emit('docs/AGENTS.md');
+    emit('docs/new.md');
+    await watcher.flush();
+
+    expect(flags().map((f) => f.body)).toEqual(['docs/AGENTS.md']);
+    expect(noticedPaths()).toEqual(['docs/new.md']);
+  });
+
   // Value: protects=a write outside every claim to a path that is no guardrail is a notice in Activity,
   // told once, and raises no card, while a guardrail path (agent instructions) still raises its card;
   // fails_when=a stray to an ordinary path cards the builder again, or a guardrail path goes quiet;
@@ -251,16 +279,6 @@ describe('watcher', () => {
     expect(written.shown === 'text' ? written.text : '').toContain('+x');
     expect(guarded?.options.map((o) => o.label)).toEqual(['Keep', 'Revert']);
   });
-
-  const commitAll = (rel: string, text: string): void => {
-    mkdirSync(dirname(join(repo.path, rel)), { recursive: true });
-    writeFileSync(join(repo.path, rel), text);
-    execFileSync('git', ['add', rel], { cwd: repo.path, env: isolatedGitEnv() });
-    execFileSync('git', ['commit', '-q', '-m', `Add ${rel}`], {
-      cwd: repo.path,
-      env: isolatedGitEnv(),
-    });
-  };
 
   // Value: protects=a stray write onto a guardrail path is a builder card with its diff, and Revert puts the
   // committed file back or keeps a verified copy before removing an untracked one; fails_when=the card loses
@@ -933,6 +951,46 @@ describe('worktree checkouts', () => {
     writeFileSync(join(root, rel), 'x');
     fake.open.get(root)?.onChange(rel);
   };
+
+  // Value: protects=10db's own removal of a copy cards nothing it deletes, still judges what was written
+  // before it, and watches the copy again when it stops; fails_when=a removal deletes a watched copy, drops
+  // its pending writes, or leaves a refused one unwatched; why_new=escaped bug: 21 stray-write cards for the
+  // files a copy's removal deleted; no_claim=a write made into the copy while it is removed is not seen
+  it('raises nothing for what its own removal of a copy deletes, but judges the writes made before it', async () => {
+    commitAll('docs/AGENTS.md', 'rules\n');
+    const lane = inWorktree('Alpha', 'api');
+    execFileSync(
+      'git',
+      ['-C', repo.path, 'worktree', 'lock', '--reason', `10db ${lane.batch.id}`, lane.path],
+      { env: isolatedGitEnv(), stdio: 'pipe' },
+    );
+    watcher.sync();
+
+    // A removal that does not go through, as a refused one does: the copy is watched again.
+    const release = await watcher.removing(lane.path);
+    expect(fake.open.has(lane.path)).toBe(false);
+    release();
+    expect(fake.open.has(lane.path)).toBe(true);
+
+    const git = createGit({
+      worktreeRoot: dirname(lane.path),
+      onRemoving: async (path) => {
+        const done = await watcher.removing(path);
+        // Half-way through the removal: a file is gone, and a lane change has synced the watches.
+        rmSync(join(path, 'docs/AGENTS.md'));
+        watcher.sync();
+        fake.open.get(lane.path)?.onChange('docs/AGENTS.md');
+        await watcher.flush();
+        return done;
+      },
+    });
+    writeAt(lane.path, '.mcp.json');
+    expect(await git.removeWorktree(repo.path, lane.path)).toBe('removed');
+    await watcher.flush();
+
+    expect(flags().map((f) => f.body)).toEqual([`${lane.path}: .mcp.json`]);
+    expect(strayNotices()).toEqual([]);
+  });
 
   it("judges a write in a worktree by its batch's areas", async () => {
     const a = inWorktree('Alpha', 'ui');

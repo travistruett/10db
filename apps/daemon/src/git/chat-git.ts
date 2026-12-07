@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { isAbsolute, join, normalize, sep } from 'node:path';
 import { ConflictError, InvalidError } from '@10db/contracts';
 import type { NetworkCall, NetworkRun } from './network';
@@ -27,12 +28,21 @@ type Runner<C> = (
   },
 ) => Promise<string>;
 
+type PathRunner<C> = (
+  c: C,
+  args: readonly string[],
+  paths: readonly string[],
+  run?: Parameters<Runner<C>>[2],
+) => Promise<string>;
+
 /** What the daemon's git gives these calls; `createGit` supplies each from the same pinned checkout. */
 export interface ChatGitContext<C extends ChatSite> {
   pinned(repo: string): Promise<C>;
   /** Runs `fn` after every earlier locked call for the checkout. */
   lock<T>(repo: string, fn: () => Promise<T>): Promise<T>;
   git: Runner<C>;
+  /** `git <args> -- <paths>` for a list of any length, the outputs joined; no paths runs nothing. */
+  gitOnPaths: PathRunner<C>;
   gitDir(c: C): string;
   revParse(c: C, rev: string): Promise<string | null>;
   currentBranch(c: C): Promise<string | null>;
@@ -291,40 +301,40 @@ export function createChatGit<C extends ChatSite>(ctx: ChatGitContext<C>): ChatG
             }),
           'git add failed',
         );
+        const diff = ['diff', '--cached', '--name-only', '-z'];
+        const quiet = { env: LITERAL, config: NO_NESTED_STATUS };
         const staged = (
-          await ctx.git(
-            c,
-            ['diff', '--cached', '--name-only', '-z', ...(named ? ['--', ...named] : [])],
-            {
-              env: LITERAL,
-              config: NO_NESTED_STATUS,
-            },
-          )
+          await (named === undefined
+            ? ctx.git(c, diff, quiet)
+            : ctx.gitOnPaths(c, diff, named, quiet))
         )
           .split('\0')
           .filter(Boolean);
         if (staged.length === 0) throw new InvalidError('Nothing has changed there');
         refuseSecrets(secretsAmong([repo, c.real], staged, secretFiles));
-        await said(
-          () =>
-            ctx.git(
-              c,
-              [
-                'commit',
-                ...(named === undefined ? [] : ['--only']),
-                '-F',
-                '-',
-                ...flags,
-                ...(named === undefined ? [] : ['--', ...named]),
-              ],
-              {
+        // One commit can't be split into turns and its stdin holds the message, so the names go in a
+        // file, which lies in the git dir where no lane can write.
+        const scratch =
+          named === undefined ? null : mkdtempSync(join(ctx.gitDir(c), '10db-commit-'));
+        try {
+          const only: string[] = [];
+          if (scratch !== null && named !== undefined) {
+            const list = join(scratch, 'paths');
+            writeFileSync(list, named.map((path) => `${path}\0`).join(''));
+            only.push('--only', `--pathspec-from-file=${list}`, '--pathspec-file-nul');
+          }
+          await said(
+            () =>
+              ctx.git(c, ['commit', ...only, '-F', '-', ...flags], {
                 input: `${message}\n`,
                 env: LITERAL,
                 config: [...NO_NESTED_STATUS, ...sign.config],
-              },
-            ),
-          'git commit failed',
-        );
+              }),
+            'git commit failed',
+          );
+        } finally {
+          if (scratch !== null) await rm(scratch, { recursive: true, force: true });
+        }
         const sha = await ctx.revParse(c, 'HEAD^{commit}');
         if (sha === null) throw new InvalidError('The commit left HEAD without a commit');
         return { sha };
