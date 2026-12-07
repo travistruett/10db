@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { askModel, askModelNouls, type ModelNouls, type ModelQuestion } from './ask';
 import { JudgeCallError } from './credential';
 import { ModelApi, OpenRouterError } from './openrouter';
+import { JudgeTransientError } from './transient';
 
 // Bedrock's runtime client speaks HTTP/2, so the stand-in runtime does too (cleartext, on loopback).
 // Value: protects=the request shape and answer parse of a decision on an Anthropic key or Bedrock; fails_when=the schema loses its option enum, the choice is not matched to an offered option, or a malformed answer is accepted; why_new=core: these answers decide crosses_limit; no_claim=a live call to either API succeeds
@@ -128,6 +129,30 @@ describe('a Bedrock account', () => {
     expect(answer).toMatchObject({ choice: 'review', confidence: 0.8, costUsd: null });
     text = '{"choice":"review"}';
     await expect(askModel(question)).rejects.toBeInstanceOf(JudgeCallError);
+  });
+
+  // Value: protects=one try of a decision with its own tries is one request, and a dropped Bedrock connection may clear; fails_when=the SDK retries inside the try or a statusless drop reads as final; why_new=escaped bug found in review: up to 9 requests under a rate limit; no_claim=which errors a live Bedrock raises
+  it('sends one request a try when told to, and takes a dropped connection as one that may clear', async () => {
+    let requests = 0;
+    const { endpoint } = await runtime((request) => {
+      requests += 1;
+      request.stream.session?.destroy();
+      return '';
+    });
+    await expect(
+      askModel({
+        ...base,
+        credential: {
+          kind: AccountKind.Bedrock,
+          region: 'us-west-2',
+          awsProfile: null,
+          bearerToken: 'bedrock-token',
+        },
+        bedrockClient: (config) => new BedrockRuntimeClient({ ...config, endpoint }),
+        maxAttempts: 1,
+      }),
+    ).rejects.toBeInstanceOf(JudgeTransientError);
+    expect(requests).toBe(1);
   });
 });
 

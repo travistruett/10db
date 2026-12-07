@@ -406,7 +406,8 @@ export async function crossesLimit(
         limit: null,
         reason: `10db's judge wasn't sure (${likely(reading)}), and its second opinion didn't answer: ${second.detail}`,
       },
-      // A rate limit or a server error that outlasted its tries is no outage: the next unclear call asks again.
+      // A rate limit or a server error that outlasted its tries is no outage: the judge leaves the provider alone for
+      // a while, for every session, and asks again after.
       ...(second.reason === 'timeout' || (second.reason === 'error' && second.transient !== true)
         ? { secondDown: second.detail }
         : {}),

@@ -1,5 +1,6 @@
 import {
   AccountKind,
+  currentStep,
   EventType,
   isMetered,
   mintId,
@@ -9,12 +10,13 @@ import {
   type Provider,
   type SessionId,
   type SessionMode,
+  type StepPosition,
   ConversationOwnerKind,
   type ConversationId,
   type ShapeId,
   type WorkstreamId,
 } from '@10db/contracts';
-import { and, asc, count, desc, eq, gte, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, isNotNull, isNull, sql } from 'drizzle-orm';
 import * as schema from '../schema';
 import { listAccountModels } from './account-models';
 import { getAccountRow } from './accounts';
@@ -376,6 +378,28 @@ export function listSessions(db: DbReader, workstreamId: WorkstreamId): SessionR
     .where(eq(schema.sessions.workstreamId, workstreamId))
     .orderBy(asc(schema.sessions.sequence))
     .all();
+}
+
+/**
+ * When the first session of the run's current step started (the first after the step's `sessionFloor`);
+ * undefined when the step has none yet.
+ */
+export function stepStartedAt(
+  db: DbReader,
+  ws: StepPosition & { readonly id: WorkstreamId },
+): string | undefined {
+  return db
+    .select({ startedAt: schema.sessions.startedAt })
+    .from(schema.sessions)
+    .where(
+      and(
+        eq(schema.sessions.workstreamId, ws.id),
+        gt(schema.sessions.sequence, currentStep(ws).sessionFloor),
+      ),
+    )
+    .orderBy(asc(schema.sessions.sequence))
+    .limit(1)
+    .get()?.startedAt;
 }
 
 /** More consecutive unsent starts than this are never told apart: the breaker acts at three. */

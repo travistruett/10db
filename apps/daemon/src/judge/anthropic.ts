@@ -199,8 +199,8 @@ async function sendAnthropic(
   model: string,
   body: Record<string, unknown>,
 ): Promise<unknown> {
-  const response = await reach('Anthropic', q.signal, () =>
-    q.fetch(MESSAGES_URL, {
+  const { response, text } = await reach('Anthropic', q.signal, async () => {
+    const response = await q.fetch(MESSAGES_URL, {
       method: 'POST',
       headers: {
         'x-api-key': q.key,
@@ -209,9 +209,9 @@ async function sendAnthropic(
       },
       body: JSON.stringify({ model, ...body }),
       signal: q.signal,
-    }),
-  );
-  const text = await response.text();
+    });
+    return { response, text: await response.text() };
+  });
   let value: unknown;
   try {
     value = JSON.parse(text);
