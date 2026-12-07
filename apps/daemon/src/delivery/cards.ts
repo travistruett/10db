@@ -126,6 +126,8 @@ export const WorktreeChoice = {
   Abandon: 'Abandon batch',
   /** Remove a kept worktree and what it holds. */
   Remove: 'Remove worktree',
+  /** Remove a separate copy without running the teardown that keeps failing. */
+  RemoveAnyway: 'Remove anyway',
   /** Delete a directory git doesn't list as a worktree. */
   Delete: 'Delete directory',
   /** Remove the worktrees in the builder's hand-made folder whose pull request merged. */
@@ -164,7 +166,7 @@ export type WorktreeOffer =
   | { readonly kind: 'spotlight'; readonly path: string }
   /** The files in Your folder a waiting landing would overwrite; the answer acts on these and no others. */
   | { readonly kind: 'folder-edits'; readonly batchId: BatchId; readonly paths: string[] }
-  /** A finished local copy whose teardown failed: run its retirement again. */
+  /** A finished separate copy whose teardown failed: run its retirement again, or without the teardown. */
   | { readonly kind: 'teardown'; readonly batchId: BatchId }
   /** A checkout that is off the branch of an open or failed batch: switch it to the batch's branch. */
   | { readonly kind: 'branch'; readonly batchId: BatchId }
@@ -207,6 +209,12 @@ export function worktreeOffer(
           {
             label: WorktreeChoice.Retry,
             description: "Run the copy's teardown command again",
+          },
+          {
+            label: WorktreeChoice.RemoveAnyway,
+            description:
+              'Remove the copy without running its teardown; what the command would drop stays',
+            undo: 'no',
           },
         ];
       case 'kept':

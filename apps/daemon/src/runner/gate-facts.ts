@@ -1,6 +1,5 @@
 import { EvidenceKind, type WorkstreamId } from '@10db/contracts';
 import {
-  getProject,
   getWorkstreamRow,
   newestEvidenceOfKind,
   projectGateVerdicts,
@@ -13,13 +12,13 @@ import {
   landedRunOf,
   readStepLog,
   TIMEOUT_LINE,
-  unownedFixAreas,
   type GateFacts,
   type GateFactsInput,
   type GateFileFacts,
   type GateStepFailure,
 } from '../delivery';
 import type { Git } from '../git';
+import { unownedFixBlocked } from './gate-fix-blocked';
 import { namedGateFiles } from './gate-foreign-failure';
 import { foreignOwner, type GateHoldOf } from './gate-foreign-owner';
 import { infraPeers, type InfraPeers } from './gate-infra-peers';
@@ -106,26 +105,29 @@ export async function gateFacts(
           line,
           now: deps.clock.now(),
         });
-  const held = new Set(input.heldAreas);
-  const fixAreas =
-    held.size === 0 || named.length === 0
-      ? []
-      : unownedFixAreas(
-          getProject(db, input.row.projectId),
-          named.map((f) => f.path),
-        );
+  const signature = failureSignature(input.steps, input.tail);
+  const paths = named.map((f) => f.path).sort();
+  const fixBlocked =
+    paths.length > 0 &&
+    unownedFixBlocked(
+      db,
+      deps.holdOf,
+      { ...input.row, areas: input.heldAreas },
+      // The signature the fix task is filed under, as `gateBlame` spells it.
+      { signature: signature ?? paths.join('\n'), paths },
+    );
   return {
     scope: input.scope,
     timedOut: input.timedOut,
     named,
     ownNamed,
     baseChanged: input.baseChanged,
-    signature: failureSignature(input.steps, input.tail),
+    signature,
     infra,
     infraSeenElsewhere: peers.seen.length > 0,
     infraPeers: peers.latest,
     rerunUsed: input.rerunUsed,
-    fixBlocked: fixAreas.some((a) => held.has(a)),
+    fixBlocked,
   };
 }
 
