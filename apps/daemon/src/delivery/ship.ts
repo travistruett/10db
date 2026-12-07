@@ -68,7 +68,13 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { pause as waitFor, type Clock } from '../clock';
-import { comparablePath, GitNetworkError, GitNetworkFailure, samePath } from '../git';
+import {
+  comparablePath,
+  existsAsEntry,
+  GitNetworkError,
+  GitNetworkFailure,
+  samePath,
+} from '../git';
 import { gateNote as overloadNote, type LoadGuard } from '../load';
 import {
   GhError,
@@ -198,6 +204,7 @@ import {
   type GuardrailReading,
 } from './guardrail-hold';
 import { jobKey, JobQueue } from './jobs';
+import { releaseKeptBranch, takeBackKeptBranch, type KeptWorktree } from './kept-worktree-branch';
 import { shipCheck, type LocalCheck } from './local-check';
 import {
   gateNotices,
@@ -250,6 +257,8 @@ const MERGE_RETRY_MS = 10 * 60_000;
 interface ResolveWanted {
   readonly head: string;
   readonly paths: readonly string[];
+  /** The batch's own worktree that holds the branch and stays, for the session to be given it. */
+  readonly kept: KeptWorktree | null;
 }
 
 /** Batch states whose work runs, and ends by itself: its worktree goes when it does. */
@@ -3247,11 +3256,10 @@ export function createShipper(deps: ShipperDeps): Shipper {
     let keptAt: string | null = null;
     try {
       const holder = await deps.git.branchInUse(main, branch);
+      const own = batch.worktreePath;
       // The batch's own worktree, kept after it shipped for a file 10db didn't seed: merged there, and kept.
-      const kept =
-        holder !== null &&
-        batch.worktreePath !== null &&
-        samePath(comparablePath(holder), comparablePath(batch.worktreePath));
+      let kept =
+        holder !== null && own !== null && samePath(comparablePath(holder), comparablePath(own));
       if (holder !== null && !kept) {
         // A CI fix of this pull request that still runs lets go of the branch when it ends: asked
         // again next round. Until then the pull request says it conflicts, as no card does yet.
@@ -3266,6 +3274,33 @@ export function createShipper(deps: ShipperDeps): Shipper {
           why: `${branch} is checked out at ${holder}, so 10db can't merge ${batch.baseBranch} into it. Close that checkout, or update the pull request on GitHub.`,
         });
         return;
+      }
+      if (own !== null && existsAsEntry(own)) {
+        // Undefined when git can't read the worktree, which making it whole below answers.
+        const current = await deps.git.currentBranch(own).catch(() => undefined);
+        // A kept worktree a session was given the branch from takes it back first: making it whole
+        // would replace it, and what it was kept for would go with it.
+        if (current !== undefined && current !== branch) {
+          // A fix on its way to the branch has it next.
+          if (fixesOf(db, batch).some(fixStillRuns)) {
+            if (cause !== 'conflict') return;
+            lastCatchUp.delete(batchId);
+            showWaiting(batchId);
+            return;
+          }
+          const why = await takeBackKeptBranch(deps.git, {
+            main,
+            path: own,
+            branch,
+            current,
+            holder,
+          });
+          if (why !== null) {
+            stop({ kind: 'other', why });
+            return;
+          }
+          kept = true;
+        }
       }
       // The branch as GitHub has it: a fix, or Update branch, may have moved it past the local one.
       const head = status.headSha;
@@ -3388,18 +3423,10 @@ export function createShipper(deps: ShipperDeps): Shipper {
           return;
         }
         const paths = brought.held.paths;
-        // A session resolves it, once this job has let go of the branch. The batch's kept worktree
-        // never does, so no session could be given the branch.
-        if (cause === 'conflict' && head !== null && !kept) return { head, paths };
-        stop({
-          kind: 'conflict',
-          paths,
-          ...(kept
-            ? {
-                reasons: `10db started no session to resolve them: this work's own worktree at ${path} was kept and holds the branch.`,
-              }
-            : {}),
-        });
+        // A session resolves it, once this job has let go of the branch.
+        if (cause === 'conflict' && head !== null)
+          return { head, paths, kept: keptAt === null ? null : { path: keptAt, branch } };
+        stop({ kind: 'conflict', paths });
         return;
       }
       if (brought.kind === 'install_broken') {
@@ -3552,23 +3579,27 @@ export function createShipper(deps: ShipperDeps): Shipper {
   }
 
   /**
+   * Whether a CI fix or a resolve step still works, and so lets go of the branch by itself. A resolve
+   * step's batch stays open after its session failed, so its run says whether it does.
+   */
+  function fixStillRuns(fix: BatchDto): boolean {
+    return readConflictResolve(db, fix.id) !== null
+      ? resolveStanding(db, fix) === ResolveStanding.Running
+      : RUNNING_BATCH.includes(fix.state);
+  }
+
+  /**
    * True when `holder` is the worktree of a CI fix or a resolve step of this batch's pull request
    * that is still running. Any other holder, such as one that failed and kept its worktree, does not
    * let go of the branch by itself, so waiting for it would hide that the pull request conflicts.
    */
   function heldByRunningFix(batch: BatchDto, holder: string): boolean {
     const where = comparablePath(holder);
-    // A resolve step's batch stays open after its session failed, so its run says whether it works.
-    const running = (fix: BatchDto): boolean =>
-      readConflictResolve(db, fix.id) !== null
-        ? resolveStanding(db, fix) === ResolveStanding.Running
-        : RUNNING_BATCH.includes(fix.state);
-    return listBatches(db, { projectId: batch.projectId }).some(
-      (other) =>
-        other.ciFixOf === batch.id &&
-        other.worktreePath !== null &&
-        running(other) &&
-        samePath(comparablePath(other.worktreePath), where),
+    return fixesOf(db, batch).some(
+      (fix) =>
+        fix.worktreePath !== null &&
+        fixStillRuns(fix) &&
+        samePath(comparablePath(fix.worktreePath), where),
     );
   }
 
@@ -3648,8 +3679,15 @@ export function createShipper(deps: ShipperDeps): Shipper {
   /** Starts the session that resolves the conflict, or says on a card why none could be. */
   async function resolveConflict(batchId: BatchId, wanted: ResolveWanted): Promise<void> {
     let start: ResolveStart;
+    const { head, paths, kept } = wanted;
     try {
-      start = await startConflictResolve({ ctx: deps, root: getBatch(db, batchId), ...wanted });
+      start = await startConflictResolve({
+        ctx: deps,
+        root: getBatch(db, batchId),
+        head,
+        paths,
+        letGo: async () => (kept === null ? null : releaseKeptBranch(deps.git, kept)),
+      });
     } catch (error) {
       start = { kind: 'refused', why: `10db could not start a session: ${detailOf(error)}` };
     }

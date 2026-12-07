@@ -139,7 +139,7 @@ export async function startCiFix(input: {
   // A session that failed resolving a conflict on an earlier commit gives up the branch first.
   await ctx.git.operation(() => endSupersededResolves(ctx, root, head, signal, onWork));
   // A session resolving a conflict with the base is on the branch, and the head it was made for
-  // takes no second fix batch: neither counts against the CI fixes, and both are waited for.
+  // takes no CI fix after it: neither counts against the CI fixes, and both are waited for.
   const resolving = (reader: DbReader, of: BatchDto): boolean =>
     resolvesOf(reader, of).some(
       (fix) => resolveStanding(reader, fix) === ResolveStanding.Running || fix.ciFixHead === head,

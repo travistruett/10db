@@ -10,6 +10,7 @@ import {
   listWorkstreams,
   patchBatch,
   patchProject,
+  transitionBatch,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
@@ -1195,7 +1196,7 @@ describe('a shipped pull request that conflicts with its base', () => {
         baseBranch: 'main',
         ciFix: { of: batch.id, head: before },
       });
-      patchBatch(w, ciFix, { state: 'CLOSED' });
+      for (const to of ['OPEN', 'SHIPPING', 'CLOSED'] as const) transitionBatch(w, ciFix, { to });
     });
 
     await catchUp(batch);

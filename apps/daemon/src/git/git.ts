@@ -546,7 +546,7 @@ export interface CheckoutPlace {
 /** What `switchBack` did. Every answer but `switched` left the checkout exactly as it found it. */
 export type SwitchBack =
   | { readonly kind: 'switched' }
-  /** HEAD is no longer on the branch the switch back expected; `found` is where it is (null: detached). */
+  /** HEAD is no longer where the switch back expected it; `found` is where it is (null: detached). */
   | { readonly kind: 'moved'; readonly found: string | null }
   /** Uncommitted changes, or untracked files git doesn't ignore. */
   | { readonly kind: 'dirty'; readonly paths: readonly string[] }
@@ -600,13 +600,13 @@ export interface Git extends ChatGit {
    */
   switchNewBranch(repo: string, name: string, startPoint: string): Promise<CheckoutPlace | null>;
   /**
-   * Moves the checkout from branch `from` back to `to`, only while HEAD is still on `from` and
-   * nothing in the checkout is uncommitted; otherwise it is left as it is and the answer says why.
-   * A branch is checked out at its current tip; a detached place at its commit.
+   * Moves the checkout from `from`, a branch or null for a detached HEAD, back to `to`, only while
+   * HEAD is still there and nothing in the checkout is uncommitted; otherwise it is left as it is and
+   * the answer says why. A branch is checked out at its current tip; a detached place at its commit.
    */
   switchBack(
     repo: string,
-    from: string,
+    from: string | null,
     to: CheckoutPlace,
     opts?: {
       /**
@@ -2206,7 +2206,7 @@ export function createGit(opts: GitOptions = {}): Git {
   /** `switchCheckout`'s way back: the same `read-tree -m -u`, then HEAD names the place again. */
   async function switchBackCheckout(
     c: Pinned,
-    from: string,
+    from: string | null,
     to: CheckoutPlace,
     keepChanges = false,
   ): Promise<SwitchBack> {
@@ -2252,12 +2252,12 @@ export function createGit(opts: GitOptions = {}): Git {
     } catch (error) {
       if (!(error instanceof GitError)) throw error;
       const why = `10db could not point HEAD at ${to.branch ?? to.sha}: ${error.message}`;
-      // HEAD still names the batch's branch: put its files back so the two agree.
+      // HEAD is still where it was: put its files back so the two agree.
       try {
         await git(c, ['read-tree', '-m', '-u', target, head]);
       } catch (rollback) {
         throw new InvalidError(
-          `${why}. Putting the batch's files back failed too (${rollback instanceof Error ? rollback.message : String(rollback)}), so the checkout may be half switched: HEAD names ${from} while its files may be ${to.branch ?? to.sha}'s`,
+          `${why}. Putting the batch's files back failed too (${rollback instanceof Error ? rollback.message : String(rollback)}), so the checkout may be half switched: HEAD names ${from ?? head} while its files may be ${to.branch ?? to.sha}'s`,
         );
       }
       throw new InvalidError(why);
