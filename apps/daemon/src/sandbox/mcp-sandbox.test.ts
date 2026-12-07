@@ -10,7 +10,7 @@ import {
   statSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { mintId } from '@10db/contracts';
+import { mintId, Provider } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createTempRepo, FAKE_SRT, SANDBOXED, type TempDir } from '../../test/fixtures';
@@ -97,6 +97,7 @@ function forSession(
       AWS_SECRET_ACCESS_KEY: 'aws-x',
     },
     rules: [{ toolName: 'SandboxNetworkAccess', pattern: 'registry.npmjs.org' }],
+    provider: Provider.Claude,
     resumeProviderSessionId: null,
     configDir: join(home, '.claude'),
     checkouts: [repo.path],

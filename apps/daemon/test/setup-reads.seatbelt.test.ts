@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { mintId } from '@10db/contracts';
+import { mintId, Provider } from '@10db/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createGit } from '../src/git';
 import { resolveSandboxRuntime } from '../src/paths';
@@ -75,6 +75,7 @@ describe.skipIf(!SEATBELT)('the setup reads under the sandbox (Seatbelt)', () =>
       },
       env: { PATH: '/usr/bin:/bin', HOME: home },
       rules: [],
+      provider: Provider.Claude,
       resumeProviderSessionId: null,
       configDir: join(home, '.claude'),
       checkouts: [repo.path],

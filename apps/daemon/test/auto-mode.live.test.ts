@@ -17,6 +17,7 @@ import { promisify } from 'node:util';
 import {
   mintId,
   PermissionChoice,
+  Provider,
   ToolAccess,
   TRUST_DEFAULTS,
   type AreaDef,
@@ -480,6 +481,7 @@ async function drive(spec: RowSpec, checkout: string, dataDir: string): Promise<
         toolName: 'SandboxNetworkAccess',
         pattern: host,
       })),
+      provider: Provider.Claude,
       resumeProviderSessionId: null,
       configDir,
       checkouts: [checkout],

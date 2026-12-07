@@ -1,4 +1,5 @@
-import { AccountKind, Provider, type SupportedAccountKind } from '@10db/contracts';
+import { AccountKind, type Provider, type SupportedAccountKind } from '@10db/contracts';
+import { capabilitiesOf } from '../sessions';
 import { SHAPE_AGENT_MODELS } from './confinement';
 
 /**
@@ -8,7 +9,7 @@ import { SHAPE_AGENT_MODELS } from './confinement';
  * the session's model.
  */
 export function shapeAgentModels(kind: SupportedAccountKind, harness: Provider): readonly string[] {
-  if (harness === Provider.Codex) return [];
+  if (!capabilitiesOf({ kind, harness }, null).subagents) return [];
   switch (kind) {
     case AccountKind.ClaudeSubscription:
     case AccountKind.AnthropicApiKey:
