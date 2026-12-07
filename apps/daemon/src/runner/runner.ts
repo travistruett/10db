@@ -7192,7 +7192,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       {
         kind: WorkstreamFailure.BaseNotMerged,
         words: baseWords({ base, paths, reason: 'conflict' }),
-        reason: `${base} conflicts with this batch's branch in ${shown}${more},in a way git can't lay out as conflict markers for a session to resolve (a file one side deleted and the other changed, a binary or oversized file, or a lockfile), and a claim this run needs waits on it. A merge step could not settle it, so the run stopped here instead of repeating its rounds. To go on, bring ${base} and the batch's branch together yourself, in the batch's copy${batch?.worktreePath ? ` (${batch.worktreePath})` : ''} or in your own tools, then Retry this run; or change the batch's base to a branch that does not conflict.`,
+        reason: `${base} conflicts with this batch's branch in ${shown}${more}, in a way git can't lay out as conflict markers for a session to resolve (a file one side deleted and the other changed, a binary or oversized file, or a lockfile), and a claim this run needs waits on it. A merge step could not settle it, so the run stopped here instead of repeating its rounds. To go on, bring ${base} and the batch's branch together yourself, in the batch's copy${batch?.worktreePath ? ` (${batch.worktreePath})` : ''} or in your own tools, then Retry this run; or change the batch's base to a branch that does not conflict.`,
       },
       undefined,
       false,

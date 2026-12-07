@@ -60,3 +60,8 @@
   is open and has not left it out, else `startTask({ carry })` carries it into a new batch. Answers:
   `applyHeldAnswer`, `releaseHeld`, `deliverParkedAnswer`.
 - No unattended run enters WAITING_HUMAN: a lane that cannot go on is held on its branch with one card (`holdOnBranch`).
+- A failed card's plain words are 10db's (`inbox/failure-words.ts`): the first line names the check, finding or file;
+  `detail.recommendationReason` says why one answer is preselected, and `detail.retryNote` (`RetryNote`: the answer's
+  label and its note) prefills what trying again tells the lane. Past the fix limit, a gate whose every failing check
+  is format, lint or a word budget (`isMechanicalGateFailure`, never a timeout) gets one more try with no card, once a
+  run: `OWN_TRY_NOTE` on its gate evidence remembers it across a restart.
