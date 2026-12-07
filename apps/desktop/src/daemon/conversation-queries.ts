@@ -193,6 +193,15 @@ async function refreshAfter(queryClient: QueryClient, id: ConversationId): Promi
   ]);
 }
 
+/**
+ * A message the daemon took is sent: the conversation is read again without the send waiting for it. A
+ * composer takes no second send while one is on its way, so a send that lasted until the lists were read
+ * again lost the next message when it was typed and sent within that time.
+ */
+function messageTaken(queryClient: QueryClient, id: ConversationId): void {
+  void refreshAfter(queryClient, id);
+}
+
 /** What the builder sends a conversation: words, the files its `@` mentions name, and pictures. */
 export interface ConversationMessageSend {
   readonly conversationId: ConversationId;
@@ -239,7 +248,9 @@ export function useSendConversationMessage() {
         ),
         ConversationItemDto,
       ),
-    onSuccess: (_item, input) => refreshAfter(queryClient, input.conversationId),
+    onSuccess: (_item, input) => {
+      messageTaken(queryClient, input.conversationId);
+    },
   });
 }
 
@@ -270,7 +281,9 @@ export function useRedoConversation() {
         ),
         ConversationItemDto,
       ),
-    onSuccess: (_item, input) => refreshAfter(queryClient, input.conversationId),
+    onSuccess: (_item, input) => {
+      messageTaken(queryClient, input.conversationId);
+    },
   });
 }
 

@@ -22,8 +22,13 @@ export async function startNewPlan(page: Page): Promise<void> {
   await expect(page.getByRole('complementary', { name: 'Plan Tasks' })).toBeVisible();
 }
 
-/** Sends a line from a session's composer. */
+/**
+ * Sends a line from a session's composer, once it would go. Send is off while the window is looking for the
+ * daemon again (a health check the busy daemon answered late, "Reconnecting… your message stays here."), and
+ * Enter pressed then sends nothing.
+ */
 export async function sendLine(page: Page, text: string): Promise<void> {
   await page.getByRole('textbox', { name: 'Message' }).fill(text);
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
   await page.keyboard.press('Enter');
 }

@@ -7,15 +7,9 @@ import {
 } from '@10db/contracts';
 import { Badge, Box, Button, Group, Image, Paper, Stack, Text } from '@mantine/core';
 import { IconLock } from '@tabler/icons-react';
-import { useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useDaemon } from '../../daemon/provider';
-import {
-  readCropFile,
-  readReviewNotes,
-  reviewLinkKeys,
-  useReviewNotes,
-} from '../../daemon/review-link-queries';
+import { readCropFile, readReviewNotes, useReviewNotes } from '../../daemon/review-link-queries';
 import { useScreenPicture } from '../../daemon/screen-queries';
 import { sessionDrafts, draftKey } from '../sessions/session-drafts';
 import { askPicksFocus } from '../workbench/preview-focus';
@@ -103,7 +97,6 @@ function NoteBlock({
  */
 function useOpenInWorkbench(detail: FeedbackCardDetail | null, item: InboxItemDto) {
   const { client } = useDaemon();
-  const queryClient = useQueryClient();
   const openWorkbench = useOpenPassWorkbench();
   const [failure, setFailure] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -112,11 +105,9 @@ function useOpenInWorkbench(detail: FeedbackCardDetail | null, item: InboxItemDt
     setPending(true);
     setFailure(null);
     try {
-      const notes = await queryClient.query({
-        queryKey: reviewLinkKeys.notes(detail.linkId),
-        queryFn: () => readReviewNotes(client, detail.linkId),
-        staleTime: 0,
-      });
+      // Read from the daemon, not through the query: any change to the link reads the query's notes again,
+      // which cancels a read it has in flight and would fail this one with it.
+      const notes = await readReviewNotes(client, detail.linkId);
       const key = draftKey.task(detail.taskId);
       const lacking = notes.filter(
         (n) =>

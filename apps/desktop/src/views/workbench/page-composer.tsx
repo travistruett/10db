@@ -1,7 +1,7 @@
 import type { ProjectId } from '@10db/contracts';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Composer } from '../../conversation/composer';
-import { hasTyped, type Draft, type DraftChange } from '../../conversation/drafts';
+import { hasContent, hasTyped, type Draft, type DraftChange } from '../../conversation/drafts';
 import { useNotesSent } from '../../daemon/review-link-queries';
 import { dropPreviewPicks } from '../../desktop/preview';
 import { PAGE_IMAGES } from './page-images';
@@ -69,7 +69,7 @@ export function PageComposer({
   const picks = draft.picks ?? [];
   const reviewNotes = draft.reviewNotes ?? [];
   const notesSent = useNotesSent();
-  const { checking } = useClosedNotesDropped(draft, onDraft);
+  const { checking, stillOpen } = useClosedNotesDropped(draft, onDraft);
   const [notesFailure, setNotesFailure] = useState<string | null>(null);
   const tooLong = messageTooLong(draft);
   // A reviewer's notes, like picks, never turn Stop into Stop and Redo: only the builder's words do.
@@ -89,8 +89,12 @@ export function PageComposer({
   }, [picksFocus]);
   // A pick sent leaves the Preview too; one whose send failed comes back into the draft with its badge.
   // Only once the message is posted are the notes it carried told to their links.
-  const settle = async (sent: Draft, go: (message: Draft) => Promise<void>) => {
+  // A note that closed elsewhere since it became a chip stays out of the message; with nothing else to say,
+  // nothing is sent.
+  const settle = async (pressed: Draft, go: (message: Draft) => Promise<void>) => {
     setNotesFailure(null);
+    const sent = await stillOpen(pressed);
+    if (!hasContent(sent)) return;
     await go(reviewNotesMessage(sent));
     void dropPreviewPicks(
       projectId,

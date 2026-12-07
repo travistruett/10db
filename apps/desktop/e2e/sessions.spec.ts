@@ -874,6 +874,9 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
     window.localStorage.setItem('tendb.project', JSON.stringify(id));
   }, projectId);
   await taskPage.goto(`/board?task=${densityId ?? ''}`);
+  // The task's size line is read after the drawer is drawn and comes in above Plan context, moving it from
+  // under a click made before.
+  await expect(taskPage.getByText(/^Sized [A-Z]+ /)).toBeVisible();
   await taskPage.getByRole('button', { name: /Plan context/ }).click();
   await expect(taskPage.getByText('Approved mock-up · density')).toBeVisible();
   await expect(

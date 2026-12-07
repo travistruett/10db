@@ -80,7 +80,8 @@ export function GithubCard() {
     status !== undefined &&
     (status.signingIn !== null || status.state === 'signed_in' || status.state === 'signed_out');
   // The card appears once its state is read, so a link's focus lands on its controls.
-  if (!status && !query.isError) return <Skeleton height={90} radius="md" />;
+  if (!status && !query.isError)
+    return <Skeleton height={90} radius="md" role="status" aria-label="Loading GitHub" />;
   return (
     <IntegrationCard
       mark={<IconBrandGithub size={20} stroke={1.5} aria-hidden />}
