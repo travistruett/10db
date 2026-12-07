@@ -35,6 +35,8 @@ import {
   GhError,
   GhFailure,
   MergeBlocked,
+  BaseCheckState,
+  type BaseChecks,
   type GithubBudget,
   PrMergeable,
   PrState,
@@ -372,8 +374,8 @@ export function createPrWatch(input: {
   /** When a head's runner shortage was first seen, or last rerun: the backoff counts from it. */
   const noRunnerSince = new Map<BatchId, { readonly head: string; readonly at: number }>();
   /**
-   * The open pull requests whose failing required checks fail on their base too, by root batch: no
-   * fix starts for them, and when the base passes again their checks start over.
+   * The open pull requests whose failing required checks are not green on their base either, by root
+   * batch: no fix starts for them, and when the base passes again their checks start over.
    */
   const waitingOnBase = new Map<
     BatchId,
@@ -382,7 +384,7 @@ export function createPrWatch(input: {
       readonly repo: string;
       readonly branch: string;
       readonly head: string;
-      readonly checks: readonly string[];
+      readonly checks: BaseChecks;
     }
   >();
   /**
@@ -1280,7 +1282,7 @@ export function createPrWatch(input: {
     read: PullRequestStatus | null,
     required: RequiredChecks | null,
     queue: boolean | null,
-    reads: Map<string, Promise<ReadonlySet<string> | null>>,
+    reads: Map<string, Promise<BaseChecks | null>>,
     signal: AbortSignal,
   ): Promise<ReadonlySet<string>> {
     const held = new Set<string>();
@@ -1399,25 +1401,23 @@ export function createPrWatch(input: {
   }
 
   /**
-   * The checks failing on a pull request's base, read once a round per branch; null when the read
+   * The checks not green on a pull request's base, read once a round per branch; null when the read
    * fails (every failing check then counts as the pull request's own).
    */
   function readBase(
     repo: string,
     branch: string,
-    reads: Map<string, Promise<ReadonlySet<string> | null>>,
+    reads: Map<string, Promise<BaseChecks | null>>,
     signal: AbortSignal,
-  ): Promise<ReadonlySet<string> | null> {
+  ): Promise<BaseChecks | null> {
     const key = prCardKey.baseRed(repo, branch);
     let read = reads.get(key);
     if (read === undefined) {
-      read = ctx.gh
-        .baseFailingChecks({ repo, branch }, ghCall(ctx, signal))
-        .catch((error: unknown) => {
-          if (ghDown(error)) throw error;
-          logger.warn({ repo, branch, err: detailOf(error) }, 'could not read the base checks');
-          return null;
-        });
+      read = ctx.gh.baseChecks({ repo, branch }, ghCall(ctx, signal)).catch((error: unknown) => {
+        if (ghDown(error)) throw error;
+        logger.warn({ repo, branch, err: detailOf(error) }, 'could not read the base checks');
+        return null;
+      });
       reads.set(key, read);
     }
     return read;
@@ -1425,17 +1425,17 @@ export function createPrWatch(input: {
 
   /**
    * Sorts a pull request's failing required checks into the base's and its own. Returns the checks a
-   * fix is for, or null while the pull request waits: every failing check fails on the base too, or
-   * the base has passed them and the pull request's checks are being run again on a new head.
+   * fix is for, or null while the pull request waits: no failing check is green on the base, or the
+   * base has passed them and the pull request's checks are being run again on a new head.
    * The wait is stored on the batch (a restart keeps it) and ends after `BASE_WAIT_MS` with the
-   * base still failing, which makes the failure the pull request's own.
+   * base still not green, which makes the failure the pull request's own.
    */
   async function followBase(
     root: BatchDto,
     head: string,
     branch: string | null,
     required: RequiredChecksDto,
-    reads: Map<string, Promise<ReadonlySet<string> | null>>,
+    reads: Map<string, Promise<BaseChecks | null>>,
     signal: AbortSignal,
   ): Promise<RequiredChecksDto | null> {
     if (root.repo === null || branch === null || head === '') return required;
@@ -1458,7 +1458,7 @@ export function createPrWatch(input: {
         setBatchNotice(write, root.id, waitingOnBaseNotice(head, branch, next));
       });
     };
-    const track = (checks: readonly string[]): void => {
+    const track = (checks: BaseChecks): void => {
       waitingOnBase.set(root.id, {
         projectId: root.projectId,
         repo: root.repo ?? '',
@@ -1474,7 +1474,7 @@ export function createPrWatch(input: {
     }
     if (sorted.base.length > 0) {
       if (was?.checks.join() !== names.join()) store({ ...record, checks: names });
-      track(names);
+      track(new Map([...(base ?? [])].filter(([name]) => names.includes(name))));
       return sorted.change.length === 0 ? null : { ...required, failing: sorted.change };
     }
     // The base passes what this head waited on, which ran before the base's fix.
@@ -1531,17 +1531,19 @@ export function createPrWatch(input: {
 
   /**
    * One card per base branch that blocks pull requests, naming how many wait on it; withdrawn when
-   * none waits any more. `seen`: the card key and project of each branch a pull request read this round.
+   * none waits any more. A base whose checks are only still running raises none, and an open card
+   * then says it is being checked. `seen`: the card key and project of each branch a pull request
+   * read this round.
    */
   function syncBaseCards(seen: ReadonlyMap<string, ProjectId>): void {
     const waiting = new Map<
       string,
-      { repo: string; branch: string; checks: Set<string>; n: number }
+      { repo: string; branch: string; checks: Map<string, BaseCheckState>; n: number }
     >();
     for (const { repo, branch, checks } of waitingOnBase.values()) {
       const key = prCardKey.baseRed(repo, branch);
-      const entry = waiting.get(key) ?? { repo, branch, checks: new Set<string>(), n: 0 };
-      for (const name of checks) entry.checks.add(name);
+      const entry = waiting.get(key) ?? { repo, branch, checks: new Map(), n: 0 };
+      for (const [name, state] of checks) entry.checks.set(name, state);
       entry.n += 1;
       waiting.set(key, entry);
     }
@@ -1555,12 +1557,13 @@ export function createPrWatch(input: {
         const card = prCards.baseRed({
           repo: entry.repo,
           branch: entry.branch,
-          checks: [...entry.checks],
+          checks: entry.checks,
           waiting: entry.n,
         });
-        if (findOpenByFoldKey(write.tx, projectId, key) === undefined)
+        if (findOpenByFoldKey(write.tx, projectId, key) !== undefined)
+          rewriteIn(write, projectId, card);
+        else if ([...entry.checks.values()].some((state) => state !== BaseCheckState.Checking))
           raiseIn(write, projectId, card);
-        else rewriteIn(write, projectId, card);
       }
     });
   }
@@ -1653,7 +1656,7 @@ export function createPrWatch(input: {
     if (groups.length === 0) return;
     const unanswered: Unanswered[] = [];
     // The failing checks of each base read this round, by repository and branch.
-    const baseReads = new Map<string, Promise<ReadonlySet<string> | null>>();
+    const baseReads = new Map<string, Promise<BaseChecks | null>>();
     // The base-red card keys of the pull requests read this round, with their project.
     const seenBases = new Map<string, ProjectId>();
     let ended: { readonly error: unknown; readonly at: BatchId } | null = null;

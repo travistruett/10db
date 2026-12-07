@@ -29,7 +29,7 @@
 - A `Card` needs `tier`, `urgency` and `closesWhen` (`decisions/2026-11-17-every-card-has-a-tier.md`); a notice
   goes through `post` or `postIn`.
 - `createPr` copies commits' `Test-budget:` lines into its body (`pr-text.ts`), else `autoTestBudgetLine` writes one from value cards (`decisions/2026-11-25-a-pull-request-over-its-test-budget-says-why-from-its-value-cards.md`).
-- A check red on the base too waits, not fixes (`ci-failure-class.ts`, `decisions/2026-11-24-a-red-base-is-one-fix-not-a-fix-per-pull-request.md`); one the change failed reruns once first (`ci-rerun.ts`, `decisions/2026-11-25-a-failed-required-check-is-rerun-once-before-a-fix.md`).
+- A check not green on the base waits, not fixes (`ci-failure-class.ts`, `decisions/2026-11-24-a-red-base-is-one-fix-not-a-fix-per-pull-request.md`, `decisions/2026-12-07-a-base-branch-is-red-only-when-a-check-failed-there.md`); one the change failed reruns once first (`ci-rerun.ts`, `decisions/2026-11-25-a-failed-required-check-is-rerun-once-before-a-fix.md`).
 - Work rejected at its last review round is reviewed again; rejected again, its batch ships without it (`leavesOutBySelf`).
 - A run held on its branch for a question or plan (`endedOnBranch`, not `builder_review`) is left out like a review-stopped one: commits reverted, `heldLeftOutNotices`, card open.
 - Guardrail and watchpoint holds (`guardrail-hold.ts`, `guardrail-hold-card.ts`, `watchpoint-hold.ts`;

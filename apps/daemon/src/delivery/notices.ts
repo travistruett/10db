@@ -880,7 +880,7 @@ export function waitingOnBaseHead(key: string): string | null {
   return key.startsWith(prefix) ? key.slice(prefix.length) : null;
 }
 
-/** What is stored of a pull request head that waits on a red base. */
+/** What is stored of a pull request head that waits on a base that is not green. */
 export interface WaitingOnBaseRecord {
   /** Epoch milliseconds when the watch first saw the head failing like the base. */
   readonly since: number;
@@ -911,8 +911,8 @@ export const waitingOnBaseNotice = (
 ): Notice => ({
   key: waitingOnBaseKey(head),
   tone: 'info',
-  line: `Failing checks also fail on ${base}; 10db started no fix and waits for ${base}`,
-  body: `${record.checks.map((c) => `"${c}"`).join(', ')} fail on ${base} too, so the failure is not in this pull request and 10db started no CI fix. When ${base} passes them, 10db merges ${base} into the pull request so its checks run again. If ${base} is still failing after an hour, 10db treats the failure as this pull request's own.`,
+  line: `Failing checks are not green on ${base} either; 10db started no fix and waits for ${base}`,
+  body: `${record.checks.map((c) => `"${c}"`).join(', ')} failed here and ${record.checks.length === 1 ? 'is' : 'are'} not green on ${base} (failing, cancelled or still running there), so 10db started no CI fix. When ${base} passes them, 10db merges ${base} into the pull request so its checks run again. If ${base} is still not green after an hour, 10db treats the failure as this pull request's own.`,
   record: JSON.stringify(record),
 });
 

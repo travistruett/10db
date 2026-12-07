@@ -5,6 +5,8 @@ import {
   PrMergeable,
   PrState,
   summariseChecks,
+  type BaseCheckState,
+  type BaseChecks,
   type CheckRollupEntry,
   type CiJob,
   type Gh,
@@ -35,7 +37,7 @@ export type GhMethod =
   | 'runFailedJobs'
   | 'rerunFailed'
   | 'jobHadNoRunner'
-  | 'baseFailingChecks'
+  | 'baseChecks'
   | 'baseRequiredContexts'
   | 'prCreate'
   | 'prAutoMerge'
@@ -89,8 +91,8 @@ export class FakeGh implements Gh {
   readonly failRerunOf = new Map<string, GhError>();
   /** The Actions jobs GitHub cancelled because no hosted runner picked them up (no runner, no steps). */
   readonly noRunnerJobs = new Set<string>();
-  /** The checks failing on the base branch, as `baseFailingChecks` reads them. */
-  readonly baseFailing = new Set<string>();
+  /** The checks not green on the base branch, as `baseChecks` reads them. */
+  readonly baseNotGreen = new Map<string, BaseCheckState>();
   /** The status check contexts the base requires, as `baseRequiredContexts` reads them. */
   readonly baseRequired = new Set<string>();
   /** The failed jobs of each Actions run, by run id, as `runFailedJobs` reads them; a run not set has none. */
@@ -283,11 +285,8 @@ export class FakeGh implements Gh {
     return this.call('jobHadNoRunner', input, () => this.noRunnerJobs.has(input.jobId));
   }
 
-  baseFailingChecks(input: {
-    readonly repo: string;
-    readonly branch: string;
-  }): Promise<ReadonlySet<string>> {
-    return this.call('baseFailingChecks', input, () => new Set(this.baseFailing));
+  baseChecks(input: { readonly repo: string; readonly branch: string }): Promise<BaseChecks> {
+    return this.call('baseChecks', input, () => new Map(this.baseNotGreen));
   }
 
   rerunFailed(input: { readonly repo: string; readonly runId: string }): Promise<void> {

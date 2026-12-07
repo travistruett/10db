@@ -248,7 +248,8 @@ describe('the pull request watch', () => {
       description: null,
     });
     h.gh.setHead(prUrl, 'a'.repeat(40));
-    h.gh.baseFailing.add('e2e');
+    // The base is only being checked: no pull request is carded for it, and nothing says it is red.
+    h.gh.baseNotGreen.set('e2e', 'checking');
     h.gh.setChecks(prUrl, [run('e2e', 'FAILURE')]);
     h.gh.setRequiredChecks(prUrl, {
       state: 'failing',
@@ -265,8 +266,14 @@ describe('the pull request watch', () => {
     watches.push(w);
     w.start();
     await w.idle();
-    // Every failure is the base's: its card covers them, so this pull request raises none.
-    expect(h.cards().filter((c) => c.title.startsWith('Pull request checks failed'))).toEqual([]);
+    expect(h.cards()).toEqual([]);
+
+    // Its run was cancelled with none after it: the base's card covers the failure, and says so.
+    h.gh.baseNotGreen.set('e2e', 'cancelled');
+    await round(w);
+    expect(h.cards().map((c) => c.title)).toEqual([
+      "main's checks were cancelled: 1 pull request waits on it",
+    ]);
 
     h.gh.setChecks(prUrl, [run('e2e', 'FAILURE'), run('lint', 'FAILURE')]);
     await round(w);
@@ -707,7 +714,7 @@ describe('gh unavailable', () => {
       runFailedJobs: (input) => h.gh.runFailedJobs(input),
       rerunFailed: (input) => h.gh.rerunFailed(input),
       jobHadNoRunner: (input) => h.gh.jobHadNoRunner(input),
-      baseFailingChecks: (input) => h.gh.baseFailingChecks(input),
+      baseChecks: (input) => h.gh.baseChecks(input),
       baseRequiredContexts: (input) => h.gh.baseRequiredContexts(input),
       prInMergeQueue: (input) => h.gh.prInMergeQueue(input),
       prReady: (input) => h.gh.prReady(input),
@@ -795,7 +802,7 @@ describe('restart and stop', () => {
       runFailedJobs: (input) => h.gh.runFailedJobs(input),
       rerunFailed: (input) => h.gh.rerunFailed(input),
       jobHadNoRunner: (input) => h.gh.jobHadNoRunner(input),
-      baseFailingChecks: (input) => h.gh.baseFailingChecks(input),
+      baseChecks: (input) => h.gh.baseChecks(input),
       baseRequiredContexts: (input) => h.gh.baseRequiredContexts(input),
       prInMergeQueue: (input) => h.gh.prInMergeQueue(input),
       prReady: (input) => h.gh.prReady(input),

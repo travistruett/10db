@@ -30,7 +30,7 @@ import {
   worktreeRemovalCommand,
   type CheckoutPlace,
 } from '../git';
-import { GhError, PrState, SIGN_IN_IN_SETTINGS } from '../github';
+import { BaseCheckState, GhError, PrState, SIGN_IN_IN_SETTINGS, type BaseChecks } from '../github';
 import type { GateResult } from '../verify';
 import { batchCardFields } from './batch-card';
 import { maxCiFixes } from './ci-failure-action';
@@ -1794,25 +1794,64 @@ export const prCards = {
         : `The required check ${name} failed and then passed on a rerun of the same commit, ${where}. A check that passes on a rerun hides a test that needs a code fix (never a retry in the test); find which test it is in the failed run's log.`,
     };
   },
-  /** The base branch fails checks that pull requests fail too: one card however many wait on it. */
+  /**
+   * The base branch is not green on checks that pull requests fail too: one card however many wait on
+   * it. It says red only when a check failed there.
+   */
   baseRed: (input: {
     readonly repo: string;
     readonly branch: string;
-    readonly checks: readonly string[];
+    readonly checks: BaseChecks;
     readonly waiting: number;
-  }): Card => ({
-    tier: CardTier.Status,
-    urgency: Urgency.High,
-    closesWhen: { by: 'withdrawn', when: 'the base passes these checks again (pr-watch)' },
-    decision: decidedByRule(),
-    title: `${input.branch} is red: ${String(input.waiting)} pull request${input.waiting === 1 ? ' waits' : 's wait'} on it`,
-    body: [
-      `${input.repo}'s ${input.branch} fails ${input.checks.join(', ')}, and pull requests fail the same checks.`,
-      `10db starts no CI fix for those pull requests: the failure is not in their changes. Fix ${input.branch} once (or revert what broke it). When ${input.branch} passes the checks, 10db merges it into each pull request that lands itself and pushes, so their checks run again on a new head (the others have their failed jobs run again). After an hour of waiting 10db treats the failure as the pull request's own and starts a fix.`,
-    ].join('\n\n'),
-    foldKey: prCardKey.baseRed(input.repo, input.branch),
-    detail: { repo: input.repo, branch: input.branch },
-  }),
+  }): Card => {
+    const { repo, branch, checks } = input;
+    const named = (state: BaseCheckState): string =>
+      [...checks]
+        .filter(([, found]) => found === state)
+        .map(([name]) => name)
+        .join(', ');
+    const failing = named(BaseCheckState.Failing);
+    const cancelled = named(BaseCheckState.Cancelled);
+    const running = named(BaseCheckState.Checking);
+    const waits = `${String(input.waiting)} pull request${input.waiting === 1 ? ' waits' : 's wait'} on it`;
+    return {
+      tier: CardTier.Status,
+      urgency: Urgency.High,
+      closesWhen: { by: 'withdrawn', when: 'the base passes these checks again (pr-watch)' },
+      decision: decidedByRule(),
+      title:
+        failing !== ''
+          ? `${branch} is red: ${waits}`
+          : cancelled !== ''
+            ? `${branch}'s checks were cancelled: ${waits}`
+            : `Checking ${branch}: ${waits}`,
+      body: [
+        [
+          failing === '' ? '' : `${repo}'s ${branch} fails ${failing}.`,
+          cancelled === ''
+            ? ''
+            : `On ${repo}'s ${branch}, ${cancelled} did not finish: the run was cancelled and no newer run replaced it.`,
+          running === '' ? '' : `${repo}'s ${branch} is still running ${running}.`,
+          'Pull requests fail the same checks.',
+        ]
+          .filter((line) => line !== '')
+          .join(' '),
+        [
+          '10db starts no CI fix for those pull requests yet.',
+          failing !== ''
+            ? `Fix ${branch} once (or revert what broke it).`
+            : cancelled !== ''
+              ? `Run the cancelled checks on ${branch} again, or push to it.`
+              : '',
+          `When ${branch} passes the checks, 10db merges it into each pull request that lands itself and pushes, so their checks run again on a new head (the others have their failed jobs run again). After an hour of waiting 10db treats the failure as the pull request's own and starts a fix.`,
+        ]
+          .filter((line) => line !== '')
+          .join(' '),
+      ].join('\n\n'),
+      foldKey: prCardKey.baseRed(repo, branch),
+      detail: { repo, branch },
+    };
+  },
   /** GitHub refused the rerun the stop card's Retry asked for. */
   rerunFailed: (root: BatchDto, error: unknown): Card => ({
     tier: CardTier.Ask,
