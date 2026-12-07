@@ -10,8 +10,8 @@ import { useState, type ReactNode } from 'react';
 import { Markdown } from '../../conversation';
 import type { RecordRef } from '../../daemon/knowledge-queries';
 import { FindingDrawer } from './finding-drawer';
-import { FindingList, ItemFilters, type ItemFilter } from './finding-list';
-import { reportItems, tagOf } from './report-items';
+import { FindingList } from './finding-list';
+import { reportItems } from './report-items';
 import { isFolded, sentence } from './run-words';
 
 function Heading({ id, children }: { readonly id: string; readonly children: string }) {
@@ -24,8 +24,8 @@ function Heading({ id, children }: { readonly id: string; readonly children: str
 
 /**
  * A filed report: the Summary (the brief, and what limited the run, if anything) on a raised panel, then
- * Findings: every item in one tagged list (findings by verdict, then what was set aside) with chips to narrow it,
- * each opening in the drawer, which walks the list as shown. A report with no findings says nothing needs the
+ * Findings: one list under Act, Try and Watch headers, with what was set aside folded behind a footer,
+ * each item opening in the drawer, which walks the list as shown. A report with no findings says nothing needs the
  * builder.
  */
 export function ReportBody({
@@ -45,15 +45,20 @@ export function ReportBody({
   readonly onOpenRecord: (record: RecordRef, label: string) => void;
 }): ReactNode {
   const items = reportItems(run, findings);
-  const [filter, setFilter] = useState<ItemFilter>('all');
+  // Filtered rows are folded away until asked for; a link to one opens them.
+  const [filteredShown, setFilteredShown] = useState(hashed?.startsWith('aside-') ?? false);
   const [openId, setOpenId] = useState<string | null>(hashed);
   // A link to another finding opens it.
   const [linked, setLinked] = useState(hashed);
   if (hashed !== linked) {
     setLinked(hashed);
-    if (hashed !== null) setOpenId(hashed);
+    if (hashed !== null) {
+      setOpenId(hashed);
+      if (hashed.startsWith('aside-')) setFilteredShown(true);
+    }
   }
-  const shown = filter === 'all' ? items : items.filter((item) => tagOf(item) === filter);
+  // The drawer walks the list as shown: Act, Try, Watch, then the filtered rows only while they are open.
+  const shown = filteredShown ? items : items.filter((item) => item.kind !== 'aside');
   const decided = findings.filter((f) => isFolded(f.state)).length;
   return (
     <Stack gap="xl">
@@ -100,26 +105,25 @@ export function ReportBody({
         </Stack>
       ) : (
         <Stack gap="sm" component="section" aria-labelledby="radar-items">
-          <Group justify="space-between" align="center" wrap="wrap" gap="sm">
-            <Group gap="sm" align="baseline" wrap="nowrap">
-              <Heading id="radar-items">Findings</Heading>
-              <Text fz={12} c="dimmed">
-                {findings.length === 0
-                  ? 'Nothing here needs you'
-                  : `${String(decided)} of ${String(findings.length)} decided`}
-              </Text>
-            </Group>
-            <ItemFilters
-              items={items}
-              value={filter}
-              onChange={(next) => {
-                // The drawer walks the list as shown, so a new filter closes it.
-                setFilter(next);
-                setOpenId(null);
-              }}
-            />
+          <Group gap="sm" align="baseline" wrap="nowrap">
+            <Heading id="radar-items">Findings</Heading>
+            <Text fz={12} c="dimmed">
+              {findings.length === 0
+                ? 'Nothing here needs you'
+                : `${String(decided)} of ${String(findings.length)} decided`}
+            </Text>
           </Group>
-          <FindingList items={shown} openId={openId} onOpen={setOpenId} />
+          <FindingList
+            items={items}
+            openId={openId}
+            onOpen={setOpenId}
+            filteredShown={filteredShown}
+            onToggleFiltered={() => {
+              // Closing the filtered rows closes a drawer open on one of them.
+              if (filteredShown && openId?.startsWith('aside-')) setOpenId(null);
+              setFilteredShown(!filteredShown);
+            }}
+          />
         </Stack>
       )}
       <FindingDrawer
