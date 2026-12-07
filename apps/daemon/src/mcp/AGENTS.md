@@ -37,6 +37,8 @@
   `_meta` and defers every tool itself, the set's too, for a model in its catalog; for any other model it
   loads them all. 10db filters no tools for Codex
   (`docs/architecture/decisions/2026-12-06-10db-leaves-codex-tool-deferral-to-codex.md`).
+- `merge_base { opId }` is a deferred lane tool (`delivery/lane-base-merge.ts`). It writes files, so it stays out
+  of `NON_WRITING_TENDB_TOOLS`, and a read-only step and a Workbench pass page are refused with an error.
 - `keep_context { reason, opId }` is a deferred lane tool; only the band's firm nudge names it. The runner
   answers (`McpDeps.keepContext`); a refusal is an answer (`kept: false`), never an error. `commit` (a new
   commit, outside a pass) and a plan-first build step's `complete_step` tell the runner through
