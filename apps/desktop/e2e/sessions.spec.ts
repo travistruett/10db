@@ -72,6 +72,22 @@ async function scanModal(page: Page, what: string): Promise<void> {
   }
 }
 
+/**
+ * Closes the open menu with Escape, once the key can reach it. A menu takes focus on a timer after it opens
+ * and closes on Escape only from inside; WebKit on Linux leaves focus on the clicked trigger until then, where
+ * the key does nothing, and the next click on the trigger would close the menu instead of opening it.
+ */
+async function escapeMenu(page: Page): Promise<void> {
+  const menu = page.getByRole('menu');
+  await expect
+    .poll(() => menu.evaluate((el) => el.contains(document.activeElement)), {
+      message: 'the menu holds focus',
+    })
+    .toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+}
+
 /** The polite region's messages, as the page recorded them from its first paint. */
 function record(): void {
   const announced: string[] = [];
@@ -1120,7 +1136,7 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(plain).toHaveCount(0);
   await page.getByRole('button', { name: 'More session actions' }).click();
   await expect(page.getByRole('menuitem', { name: 'Show Plan Tasks' })).toBeVisible();
-  await page.keyboard.press('Escape');
+  await escapeMenu(page);
   await archive();
 
   // A first message that proposes starts the plan with no Show Plan Tasks.
@@ -1279,7 +1295,7 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await expect(chip).toContainText(picked);
   await chip.click();
   await expect(folded).toContainText(picked);
-  await page.keyboard.press('Escape');
+  await escapeMenu(page);
   // The run goes back to the account it resolves to.
   await chip.click();
   await page.getByRole('menuitemradio', { name: /\(default\)$/ }).click();
