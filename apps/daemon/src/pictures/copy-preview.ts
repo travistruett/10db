@@ -25,6 +25,8 @@ export interface CopyPreviewDeps {
   readonly signIn: SignInDeps;
   /** The daemon's API port, which no app address may name; settles once it listens. */
   readonly daemonPort: () => Promise<number>;
+  /** Whether the task's copy is being torn down, so its app is not asked or started again. */
+  readonly held: (taskId: TaskId) => boolean;
   /** Whether anything answers at the address. Absent, no copy app is known to run, so each can be started. */
   readonly answers?: (appUrl: string) => Promise<boolean>;
 }
@@ -36,6 +38,8 @@ export interface CopyPreview {
   stateOf(taskId: TaskId): Promise<TaskPreviewDto>;
   /** The address to open for the task's own app, starting it and signing in when the project can. */
   open(taskId: TaskId, signal: AbortSignal): Promise<TaskPreviewOpenDto>;
+  /** The open of the task's app under way, if any. */
+  openingOf(taskId: TaskId): Promise<TaskPreviewOpenDto> | undefined;
 }
 
 export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
@@ -43,9 +47,11 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
   const known = new Map<CopyId, AppUrl>();
   const opening = new Map<TaskId, Promise<TaskPreviewOpenDto>>();
 
+  const standing = (taskId: TaskId) => (deps.held(taskId) ? null : copyOfTask(deps.db, taskId));
+
   async function openNow(taskId: TaskId, signal: AbortSignal): Promise<TaskPreviewOpenDto> {
     const project = getProject(deps.db, getTask(deps.db, taskId).projectId);
-    const copy = copyOfTask(deps.db, taskId);
+    const copy = standing(taskId);
     if (copy === null)
       return { ok: false, problem: 'The task has no separate copy standing, so it has no app' };
     let appUrl = copy.appUrl;
@@ -72,7 +78,7 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
     },
     async stateOf(taskId) {
       const project = getProject(deps.db, getTask(deps.db, taskId).projectId);
-      const copy = copyOfTask(deps.db, taskId);
+      const copy = standing(taskId);
       if (copy === null) return { state: TaskPreviewState.None };
       // A pass copy's app is its pass's, kept up by the Workbench.
       if (copy.appUrl !== null) return { state: TaskPreviewState.Running };
@@ -80,6 +86,9 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
       const at = known.get(copy.copyId);
       if (at !== undefined && (await answers(at))) return { state: TaskPreviewState.Running };
       return { state: TaskPreviewState.Stopped };
+    },
+    openingOf(taskId) {
+      return opening.get(taskId);
     },
     open(taskId, signal) {
       const under = opening.get(taskId);

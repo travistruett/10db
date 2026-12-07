@@ -83,19 +83,19 @@ export function pageRoute(
 }
 
 /**
- * Whether pictures are taken of the task: a page of a pass, or a Your-folder task or a task of a local
- * copy naming a routed page or reporting a route.
+ * Whether pictures are taken of the task: a page of a pass, or a Your-folder task or a task of a
+ * pictured copy (`taskInPicturedCopy`) naming a routed page or reporting a route.
  */
 export function takesPictures(
   project: RoutedProject,
   task: Pick<TaskDto, 'areas' | 'passId' | 'workspaceMode'>,
   reported: readonly string[] = [],
-  inLocalCopy = false,
+  inPicturedCopy = false,
   changed?: ChangedFiles,
 ): boolean {
   if (task.passId != null) return true;
   return (
-    (task.workspaceMode === WorkspaceMode.Shared || inLocalCopy) &&
+    (task.workspaceMode === WorkspaceMode.Shared || inPicturedCopy) &&
     pictureRoutes(project, task, reported, changed).length > 0
   );
 }

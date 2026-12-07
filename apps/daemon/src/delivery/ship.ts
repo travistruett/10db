@@ -120,6 +120,7 @@ import { fixesOf, resolvesOf } from './ci-stop';
 import { setAsideCopyEdits, type CopySetAside } from './copy-edits';
 import { createCopyLanding } from './copy-landing';
 import { retireCopy } from './copy-retire';
+import { parkFailedCopy, stopCopyStack, wakeCopyStack } from './copy-stack-park';
 import { heldCopyStop } from './held-copy';
 import { copyLandingCards, withdrawWaitCards } from './copy-landing-cards';
 import { resetCopyJournal } from './copy-reset';
@@ -681,6 +682,8 @@ export function createShipper(deps: ShipperDeps): Shipper {
       try {
         // One operation: the checkout's git dirs are read once for the ship, not once per git call.
         await deps.git.operation(() => shipSteps(batchId, signal));
+        // A ship that failed, whichever step failed it, keeps its copy but not the copy's containers.
+        await parkFailedCopy(deps, batchId);
       } finally {
         settled?.();
       }
@@ -2098,6 +2101,9 @@ export function createShipper(deps: ShipperDeps): Shipper {
           failWith(batch, BatchFailure.WrongBranch, 'its worktree could not be made whole', null);
           return;
         }
+        // Containers an earlier failed check had stopped are up again before this one runs.
+        await wakeCopyStack(deps, batchId, signal);
+        if (stopped()) return;
       }
       // A separate copy has no origin: its landing owns the branch check and every step after it.
       if (isLocalCopy(db, batchId)) {
@@ -3244,6 +3250,8 @@ export function createShipper(deps: ShipperDeps): Shipper {
     let wrote: string | null = null;
     let pushed = false;
     let keptAt: string | null = null;
+    /** The copy whose check failed, whose containers are stopped once its worktree is dealt with. */
+    let failedAt: string | null = null;
     try {
       let holder = await deps.git.branchInUse(main, branch);
       const own = batch.worktreePath;
@@ -3411,6 +3419,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
         else if (update.kind === 'aborted' && update.head !== undefined) wrote = update.head;
         return update.kind === 'merged';
       };
+      if (check !== null) await wakeCopyStack(deps, batchId, signal);
       const gate = await deps.baseUpdates.gate(batchId, signal, async () => {
         if (check === null) {
           await bringBaseIn();
@@ -3473,6 +3482,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
       if (check !== null) {
         if (gate === null) return;
         if (gate.timedOut || gate.exitCode !== 0) {
+          failedAt = path;
           stop({
             kind: 'gate',
             name: check.kind === 'precheck' ? 'pre-check' : 'gate',
@@ -3542,6 +3552,8 @@ export function createShipper(deps: ShipperDeps): Shipper {
       });
     } finally {
       if (made) await retire(batchId, signal);
+      // After the retirement, whose teardown may need them.
+      if (failedAt !== null) await stopCopyStack(deps, batchId, failedAt);
       // A merge that was not pushed is not kept: the next catch-up would find the branch ahead of
       // GitHub's, and, once the builder updates the pull request there, apart from it.
       if (pushed) unpushedHead.delete(batchId);
@@ -3911,6 +3923,10 @@ export function createShipper(deps: ShipperDeps): Shipper {
           check: 'gate',
         });
         // The card this answers closes with the answer, so it is not withdrawn here.
+      });
+      // The fix works in the copy, so what was stopped there starts again.
+      deps.jobs.run(jobKey(batch, JobQueue.Ship), async (signal) => {
+        await wakeCopyStack(deps, batchId, signal);
       });
       deps.onWorkQueued();
     },
