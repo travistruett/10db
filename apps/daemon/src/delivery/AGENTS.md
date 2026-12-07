@@ -47,6 +47,7 @@
 - `folderOwners` is the one answer to whose a changed Your-folder file is (the run holding its `owningClaim`).
 - A fully cancelled batch keeps its work unshipped (`keepCancelledWork`); restarting the task joins it (`cancelled-kept.ts`).
 - `compose-stack-removal.ts`: `decisions/2026-12-02-a-finished-task-removes-the-compose-projects-its-lanes-started.md`.
+- `copy-stack-park.ts`: a path that fails a copy's check stops its containers; one running there again starts them (`decisions/2026-12-07-a-failed-copys-containers-are-stopped-until-its-work-goes-on.md`).
 - `conflict-resolve.ts`: `decisions/2026-12-04-a-lane-resolves-a-pull-requests-conflict-before-any-card.md`; `conflict-resolve-end.ts` also `decisions/2026-12-07-a-force-push-past-a-failed-resolve-step-is-followed.md`.
 - `kept-worktree-branch.ts`: a kept worktree gives a resolve step or a fix batch's cut the branch, and the catch-up takes the root's back before `ensureWorktreeWhole`, which would replace a detached one (`decisions/2026-12-06-a-conflict-gets-its-session-after-a-ci-fix-and-from-a-kept-worktree.md`, `decisions/2026-12-07-a-finished-batchs-clean-kept-worktree-gives-up-the-pull-requests-branch.md`).
 - `ci-fix.ts`: after Spend More Attempts a head takes another CI fix, and the earlier ones of that head give up `ci_fix_kind` in the same write (`decisions/2026-12-07-spending-more-attempts-fixes-the-same-head-and-a-removal-keeps-a-detached-commit.md`).
