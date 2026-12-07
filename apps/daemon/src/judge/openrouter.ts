@@ -8,6 +8,7 @@ import {
   type NoulAnswers,
   type NoulsAsked,
 } from './noul-questions';
+import { reach, transientOf } from './transient';
 
 /**
  * The two shapes of call OpenRouter serves, from its own documentation:
@@ -138,19 +139,23 @@ async function post(
   url: string,
   body: unknown,
 ): Promise<{ readonly value: unknown }> {
-  const response = await q.fetch(url, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${q.key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal: q.signal,
-  });
+  const response = await reach('OpenRouter', q.signal, () =>
+    q.fetch(url, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${q.key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: q.signal,
+    }),
+  );
   const text = await response.text();
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
-    if (!response.ok)
-      throw new OpenRouterError(`OpenRouter answered HTTP ${String(response.status)}`);
+    if (!response.ok) {
+      const message = `OpenRouter answered HTTP ${String(response.status)}`;
+      throw transientOf(response, message) ?? new OpenRouterError(message);
+    }
     throw new OpenRouterError('OpenRouter did not answer with JSON');
   }
   if (!response.ok) {
@@ -158,7 +163,8 @@ async function post(
     const why = message.success
       ? `: ${message.data.error.message.split(q.key).join('[key]').slice(0, ERROR_DETAIL_CHARS)}`
       : '';
-    throw new OpenRouterError(`OpenRouter answered HTTP ${String(response.status)}${why}`);
+    const failed = `OpenRouter answered HTTP ${String(response.status)}${why}`;
+    throw transientOf(response, failed) ?? new OpenRouterError(failed);
   }
   return { value };
 }

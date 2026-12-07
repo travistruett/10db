@@ -20,6 +20,7 @@ import {
   Provider,
   ConversationOwnerKind,
   Delivery,
+  TaskStatus,
   type ChatId,
   type ConversationId,
   EventType,
@@ -1393,6 +1394,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   let startSignInSetup: (taskId: TaskId) => void = () => undefined;
   // Starts the task of a test file that flaked again, once those services exist.
   let startFlakyFix: (taskId: TaskId) => void = () => undefined;
+  // Starts the prerequisite a question's answer filed, once those services exist.
+  let startAnsweredPrerequisite: (taskId: TaskId) => void = () => undefined;
 
   // A claim deadlock card's answer makes a task yield its claim, or cancels it as the Board does.
   const answerDeadlockCard = createClaimDeadlockAnswers({
@@ -1565,9 +1568,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       return watchpointHoldAnswers.onAnswerInWrite(ctx, item, answer, answerer);
     },
     onAssumptionAnswer: (ctx, item, answer) =>
-      applyAssumptionAnswer(ctx, item, answer, () => {
-        startFollowUps();
-      }),
+      applyAssumptionAnswer(
+        ctx,
+        item,
+        answer,
+        () => {
+          startFollowUps();
+        },
+        (taskId) => {
+          startAnsweredPrerequisite(taskId);
+        },
+      ),
     onPlanAnswer: (ctx, item, answer) => {
       if (!runner) throw new RunnerNotStartedError('plan');
       return applyPlanAnswer(runner, ctx, item, answer);
@@ -4523,6 +4534,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   };
   startSignInSetup = (taskId) => {
     startOnItsOwn(taskId, 'sign-in setup task');
+  };
+  startAnsweredPrerequisite = (taskId) => {
+    // The answer can name a task that is already running or landed.
+    const task = getTask(db, taskId);
+    if (task.status === TaskStatus.Open && task.workstreamId === null)
+      startOnItsOwn(taskId, 'prerequisite of a waiting task');
   };
   startFlakyFix = (taskId) => {
     // 10db filed and started it by itself, so its run counts toward, and waits at, the daily ceiling.
