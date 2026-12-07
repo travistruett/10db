@@ -126,6 +126,14 @@
       "minimum": 1,
       "maximum": 9007199254740991
     },
+    "autoStart": {
+      "type": "boolean"
+    },
+    "autoStartPerDay": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
     "delivery": {
       "type": "string",
       "enum": [
