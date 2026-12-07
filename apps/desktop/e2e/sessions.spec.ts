@@ -1783,12 +1783,10 @@ test('Radar: a question in Check files a report, its finding becomes a task that
 
   // Settings › Radar lists the web each account has.
   await page.goto('/settings/radar');
-  await expect(page.getByRole('switch', { name: 'Pause Radar' })).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'Radar Schedule' })).toBeVisible();
   await expect(page.getByText('Search by Account')).toBeVisible();
   await expect(
-    page
-      .getByText(/Web search, checked by the judge|Live search on OpenAI|Fetch only|No web tools/)
-      .first(),
+    page.getByText(/^(Web search|Live web search|No web search)$/).first(),
   ).toBeVisible();
 
   // Later specs read Factory across projects: the task the report made is not left running.
