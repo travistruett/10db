@@ -52,7 +52,7 @@ export type TranscriptLine = z.infer<typeof TranscriptLine>;
 /** One lane session's transcript and the lane worktree it ran in. */
 export interface LaneTranscript {
   readonly path: string;
-  /** The project folder's name: one per lane worktree, so one per task's run. */
+  /** The project folder's name: one per lane worktree, which can hold more than one task's sessions. */
   readonly worktree: string;
 }
 
