@@ -66,6 +66,7 @@ import {
   UnreportedCheckState,
   unreportedCheckState,
 } from './required-check-missing';
+import { endSharedFixWaits, followSharedFix } from './shared-ci-fix';
 import { createStalledAutoMerge } from './stalled-auto-merge';
 import { withdrawHeldCards } from './watchpoint-hold';
 import {
@@ -1452,6 +1453,7 @@ export function createPrWatch(input: {
       since: was?.since ?? now,
       checks: was?.checks ?? names,
       asked: was?.asked ?? false,
+      fixing: was?.fixing ?? false,
     };
     const store = (next: WaitingOnBaseRecord): void => {
       ctx.state.write((write) => {
@@ -1875,6 +1877,14 @@ export function createPrWatch(input: {
             baseReads,
             signal,
           );
+          const waiting = await followSharedFix({
+            ctx,
+            root,
+            head: read.headSha ?? '',
+            required: requiredOf(required),
+            now: clock.now().getTime(),
+            askNewHead: () => askNewHead(root, requiredOf(required), signal),
+          });
           // A check run again once waits for its rerun before any fix.
           if (own !== null && held.size === 0)
             await startCiFix({
@@ -1884,6 +1894,9 @@ export function createPrWatch(input: {
               head: read.headSha,
               signal,
               onWork: noteWork,
+              now: clock.now().getTime(),
+              waiting,
+              shares: true,
             });
         } catch (error) {
           if (controller.signal.aborted) return;
@@ -1893,6 +1906,9 @@ export function createPrWatch(input: {
       } else {
         waitingOnBase.delete(root.id);
         clearWaitingNotices(root, null);
+        // Pending checks keep a wait on a shared fix: they may be the run with the base in it.
+        if ((read !== null && read.state !== PrState.Open) || required?.state === 'passing')
+          endSharedFixWaits(ctx, root);
       }
       // A stop at the limit or on an unchanged head gets its out-of-moves card once its wait is over.
       if (read?.state === PrState.Open && root.ciFixOf === null) {

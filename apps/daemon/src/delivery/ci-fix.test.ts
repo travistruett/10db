@@ -24,12 +24,13 @@ afterEach(async () => {
 });
 
 /** A watch that starts fixes, as the daemon's does; each call is a daemon "restart" on the same database. */
-function watcher(): PrWatch {
+function watcher(extra: Pick<Parameters<typeof createPrWatch>[0], 'landing'> = {}): PrWatch {
   const w = createPrWatch({
     ctx: h.ctx,
     clock,
     intervalMs: INTERVAL,
     ciFix: true,
+    ...extra,
   });
   watches.push(w);
   return w;
@@ -274,6 +275,72 @@ describe('starting a fix when a required check fails', () => {
     fails(root.prUrl ?? '', job('build'));
     await round(w);
     expect(fixBatches(root)).toHaveLength(1);
+  });
+});
+
+/** The same advisory failing the same check, as two runs print it. */
+const advisory = (minute: string): string =>
+  [
+    `2026-12-07T09:${minute}:01.000Z error[vulnerability]: stack overflow in serde_json`,
+    `2026-12-07T09:${minute}:01.100Z     ├ ID: RUSTSEC-2026-0649`,
+    `2026-12-07T09:${minute}:02.000Z advisories FAILED`,
+    `2026-12-07T09:${minute}:02.100Z ##[error]Process completed with exit code 1.`,
+  ].join('\n');
+
+/** Two pull requests whose required check `deny` fails for one cause, past its one rerun. */
+async function twoFailingAlike(w: PrWatch): Promise<[BatchDto, BatchDto]> {
+  const { batch: first } = await shipped(h, { title: 'Alpha' });
+  const { batch: second } = await shipped(h, { title: 'Beta' });
+  h.gh.setJobLog('77', { kind: 'ready', log: advisory('16') });
+  h.gh.setJobLog('87', { kind: 'ready', log: advisory('24') });
+  fails(first.prUrl ?? '', job('deny', '76'));
+  fails(second.prUrl ?? '', job('deny', '86'));
+  await begin(w);
+  fails(first.prUrl ?? '', job('deny', '77'));
+  fails(second.prUrl ?? '', job('deny', '87'));
+  await round(w);
+  return [first, second];
+}
+
+describe('one check failing for one cause on several pull requests', () => {
+  it('is fixed on one, and the others wait for it and then take it from the base', async () => {
+    const caughtUp: string[] = [];
+    const landing = {
+      catchUp: () => undefined,
+      retryMerge: () => undefined,
+      restartCi: () => true,
+      catchUpToBase: (id: BatchDto['id']) => {
+        caughtUp.push(id);
+        return true;
+      },
+    };
+    const w = watcher({ landing });
+    const [first, second] = await twoFailingAlike(w);
+
+    expect(fixBatches(first)).toHaveLength(1);
+    expect(fixBatches(second)).toEqual([]);
+
+    await w.stop();
+    const restarted = watcher({ landing });
+    await begin(restarted);
+    expect(fixBatches(second)).toEqual([]);
+
+    h.gh.setState(first.prUrl ?? '', 'MERGED');
+    await round(restarted);
+    await round(restarted);
+    expect(caughtUp).toEqual([second.id]);
+    expect(fixBatches(second)).toEqual([]);
+  });
+
+  it('is fixed by a waiting pull request when the one fixing it closes unmerged', async () => {
+    const w = watcher();
+    const [first, second] = await twoFailingAlike(w);
+    expect(fixBatches(second)).toEqual([]);
+
+    h.gh.setState(first.prUrl ?? '', 'CLOSED');
+    await round(w);
+    await round(w);
+    expect(fixBatches(second)).toHaveLength(1);
   });
 });
 

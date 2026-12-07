@@ -4,6 +4,7 @@ import {
   FixBatchKind,
   mintId,
   type BatchDto,
+  type BatchId,
   type RequiredCheckJobDto,
   type RequiredChecksDto,
   type StepPlanDto,
@@ -45,6 +46,7 @@ import {
   stopCiFixing,
 } from './ci-stop';
 import { jobKey, JobQueue } from './jobs';
+import { causesByCheck, leadSharedFix, sharedLeads, waitForLeads } from './shared-ci-fix';
 import { cutWorktree } from './worktree-cut';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 
@@ -52,7 +54,7 @@ import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
  * The failing jobs whose logs one fix task carries, enough for every job the gate splits into on CI;
  * any others are named without a log.
  */
-const MAX_LOGGED_JOBS = 8;
+export const MAX_LOGGED_JOBS = 8;
 
 /** A failing check named in the task without a log. */
 const other = (job: RequiredCheckJobDto): CiFixOther => ({ name: job.name, link: job.link });
@@ -66,7 +68,7 @@ type LoggedJob = RequiredCheckJobDto & { readonly reportedBy?: string };
  * own log names no cause: the failure is in the jobs it waited on. One read per run; a run whose
  * jobs GitHub won't list adds none. Throws gh's failure when gh itself is down.
  */
-async function withRunFailures(
+export async function withRunFailures(
   ctx: DeliveryContext,
   root: BatchDto,
   repo: string,
@@ -122,6 +124,9 @@ async function withRunFailures(
  * (`stopCiFixing`). Any other failure of gh is thrown, for the watch to treat as gh being down. Fixes
  * made before the builder's Spend More Attempts don't count, and a Change the Task note leads the
  * next fix task's description.
+ *
+ * A check another pull request has a fix for, for the same cause (`sharedLeads`), is left to it: the
+ * wait is recorded and no fix here names the check. A fix made records its own causes the same way.
  */
 export async function startCiFix(input: {
   readonly ctx: DeliveryContext;
@@ -131,12 +136,18 @@ export async function startCiFix(input: {
   readonly signal: AbortSignal;
   /** Called as a job log download or the giving up of a copy starts: the caller's reads are then old. */
   readonly onWork: () => void;
+  readonly now: number;
+  /** The checks this pull request already waits for another's fix of. */
+  readonly waiting: ReadonlySet<string>;
+  /** False for a pull request that fixes its failures itself, whoever else fails the same way. */
+  readonly shares: boolean;
 }): Promise<boolean> {
-  const { ctx, required, head, signal, onWork } = input;
+  const { ctx, required, head, signal, onWork, now, waiting, shares } = input;
   const db = ctx.state.db;
   const root = getBatch(db, input.root.id);
   const { branch, prUrl, repo } = root;
   if (head === null || branch === null || prUrl === null || repo === null) return false;
+  if (required.failing.every((job) => waiting.has(job.name))) return false;
   // A session that failed resolving a conflict on an earlier commit gives up the branch first.
   await ctx.git.operation(() => endSupersededResolves(ctx, root, head, signal, onWork));
   // A session resolving a conflict with the base is on the branch, and the head it was made for
@@ -162,15 +173,18 @@ export async function startCiFix(input: {
   if (action.kind !== 'fix') return false;
 
   const call = ghCall(ctx, signal);
-  const actions = await withRunFailures(ctx, root, repo, required.failing, call, onWork);
+  /** The required check a job is fixed under. */
+  const checkOf = (job: LoggedJob): string => job.reportedBy ?? job.name;
+  const actions = (await withRunFailures(ctx, root, repo, required.failing, call, onWork)).filter(
+    (job) => !waiting.has(checkOf(job)),
+  );
   const logged = actions.slice(0, MAX_LOGGED_JOBS);
   // The fix batch's id and copy are known before its row, so the brief can name where a log will be.
   const id = mintId('Batch');
   const worktrees = madeWorktreeRoot(ctx.worktreeRoot);
   const copyPath = worktreePathFor(worktrees, getProject(db, root.projectId), `fix-${id}`);
-  const jobs: { readonly check: LoggedJob; readonly shown: CiFixJob }[] = [];
+  const jobs: { readonly check: LoggedJob; readonly shown: CiFixJob; readonly log: string }[] = [];
   const unread: LoggedJob[] = [];
-  const logs: { readonly name: string; readonly text: string }[] = [];
   for (const check of logged) {
     if (check.jobId === null) continue;
     let log;
@@ -189,9 +203,9 @@ export async function startCiFix(input: {
     // The run is still going: its log is not whole, so the next round reads again.
     if (log.kind === 'not_yet') return false;
     const name = ciFixLogName(check.name, check.jobId, head);
-    logs.push({ name, text: stripAnsi(log.log) });
     jobs.push({
       check,
+      log: log.log,
       shown: {
         job: check.name,
         link: check.link,
@@ -210,39 +224,66 @@ export async function startCiFix(input: {
     return false;
   }
 
-  stageCiLogs(stagedCiLogsDir(worktrees, id), logs);
+  const read = new Map(jobs.map((job) => [job.check, job.log]));
+  const causes = causesByCheck(
+    actions.map((job) => ({
+      name: job.name,
+      ...(job.reportedBy === undefined ? {} : { reportedBy: job.reportedBy }),
+      log: read.get(job) ?? null,
+    })),
+  );
+  // From here to the write nothing waits, so the leads read now are the ones the write sees.
+  const leads = shares ? sharedLeads(db, root, causes, now) : new Map<string, BatchId>();
+  const mine = jobs.filter((job) => !leads.has(checkOf(job.check)));
+  if (mine.length === 0) {
+    ctx.state.write((w) => {
+      waitForLeads(w, root, leads, now);
+    });
+    return false;
+  }
 
-  const fixed = new Set<LoggedJob>(jobs.map((job) => job.check));
+  stageCiLogs(
+    stagedCiLogsDir(worktrees, id),
+    mine.map((job) => ({
+      name: ciFixLogName(job.check.name, job.check.jobId ?? '', head),
+      text: stripAnsi(job.log),
+    })),
+  );
+
+  const fixed = new Set<LoggedJob>(mine.map((job) => job.check));
+  const elsewhere = (job: LoggedJob): boolean => leads.has(checkOf(job));
   const others = [
-    ...actions.filter((job) => !fixed.has(job) && !unread.includes(job)).map(other),
+    ...actions
+      .filter((job) => !fixed.has(job) && !unread.includes(job) && !elsewhere(job))
+      .map(other),
     ...required.failing.filter((job) => job.jobId === null).map(other),
-    ...unread.map(other),
+    ...unread.filter((job) => !elsewhere(job)).map(other),
   ];
   const description = ciFixDescription({
     pullRequest: prUrl,
-    jobs: jobs.map((job) => job.shown),
+    jobs: mine.map((job) => job.shown),
     others,
   });
   // A job that failed behind a required check is fixed under that check's name.
-  const names = [...new Set(jobs.map((job) => job.check.reportedBy ?? job.check.name))];
+  const names = [...new Set(mine.map((job) => checkOf(job.check)))];
 
   const made = ctx.state.write((w) => {
     // Decided again on the rows the write sees, so a repeat of this round makes nothing twice.
-    const now = getBatch(w.tx, root.id);
-    const stored = readCiOutOfMoves(w.tx, now.id);
+    const current = getBatch(w.tx, root.id);
+    const stored = readCiOutOfMoves(w.tx, current.id);
     if (
-      resolving(w.tx, now) ||
-      ciFailureAction(now, required, ciFixesOf(w.tx, now), head, stored.ignoreFixesBefore).kind !==
-        'fix'
+      resolving(w.tx, current) ||
+      ciFailureAction(current, required, ciFixesOf(w.tx, current), head, stored.ignoreFixesBefore)
+        .kind !== 'fix'
     )
       return null;
-    const project = getProject(w.tx, now.projectId);
-    const rootTasks = listWorkstreams(w.tx, { batchId: now.id }).map((ws) =>
+    const project = getProject(w.tx, current.projectId);
+    const rootTasks = listWorkstreams(w.tx, { batchId: current.id }).map((ws) =>
       getTask(w.tx, ws.taskId),
     );
     const landing: TaskLanding | undefined = rootTasks[0]?.landing;
     const task = insertTask(w, project.id, {
-      title: ciFixTitle(names.join(', '), now.title),
+      title: ciFixTitle(names.join(', '), current.title),
       // The builder's note from Change the Task leads the task; this fix is the one that carries it.
       description: stored.note === null ? description : `${stored.note}\n\n${description}`,
       acceptanceCriteria: names.map(ciFixCriterion),
@@ -252,19 +293,21 @@ export async function startCiFix(input: {
     });
     // A fix of this head made before the builder spent more attempts no longer counts, so it gives
     // up its place as the head's one CI fix.
-    for (const earlier of ciFixesOf(w.tx, now))
+    for (const earlier of ciFixesOf(w.tx, current))
       if (earlier.ciFixHead === head) patchBatch(w, earlier.id, { ciFixKind: null });
     const batch = insertBatch(w, {
       id,
       projectId: project.id,
       title: task.title,
-      baseBranch: now.baseBranch,
-      autoMerge: now.autoMerge,
+      baseBranch: current.baseBranch,
+      autoMerge: current.autoMerge,
       worktreePath: copyPath,
-      ciFix: { of: now.id, head, kind: FixBatchKind.Ci },
+      ciFix: { of: current.id, head, kind: FixBatchKind.Ci },
     });
     patchBatch(w, id, { branch });
-    if (stored.note !== null) patchCiOutOfMoves(w, now.id, { note: null });
+    waitForLeads(w, current, leads, now);
+    leadSharedFix(w, current, new Map([...causes].filter(([name]) => names.includes(name))), now);
+    if (stored.note !== null) patchCiOutOfMoves(w, current.id, { note: null });
     const plans = new Map<TaskId, StepPlanDto>([[task.id, planForStart(w.tx, task.id)]]);
     // 10db filed this task and starts it itself: every session of it counts against the daily ceiling.
     for (const [taskId, plan] of plans)
