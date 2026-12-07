@@ -24,6 +24,8 @@ export interface ModelQuestion extends Omit<OpenRouterQuestion, 'key' | 'api'> {
   };
   /** Builds Bedrock's runtime client; the SDK's own when absent. */
   readonly bedrockClient?: BedrockClientFactory;
+  /** The most requests for this call where the client retries by itself (Bedrock's SDK); its default when absent. */
+  readonly maxAttempts?: number;
 }
 
 /** One call on the API the credential's account speaks. Throws a typed JudgeCallError or OpenRouterError, or what the transport throws. */
@@ -54,7 +56,10 @@ export function askModel(q: ModelQuestion): Promise<ModelAnswer> {
 export interface ModelNouls
   extends
     NoulsAsked,
-    Pick<ModelQuestion, 'credential' | 'api' | 'price' | 'bedrockClient' | 'fetch' | 'signal'> {}
+    Pick<
+      ModelQuestion,
+      'credential' | 'api' | 'price' | 'bedrockClient' | 'maxAttempts' | 'fetch' | 'signal'
+    > {}
 
 /** One call asking yes/no questions. Throws a typed JudgeCallError or OpenRouterError, or what the transport throws. */
 export function askModelNouls(q: ModelNouls): Promise<NoulAnswers> {

@@ -298,6 +298,49 @@ describe('crossesLimit', () => {
     expect(second?.latencyMs).toBeGreaterThanOrEqual(2_000);
   });
 
+  // Value: protects=a rate-limited provider is left alone; fails_when=each unclear call asks the second opinion again inside its Retry-After; why_new=escaped bug found in review of the judge; no_claim=requests already in flight when the limit starts
+  it('under a sustained rate limit the second opinion is asked once per backoff window, whichever session asks', async () => {
+    const shared = judge();
+    const askShared = () => crossesLimit({ judge: shared, state }, request());
+    // Requests 2 and 5 are the second opinion's; every other one is the first judge's, which is not sure.
+    reply = (_signal, asked) =>
+      Promise.resolve(
+        seen.length === 2 || seen.length === 5
+          ? new Response('{}', { status: 429, headers: { 'retry-after': '30' } })
+          : json(answering({ ...ALL_LOW, reads_secrets: 0.48 }, asked)),
+      );
+    await askShared();
+    const held = await askShared();
+    expect(seen).toHaveLength(3);
+    expect(held).toMatchObject({ kind: 'limit', at: { limit: null } });
+    expect(held).not.toHaveProperty('secondDown');
+    clock.advance(30_000);
+    await askShared();
+    await askShared();
+    expect(seen).toHaveLength(6);
+  });
+
+  it('a stop while the second opinion waits to try again is the floor, and records no limit', async () => {
+    const controller = new AbortController();
+    const timers = vi.spyOn(clock, 'setTimeout');
+    reply = (_signal, asked) =>
+      Promise.resolve(
+        seen.length === 1
+          ? json(answering({ ...ALL_LOW, writes_live: 0.5 }, asked))
+          : new Response('{}', { status: 429, headers: { 'retry-after': '5' } }),
+      );
+    const pending = ask({ signal: controller.signal });
+    await vi.waitFor(
+      () => {
+        expect(timers).toHaveBeenCalledWith(expect.any(Function), 5_000);
+      },
+      { timeout: 20_000 },
+    );
+    controller.abort();
+    expect(await pending).toMatchObject({ kind: 'floor', reason: 'stopped' });
+    expect(logged()[0]).toMatchObject({ decision: 'crosses_limit_second', outcome: 'stopped' });
+  });
+
   it('a stop during the second opinion is the floor, and records no limit', async () => {
     const controller = new AbortController();
     let calls = 0;
