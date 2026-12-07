@@ -702,9 +702,15 @@ export const tasks = sqliteTable(
       .references((): AnySQLiteColumn => passes.id),
     /** A task taken out of a pass: its saved work, at `refs/10db/kept/<task id>`; null with none. */
     keptWorkSha: text('kept_work_sha'),
-    /** The pass branch tip that saved work was kept on; set with `kept_work_sha`. */
+    /**
+     * The pass branch tip that saved work was kept on; set with `kept_work_sha`. It and `kept_claims`
+     * stay after the work goes back, until it lands or is forgotten.
+     */
     keptBaseSha: text('kept_base_sha'),
-    /** The claims that own a lane run's kept paths, which a start asks for; `[]` for other kept work. */
+    /**
+     * The claims that own a lane run's kept paths, which a start asks for while the work is saved; `[]`
+     * for other kept work.
+     */
     keptClaims: text('kept_claims', { mode: 'json' })
       .$type<{ kind: ClaimKind; name: string }[]>()
       .notNull()

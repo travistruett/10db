@@ -408,6 +408,7 @@ import {
   type SessionLaunch,
   accountAgentOf,
   HARNESS_TRAITS,
+  usesClaudeAiConnectors,
 } from '../environment';
 import { createPassGitSession, type Git } from '../git';
 import { unassumedQuestionOf } from '../assumptions';
@@ -4726,7 +4727,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           ? 'auto'
           : 'default';
     // A plan account takes the builder's claude.ai connectors under the same switch as the servers.
-    const claudeConnectors = yours.connectorsOn && account.kind === AccountKind.ClaudeSubscription;
+    const claudeConnectors = yours.connectorsOn && usesClaudeAiConnectors(provider, account.kind);
     // The tool prefixes of the builder's own Linear in this session, whose reads the guard settles. A
     // prefix one of the session's other servers holds is not Linear's, so those are named too.
     const linearPrefixes = laneLinearPrefixes({
@@ -4827,8 +4828,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       laneSession === null
         ? null
         : floorReason({
-            ...agent,
-            model: launch.model,
+            judge: capability.judge,
             autoMode: lanePermissionMode === 'auto',
             tendbReady,
           });

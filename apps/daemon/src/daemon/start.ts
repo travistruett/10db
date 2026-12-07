@@ -371,6 +371,7 @@ import {
   type GhLoginProbe,
   type ResolvedTools,
   accountAgentOf,
+  HARNESS_TRAITS,
 } from '../environment';
 import { outboundFetch } from '../outbound';
 import {
@@ -712,7 +713,7 @@ import {
   type GateRequest,
 } from '../verify';
 import { CLIENT_APP } from '../version';
-import { createWatcher, systemWatch, type WatchFn } from '../watcher';
+import { createWatcher, systemWatch, type WatchFn, type Watcher } from '../watcher';
 import { autoDocker } from './auto-docker';
 import { GATE_HOLD_RETRY_MS, holdStaleGates } from './gate-hold';
 import { commandCallsDocker, MAX_DOCKER_SCAN_BYTES, originBaseCommit } from './docker-need';
@@ -1770,7 +1771,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     laneCap: () => laneCaps.global,
     db: state.db,
   });
+  // The watcher is made after git, which it reads through; until then no copy is watched.
+  let watcherOfCopies: Pick<Watcher, 'removing'> | null = null;
   const git = createGit({
+    onRemoving: (path) => watcherOfCopies?.removing(path) ?? Promise.resolve(() => undefined),
     onRefused: createGitRefusalHandler({ db: state.db, inbox, logger }),
     onTrusted: createCheckoutTrustedHandler({ db: state.db, inbox }),
     onBookkeepingDropped: (root, dropped) => {
@@ -2439,6 +2443,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           watch: opts.watch ?? systemWatch,
           ...(opts.monitors === true ? { probeDir: join(opts.dataDir, 'file-event-probe') } : {}),
         });
+  watcherOfCopies = watcher;
   const sharingSettings = createSharingSettings(state);
   const keepAwake = createKeepAwake({
     state,
@@ -2811,17 +2816,22 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     work: () => chatWork,
     fullAccessNotes: (projectId) => {
       const row = getAccountRow(db, getProject(db, projectId).accountId);
-      if (requireHarness(row) === Provider.Codex)
-        return [
-          '10db brings your instructions and MCP servers across.',
-          'Your ~/.codex settings don’t load yet.',
-        ];
-      return row.configDir === null
-        ? ['Your own settings, hooks, skills and MCP servers load.']
-        : [
-            '10db brings your plugins, instructions and MCP servers across.',
-            'Your ~/.claude settings and hooks don’t load on this account.',
+      // What Full access brings across, by harness: a new harness says here what loads from its own settings.
+      const harness = requireHarness(row);
+      switch (harness) {
+        case Provider.Codex:
+          return [
+            '10db brings your instructions and MCP servers across.',
+            'Your ~/.codex settings don’t load yet.',
           ];
+        case Provider.Claude:
+          return row.configDir === null
+            ? ['Your own settings, hooks, skills and MCP servers load.']
+            : [
+                '10db brings your plugins, instructions and MCP servers across.',
+                'Your ~/.claude settings and hooks don’t load on this account.',
+              ];
+      }
     },
     clock,
     dataDir: opts.dataDir,
@@ -3464,9 +3474,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     clock,
     paused: (id) => accountPauses.pausedFor(id) !== null,
     scratchRoot: tmpdir(),
-    codexReady: () => {
-      const status = opts.agents?.statuses().find((s) => s.tool === AgentTool.Codex);
-      return status?.state === AgentState.Ready && status.path !== null;
+    toolReady: (harness) => {
+      switch (HARNESS_TRAITS[harness].tool) {
+        case AgentTool.Codex: {
+          const status = opts.agents?.statuses().find((s) => s.tool === AgentTool.Codex);
+          return status?.state === AgentState.Ready && status.path !== null;
+        }
+        case AgentTool.Claude:
+          return true;
+      }
     },
   };
   const answerWriter = createAnswerWriter(projectQuestions);
@@ -5324,7 +5340,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const morningReport = scheduleNightlyBackup(
     clock,
     async () => {
-      await nightReport.report({ save: 'true' });
+      await nightReport.saveMorningReport();
       applyReviewRoundsSizing(state);
     },
     NIGHT_ENDS_HOUR,

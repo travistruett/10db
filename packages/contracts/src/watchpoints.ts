@@ -511,7 +511,7 @@ export function hasChangeClassifier(w: Pick<Watchpoint, 'key' | 'starter' | 'glo
   );
 }
 
-/** One watchpoint's last 14 days of cards and where they went, for its row in settings. */
+/** One watchpoint's last 14 days of cards and where they went, for its row in settings, in a project or in all. */
 export const WatchpointCostDto = z.object({
   key: z.string(),
   /** Look cards that named it. */
@@ -524,16 +524,6 @@ export const WatchpointCostDto = z.object({
   passed: z.int().nonnegative().default(0),
 });
 export type WatchpointCostDto = z.infer<typeof WatchpointCostDto>;
-
-/** One watchpoint's last 30 days: tasks it hit, Look cards that named it, and those waved through. */
-export const WatchpointStatsDto = z.object({
-  key: z.string(),
-  tasks: z.int().nonnegative(),
-  cards: z.int().nonnegative(),
-  waved: z.int().nonnegative(),
-  noisy: z.boolean(),
-});
-export type WatchpointStatsDto = z.infer<typeof WatchpointStatsDto>;
 
 /** Whether a watchpoint's cards were mostly waved through: at least the noisy minimum, at least the noisy share. */
 export function isNoisyWatchpoint(counts: { cards: number; waved: number }): boolean {

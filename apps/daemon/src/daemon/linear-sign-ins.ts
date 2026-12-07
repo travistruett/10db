@@ -1,20 +1,19 @@
 import {
-  AccountKind,
   LinearVia,
   McpSignInState,
   harnessOf,
-  Provider,
+  type Provider,
   type AccountId,
   type SupportedAccountKind,
   type LinearSignInRowDto,
   type LinearSignInsDto,
 } from '@10db/contracts';
 import { listAccounts } from '@10db/db';
-import type { McpSignIns } from '../accounts';
+import { harnessReadsServer, type McpSignIns } from '../accounts';
+import { drivenBy10db, usesClaudeAiConnectors } from '../environment';
 import type { StateStore } from '../events';
 import type { YourMcpPlan } from '../session-setup';
 import { isLinearServer } from '../linear';
-import { harnessReadsServer } from './connect-service';
 
 /** A row the Connect Linear button settles has no note; only a row 10db can't read says why. */
 const NOT_CHECKED = 'Your Linear sign-in is checked when the agent first uses it.';
@@ -50,10 +49,11 @@ export function createLinearSignIns(deps: {
         const harness = harnessOf(account);
         return harness === null ? [] : [{ ...account, harness }];
       });
-      const codexRows =
-        serversOf(Provider.Codex).length > 0 && accounts.some((a) => a.harness === Provider.Codex)
-          ? (await deps.mcpSignIns.list()).rows
-          : [];
+      const drivenRows = accounts.some(
+        (a) => drivenBy10db(a.harness) && serversOf(a.harness).length > 0,
+      )
+        ? (await deps.mcpSignIns.list()).rows
+        : [];
       const rows = accounts.map((account): LinearSignInRowDto => {
         const servers = serversOf(account.harness);
         const base = {
@@ -62,8 +62,8 @@ export function createLinearSignIns(deps: {
           unchecked: false,
           serverKey: null,
         };
-        if (account.harness === Provider.Codex) {
-          const own = codexRows.filter(
+        if (drivenBy10db(account.harness)) {
+          const own = drivenRows.filter(
             (r) => r.accountId === account.id && servers.includes(r.name),
           );
           // With no Linear server configured or approved, there is nothing to sign in to yet.
@@ -83,7 +83,7 @@ export function createLinearSignIns(deps: {
             serverKey: own[0]?.key ?? null,
           };
         }
-        if (account.kind === AccountKind.ClaudeSubscription) {
+        if (usesClaudeAiConnectors(account.harness, account.kind)) {
           const names = deps.connectorNames(account);
           if (names?.some((name) => /linear/i.test(name)) === true)
             return { ...base, via: LinearVia.Connector, signedIn: null, note: null };

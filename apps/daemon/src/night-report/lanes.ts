@@ -163,8 +163,9 @@ export function replayLanes(
         }
       }
       if (total === 0) noQueuedWork += 1;
-      else if (busy >= p.maxLanes) atProjectCap += 1;
+      // The Mac's limit is asked first: it binds even when the project is also at its own.
       else if ((activeAll[m] ?? 0) >= machineLaneCap) machineLanesFull += 1;
+      else if (busy >= p.maxLanes) atProjectCap += 1;
       else {
         bump(allBlocked ? blockedByKind : eligibleByKind, dominant);
         for (const [kind, counts] of queue) bump(waitMinutes, kind, counts[m] ?? 0);

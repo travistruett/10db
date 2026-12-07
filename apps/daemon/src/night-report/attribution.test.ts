@@ -37,7 +37,7 @@ const batch = (id: string, over: Partial<NightReportBatch> = {}): NightReportBat
   prRequiredState: 'passing',
   autoMerge: false,
   prUrl: 'https://github.com/o/r/pull/1',
-  prCheckedAt: '2026-12-05T01:00:00.000Z',
+  prMergedAt: '2026-12-05T01:00:00.000Z',
   gates: [],
   gateExitCode: 0,
   ciFixOf: null,
@@ -88,6 +88,8 @@ describe('night report attribution', () => {
       Landing.Unverified,
     );
     expect(pr({ prState: 'open' }).landing).toBe(Landing.None);
+    // A merge nobody dated falls in no night; when the pull request opened is not when it landed.
+    expect(pr({ prMergedAt: null }).at).toBeNull();
     const local = { prUrl: null, prState: null, prRequiredState: null };
     const full = { command: 'make gate', exitCode: 2 };
     expect(pr({ ...local, gates: [{ ...full, exitCode: 0 }] }).landing).toBe(Landing.Verified);

@@ -3,7 +3,6 @@ import {
   WatchpointCostDto,
   WatchpointCoverageDto,
   WatchpointHitsDto,
-  WatchpointStatsDto,
   YourWatchpoints,
   type ProjectId,
   type ProjectWatchpoints,
@@ -20,9 +19,10 @@ export const watchpointKeys = {
   project: (id: ProjectId) => ['watchpoints', 'project', id] as const,
   /** Every project's last 30 days: a run's reading or a card's answer refetches them. */
   allStats: ['watchpoints', 'stats'],
-  stats: (id: ProjectId) => ['watchpoints', 'stats', id] as const,
   /** Each watchpoint's last 14 days of cards: an answer refetches it. */
   cost: ['watchpoints', 'cost'],
+  /** One project's cards; under {@link watchpointKeys.cost}, so the same refetches reach it. */
+  costOf: (id: ProjectId | null) => ['watchpoints', 'cost', id ?? 'all'] as const,
   /** Every count: a landed one refetches them all. */
   allCoverage: ['watchpoints', 'coverage'],
   /** The files each watchpoint covers: one project's, or All Projects' when no id. */
@@ -98,26 +98,18 @@ export function useWatchpointHits(id: WorkstreamId | undefined) {
   });
 }
 
-/** Each watchpoint's last 30 days in the project: the tasks it hit and the Look cards it raised. */
-export function useWatchpointStats(projectId: ProjectId) {
+/** Each watchpoint's Look cards of the last 14 days in the project, or across the projects when none, and how many were sent back. */
+export function useWatchpointCost(projectId: ProjectId | null) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: watchpointKeys.stats(projectId),
+    queryKey: watchpointKeys.costOf(projectId),
     queryFn: async () =>
       readJson(
-        await client.projects[':projectId'].watchpoints.stats.$get({ param: { projectId } }),
-        z.array(WatchpointStatsDto),
+        projectId === null
+          ? await client.settings.watchpoints.cost.$get()
+          : await client.projects[':projectId'].watchpoints.cost.$get({ param: { projectId } }),
+        z.array(WatchpointCostDto),
       ),
-  });
-}
-
-/** Each watchpoint's Look cards of the last 14 days across the projects, and how many were sent back. */
-export function useWatchpointCost() {
-  const { client } = useDaemon();
-  return useQuery({
-    queryKey: watchpointKeys.cost,
-    queryFn: async () =>
-      readJson(await client.settings.watchpoints.cost.$get(), z.array(WatchpointCostDto)),
   });
 }
 

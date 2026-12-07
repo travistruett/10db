@@ -1,5 +1,6 @@
-import { WorkstreamState } from '@10db/contracts';
+import { Provider, WorkstreamState } from '@10db/contracts';
 import type { NightReportRunRows } from '@10db/db';
+import { z } from 'zod';
 
 const TERMINAL: ReadonlySet<string> = new Set([
   WorkstreamState.Done,
@@ -27,6 +28,14 @@ export interface RunFigures {
   readonly codexTokens: number;
 }
 
+const StoredProvider = z.enum(Provider);
+
+/** The stored provider as a `Provider`, or null when this build doesn't know it. */
+function knownProvider(stored: string): Provider | null {
+  const parsed = StoredProvider.safeParse(stored);
+  return parsed.success ? parsed.data : null;
+}
+
 export function figuresOf(run: NightReportRunRows): RunFigures {
   let endedAt: string | null = null;
   let endReason: string | null = null;
@@ -50,6 +59,21 @@ export function figuresOf(run: NightReportRunRows): RunFigures {
     if (!committed) flaky += 1;
   }
   const providers = [...new Set(run.sessions.map((s) => s.provider))].sort();
+  let claudeShare = 0;
+  let codexTokens = 0;
+  for (const session of run.sessions) {
+    const provider = knownProvider(session.provider);
+    // A stored provider this build doesn't know counts toward neither figure.
+    if (provider === null) continue;
+    switch (provider) {
+      case Provider.Claude:
+        claudeShare += session.limitShare;
+        break;
+      case Provider.Codex:
+        codexTokens += session.tokens;
+        break;
+    }
+  }
   return {
     endedAt,
     endReason,
@@ -63,12 +87,8 @@ export function figuresOf(run: NightReportRunRows): RunFigures {
     checkFailures: failures.length,
     flakyFailures: flaky,
     providers,
-    claudeSharePercent:
-      100 *
-      run.sessions.filter((s) => s.provider === 'claude').reduce((sum, s) => sum + s.limitShare, 0),
-    codexTokens: run.sessions
-      .filter((s) => s.provider === 'codex')
-      .reduce((sum, s) => sum + s.tokens, 0),
+    claudeSharePercent: 100 * claudeShare,
+    codexTokens,
   };
 }
 

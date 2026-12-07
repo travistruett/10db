@@ -181,7 +181,7 @@ export function createCopyLanding(deps: CopyLandingDeps): CopyLanding {
     const aside =
       dirty.length === 0 ? null : await setAsideCopyEdits(ctx, batch, worktreePath, dirty);
     if (aside !== null && !aside.cleared) {
-      deps.fail(batch, shipCards.dirtyCheckout(batch, aside.dirty, worktreePath, aside.copied));
+      deps.fail(batch, shipCards.dirtyCheckout(batch, aside.dirty, worktreePath, aside));
       return 'done';
     }
     const tip = `refs/heads/${branch}`;

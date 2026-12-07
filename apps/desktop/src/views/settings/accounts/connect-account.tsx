@@ -1,4 +1,4 @@
-import { AccountKind, type AccountDto } from '@10db/contracts';
+import type { AccountDto } from '@10db/contracts';
 import { Alert, Button, Group, Stack, Text } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -11,6 +11,7 @@ import {
   useConnectingAccount,
 } from '../../../daemon/account-queries';
 import { useRemoteHost } from '../../../hosts/remote-host';
+import { signsInThroughChatGpt } from './chatgpt-sign-in';
 import { HostCodexSteps, HostCodexWaiting } from './host-sign-in';
 
 const WRAP = { overflowWrap: 'anywhere' } as const;
@@ -43,7 +44,7 @@ export function ConnectAccount({
   const ended = useAccountLoginEnd(account.id);
   const link = useAccountSignInLink(account.id);
   const remote = useRemoteHost();
-  const host = remote !== null && account.kind === AccountKind.CodexSignin ? remote : null;
+  const host = remote !== null && signsInThroughChatGpt(account.kind) ? remote : null;
   const [confirming, setConfirming] = useState(false);
   // Set at the click: the mutation's own pending state is not visible to a second click in the same tick.
   const starting = useRef(false);

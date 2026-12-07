@@ -1,7 +1,6 @@
 import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { Provider } from '@10db/contracts';
-import { AccountKind, HARNESSES_OF_KIND, type AccountId } from '@10db/contracts';
+import { AccountKind, HARNESSES_OF_KIND, type AccountId, type Provider } from '@10db/contracts';
 import { giveOpenRouterAccountsAHome } from '@10db/db';
 import { HARNESS_TRAITS, OPENROUTER_KEY_ACCOUNT, type Keychain } from '../environment';
 import type { StateStore } from '../events';

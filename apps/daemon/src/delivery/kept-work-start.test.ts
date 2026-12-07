@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  ClaimKind,
   ConversationOwnerKind,
   ConversationProfile,
   ConversationState,
@@ -298,13 +299,19 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
   );
 
   // Value: protects=saved work put back into a copy and never committed stays saved with its task, at
-  // its ref, when the copy ships; fails_when=the ship sets the files aside and the landing deletes the
-  // ref as if the work had landed; why_new=escaped bug (review of the set-aside: the work left its
-  // task), recovery/data loss; no_claim=what the next start does with it.
-  it('keeps the saved work and its ref when its copy ships without the work committed', async () => {
+  // its ref and with its claims, when the copy ships; fails_when=the landing deletes the ref as if the
+  // work had landed, or records it with no claims; why_new=escaped bug (review of the set-aside: the
+  // work left its task), recovery/data loss; no_claim=what the next start does with it.
+  it('keeps the saved work, its ref and its claims when its copy ships without it', async () => {
     h = createDeliveryHarness();
     const unsubscribe = subscribeKeptWorkLanding(h.bus, h.ctx);
     const task = taskWithSavedWork({ workspaceMode: WorkspaceMode.Worktree });
+    const claims = [{ kind: ClaimKind.Area, name: 'api' }];
+    const saved = getTaskKeptWork(h.store.db, task.id);
+    if (saved === null) throw new Error('the task has no saved work');
+    h.state.write((ctx) => {
+      setTaskKeptWork(ctx, task.id, { ...saved, claims });
+    });
     const batch = h.starter.startTask(task.id);
     await h.jobs.idle();
     await putBack(task);
@@ -318,8 +325,112 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
     unsubscribe();
 
     expect(['SHIPPED', 'CLOSED']).toContain(getBatch(h.store.db, batch.id).state);
-    expect(h.git$('for-each-ref', keptRef(task))).not.toBe('');
-    expect(getTaskKeptWork(h.store.db, task.id)?.keptSha).toBe(h.git$('rev-parse', keptRef(task)));
+    expect(getTaskKeptWork(h.store.db, task.id)).toEqual({ ...saved, claims });
+    expect(h.git$('rev-parse', keptRef(task))).toBe(saved.keptSha);
+  });
+
+  // Value: protects=at a landing the saved files the shipped branch never held stay saved, with those
+  // that never went back; fails_when=work the run committed and went on editing is saved again (its
+  // next start then refuses whole), or work it discarded or committed and reverted is dropped, from a
+  // put-back of all or of part of it; why_new=escaped bug (review of the set-aside), recovery/data
+  // loss; no_claim=a file the run rewrote on the same lines before its first commit, which stays saved.
+  it.each<{
+    readonly name: string;
+    /** The saved work also holds a file the run's claims do not own, so it goes back in part. */
+    readonly alsoUi?: boolean;
+    readonly run: (task: TaskDto) => void | Promise<void>;
+    readonly saved: readonly string[];
+  }>([
+    {
+      name: 'committed and then edited again',
+      run: () => {
+        h.commit('src/api/a.ts', 'kept\n');
+        h.commit('src/api/new.ts', 'new\n');
+        h.commit('src/api/a.ts', 'refined\n');
+      },
+      saved: [],
+    },
+    {
+      name: 'discarded in part',
+      run: () => {
+        h.commit('src/api/new.ts', 'new\n');
+        h.git$('checkout', '--', 'src/api/a.ts');
+      },
+      saved: ['src/api/a.ts'],
+    },
+    {
+      name: 'committed and then reverted in part',
+      run: () => {
+        h.commit('src/api/a.ts', 'kept\n');
+        h.commit('src/api/new.ts', 'new\n');
+        h.commit('src/api/a.ts', 'a\n');
+      },
+      saved: ['src/api/a.ts'],
+    },
+    {
+      name: 'put back in part and committed',
+      alsoUi: true,
+      run: () => {
+        h.commit('src/api/a.ts', 'kept\n');
+        h.commit('src/api/new.ts', 'new\n');
+      },
+      saved: ['src/ui/b.ts'],
+    },
+    {
+      name: 'put back in part and discarded',
+      alsoUi: true,
+      run: () => {
+        h.commit('src/api/new.ts', 'new\n');
+        h.git$('checkout', '--', 'src/api/a.ts');
+      },
+      saved: ['src/api/a.ts', 'src/ui/b.ts'],
+    },
+    {
+      name: 'put back in two goes, the first discarded in part',
+      alsoUi: true,
+      run: async (task) => {
+        h.commit('src/api/new.ts', 'new\n');
+        h.git$('checkout', '--', 'src/api/a.ts');
+        const run = runOf(task);
+        h.state.write((ctx) => {
+          acquireClaims(ctx, {
+            projectId: run.projectId,
+            workstreamId: run.id,
+            requests: [{ kind: ClaimKind.Area, name: 'ui' }],
+            leaseExpiresAt: '2999-01-01T00:00:00.000Z',
+          });
+        });
+        await putBackAtStart(h.ctx, run.id, new AbortController().signal);
+        h.commit('src/ui/b.ts', 'ui\n');
+      },
+      saved: ['src/api/a.ts'],
+    },
+  ])('keeps only what did not land of saved work $name', async ({ alsoUi, run, saved }) => {
+    h = createDeliveryHarness();
+    const unsubscribe = subscribeKeptWorkLanding(h.bus, h.ctx);
+    const task = taskWithSavedWork({ alsoUi: alsoUi === true });
+    const base = getTaskKeptWork(h.store.db, task.id)?.keptBaseSha ?? '';
+    const batch = h.starter.startTask(task.id);
+    await h.jobs.idle();
+    await putBack(task);
+
+    await run(task);
+    h.settle(runOf(task).id, 'DONE');
+    await h.jobs.idle();
+    unsubscribe();
+
+    expect(getBatch(h.store.db, batch.id).state).toBe('SHIPPED');
+    const kept = getTaskKeptWork(h.store.db, task.id);
+    // No ref of the task's is left beside the one its record names.
+    expect(h.git$('for-each-ref', '--format=%(refname)', 'refs/10db/kept/')).toBe(
+      saved.length === 0 ? '' : keptRef(task),
+    );
+    if (saved.length === 0) {
+      expect(kept).toBeNull();
+      return;
+    }
+    expect(kept?.keptSha).toBe(h.git$('rev-parse', keptRef(task)));
+    expect(h.git$('diff', '--name-only', base, kept?.keptSha ?? '')).toBe(saved.join('\n'));
   });
 
   it("deletes the saved work's ref once the batch holding the work ships", async () => {

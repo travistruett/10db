@@ -1,11 +1,18 @@
 import {
   harnessOf,
+  type HARNESS_LABEL,
   type AccountDto,
   type ProjectId,
   type ProjectViewDto,
   type ResearchProjects,
 } from '@10db/contracts';
 import { useAccounts } from '../../daemon/account-queries';
+
+/** What the assistant is called in a draft, per harness: its short name, not the harness's own label. */
+const ASSISTANT_NAME: Readonly<Record<keyof typeof HARNESS_LABEL, string>> = {
+  claude: 'Claude',
+  codex: 'Codex',
+};
 
 /**
  * What the draft's assistant is called: the harness of the account its conversation runs on, "Claude" or "Codex".
@@ -22,7 +29,7 @@ export function useAssistantName(
   if (account === undefined) return null;
   const harness = harnessOf(account);
   if (harness === null) return null;
-  return harness === 'codex' ? 'Codex' : 'Claude';
+  return ASSISTANT_NAME[harness];
 }
 
 /** The project a draft's conversation starts in: its first project, or the first of all for an All-projects topic. */

@@ -927,8 +927,10 @@ test('a watchpoint set to Hold in Settings raises a held Look card that offers M
     // Settings offers Hold, and the list keeps it.
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/settings/all-watchpoints');
-    await page.getByRole('combobox', { name: 'When Migrations matches' }).click();
-    await page.getByRole('option', { name: /^Hold/ }).click();
+    await page
+      .getByRole('radiogroup', { name: 'When Migrations matches' })
+      .getByRole('radio', { name: 'Hold' })
+      .click();
     await expect.poll(loudnessOf).toBe('hold');
 
     // The card a run's reading raises for a held pull request, written for a task of this project.
@@ -982,6 +984,62 @@ test('a watchpoint set to Hold in Settings raises a held Look card that offers M
     });
     expect(restored.ok()).toBe(true);
   }
+});
+
+test('a stop skipping card says what each command does and what to press, and Save Answers closes it', async ({
+  page,
+}) => {
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-precedent-card.ts',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({
+        projectId,
+        kinds: [
+          {
+            programKey: 'make test-frontend-e2e',
+            calls: ['one', 'two', 'three'].map((n) => `make test-frontend-e2e SPEC=${n}`),
+            skipped: true,
+          },
+          {
+            programKey: 'docker cp',
+            calls: ['a', 'b', 'c'].map((n) => `docker cp ./${n}.sql dev-db-1:/tmp/${n}.sql`),
+            skipped: false,
+          },
+        ],
+      }),
+    ],
+    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  );
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(inboxUrl(''));
+  const row = rowsOf(page).filter({
+    hasText: `Stop skipping 2 kinds of command in ${PROJECT_NAME}?`,
+  });
+  await row.click();
+  const main = page.getByRole('main');
+  await expect(main.getByText('Approve never lets a call cross a hard limit')).toHaveCount(1);
+  await expect(
+    main.getByText("Runs the project's browser tests in your project folder."),
+  ).toBeVisible();
+  await expect(
+    main.getByText("Copies files into running Docker containers, such as your shared dev stack's."),
+  ).toBeVisible();
+  await expect(main.getByText("Nothing is being skipped today, so this isn't")).toHaveCount(1);
+  // Each kind starts on the answer 10db recommends for it: the seeded runs ran in the project folder, not a copy.
+  const answerFor = (key: string) =>
+    main.getByRole('radiogroup', {
+      name: `Answer for \`${key}\` with arguments like the examples`,
+    });
+  await expect(
+    answerFor('make test-frontend-e2e').getByRole('radio', { name: 'Keep Skipping' }),
+  ).toBeChecked();
+  await expect(answerFor('docker cp').getByRole('radio', { name: 'Keep Skipping' })).toBeChecked();
+  await page.getByRole('button', { name: 'Save Answers' }).click();
+  await expect(row).toHaveCount(0);
 });
 
 const Shared = z.looseObject({ state: z.string() });

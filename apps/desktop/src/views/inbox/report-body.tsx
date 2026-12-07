@@ -185,7 +185,8 @@ export function ReportBody({
                       <Line
                         key={`${a.question}${String(i)}`}
                         title={a.question}
-                        fact={`Went ahead on ${a.assumed ?? 'nothing'} · ${a.outcome}`}
+                        // The fact is worded to sit inside the report file's brackets; here it opens a line.
+                        fact={`${a.fact.charAt(0).toUpperCase()}${a.fact.slice(1)}`}
                         project={a.project}
                         action={
                           taskId === undefined ? null : (

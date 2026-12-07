@@ -27,26 +27,13 @@
   project has an app address, befores and afters wait and a turn picture is not asked; the first waiting before
   starts ahead of every other request, since its task's launch waits on it only so long, then the first rehearsal;
   a story request (a rehearsal on the live page, a replay on the finished one) is never deferred: the queue's
-  `CaptureStep.dropped` names every one it declines, replaces (a newer story of the same report or task) or
-  removes, and a before asked while a story loads aborts it and requeues it right behind the before; a rehearsal (`rehearse`, asked by `report_pages`) plays the reported story on the task's live page
-  through `PageCamera.playStory` with no frames, in the project's first viewport and theme, signed in as an after is
-  (a pass page's own copy, a Your-folder task's shared app, a separate copy's own app when the project serves one
-  per copy); a task in a local copy is not rehearsed (its replay runs when the copy ships). The result is kept with
-  `keepStoryRehearsal` (discarded when a newer story replaced it); a rehearsal that outlives the tool call's wait
-  is carried and told to the lane as a note, and the turn ending, the session ending, a take-out, an address
-  change or a stop drop it; an after dropped by a
-  refused browser or a stop is logged, and once a fetch works after a refusal the last hour's missed afters are
-  asked again,
-  `decisions/2026-11-26-an-after-picture-waits-for-the-browser-fetch.md`). It follows the bus:
-  `pass.opened` and `pass.changed` (befores for open pages with none; the pass's state), `pass.turn_started` and a
-  turn that ended not Ready (abort), `pass.page_ready` (a turn picture when `turnChangedSomething`: a new kept
-  commit, or a shared change of the task's own held in the turn), `pass.page_signed_off` (the after),
-  `task.changed` with `leftPassId` (a take-out), `workstream.changed` to DONE (the after of a Your-folder task
-  naming a routed page; a local copy's task is skipped there) and `batch.updated` to SHIPPED (the afters of the tasks a local
-  copy finished that name a routed page, once the change is in the project) and `project.changed` (an app address set starts `BrowserHost.prepare`; a changed one
-  aborts). Start-up removes half-written picture files, asks befores for open pages with none and afters for
-  Your-folder tasks done in the last hour with none, and for the tasks of a local copy whose batch shipped in the
-  last hour (`taskInLocalCopy`, `copy-task.ts`). Which tasks and routes: `picture-routes.ts` (a pass page,
+  `CaptureStep.dropped` names every one it declines, replaces or removes. A rehearsal (`rehearse`, asked by
+  `report_pages`) plays the reported story on the task's live page with no frames, signed in as an after is; a
+  task in a local copy is not rehearsed (its replay runs when the copy ships), and one that outlives the tool
+  call's wait is told to the lane as a note. Once a fetch works after a refusal, the missed afters are asked again,
+  `decisions/2026-11-26-an-after-picture-waits-for-the-browser-fetch.md`). It follows the bus: a local copy's task
+  gets its after only when its batch is SHIPPED, once the change is in the project (a copy with its own app is
+  below), and start-up catches up the befores and last hour's afters that are missing. Which tasks and routes: `picture-routes.ts` (a pass page,
   or a Your-folder or `taskInPicturedCopy` task naming a page area whose route loads, no `[`/`:` segment; every route × the project's
   matrix). The before rule (`before-rule.ts`): a before is asked only while the task has no pass turn (a pass
   page) or no session (any other task) and no kept work, and dropped when a session of the task reported a
@@ -77,9 +64,7 @@
   (`landedRoute`; else `LandedOff`, the path never kept) and passes the outbound scan (caption, value, aria text without its `- /url:` link-target lines, which read as file
   paths on any page with links; else `Flagged`). A `goto` waits up to `LOAD_TIMEOUT_MS` (a dev server compiles a route on its
   first visit), not the 5 s an action gets, within the story's 20 s.
-  A replay then draws a zoomed frame per step with `showOverlay` (outline, caption bar as escaped text) and the result frame
-  first; a step's `why` is a `StoryFailure` key, never an error message, target or page text (the message is logged, masked).
-  Four files may touch `playwright-core`: this is the fourth.
+  A step's `why` is a `StoryFailure` key, never an error message, target or page text (the message is logged, masked).
 - The sign-in check (`sign-in-check.ts`, `sign-in-schedule.ts`; `POST /projects/:projectId/pictures/sign-in-check`,
   Settings › App Preview's Check Sign-In): the dev login is a contract (it creates its fictional user if missing, runs
   only against the dev database, is safe to repeat and prints one sign-in URL or path), so it is checked and not trusted.
@@ -238,13 +223,6 @@ changing`, or the three above); `shootNow`, the sign-in check and design checks 
   `prune.ts`'s task-done kinds, which would remove a crop 14 days after its task is done while its note is
   still open: the mailbox's retention write (`review-links/mailbox.ts`) marks the crops pruned when it deletes
   an ended link 30 days after it ended, and the picture sweep removes the files.
-- Seen by hand on Chrome for Testing's headless shell 158.0.8127.18 (the pin) against a long page on loopback
-  (the spec's "10. Unknowns" row 12): a new context has no cookie or local storage of an earlier one;
-  `locator('css=#x').first().scrollIntoViewIfNeeded()` brought an element 3,000 px down into view, and its
-  `boundingBox()` then answered a box in viewport coordinates (y 270 after a scroll of 2,746); a
-  `page.screenshot({ clip, scale: 'device' })` of that box padded by 8 px at a device scale factor of 2 was
-  that element, 632 by 152 pixels for a 316 by 76 clip; `css=text=Delete` is a CSS syntax error, not a text
-  match.
 - The composite (`decisions/2026-12-01-a-changed-page-is-posted-as-one-composite-drawn-by-the-pictures-browser.md`): a
   before or after shot (`ShootInput.keepPage`) also keeps the whole page (`Shot.fullPng`, at most 8,000 px high) and
   its aria snapshot (`Shot.ariaText`) in `task_screens.full_sha256` and `aria_text`. When the verdict is made, a
@@ -256,25 +234,14 @@ changing`, or the three above); `shootNow`, the sign-in check and design checks 
   `composing` holds `onAfterCapture` and `outlook` back meanwhile. A draw that fails leaves the route to its raw pair.
   The same change in several looks of a route is drawn once for the first (`alsoIn`). A text change with no pixel
   cluster makes the verdict `changed` (`its text changed`). Known limit: an app that scrolls an inner container has
-  a full page equal to its viewport. Measured live (headless shell, 2 x 10 MB PNGs as `data:` URLs, 2916 x 2096): a
-  draw took about 1.1 s.
-- `pictures/story-frames.ts` is pure: a story step's zoom window, outline and caption-bar HTML for
-  `page.screencast.showOverlay`, and `stepGif` (gifenc, typed in `gifenc.d.ts`; Node loads it as CommonJS, so its names come from `default`). A target larger than
-  the viewport gets the largest 16:10 window the viewport holds, never a clipped side. A caption is agent text drawn into a
-  signed-in page, so it is escaped (`& < > " '`) and never part of an attribute; numbers go through `px`.
-  The caller checks a GIF against `GIF_MAX_BYTES`.
-- The replay (`playReplay`, `replayStories`, `storiesOf` in `pictures.ts`): once a task's verdicts are final, the
-  newest story of each verdict route is replayed as one `StoryRun.Replay` request that `composeAndKeep` asks after
-  its composites are drawn, even when no route changed. It runs as an after does (a separate copy's own app, a pass's
-  copy, else the shared app; a local copy's after comes when it ships, so its replay does too), per route in the
-  verdict route's first look with `frames: true` and the scan, signing in once more on `elsewhere`. A story
-  played whole becomes a GIF (`stepGif`, at most `GIF_MAX_BYTES`, else `TooBig`), kept as the route's one composite
-  row (`format: gif`, keyed by the verdict route's `afterId`, its PNG composites left out) in the same write as the
-  verdict, whose route carries `RouteSteps` (keys only). A story that failed, or a replay that was dropped (a
-  refused browser is `BrowserOff`, any other drop `Stopped`), keeps the route's composite and the failure key. A
-  story route with no verdict route has no after: it is logged as `NoAfter` and posts nothing. A before asked
-  while a replay loads aborts it and the queue runs it again; a newer after's replay supersedes the older, whose
-  compose keeps nothing; a stop keeps nothing and start-up's catch-up asks again. Every sentence and caption kept
-  passes `scanOutbound` first. Files are named `<sha256>.png` or `.gif` (`storedPictureFile` finds either).
+  a full page equal to its viewport.
+- `pictures/story-frames.ts` is pure (`gifenc` loads as CommonJS, so its names come from `default`). A caption is
+  agent text drawn into a signed-in page, so it is escaped (`& < > " '`) and never part of an attribute; numbers go
+  through `px`. The caller checks a GIF against `GIF_MAX_BYTES`.
+- The replay (`playReplay` in `pictures.ts`): once a task's verdicts are final, the newest story of each verdict
+  route is replayed, run as an after is, even when no route changed. A story played whole becomes a GIF, kept in
+  place of the route's PNG composites in the same write as the verdict; a story that failed or was dropped keeps the
+  composite and a failure key. A story route with no verdict route posts nothing, and a newer after's replay
+  supersedes the older. Every sentence and caption kept passes `scanOutbound` first.
 - `kept-route.ts`'s `landedRoute(appUrl, url, areaRoutes)` is what counts a story step as landed: the app's own
   origin and a page area's route (`keptRoute`), else null. The player calls it after every step and for every `goto`.

@@ -6,6 +6,7 @@ import {
   landingOf,
   listEventsAfter,
   listWorkstreams,
+  readNightReportInputs,
   seedProject,
   setBatchNotice,
   transitionBatch,
@@ -928,6 +929,13 @@ describe('the required checks of a pull request', () => {
       pr: { headSha: 'abc', required: { state: 'passing', head: 'abc' } },
     });
     expect(landing(never)).toBeNull();
+    // The night report dates the landing by the merge time GitHub gave, however often it is read again.
+    const everything = { since: '2000-01-01T00:00:00.000Z', until: '2100-01-01T00:00:00.000Z' };
+    const reportedMerge = () =>
+      readNightReportInputs(h.store.db, everything).batches.find((b) => b.id === root.id)
+        ?.prMergedAt;
+    const mergedAt = new Date(landing(first)?.pr?.mergedAt ?? Number.NaN).toISOString();
+    expect(reportedMerge()).toBe(mergedAt);
 
     // A read that fails after the merge leaves the batch merged, and the later run unlanded until it answers.
     const second = doneRun(root.id, 'Second');
@@ -938,6 +946,7 @@ describe('the required checks of a pull request', () => {
     h.gh.failRead.delete(root.prUrl);
     await round(w);
     expect(landing(second)).not.toBeNull();
+    expect(reportedMerge()).toBe(mergedAt);
   });
 
   it('stores the required checks of an open pull request on its root batch, reads a pull request shared by two batches once per round, and records its status on both', async () => {

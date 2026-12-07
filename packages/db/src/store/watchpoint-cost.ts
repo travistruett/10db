@@ -5,6 +5,7 @@ import {
   StoredWatchpointDetail,
   WatchpointCardDetail,
   WatchpointChoice,
+  type ProjectId,
   type WatchpointCostDto,
 } from '@10db/contracts';
 import { and, eq, gte } from 'drizzle-orm';
@@ -15,11 +16,15 @@ const DAY_MS = 86_400_000;
 const WINDOW_DAYS = 14;
 
 /**
- * What each watchpoint cost the builder over the last 14 days, across every project: the Look cards that named it and
+ * What each watchpoint cost the builder over the last 14 days, in one project, or across every project when none is named: the Look cards that named it and
  * the ones answered Send Back, and for a watchpoint set to Review the hits whose newest review cleared them with no card and
  * those it passed on. A watchpoint with none of these in the window is left out.
  */
-export function watchpointCost(db: DbReader, now: Date): WatchpointCostDto[] {
+export function watchpointCost(
+  db: DbReader,
+  now: Date,
+  projectId?: ProjectId,
+): WatchpointCostDto[] {
   const since = new Date(now.getTime() - WINDOW_DAYS * DAY_MS).toISOString();
   const counts = new Map<
     string,
@@ -37,6 +42,7 @@ export function watchpointCost(db: DbReader, now: Date): WatchpointCostDto[] {
       and(
         eq(schema.inboxItems.kind, InboxKind.Watchpoint),
         gte(schema.inboxItems.createdAt, since),
+        projectId === undefined ? undefined : eq(schema.inboxItems.projectId, projectId),
       ),
     )
     .all();
@@ -54,8 +60,13 @@ export function watchpointCost(db: DbReader, now: Date): WatchpointCostDto[] {
   const readings = db
     .select({ workstreamId: schema.evidence.workstreamId, detail: schema.evidence.detail })
     .from(schema.evidence)
+    .innerJoin(schema.workstreams, eq(schema.workstreams.id, schema.evidence.workstreamId))
     .where(
-      and(eq(schema.evidence.kind, EvidenceKind.Watchpoint), gte(schema.evidence.createdAt, since)),
+      and(
+        eq(schema.evidence.kind, EvidenceKind.Watchpoint),
+        gte(schema.evidence.createdAt, since),
+        projectId === undefined ? undefined : eq(schema.workstreams.projectId, projectId),
+      ),
     )
     .orderBy(schema.evidence.createdAt, schema.evidence.id)
     .all();
