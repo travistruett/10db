@@ -7,9 +7,10 @@ import {
   listTaskThreadRows,
   markTaskKeptWorkPutBack,
   setTaskKeptWork,
+  type TaskKeptWork,
   type WriteContext,
 } from '@10db/db';
-import type { PutBackHolding } from '../delivery';
+import { holdsSavedFiles, wentBackRef, type PutBackHolding } from '../delivery';
 import type { Git, PutBackFilesResult } from '../git';
 import { holdsOwner, owningClaim } from '../guard';
 import { keepPutBackWork, keptRef, readKeptRef, type PassWorkDeps } from './kept-work';
@@ -53,6 +54,29 @@ export async function pinKeptRef(
   if (held !== null && !(await git.isAncestor(repo, held, sha)))
     await git.keepRef(repo, `${ref}-${held.slice(0, 8)}`, held);
   await git.keepRef(repo, ref, sha);
+}
+
+/**
+ * Before a put-back of `kept`, holds the whole saved work at the task's went-back ref when only part
+ * of it goes back (`partial`). A commit already there that has all of `kept` stays, so files that went
+ * back earlier are still judged; one that lacks some of it is kept at a ref of its own first.
+ */
+async function pinWentBackRef(
+  git: Git,
+  repo: string,
+  taskId: TaskId,
+  kept: TaskKeptWork,
+  partial: boolean,
+): Promise<void> {
+  const ref = wentBackRef(taskId);
+  const held = await readKeptRef(git, repo, ref);
+  if (held === null) {
+    if (partial) await git.keepRef(repo, ref, kept.keptSha);
+    return;
+  }
+  if (await holdsSavedFiles(git, repo, held, kept)) return;
+  await git.keepRef(repo, `${ref}-${held.slice(0, 8)}`, held);
+  await git.keepRef(repo, ref, kept.keptSha);
 }
 
 /**
@@ -115,6 +139,7 @@ export async function putBackKeptWork(
       asLeft: await git.blobAt(repo, touched.has(path) ? kept.keptBaseSha : before, path),
     })),
   );
+  await pinWentBackRef(git, repo, taskId, kept, unheld.length > 0);
   // What stays saved is narrowed first, so nothing can fail between the files' write and the record's.
   const narrowed =
     unheld.length === 0

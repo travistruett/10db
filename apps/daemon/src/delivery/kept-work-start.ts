@@ -14,7 +14,9 @@ import {
   getWorkstream,
   passHoldingTask,
   type DbReader,
+  type TaskKeptWork,
 } from '@10db/db';
+import type { Git } from '../git';
 import { checkoutOf } from './checkout';
 import type { DeliveryContext } from './context';
 import type { PutBackHolding } from './pass-open';
@@ -28,6 +30,24 @@ import { jobKey, JobQueue } from './jobs';
 /** Where taken-out tasks' saved work is kept, one ref each (the pass module's `keptRef`). */
 export const KEPT_PREFIX = 'refs/10db/kept/';
 export const keptWorkRef = (taskId: TaskId): string => `${KEPT_PREFIX}${taskId}`;
+/**
+ * Where the whole of a task's saved work stays once only part of it went back, since the record then
+ * names the rest alone: the batch's end judges what went back from it.
+ */
+export const wentBackRef = (taskId: TaskId): string => `${keptWorkRef(taskId)}-went-back`;
+
+/** Whether commit `whole` has every file of the saved work `part` as `part` holds it. */
+export async function holdsSavedFiles(
+  git: Pick<Git, 'filesChangedBetween' | 'blobAt'>,
+  repo: string,
+  whole: string,
+  part: Pick<TaskKeptWork, 'keptSha' | 'keptBaseSha'>,
+): Promise<boolean> {
+  for (const path of await git.filesChangedBetween(repo, part.keptBaseSha, part.keptSha))
+    if ((await git.blobAt(repo, whole, path)) !== (await git.blobAt(repo, part.keptSha, path)))
+      return false;
+  return true;
+}
 
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);

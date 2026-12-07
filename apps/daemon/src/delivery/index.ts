@@ -117,7 +117,13 @@ export {
   postedImages,
   type PostedImage,
 } from './pr-pictures';
-export { createKeptWorkGate, putBackAtStart, type KeptWorkGate } from './kept-work-start';
+export {
+  createKeptWorkGate,
+  holdsSavedFiles,
+  putBackAtStart,
+  wentBackRef,
+  type KeptWorkGate,
+} from './kept-work-start';
 export { subscribeKeptWorkLanding } from './kept-work-landing';
 export {
   answerPassRetargetCard,

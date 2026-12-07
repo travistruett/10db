@@ -22,7 +22,7 @@ import type { EventBus } from '../events';
 import { listPaths } from './cards';
 import type { DeliveryContext } from './context';
 import { jobKey, JobQueue } from './jobs';
-import { KEPT_PREFIX, keptWorkRef } from './kept-work-start';
+import { holdsSavedFiles, KEPT_PREFIX, keptWorkRef, wentBackRef } from './kept-work-start';
 
 // What becomes of saved work that went back into a checkout, once its run or batch ends: what landed is
 // forgotten with its ref, and what did not is saved again.
@@ -71,23 +71,29 @@ export function subscribeKeptWorkLanding(bus: EventBus, ctx: DeliveryContext): (
       batchId: batch.id,
       ...(isPass ? { states: [WorkstreamState.Done] } : {}),
     });
-    const tasks = [...new Set(runs.map((run) => run.taskId))].filter(
-      (taskId) => getTaskKeptWork(db, taskId) === null,
-    );
+    const tasks = [...new Set(runs.map((run) => run.taskId))];
     if (tasks.length === 0) return;
     const repo = getProject(db, batch.projectId).repoPath;
     ctx.jobs.run(
       jobKey(batch, JobQueue.Ship),
       logged(ctx, tasks, async () => {
         const refs = new Set(await ctx.git.keptRefs(repo, KEPT_PREFIX));
-        const saved = tasks.filter((taskId) => refs.has(keptWorkRef(taskId)));
-        if (saved.length === 0) return;
+        // Something of it went back: nothing is recorded as saved, or only the part that did not.
+        const back = tasks.filter(
+          (taskId) =>
+            refs.has(keptWorkRef(taskId)) &&
+            (getTaskKeptWork(db, taskId) === null || (!isPass && refs.has(wentBackRef(taskId)))),
+        );
+        if (back.length === 0) return;
         const shipped = isPass ? null : await shippedBy(ctx, repo, batch, to);
-        for (const taskId of saved) {
-          const lacking = shipped === null ? null : await notLanded(ctx, repo, taskId, shipped);
-          if (lacking !== null) await saveAgain(ctx, repo, taskId, lacking);
-          // Nothing landed with an abandoned batch, so its refs all stay.
-          else if (to !== BatchState.Abandoned) await forget(ctx, repo, taskId);
+        for (const taskId of back) {
+          if (shipped === null) await forget(ctx, repo, taskId);
+          else
+            await settle(ctx, repo, taskId, {
+              shipped,
+              abandoned: to === BatchState.Abandoned,
+              partial: refs.has(wentBackRef(taskId)),
+            });
         }
       }),
     );
@@ -112,12 +118,13 @@ function logged(
   };
 }
 
-/** Deletes the task's saved-work ref and what its record left behind. */
+/** Deletes the task's saved-work refs and what its record left behind. */
 async function forget(ctx: DeliveryContext, repo: string, taskId: TaskId): Promise<void> {
   if (getTaskPutBackWork(ctx.state.db, taskId) !== null)
     ctx.state.write((w) => {
       setTaskKeptWork(w, taskId, null);
     });
+  await ctx.git.deleteKeptRef(repo, wentBackRef(taskId));
   await ctx.git.deleteKeptRef(repo, keptWorkRef(taskId));
 }
 
@@ -138,38 +145,66 @@ async function shippedBy(
   return { from, tip };
 }
 
-/** Saved work some of which did not land: the commit it was kept in, and the files still to save. */
-interface Lacking {
-  readonly keptSha: string;
-  readonly keptBaseSha: string;
-  readonly paths: readonly string[];
-  /** True when other files of it landed, so only `paths` are saved again. */
-  readonly inPart: boolean;
-}
-
 /**
- * The files of the task's saved work that did not land, or null when all of it did. A file landed when
- * the shipped tip holds its changes, or a commit on the way held them and the file went on to something
- * else; one back as it was before that commit did not.
+ * Judges the files of the task's saved work that went back (`partial`: some stayed saved), forgetting
+ * those that landed and saving the others again beside any that never went back.
  */
-async function notLanded(
+async function settle(
   ctx: DeliveryContext,
   repo: string,
   taskId: TaskId,
-  { from, tip }: Shipped,
-): Promise<Lacking | null> {
+  end: { readonly shipped: Shipped; readonly abandoned: boolean; readonly partial: boolean },
+): Promise<void> {
   const { git } = ctx;
-  const keptSha = await git.commitAt(repo, keptWorkRef(taskId));
-  const keptBaseSha =
+  const record = getTaskKeptWork(ctx.state.db, taskId);
+  const source = await git.commitAt(repo, end.partial ? wentBackRef(taskId) : keptWorkRef(taskId));
+  // Work a park or take-out recorded since is newer than what went back: it stands as it is.
+  if (record !== null && !(await holdsSavedFiles(git, repo, source, record))) return;
+  const base =
+    record?.keptBaseSha ??
     getTaskPutBackWork(ctx.state.db, taskId)?.keptBaseSha ??
-    (await git.mergeBase(repo, keptSha, tip)) ??
-    tip;
-  const files = await git.filesChangedBetween(repo, keptBaseSha, keptSha);
+    (await git.mergeBase(repo, source, end.shipped.tip)) ??
+    end.shipped.tip;
+  const all = await git.filesChangedBetween(repo, base, source);
+  const stayed = new Set(
+    record === null ? [] : await git.filesChangedBetween(repo, base, record.keptSha),
+  );
+  const wentBack = all.filter((path) => !stayed.has(path));
+  const lacking = await notLanded(git, repo, { source, base, paths: wentBack }, end.shipped);
+  if (lacking.length === 0) {
+    // Nothing landed with an abandoned batch, so its refs all stay.
+    if (end.abandoned) return;
+    if (record === null) await forget(ctx, repo, taskId);
+    else await git.deleteKeptRef(repo, wentBackRef(taskId));
+    return;
+  }
+  const paths = [...stayed, ...lacking].sort();
+  await saveAgain(ctx, repo, taskId, {
+    source,
+    base,
+    paths,
+    whole: paths.length === all.length,
+    lacking,
+    recorded: record?.keptSha ?? null,
+  });
+}
+
+/**
+ * Which of `paths` of the saved work at `source` did not land. A file landed when the shipped tip holds
+ * its changes, or a commit on the way held them and the file went on to something else; one back as it
+ * was before that commit did not.
+ */
+async function notLanded(
+  git: DeliveryContext['git'],
+  repo: string,
+  saved: { readonly source: string; readonly base: string; readonly paths: readonly string[] },
+  { from, tip }: Shipped,
+): Promise<string[]> {
   const missingAt = async (commit: string, paths: readonly string[]): Promise<string[]> =>
     paths.length === 0
       ? []
-      : git.changesMissing({ repo, tip: commit, other: keptSha, from: keptBaseSha, paths });
-  let neverHeld = await missingAt(tip, files);
+      : git.changesMissing({ repo, tip: commit, other: saved.source, from: saved.base, paths });
+  let neverHeld = await missingAt(tip, saved.paths);
   const reverted: string[] = [];
   const commits = neverHeld.length === 0 ? [] : await git.commitsSince(repo, from, tip);
   for (const commit of commits) {
@@ -181,10 +216,20 @@ async function notLanded(
     }
     neverHeld = neverHeld.filter((path) => still.has(path));
   }
-  const paths = [...neverHeld, ...reverted].sort();
-  return paths.length === 0
-    ? null
-    : { keptSha, keptBaseSha, paths, inPart: paths.length < files.length };
+  return [...neverHeld, ...reverted].sort();
+}
+
+/** What is saved again of the work at `source`. */
+interface SaveAgain {
+  readonly source: string;
+  readonly base: string;
+  /** Every file to save: those that did not land and those that never went back. */
+  readonly paths: readonly string[];
+  /** True when that is all of `source`. */
+  readonly whole: boolean;
+  readonly lacking: readonly string[];
+  /** The commit the task recorded as saved when it was judged. */
+  readonly recorded: string | null;
 }
 
 /** Records the work that did not land as saved again, with the claims its record had. */
@@ -192,21 +237,24 @@ async function saveAgain(
   ctx: DeliveryContext,
   repo: string,
   taskId: TaskId,
-  lacking: Lacking,
+  { source, base, paths, whole, lacking, recorded }: SaveAgain,
 ): Promise<void> {
   const ref = keptWorkRef(taskId);
-  const { keptBaseSha, paths } = lacking;
-  const keptSha = lacking.inPart
-    ? await ctx.git.narrowKeptRef(repo, ref, { sha: lacking.keptSha, base: keptBaseSha }, paths)
-    : lacking.keptSha;
+  // A put-back may have narrowed the ref past `source`, and narrowing starts from what it names.
+  await ctx.git.keepRef(repo, ref, source);
+  const keptSha = whole
+    ? source
+    : await ctx.git.narrowKeptRef(repo, ref, { sha: source, base }, paths);
   ctx.state.write((w) => {
-    if (getTaskKeptWork(w.tx, taskId) !== null) return;
-    const claims = getTaskPutBackWork(w.tx, taskId)?.claims ?? [];
-    setTaskKeptWork(w, taskId, { keptSha, keptBaseSha, claims });
+    const record = getTaskKeptWork(w.tx, taskId);
+    if ((record?.keptSha ?? null) !== recorded) return;
+    const claims = (record ?? getTaskPutBackWork(w.tx, taskId))?.claims ?? [];
+    setTaskKeptWork(w, taskId, { keptSha, keptBaseSha: base, claims });
     insertSystemNotice(
       w,
       taskId,
-      `Its saved work went back, but these files did not land with it. They stay saved at ${ref} and go back at the task's next start:\n${listPaths(paths)}`,
+      `Its saved work went back, but these files did not land with it. They stay saved at ${ref} and go back at the task's next start:\n${listPaths(lacking)}`,
     );
   });
+  await ctx.git.deleteKeptRef(repo, wentBackRef(taskId));
 }

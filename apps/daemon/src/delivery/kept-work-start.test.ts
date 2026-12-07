@@ -329,12 +329,18 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
     expect(h.git$('rev-parse', keptRef(task))).toBe(saved.keptSha);
   });
 
-  // Value: protects=at a landing only the saved files the shipped branch never held stay saved;
-  // fails_when=work the run committed and went on editing is saved again (its next start then refuses
-  // whole), or work it discarded or committed and reverted is dropped with its ref;
-  // why_new=escaped bug (review of the set-aside), recovery/data loss; no_claim=a file the run
-  // rewrote on the same lines before its first commit, which stays saved.
-  it.each([
+  // Value: protects=at a landing the saved files the shipped branch never held stay saved, with those
+  // that never went back; fails_when=work the run committed and went on editing is saved again (its
+  // next start then refuses whole), or work it discarded or committed and reverted is dropped, from a
+  // put-back of all or of part of it; why_new=escaped bug (review of the set-aside), recovery/data
+  // loss; no_claim=a file the run rewrote on the same lines before its first commit, which stays saved.
+  it.each<{
+    readonly name: string;
+    /** The saved work also holds a file the run's claims do not own, so it goes back in part. */
+    readonly alsoUi?: boolean;
+    readonly run: (task: TaskDto) => void | Promise<void>;
+    readonly saved: readonly string[];
+  }>([
     {
       name: 'committed and then edited again',
       run: () => {
@@ -342,7 +348,7 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
         h.commit('src/api/new.ts', 'new\n');
         h.commit('src/api/a.ts', 'refined\n');
       },
-      lacking: [],
+      saved: [],
     },
     {
       name: 'discarded in part',
@@ -350,7 +356,7 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
         h.commit('src/api/new.ts', 'new\n');
         h.git$('checkout', '--', 'src/api/a.ts');
       },
-      lacking: ['src/api/a.ts'],
+      saved: ['src/api/a.ts'],
     },
     {
       name: 'committed and then reverted in part',
@@ -359,32 +365,72 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
         h.commit('src/api/new.ts', 'new\n');
         h.commit('src/api/a.ts', 'a\n');
       },
-      lacking: ['src/api/a.ts'],
+      saved: ['src/api/a.ts'],
     },
-  ])('keeps only what did not land of saved work $name', async ({ run, lacking }) => {
+    {
+      name: 'put back in part and committed',
+      alsoUi: true,
+      run: () => {
+        h.commit('src/api/a.ts', 'kept\n');
+        h.commit('src/api/new.ts', 'new\n');
+      },
+      saved: ['src/ui/b.ts'],
+    },
+    {
+      name: 'put back in part and discarded',
+      alsoUi: true,
+      run: () => {
+        h.commit('src/api/new.ts', 'new\n');
+        h.git$('checkout', '--', 'src/api/a.ts');
+      },
+      saved: ['src/api/a.ts', 'src/ui/b.ts'],
+    },
+    {
+      name: 'put back in two goes, the first discarded in part',
+      alsoUi: true,
+      run: async (task) => {
+        h.commit('src/api/new.ts', 'new\n');
+        h.git$('checkout', '--', 'src/api/a.ts');
+        const run = runOf(task);
+        h.state.write((ctx) => {
+          acquireClaims(ctx, {
+            projectId: run.projectId,
+            workstreamId: run.id,
+            requests: [{ kind: ClaimKind.Area, name: 'ui' }],
+            leaseExpiresAt: '2999-01-01T00:00:00.000Z',
+          });
+        });
+        await putBackAtStart(h.ctx, run.id, new AbortController().signal);
+        h.commit('src/ui/b.ts', 'ui\n');
+      },
+      saved: ['src/api/a.ts'],
+    },
+  ])('keeps only what did not land of saved work $name', async ({ alsoUi, run, saved }) => {
     h = createDeliveryHarness();
     const unsubscribe = subscribeKeptWorkLanding(h.bus, h.ctx);
-    const task = taskWithSavedWork();
+    const task = taskWithSavedWork({ alsoUi: alsoUi === true });
     const base = getTaskKeptWork(h.store.db, task.id)?.keptBaseSha ?? '';
     const batch = h.starter.startTask(task.id);
     await h.jobs.idle();
     await putBack(task);
 
-    run();
-    const ws = getTask(h.store.db, task.id).workstreamId;
-    if (ws !== null) h.settle(ws, 'DONE');
+    await run(task);
+    h.settle(runOf(task).id, 'DONE');
     await h.jobs.idle();
     unsubscribe();
 
     expect(getBatch(h.store.db, batch.id).state).toBe('SHIPPED');
     const kept = getTaskKeptWork(h.store.db, task.id);
-    if (lacking.length === 0) {
+    // No ref of the task's is left beside the one its record names.
+    expect(h.git$('for-each-ref', '--format=%(refname)', 'refs/10db/kept/')).toBe(
+      saved.length === 0 ? '' : keptRef(task),
+    );
+    if (saved.length === 0) {
       expect(kept).toBeNull();
-      expect(h.git$('for-each-ref', keptRef(task))).toBe('');
       return;
     }
     expect(kept?.keptSha).toBe(h.git$('rev-parse', keptRef(task)));
-    expect(h.git$('diff', '--name-only', base, kept?.keptSha ?? '')).toBe(lacking.join('\n'));
+    expect(h.git$('diff', '--name-only', base, kept?.keptSha ?? '')).toBe(saved.join('\n'));
   });
 
   it("deletes the saved work's ref once the batch holding the work ships", async () => {
