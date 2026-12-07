@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   statSync,
@@ -11,7 +12,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTempRepo, isolatedGitEnv, type TempDir } from '../../test/fixtures';
+import { createTempRepo, isolatedGitEnv, tempDir, type TempDir } from '../../test/fixtures';
 import { createGit } from './index';
 
 // Workbench spec §5.4: a take-out puts a page's files back, each hashed again just before it is
@@ -108,6 +109,33 @@ describe('restoreFiles', () => {
   });
 });
 
+describe('restoreAllFiles', () => {
+  // Value: protects=a set-aside puts a copy's files back all or none; fails_when=one file changed after
+  // its copy and the others are reverted anyway, leaving the copy half reverted; why_new=escaped bug
+  // (review of the ship's set-aside), recovery/data loss; no_claim=the kept copies themselves.
+  it('puts nothing back when one file changed after it was hashed, and every file once none has', async () => {
+    write('src/a.ts', 'a, uncommitted\n');
+    write('src/new.ts', 'new, uncommitted\n');
+    const expect1 = [
+      { path: 'src/a.ts', blob: blobOf('src/a.ts') },
+      { path: 'src/new.ts', blob: blobOf('src/new.ts') },
+    ];
+    write('src/new.ts', 'new, changed after it was hashed\n');
+
+    expect(await git.restoreAllFiles(repo.path, start, expect1)).toBe(false);
+    expect(read('src/a.ts')).toBe('a, uncommitted\n');
+    expect(read('src/new.ts')).toBe('new, changed after it was hashed\n');
+
+    const expect2 = [
+      { path: 'src/a.ts', blob: blobOf('src/a.ts') },
+      { path: 'src/new.ts', blob: blobOf('src/new.ts') },
+    ];
+    expect(await git.restoreAllFiles(repo.path, start, expect2)).toBe(true);
+    expect(read('src/a.ts')).toBe('a\n');
+    expect(existsSync(join(repo.path, 'src/new.ts'))).toBe(false);
+  });
+});
+
 describe('mergeFileBack', () => {
   it('merges kept work into a file that changed since, three ways from the commit it was kept on, and leaves one that does not merge as it is', async () => {
     write('src/b.ts', 'one\ntwo, kept\nthree\nfour\nfive\n');
@@ -125,6 +153,56 @@ describe('mergeFileBack', () => {
     write('src/b.ts', 'one\ntwo, on disk\nthree\nfour\nfive\n');
     expect(await mergeBack()).toBe('conflict');
     expect(read('src/b.ts')).toBe('one\ntwo, on disk\nthree\nfour\nfive\n');
+  });
+});
+
+describe('putBackFiles', () => {
+  // Value: protects=a put-back never writes or removes a file through a folder swapped for a link
+  // after it was planned; fails_when=a write or removal follows a path the daemon resolves itself,
+  // after other processes ran; why_new=sandbox integrity and git worktrees (core); no_claim=every
+  // other writer of the folder.
+  it('removes nothing outside the checkout when a folder on the way becomes a link after planning', async () => {
+    rawGit('rm', '-q', 'src/b.ts');
+    rawGit('commit', '-q', '-m', 'Kept');
+    const kept = rawGit('rev-parse', 'HEAD');
+    rawGit('reset', '-q', '--hard', start);
+    const outside = tempDir('outside');
+    const tools = tempDir('tools');
+    try {
+      writeFileSync(join(outside.path, 'b.ts'), 'outside\n');
+      // The git the daemon runs swaps src for a link to the outside folder once the put-back has
+      // planned (its second ls-files), as an agent working in the folder could.
+      const realGit = join(rawGit('--exec-path'), 'git');
+      const wrapper = join(tools.path, 'git');
+      const count = join(tools.path, 'count');
+      writeFileSync(
+        wrapper,
+        [
+          '#!/bin/sh',
+          'case " $* " in *" ls-files "*)',
+          `  n=$(cat '${count}' 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > '${count}'`,
+          `  if [ "$n" = 2 ]; then mv '${join(repo.path, 'src')}' '${join(repo.path, 'src-moved')}' && ln -s '${outside.path}' '${join(repo.path, 'src')}'; fi;;`,
+          'esac',
+          `exec '${realGit}' "$@"`,
+          '',
+        ].join('\n'),
+      );
+      chmodSync(wrapper, 0o755);
+      const swapping = createGit({ bin: wrapper });
+
+      await swapping.putBackFiles({
+        repo: repo.path,
+        base: start,
+        theirs: kept,
+        files: [{ path: 'src/b.ts', asLeft: blobOf('src/b.ts') }],
+      });
+
+      expect(lstatSync(join(repo.path, 'src')).isSymbolicLink()).toBe(true);
+      expect(readFileSync(join(outside.path, 'b.ts'), 'utf8')).toBe('outside\n');
+    } finally {
+      outside.cleanup();
+      tools.cleanup();
+    }
   });
 });
 
