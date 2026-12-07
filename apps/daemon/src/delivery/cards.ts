@@ -1885,53 +1885,34 @@ export const branchCardKey = {
 /** What 10db tells the builder about the local branches of finished tasks. */
 export const branchCards = {
   /**
-   * An abandoned task's branch holds work; `commits` are the ones found on no other branch and not
-   * on origin, which are all that deleting the branch would lose. Never empty.
-   */
-  abandoned: (batch: BatchDto, commits: readonly CardCommit[]): Card => ({
-    tier: CardTier.Ask,
-    urgency: Urgency.Normal,
-    closesWhen: BY_ANSWER,
-    decision: decidedByBuilder(BuilderOwns.OneWayDoor),
-    brief: {
-      happened: clipText(
-        `${batch.branch ?? 'A branch'} holds ${commitsOf(commits.length)} found nowhere else, and its task was given up.`,
-        200,
-      ),
-      yours:
-        'Deleting a branch cannot be undone, and only you know whether that work is wanted, so 10db will not delete it.',
-      did: [
-        'Checked every other branch and origin: none of them has these commits.',
-        'Kept the branch as it was.',
-      ],
-      ifLeft: 'Stays here. The branch stays too, and nothing is deleted.',
-    },
-    title: `Delete ${batch.branch ?? 'the branch'}? It holds ${commitsOf(commits.length)}`,
-    body: `"${batch.title}" was given up, and its branch ${batch.branch ?? '(none)'} holds ${commitsOf(commits.length)} found on no other branch and not on origin:\n${listCommits(commits)}\n\n10db keeps it until you answer: Delete Branch removes it from your repository, so that work is gone; Keep leaves it.`,
-    foldKey: branchCardKey.offer(batch.id),
-    ...branchOffer(batch),
-  }),
-  /**
-   * 10db deleted an abandoned task's branch because it held no commits beyond its base, or every
-   * commit on it is on the refs in `heldBy` (another branch or origin); `withWorktree` when the
-   * batch's separate copy was removed with it.
+   * 10db deleted an abandoned task's branch: it held no commits beyond its base, or every commit on
+   * it is on `heldBy` (another branch or origin), or its tip was first kept at the ref `kept`, which
+   * holds the commits found nowhere else. `withWorktree` when the batch's separate copy was removed
+   * with it.
    */
   abandonedBranchDeleted: (
     batch: BatchDto,
     withWorktree: boolean,
-    heldBy: readonly string[] = [],
-  ): DeliveryNotice => ({
-    tier: CardTier.Notice,
-    taskId: null,
-    key: branchCardKey.deleted(batch.id),
-    tone: 'info',
-    line: `"${batch.title}" given up: ${batch.branch ?? 'its branch'} deleted`,
-    body: `${
-      heldBy.length > 0
-        ? `Every commit on ${batch.branch ?? '(none)'} is also on ${refsNamed(heldBy)}`
-        : `The branch ${batch.branch ?? '(none)'} held no commits beyond ${batch.baseBranch}`
-    }, so 10db deleted it${withWorktree ? ' along with its worktree' : ''}. Nothing was lost.`,
-  }),
+    tip: { readonly heldBy: readonly string[]; readonly kept: string | null },
+  ): DeliveryNotice => {
+    const branch = batch.branch ?? '(none)';
+    const deleted = `10db deleted it${withWorktree ? ' along with its worktree' : ''}`;
+    return {
+      tier: CardTier.Notice,
+      taskId: null,
+      key: branchCardKey.deleted(batch.id),
+      tone: 'info',
+      line: `"${batch.title}" given up: ${batch.branch ?? 'its branch'} deleted`,
+      body:
+        tip.kept !== null
+          ? `${branch} held commits found on no other branch, so before ${deleted} it kept its tip at ${tip.kept}. To bring the branch back, run git branch ${branch} ${tip.kept}.`
+          : `${
+              tip.heldBy.length > 0
+                ? `Every commit on ${branch} is also on ${refsNamed(tip.heldBy)}`
+                : `The branch ${branch} held no commits beyond ${batch.baseBranch}`
+            }, so ${deleted}. Nothing was lost.`,
+    };
+  },
   /**
    * 10db deleted a `10db/` branch no task names because its tip commit is on `heldBy`: another
    * branch or origin.
