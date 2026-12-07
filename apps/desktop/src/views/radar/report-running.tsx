@@ -224,8 +224,8 @@ export function ReportRunning({
             }
             footer={
               <Text size="xs" c="dimmed">
-                Usually a few minutes. Feel free to leave — we’ll let you know in the Inbox when
-                it’s ready.
+                Usually a few minutes, feel free to leave. We’ll let you know in the Inbox when it’s
+                ready.
               </Text>
             }
           />

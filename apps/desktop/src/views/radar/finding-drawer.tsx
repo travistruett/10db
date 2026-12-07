@@ -6,6 +6,7 @@ import { Markdown } from '../../conversation';
 import type { RecordRef } from '../../daemon/knowledge-queries';
 import { useDiscussFinding } from '../../daemon/radar-queries';
 import { SurfaceDrawer } from '../../shell/surface-drawer';
+import { useDiscussionHidden } from './discussion-hidden';
 import { DiscussionAsk, DiscussionSplit, DiscussionThread, useDiscussionChat } from './discussion';
 import { FindingActions } from './finding-actions';
 import { FindingBody } from './finding-body';
@@ -141,6 +142,7 @@ export function FindingDrawer({
   );
   const decided = finding !== undefined && isFolded(finding.state);
   const chat = useDiscussionChat(finding?.chatId ?? null);
+  const [hiddenDiscussion] = useDiscussionHidden(chat?.id ?? null);
   const content =
     finding === undefined ? null : (
       <Stack gap="lg" pt="xs">
@@ -240,7 +242,7 @@ export function FindingDrawer({
           })}
     >
       {item?.kind === 'aside' ? <AsideBody item={item} /> : null}
-      {finding === undefined ? null : chat === null ? (
+      {finding === undefined ? null : chat === null || hiddenDiscussion ? (
         content
       ) : (
         <DiscussionSplit item={content} thread={<DiscussionThread chat={chat} />} />

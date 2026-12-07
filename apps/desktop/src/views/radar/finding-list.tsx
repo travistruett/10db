@@ -113,7 +113,9 @@ export function FindingList({
             <span className={classes['title']}>
               {item.kind === 'finding' ? item.finding.title : item.entry.title}
             </span>
-            <span className={classes['end']}>{endOf(item)}</span>
+            <span className={classes['end']} title={endOf(item)}>
+              {endOf(item)}
+            </span>
             <span className={classes['chevron']} aria-hidden>
               <IconChevronRight size={14} stroke={1.5} />
             </span>

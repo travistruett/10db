@@ -62,10 +62,15 @@ export function WorkBar({
   // Whether the bar itself, not one of its buttons, holds focus: only then is Enter the bar's.
   const [focused, setFocused] = useState(false);
   // A command outside the sandbox cannot run on a branch, so it is the checkout's alone: no earlier answer is offered.
-  const command = state?.askedFor === FirstChangeKind.Command;
-  const last = command ? null : (state?.lastChoice ?? null);
+  // A state read before the ask (its place is not yet choosing) carries the schema's default `askedFor`, so it counts as
+  // unread too: the bar may open on a cached one.
+  const read = state?.place === WorkPlace.Choosing;
+  const command = read && state.askedFor === FirstChangeKind.Command;
+  const last = read && !command ? (state.lastChoice ?? null) : null;
   // The filled button is the offered answer; with no earlier answer, a new branch is, unless only the checkout can run it.
-  const offered = command ? WorkPlace.Here : (last ?? WorkPlace.Branch);
+  // Until the work state of this ask is read nothing is offered: its command flag decides the default, and a default
+  // drawn first would flip.
+  const offered = !read ? null : command ? WorkPlace.Here : (last ?? WorkPlace.Branch);
   const hereWords = 'Your Checkout';
   const branchWords = 'A New Branch';
   useEffect(() => {
@@ -125,9 +130,11 @@ export function WorkBar({
       <Text size="sm">
         <WaitingDot />
         <b>
-          {command
-            ? `${agentLabel} wants to run a command outside its sandbox.`
-            : `${agentLabel} is about to start changing files.`}
+          {!read
+            ? `${agentLabel} needs a place to work.`
+            : command
+              ? `${agentLabel} wants to run a command outside its sandbox.`
+              : `${agentLabel} is about to start changing files.`}
         </b>{' '}
         Where should this work happen?
       </Text>
