@@ -5,6 +5,7 @@ import {
   insertSystemNotice,
   lastTakeOut,
   listTaskThreadRows,
+  markTaskKeptWorkPutBack,
   setTaskKeptWork,
   type WriteContext,
 } from '@10db/db';
@@ -150,13 +151,13 @@ export async function putBackKeptWork(
   const applied = files.filter((path) => done.has(path));
   await git.refreshIndex(repo, put.written);
   deps.state.write((ctx) => {
-    setTaskKeptWork(
-      ctx,
-      taskId,
-      narrowed === null
-        ? null
-        : { keptSha: narrowed, keptBaseSha: kept.keptBaseSha, claims: kept.claims },
-    );
+    if (narrowed === null) markTaskKeptWorkPutBack(ctx, taskId);
+    else
+      setTaskKeptWork(ctx, taskId, {
+        keptSha: narrowed,
+        keptBaseSha: kept.keptBaseSha,
+        claims: kept.claims,
+      });
     insertSystemNotice(
       ctx,
       taskId,

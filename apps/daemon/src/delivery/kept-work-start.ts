@@ -1,11 +1,9 @@
 import {
   BatchState,
-  EventType,
-  BatchId,
-  WorkstreamId,
   WorkstreamState,
   type TaskId,
   type WorkstreamDto,
+  type WorkstreamId,
 } from '@10db/contracts';
 import {
   activeClaims,
@@ -14,12 +12,9 @@ import {
   getTask,
   getTaskKeptWork,
   getWorkstream,
-  getWorkstreamRow,
-  listWorkstreams,
   passHoldingTask,
   type DbReader,
 } from '@10db/db';
-import type { EventBus } from '../events';
 import { checkoutOf } from './checkout';
 import type { DeliveryContext } from './context';
 import type { PutBackHolding } from './pass-open';
@@ -27,8 +22,8 @@ import { jobKey, JobQueue } from './jobs';
 
 // Workbench spec §5.4, call 33: an ordinary start of a task taken out of a pass puts its saved work
 // back in the checkout it runs in before its session begins, once the run holds its lane and claims;
-// a file that does not go back is named on its thread. From there it is an ordinary task, and the
-// saved work's ref goes once its work lands.
+// a file that does not go back is named on its thread. From there it is an ordinary task;
+// `kept-work-landing.ts` settles the saved work once its work ends.
 
 /** Where taken-out tasks' saved work is kept, one ref each (the pass module's `keptRef`). */
 export const KEPT_PREFIX = 'refs/10db/kept/';
@@ -198,65 +193,4 @@ function isStartingWithSavedWork(
     return false;
   const batch = run.batchId === null ? null : getBatch(db, run.batchId);
   return batch === null || batch.state === BatchState.Open;
-}
-
-/** Deletes the saved-work refs of these tasks, in the project's queue; a failure is logged. */
-function dropKeptRefs(
-  ctx: DeliveryContext,
-  key: string,
-  repo: string,
-  tasks: readonly TaskId[],
-): void {
-  ctx.jobs.run(key, async () => {
-    try {
-      const kept = new Set(await ctx.git.keptRefs(repo, KEPT_PREFIX));
-      for (const taskId of tasks)
-        if (kept.has(keptWorkRef(taskId))) await ctx.git.deleteKeptRef(repo, keptWorkRef(taskId));
-    } catch (error) {
-      ctx.logger.warn({ tasks, err: message(error) }, 'saved work refs not deleted');
-    }
-  });
-}
-
-/**
- * Deletes the saved-work ref of each task whose work landed, once nothing of it is still recorded as
- * saved: the finished runs of a batch that shipped or landed, and a finished run of a project with no
- * batches (local delivery), whose work is committed in Your folder.
- */
-export function subscribeKeptWorkLanding(bus: EventBus, ctx: DeliveryContext): () => void {
-  const db = ctx.state.db;
-  const unsaved = (taskId: TaskId): boolean => getTaskKeptWork(db, taskId) === null;
-  return bus.subscribe((event) => {
-    if (event.type === EventType.WorkstreamChanged) {
-      if (event.data['to'] !== WorkstreamState.Done) return;
-      const id = WorkstreamId.safeParse(event.entityId);
-      if (!id.success) return;
-      const run = getWorkstreamRow(db, id.data);
-      if (run.batchId !== null || !unsaved(run.taskId)) return;
-      dropKeptRefs(
-        ctx,
-        jobKey({ projectId: run.projectId, worktreePath: null }, JobQueue.Cut),
-        getProject(db, run.projectId).repoPath,
-        [run.taskId],
-      );
-      return;
-    }
-    if (event.type !== EventType.BatchUpdated) return;
-    const to = event.data['to'];
-    if (to !== BatchState.Shipped && to !== BatchState.Closed) return;
-    const id = BatchId.safeParse(event.entityId);
-    if (!id.success) return;
-    const batch = getBatch(db, id.data);
-    const tasks = listWorkstreams(db, { batchId: batch.id })
-      .filter((ws) => ws.state === WorkstreamState.Done)
-      .map((ws) => ws.taskId)
-      .filter(unsaved);
-    if (tasks.length === 0) return;
-    dropKeptRefs(
-      ctx,
-      jobKey(batch, JobQueue.Ship),
-      getProject(db, batch.projectId).repoPath,
-      tasks,
-    );
-  });
 }
