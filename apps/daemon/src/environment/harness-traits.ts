@@ -1,4 +1,4 @@
-import { Provider } from '@10db/contracts';
+import { AccountKind, Provider } from '@10db/contracts';
 import { AgentTool } from './agent-pins';
 import { OPENROUTER_KEY_VAR } from './launch-vars';
 
@@ -6,7 +6,7 @@ import { OPENROUTER_KEY_VAR } from './launch-vars';
  * How a harness behaves, where the difference is data. Code that differs is an exhaustive switch over
  * `Provider`, or a method on the adapter. Every field has a value for each harness. The rule: outside the
  * single-harness adapter files, a harness is never compared with `Provider.Claude` or `Provider.Codex`; code
- * reads a trait or switches exhaustively (enforced by lint).
+ * reads a trait or switches exhaustively; `eslint.config.js` rejects the comparison.
  */
 export interface HarnessTraits {
   /** The CLI 10db pins and runs (environment/agent-pins.ts). */
@@ -68,6 +68,12 @@ export interface HarnessTraits {
   readonly usageReportsCalls: boolean;
   /** A session with no built-in tools (the Linear reporter) may run with no lane sandbox. False refuses the start. */
   readonly toollessRunsUnsandboxed: boolean;
+  /**
+   * Its model hands off on its own to checkpoint, to report progress or when a command fails, and each fresh
+   * session starts again from less. True: a handoff 10db has not asked for is answered with an instruction to go
+   * on and is not kept. A new harness decides whether its model over-hands-off.
+   */
+  readonly handoffOnlyWhenAsked: boolean;
 }
 
 /**
@@ -101,6 +107,7 @@ export const HARNESS_TRAITS: Readonly<Record<Provider, HarnessTraits>> = {
     claudeAiConnectors: true,
     usageReportsCalls: true,
     toollessRunsUnsandboxed: true,
+    handoffOnlyWhenAsked: false,
   },
   [Provider.Codex]: {
     tool: AgentTool.Codex,
@@ -119,5 +126,16 @@ export const HARNESS_TRAITS: Readonly<Record<Provider, HarnessTraits>> = {
     claudeAiConnectors: false,
     usageReportsCalls: false,
     toollessRunsUnsandboxed: false,
+    handoffOnlyWhenAsked: true,
   },
 };
+
+/** Whether 10db starts and finishes the harness's MCP sign-ins itself, rather than the agent's own terminal. */
+export function drivenBy10db(harness: Provider): boolean {
+  return HARNESS_TRAITS[harness].mcpSignIn === 'driven_by_10db';
+}
+
+/** A claude.ai connector account: a claude.ai login on a harness that has connectors. */
+export function usesClaudeAiConnectors(harness: Provider, kind: AccountKind): boolean {
+  return HARNESS_TRAITS[harness].claudeAiConnectors && kind === AccountKind.ClaudeSubscription;
+}

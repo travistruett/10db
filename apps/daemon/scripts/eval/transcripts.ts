@@ -62,6 +62,18 @@ function findTranscript(configDir: string, providerSessionId: string): string | 
   return null;
 }
 
+/** Whether the harness writes the Claude-format transcript this copies; a harness that doesn't is reported, not kept. */
+function keepsClaudeTranscript(stored: string): boolean {
+  const provider = Object.values(Provider).find((p) => p === stored);
+  if (provider === undefined) return false;
+  switch (provider) {
+    case Provider.Claude:
+      return true;
+    case Provider.Codex:
+      return false;
+  }
+}
+
 /**
  * Copies each Claude session's transcript, and its subagents' beside it, into `into` as
  * `<sessionId>.jsonl` and `<sessionId>/subagents/`, so a run's transcripts outlive any cleanup.
@@ -75,7 +87,7 @@ export function keepTranscripts(
   const missing: string[] = [];
   const unsupported: string[] = [];
   for (const s of sessions) {
-    if (s.provider !== Provider.Claude) {
+    if (!keepsClaudeTranscript(s.provider)) {
       unsupported.push(s.sessionId);
       continue;
     }

@@ -1,5 +1,4 @@
 import {
-  AccountKind,
   LinearVia,
   McpSignInState,
   harnessOf,
@@ -11,7 +10,7 @@ import {
 } from '@10db/contracts';
 import { listAccounts } from '@10db/db';
 import { harnessReadsServer, type McpSignIns } from '../accounts';
-import { HARNESS_TRAITS } from '../environment';
+import { drivenBy10db, usesClaudeAiConnectors } from '../environment';
 import type { StateStore } from '../events';
 import type { YourMcpPlan } from '../session-setup';
 import { isLinearServer } from '../linear';
@@ -50,8 +49,6 @@ export function createLinearSignIns(deps: {
         const harness = harnessOf(account);
         return harness === null ? [] : [{ ...account, harness }];
       });
-      const drivenBy10db = (harness: Provider): boolean =>
-        HARNESS_TRAITS[harness].mcpSignIn === 'driven_by_10db';
       const drivenRows = accounts.some(
         (a) => drivenBy10db(a.harness) && serversOf(a.harness).length > 0,
       )
@@ -86,10 +83,7 @@ export function createLinearSignIns(deps: {
             serverKey: own[0]?.key ?? null,
           };
         }
-        if (
-          HARNESS_TRAITS[account.harness].claudeAiConnectors &&
-          account.kind === AccountKind.ClaudeSubscription
-        ) {
+        if (usesClaudeAiConnectors(account.harness, account.kind)) {
           const names = deps.connectorNames(account);
           if (names?.some((name) => /linear/i.test(name)) === true)
             return { ...base, via: LinearVia.Connector, signedIn: null, note: null };

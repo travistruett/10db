@@ -1,5 +1,4 @@
 import {
-  AccountKind,
   ConflictError,
   harnessOf,
   InvalidError,
@@ -26,7 +25,7 @@ import {
 } from '@10db/db';
 import type { ApiServices } from '../api';
 import { allCheckouts } from '../delivery';
-import { HARNESS_TRAITS } from '../environment';
+import { HARNESS_TRAITS, usesClaudeAiConnectors } from '../environment';
 import type { StateStore } from '../events';
 import type { Judge } from '../judge';
 import {
@@ -300,8 +299,7 @@ export function createTrustServices(deps: {
             leftOut: [],
           }
         : await deps.laneSandbox.judgeSetup(project, plan.input, checkouts);
-    // A harness that takes inline skills takes a plugin's skills and nothing else of it: the preview says what
-    // the session gets.
+    // A harness that inlines skills gets a plugin's skills as text, so the preview names a plugin as its skills only.
     const skillsOnly =
       HARNESS_TRAITS[requireHarness(getAccountRow(db, project.accountId))].skills === 'inline';
     const planned = plan.leftOut.map((item) => ({
@@ -335,12 +333,7 @@ export function createTrustServices(deps: {
   const connectorNames = (projectId: ProjectId): string[] | null => {
     const account = getAccountRow(db, getProject(db, projectId).accountId);
     const harness = harnessOf(account);
-    if (
-      harness === null ||
-      !HARNESS_TRAITS[harness].claudeAiConnectors ||
-      account.kind !== AccountKind.ClaudeSubscription
-    )
-      return null;
+    if (harness === null || !usesClaudeAiConnectors(harness, account.kind)) return null;
     const names = deps.adapter.cachedConnectorNames?.({
       id: account.id,
       kind: account.kind,

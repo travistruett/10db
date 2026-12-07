@@ -36,6 +36,48 @@ const treeRemovalOnTheMainThread = [
     'Remove a tree with `rm` from node:fs/promises, a lane temp dir with `removeLaneTempDirAsync`: the main thread waits on the synchronous removal, and a tree a lane, a build or the builder can fill takes longer than the watchdog allows. For a tree only 10db fills, or before the watchdog starts, disable this line and say which.',
 }));
 
+const ENUM_RULE = {
+  selector: 'TSEnumDeclaration',
+  message: 'Use an `as const` object and a derived type.',
+};
+
+/**
+ * How a harness behaves is the daemon's `HARNESS_TRAITS` table, or an exhaustive switch over `Provider`: a
+ * comparison is a branch a new harness silently takes the wrong side of. Off for the single-harness adapter
+ * files and for test files; `includes` over a list of harnesses and a harness compared with an `AgentTool`
+ * are not caught here, and review checks them.
+ */
+const HARNESS_COMPARISON_RULES = [
+  {
+    selector: "BinaryExpression[operator=/^[!=]==?$/] > MemberExpression[object.name='Provider']",
+    message:
+      'Read HARNESS_TRAITS or switch exhaustively; see docs/architecture/decisions/2026-12-07-a-project-chooses-the-harness-for-each-account-it-runs-on.md.',
+  },
+];
+
+/** The same rule for the string literals: the desktop and the daemon name no harness in a comparison. */
+const HARNESS_LITERAL_RULES = [
+  {
+    selector: 'BinaryExpression[operator=/^[!=]==?$/] > Literal[value=/^(claude|codex)$/]',
+    message:
+      'Read HARNESS_TRAITS or switch exhaustively; see docs/architecture/decisions/2026-12-07-a-project-chooses-the-harness-for-each-account-it-runs-on.md. A tool or binary name that is not a harness disables this line and says so.',
+  },
+];
+
+/** The daemon's `fetch` ban (the outbound module is the one place that may call it). */
+const globalFetchRules = [
+  "CallExpression[callee.name='fetch']",
+  "MemberExpression[object.name='globalThis'][property.name='fetch']",
+  "LogicalExpression > Identifier.right[name='fetch']",
+  "AssignmentPattern > Identifier.right[name='fetch']",
+  "VariableDeclarator > Identifier.init[name='fetch']",
+  "Property > Identifier.value[name='fetch']",
+].map((selector) => ({
+  selector,
+  message:
+    'Use `outboundFetch` from the outbound module, or a `fetch` the caller passes in: the global one offers HTTP/2.',
+}));
+
 export default defineConfig(
   globalIgnores([
     '**/node_modules/**',
@@ -85,10 +127,7 @@ export default defineConfig(
           ],
         },
       ],
-      'no-restricted-syntax': [
-        'error',
-        { selector: 'TSEnumDeclaration', message: 'Use an `as const` object and a derived type.' },
-      ],
+      'no-restricted-syntax': ['error', ENUM_RULE, ...HARNESS_COMPARISON_RULES],
     },
   },
   {
@@ -128,6 +167,12 @@ export default defineConfig(
           ],
         },
       ],
+      'no-restricted-syntax': [
+        'error',
+        ENUM_RULE,
+        ...HARNESS_COMPARISON_RULES,
+        ...HARNESS_LITERAL_RULES,
+      ],
     },
   },
   {
@@ -139,7 +184,8 @@ export default defineConfig(
     rules: {
       'no-restricted-syntax': [
         'error',
-        { selector: 'TSEnumDeclaration', message: 'Use an `as const` object and a derived type.' },
+        ENUM_RULE,
+        ...HARNESS_COMPARISON_RULES,
         ...[
           'BinaryExpression[operator=/^[!=]==?$/] > Literal[value=/^(claude|codex)$/]',
           'SwitchCase > Literal.test[value=/^(claude|codex)$/]',
@@ -163,7 +209,9 @@ export default defineConfig(
       'no-restricted-syntax': [
         'error',
         // Repeated: a later block replaces a rule's options rather than merging them.
-        { selector: 'TSEnumDeclaration', message: 'Use an `as const` object and a derived type.' },
+        ENUM_RULE,
+        ...HARNESS_COMPARISON_RULES,
+        ...HARNESS_LITERAL_RULES,
         ...[
           'Property[key.name=/^on(Success|Settled)$/] > ArrowFunctionExpression[expression=true]',
           'Property[key.name=/^on(Success|Settled)$/] > :function[async=true]',
@@ -186,8 +234,10 @@ export default defineConfig(
     rules: {
       'no-restricted-syntax': [
         'error',
-        { selector: 'TSEnumDeclaration', message: 'Use an `as const` object and a derived type.' },
+        ENUM_RULE,
         ...treeRemovalOnTheMainThread,
+        ...HARNESS_COMPARISON_RULES,
+        ...HARNESS_LITERAL_RULES,
       ],
     },
   },
@@ -199,21 +249,29 @@ export default defineConfig(
     rules: {
       'no-restricted-syntax': [
         'error',
-        { selector: 'TSEnumDeclaration', message: 'Use an `as const` object and a derived type.' },
+        ENUM_RULE,
         // Repeated from the block above: a later block replaces a rule's options rather than merging them.
         ...treeRemovalOnTheMainThread,
-        ...[
-          "CallExpression[callee.name='fetch']",
-          "MemberExpression[object.name='globalThis'][property.name='fetch']",
-          "LogicalExpression > Identifier.right[name='fetch']",
-          "AssignmentPattern > Identifier.right[name='fetch']",
-          "VariableDeclarator > Identifier.init[name='fetch']",
-          "Property > Identifier.value[name='fetch']",
-        ].map((selector) => ({
-          selector,
-          message:
-            'Use `outboundFetch` from the outbound module, or a `fetch` the caller passes in: the global one offers HTTP/2.',
-        })),
+        ...HARNESS_COMPARISON_RULES,
+        ...HARNESS_LITERAL_RULES,
+        ...globalFetchRules,
+      ],
+    },
+  },
+  {
+    // The single-harness adapters are the one place that names a harness (the daemon's sessions/AGENTS.md).
+    files: [
+      'apps/daemon/src/sessions/claude-*.ts',
+      'apps/daemon/src/sessions/codex-*.ts',
+      'apps/daemon/src/sessions/full-access.ts',
+    ],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ENUM_RULE,
+        ...treeRemovalOnTheMainThread,
+        ...globalFetchRules,
       ],
     },
   },
@@ -229,7 +287,7 @@ export default defineConfig(
     rules: {
       'no-restricted-syntax': [
         'error',
-        { selector: 'TSEnumDeclaration', message: 'Use an `as const` object and a derived type.' },
+        ENUM_RULE,
         {
           selector:
             "CallExpression[callee.name=/^(execFile|execFileSync|spawn|spawnSync|run)$/][arguments.0.value='git']:not(:has(Property[key.name='env']))",

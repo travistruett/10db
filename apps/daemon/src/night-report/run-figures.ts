@@ -27,6 +27,11 @@ export interface RunFigures {
   readonly codexTokens: number;
 }
 
+/** The stored provider as a `Provider`, or null when this build doesn't know it. */
+function knownProvider(stored: string): Provider | null {
+  return Object.values(Provider).find((p) => p === stored) ?? null;
+}
+
 export function figuresOf(run: NightReportRunRows): RunFigures {
   let endedAt: string | null = null;
   let endReason: string | null = null;
@@ -53,15 +58,15 @@ export function figuresOf(run: NightReportRunRows): RunFigures {
   let claudeShare = 0;
   let codexTokens = 0;
   for (const session of run.sessions) {
+    const provider = knownProvider(session.provider);
     // A stored provider this build doesn't know counts toward neither figure.
-    switch (session.provider) {
+    if (provider === null) continue;
+    switch (provider) {
       case Provider.Claude:
         claudeShare += session.limitShare;
         break;
       case Provider.Codex:
         codexTokens += session.tokens;
-        break;
-      default:
         break;
     }
   }
