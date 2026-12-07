@@ -149,6 +149,13 @@
         "secretSet": {
           "type": "boolean"
         },
+        "signInOpens": {
+          "type": "string",
+          "enum": [
+            "terminal",
+            "app"
+          ]
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

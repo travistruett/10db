@@ -33,9 +33,8 @@ import {
   PROTOCOL_VERSION,
   RoutedBy,
   AgentSkillNotInstallable,
-  harnessOf,
   isTerminal,
-  requireHarness,
+  requireProjectHarness,
   WorkstreamId,
   WorkstreamState,
   type InboxAnswer,
@@ -105,6 +104,7 @@ import {
   refuseGatewayAccounts,
   seedDefaultAccount,
   setAppSetting,
+  getSessionOfConversationThread,
 } from '@10db/db';
 import { HARNESS_PLUGIN_DIR, readDefaultPersonas, readSkillBody } from '@10db/harness';
 import { WebSocketServer } from 'ws';
@@ -371,7 +371,8 @@ import {
   type Keychain,
   type GhLoginProbe,
   type ResolvedTools,
-  accountAgentOf,
+  projectAgentOf,
+  type AccountAgent,
   HARNESS_TRAITS,
 } from '../environment';
 import { outboundFetch } from '../outbound';
@@ -1686,8 +1687,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       reconcileProfiles(ctx, from);
     });
     modelWait.release((id) => {
-      const provider = harnessOf(getAccountRow(db, id));
-      return provider !== null && hasModelProfiles(db, provider);
+      return hasModelProfiles(db, signInHarnessOf(getAccountRow(db, id).kind));
     });
   }
   // Sustained overload holds new lane sessions and gates and shows a status line naming what is busy.
@@ -2333,11 +2333,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     slack: picturePost,
     review: {
       adapter,
-      launch: (accountId, model) => {
+      launch: (project, model) => {
+        const account = getAccountRow(state.db, project.accountId);
         const session = launcher.session(
-          getAccountRow(state.db, accountId),
+          account,
+          requireProjectHarness(project, account),
           model,
-          listAccountModels(state.db, accountId),
+          listAccountModels(state.db, account.id),
         );
         return { model: session.model, env: session.env, expect: session.expect };
       },
@@ -2696,7 +2698,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     const project = accountId === undefined ? found : { ...found, accountId };
     const inputs = routingInputs(db, {
       accountId: project.accountId,
-      harness: signInHarnessOf(getAccountRow(db, project.accountId).kind),
+      harness: requireProjectHarness(found, getAccountRow(db, project.accountId)),
     });
     return {
       default: planConversationModel(db, project, null)?.model ?? null,
@@ -2715,17 +2717,18 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     // The builder's pick runs at the conversation's effort snapped to that model's own efforts; one the
     // account has stopped offering gives way to the Plan cell's model.
     const modelId = run.model;
-    const session = launcher.session(row, modelId, listAccountModels(db, row.id));
+    const harness = requireProjectHarness(project, row);
+    const session = launcher.session(row, harness, modelId, listAccountModels(db, row.id));
     return {
       cwd: project.repoPath,
       model: session.model,
       modelId,
       effort: run.effort,
-      agentModels: shapeAgentModels(row.kind, requireHarness(row)),
+      agentModels: shapeAgentModels(row.kind, harness),
       env: session.env,
       account: session.expect,
       fullAccess: () => {
-        const taken = launcher.takeover(row, modelId, listAccountModels(db, row.id));
+        const taken = launcher.takeover(row, harness, modelId, listAccountModels(db, row.id));
         return {
           apiKeyHelper:
             taken.apiKeyHelperAccount === null
@@ -2813,9 +2816,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     reopenBranch: (chatId) => chatWork.reopen(chatId),
     work: () => chatWork,
     fullAccessNotes: (projectId) => {
-      const row = getAccountRow(db, getProject(db, projectId).accountId);
+      const project = getProject(db, projectId);
+      const row = getAccountRow(db, project.accountId);
       // What Full access brings across, by harness: a new harness says here what loads from its own settings.
-      const harness = requireHarness(row);
+      const harness = requireProjectHarness(project, row);
       switch (harness) {
         case Provider.Codex:
           return [
@@ -2837,37 +2841,56 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     log: logger.child({ component: 'chat-service' }),
     now: () => clock.now(),
     modelsOf: conversationModels,
-    webSearchOf: (projectId) =>
-      webReach(
-        adapter.capabilities(
-          accountAgentOf(getAccountRow(db, getProject(db, projectId).accountId)),
-          null,
-        ),
-      ),
+    webSearchOf: (projectId) => {
+      const project = getProject(db, projectId);
+      return webReach(
+        adapter.capabilities(projectAgentOf(project, getAccountRow(db, project.accountId)), null),
+      );
+    },
     takeover: () => takeoverService,
     planHeard: (conversationId, itemId) => {
       shape.heard(conversationId, itemId);
     },
   });
-  // What the chat's session ran with, for the builder's terminal: a launch that names no secret.
+  // What the chat's session ran with, for the builder's terminal: a launch that names no secret. The terminal
+  // resumes the conversation's saved thread, so it runs on the account and harness of the newest session row that
+  // ran that thread, never the project's current pair; the model and effort are the conversation's current ones.
   const takeoverSource = (
     conv: {
       readonly id: ConversationId;
       readonly model: string | null;
       readonly effort: Effort | null;
+      readonly providerSessionId: string | null;
     },
     project: ProjectDto,
   ): TakeoverSource => {
-    const row = getAccountRow(db, project.accountId);
-    const run = conversationRun(db, project, conv.model, conv.effort);
+    const ran =
+      conv.providerSessionId === null
+        ? undefined
+        : getSessionOfConversationThread(db, conv.id, conv.providerSessionId);
+    if (ran === undefined)
+      throw new ConflictError("This chat's conversation has no session on record to continue");
+    const row = getAccountRow(db, ran.accountId);
+    const onThread: ProjectDto = {
+      ...project,
+      accountId: row.id,
+      harnesses: { ...project.harnesses, [row.id]: ran.provider },
+    };
+    const run = conversationRun(db, onThread, conv.model, conv.effort);
     if (run === undefined) throw new ConflictError(`${row.label} offers no model for a chat`);
-    const agent = accountAgentOf(row);
+    const agent: AccountAgent = { kind: row.kind, harness: ran.provider };
     try {
-      const launch = launcher.takeover(row, run.model, listAccountModels(db, row.id));
+      const launch = launcher.takeover(
+        row,
+        agent.harness,
+        run.model,
+        listAccountModels(db, row.id),
+      );
       const chatRow = chatOfConversation(db, conv.id);
       return {
         // Where the session works: its worktree on a branch, the checkout otherwise.
         cwd: chatRow === null ? project.repoPath : chatRoot(chatRow, project).root,
+        accountId: row.id,
         ...agent,
         model: launch.model,
         effort: run.effort,
@@ -2930,14 +2953,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
             // Without a sandbox nothing of the chat's servers or setup can be launched safely, so the terminal
             // opens without them and the popover says so.
             if (takeoverServers === null) return Promise.resolve(NO_SANDBOX_SERVERS);
-            const row = getAccountRow(db, project.accountId);
+            const row = getAccountRow(db, source.accountId);
             // The model is the launch id the source already holds, which the launcher takes as it is.
-            const env = launcher.session(row, source.model, listAccountModels(db, row.id)).env;
+            const env = launcher.session(
+              row,
+              source.harness,
+              source.model,
+              listAccountModels(db, row.id),
+            ).env;
             return takeoverServers({
               project,
               folder,
               env,
-              configDir: sessionConfigDir(requireHarness(row), env, homedir()),
+              configDir: sessionConfigDir(source.harness, env, homedir()),
             });
           },
           onboard: async (source) => {

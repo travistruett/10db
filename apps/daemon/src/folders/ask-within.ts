@@ -1,5 +1,4 @@
-import type { AccountId } from '@10db/contracts';
-import type { AreaNamer } from './propose-areas';
+import type { AreaNamer, NamedProject } from './propose-areas';
 
 /**
  * The model's answer to `prompt`, or null when it fails, is not back within `ms`, or the caller gives
@@ -11,7 +10,7 @@ export async function askWithin(
   prompt: string,
   ms: number,
   caller?: AbortSignal,
-  accountId?: AccountId,
+  on?: NamedProject,
 ): Promise<string | null> {
   if (caller?.aborted === true) return null;
   const question = new AbortController();
@@ -30,7 +29,7 @@ export async function askWithin(
     );
   });
   try {
-    const asked = asker(prompt, question.signal, accountId);
+    const asked = asker(prompt, question.signal, on);
     asked.catch(() => undefined);
     return await Promise.race([asked, ended]);
   } catch {

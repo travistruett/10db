@@ -1,4 +1,10 @@
-import { Rigor, signInHarnessOf, StepRole, type Effort, type ProjectDto } from '@10db/contracts';
+import {
+  Rigor,
+  requireProjectHarness,
+  StepRole,
+  type Effort,
+  type ProjectDto,
+} from '@10db/contracts';
 import { getAccountRow, type DbReader } from '@10db/db';
 import { atEffort, chooseModel, offeredModels, resolveSteps, ROLE_DEFAULT } from '../routing';
 import { playbookInputs, routingInputs } from './routing-inputs';
@@ -22,7 +28,7 @@ export function planConversationModel(
   const choice = chooseModel({
     ...routingInputs(db, {
       accountId: project.accountId,
-      harness: signInHarnessOf(getAccountRow(db, project.accountId).kind),
+      harness: requireProjectHarness(project, getAccountRow(db, project.accountId)),
     }),
     def: { role: StepRole.Plan, need: plan?.need ?? 0 },
     requirements: plan?.requirements ?? [{ kind: 'automatic' }],
@@ -56,7 +62,7 @@ export function conversationRun(
   if (planned === undefined) return undefined;
   const { profiles } = routingInputs(db, {
     accountId: project.accountId,
-    harness: signInHarnessOf(getAccountRow(db, project.accountId).kind),
+    harness: requireProjectHarness(project, getAccountRow(db, project.accountId)),
   });
   if (chosen === null || !offeredModels(profiles).some((o) => o.model === chosen)) return planned;
   const snapped = atEffort(chosen, effort ?? planned.effort, profiles);

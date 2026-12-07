@@ -1,5 +1,6 @@
 import {
   AccountKind,
+  signInHarnessOf,
   type AccountId,
   type NextAction,
   type TaskId,
@@ -121,13 +122,15 @@ function readBack(
   state.write((ctx) => {
     patchWorkstream(ctx, workstreamId, null, { nextAction: action });
   });
+  const readOn = getAccountRow(state.db, opts.account ?? codex);
   return readBackThread(
     { state, adapter, launcher },
     {
       workstreamId,
       fence: null,
       taskId,
-      account: getAccountRow(state.db, opts.account ?? codex),
+      account: readOn,
+      harness: signInHarnessOf(readOn.kind),
       cwd: '/w/checkout',
       action,
       onUnread: freshOf(action),

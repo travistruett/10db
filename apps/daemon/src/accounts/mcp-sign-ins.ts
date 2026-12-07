@@ -37,7 +37,9 @@ import {
 } from '../sessions';
 
 /** Where a harness's sign-in to a server opens, as the sign-ins DTO says it. */
-function signInOpensFor(mcpSignIn: (typeof HARNESS_TRAITS)[Provider]['mcpSignIn']): McpSignInOpens {
+export function signInOpensFor(
+  mcpSignIn: (typeof HARNESS_TRAITS)[Provider]['mcpSignIn'],
+): McpSignInOpens {
   switch (mcpSignIn) {
     case 'agent_terminal':
       return McpSignInOpens.Terminal;
@@ -258,20 +260,8 @@ export function createMcpSignIns(deps: {
   const list = async (): Promise<McpSignInsDto> => {
     const candidates = signInCandidates(deps.plan());
     const accounts = listAccounts(db);
-    // Known before any server is connected: the Connect button says where its sign-in will open.
-    const opens = accounts.flatMap((account) => {
-      const harness = harnessOf(account);
-      return harness === null
-        ? []
-        : [
-            {
-              accountId: account.id,
-              signInOpens: signInOpensFor(HARNESS_TRAITS[harness].mcpSignIn),
-            },
-          ];
-    });
     if (candidates.length === 0)
-      return { accounts: opens, rows: [], terminal: [], candidates: [], ownClaudeCode: [] };
+      return { rows: [], terminal: [], candidates: [], ownClaudeCode: [] };
     // The login shell's own folder is the default account's, which signs in in the builder's Claude Code.
     const ownFolder = (configDir: string | null): boolean =>
       configDir === null || configDir === deps.launcher.loginConfigDir();
@@ -287,7 +277,6 @@ export function createMcpSignIns(deps: {
       driven.map(({ account, candidates: seen }) => statusOf(account.id, seen)),
     );
     return {
-      accounts: opens,
       rows: driven.flatMap(({ account, candidates: seen }, index) => {
         const read = reads[index];
         return read === undefined ? [] : rowsFor(account, seen, read);

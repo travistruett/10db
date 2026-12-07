@@ -20,7 +20,14 @@ import type { AddressInfo } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PassThrough, type Readable } from 'node:stream';
-import { JudgeKind, mintId, Provider, type AccountId, type SessionId } from '@10db/contracts';
+import {
+  JudgeKind,
+  mintId,
+  Provider,
+  type AccountId,
+  type SessionId,
+  signInHarnessOf,
+} from '@10db/contracts';
 import type { AccountRow } from '@10db/db';
 import { parse } from 'smol-toml';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -32,7 +39,7 @@ import {
   createLauncher,
   ensureAgent,
   type Launcher,
-  accountAgentOf,
+  signInAgentOf,
 } from '../src/environment';
 import { createGit } from '../src/git';
 import { createLogger } from '../src/log';
@@ -782,7 +789,7 @@ async function runSession(
     readonly toolImages?: readonly ShapeImage[];
   } = {},
 ): Promise<SessionRun> {
-  const launch = launcher.session(world.account, MODEL, []);
+  const launch = launcher.session(world.account, signInHarnessOf(world.account.kind), MODEL, []);
   const laneSession = await world.laneSandbox.forSession(laneInput(world, launch.env, opts));
   try {
     return await runOnLane(world, steps, opts, launch, laneSession);
@@ -892,7 +899,7 @@ async function runExplore(
     readonly escalates?: boolean;
   } = {},
 ): Promise<SessionRun> {
-  const launch = launcher.session(world.account, MODEL, []);
+  const launch = launcher.session(world.account, signInHarnessOf(world.account.kind), MODEL, []);
   const laneSession = await world.laneSandbox.forSession({
     ...laneInput(world, launch.env, opts),
     readOnly: true,
@@ -1028,7 +1035,12 @@ describe.skipIf(!live)(
       const empty = join(world.root, 'empty');
       mkdirSync(empty);
       const marker = join(world.root, 'ran-a-command');
-      const launch = launcher.session(world.account, MODEL, []);
+      const launch = launcher.session(
+        world.account,
+        signInHarnessOf(world.account.kind),
+        MODEL,
+        [],
+      );
       const codexHome = z.string().parse(launch.env['CODEX_HOME']);
       const rolloutsBefore = rollouts(codexHome);
       const ask = (step: FakeStep) =>
@@ -1387,7 +1399,12 @@ describe.skipIf(!live)(
           return Promise.resolve();
         },
       });
-      const launch = launcher.session(world.account, MODEL, []);
+      const launch = launcher.session(
+        world.account,
+        signInHarnessOf(world.account.kind),
+        MODEL,
+        [],
+      );
       const remote = {
         connect: { type: 'http' as const, url: server.url, headers: null },
         claudeName: null,
@@ -1399,7 +1416,7 @@ describe.skipIf(!live)(
           toolTimeoutSec: null,
         },
       };
-      const agent = accountAgentOf(world.account);
+      const agent = signInAgentOf(world.account);
       const status = await signIns.mcpAuthStatus({
         ...agent,
         env: launch.env,
@@ -1509,7 +1526,12 @@ describe.skipIf(!live)(
 
     it("keeps a lane out of other lanes' temp dirs, in either lanes' root, and out of 10db's files", async () => {
       // Another Claude lane's session and another ChatGPT lane's, made as the daemon makes them.
-      const { env } = launcher.session(world.account, MODEL, []);
+      const { env } = launcher.session(
+        world.account,
+        signInHarnessOf(world.account.kind),
+        MODEL,
+        [],
+      );
       const ledgersBefore = (): string[] =>
         readdirSync(world.roots.files).filter((name) => name.startsWith('10db-proc-'));
       const known = new Set(ledgersBefore());
@@ -1886,7 +1908,12 @@ describe.skipIf(!live)(
       // The picture goes again with the message sent again: the thread holds both sends.
       expect(resumed.request?.images).toBe(2);
       expect(resumed.events).toContainEqual({ type: 'consumed', uuids: [second] });
-      const launch = launcher.session(world.account, MODEL, []);
+      const launch = launcher.session(
+        world.account,
+        signInHarnessOf(world.account.kind),
+        MODEL,
+        [],
+      );
       const held = await world.adapter.readClientUuids({
         account: launch.expect,
         env: launch.env,

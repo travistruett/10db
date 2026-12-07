@@ -186,6 +186,7 @@ import {
   type AccountMoves,
   type AccountService,
   type AutoCeiling,
+  signInOpensFor,
   type McpSignIns,
 } from '../accounts';
 import { authoringPrompts, OVERRIDE_WINDOW_DAYS } from '../assumptions';
@@ -221,6 +222,7 @@ import {
 } from '../delivery';
 import {
   agentUpdateSetting,
+  HARNESS_TRAITS,
   markGhRequired,
   setAgentUpdateChoice,
   withAgentStatus,
@@ -1632,7 +1634,11 @@ export function createServices(deps: {
         deps.scheduler.requestTick();
       return saved;
     },
-    listAccounts: () => deps.accounts.list(),
+    listAccounts: () =>
+      deps.accounts.list().map((account) => ({
+        ...account,
+        signInOpens: signInOpensFor(HARNESS_TRAITS[signInHarnessOf(account.kind)].mcpSignIn),
+      })),
     createAccount: (input) => deps.accounts.create(input),
     patchAccount: (id, patch) => deps.accounts.patch(id, patch),
     archiveAccount: (id) => deps.accounts.archive(id),

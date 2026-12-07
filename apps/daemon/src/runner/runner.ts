@@ -108,6 +108,7 @@ import {
   CheckpointKind,
   learnsBand,
   type KeepAnswer,
+  requireProjectHarness,
   signInHarnessOf,
 } from '@10db/contracts';
 import {
@@ -397,7 +398,7 @@ import {
   type AwsCredentialsExporter,
   type Launcher,
   type SessionLaunch,
-  accountAgentOf,
+  projectAgentOf,
   HARNESS_TRAITS,
   usesClaudeAiConnectors,
 } from '../environment';
@@ -810,7 +811,7 @@ export interface RunnerOptions {
   /** A craft skill's text, for a session that has no plugin to load it from; null when there is none. */
   skillBody(name: string): string | null;
   /** Builds each session's launch, and the env the gate runs in. */
-  readonly launcher: Pick<Launcher, 'projectEnv' | 'session' | 'probe'>;
+  readonly launcher: Pick<Launcher, 'projectEnv' | 'session' | 'probe' | 'read'>;
   /** Usage limits, refusals and the monthly cap, per account. */
   readonly accounts: Pick<
     AccountRuntime,
@@ -2265,7 +2266,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       ...playbookInputs(tx, project.id),
       ...routingInputs(tx, {
         accountId: leased,
-        harness: signInHarnessOf(getAccountRow(tx, leased).kind),
+        harness: requireProjectHarness(project, getAccountRow(tx, leased)),
       }),
     };
   }
@@ -4025,7 +4026,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     const project = getProject(db, row.projectId);
     const inputs = routingInputs(db, {
       accountId: account.id,
-      harness: signInHarnessOf(account.kind),
+      harness: requireProjectHarness(project, account),
     });
     // A step whose model the account refused starts over in that model's tier.
     const plannedTier = findModelProfileOfModel(db, step.model)?.tier ?? undefined;
@@ -4159,6 +4160,11 @@ export function createRunner(opts: RunnerOptions): Runner {
     // can't be read gives way to a fresh session, which is sent the message again. A stop ends the read.
     let readBack: ReadBack | null = null;
     if (fresh === null) {
+      // The read runs in the pair the thread's own session ran on; a thread with no session row is read
+      // on the pair the lane resumes on.
+      const thread = resumedSessionOf(row.nextAction);
+      const ran = thread === null ? undefined : getSessionByProviderId(db, id, thread);
+      const readAccount = getAccountRow(db, ran?.accountId ?? ctl.accountId);
       const reading = new AbortController();
       ctl.holdAbort = reading;
       try {
@@ -4168,7 +4174,8 @@ export function createRunner(opts: RunnerOptions): Runner {
             workstreamId: id,
             fence: ctl.fence,
             taskId: task.id,
-            account: getAccountRow(db, ctl.accountId),
+            account: readAccount,
+            harness: ran?.provider ?? requireProjectHarness(project, readAccount),
             cwd: checkout,
             action: row.nextAction,
             onUnread: nextActionOnAnotherAccount(
@@ -4355,7 +4362,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     // Read before the briefing: the briefing follows the account this session runs on, which can
     // differ from the last session's when the project moved. Reading has no side effects.
     const account = getAccountRow(db, ctl.accountId);
-    const agent = accountAgentOf(account);
+    const agent = projectAgentOf(project, account);
     const provider = agent.harness;
     // The project's harness settings for this session's agent, recorded on its row: Claude's settings
     // JSON, or the Codex features it switched.
@@ -4410,7 +4417,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     // Built first, so a missing or changed secret refuses the session before any session row exists.
     let launch: SessionLaunch;
     try {
-      launch = opts.launcher.session(account, launchStep.model, accountModels);
+      launch = opts.launcher.session(account, provider, launchStep.model, accountModels);
     } catch (error) {
       if (!(error instanceof AccountLaunchError || error instanceof KeychainError)) throw error;
       // A locked or unreachable Keychain is the account's problem, not the lane's: it pauses the account

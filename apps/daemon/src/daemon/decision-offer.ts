@@ -20,7 +20,7 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { chooseModel } from '../routing';
-import { accountAgentOf } from '../environment';
+import { signInAgentOf } from '../environment';
 import { routingInputs } from '../team';
 
 /** The model every decision starts on for an OpenRouter account. */
@@ -134,7 +134,7 @@ function tierModel(
   const models = listed(db, account);
   if (models.length === 0) return null;
   const choice = chooseModel({
-    ...routingInputs(db, { accountId: account.id, harness: accountAgentOf(account).harness }),
+    ...routingInputs(db, { accountId: account.id, harness: signInAgentOf(account).harness }),
     def: { role: StepRole.Plan, need: 0 },
     requirements: [{ kind: 'automatic' }],
     effort: null,

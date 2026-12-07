@@ -56,7 +56,7 @@ import {
 } from '../conversation';
 import { storedModelNames } from '../catalogue';
 import {
-  accountAgentOf,
+  projectAgentOf,
   HARNESS_TRAITS,
   usesClaudeAiConnectors,
   type AccountAgent,
@@ -376,15 +376,15 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
   const planOf = (conv: ConversationRow): ShapeId | null => planOfConversation(state.db, conv.id);
   /**
    * The provider the conversation's agent runs on now. When its launch can't be read (a first turn has no
-   * session row yet), the harness of the project's current account, read from the account row: that builds
-   * no launch and reads no secret.
+   * session row yet), the project's harness on its current account, read from the rows: that builds no launch
+   * and reads no secret. A project or account row that is gone fails the send, as its launch would.
    */
   const providerKnown = (conv: ConversationRow): Provider => {
     try {
       return deps.launch(conv.projectId, conv.model, conv.effort).account.harness;
     } catch {
-      return accountAgentOf(getAccountRow(state.db, getProject(state.db, conv.projectId).accountId))
-        .harness;
+      const project = getProject(state.db, conv.projectId);
+      return projectAgentOf(project, getAccountRow(state.db, project.accountId)).harness;
     }
   };
   const describe = (conv: ConversationRow, model: string | null) => {

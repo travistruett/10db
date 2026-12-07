@@ -28,7 +28,7 @@ import {
   type ConversationItemRow,
   type ConversationRow,
 } from '@10db/db';
-import { accountAgentOf } from '../environment';
+import { projectAgentOf } from '../environment';
 import { pushedAgainAfter } from './delivery-rules';
 import type { ExploreOwnerHooks } from './explore-hooks';
 import { settleRestart } from './explore-recovery';
@@ -177,9 +177,9 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
   };
   const accountOf = (conv: ConversationRow) => {
     // An owner may run its sessions on another of the builder's accounts than the project's own.
-    const id =
-      owners.get(conv.ownerKind)?.account?.(conv) ?? getProject(state.db, conv.projectId).accountId;
-    return { id, ...accountAgentOf(getAccountRow(state.db, id)) };
+    const project = getProject(state.db, conv.projectId);
+    const id = owners.get(conv.ownerKind)?.account?.(conv) ?? project.accountId;
+    return { id, ...projectAgentOf(project, getAccountRow(state.db, id)) };
   };
   const capabilitiesOf = (conv: ConversationRow) =>
     adapter.capabilities(accountOf(conv), conv.model);

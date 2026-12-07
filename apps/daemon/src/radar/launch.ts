@@ -1,4 +1,10 @@
-import { InvalidError, type AccountId, type Effort, type ProjectId } from '@10db/contracts';
+import {
+  InvalidError,
+  requireProjectHarness,
+  type AccountId,
+  type Effort,
+  type ProjectId,
+} from '@10db/contracts';
 import { getAccountRow, getProject, listAccountModels, type DbReader } from '@10db/db';
 import type { Launcher } from '../environment';
 import type { ShapeAccess, ShapeLaunch } from '../shape';
@@ -24,7 +30,13 @@ export function createRadarLaunch(deps: {
       pick.effort,
     );
     if (run === undefined) throw new InvalidError(`${row.label} offers no model to research with.`);
-    const session = deps.launcher.session(row, run.model, listAccountModels(deps.db, row.id));
+    const harness = requireProjectHarness(project, row);
+    const session = deps.launcher.session(
+      row,
+      harness,
+      run.model,
+      listAccountModels(deps.db, row.id),
+    );
     return {
       cwd: project.repoPath,
       model: session.model,

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Provider } from '@10db/contracts';
 import {
   Effort,
-  harnessOf,
+  requireProjectHarness,
   isModelTier,
   ModelTier,
   StepRole,
@@ -70,12 +70,13 @@ export function prepareProjectQuestion(
 ): ProjectQuestion {
   const project = getProject(deps.db, projectId);
   const account = getAccountRow(deps.db, project.accountId);
-  const refused = refusal(deps, account);
+  const harness = requireProjectHarness(project, account);
+  const refused = refusal(deps, account, harness);
   if (refused !== null) return refused;
   const choice = chooseModel({
     ...routingInputs(deps.db, {
       accountId: project.accountId,
-      harness: signInHarnessOf(account.kind),
+      harness,
     }),
     def: { role: StepRole.Plan, need: 0 },
     requirements: [{ kind: 'automatic' }],
@@ -87,7 +88,7 @@ export function prepareProjectQuestion(
     byScore: false,
   });
   if (isModelTier(choice.model)) return { kind: 'declined', reason: 'no_account' };
-  return asked(deps, account, choice.model, at.effort);
+  return asked(deps, account, harness, choice.model, at.effort);
 }
 
 /**
@@ -102,25 +103,26 @@ export function prepareAccountQuestion(
 ): ProjectQuestion {
   const account = findAccountRow(deps.db, accountId);
   if (account === undefined || account.archived) return { kind: 'declined', reason: 'no_account' };
-  const refused = refusal(deps, account);
+  const harness = signInHarnessOf(account.kind);
+  const refused = refusal(deps, account, harness);
   if (refused !== null) return refused;
   const listed = listAccountModels(deps.db, account.id).find(
     (m) => m.launchId === model || m.model === model,
   );
-  return asked(deps, account, listed?.model ?? model, Effort.Low);
+  return asked(deps, account, harness, listed?.model ?? model, Effort.Low);
 }
 
 /** Why the account can't take a question now: unready, paused or over its cap, or a Codex copy not ready. */
 function refusal(
   deps: ProjectQuestionDeps,
   account: AccountRow,
+  harness: Provider,
 ): Extract<ProjectQuestion, { readonly kind: 'declined' }> | null {
   const cap = capStatus(deps.db, account, deps.clock.now());
   const overCap = cap !== null && cap.spentUsd >= cap.capUsd;
   if (unready(account) !== null || deps.paused(account.id) || overCap)
     return { kind: 'declined', reason: 'no_account' };
-  const harness = harnessOf(account);
-  if (harness !== null && !deps.toolReady(harness)) return { kind: 'declined', reason: 'failed' };
+  if (!deps.toolReady(harness)) return { kind: 'declined', reason: 'failed' };
   return null;
 }
 
@@ -128,10 +130,16 @@ function refusal(
 function asked(
   deps: ProjectQuestionDeps,
   account: AccountRow,
+  harness: Provider,
   model: string,
   effort: Effort,
 ): ProjectQuestion {
-  const launch = deps.launcher.session(account, model, listAccountModels(deps.db, account.id));
+  const launch = deps.launcher.session(
+    account,
+    harness,
+    model,
+    listAccountModels(deps.db, account.id),
+  );
   return {
     kind: 'ready',
     model: launch.model,

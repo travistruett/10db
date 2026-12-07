@@ -1802,6 +1802,9 @@ describe('runner', () => {
           probe: () => {
             throw new Error('The launch could not be built.');
           },
+          read: () => {
+            throw new Error('The launch could not be built.');
+          },
         },
       },
     );

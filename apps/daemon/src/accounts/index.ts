@@ -12,7 +12,7 @@ export { createMoveBack } from './move-back';
 export { createListRefresh } from './list-refresh';
 export { createModelListWait, MODEL_LIST_WAIT_MS, type ModelListWait } from './model-list-wait';
 export { giveOpenRouterHomes, removeLegacyOpenRouterKey } from './account-homes';
-export { createMcpSignIns, type McpSignIns } from './mcp-sign-ins';
+export { createMcpSignIns, signInOpensFor, type McpSignIns } from './mcp-sign-ins';
 export { harnessReadsServer } from './mcp-server-visibility';
 export { capStatus } from './cap';
 export { dayOf } from './month';

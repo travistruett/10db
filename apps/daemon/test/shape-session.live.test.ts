@@ -13,7 +13,7 @@ import {
 import type { AddressInfo } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ChatToolName, JudgeKind, mintId, Provider } from '@10db/contracts';
+import { ChatToolName, JudgeKind, mintId, Provider, signInHarnessOf } from '@10db/contracts';
 import {
   createTestStore,
   insertSession,
@@ -32,7 +32,7 @@ import {
   createLauncher,
   ensureAgent,
   devKeychain,
-  accountAgentOf,
+  signInAgentOf,
 } from '../src/environment';
 import { createEventBus, createStateStore } from '../src/events';
 import { createGit } from '../src/git';
@@ -121,12 +121,13 @@ describe.skipIf(!live)('a Shape session, live', () => {
       updatedAt: new Date(0).toISOString(),
     };
     const seen = await adapter.probeAccount({
-      ...accountAgentOf(account),
+      ...signInAgentOf(account),
       cwd: checkout,
       env: launcher.probe(account).env,
     });
     const launch = launcher.session(
       { ...account, expectedIdentity: seen.email ?? null },
+      signInHarnessOf(account.kind),
       'claude-haiku-5-5',
       [],
     );
@@ -300,12 +301,13 @@ describe.skipIf(!live)('a Shape session, live', () => {
       updatedAt: new Date(0).toISOString(),
     };
     const seen = await adapter.probeAccount({
-      ...accountAgentOf(account),
+      ...signInAgentOf(account),
       cwd: checkout,
       env: launcher.probe(account).env,
     });
     const launch = launcher.session(
       { ...account, expectedIdentity: seen.email ?? null },
+      signInHarnessOf(account.kind),
       'claude-haiku-5-5',
       [],
     );
@@ -423,12 +425,13 @@ describe.skipIf(!live)('a Shape session, live', () => {
       updatedAt: new Date(0).toISOString(),
     };
     const seen = await adapter.probeAccount({
-      ...accountAgentOf(defaultAccount),
+      ...signInAgentOf(defaultAccount),
       cwd: checkout,
       env: launcher.probe(defaultAccount).env,
     });
     const launch = launcher.session(
       { ...defaultAccount, expectedIdentity: seen.email ?? null },
+      signInHarnessOf(defaultAccount.kind),
       'claude-haiku-5-5',
       [],
     );
@@ -647,12 +650,13 @@ async function readInSession(
     updatedAt: new Date(0).toISOString(),
   };
   const seen = await adapter.probeAccount({
-    ...accountAgentOf(account),
+    ...signInAgentOf(account),
     cwd: checkout,
     env: launcher.probe(account).env,
   });
   const launch = launcher.session(
     { ...account, expectedIdentity: seen.email ?? null },
+    signInHarnessOf(account.kind),
     'claude-haiku-5-5',
     [],
   );

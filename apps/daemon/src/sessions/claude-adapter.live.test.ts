@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { idUuid, mintId, type ToolCallView } from '@10db/contracts';
+import { idUuid, mintId, type ToolCallView, signInHarnessOf } from '@10db/contracts';
 import type { AccountRow } from '@10db/db';
 import { HARNESS_PLUGIN_DIR } from '@10db/harness';
 import { describe, expect, it } from 'vitest';
@@ -12,7 +12,7 @@ import {
   createLauncher,
   ensureAgent,
   devKeychain,
-  accountAgentOf,
+  signInAgentOf,
 } from '../environment';
 import { createLogger, silentLogger } from '../log';
 import { createClaudeAdapter } from './index';
@@ -72,13 +72,14 @@ async function liveSession(spec: {
     updatedAt: new Date(0).toISOString(),
   };
   const seen = await adapter.probeAccount({
-    ...accountAgentOf(defaultAccount),
+    ...signInAgentOf(defaultAccount),
     cwd: repo.path,
     env: launcher.probe(defaultAccount).env,
   });
   expect(seen.email).toBeTruthy();
   const launch = launcher.session(
     { ...defaultAccount, expectedIdentity: seen.email ?? null },
+    signInHarnessOf(defaultAccount.kind),
     'claude-haiku-5-5',
     [],
   );
@@ -151,12 +152,13 @@ async function livePlanSession(spec: { readonly prompt: string; readonly model?:
     updatedAt: new Date(0).toISOString(),
   };
   const seen = await adapter.probeAccount({
-    ...accountAgentOf(defaultAccount),
+    ...signInAgentOf(defaultAccount),
     cwd: repo.path,
     env: launcher.probe(defaultAccount).env,
   });
   const launch = launcher.session(
     { ...defaultAccount, expectedIdentity: seen.email ?? null },
+    signInHarnessOf(defaultAccount.kind),
     spec.model ?? 'claude-haiku-5-5',
     [],
   );

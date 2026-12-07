@@ -1,4 +1,4 @@
-export { accountAgentOf, type AccountAgent } from './account-agent';
+export { projectAgentOf, signInAgentOf, type AccountAgent } from './account-agent';
 export { readAccountSecretAsync, type AccountSecret } from './account-secret';
 export { KeychainService, keychainServiceFor, serviceHasOneOwner } from './keychain-service';
 export { accountItemLabel, KeychainLabel, slackBotLabel } from './keychain-labels';

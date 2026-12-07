@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { isModelTier, ModelTier } from './catalogue';
 import { AccountId, ProjectId } from './ids';
 import { isSignInUrl } from './sign-in-url';
+import { McpSignInOpens } from './your-mcp';
 
 type ValueOf<T> = T[keyof T];
 
@@ -301,6 +302,11 @@ export const AccountDto = z.object({
   isDefault: z.boolean(),
   /** Whether 10db has recorded a secret for it. The secret itself never leaves the daemon. */
   secretSet: z.boolean(),
+  /**
+   * Where the account's MCP sign-ins open (its sign-in harness's), so the Connect button knows before any
+   * server is connected. The daemon's account list sets it; the store's own reads leave it out.
+   */
+  signInOpens: z.enum(McpSignInOpens).optional(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });

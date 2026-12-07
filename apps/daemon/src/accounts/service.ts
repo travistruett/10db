@@ -7,7 +7,7 @@ import {
   AccountSecretInput,
   EventType,
   harnessOf,
-  requireHarness,
+  signInHarnessOf,
   signsInWithLogin,
   ConflictError,
   InvalidError,
@@ -227,8 +227,7 @@ export function createAccountService(deps: {
     create(input) {
       const account = deps.state.write((ctx) => {
         const created = insertAccount(ctx, input, {
-          configDirFor: (id) =>
-            accountConfigDir(root, id, requireHarness({ kind: input.kind, label: input.label })),
+          configDirFor: (id) => accountConfigDir(root, id, signInHarnessOf(input.kind)),
         });
         // Every created account, keyed kinds too, gets one. Inside the transaction: a directory that
         // can't be made leaves no row behind.
@@ -390,7 +389,7 @@ export function createAccountService(deps: {
       try {
         login = await deps.adapter.startLogin({
           kind: row.kind,
-          harness: requireHarness(row),
+          harness: signInHarnessOf(row.kind),
           cwd: deps.dataDir,
           env: launch.env,
         });
