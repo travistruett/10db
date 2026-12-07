@@ -88,6 +88,8 @@ export interface PullRequestStatus {
   readonly failingChecks: FailingCheckDto[];
   /** How many checks finished without failing, how many exist, and how many failed. */
   readonly counts: CheckCounts;
+  /** The name of every check on the head that 10db can read, whatever its state. */
+  readonly reported: readonly string[];
   /**
    * Why GitHub will not merge the pull request as it is, from its `mergeStateStatus`: `conflicts` for
    * DIRTY, `behind` for BEHIND, null for anything else (clean, blocked, unknown, a value added later).
@@ -215,6 +217,15 @@ export interface Gh {
    * run is in progress. Throws a GhError for anything else, such as a log GitHub no longer keeps.
    */
   jobLog(input: { readonly repo: string; readonly jobId: string }, call: GhCall): Promise<JobLog>;
+  /**
+   * The jobs of an Actions run (`runId` is a number as text) that ended failed or timed out, with
+   * their ids: what an aggregate required check (one job that only reports the others) failed for.
+   * Throws a GhError for any failure of the call.
+   */
+  runFailedJobs(
+    input: { readonly repo: string; readonly runId: string },
+    call: GhCall,
+  ): Promise<CiJob[]>;
   /** Reruns the failed jobs of an Actions run. Throws a GhError with GitHub's reason when it refuses. */
   rerunFailed(
     input: { readonly repo: string; readonly runId: string },
@@ -238,6 +249,15 @@ export interface Gh {
    * call fails.
    */
   baseFailingChecks(
+    input: { readonly repo: string; readonly branch: string },
+    call: GhCall,
+  ): Promise<ReadonlySet<string>>;
+  /**
+   * The status check contexts `branch` requires before a pull request into it merges: those of every
+   * ruleset rule on it and of its classic branch protection, read as anyone who can read the
+   * repository may. Throws a GhError when a call fails.
+   */
+  baseRequiredContexts(
     input: { readonly repo: string; readonly branch: string },
     call: GhCall,
   ): Promise<ReadonlySet<string>>;
@@ -501,6 +521,45 @@ const AnnotationsView = z.array(z.object({ message: z.string().nullable().option
 /** GitHub's annotation on a job that no hosted runner picked up before it cancelled the job. */
 const NOT_ACQUIRED = /was not acquired by runner of type hosted/i;
 
+/** `gh run view <id> --json jobs`: the run's jobs and how each ended. */
+const RunJobsView = z.object({
+  jobs: z.array(
+    z.object({
+      databaseId: z.number(),
+      name: z.string(),
+      conclusion: z.string().nullish(),
+      url: z.string().nullish(),
+    }),
+  ),
+});
+/** The conclusions of a job that failed, as `gh run view --json jobs` writes them. */
+const FAILED_JOB_CONCLUSIONS = new Set(['failure', 'timed_out', 'startup_failure']);
+
+/** `GET /repos/{repo}/rules/branches/{branch}`: the ruleset rules on a branch; only required checks are read. */
+const BranchRulesView = z.array(
+  z.looseObject({
+    type: z.string(),
+    parameters: z
+      .looseObject({
+        required_status_checks: z.array(z.looseObject({ context: z.string() })).optional(),
+      })
+      .nullish(),
+  }),
+);
+/** `GET /repos/{repo}/branches/{branch}`: its classic protection's required checks, which any reader sees. */
+const BranchProtectionView = z.looseObject({
+  protection: z
+    .looseObject({
+      required_status_checks: z
+        .looseObject({
+          contexts: z.array(z.string()).nullish(),
+          checks: z.array(z.looseObject({ context: z.string() })).nullish(),
+        })
+        .nullish(),
+    })
+    .nullish(),
+});
+
 /** `GET /repos/{repo}/commits?sha=<branch>`: the newest commits of a branch. */
 const BranchCommitsView = z.array(z.object({ sha: z.string() }));
 /** `GET /repos/{repo}/commits/{sha}/check-runs`. */
@@ -677,6 +736,7 @@ export function summariseChecks(rollup: readonly CheckRollupEntry[]): {
   checks: PullRequestChecks;
   failingChecks: FailingCheckDto[];
   counts: CheckCounts;
+  reported: string[];
 } {
   const failingChecks: FailingCheckDto[] = [];
   let pending = false;
@@ -704,10 +764,18 @@ export function summariseChecks(rollup: readonly CheckRollupEntry[]): {
   // An entry 10db can't read is neither passed nor running, so counting it would wait on it forever.
   const readable = rollup.filter((item) => item.__typename !== 'Unreadable').length;
   const counts = { passed, total: readable, failing: failingChecks.length };
-  if (failingChecks.length > 0) return { checks: 'failing', failingChecks, counts };
-  if (pending) return { checks: 'pending', failingChecks, counts };
-  if (unreadable) return { checks: 'unknown', failingChecks, counts };
-  return { checks: rollup.length === 0 ? 'none' : 'passing', failingChecks, counts };
+  const reported = rollup.flatMap((item) =>
+    item.__typename === 'CheckRun'
+      ? [item.name]
+      : item.__typename === 'StatusContext'
+        ? [item.context]
+        : [],
+  );
+  const read = { failingChecks, counts, reported };
+  if (failingChecks.length > 0) return { checks: 'failing', ...read };
+  if (pending) return { checks: 'pending', ...read };
+  if (unreadable) return { checks: 'unknown', ...read };
+  return { checks: rollup.length === 0 ? 'none' : 'passing', ...read };
 }
 
 /**
@@ -1139,6 +1207,20 @@ export function createGh(
       actionsId('job', jobId, args);
       return parseJobLog(args, await exec(args, call));
     },
+    async runFailedJobs({ repo, runId }, call) {
+      const args = ['run', 'view', runId, '-R', repo, '--json', 'jobs'];
+      actionsId('run', runId, args);
+      const { jobs } = parseOutput(RunJobsView, args, await ok(args, call));
+      return jobs
+        .filter((job) => FAILED_JOB_CONCLUSIONS.has(job.conclusion ?? ''))
+        .map((job) => ({
+          name: job.name,
+          link: httpsOrNull(job.url),
+          jobId: String(job.databaseId),
+          runId,
+          description: null,
+        }));
+    },
     async rerunFailed({ repo, runId }, call) {
       const args = ['run', 'rerun', runId, '-R', repo, '--failed'];
       actionsId('run', runId, args);
@@ -1179,6 +1261,31 @@ export function createGh(
         }
       }
       return new Set([...decided].filter(([, failed]) => failed).map(([name]) => name));
+    },
+    async baseRequiredContexts({ repo, branch }, call) {
+      const name = encodeURIComponent(branch);
+      const rulesPath = `repos/${repo}/rules/branches/${name}?per_page=100`;
+      const rules = parseOutput(
+        BranchRulesView,
+        ['api', rulesPath],
+        await unchangedOrNew(rulesPath, call),
+      );
+      const branchPath = `repos/${repo}/branches/${name}`;
+      const { protection } = parseOutput(
+        BranchProtectionView,
+        ['api', branchPath],
+        await unchangedOrNew(branchPath, call),
+      );
+      const classic = protection?.required_status_checks;
+      return new Set([
+        ...rules.flatMap((rule) =>
+          rule.type === 'required_status_checks'
+            ? (rule.parameters?.required_status_checks ?? []).map((check) => check.context)
+            : [],
+        ),
+        ...(classic?.contexts ?? []),
+        ...(classic?.checks ?? []).map((check) => check.context),
+      ]);
     },
     async prCreate({ repo, base, head, title, bodyFile, draft }, call) {
       const args = [

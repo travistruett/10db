@@ -42,3 +42,4 @@
 - `conflict-resolve.ts`: `decisions/2026-12-04-a-lane-resolves-a-pull-requests-conflict-before-any-card.md`.
 - `landing-record.ts`: the `landing` evidence row, `decisions/2026-12-05-a-landing-records-its-commit-and-whether-its-own-check-was-green.md`.
 - `pr-landing.ts`: a merged PR's landing row, read until each run has one.
+- A pull request held for a required check no workflow reports gets one `required-check-missing` notice naming the contexts, and a CI fix logs the failed jobs behind an aggregate required check (`required-check-missing.ts`, `withRunFailures` in `ci-fix.ts`): `decisions/2026-12-06-a-required-check-no-workflow-reports-is-a-notice-naming-it.md`.

@@ -13,6 +13,7 @@ export {
   summariseChecks,
   type CheckRollupEntry,
   type CheckRollupItem,
+  type CiJob,
   type Gh,
   type GhCall,
   type GhExec,
