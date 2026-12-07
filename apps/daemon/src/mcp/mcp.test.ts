@@ -1024,7 +1024,7 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     expect(listTasks(state.db, lane.project.id)).toHaveLength(before);
   });
 
-  it('refuses a prerequisite that asks for a review by another model, files nothing and says so once, while a blocked report with no judge goes through', async () => {
+  it("refuses a prerequisite that asks for a review by another model, files nothing and says so once, and a blocked report on only the judge's doubt, while one on a refusal goes through", async () => {
     judgeOff = true;
     const lane = await seedSession(['api']);
     const before = listTasks(state.db, lane.project.id).length;
@@ -1058,6 +1058,28 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
       projectId: lane.project.id,
       block: (reason) => blocked.push(reason),
     });
+    // A call 10db's judge only doubted names no limit: the run finishes without it and never waits on the builder.
+    state.write((ctx) => {
+      recordSkip(ctx, {
+        workstreamId: lane.workstream.id,
+        sessionId: lane.session.id,
+        toolName: 'Bash',
+        toolUseId: 'tu-doubt',
+        callKey: 'doubt',
+        summary: 'make test-frontend-e2e ARGS=e2e/accounts.spec.ts',
+        kind: SkipKind.Classifier,
+        limit: null,
+        reason:
+          "10db's judge wasn't sure (Reading Secrets, 48% likely), and its second opinion didn't answer",
+        source: SkipSource.TendbJudge,
+        programKey: 'make test-frontend-e2e',
+      });
+    });
+    const doubted = await lane.call('report_blocked', {
+      reason: 'The Playwright check was skipped; I cannot verify the change without it.',
+    });
+    expect(doubted.json).toMatchObject({ ok: false });
+    expect(blocked).toHaveLength(0);
     state.write((ctx) => {
       recordSkip(ctx, {
         workstreamId: lane.workstream.id,
