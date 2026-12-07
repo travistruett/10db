@@ -25,7 +25,10 @@ function Name({ row }: { readonly row: OverviewRow }) {
 export function OverviewRowView({ row }: { readonly row: OverviewRow }) {
   const { ref } = useFocusTarget<HTMLDivElement>(row.id);
   const state = row.state;
-  if (state.kind === 'loading') return <Skeleton height={ROW_HEIGHT} radius={0} />;
+  if (state.kind === 'loading')
+    return (
+      <Skeleton height={ROW_HEIGHT} radius={0} role="status" aria-label={`Loading ${row.name}`} />
+    );
   if (state.kind === 'failed')
     return (
       <Group ref={ref} px="md" py="sm" gap="md" wrap="nowrap" mih={ROW_HEIGHT}>

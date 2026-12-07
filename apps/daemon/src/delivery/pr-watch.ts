@@ -60,6 +60,12 @@ import { ghCall, postIn, raiseIn, rewriteIn, withdrawIn, type DeliveryContext } 
 import { clearGuardrailHold } from './guardrail-hold-card';
 import { recordLanding } from './landing-record';
 import { mergedAwaitingLanding, pullRequestLandingDetails, unlandedRuns } from './pr-landing';
+import {
+  missingContexts,
+  UNREPORTED_CHECK_MS,
+  UnreportedCheckState,
+  unreportedCheckState,
+} from './required-check-missing';
 import { createStalledAutoMerge } from './stalled-auto-merge';
 import { withdrawHeldCards } from './watchpoint-hold';
 import {
@@ -350,6 +356,15 @@ export function createPrWatch(input: {
    * restart counts the minutes again.
    */
   const awaitingRuns = new Map<BatchId, { head: string | null; since: number; asked: boolean }>();
+  /**
+   * Each pull request GitHub holds for a check while every check on its head has finished: the head,
+   * since when the watch saw it so, and when it last read the base's rules for it (null: not yet). In
+   * memory: a restart counts from the last check's finish time again.
+   */
+  const unreported = new Map<
+    BatchId,
+    { readonly head: string | null; readonly since: number; readAt: number | null }
+  >();
   /** Whether GitHub cancelled each Actions job (by job id) for want of a runner: a job's record never changes. */
   const noRunnerJobs = new Map<string, boolean>();
   /** The required checks that failed on a pull request's head: one that then passes there was flaky. */
@@ -709,6 +724,77 @@ export function createPrWatch(input: {
       const now = getBatch(write.tx, root.id);
       if (!now.notices.some((n) => n.key === NOTICE_KEY.checksNeverStarted))
         setBatchNotice(write, root.id, ciNotices.neverStarted(now));
+    });
+  }
+
+  /**
+   * Follows a pull request GitHub holds for a required check though every check on its head has
+   * finished (`unreportedCheckState`): `UNREPORTED_CHECK_MS` after its last check finished, it reads
+   * the base's required contexts (rulesets and classic protection) and, when some reports on no check
+   * of the head, shows one notice naming them and the fix; a missing context never reports by itself,
+   * so this asks the builder for a change on GitHub. The rules are read again at most every
+   * `UNREPORTED_CHECK_MS` while the notice is not up for the head. The notice goes when the pull
+   * request stops waiting that way. Throws gh's failure only when gh itself is down.
+   */
+  async function followUnreported(
+    root: BatchDto,
+    read: PullRequestStatus,
+    required: RequiredChecks | null,
+    queue: boolean | null,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const state = unreportedCheckState({ batch: root, read, required, queue });
+    if (state === UnreportedCheckState.Unclear) return;
+    const stored = getBatch(ctx.state.db, root.id).notices.find(
+      (n) => n.key === NOTICE_KEY.requiredCheckMissing,
+    );
+    const clear = (): void => {
+      if (stored !== undefined)
+        ctx.state.write((write) =>
+          clearBatchNotice(write, root.id, NOTICE_KEY.requiredCheckMissing),
+        );
+    };
+    if (state === UnreportedCheckState.Over) {
+      unreported.delete(root.id);
+      clear();
+      return;
+    }
+    const head = read.headSha;
+    const repo = root.repo;
+    const base = read.baseRef ?? root.baseBranch;
+    if (head === null || repo === null) return;
+    // The notice for this head stands until the pull request stops waiting.
+    if (stored?.record === head) return;
+    const nowMs = clock.now().getTime();
+    const seen = unreported.get(root.id);
+    const track = seen?.head === head ? seen : { head, since: nowMs, readAt: null };
+    unreported.set(root.id, track);
+    if (nowMs - (read.checksFinishedAt ?? track.since) < UNREPORTED_CHECK_MS) return;
+    if (track.readAt !== null && nowMs - track.readAt < UNREPORTED_CHECK_MS) return;
+    track.readAt = nowMs;
+    let contexts: ReadonlySet<string>;
+    try {
+      contexts = await ctx.gh.baseRequiredContexts({ repo, branch: base }, ghCall(ctx, signal));
+    } catch (error) {
+      if (controller.signal.aborted || ghDown(error)) throw error;
+      logger.warn(
+        { batchId: root.id, branch: base, err: detailOf(error) },
+        "could not read the base's required checks",
+      );
+      return;
+    }
+    const missing = missingContexts(contexts, read.reported);
+    if (missing.length === 0) {
+      clear();
+      return;
+    }
+    logger.info(
+      { batchId: root.id, branch: base, missing },
+      'pull request waits for required checks no workflow reports',
+    );
+    ctx.state.write((write) => {
+      const now = getBatch(write.tx, root.id);
+      setBatchNotice(write, root.id, ciNotices.requiredMissing(now, base, missing, head));
     });
   }
 
@@ -1736,6 +1822,16 @@ export function createPrWatch(input: {
       }
       followMissingRuns(root, read, required, queue);
       if (read !== null) {
+        try {
+          await followUnreported(root, read, required, queue, signal);
+        } catch (error) {
+          if (controller.signal.aborted) return;
+          logger.warn(
+            { batchId: root.id, err: detailOf(error) },
+            'could not follow a required check that never reported',
+          );
+          if (ghDown(error)) ended = { error, at: root.id };
+        }
         try {
           await stalledAutoMerge.follow(root, { read, required, queue }, signal);
         } catch (error) {
