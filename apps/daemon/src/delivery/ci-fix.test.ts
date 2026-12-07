@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { BatchDto, RequiredCheckJobDto } from '@10db/contracts';
+import type { BatchDto, RequiredCheckJobDto, TaskId } from '@10db/contracts';
 import { getBatch, getTask, listBatches, listTasks, listWorkstreams } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
@@ -24,7 +24,9 @@ afterEach(async () => {
 });
 
 /** A watch that starts fixes, as the daemon's does; each call is a daemon "restart" on the same database. */
-function watcher(extra: Pick<Parameters<typeof createPrWatch>[0], 'landing'> = {}): PrWatch {
+function watcher(
+  extra: Pick<Parameters<typeof createPrWatch>[0], 'landing' | 'startTask'> = {},
+): PrWatch {
   const w = createPrWatch({
     ctx: h.ctx,
     clock,
@@ -302,6 +304,10 @@ async function twoFailingAlike(w: PrWatch): Promise<[BatchDto, BatchDto]> {
   return [first, second];
 }
 
+/** The body of the one open card whose title matches. */
+const cardBody = (title: RegExp): string =>
+  h.only(h.cards().filter((c) => title.test(c.title))).body;
+
 describe('one check failing for one cause on several pull requests', () => {
   it('is fixed on one, and the others wait for it and then take it from the base', async () => {
     const caughtUp: string[] = [];
@@ -319,6 +325,9 @@ describe('one check failing for one cause on several pull requests', () => {
 
     expect(fixBatches(first)).toHaveLength(1);
     expect(fixBatches(second)).toEqual([]);
+    const shared = cardBody(/shared CI fix/);
+    expect(shared).toContain(first.prUrl);
+    expect(shared).toContain(second.prUrl);
 
     await w.stop();
     const restarted = watcher({ landing });
@@ -341,6 +350,28 @@ describe('one check failing for one cause on several pull requests', () => {
     await round(w);
     await round(w);
     expect(fixBatches(second)).toHaveLength(1);
+    expect(h.cards().filter((c) => c.title.includes('shared CI fix'))).toEqual([]);
+  });
+
+  it('that fails on the base too gets one fix task of the base, which they all wait for', async () => {
+    const started: TaskId[] = [];
+    const w = watcher({ startTask: (id) => started.push(id) });
+    h.gh.baseFailing.add('deny');
+    const [first, second] = await twoFailingAlike(w);
+
+    const red = cardBody(/^main is red/);
+    expect(red).toContain(first.prUrl);
+    expect(red).toContain(second.prUrl);
+    expect(started).toEqual([]);
+
+    clock.advance(60 * 60_000);
+    await round(w);
+    await round(w);
+    expect(getTask(h.store.db, h.only(started)).acceptanceCriteria).toEqual([
+      'deny passes on main',
+    ]);
+    expect(fixBatches(first)).toEqual([]);
+    expect(fixBatches(second)).toEqual([]);
   });
 });
 

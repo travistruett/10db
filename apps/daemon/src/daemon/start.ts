@@ -1403,6 +1403,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   let startSignInSetup: (taskId: TaskId) => void = () => undefined;
   // Starts the task of a test file that flaked again, once those services exist.
   let startFlakyFix: (taskId: TaskId) => void = () => undefined;
+  // Starts the fix task of a base branch that stays red, once those services exist.
+  let startBaseFix: (taskId: TaskId) => void = () => undefined;
   // Starts the prerequisite a question's answer filed, once those services exist.
   let startAnsweredPrerequisite: (taskId: TaskId) => void = () => undefined;
 
@@ -3908,6 +3910,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     ctx: delivery,
     clock,
     ciFix: true,
+    startTask: (taskId) => {
+      startBaseFix(taskId);
+    },
     // A pull request that conflicts gets its base merged in, and a merge GitHub refused is retried.
     landing: shipper,
     // A pull request that merges or closes ends the fix session still working on it.
@@ -4583,6 +4588,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   startFlakyFix = (taskId) => {
     // 10db filed and started it by itself, so its run counts toward, and waits at, the daily ceiling.
     startOnItsOwn(taskId, 'fix for a flaky test file', { selfStarted: true });
+  };
+  startBaseFix = (taskId) => {
+    startOnItsOwn(taskId, 'fix for a red base branch', { selfStarted: true });
   };
   // A prerequisite held on a card only the builder answers starts once it is answered; a card answered
   // while the daemon was down is found when it starts.
