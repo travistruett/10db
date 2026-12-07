@@ -263,6 +263,22 @@ describe('removeWorktree', () => {
     await expect(git.removeWorktree(main(), at('nothing'))).resolves.toBe('absent');
   });
 
+  it('keeps a commit that only a detached worktree held, and makes no ref for one a branch holds', async () => {
+    await add('held');
+    await add('alone');
+    await add('gone');
+    for (const name of ['held', 'alone', 'gone']) raw(at(name), 'checkout', '-q', '--detach');
+    for (const name of ['alone', 'gone'])
+      raw(at(name), 'commit', '-q', '--allow-empty', '-m', `by hand in ${name}`);
+    const made = ['alone', 'gone'].map((name) => raw(at(name), 'rev-parse', 'HEAD'));
+    rmSync(at('gone'), { recursive: true, force: true });
+
+    for (const name of ['held', 'alone', 'gone']) await git.removeWorktree(main(), at(name));
+
+    const kept = raw(main(), 'for-each-ref', '--format=%(objectname)', 'refs/10db/');
+    expect(kept.split('\n').sort()).toEqual([...made].sort());
+  });
+
   it("refuses what isn't a listed worktree 10db locked under its root, and keeps it", async () => {
     const rows: readonly {
       name: string;

@@ -4774,10 +4774,26 @@ export function createGit(opts: GitOptions = {}): Git {
       }
       const refused = scope.refuses(entry);
       if (refused !== null) throw new WorktreeNotOursError(path, refused);
+      await keepDetachedHead(main, entry);
       await git(main, ['worktree', 'remove', ...scope.forces, '--', target]);
       pins.delete(target);
       return 'removed';
     });
+  }
+
+  /**
+   * A detached worktree's HEAD can be all that names a commit made in it, and goes with the worktree.
+   * One that no ref holds is kept under `refs/10db/detached/` first; failing to keep it throws, so the
+   * worktree stays.
+   */
+  async function keepDetachedHead(main: Pinned, { branch, head }: WorktreeEntry): Promise<void> {
+    if (branch !== null || head === null) return;
+    // A HEAD that names no commit holds nothing.
+    if ((await revParse(main, `${head}^{commit}`)) === null) return;
+    const holding = await git(main, ['for-each-ref', '--count=1', `--contains=${head}`]);
+    if (holding.trim() !== '') return;
+    const ref = `${KEPT_REF_PREFIX}detached/${head}`;
+    await git(main, ['update-ref', '--no-deref', '-m', '10db: kept ref', ref, head]);
   }
 
   /**
