@@ -11,6 +11,7 @@ import {
   type MessagesNouls,
   type MessagesQuestion,
 } from './anthropic';
+import { isTransientStatus, JudgeTransientError } from './transient';
 import { JudgeCallError } from './credential';
 import type { NoulAnswers } from './noul-questions';
 import type { ModelAnswer } from './openrouter';
@@ -100,12 +101,14 @@ async function invokeBedrock(q: BedrockCall, body: Record<string, unknown>): Pro
       error instanceof Error
         ? `: ${scrubbed(error.message, q.bearerToken).slice(0, ERROR_DETAIL_CHARS)}`
         : '';
-    throw new JudgeCallError(
-      scrubbed(
-        `Bedrock answered ${status === undefined ? '' : `HTTP ${String(status)} `}${name}${message}`,
-        q.bearerToken,
-      ),
+    const failed = scrubbed(
+      `Bedrock answered ${status === undefined ? '' : `HTTP ${String(status)} `}${name}${message}`,
+      q.bearerToken,
     );
+    // Throttling and server errors may clear; the SDK has already tried them again on its own schedule.
+    throw status !== undefined && isTransientStatus(status)
+      ? new JudgeTransientError(failed, null)
+      : new JudgeCallError(failed);
   } finally {
     if (!keep) client.destroy();
   }
