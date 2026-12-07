@@ -1,13 +1,18 @@
 import { createHash } from 'node:crypto';
 import { stripAnsi } from './ci-fix-text';
 
-/** The time GitHub puts before each line of a job's log, after the mark that can start the file. */
-const TIMESTAMP = /^\W?\d{4}-\d\d-\d\dT[\d:.]+Z ?/;
+/**
+ * What comes before each line's text in a job's log: the time, after the mark that can start the log,
+ * and ahead of it the job and step columns `gh` adds.
+ */
+const PREFIX = /^(?:[^\t]*\t[^\t]*\t)?\W?\d{4}-\d\d-\d\dT[\d:.]+Z ?/;
+/** A count of nothing wrong, as a passing summary prints it. */
+const NONE_WRONG = /\b0 (?:failed|failures?|errors?)\b/gi;
 /** A line that says something is wrong. */
 const WRONG = /error|fail|panic|assert|\[warn\]|^diff in |✗|✘|×|RUSTSEC-\d|GHSA-|CVE-\d/i;
 /** A line that runs print whether they pass or not, though it may name an error or a failure. */
 const BOILERPLATE =
-  /^##\[warning\]|^(?:Compiling|Checking|Downloaded|Documenting|Fresh|Locking|Adding|Updating) \S+ v\d/;
+  /^##\[warning\]|^(?:Compiling|Checking|Downloaded|Documenting|Fresh|Locking|Adding|Updating) \S+ v\d|^▶ .+ started$/;
 /** Opens the runner's echo of a step: its script or action, inputs and environment. */
 const ECHO_START = '##[group]Run ';
 const ECHO_END = '##[endgroup]';
@@ -22,11 +27,11 @@ const PASSED = /^(✓|✔)|\.\.\. ok$/;
 /** `line` without what differs between two runs of the same failure. */
 function steady(line: string): string {
   return line
-    .replace(TIMESTAMP, '')
+    .replace(PREFIX, '')
     .replace(/\/(?:home|Users)\/runner\/work\/[^/\s]+\/[^/\s]+\//g, '')
     .replace(/\b[0-9a-f]{7,40}\b/gi, '#')
     .replace(/\b\d+(?:\.\d+)?\s?(?:ms|s|m)\b/g, '<time>')
-    .replace(/\b\d+(?= (?:passed|failed|skipped)\b)|(?<=\()\d+(?=\))/g, 'N')
+    .replace(/\b\d+(?= (?:passed|skipped)\b)|\b[1-9]\d*(?= failed\b)|(?<=\()\d+(?=\))/g, 'N')
     .trim();
 }
 
@@ -51,7 +56,7 @@ export function ciFailureCause(logs: readonly string[]): string | null {
   const lines = logs
     .flatMap(printed)
     .filter((line) => !GENERIC.test(line) && !PASSED.test(line) && !BOILERPLATE.test(line));
-  const wrong = lines.filter((line) => WRONG.test(line));
+  const wrong = lines.filter((line) => WRONG.test(line.replace(NONE_WRONG, '')));
   if (wrong.length === 0) return null;
   const said = [...new Set([...wrong, ...lines.filter((line) => PATH_ONLY.test(line))])].sort();
   return createHash('sha256').update(said.join('\n')).digest('hex').slice(0, 16);

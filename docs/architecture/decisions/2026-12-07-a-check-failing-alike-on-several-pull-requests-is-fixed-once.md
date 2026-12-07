@@ -7,8 +7,8 @@
 
 - **One cause, one fix.** A failing required check has a cause: a fingerprint of its own log and those of the
   jobs that failed behind it, with the times, ids and paths of a run taken out, and with what every run prints
-  (step echoes, warnings, compile progress) ignored (`delivery/ci-failure-cause.ts`). The first pull request into a
-  base branch to start a CI fix for a cause leads it. Another pull request of that project and branch failing
+  (step echoes, warnings, progress, passing tests and summaries) ignored (`delivery/ci-failure-cause.ts`). The
+  first pull request into a base branch to start a CI fix for a cause leads it. Another pull request of that project and branch failing
   the same check for the same cause starts no fix for it and waits (`delivery/shared-ci-fix.ts`). A log that
   was not read leaves the cause unknown, and the pull request fixes the failure itself.
 - **The waiter takes the fix from the base.** Once the lead merges, 10db merges the base into a waiting pull

@@ -2,14 +2,24 @@ import { describe, expect, it } from 'vitest';
 import { ciFailureCause } from './ci-failure-cause';
 import { causesByCheck } from './shared-ci-fix';
 
+/**
+ * A job's log as `gh run view --log-failed` prints it: the job, the step and the time before each
+ * line, and a byte order mark before the first time.
+ */
+const BYTE_ORDER_MARK = String.fromCharCode(0xfeff);
+const logged = (at: string, lines: readonly string[]): string =>
+  lines
+    .map((line, i) => `rust\tUNKNOWN STEP\t${i === 0 ? BYTE_ORDER_MARK : ''}${at} ${line}`)
+    .join('\n');
+
 const deny = (at: string, id: string, took: string): string =>
-  [
-    `${at} error[vulnerability]: Denial of service in serde_json`,
-    `${at}    ID: ${id}`,
-    `${at} advisories FAILED in ${took}`,
-    `${at} make: *** [Makefile:12: deny] Error 1`,
-    `${at} ##[error]Process completed with exit code 2.`,
-  ].join('\n');
+  logged(at, [
+    'error[vulnerability]: Denial of service in serde_json',
+    `   ID: ${id}`,
+    `advisories FAILED in ${took}`,
+    'make: *** [Makefile:12: deny] Error 1',
+    '##[error]Process completed with exit code 2.',
+  ]);
 
 describe('the cause of a failing job', () => {
   it('is the same for one failure at two times, and differs for another', () => {
@@ -39,9 +49,9 @@ describe('the cause of a failing job', () => {
     );
   });
 
-  it('ignores what every run prints: step echoes, warnings and compile progress', () => {
+  it('ignores what every run prints: step echoes, warnings, progress and passing summaries', () => {
     const run = (...output: string[]): string =>
-      [
+      logged('2026-12-07T09:16:00.0000000Z', [
         '##[group]Run actions/cache@v4',
         'with:',
         '  fail-on-cache-miss: false',
@@ -52,11 +62,12 @@ describe('the cause of a failing job', () => {
         'shell: /usr/bin/bash -e {0}',
         '##[endgroup]',
         '   Compiling thiserror v2.0.12',
+        'test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; finished in 0.05s',
+        'Found 0 errors.',
+        '▶ src/delivery/ci-failure-cause.test.ts started',
         ...output,
         '##[error]Process completed with exit code 1.',
-      ]
-        .map((line) => `2026-12-07T09:16:00.0000000Z ${line}`)
-        .join('\n');
+      ]);
     const diff = (file: string): string => `Diff in /home/runner/work/w/w/src/${file}:12:`;
 
     expect(ciFailureCause([run()])).toBeNull();

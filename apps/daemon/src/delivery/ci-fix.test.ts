@@ -280,14 +280,16 @@ describe('starting a fix when a required check fails', () => {
   });
 });
 
-/** The same advisory failing the same check, as two runs print it. */
+/** The same advisory failing the same check, as `gh run view --log-failed` prints two runs. */
 const advisory = (minute: string): string =>
   [
-    `2026-12-07T09:${minute}:01.000Z error[vulnerability]: stack overflow in serde_json`,
+    `${String.fromCharCode(0xfeff)}2026-12-07T09:${minute}:01.000Z error[vulnerability]: stack overflow in serde_json`,
     `2026-12-07T09:${minute}:01.100Z     ├ ID: RUSTSEC-2026-0649`,
     `2026-12-07T09:${minute}:02.000Z advisories FAILED`,
     `2026-12-07T09:${minute}:02.100Z ##[error]Process completed with exit code 1.`,
-  ].join('\n');
+  ]
+    .map((line) => `deny\tUNKNOWN STEP\t${line}`)
+    .join('\n');
 
 /**
  * Two pull requests whose required check `deny` fails for one cause, past its one rerun. `also` are
