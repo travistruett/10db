@@ -36,7 +36,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   the same height; Enter and ⌘↵ send, no Attach); Ideas opens New Topic), then Reports; the box and the list share one gutter. The title row says what waits ("2 reports to read"), not "Radar"
   (`report-lists.tsx`: one list, the newest 8 plus any still to read; a row leads with the brief's first sentence,
   one to read is bright and marked New until opened, its open findings at the right from `finding-pills.tsx`). Every state
-  marker is an `xs` Badge (New filled, Act orange, Try blue, the rest light), in a right column of one fixed width with a
+  marker is an `sm` Badge (New filled, Act blue, Try violet, the rest light), right-aligned in a column of one fixed width with a
   slot for New, so the badges line up from row to row.
 - Report: `report-page.tsx` picks queued/running (`report-running.tsx`, with Watch It Work), failed
   (`report-failed.tsx`) or filed (`report-body.tsx`). The byline says what it checked and on which account; the brief

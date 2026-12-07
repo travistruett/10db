@@ -14,8 +14,9 @@ const TAG_LABELS: Readonly<Record<ItemTag, string>> = {
 };
 
 const TAG_COLORS: Readonly<Record<ItemTag, string>> = {
-  [ItemTag.Act]: 'orange',
-  [ItemTag.Try]: 'blue',
+  // Act is the app's blue, the colour of the counts that point at it; orange stays for warnings.
+  [ItemTag.Act]: 'blue',
+  [ItemTag.Try]: 'violet',
   [ItemTag.Watch]: 'teal',
   [ItemTag.SetAside]: 'gray',
 };
