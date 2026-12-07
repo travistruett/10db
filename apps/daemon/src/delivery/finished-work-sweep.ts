@@ -30,6 +30,7 @@ import { keptWorktreeKey, WorktreeChoice } from './cards';
 import type { DeliveryContext } from './context';
 import { retireCopy } from './copy-retire';
 import { jobKey, JobQueue } from './jobs';
+import { removePushedBranches } from './pushed-branches';
 import { FINISHED, retireWorktree } from './worktree-cleanup';
 
 const SWEEP_EVERY_MS = 6 * 60 * 60_000;
@@ -154,7 +155,8 @@ function retryRemovals(ctx: DeliveryContext, except: ReadonlySet<BatchId>): Set<
 /**
  * Clears what finished and dropped work left, while the daemon runs: at the first call, and after
  * that at most every six hours. It abandons each batch whose tasks are all closed or moved on, tries
- * again to remove each finished batch's worktree, and queues the sweep of ended runs' branches. It
+ * again to remove each finished batch's worktree, queues the sweep of ended runs' branches, and
+ * deletes from origin the branches of pull requests that merged or closed (`removePushedBranches`). It
  * never sweeps worktrees no batch names, which at this time may be scratch ones in use.
  */
 export function createFinishedWorkSweep(
@@ -162,26 +164,28 @@ export function createFinishedWorkSweep(
   deps: { abandon(batchId: BatchId, reason: string): unknown },
 ): (signal: AbortSignal) => Promise<void> {
   let lastAt = Number.NEGATIVE_INFINITY;
-  return (signal) => {
+  return async (signal) => {
     const now = ctx.clock.now().getTime();
-    if (now - lastAt < SWEEP_EVERY_MS || stopped(signal)) return Promise.resolve();
+    if (now - lastAt < SWEEP_EVERY_MS || stopped(signal)) return;
     const db = ctx.state.db;
     const abandoned = abandonDropped(ctx, (id, reason) => deps.abandon(id, reason), signal);
-    if (stopped(signal)) return Promise.resolve();
+    if (stopped(signal)) return;
     const retried = retryRemovals(ctx, abandoned);
     for (const project of listActiveProjects(db)) queueLaneBranchSweep(ctx, project.id);
+    // Set before the network work below, so a slow origin never starts a second sweep.
+    lastAt = now;
+    const branches = await removePushedBranches(ctx, signal);
     const held = listLiveWorktrees(db).filter((b) => !abandoned.has(b.id) && !retried.has(b.id));
     ctx.logger.info(
       {
         abandoned: abandoned.size,
         retried: retried.size,
+        pushedBranchesDeleted: branches.length,
         held: Object.fromEntries(
           [...Map.groupBy(held, (b) => b.state)].map(([state, of]) => [state, of.length]),
         ),
       },
       'finished work swept',
     );
-    lastAt = now;
-    return Promise.resolve();
   };
 }

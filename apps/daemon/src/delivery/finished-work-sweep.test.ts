@@ -1,11 +1,20 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { BatchDto, WorkstreamDto } from '@10db/contracts';
-import { closeTask, getBatch, getWorkstreamRow, setAppSetting, transitionBatch } from '@10db/db';
+import type { BatchDto, BatchId, PullRequestState, WorkstreamDto } from '@10db/contracts';
+import {
+  closeTask,
+  getBatch,
+  getWorkstreamRow,
+  insertBatch,
+  recordPullRequestStatus,
+  setAppSetting,
+  transitionBatch,
+} from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { branchOf, commitIn, opened, pathOf } from '../../test/delivery-worlds';
+import { branchOf, commitIn, onOrigin, opened, pathOf, shipped } from '../../test/delivery-worlds';
 import { ManualClock } from '../clock';
+import { PrState } from '../github';
 import { flagFailedRun } from '../inbox';
 import { raise } from './context';
 import { worktreeCards, WorktreeChoice } from './cards';
@@ -108,5 +117,45 @@ describe('the finished work sweep', () => {
     expect(getBatch(h.store.db, shipped.batch.id).worktreePath).toBeNull();
     expect(existsSync(pathOf(kept.batch))).toBe(true);
     expect(h.cards()).toEqual([]);
+  });
+
+  it("deletes origin's branch of a pull request that merged or closed, but not one still open, one a teammate pushed to, or one an open batch builds on", async () => {
+    const read = (batchId: BatchId, state: PullRequestState): void => {
+      h.state.write((w) =>
+        recordPullRequestStatus(w, batchId, {
+          state,
+          checks: 'passing',
+          failingChecks: [],
+          checkedAt: new Date().toISOString(),
+          unknownReason: null,
+        }),
+      );
+    };
+    const merged = await shipped(h, { title: 'Alpha' });
+    read(merged.batch.id, 'merged');
+    // Its local branch and remote-tracking ref already went: GitHub's head stands for what was pushed.
+    const gone = await shipped(h, { title: 'Beta' });
+    read(gone.batch.id, 'closed');
+    h.gh.setState(gone.prUrl, PrState.Closed);
+    h.git$('update-ref', '-d', `refs/remotes/origin/${branchOf(gone.batch)}`);
+    const open = await shipped(h, { title: 'Gamma' });
+    read(open.batch.id, 'open');
+    const theirs = await shipped(h, { title: 'Delta' });
+    read(theirs.batch.id, 'merged');
+    const pushedByTeammate = h.teammatePush(branchOf(theirs.batch), 'src/api/theirs.txt');
+    const base = await shipped(h, { title: 'Epsilon' });
+    read(base.batch.id, 'closed');
+    // A stacked batch still open on top of it: its pull request targets that branch.
+    h.state.write((w) =>
+      insertBatch(w, { projectId: h.project.id, title: 'Zeta', baseBranch: branchOf(base.batch) }),
+    );
+
+    await createSweep()();
+
+    expect(onOrigin(h, merged.batch.branch)).toBeNull();
+    expect(onOrigin(h, gone.batch.branch)).toBeNull();
+    expect(onOrigin(h, open.batch.branch)).toBe(open.head);
+    expect(onOrigin(h, theirs.batch.branch)).toBe(pushedByTeammate);
+    expect(onOrigin(h, base.batch.branch)).toBe(base.head);
   });
 });
