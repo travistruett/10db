@@ -297,6 +297,31 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
     },
   );
 
+  // Value: protects=saved work put back into a copy and never committed stays saved with its task, at
+  // its ref, when the copy ships; fails_when=the ship sets the files aside and the landing deletes the
+  // ref as if the work had landed; why_new=escaped bug (review of the set-aside: the work left its
+  // task), recovery/data loss; no_claim=what the next start does with it.
+  it('keeps the saved work and its ref when its copy ships without the work committed', async () => {
+    h = createDeliveryHarness();
+    const unsubscribe = subscribeKeptWorkLanding(h.bus, h.ctx);
+    const task = taskWithSavedWork({ workspaceMode: WorkspaceMode.Worktree });
+    const batch = h.starter.startTask(task.id);
+    await h.jobs.idle();
+    await putBack(task);
+    expect(read(getBatch(h.store.db, batch.id).worktreePath ?? '', 'src/api/a.ts')).toBe('kept\n');
+    expect(getTaskKeptWork(h.store.db, task.id)).toBeNull();
+
+    // The run ends without committing what went back, and the batch ships.
+    const run = getTask(h.store.db, task.id).workstreamId;
+    if (run !== null) h.settle(run, 'DONE');
+    await h.jobs.idle();
+    unsubscribe();
+
+    expect(['SHIPPED', 'CLOSED']).toContain(getBatch(h.store.db, batch.id).state);
+    expect(h.git$('for-each-ref', keptRef(task))).not.toBe('');
+    expect(getTaskKeptWork(h.store.db, task.id)?.keptSha).toBe(h.git$('rev-parse', keptRef(task)));
+  });
+
   it("deletes the saved work's ref once the batch holding the work ships", async () => {
     h = createDeliveryHarness();
     const unsubscribe = subscribeKeptWorkLanding(h.bus, h.ctx);

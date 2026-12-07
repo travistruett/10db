@@ -117,7 +117,7 @@ import {
   ResolveStanding,
 } from './conflict-resolve-state';
 import { fixesOf, resolvesOf } from './ci-stop';
-import { setAsideCopyEdits } from './copy-edits';
+import { setAsideCopyEdits, type CopySetAside } from './copy-edits';
 import { createCopyLanding } from './copy-landing';
 import { retireCopy } from './copy-retire';
 import { parkFailedCopy, stopCopyStack, wakeCopyStack } from './copy-stack-park';
@@ -2159,11 +2159,17 @@ export function createShipper(deps: ShipperDeps): Shipper {
       // thrown away. The batch's own copy sets it aside under the kept folder and ships what its runs
       // committed; Your folder, or a copy whose files can't be set aside, fails here with its card.
       const dirty = await deps.git.changedPaths(checkout);
-      if (
-        dirty.length > 0 &&
-        !(worktreePath !== null && (await setAsideCopyEdits(deps, batch, worktreePath, dirty)))
-      ) {
-        fail(batch, shipCards.dirtyCheckout(batch, dirty, worktreePath ?? undefined));
+      const aside: CopySetAside | null =
+        dirty.length === 0
+          ? null
+          : worktreePath === null
+            ? { cleared: false, dirty }
+            : await setAsideCopyEdits(deps, batch, worktreePath, dirty);
+      if (aside !== null && !aside.cleared) {
+        fail(
+          batch,
+          shipCards.dirtyCheckout(batch, aside.dirty, worktreePath ?? undefined, aside.copied),
+        );
         return;
       }
       // 0b. A CI fix batch pushes to a pull request that already exists, so it reads the pull request

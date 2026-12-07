@@ -178,8 +178,10 @@ export function createCopyLanding(deps: CopyLandingDeps): CopyLanding {
       return 'done';
     withdrawWaitCards(ctx, batch.projectId, batch.id);
     const dirty = await ctx.git.changedPaths(worktreePath);
-    if (dirty.length > 0 && !(await setAsideCopyEdits(ctx, batch, worktreePath, dirty))) {
-      deps.fail(batch, shipCards.dirtyCheckout(batch, dirty, worktreePath));
+    const aside =
+      dirty.length === 0 ? null : await setAsideCopyEdits(ctx, batch, worktreePath, dirty);
+    if (aside !== null && !aside.cleared) {
+      deps.fail(batch, shipCards.dirtyCheckout(batch, aside.dirty, worktreePath, aside.copied));
       return 'done';
     }
     const tip = `refs/heads/${branch}`;

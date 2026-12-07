@@ -184,12 +184,13 @@ import {
   hasModelProfiles,
   latestHandoffForStep,
   latestPassTurn,
-  hasToolOp,
   latestToolOp,
   latestWorkstreamOf,
   listPermissionRules,
   listPersonas,
   listSessions,
+  parkedOnPrerequisiteSince,
+  PREREQUISITE_PARK_REASON,
   stepStartedAt,
   listEvidence,
   newestEvidenceOfKind,
@@ -3593,7 +3594,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         to: S.PausedLimit,
         fence: ctl.fence,
         patch: { nextAction: carryingUndelivered(ctx.tx, id, freshAction(ctx.tx, id)) },
-        reason: `waiting on a prerequisite: ${on}`,
+        reason: `${PREREQUISITE_PARK_REASON}: ${on}`,
       });
       transitionWorkstream(ctx, id, {
         to: S.Queued,
@@ -8577,23 +8578,23 @@ export function createRunner(opts: RunnerOptions): Runner {
    * merged while its task waited in the queue (a copy cut at an older base would send it to redo
    * work that is already there). A copy with no work of its own is fast-forwarded and one with
    * commits takes the base by 10db's base merge. A lane that already ran a session keeps its copy:
-   * its changes are in it. The exception is a run whose last session asked about a prerequisite
-   * (`wait_on_prerequisite`): the run waited for that work to land on the base, which its copy predates,
-   * so it takes the base again before its next session. What kept the base out is a notice on the
+   * its changes are in it. The exception is a run that parked on a prerequisite after its last session
+   * (`parkedOnPrerequisite`): it waited for that work to land on the base, which its copy predates, so it
+   * takes the base again before its next session. What kept the base out is a notice on the
    * batch, never a stop to the lane. Stopped like a gate is.
    *
    * True when the run was failed instead: a session made to resolve a conflict git can't lay out as
    * markers has nothing it can resolve.
    */
-  function lastSessionAskedAboutPrerequisite(id: WorkstreamId): boolean {
+  function parkedOnPrerequisiteSinceLastSession(id: WorkstreamId): boolean {
     const last = listSessions(db, id).at(-1);
-    return last !== undefined && hasToolOp(db, id, McpToolName.WaitOnPrerequisite, last.id);
+    return last !== undefined && parkedOnPrerequisiteSince(db, id, last.startedAt);
   }
 
   async function baseFirst(id: WorkstreamId, ctl: Control): Promise<boolean> {
     const row = getWorkstreamRow(db, id);
     if (row.batchId === null) return false;
-    if (row.baseHead !== null && !lastSessionAskedAboutPrerequisite(id)) return false;
+    if (row.baseHead !== null && !parkedOnPrerequisiteSinceLastSession(id)) return false;
     if (row.nextAction.kind === 'verify' || row.state === S.Verifying) return false;
     const abort = new AbortController();
     ctl.gateAbort = abort;

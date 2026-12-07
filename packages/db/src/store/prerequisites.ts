@@ -11,7 +11,14 @@ import {
 } from '@10db/contracts';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
-import { dependenciesDone, dependencyWaits, getTask, moveTask, type ReleasedTask } from './tasks';
+import {
+  dependenciesDone,
+  dependencyWaits,
+  getTask,
+  moveTask,
+  type PrerequisiteEnd,
+  type ReleasedTask,
+} from './tasks';
 
 export interface PrerequisiteAdded {
   /** The prerequisite as it stands now: out of the Icebox when it was parked there. */
@@ -94,8 +101,8 @@ export function addPrerequisite(
 /** A prerequisite that can't finish by itself, and the open tasks whose runs wait on it. */
 export interface EndedPrerequisite {
   readonly prerequisite: { readonly id: TaskId; readonly title: string };
-  readonly ended: 'failed' | 'cancelled';
-  /** The failed run Retry Dependency retries; null for a cancelled prerequisite. */
+  readonly ended: PrerequisiteEnd;
+  /** The failed run Retry Dependency retries; null for a cancelled or unmerged prerequisite. */
   readonly failedRunId: WorkstreamId | null;
   /** The open dependents' queued or paused runs, in board order. */
   readonly waiting: readonly {
