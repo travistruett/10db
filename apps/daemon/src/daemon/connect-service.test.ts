@@ -80,10 +80,23 @@ function world(opts: { readonly codex: boolean; readonly servers: Record<string,
     bus,
     approve: (input) => trust.approveYourMcpServer(input),
     mcpSignIns: {
-      list: () => Promise.resolve({ rows: [], terminal: [], candidates: [], ownClaudeCode: [] }),
+      list: () =>
+        Promise.resolve({
+          accounts: [],
+          rows: [],
+          terminal: [],
+          candidates: [],
+          ownClaudeCode: [],
+        }),
       start: (input) => {
         started.push(input);
-        return Promise.resolve({ rows: [], terminal: [], candidates: [], ownClaudeCode: [] });
+        return Promise.resolve({
+          accounts: [],
+          rows: [],
+          terminal: [],
+          candidates: [],
+          ownClaudeCode: [],
+        });
       },
     },
     agents: () => ({

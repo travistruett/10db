@@ -30,7 +30,7 @@ Decision Models (`decision-models-view.tsx`, Settings › Models › Decision Mo
   Inbox, and a change with questions out asks first), Linear (`linear-card.tsx`) and Figma (`figma-card.tsx`): one line, then one row per project
   (`project-rows.tsx`). Where the project's account definitely has no way to the service, or its server isn't
   signed in, the row is `ConnectServiceButton` (`connect-service-button.tsx`, generic over `ConnectableService`;
-  the daemon side is in `apps/daemon/src/daemon/AGENTS.md`): Codex shows "Signing In in Your Browser…" with Open
+  the daemon side is in `apps/daemon/src/daemon/AGENTS.md`): Codex shows (`signInOpens` from `GET /settings/trust/mcp-sign-ins`, refetched on an `account` event, decides where the page opens) "Signing In in Your Browser…" with Open
   Page Again until `mcp_sign_in.changed`; Claude Code shows "Finish in Claude Code: run /mcp…" with Copy /mcp and
   Done (`onConnected`); a refusal naming Settings › Trust shows Open Trust. Otherwise Linear's row is its switch
   (the reporter, turned on by the daemon when a Codex sign-in ends) and Figma's a teal `ConnectionStatus`

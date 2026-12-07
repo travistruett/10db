@@ -187,9 +187,8 @@ export function createServiceConnector(deps: {
         `${status?.label ?? tool} isn't ready yet, so ${label} can't be added. Try again once it has been checked.`,
       );
     // The builder's own config: the login environment, pointed at their home and at no account's folder.
-    const rest = Object.entries(deps.loginEnv()).filter(
-      ([name]) => name !== 'CODEX_HOME' && name !== 'CLAUDE_CONFIG_DIR',
-    );
+    const homeVars = new Set<string>(Object.values(HARNESS_TRAITS).map((t) => t.home.envVar));
+    const rest = Object.entries(deps.loginEnv()).filter(([name]) => !homeVars.has(name));
     const env = {
       ...Object.fromEntries(rest),
       ...AUTOUPDATE_OFF,

@@ -16,6 +16,7 @@ import { IconCheck, IconCopy, IconRefresh, IconTerminal2 } from '@tabler/icons-r
 import { useAccountSignIn } from '../../../daemon/account-queries';
 import type { HostRef } from '../../../daemon/connection';
 import { useRemoteHost } from '../../../hosts/remote-host';
+import { signsInThroughChatGpt } from './chatgpt-sign-in';
 import { ConnectAccount } from './connect-account';
 
 /**
@@ -30,7 +31,7 @@ function TerminalSteps({
   readonly host: HostRef | null;
 }) {
   const signIn = useAccountSignIn(account.id, true);
-  const isCodex = account.kind === AccountKind.CodexSignin;
+  const isCodex = signsInThroughChatGpt(account.kind);
   return (
     <Stack gap="xs">
       {host === null ? null : (

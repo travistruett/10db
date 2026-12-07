@@ -55,7 +55,7 @@ export {
   type GhLoginProbe,
   type ResolvedTools,
 } from './system-check';
-export { HARNESS_TRAITS } from './harness-traits';
+export { drivenBy10db, HARNESS_TRAITS, usesClaudeAiConnectors } from './harness-traits';
 export {
   AGENT_PINS,
   AgentTool,
