@@ -1300,42 +1300,111 @@ describe('a shipped pull request that conflicts with its base', () => {
     expect(h.gh.merged).toEqual([url]);
   });
 
-  it("starts a new resolving session once the pull request's head moved past one that failed: the failed one ends, its commits are kept at a ref and the branch takes the new head", async () => {
+  /** Rewrites the pull request's branch on GitHub back to `to`, as a force-push does. */
+  const forceBack = (branch: string, to: string): void => {
+    h.origin$('update-ref', `refs/heads/${branch}`, to);
+  };
+  const resolvesFor = (batch: BatchDto): BatchDto[] =>
+    listBatches(h.store.db, { projectId: h.project.id }).filter((b) => b.ciFixOf === batch.id);
+  const failRun = (fix: BatchDto): void => {
+    h.settle(h.only(listWorkstreams(h.store.db, { batchId: fix.id })).id, 'FAILED');
+  };
+  const pushMore = (branch: string): string =>
+    h.teammatePush(branch, 'src/other.ts', 'export {};\n');
+
+  it.each([
+    { how: 'another commit', launched: true, move: pushMore },
+    {
+      how: 'a force-push that replaces it',
+      launched: true,
+      move: (branch: string) => {
+        forceBack(branch, h.origin$('rev-parse', `refs/heads/${branch}~1`));
+        return pushMore(branch);
+      },
+    },
+    {
+      how: 'a force-push that drops its last commit',
+      launched: true,
+      move: (branch: string) => {
+        const dropped = h.origin$('rev-parse', `refs/heads/${branch}~1`);
+        forceBack(branch, dropped);
+        return dropped;
+      },
+    },
+    {
+      how: 'a force-push that replaces it, its session never launched',
+      launched: false,
+      move: (branch: string) => {
+        forceBack(branch, h.origin$('rev-parse', `refs/heads/${branch}~1`));
+        return pushMore(branch);
+      },
+    },
+  ])(
+    "starts a new resolving session once the pull request's head moved past one that failed, by $how: the failed one ends, its commits are kept at a ref and the branch takes the new head",
+    async ({ launched, move }) => {
+      const batch = await shippedWith('README.md', '# ours\n');
+      const branch = batch.branch ?? '';
+      h.teammatePush(branch, 'src/second.ts', 'export {};\n');
+      h.teammatePush('main', 'README.md', '# theirs\n');
+      conflicts(batch);
+      await catchUp(batch);
+      const failed = h.only(resolvesFor(batch));
+      // Its session starts on 10db's merge of main, commits something, and fails.
+      if (launched) {
+        await createBaseUpdates(h.ctx).atLaunch(failed.id, new AbortController().signal);
+        await commitIn(h, getBatch(h.store.db, failed.id), 'src/partial.ts');
+      }
+      const partial = h.git$('rev-parse', `refs/heads/${branch}`);
+      failRun(failed);
+      await catchUp(batch);
+      expect(h.cards()).toHaveLength(1);
+
+      // Someone moves the pull request's branch, and main moves again.
+      const pushed = move(branch);
+      h.teammatePush('main', 'README.md', '# theirs again\n');
+      conflicts(batch);
+      h.shipClock.advance(31 * 60_000);
+
+      await catchUp(batch);
+
+      expect(h.cards()).toEqual([]);
+      expect(getBatch(h.store.db, failed.id)).toMatchObject({
+        state: 'ABANDONED',
+        worktreePath: null,
+      });
+      const next = h.only(resolvesFor(batch).filter((b) => b.id !== failed.id));
+      expect(next).toMatchObject({ state: 'OPEN', branch, ciFixHead: pushed });
+      expect(h.git$('rev-parse', `refs/heads/${branch}`)).toBe(pushed);
+      expect(h.git$('for-each-ref', '--contains', partial, '--format=%(refname)')).toContain(
+        'refs/10db/',
+      );
+    },
+  );
+
+  it('says again that a session failed, once, when a force-push goes back to the commit it was made for', async () => {
     const batch = await shippedWith('README.md', '# ours\n');
     const branch = batch.branch ?? '';
     h.teammatePush('main', 'README.md', '# theirs\n');
+    const first = tipOnOrigin(branch);
     conflicts(batch);
-    const fixes = (): BatchDto[] =>
-      listBatches(h.store.db, { projectId: h.project.id }).filter((b) => b.ciFixOf === batch.id);
     await catchUp(batch);
-    const failed = h.only(fixes());
-    // Its session starts on 10db's merge of main, commits something, and fails.
-    await createBaseUpdates(h.ctx).atLaunch(failed.id, new AbortController().signal);
-    await commitIn(h, getBatch(h.store.db, failed.id), 'src/partial.ts');
-    const partial = h.git$('rev-parse', `refs/heads/${branch}`);
-    h.settle(h.only(listWorkstreams(h.store.db, { batchId: failed.id })).id, 'FAILED');
+    const failed = h.only(resolvesFor(batch));
+    failRun(failed);
     await catchUp(batch);
-    expect(h.cards()).toHaveLength(1);
-
-    // Someone pushes to the pull request, and main moves again.
-    const pushed = h.teammatePush(branch, 'src/other.ts', 'export {};\n');
-    h.teammatePush('main', 'README.md', '# theirs again\n');
+    pushMore(branch);
     conflicts(batch);
-    h.shipClock.advance(31 * 60_000);
-
     await catchUp(batch);
-
+    failRun(h.only(resolvesFor(batch).filter((b) => b.id !== failed.id)));
     expect(h.cards()).toEqual([]);
-    expect(getBatch(h.store.db, failed.id)).toMatchObject({
-      state: 'ABANDONED',
-      worktreePath: null,
-    });
-    const next = h.only(fixes().filter((b) => b.id !== failed.id));
-    expect(next).toMatchObject({ state: 'OPEN', branch, ciFixHead: pushed });
-    expect(h.git$('rev-parse', `refs/heads/${branch}`)).toBe(pushed);
-    expect(h.git$('for-each-ref', '--contains', partial, '--format=%(refname)')).toContain(
-      'refs/10db/',
-    );
+
+    forceBack(branch, first);
+    conflicts(batch);
+    await catchUp(batch);
+    await catchUp(batch);
+
+    expect(h.only(h.cards()).body).toContain('What 10db tried');
+    expect(h.git$('rev-parse', `refs/heads/${branch}`)).toBe(first);
+    expect(resolvesFor(batch)).toHaveLength(2);
   });
 
   it.each([
