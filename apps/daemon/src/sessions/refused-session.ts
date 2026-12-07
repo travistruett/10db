@@ -1,7 +1,7 @@
 import { createChannel } from './channel';
 import type { SessionEvent, SessionHandle } from './types';
 
-/** A session that ends at once with `message`, before claude is spawned. */
+/** A session that ends at once with `message`, before the agent is spawned. */
 export function refusedSession(message: string): SessionHandle {
   const events = createChannel<SessionEvent>();
   events.push({ type: 'ended', reason: 'error', message });

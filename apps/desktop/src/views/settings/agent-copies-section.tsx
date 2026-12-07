@@ -84,8 +84,14 @@ export function AgentCopiesSection() {
   const agents = check?.agents ?? [];
   if (!check || agents.length === 0) return null;
   const autoUpdate = updates?.enabled ?? false;
-  const warningOf = (agent: AgentCopy): string | null =>
-    agent.tool === ToolName.Claude ? check.claudeCode.warning : check.codex.warning;
+  const warningOf = (agent: AgentCopy): string | null => {
+    switch (agent.tool) {
+      case ToolName.Claude:
+        return check.claudeCode.warning;
+      case ToolName.Codex:
+        return check.codex.warning;
+    }
+  };
   return (
     <Stack gap="xs" role="region" aria-labelledby={titleId}>
       <SectionHeading

@@ -1,6 +1,7 @@
 import {
   AccountKind,
   AccountProblem,
+  HARNESS_LABEL,
   harnessOf,
   signsInWithLogin,
   type AccountDto,
@@ -8,6 +9,7 @@ import {
 } from '@10db/contracts';
 import { Alert, Button, Stack, Text } from '@mantine/core';
 import { useEffect } from 'react';
+import { signsInThroughChatGpt } from './chatgpt-sign-in';
 import { useCheckAccountIdentity, usePatchAccount } from '../../../daemon/account-queries';
 
 interface Offer {
@@ -58,6 +60,11 @@ function identityOffer(account: AccountDto, result: AccountIdentityDto): Offer |
   return null;
 }
 
+/** What the account's identity names its group as: a Codex sign-in's is a workspace. */
+function organizationLabel(kind: AccountDto['kind']): 'Workspace' | 'Organization' {
+  return signsInThroughChatGpt(kind) ? 'Workspace' : 'Organization';
+}
+
 /** Waiting on the builder is yellow; a refusal that needs a fix is red. */
 function refusalColor(problem: AccountProblem): 'yellow' | 'red' {
   switch (problem) {
@@ -94,6 +101,7 @@ export function IdentityCheck({
   const check = useCheckAccountIdentity();
   const patch = usePatchAccount(account.id);
   const isSubscription = signsInWithLogin(account.kind);
+  const harness = harnessOf(account);
   // The result belongs to the account it was read for.
   const result = check.data?.accountId === account.id ? check.data : null;
   const offer = result === null ? null : identityOffer(account, result);
@@ -119,7 +127,7 @@ export function IdentityCheck({
       ) : null}
       {check.isPending ? (
         <Text size="sm" c="dimmed">
-          Starting {harnessOf(account) === 'codex' ? 'Codex' : 'Claude Code'} to read the account…
+          Starting {harness === null ? 'the agent' : HARNESS_LABEL[harness]} to read the account…
         </Text>
       ) : null}
       {check.isError ? (
@@ -136,8 +144,7 @@ export function IdentityCheck({
           )}
           {result.organization === null ? null : (
             <Text size="sm" style={WRAP_ANYWHERE}>
-              {account.kind === AccountKind.CodexSignin ? 'Workspace' : 'Organization'}:{' '}
-              {result.organization}
+              {organizationLabel(account.kind)}: {result.organization}
             </Text>
           )}
           {result.models.length === 0 ? null : (

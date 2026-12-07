@@ -18,7 +18,7 @@ import {
   Provider,
   ShapeToolName,
   TrustSurface,
-  AccountKind,
+  type AccountKind,
   type Effort,
   type ProjectDto,
   type ProjectId,
@@ -55,7 +55,12 @@ import {
   type PictureLimits,
 } from '../conversation';
 import { storedModelNames } from '../catalogue';
-import { accountAgentOf, HARNESS_TRAITS, type AccountAgent } from '../environment';
+import {
+  accountAgentOf,
+  HARNESS_TRAITS,
+  usesClaudeAiConnectors,
+  type AccountAgent,
+} from '../environment';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import { holderWords, type FolderBlocker, type FolderHold } from '../folder-hold';
@@ -580,16 +585,16 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
               keyInEnv: fullInputs.keyInEnv,
             });
       // A harness's own full-access mode runs still under 10db's guard hook and judge.
-      const fullCodex = fullWay === FullAccessWay.Own;
-      const fullAgent = full !== null || fullCodex ? harness : null;
-      // Codex's judge is 10db's alone, so a Full access turn it can't judge never starts: the builder reads why
+      const fullOwn = fullWay === FullAccessWay.Own;
+      const fullAgent = full !== null || fullOwn ? harness : null;
+      // A harness's own full-access mode is judged by 10db alone, so a turn it can't judge never starts: the builder reads why
       // in the thread and turns Full access off to go on in the sandbox.
-      if (fullCodex && (deps.judge === undefined || judge === JudgeKind.Rules))
+      if (fullOwn && (deps.judge === undefined || judge === JudgeKind.Rules))
         throw new InvalidError(
           `Full access on Codex needs 10db’s judge, and it is off: ${floorWhy(FloorReason.NoJudge)} Turn Full access off to continue in the sandbox.`,
         );
       // A Full access session can write wherever its turn holds the folder, which every one of its turns does.
-      const writable = full !== null || fullCodex || writesNow(chat, launch.cwd);
+      const writable = full !== null || fullOwn || writesNow(chat, launch.cwd);
       const folder: ChatPlace = {
         get place() {
           return getChat(state.db, chat.id).workPlace;
@@ -597,7 +602,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         holds: () => {
           const place = getChat(state.db, chat.id).workPlace;
           const current = holdingSession.get(chat.id) === start.sessionId;
-          if (full !== null || fullCodex) return current && deps.folderHold.holdsTurn(chat.id);
+          if (full !== null || fullOwn) return current && deps.folderHold.holdsTurn(chat.id);
           if (place === WorkPlace.Here) return current && deps.folderHold.holdsTurn(chat.id);
           if (place === WorkPlace.Branch)
             return (
@@ -628,7 +633,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       // the hook counted, so that one count is not held against the command it escalates.
       let lastChangeBy: string | null = null;
       let backgrounded = false;
-      const asksOutside = full === null && !fullCodex;
+      const asksOutside = full === null && !fullOwn;
       if (asksOutside)
         outsideForget.set(chat.id, {
           sessionId: start.sessionId,
@@ -689,7 +694,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           : {}),
       };
       let ready: ShapePrepared | null;
-      if (full !== null || fullCodex)
+      if (full !== null || fullOwn)
         // Where Claude Code finds the builder's own setup (their default config folder) nothing is relayed;
         // Codex's home is 10db's own, so its instructions and servers always are.
         ready =
@@ -754,7 +759,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           look();
         });
       const endJobs =
-        full !== null || fullCodex
+        full !== null || fullOwn
           ? backgroundGone
           : ready === null
             ? undefined
@@ -785,7 +790,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       };
       // A Full access session's commands run outside any sandbox, so closing it is what stops them.
       const closer = async (): Promise<void> => {
-        if (full !== null || fullCodex) await opened?.stop();
+        if (full !== null || fullOwn) await opened?.stop();
         await release();
       };
       sessionClosers.set(conv.id, closer);
@@ -809,12 +814,10 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       };
       const switches = trustSwitchesFor(state.db, project.id, warnInvalidTrust(log));
       const claudeConnectors =
-        (ready?.claudeConnectors ?? false) &&
-        HARNESS_TRAITS[harness].claudeAiConnectors &&
-        launch.account.kind === AccountKind.ClaudeSubscription;
+        (ready?.claudeConnectors ?? false) && usesClaudeAiConnectors(harness, launch.account.kind);
       // As the session's sandbox is built: Docker for a session that writes, loopback by the project's switch.
       // A Full access Codex session has no sandbox, so Docker and loopback are open to it, as they are to its shell.
-      const open = fullCodex
+      const open = fullOwn
         ? { docker: true, localhost: true }
         : sessionDevAccess(project, {
             sandboxed: (ready?.sandbox ?? null) !== null,
@@ -911,12 +914,12 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
                       ? PLANNING_STUB
                       : plan.systemPrompt(launch.agentModels, subagents, web)
                   }`,
-            ...chatProfile(full !== null || fullCodex || ready?.commands !== undefined),
+            ...chatProfile(full !== null || fullOwn || ready?.commands !== undefined),
             ...(plan === undefined
               ? {}
               : {
                   agents: plan.agents(
-                    full !== null || fullCodex || ready?.commands !== undefined,
+                    full !== null || fullOwn || ready?.commands !== undefined,
                     subagents,
                     web,
                   ),
@@ -950,7 +953,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           },
           hookWaitMs: (project.humanWaitMinutes + 5) * 60_000,
           ...(full === null ? {} : { fullAccess: full }),
-          ...(fullCodex ? { fullAccess: CODEX_FULL_ACCESS } : {}),
+          ...(fullOwn ? { fullAccess: CODEX_FULL_ACCESS } : {}),
           sandbox: ready?.sandbox ?? null,
           projectMcpServers: ready?.projectMcpServers ?? {},
           yourMcpServers: ready?.yourMcpServers ?? {},
@@ -962,7 +965,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
               : ready.canUseTool(req),
           // Each call by its own judge: a native session's call outside auto mode has no classifier behind it.
           preToolUse: (req) => {
-            if (full !== null || fullCodex) {
+            if (full !== null || fullOwn) {
               const verdict = judgeFullAccessCall(chatCallOf(req), root, folder);
               return readsNow()?.preToolUse(req, verdict) ?? verdict;
             }

@@ -1,6 +1,7 @@
 import {
   AccountKind,
   TrustOverrides,
+  type AccountDto,
   type ProjectDto,
   YourMcpServerState,
   type TrustSwitchKey,
@@ -227,6 +228,26 @@ function AllowedInProject({ projectId }: { readonly projectId: ProjectDto['id'] 
 /** What Codex's search does through OpenRouter, which the spike found live and absent from the transcript. */
 const OPENROUTER_WEB = "On OpenRouter, web search is live and doesn't show in the transcript.";
 
+/** What the project's account kind changes in this section. Unknown while the accounts load. */
+function trustFactsOf(kind: AccountDto['kind'] | undefined): {
+  /** Its web search is live and absent from the transcript. */
+  readonly webSearchUnlogged: boolean;
+  /** Its sessions can use the builder's claude.ai connectors. */
+  readonly claudeAiConnectors: boolean;
+} {
+  if (kind === undefined) return { webSearchUnlogged: false, claudeAiConnectors: false };
+  switch (kind) {
+    case AccountKind.OpenRouter:
+      return { webSearchUnlogged: true, claudeAiConnectors: false };
+    case AccountKind.ClaudeSubscription:
+      return { webSearchUnlogged: false, claudeAiConnectors: true };
+    case AccountKind.AnthropicApiKey:
+    case AccountKind.Bedrock:
+    case AccountKind.CodexSignin:
+      return { webSearchUnlogged: false, claudeAiConnectors: false };
+  }
+}
+
 /** A project's Trust: each switch as the app has it, or on or off for this project alone. */
 export function ProjectTrustSection({ project }: { readonly project: ProjectDto }) {
   const trust = useProjectTrust(project.id);
@@ -234,8 +255,8 @@ export function ProjectTrustSection({ project }: { readonly project: ProjectDto 
   const set = useSetProjectTrust(project.id);
   const accounts = useAccounts();
   const accountKind = accounts.data?.find((a) => a.id === project.accountId)?.kind;
-  const onOpenRouter = accountKind === AccountKind.OpenRouter;
-  const onClaudePlan = accountKind === AccountKind.ClaudeSubscription;
+  const { webSearchUnlogged: onOpenRouter, claudeAiConnectors: onClaudePlan } =
+    trustFactsOf(accountKind);
   const overrides = trust.data?.overrides;
   const skills = trust.data?.skills ?? [];
   const connectors = trust.data?.connectors ?? [];
