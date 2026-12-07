@@ -1,0 +1,138 @@
+/* The fader: a rail of five stops with one knob on the current one. Positions run along the rail between its padded
+   ends, so a stop's centre is the same in a row and under the column header. */
+.fader {
+  --pad: 10px;
+  position: relative;
+  height: 28px;
+  width: 100%;
+}
+
+.track,
+.fill {
+  position: absolute;
+  top: 13px;
+  height: 2px;
+  border-radius: 1px;
+  left: var(--pad);
+}
+
+.track {
+  right: var(--pad);
+  background: var(--mantine-color-default-border);
+}
+
+.fill {
+  width: calc((100% - 2 * var(--pad)) * var(--reach) / 4);
+  background: var(--tone);
+  transition: width 160ms ease;
+}
+
+.stop {
+  position: absolute;
+  top: 0;
+  left: calc(var(--pad) + (100% - 2 * var(--pad)) * var(--i) / 4);
+  width: 28px;
+  height: 28px;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.stop[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
+.stop::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mantine-color-default-border);
+  transition:
+    width 120ms ease,
+    height 120ms ease,
+    background-color 120ms ease;
+}
+
+.stop[data-passed]::before {
+  background: var(--tone);
+}
+
+.stop:not([aria-disabled='true']):hover::before,
+.stop:focus-visible::before {
+  width: 12px;
+  height: 12px;
+  background: color-mix(in srgb, var(--stop-tone) 55%, transparent);
+}
+
+.stop:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -3px;
+  border-radius: 6px;
+}
+
+.stop[aria-disabled='true']::before {
+  opacity: 0.4;
+}
+
+.knob {
+  position: absolute;
+  top: 7px;
+  left: calc(var(--pad) + (100% - 2 * var(--pad)) * var(--i) / 4);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  background: var(--tone);
+  box-shadow:
+    0 0 0 3px var(--fader-ground, var(--mantine-color-body)),
+    0 1px 3px rgb(0 0 0 / 40%);
+  pointer-events: none;
+  transition: left 160ms ease;
+}
+
+/* Off is a hollow knob. */
+.knob[data-off] {
+  background: var(--fader-ground, var(--mantine-color-body));
+  box-shadow:
+    0 0 0 3px var(--fader-ground, var(--mantine-color-body)),
+    inset 0 0 0 2px var(--mantine-color-dimmed);
+}
+
+/* Half filled: a card only on risky changes. */
+.knob[data-risky] {
+  background: linear-gradient(
+    90deg,
+    var(--tone) 50%,
+    color-mix(in srgb, var(--tone) 28%, var(--fader-ground, var(--mantine-color-body))) 50%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fill,
+  .knob,
+  .stop::before {
+    transition: none;
+  }
+}
+
+/* The column header's names, on the same stops. */
+.names {
+  --pad: 10px;
+  position: relative;
+  height: 16px;
+  width: 100%;
+}
+
+.name {
+  position: absolute;
+  left: calc(var(--pad) + (100% - 2 * var(--pad)) * var(--i) / 4);
+  transform: translateX(-50%);
+  font-size: 10px;
+  white-space: nowrap;
+  color: var(--mantine-color-dimmed);
+}
