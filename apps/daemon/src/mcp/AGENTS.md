@@ -139,9 +139,9 @@
   write raises the card (`InboxService.raiseQuestion`, the insert `ask` also makes, with `foldPerLane` and `noPark`; its `afterCommit` starts triage and the Slack send), records the assumption
   (`assumptions/`) and stores the result by `opId`, so a replay returns it and raises nothing. An unassumable one
   (`oneWayDoor` or category `access`) writes the same card with no assumed option, keeps "Park the task" and answers
-  `HOLD_NOTE`. `report_blocked` accepts a session with a skipped call of its own (not a question, made since the session
-  started, not already approved) that is not only 10db's judge's doubt (`isJudgeDoubt`; a session whose skips are
-  all doubts gets `DOUBT_ONLY_BLOCK` and `recordDoubtBlocked` notes it on the run,
+  `HOLD_NOTE`. `report_blocked` accepts a step with a skipped call (made by any of its sessions, `listStepSkips`; not a
+  question, not already listed on an earlier card, not already approved) that is not only 10db's judge's doubt
+  (`isJudgeDoubt`; a step whose skips are all doubts gets `DOUBT_ONLY_BLOCK` and `recordDoubtBlocked` notes it on the run,
   `decisions/2026-12-06-a-run-never-waits-on-the-builder-for-the-judges-doubt.md`,
   `decisions/2026-12-06-a-doubt-a-lane-needed-still-raises-its-card.md`) or a question it assumed nothing for
   (`unassumedQuestionOf`) and refuses any other; the turn then ends with the run HELD on its branch

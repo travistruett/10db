@@ -16,7 +16,7 @@ import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import type { CommittedReader } from '../folders';
 import type { GuardVerdict } from '../guard';
-import type { Judge } from '../judge';
+import { FLOOR_BACKOFF_MS, type Judge } from '../judge';
 import type { Logger } from '../log';
 import type { JudgedCallRequest } from '../sessions';
 import {
@@ -40,9 +40,6 @@ import {
   type ShownPrecedent,
   type SkipRecorder,
 } from '../trust';
-
-/** How long after 10db's judge timed out or failed its calls go straight to the rules, so a down OpenRouter costs one wait. */
-export const FLOOR_BACKOFF_MS = 60_000;
 
 /** The most tool use ids whose limits are kept for their cards; the oldest is dropped first. */
 const NOTED_IDS_MAX = 256;
@@ -134,7 +131,8 @@ const NO_RUNS: CallRuns = { runs: [], cut: false, differs: false };
 /**
  * The session judge for a call the guard left open, on 10db's judge: the fast path, then `crossesLimit`. An allow
  * settles the call; a limit asks the builder (attended) or is a recorded skip (a lane); a judge that can't answer
- * gives the session's rules answer, and for `FLOOR_BACKOFF_MS` after a timeout or an error asks no model. A shell
+ * gives the session's rules answer, and for `FLOOR_BACKOFF_MS` after a timeout or an error asks no model. A call a
+ * cancel or a shutdown stopped is refused with no rules answer and no skip. A shell
  * call is shown with the committed text of what it runs (`callRuns`). The judges' verdict on a call is kept for the
  * session, keyed by the call, the allow lines and that text, so the same call is answered the same way and a changed
  * grant or script judges it again. For `FLOOR_BACKOFF_MS` after the second opinion timed out or failed in a way
@@ -323,6 +321,8 @@ export function createHookJudge(
                 : MODEL_SETTLED,
         };
       case 'floor':
+        // A cancel or a shutdown ends the call here: the rules' answer in a lane can record a skip.
+        if (verdict.reason === 'stopped') return { decision: 'deny', reason: verdict.detail };
         if (verdict.reason === 'timeout' || verdict.reason === 'error')
           downAt = { ms: ctx.clock.now().getTime(), detail: verdict.detail };
         return floor(req, verdict.detail);

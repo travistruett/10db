@@ -139,15 +139,15 @@ async function post(
   url: string,
   body: unknown,
 ): Promise<{ readonly value: unknown }> {
-  const response = await reach('OpenRouter', q.signal, () =>
-    q.fetch(url, {
+  const { response, text } = await reach('OpenRouter', q.signal, async () => {
+    const response = await q.fetch(url, {
       method: 'POST',
       headers: { Authorization: `Bearer ${q.key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: q.signal,
-    }),
-  );
-  const text = await response.text();
+    });
+    return { response, text: await response.text() };
+  });
   let value: unknown;
   try {
     value = JSON.parse(text);

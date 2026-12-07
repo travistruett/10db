@@ -500,6 +500,22 @@ describe('judge.choose falls back', () => {
     expect(logged()[0]).toMatchObject({ outcome: 'fallback_error', answer: null });
   });
 
+  it('takes a connection that drops while the body is read as one that may clear', async () => {
+    handler = () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(new TypeError('terminated'));
+          },
+        }),
+      );
+    expect(await build().choose(request)).toMatchObject({
+      kind: 'fallback',
+      reason: 'error',
+      transient: true,
+    });
+  });
+
   it.each([
     ['content that is not JSON', 'sure, skip it'],
     ['JSON of the wrong shape', '{"choice":"skip"}'],

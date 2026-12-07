@@ -14,6 +14,7 @@ export {
   type JudgeService,
   JudgeTestKind,
 } from './judge';
+export { FLOOR_BACKOFF_MS } from './backoff';
 export { fenced } from './fenced-text';
 export type { NoulQuestion } from './noul-questions';
 export { createDecisionModelList, type DecisionModelList } from './decision-model-list';
