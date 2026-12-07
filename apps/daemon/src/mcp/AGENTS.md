@@ -52,8 +52,10 @@
   (`decisions/2026-12-02-a-lane-waits-on-the-owner-of-unlanded-work-instead-of-filing-a-task-to-land-it.md`). One write adds the
   task's dependency, takes the prerequisite out of a parked column, raises one `waits-on:<task>:<prerequisite>` status card
   (`inbox/prerequisite-card.ts`, no workstream target, withdrawn when the run starts again or is cancelled)
-  and records the opId; then `McpDeps.startPrerequisite` starts it. An answer of `waiting: true`, a replayed one too, calls
-  `askedToHandOff`, since it asks for the handoff: that handoff's cause is `park`, not `unasked`. A prerequisite whose latest run failed, or that
+  and records the opId; then `McpDeps.startPrerequisite` starts it. An answer of `waiting: true` calls `askedToHandOff` while
+  the task still waits (`dependencyWaits`), since it asks for the handoff: that handoff's cause is `park`, not
+  `unasked`. A reply is replayed only to the session it was given to; an opId an earlier session used asks again
+  and takes over the record (`replaceToolOp`), so a later session never takes a wait that has ended. A prerequisite whose latest run failed, or that
   was cancelled (`dependencyWaits` `ended`), is still added, so the task starts again once the builder gets it
   landed, but raises no waits-on card and starts nothing: the queued run's Stuck stall attaches to the owner's open
   failure card (`stalls/sweep.ts`, `planAttach`), or with none open is the one card for that wait. Refusals are results (`waiting: false`,

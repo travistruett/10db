@@ -1345,7 +1345,12 @@ function stepSection(input: PromptInput): string[] {
   const lines = [
     `Your step: ${String(step.index + 1)} of ${String(step.count)}, ${step.role}, as ${step.personaName}.`,
   ];
-  if (step.skills.length > 0) lines.push(`Skills to use: ${step.skills.join(', ')}.`);
+  // A skill is for when it says it applies: Claude reads that line before loading one, and a Codex
+  // session's inlined skills carry it under their headings.
+  if (step.skills.length > 0)
+    lines.push(
+      `Skills for this step, each used only when it says it applies: ${step.skills.join(', ')}.`,
+    );
   const codex = input.provider === Provider.Codex;
   // A Codex session has no plugin, so the skills it names are in the briefing itself.
   if (codex) for (const body of step.skillBodies ?? []) lines.push('', body);

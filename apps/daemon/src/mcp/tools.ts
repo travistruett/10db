@@ -1964,16 +1964,25 @@ export function createToolHandlers(
     },
 
     wait_on_prerequisite: async (input) => {
-      // A wait asks for the handoff its answer names, so that handoff parks the run rather than counting
-      // toward a run of handoffs nobody asked for.
+      const { task } = context();
+      // A wait asks for the handoff its answer names. That handoff is asked for only while the task still
+      // waits, which is when the run parks on it: one after the prerequisite landed starts a fresh session,
+      // and must count toward a run of handoffs that changed nothing.
       const answered = (reply: { readonly waiting: boolean; readonly message: string }) => {
-        if (reply.waiting) deps.askedToHandOff(sessionId);
+        if (reply.waiting && dependencyWaits(db, task.id).length > 0)
+          deps.askedToHandOff(sessionId);
         return reply;
       };
-      const done = prior(input.opId, McpToolName.WaitOnPrerequisite);
-      if (done !== undefined) return answered(McpToolOutputs.wait_on_prerequisite.parse(done));
+      // A reply is replayed only to the session it was given to: that is a retry of a lost answer. An opId
+      // an earlier session used asks again, so a later session never takes a wait that has ended.
+      const earlier = findToolOp(db, workstreamId, input.opId);
+      if (earlier && earlier.tool !== McpToolName.WaitOnPrerequisite)
+        throw new InvalidError(
+          `opId ${input.opId} was already used for ${earlier.tool}; use a new opId`,
+        );
+      if (earlier?.sessionId === sessionId)
+        return answered(McpToolOutputs.wait_on_prerequisite.parse(earlier.result));
       const refused = (message: string) => ({ waiting: false, message });
-      const { task } = context();
       if (passHoldingTask(db, task) !== undefined)
         return refused('A Workbench page waits on nothing: hand off and say what is missing');
       const named = [input.taskId, input.branch, input.commit].filter((n) => n !== undefined);
@@ -2050,7 +2059,16 @@ export function createToolHandlers(
               }
             }
           }
-          return { reply: record('wait_on_prerequisite', input.opId, reply, ctx), start };
+          if (!earlier)
+            return { reply: record('wait_on_prerequisite', input.opId, reply, ctx), start };
+          replaceToolOp(ctx, {
+            workstreamId,
+            sessionId,
+            opId: input.opId,
+            tool: McpToolName.WaitOnPrerequisite,
+            result: reply,
+          });
+          return { reply, start };
         });
       } catch (error) {
         if (error instanceof InvalidError || error instanceof NotFoundError)
