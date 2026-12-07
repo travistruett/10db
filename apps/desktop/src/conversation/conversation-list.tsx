@@ -28,6 +28,8 @@ const OVERSCAN_ARTICLES = 6;
 const estimateArticleSize = (): number => 72;
 /** How far above the tail the builder reads before new rows stop pulling the list down. */
 const FOLLOW_DISTANCE = 120;
+/** How long after the reader's wheel, touch or key a scroll of the list is taken as theirs. */
+const READER_SCROLL_MS = 1000;
 
 type LoadFull = (callId: string) => Promise<string>;
 
@@ -159,10 +161,14 @@ function WindowedArticles({
     overscan: OVERSCAN_ARTICLES,
   });
 
+  // Whether the builder reads at the end: a scroll of their own takes them off it, and reaching it puts them back.
+  const atEnd = useRef(true);
   // Why? scrolls to the article holding the first marked row, then brings that row into view when
   // the article is taller than the viewport.
   useEffect(() => {
     if (highlightNonce === undefined || targetIndex === -1) return;
+    // The list is now read at that row, wherever its end is.
+    atEnd.current = false;
     virtualizer.scrollToIndex(targetIndex, { align: 'center' });
     const frame = requestAnimationFrame(() => {
       const el = viewport.current;
@@ -182,18 +188,16 @@ function WindowedArticles({
   // A conversation opens at its newest message, as a chat does, unless Why? points elsewhere. After
   // that a new entry scrolls into view, unless the builder has scrolled up to read.
   const drawn = useRef(0);
-  // Whether the builder reads at the end; scrolling keeps it current.
-  const atEnd = useRef(true);
   const pointed = highlightNonce !== undefined && targetIndex !== -1;
   useEffect(() => {
     const el = viewport.current;
     if (el === null) return;
     const opening = drawn.current === 0;
     drawn.current = entryCount;
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW_DISTANCE;
     // A list opened at a message is not at its end, whatever its geometry says before it scrolls.
     if (opening && pointed) atEnd.current = false;
-    if ((opening && !pointed) || nearBottom) virtualizer.scrollToEnd();
+    // Not the distance from the end as it is now: the window may have shrunk since the entry was drawn.
+    if ((opening && !pointed) || atEnd.current) virtualizer.scrollToEnd();
     // Only a new entry moves the list; Why? pointing elsewhere is read as it stands then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [virtualizer, entryCount]);
@@ -215,11 +219,27 @@ function WindowedArticles({
     };
   }, [virtualizer]);
 
+  // Only the reader takes the list off its end. A scroll event comes a frame or more after the scroll it
+  // reports, and is read against the list as it is then: after the window shrank or a message grew, the
+  // list's own scroll to its end, or the browser pulling the position in, is far from the end and would look
+  // like a reader who had scrolled up, and nothing would bring the end back. So leaving the end takes the
+  // reader's hand on the list: a wheel, a touch or a key just before, or a press still held (a scrollbar's thumb).
+  const handled = useRef(Number.NEGATIVE_INFINITY);
+  const held = useRef(false);
+  const onReaderMoves = useCallback(() => {
+    handled.current = performance.now();
+  }, []);
+  const onReaderHolds = useCallback((down: boolean) => {
+    held.current = down;
+    handled.current = performance.now();
+  }, []);
   const onScroll = useCallback(() => {
     const el = viewport.current;
     if (el === null) return;
     const above = el.scrollHeight - el.scrollTop - el.clientHeight >= FOLLOW_DISTANCE;
-    atEnd.current = !above;
+    const byReader = held.current || performance.now() - handled.current < READER_SCROLL_MS;
+    if (!above) atEnd.current = true;
+    else if (byReader) atEnd.current = false;
     setAboveTail(above);
   }, []);
 
@@ -250,6 +270,18 @@ function WindowedArticles({
         position: 'relative',
         display: 'flex',
         flexDirection: 'column',
+      }}
+      onWheel={onReaderMoves}
+      onTouchMove={onReaderMoves}
+      onKeyDown={onReaderMoves}
+      onPointerDown={() => {
+        onReaderHolds(true);
+      }}
+      onPointerUp={() => {
+        onReaderHolds(false);
+      }}
+      onPointerCancel={() => {
+        onReaderHolds(false);
       }}
     >
       <ScrollArea

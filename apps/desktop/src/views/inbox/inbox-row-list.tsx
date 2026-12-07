@@ -11,7 +11,13 @@ const OVERSCAN_ROWS = 10;
 /** The next page loads when the last visible row is this close to the end of what is loaded. */
 const NEAR_END_ROWS = 10;
 
-export interface InboxRowListProps<T extends { readonly key: string }> {
+/** A row: `key` is what selection follows, and `element` what its element is kept by while the key changes. */
+interface ListedRow {
+  readonly key: string;
+  readonly element: string;
+}
+
+export interface InboxRowListProps<T extends ListedRow> {
   /** The list's accessible name. */
   readonly label: string;
   readonly rows: readonly T[];
@@ -48,7 +54,7 @@ export interface InboxRowListProps<T extends { readonly key: string }> {
  * next page is asked for within 10 rows of the end. Written by hand, as `conversation-list.tsx` is,
  * because the compiler skips a component that calls `useVirtualizer`.
  */
-export function InboxRowList<T extends { readonly key: string }>({
+export function InboxRowList<T extends ListedRow>({
   label,
   rows,
   selected,
@@ -71,7 +77,7 @@ export function InboxRowList<T extends { readonly key: string }>({
     count,
     getScrollElement: () => viewport.current,
     estimateSize: () => ROW_HEIGHT_PX,
-    getItemKey: (index) => rows[index]?.key ?? 'more',
+    getItemKey: (index) => rows[index]?.element ?? 'more',
     overscan: OVERSCAN_ROWS,
     initialOffset: initialScroll,
   });
@@ -126,6 +132,7 @@ export function InboxRowList<T extends { readonly key: string }>({
 
   // The row whose action shows: the one under the pointer. The selected row's card has its own, and focus
   // follows the selection, so a focused row does not show it; the control shows while it has focus itself.
+  // Held by the row's element, which gets no new `mouseenter` when its key changes under the pointer.
   const [hovered, setHovered] = useState<string | null>(null);
 
   const nearEnd = (lastVisible: number): boolean =>
@@ -194,7 +201,7 @@ export function InboxRowList<T extends { readonly key: string }>({
                 aria-selected={isSelected}
                 data-inbox-row
                 // The row's hover look follows the pointer onto its control too, which lies outside the row.
-                data-hovered={hovered === row.key ? '' : undefined}
+                data-hovered={hovered === row.element ? '' : undefined}
                 className={classes['row']}
                 style={style}
                 // Focusable so the keys can be given from the list; j, k and Enter are the Inbox's, Space picks.
@@ -203,7 +210,7 @@ export function InboxRowList<T extends { readonly key: string }>({
                   onPick?.(row);
                 }}
                 onMouseEnter={() => {
-                  setHovered(row.key);
+                  setHovered(row.element);
                 }}
                 onMouseLeave={() => {
                   setHovered(null);
@@ -231,11 +238,11 @@ export function InboxRowList<T extends { readonly key: string }>({
                   key={item.key}
                   role="presentation"
                   className={classes['action']}
-                  data-shown={hovered === row.key ? '' : undefined}
+                  data-shown={hovered === row.element ? '' : undefined}
                   data-selected={row.key === selected ? '' : undefined}
                   style={{ height: item.size, transform: `translateY(${String(item.start)}px)` }}
                   onMouseEnter={() => {
-                    setHovered(row.key);
+                    setHovered(row.element);
                   }}
                   onMouseLeave={() => {
                     setHovered(null);
