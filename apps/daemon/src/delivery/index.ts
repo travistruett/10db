@@ -128,7 +128,7 @@ export {
   subscribePassSettles,
 } from './pass-settle';
 export { createFailedRestarts } from './restart';
-export { CopyJournalMissingError, copyIdForBatch } from './copy-id';
+export { CopyJournalMissingError, copyIdForBatch, qaAppCommandFor } from './copy-id';
 export { finalCheck, stepCheck } from './local-check';
 export {
   failedTestsOf,
