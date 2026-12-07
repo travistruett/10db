@@ -34,31 +34,21 @@ const TELL_ME_LABEL = {
   [TellMe.Every]: 'Every Report',
 } as const satisfies Record<TellMe, string>;
 
-/** What each account's research runs can reach on the web, and how much to trust it. */
+/** What each account's research runs can reach on the web: a one-line status beside its dot. */
 const SEARCH_WORDS: Readonly<
   Record<ResearchSearchMode, { readonly tone: ConnectionTone; readonly label: string }>
 > = {
-  [ResearchSearchMode.Web]: {
-    tone: ConnectionTone.Works,
-    label: 'Web search, checked by the judge',
-  },
-  [ResearchSearchMode.CodexLive]: {
-    tone: ConnectionTone.Works,
-    label:
-      "Live search on OpenAI's servers, its page and query checked by the judge, when a project's Web switch is on",
-  },
-  [ResearchSearchMode.FetchOnly]: {
-    tone: ConnectionTone.Off,
-    label: 'Fetch only: no open web search on this account',
-  },
-  [ResearchSearchMode.None]: { tone: ConnectionTone.Off, label: 'No web tools' },
+  [ResearchSearchMode.Web]: { tone: ConnectionTone.Works, label: 'Web search' },
+  [ResearchSearchMode.CodexLive]: { tone: ConnectionTone.Works, label: 'Live web search' },
+  [ResearchSearchMode.FetchOnly]: { tone: ConnectionTone.Off, label: 'No web search' },
+  [ResearchSearchMode.None]: { tone: ConnectionTone.Off, label: 'No web search' },
 };
 
 function SearchByAccount({ status }: { readonly status: RadarSearchStatusDto | undefined }) {
   return (
     <SettingsCard
       title="Search by Account"
-      description="What a run can read on the web depends on the account it runs on."
+      description="What a run can read on the web depends on the account it runs on. The judge checks each page and query. Live web search runs on OpenAI's servers, when a project's Web switch is on."
     >
       {status === undefined ? (
         <Skeleton height={20} m="md" />
@@ -71,7 +61,7 @@ function SearchByAccount({ status }: { readonly status: RadarSearchStatusDto | u
           const words = SEARCH_WORDS[account.mode];
           return (
             <Group key={account.accountId} justify="space-between" wrap="nowrap" px="md" py="sm">
-              <Text size="sm" fw={500} truncate>
+              <Text size="sm" fw={500} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                 {account.label}
               </Text>
               <ConnectionStatus tone={words.tone} label={words.label} />
@@ -84,7 +74,7 @@ function SearchByAccount({ status }: { readonly status: RadarSearchStatusDto | u
 }
 
 /**
- * Settings › Radar (key `radar`, under App; `GET`/`PUT /settings/radar`): pause every scheduled topic, the
+ * Settings › Radar (key `radar`, under App; `GET`/`PUT /settings/radar`): the schedule switch (stored as `paused`, shown inverted), the
  * account for topics that read several projects, the cap per run and when a report reaches the Inbox, held
  * for the page's Save bar; then each account's web search, read only.
  */
@@ -126,15 +116,15 @@ export function RadarSection() {
       <Stack gap="lg">
         <SettingsCard>
           <SettingRow
-            label="Pause Radar"
-            description="Stops every scheduled topic. Check still runs."
+            label="Radar Schedule"
+            description="Runs each topic on its schedule. Check always runs."
           >
             <Group justify="flex-end">
               <Switch
-                aria-label="Pause Radar"
-                checked={value.paused}
+                aria-label="Radar Schedule"
+                checked={!value.paused}
                 onChange={(event) => {
-                  set({ paused: event.currentTarget.checked });
+                  set({ paused: !event.currentTarget.checked });
                 }}
               />
             </Group>

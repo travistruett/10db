@@ -52,7 +52,7 @@ export function updateProgressText(data: SelfUpdateStatusDto): string | null {
     return `10db is fetching the build of ${build}, or waiting for GitHub to finish it, which can take a few minutes. Nothing is staged yet, so there is nothing to wait for an idle moment with. 10db installs it once the build arrives and nothing is running.`;
   if (data.notInstalling === 'unreachable')
     return `Nothing is staged for ${build} and GitHub cannot be reached, so 10db is not fetching it now. 10db looks again every minute and fetches the build of ${build} once GitHub answers, then installs it when nothing is running.`;
-  const waitsFor = updateWaitsFor(data);
+  const waitsFor = updateWaitsFor(data, false);
   if (data.draining && data.drainingSince !== null)
     return `Paused new work at ${clockTime(data.drainingSince)} to install ${build}: no new steps, sessions, gates or ships start while what is running finishes, then 10db restarts with the update and queued lanes pick up again. ${waitsFor} ${INSTALL_NOW_CUTS_OFF}`;
   // Nothing is staged and nothing says why: the daemon has not looked for this build, as while its
@@ -60,11 +60,9 @@ export function updateProgressText(data: SelfUpdateStatusDto): string | null {
   if (data.waitingSince === null)
     return `10db has not fetched ${build} yet. It fetches it at a later look at GitHub, then installs it when nothing is running.`;
   const deadline = updateDeadline(data);
-  const pause =
-    deadline === null
-      ? `If it waits ${String(data.waitMinutes)} minutes, 10db stops starting new steps so it can install.`
-      : `If it is still waiting at ${deadline}, 10db stops starting new steps so it can install.`;
-  return `${build} is ready. 10db installs it as soon as nothing is running. ${pause} ${waitsFor}`.trimEnd();
+  const by = deadline === null ? `in ${String(data.waitMinutes)} minutes` : `at ${deadline}`;
+  // The Factory's drain note names the running steps; this row counts them, so it stays a few lines.
+  return `${build} is ready and installs when nothing is running, or ${by} at the latest. ${updateWaitsFor(data, false)}`.trimEnd();
 }
 
 /**
@@ -105,10 +103,15 @@ export function SelfUpdateSection() {
   const blocker = data?.blocker ?? null;
   const progress = data === undefined ? null : updateProgressText(data);
   const notInstalling = data?.notInstalling ?? null;
-  // Unlike these, a head with no build yet takes Install Now: the daemon drains once it is staged.
   const refused = notInstalling === 'failed' || notInstalling === 'rolled-back';
+  // Only an update that is staged and waiting, or already draining, has anything to install now.
   const canInstallNow =
-    data !== undefined && data.enabled && data.availableCommit !== null && !refused;
+    data !== undefined &&
+    data.enabled &&
+    data.availableCommit !== null &&
+    !refused &&
+    notInstalling === null &&
+    (data.waitingSince !== null || data.draining);
   return (
     <SettingsCard>
       <SettingRow
