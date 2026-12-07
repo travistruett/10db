@@ -97,6 +97,12 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   queued: Enter in a composer whose Send is off sends nothing, and a click on a page whose rows are still
   loading can land where a row has pushed the button from. The spec waits for the state the builder would
   (Send enabled, no `Loading …` status) before acting.
+- **Escape closes a menu only once the menu holds focus.** Mantine moves focus into a menu on a timer after it
+  opens and closes it on Escape only from inside (or from a key pressed outside both the menu and its trigger).
+  WebKit on Linux focuses a clicked button, macOS does not: there an Escape sent before the timer lands on the
+  trigger and is lost, and a second click on the trigger then closes the menu instead of opening it. A spec that
+  presses Escape and then opens the same menu waits for focus inside it first, and for the menu to go
+  (`escapeMenu` in `sessions.spec.ts`).
 - **A reply's text is matched exactly.** The sessions announcer repeats a reply in its live region
   ("Claude Code replied: …"), so a substring match finds two elements while it speaks.
 - **Seeding scripts** in `apps/daemon/scripts/seed-*.ts` write to the idle daemon's database for a state a lane
