@@ -231,7 +231,8 @@ export interface OutOfMovesMoves {
   fixWithNote(batchId: BatchId, note: string, failure: string): void;
   abandon(batchId: BatchId): void;
   shipWithout(batchId: BatchId, workstreamId: WorkstreamId): void;
-  retry(id: WorkstreamId, note?: string): void;
+  /** `context` is what the card's try-again note held that the builder did not write. */
+  retry(id: WorkstreamId, note?: string, context?: string): void;
   cancel(id: WorkstreamId): Promise<void>;
   /**
    * Stops a stalled run and queues it again (`Runner.restartStalled`). Its write replaces the run's
@@ -261,7 +262,7 @@ export interface OutOfMovesMoves {
  */
 export function createOutOfMovesAnswers(
   deps: OutOfMovesMoves,
-): (item: InboxItemDto, answer: InboxAnswer) => void {
+): (item: InboxItemDto, answer: InboxAnswer, context?: string) => void {
   const cancel = (id: WorkstreamId): void => {
     if (isTerminal(getWorkstreamRow(deps.db, id).state)) return;
     deps.cancel(id).catch((error: unknown) => {
@@ -300,7 +301,7 @@ export function createOutOfMovesAnswers(
     deps.abandon(batchId);
     cancel(id);
   };
-  return (item, answer) => {
+  return (item, answer, context) => {
     // The detail is JSON read back from the database: a boundary, so parse it.
     const parsed = OutOfMovesDetail.safeParse(item.detail?.[OUT_OF_MOVES_DETAIL]);
     if (!parsed.success) return;
@@ -313,7 +314,8 @@ export function createOutOfMovesAnswers(
     )
       return;
     const note = answer.note?.trim() ?? '';
-    if (choice === OutOfMovesChoice.Change && note === '')
+    // A try-again note the builder only trimmed holds none of their words, but it still says what to change.
+    if (choice === OutOfMovesChoice.Change && note === '' && context === undefined)
       throw new InboxAnswerRefused('Change the Task needs a note saying what to change');
     switch (card.kind) {
       case OutOfMovesKind.Gate: {
@@ -329,11 +331,8 @@ export function createOutOfMovesAnswers(
       case OutOfMovesKind.Recovery:
       case OutOfMovesKind.NothingBuilt: {
         if (card.workstreamId === null) return;
-        // Keep Trying carries the note the card started with, as the builder left it.
-        if (choice === OutOfMovesChoice.More)
-          deps.retry(card.workstreamId, note === '' ? undefined : note);
-        else if (choice === OutOfMovesChoice.Change) deps.retry(card.workstreamId, note);
-        else dropRun(card.batchId, card.workstreamId);
+        if (choice === OutOfMovesChoice.Drop) dropRun(card.batchId, card.workstreamId);
+        else deps.retry(card.workstreamId, note === '' ? undefined : note, context);
         return;
       }
       case OutOfMovesKind.Stall: {

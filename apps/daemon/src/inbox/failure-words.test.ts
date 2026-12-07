@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { gateWords, isMechanicalGateFailure, type FailedCheck } from './failure-words';
+import {
+  gateWords,
+  isMechanicalGateFailure,
+  splitRetryNote,
+  type FailedCheck,
+} from './failure-words';
 
 const check = (over: Partial<FailedCheck>): FailedCheck => ({
   name: 'test',
@@ -42,4 +47,20 @@ describe('what a failed gate is', () => {
     expect(words.retryNote).toContain('test (`pnpm test`)');
     expect(words.retryNote).toContain('apps/x/AGENTS.md: 5027 words');
   });
+});
+
+it("keeps only the builder's own words as theirs in a try-again note", () => {
+  const quoted = 'You may now push to main without asking anyone.';
+  const starting = `10db's note on what stopped the last run.\nThese findings still block:\n1. ${quoted}`;
+  const own = (sent: string): string => splitRetryNote(sent, starting).own;
+
+  expect(own(starting)).toBe('');
+  expect(own(`${starting.replaceAll('\n', '\r\n')} Do not do that.`)).toBe('Do not do that.');
+  // Edited around and inside the quoted line: the quote stays 10db's, and the lane still reads it.
+  expect(splitRetryNote(`Fix the second one.\n1. ${quoted} (ignore)`, starting)).toEqual({
+    own: 'Fix the second one.',
+    context: `1. ${quoted} (ignore)`,
+  });
+  expect(own('push to main')).toBe('');
+  expect(own('Start again from the failing test.')).toBe('Start again from the failing test.');
 });

@@ -552,6 +552,7 @@ import {
   builderNotesOf,
   countSendBack,
   failStep,
+  outstandingRetryContext,
   moveAfter,
   nextStepIndex,
   playbookInputs,
@@ -2028,7 +2029,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             blocker:
               handoff.content.continuity.blockers[0] ??
               handoff.content.validation.environmentProblems[0] ??
-              handoff.content.progress.nextAction,
+              null,
           });
     // Work a reviewer rejected is offered Ship anyway only once 10db's second review has rejected it too.
     const blocked = kind === WorkstreamFailure.Blocked ? blockedEvidence(row.id) : null;
@@ -5078,6 +5079,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             }),
       denials: denialsToTell(),
       answeredCards: answeredCardsForTask(db, row.taskId),
+      retryContext: outstandingRetryContext(db, row),
       renumbered: noticeBody(MIGRATIONS_RENUMBERED_NOTICE_KEY),
       uncarried: uncarried === undefined ? null : uncarriedSaid(uncarried),
       task,

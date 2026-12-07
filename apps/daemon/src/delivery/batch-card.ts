@@ -152,23 +152,25 @@ export function loneRunCardFields(id: WorkstreamId): {
  * (`leftOutCards`) carries this card's detail and choices, so the builder answers it the same way.
  */
 export function createBatchCardAnswers(deps: {
-  /** Retries the workstream; `note` is the builder's, for the session the retry sends the work to. */
-  readonly retry: (id: WorkstreamId, note?: string) => void;
+  /**
+   * Retries the workstream, for the session the retry sends the work to: `note` is the builder's own words,
+   * `context` what the card's try-again note held that they did not write.
+   */
+  readonly retry: (id: WorkstreamId, note?: string, context?: string) => void;
   readonly shipper: Pick<Shipper, 'shipAnyway' | 'shipWithout'>;
-}): (item: InboxItemDto, answer: InboxAnswer) => void {
-  const retry = (id: WorkstreamId, answer: InboxAnswer): void => {
+}): (item: InboxItemDto, answer: InboxAnswer, context?: string) => void {
+  const retry = (id: WorkstreamId, answer: InboxAnswer, context?: string): void => {
     const note = answer.note?.trim();
-    if (note) deps.retry(id, note);
-    else deps.retry(id);
+    deps.retry(id, note === '' ? undefined : note, context);
   };
-  return (item, answer) => {
+  return (item, answer, context) => {
     // The detail is JSON read back from the database: a boundary, so parse it.
     const lone = LoneRunCardDetail.safeParse(item.detail?.[LONE_RUN_CARD_DETAIL]);
     if (lone.success && answer.choice === BatchCardChoice.Retry)
-      retry(lone.data.workstreamId, answer);
+      retry(lone.data.workstreamId, answer, context);
     const card = BatchCardDetail.safeParse(item.detail?.[BATCH_CARD_DETAIL]);
     if (!card.success) return;
-    if (answer.choice === BatchCardChoice.Retry) retry(card.data.workstreamId, answer);
+    if (answer.choice === BatchCardChoice.Retry) retry(card.data.workstreamId, answer, context);
     else if (answer.choice === BatchCardChoice.ShipAnyway)
       deps.shipper.shipAnyway(card.data.batchId);
     else if (answer.choice === BatchCardChoice.ShipWithout)

@@ -176,7 +176,7 @@ export interface BatchStarter {
   retry(
     id: WorkstreamId,
     note?: string,
-    options?: { readonly reviewOnly?: boolean },
+    options?: { readonly reviewOnly?: boolean; readonly context?: string | undefined },
   ): WorkstreamDto;
   /**
    * After a workstream Retry: a FAILED worktree batch reopens in the cut queue once its worktree is
@@ -1449,7 +1449,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         id,
         note,
         kept?.covers.includes(id) ? kept.revert : null,
-        { reviewOnly: options?.reviewOnly === true },
+        { reviewOnly: options?.reviewOnly === true, context: options?.context },
       );
       if (options?.reviewOnly !== true)
         ctx.state.write((w) => {

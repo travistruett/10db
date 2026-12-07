@@ -118,11 +118,51 @@ export function handoffWords(input: {
   const blocker = input.blocker?.replace(/\s+/g, ' ').trim() ?? '';
   return words(
     `The ${input.role} step kept handing off with nothing changed${blocker === '' ? '' : `: ${blocker}`}`,
-    [
-      ...(blocker === '' ? [] : [`The last session said this stood in its way: ${blocker}`]),
-      'Sort that out or work round it first, and commit what is done before handing off again.',
-    ],
+    blocker === ''
+      ? [
+          'The last sessions handed off with nothing changed. Commit what is done before handing off again.',
+        ]
+      : [
+          `The last session said this stood in its way: ${blocker}`,
+          'Sort that out or work round it first, and commit what is done before handing off again.',
+        ],
   );
+}
+
+const wordsOf = (text: string): string[] => text.toLowerCase().split(/\s+/).filter(Boolean);
+
+/** A run of this many of the note's words, found in a line, marks the line as the note's. */
+const QUOTED_RUN = 4;
+
+/**
+ * Splits a sent try-again note into the builder's own words and what is left of the note it started with.
+ * Only `own` may be recorded as the builder's: the starting note quotes a gate's or an agent's text, and
+ * every judge reads a builder's note as their instruction. It errs towards `context`, which still reaches
+ * the lane: a line is 10db's when all of its words, or any `QUOTED_RUN` of them, stand in the starting note.
+ */
+export function splitRetryNote(
+  sent: string,
+  starting: string,
+): { readonly own: string; readonly context: string } {
+  const text = sent.replace(/\r\n?/g, '\n').trim();
+  const note = starting.replace(/\r\n?/g, '\n').trim();
+  // Kept whole, whatever was added around it: the rest is theirs, to the letter.
+  if (text.includes(note)) return { own: text.split(note).join('\n').trim(), context: note };
+  const quoted = ` ${wordsOf(note).join(' ')} `;
+  const stands = (run: readonly string[]): boolean => quoted.includes(` ${run.join(' ')} `);
+  const own: string[] = [];
+  const context: string[] = [];
+  for (const line of text.split('\n')) {
+    const said = wordsOf(line);
+    const theirs =
+      said.length > 0 &&
+      (stands(said) ||
+        said.some(
+          (_, i) => i + QUOTED_RUN <= said.length && stands(said.slice(i, i + QUOTED_RUN)),
+        ));
+    (theirs ? context : own).push(line);
+  }
+  return { own: own.join('\n').trim(), context: context.join('\n').trim() };
 }
 
 /** Why the base could not be brought into the branch: the files git named, and in what way they are stuck. */
