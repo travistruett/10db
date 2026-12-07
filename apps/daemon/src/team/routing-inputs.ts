@@ -1,13 +1,20 @@
 import { harnessOf, type KindDto, type ProjectDto, type ProjectId } from '@10db/contracts';
 import {
   getAccount,
+  getAppSetting,
   getPlaybook,
   listAccountModels,
   listKinds,
   listModelProfiles,
   type DbReader,
 } from '@10db/db';
-import { offeredProfiles, type ChooseInput, type PlaybookScopes } from '../routing';
+import {
+  offeredProfiles,
+  SIZED_ROUNDS_SETTING_KEY,
+  SizedRounds,
+  type ChooseInput,
+  type PlaybookScopes,
+} from '../routing';
 
 /**
  * What choosing a model reads for a project: the profiles its account offers, and the account's own tier
@@ -42,17 +49,19 @@ export function routingInputs(
 
 /**
  * The kinds and the playbook overrides a project's tasks resolve against: its own, then the global ones.
- * With no project, only the global ones.
+ * With no project, only the global ones. The sized review rounds are the same for every project.
  */
 export function playbookInputs(
   db: DbReader,
   projectId: ProjectId | null,
 ): { readonly kinds: KindDto[]; readonly playbook: PlaybookScopes } {
+  const sized = SizedRounds.safeParse(getAppSetting(db, SIZED_ROUNDS_SETTING_KEY));
   return {
     kinds: listKinds(db),
     playbook: {
       project: projectId === null ? null : getPlaybook(db, projectId),
       global: getPlaybook(db, null),
+      ...(sized.success ? { sized: sized.data } : {}),
     },
   };
 }
