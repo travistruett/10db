@@ -31,6 +31,7 @@ import {
   chatOfConversation,
   chatOrigins,
   getChat,
+  getAccountRow,
   getConversation,
   getProject,
   insertItem,
@@ -54,7 +55,7 @@ import {
   type PictureLimits,
 } from '../conversation';
 import { storedModelNames } from '../catalogue';
-import type { AccountAgent } from '../environment';
+import { accountAgentOf, HARNESS_TRAITS, type AccountAgent } from '../environment';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import { holderWords, type FolderBlocker, type FolderHold } from '../folder-hold';
@@ -341,6 +342,24 @@ const chatCallOf = (req: Omit<ShapeToolRequest, 'toolUseId'>) => ({
   cwd: req.cwd,
 });
 
+const FullAccessWay = {
+  /** As Claude Code runs in the builder's terminal, with its own settings, judged by Claude Code. */
+  Terminal: 'terminal',
+  /** The harness's own full-access mode, under 10db's guard hook and judge. */
+  Own: 'own',
+} as const;
+type FullAccessWay = (typeof FullAccessWay)[keyof typeof FullAccessWay];
+
+/** How a chat runs when the builder turns Full access on. A new harness defines its way here. */
+function fullAccessWayOf(harness: Provider): FullAccessWay {
+  switch (harness) {
+    case Provider.Claude:
+      return FullAccessWay.Terminal;
+    case Provider.Codex:
+      return FullAccessWay.Own;
+  }
+}
+
 export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
   const { state, log } = deps;
   const chatOf = (conv: ConversationRow) => {
@@ -350,12 +369,17 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
   };
   /** The plan of a conversation's chat, or null. */
   const planOf = (conv: ConversationRow): ShapeId | null => planOfConversation(state.db, conv.id);
-  /** The provider the conversation's agent runs on now; Claude when its launch can't be read. */
+  /**
+   * The provider the conversation's agent runs on now. When its launch can't be read (a first turn has no
+   * session row yet), the harness of the project's current account, read from the account row: that builds
+   * no launch and reads no secret.
+   */
   const providerKnown = (conv: ConversationRow): Provider => {
     try {
       return deps.launch(conv.projectId, conv.model, conv.effort).account.harness;
     } catch {
-      return Provider.Claude;
+      return accountAgentOf(getAccountRow(state.db, getProject(state.db, conv.projectId).accountId))
+        .harness;
     }
   };
   const describe = (conv: ConversationRow, model: string | null) => {
@@ -540,11 +564,11 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       const judge = startingJudge(deps.judgeOf(launch.account, launch.modelId), true, tendbReady);
       const project = getProject(state.db, conv.projectId);
       const { root } = chatRoot(withWorktreeOnDisk(chat), { repoPath: launch.cwd });
-      // Full access runs on a Claude account as Claude Code does in a terminal (a Codex chat's side is its own).
+      const harness = launch.account.harness;
+      const fullWay = chat.fullAccess ? fullAccessWayOf(harness) : null;
+      // Full access in the terminal's way runs as Claude Code does in a terminal.
       const fullInputs =
-        chat.fullAccess && launch.account.harness === Provider.Claude
-          ? (launch.fullAccess?.() ?? FULL_ACCESS_DEFAULTS)
-          : null;
+        fullWay === FullAccessWay.Terminal ? (launch.fullAccess?.() ?? FULL_ACCESS_DEFAULTS) : null;
       const full: FullAccessSettings | null =
         fullInputs === null
           ? null
@@ -555,9 +579,9 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
               defaultConfigDir: fullInputs.defaultConfigDir,
               keyInEnv: fullInputs.keyInEnv,
             });
-      // A Codex chat runs Codex's own full-access mode, still under 10db's guard hook and judge.
-      const fullCodex = chat.fullAccess && launch.account.harness === Provider.Codex;
-      const fullAgent = full !== null ? 'claude' : fullCodex ? 'codex' : null;
+      // A harness's own full-access mode runs still under 10db's guard hook and judge.
+      const fullCodex = fullWay === FullAccessWay.Own;
+      const fullAgent = full !== null || fullCodex ? harness : null;
       // Codex's judge is 10db's alone, so a Full access turn it can't judge never starts: the builder reads why
       // in the thread and turns Full access off to go on in the sandbox.
       if (fullCodex && (deps.judge === undefined || judge === JudgeKind.Rules))
@@ -596,7 +620,6 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       };
       // A chat's sandbox lets one command ask to run outside it, each judged by the hook and then the builder:
       // Claude's flagged command, or Codex's sandbox escalation. Full access has no sandbox.
-      const codexChat = launch.account.harness === Provider.Codex;
       // How many calls that could change something this session has let through, moved too when its turn ends
       // and when another chat joins the checkout: a command the builder allowed to run again outside the
       // sandbox lasts only until this moves, or a background task runs.
@@ -701,7 +724,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         noSubagents: () => noSubagents,
         // Codex's code mode answers a script text only, so the pictures a tool returned reach its model as a
         // message steered into the turn, under 10db's own caption and never the tool's text.
-        ...(launch.account.harness === Provider.Codex
+        ...(HARNESS_TRAITS[harness].steersToolImages
           ? {
               showImages: (shown: ToolImages) => {
                 if (shown.images.length > 0)
@@ -787,6 +810,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       const switches = trustSwitchesFor(state.db, project.id, warnInvalidTrust(log));
       const claudeConnectors =
         (ready?.claudeConnectors ?? false) &&
+        HARNESS_TRAITS[harness].claudeAiConnectors &&
         launch.account.kind === AccountKind.ClaudeSubscription;
       // As the session's sandbox is built: Docker for a session that writes, loopback by the project's switch.
       // A Full access Codex session has no sandbox, so Docker and loopback are open to it, as they are to its shell.
@@ -824,7 +848,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       let saidUnavailable = false;
       const webOn =
         deps.webSearchOf(launch.account, launch.modelId) &&
-        (launch.account.harness === Provider.Claude || switches.web);
+        (!HARNESS_TRAITS[harness].providerSideSearch || switches.web);
       const fetchOnly = webOn && deps.fetchOnlyOf?.(launch.account, launch.modelId) === true;
       // Claude on Bedrock has WebFetch and no WebSearch: the agent is told, so it fetches what it is given.
       const withFetchNote = (prompt: string): string =>
@@ -837,9 +861,9 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       const subagents = deps.subagentsOf(launch.account, launch.modelId);
       noSubagents = !subagents;
       // The web the session has: the chat's confinement refuses Claude's web tools on any judge but auto
-      // mode's, while Codex's own search needs no tool call and runs under the Web switch.
+      // mode's, while a provider's own search needs no tool call and runs under the Web switch.
       const web =
-        webOn && (judge === JudgeKind.Native || launch.account.harness === Provider.Codex);
+        webOn && (judge === JudgeKind.Native || HARNESS_TRAITS[harness].providerSideSearch);
       // A plan can begin while the session runs, so its read budget is resolved at each call, once per plan.
       const readsOf = new Map<ShapeId, ReturnType<PlanParts['reads']>>();
       const readsNow = (): ReturnType<PlanParts['reads']> | undefined => {
@@ -881,8 +905,8 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
             judge,
             systemPrompt:
               plan === undefined
-                ? withFetchNote(chatSystemPrompt(webOn, fullAgent, codexChat, radarChat))
-                : `${withFetchNote(chatSystemPrompt(webOn, fullAgent, codexChat, radarChat))}\n\n${
+                ? withFetchNote(chatSystemPrompt(webOn, fullAgent, harness, radarChat))
+                : `${withFetchNote(chatSystemPrompt(webOn, fullAgent, harness, radarChat))}\n\n${
                     shapeId === null
                       ? PLANNING_STUB
                       : plan.systemPrompt(launch.agentModels, subagents, web)
@@ -947,9 +971,10 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
               marked = true;
               ready?.markOwn();
             }
-            // A Codex chat with the Web switch off is offered no web tool; one called anyway is refused.
+            // A chat whose provider searches itself, with the Web switch off, is offered no web tool; one called
+            // anyway is refused.
             const verdict =
-              launch.account.harness === Provider.Codex &&
+              HARNESS_TRAITS[harness].providerSideSearch &&
               !switches.web &&
               (req.toolName === 'WebFetch' || req.toolName === 'WebSearch')
                 ? ({ decision: 'deny', reason: WEB_SWITCH_OFF } as const)

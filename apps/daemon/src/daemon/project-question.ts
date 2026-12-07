@@ -1,11 +1,11 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { Provider } from '@10db/contracts';
 import {
   Effort,
   harnessOf,
   isModelTier,
   ModelTier,
-  Provider,
   StepRole,
   type AccountId,
   type ProjectId,
@@ -34,8 +34,8 @@ export interface ProjectQuestionDeps {
   readonly paused: (accountId: AccountId) => boolean;
   /** Where each question gets its own empty folder to start in. */
   readonly scratchRoot: string;
-  /** Whether the pinned Codex copy is ready, so a Codex account's question can start. */
-  readonly codexReady: () => boolean;
+  /** Whether the pinned copy of the harness's CLI is ready, so a question on that harness can start. */
+  readonly toolReady: (harness: Provider) => boolean;
 }
 
 /** One question asked of a project's account, with no tool, in a new empty folder. */
@@ -115,8 +115,8 @@ function refusal(
   const overCap = cap !== null && cap.spentUsd >= cap.capUsd;
   if (unready(account) !== null || deps.paused(account.id) || overCap)
     return { kind: 'declined', reason: 'no_account' };
-  if (harnessOf(account) === Provider.Codex && !deps.codexReady())
-    return { kind: 'declined', reason: 'failed' };
+  const harness = harnessOf(account);
+  if (harness !== null && !deps.toolReady(harness)) return { kind: 'declined', reason: 'failed' };
   return null;
 }
 

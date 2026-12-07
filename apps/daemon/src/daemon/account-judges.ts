@@ -46,9 +46,7 @@ export function accountJudges(
     const model = isModelTier(choice.model) ? null : choice.model;
     const judge = adapter.capabilities(agent, model).judge;
     const reason =
-      judge === JudgeKind.Rules
-        ? floorReason({ ...agent, model, autoMode: true, tendbReady: false })
-        : null;
+      judge === JudgeKind.Rules ? floorReason({ judge, autoMode: true, tendbReady: false }) : null;
     return {
       accountId: account.id,
       label: account.label,
