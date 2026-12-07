@@ -90,7 +90,7 @@ export const DEV_UI_READS: readonly string[] = [
   '/settings/offsite-backup',
   '/settings/watchpoints',
   '/projects/:projectId/watchpoints',
-  '/projects/:projectId/watchpoints/stats',
+  '/projects/:projectId/watchpoints/cost',
   '/settings/watchpoints/cost',
   '/settings/agent-skill',
   '/agent-skill',

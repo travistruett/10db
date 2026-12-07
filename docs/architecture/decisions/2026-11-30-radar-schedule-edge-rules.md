@@ -4,7 +4,7 @@
 
 ## Decision
 
-- Pause Radar stops the timer and nothing is made up while it is off. Resuming runs each topic that came due while
+- Pause Radar (now the Radar Schedule switch, stored as `paused` and shown inverted: off is paused) stops the timer and nothing is made up while it is off. Resuming runs each topic that came due while
   it was paused once, as a restart does, and moves each next time on from then.
 - Run Once Now on a draft is a `run_now` run that carries the draft's `topicId`, so its report stays with the
   topic once it is saved. Deleting a draft clears the link and keeps the run.

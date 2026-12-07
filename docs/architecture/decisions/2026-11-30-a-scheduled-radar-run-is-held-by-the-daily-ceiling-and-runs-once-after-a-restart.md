@@ -7,7 +7,7 @@
 Spec: `~/Agents/notes/10db/specs/2026-11-30-10db-radar-design.md`, "M2".
 
 - One daemon timer sits at the earliest `next_due_at` of an active topic and re-arms when a topic or Settings ›
-  Radar changes. Pause Radar clears it.
+  Radar changes. Pause Radar clears it (the switch is now Radar Schedule: off is `paused`).
 - A topic whose time passed while the daemon was down runs once at start. Its next time is the rhythm's first time
   after now (an every-other-week rhythm skips the week after the run), so no missed occurrence is made up.
 - A topic whose last run is still going is skipped and its next time moves on.

@@ -90,7 +90,7 @@ export function createRadar(deps: RadarDeps): Radar {
     deps.state.write((ctx) => {
       setRadarSettings(ctx, body);
     });
-    // Pause Radar, and the account and caps, change what the schedule and the next run do.
+    // The Radar Schedule switch (stored as `paused`), and the account and caps, change what the schedule and the next run do.
     deps.schedule.rearm();
     return getRadarSettings(deps.state.db);
   };
