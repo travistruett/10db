@@ -236,14 +236,14 @@ describe('shipping a worktree batch', () => {
   });
 
   it("takes a pull-request task's after in its own copy's app before the copy is torn down, and none in the shared app once it is gone", async () => {
-    let pictures: Pictures | undefined;
+    const late: { pictures?: Pictures } = {};
     h.close();
     h = createDeliveryHarness(
       { workspaceMode: 'worktree' },
       {
         trigger: false,
         holdCopyCaptures: (batchId, signal) =>
-          pictures?.holdCopy(batchId, signal) ?? Promise.resolve(() => undefined),
+          late.pictures?.holdCopy(batchId, signal) ?? Promise.resolve(() => undefined),
       },
     );
     const ran = join(h.dataDir, 'copy-app-and-teardown');
@@ -256,7 +256,7 @@ describe('shipping a worktree batch', () => {
       }),
     );
     const camera = new FakeCamera();
-    pictures = startPictures({
+    const pictures = startPictures({
       state: h.state,
       bus: h.bus,
       camera,
@@ -277,6 +277,7 @@ describe('shipping a worktree batch', () => {
       logger: silentLogger,
       devUi: null,
     });
+    late.pictures = pictures;
     try {
       const { batch, ws } = await opened(h);
       await commitIn(h, batch, 'src/api/alpha.txt');
