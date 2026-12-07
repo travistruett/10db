@@ -206,7 +206,10 @@ export function AaCard() {
   const status = query.data;
   const note = status ? syncNote(status) : null;
   // The card appears once its state is read, so a link's focus lands on its controls.
-  if (!status && !query.isError) return <Skeleton height={90} radius="md" />;
+  if (!status && !query.isError)
+    return (
+      <Skeleton height={90} radius="md" role="status" aria-label="Loading Artificial Analysis" />
+    );
   return (
     <IntegrationCard
       mark={<IconGauge size={20} stroke={1.5} aria-hidden />}

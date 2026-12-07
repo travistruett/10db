@@ -11,7 +11,16 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
-import { BuilderOwns, StepRole, type BatchDto, type WorkstreamDto } from '@10db/contracts';
+import {
+  AppUrl,
+  AreaRole,
+  BuilderOwns,
+  DesignCheckPurpose,
+  ScreenKind,
+  StepRole,
+  type BatchDto,
+  type WorkstreamDto,
+} from '@10db/contracts';
 import {
   getAppSetting,
   getBatch,
@@ -19,6 +28,7 @@ import {
   getPullRequestCopy,
   getTask,
   getWorkstream,
+  hasTaskScreen,
   insertLocalCopy,
   listInbox,
   listTasks,
@@ -32,11 +42,16 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { commitIn, onOrigin, opened, pathOf } from '../../test/delivery-worlds';
+import { FakeCamera } from '../../test/fake-camera';
 import { isolatedGitEnv } from '../../test/fixtures';
+import { ManualClock } from '../clock';
 import { createGit, parseWorktreeList, type GitTrustError } from '../git';
 import { createInboxService, decidedByBuilder } from '../inbox';
+import { silentLogger } from '../log';
+import { createSignInReporter, startPictures, type Pictures } from '../pictures';
 import { recordedStacks, recordStacks } from '../sandbox';
 import { retryWorkstream } from '../team';
+import { createGateRunner, type GateResult } from '../verify';
 import {
   batchCardFields,
   copyIdForBatch,
@@ -220,6 +235,77 @@ describe('shipping a worktree batch', () => {
     expect(h.cards()).toEqual([]);
   });
 
+  it("takes a pull-request task's after in its own copy's app before the copy is torn down, and none in the shared app once it is gone", async () => {
+    const late: { pictures?: Pictures } = {};
+    h.close();
+    h = createDeliveryHarness(
+      { workspaceMode: 'worktree' },
+      {
+        trigger: false,
+        holdCopyCaptures: (batchId, signal) =>
+          late.pictures?.holdCopy(batchId, signal) ?? Promise.resolve(() => undefined),
+      },
+    );
+    const ran = join(h.dataDir, 'copy-app-and-teardown');
+    h.state.write((c) =>
+      patchProject(c, h.project.id, {
+        appUrl: AppUrl.parse('http://127.0.0.1:8801'),
+        areas: [{ name: 'api', globs: ['src/api/**'], role: AreaRole.Page, route: '/' }],
+        copyAppCommand: `echo up >> '${ran}' && echo http://127.0.0.1:9100`,
+        copyTeardownCommand: `echo down >> '${ran}'`,
+      }),
+    );
+    const camera = new FakeCamera();
+    const pictures = startPictures({
+      state: h.state,
+      bus: h.bus,
+      camera,
+      daemonPort: Promise.resolve(8800),
+      prepareBrowser: () => undefined,
+      git: h.git,
+      signIn: {
+        gate: createGateRunner({ sandbox: null, logger: silentLogger }),
+        dataDir: h.dataDir,
+        now: () => Date.now(),
+        sessionEnv: () => ({ PATH: '/usr/bin:/bin' }),
+        rules: () => [],
+        checkouts: () => [],
+      },
+      signInReporter: createSignInReporter({ state: h.state }),
+      dataDir: h.dataDir,
+      clock: new ManualClock(),
+      logger: silentLogger,
+      devUi: null,
+    });
+    late.pictures = pictures;
+    try {
+      const { batch, ws } = await opened(h);
+      await commitIn(h, batch, 'src/api/alpha.txt');
+      h.settle(ws.id, 'DONE');
+      h.shipper.checkBatch(batch.id);
+      await h.jobs.idle();
+
+      expect(getBatch(h.store.db, batch.id)).toMatchObject({
+        state: 'SHIPPED',
+        worktreePath: null,
+      });
+      expect(hasTaskScreen(h.store.db, ws.taskId, ScreenKind.After)).toBe(true);
+      expect(camera.shots.map((s) => s.appUrl)).toEqual(['http://127.0.0.1:9100']);
+      expect(readFileSync(ran, 'utf8')).toBe('up\ndown\n');
+      // The copy is gone: the shared app does not hold its work, so it is shot nowhere.
+      const now = await pictures.shootNow({
+        projectId: h.project.id,
+        routes: ['/'],
+        purpose: DesignCheckPurpose.LaneCheck,
+        taskId: ws.taskId,
+      });
+      expect(now.shots).toEqual([]);
+      expect(camera.shots).toHaveLength(1);
+    } finally {
+      await pictures.stop();
+    }
+  });
+
   it('removes a pull-request copy whose pinned teardown keeps failing when the builder answers Remove anyway, freeing its branch', async () => {
     h.state.write((c) => patchProject(c, h.project.id, { copyTeardownCommand: 'false' }));
     const { batch, ws } = await opened(h);
@@ -339,6 +425,79 @@ describe('shipping a worktree batch', () => {
     expect(world.containers.map((c) => c.id)).toEqual(['main', 'open-task']);
     expect(world.volumes).toEqual(['app_data', 'amps-board-pack-qa_data']);
     expect(recordedStacks(h.store.db, ws.id)).toEqual([]);
+  });
+
+  // Value: protects=a copy whose landing check failed or timed out has its containers stopped, and up
+  // again when Retry's check runs; fails_when=the stack stays up until Abandon, or Retry's check runs
+  // with it stopped; why_new=core area recovery and containers, from an escaped bug (a failed copy's
+  // stack ran for 30 hours); no_claim=a real engine, or how long health checks take.
+  it('stops a failed copy’s containers after a failed or timed-out check, and has them up again when Retry’s check runs', async () => {
+    let copy = '';
+    let running = false;
+    /** Whether the container was up as each gate run began. */
+    const upAtGate: boolean[] = [];
+    let verdict: Partial<GateResult> = { exitCode: 1 };
+    h.close();
+    h = createDeliveryHarness(
+      { workspaceMode: 'worktree' },
+      {
+        trigger: false,
+        maxFixAttempts: 0,
+        shipGate: (inner) => ({
+          async run(request) {
+            upAtGate.push(running);
+            // The check's `compose up`, which outlives it.
+            running = true;
+            return { ...(await inner.run(request)), ...verdict };
+          },
+        }),
+        copyContainers: {
+          list: () => {
+            const container = {
+              id: 'web',
+              names: ['/web'],
+              image: 'app',
+              binds: [],
+              composeDir: copy,
+              composeProject: 'app',
+              socket: '/var/run/docker.sock',
+            };
+            return Promise.resolve({ containers: running ? [container] : [], failed: [] });
+          },
+          stop: () => {
+            running = false;
+            return Promise.resolve();
+          },
+          start: () => {
+            running = true;
+            return Promise.resolve('started');
+          },
+          starting: () => Promise.resolve(false),
+        },
+      },
+    );
+    h.state.write((c) => patchProject(c, h.project.id, { sandboxDocker: true }));
+    const { batch, ws } = await opened(h);
+    copy = pathOf(batch);
+    await commitIn(h, batch, 'src/api/alpha.txt');
+    h.settle(ws.id, 'DONE');
+    h.shipper.checkBatch(batch.id);
+    await h.jobs.idle();
+    expect(getBatch(h.store.db, batch.id).state).toBe('FAILED');
+    expect(running).toBe(false);
+
+    for (const [next, state] of [
+      [{ timedOut: true }, 'FAILED'],
+      [{}, 'SHIPPED'],
+    ] as const) {
+      verdict = next;
+      const earlier = upAtGate.length;
+      h.shipper.ship(batch.id);
+      await h.jobs.idle();
+      expect(upAtGate[earlier]).toBe(true);
+      expect(getBatch(h.store.db, batch.id).state).toBe(state);
+      if (state === 'FAILED') expect(running).toBe(false);
+    }
   });
 
   it("keeps a CLOSED batch's branch that moved", async () => {

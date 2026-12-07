@@ -7,7 +7,7 @@ import type { Git, NetworkCall } from '../git';
 import type { Gh, GhCall } from '../github';
 import { flagCard, postNotice, rewordCard, withdrawCard, type InboxService } from '../inbox';
 import type { Logger } from '../log';
-import type { ComposeEngine } from '../sandbox';
+import type { ComposeEngine, ParkEngine } from '../sandbox';
 import type { Card, DeliveryNotice } from './cards';
 import type { CopyTeardown } from './copy-teardown-run';
 import type { DevMigrate } from './dev-migrate';
@@ -71,8 +71,19 @@ export interface DeliveryContext {
    * nothing (a daemon without Docker, and delivery tests).
    */
   readonly composeEngine?: ComposeEngine | undefined;
+  /**
+   * The engines a failed copy's containers are stopped and started again through; none leaves them
+   * (a daemon without Docker, and most delivery tests).
+   */
+  readonly copyContainers?: ParkEngine | undefined;
   /** Runs a retiring local copy's pinned teardown command. */
   readonly copyTeardown: CopyTeardown;
+  /**
+   * Holds the pictures of a pull-request copy's tasks while it is torn down, after waiting for those
+   * still owed; answers the release. None holds nothing (delivery tests).
+   */
+  readonly holdCopyCaptures?:
+    ((batchId: BatchId, signal: AbortSignal) => Promise<() => void>) | undefined;
   /** Runs a project's declared migrate command on its dev database after a landing brings migrations. */
   readonly devMigrate: DevMigrate;
   /** The login environment network calls run in (environment/buildNetworkEnv). */

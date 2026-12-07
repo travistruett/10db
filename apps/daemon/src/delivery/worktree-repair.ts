@@ -17,6 +17,7 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { resetCopyJournal } from './copy-reset';
+import { wakeCopyStack } from './copy-stack-park';
 import { existsAsEntry, GitTrustError, WorktreeNotOursError } from '../git';
 import { worktreeCards, worktreeOffer } from './cards';
 import { raise, type DeliveryContext } from './context';
@@ -212,6 +213,8 @@ export async function reopenWhenWhole(
   });
   if (!opened) return false;
   ctx.logger.info({ batchId, reason }, 'batch reopened');
+  // The next run works in the copy, so what a failed check had stopped there starts again first.
+  await wakeCopyStack(ctx, batchId, signal);
   ctx.onWorkQueued();
   return true;
 }

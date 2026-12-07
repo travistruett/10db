@@ -132,7 +132,7 @@ import {
 } from '../accounts';
 import { createPushService, createVapidKeyStore, startPushSender } from '../push';
 import { createApp, type SelfUpdateServices } from '../api';
-import { Listener } from '../listeners';
+import { IDLE_SOCKETS_STAY_OPEN, Listener } from '../listeners';
 import {
   createBenchmarkSync,
   createOpenRouterSync,
@@ -625,6 +625,7 @@ import {
   sweepSystemTempFiles,
   type SweepReport,
   socketComposeEngine,
+  socketParkEngine,
   systemProcessTable,
   tmutilExclusion,
   type BackupExclusion,
@@ -2181,11 +2182,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     worktreeRoot,
     keptRoot: keptRoot(),
     composeEngine: socketComposeEngine(),
+    copyContainers: socketParkEngine(() => dockerAccess(homedir(), launcher.projectEnv()).sockets),
     // Not behind the gate slots: waiting out a long gate would hold the cut. A cut whose lockfile has
     // a template clones it; the first cut of a lockfile downloads the whole tree (the run's store is
     // empty), so several such cuts at once are several downloads.
     dependencies: createWorktreeDependencies(worktreeTools),
     generators: createWorktreeGenerators(worktreeTools),
+    // Bound late: the pictures start after delivery is wired, and a daemon may run none.
+    holdCopyCaptures: (batchId, signal) =>
+      pictures?.holdCopy(batchId, signal) ?? Promise.resolve(() => undefined),
     copyTeardown: createCopyTeardown({
       gate: gateRunner,
       clock,
@@ -5204,6 +5209,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     fetch: (req, env) => app.fetch(req, Object.assign(env, { listener: Listener.Main })),
     hostname: '127.0.0.1',
     port: opts.port,
+    serverOptions: IDLE_SOCKETS_STAY_OPEN,
     // ws declares `options.noServer?: boolean`, which WebSocketServerLike rejects under
     // exactOptionalPropertyTypes; the runtime shape is what @hono/node-server expects.
     websocket: { server: wss as WebSocketServerLike },
