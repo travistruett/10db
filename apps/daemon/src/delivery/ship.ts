@@ -68,7 +68,13 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { pause as waitFor, type Clock } from '../clock';
-import { comparablePath, GitNetworkError, GitNetworkFailure, samePath } from '../git';
+import {
+  comparablePath,
+  existsAsEntry,
+  GitNetworkError,
+  GitNetworkFailure,
+  samePath,
+} from '../git';
 import { gateNote as overloadNote, type LoadGuard } from '../load';
 import {
   GhError,
@@ -113,6 +119,7 @@ import {
 import { fixesOf, resolvesOf } from './ci-stop';
 import { createCopyLanding } from './copy-landing';
 import { retireCopy } from './copy-retire';
+import { heldCopyStop } from './held-copy';
 import { copyLandingCards, withdrawWaitCards } from './copy-landing-cards';
 import { resetCopyJournal } from './copy-reset';
 import {
@@ -145,6 +152,7 @@ import {
   ghCall,
   hideNotices,
   networkCall,
+  post,
   pushCall,
   raise,
   showNotice,
@@ -199,6 +207,12 @@ import {
   type GuardrailReading,
 } from './guardrail-hold';
 import { jobKey, JobQueue } from './jobs';
+import {
+  releaseFinishedCopy,
+  releaseKeptBranch,
+  takeBackKeptBranch,
+  type KeptWorktree,
+} from './kept-worktree-branch';
 import { shipCheck, type LocalCheck } from './local-check';
 import {
   gateNotices,
@@ -210,6 +224,7 @@ import {
   NOTICE_KEY,
   supersededNotices,
   updateNotices,
+  worktreeNotices,
 } from './notices';
 import { measurementsOfRuns } from './pr-measurements';
 import { readPrScopes, scopeOf } from './pr-scopes';
@@ -231,7 +246,7 @@ import { readPrTemplate } from './pr-template';
 import { autoTestBudgetLine, TEST_BUDGET_SCRIPT } from './test-budget-reason';
 import { ensureHeldCards, watchpointHoldOf } from './watchpoint-hold';
 import { removeComposeStacks } from './compose-stack-removal';
-import { retireWorktree } from './worktree-cleanup';
+import { FINISHED, retireWorktree } from './worktree-cleanup';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 import { ensureWorktreeWhole, reopenWorktreeBatch } from './worktree-repair';
 
@@ -251,6 +266,8 @@ const MERGE_RETRY_MS = 10 * 60_000;
 interface ResolveWanted {
   readonly head: string;
   readonly paths: readonly string[];
+  /** The batch's own worktree that holds the branch and stays, for the session to be given it. */
+  readonly kept: KeptWorktree | null;
 }
 
 /** Batch states whose work runs, and ends by itself: its worktree goes when it does. */
@@ -3251,26 +3268,71 @@ export function createShipper(deps: ShipperDeps): Shipper {
     let pushed = false;
     let keptAt: string | null = null;
     try {
-      const holder = await deps.git.branchInUse(main, branch);
+      let holder = await deps.git.branchInUse(main, branch);
+      const own = batch.worktreePath;
       // The batch's own worktree, kept after it shipped for a file 10db didn't seed: merged there, and kept.
-      const kept =
-        holder !== null &&
-        batch.worktreePath !== null &&
-        samePath(comparablePath(holder), comparablePath(batch.worktreePath));
+      let kept =
+        holder !== null && own !== null && samePath(comparablePath(holder), comparablePath(own));
+      /** Leaves the catch-up to a later round, once the fix that has the branch has ended. */
+      const waitForFix = (): void => {
+        if (cause !== 'conflict') return;
+        lastCatchUp.delete(batchId);
+        showWaiting(batchId);
+      };
+      // A fix being cut takes the branch from the kept worktree, so nothing is merged there meanwhile.
+      if (kept && fixesOf(db, batch).some(fixStillRuns)) {
+        waitForFix();
+        return;
+      }
       if (holder !== null && !kept) {
         // A CI fix of this pull request that still runs lets go of the branch when it ends: asked
         // again next round. Until then the pull request says it conflicts, as no card does yet.
-        if (heldByRunningFix(batch, holder)) {
-          if (cause !== 'conflict') return;
-          lastCatchUp.delete(batchId);
-          showWaiting(batchId);
+        const fix = fixHolding(batch, holder);
+        if (fix !== undefined && fixStillRuns(fix)) {
+          waitForFix();
           return;
         }
-        stop({
-          kind: 'other',
-          why: `${branch} is checked out at ${holder}, so 10db can't merge ${batch.baseBranch} into it. Close that checkout, or update the pull request on GitHub.`,
-        });
-        return;
+        // An ended fix's clean kept copy gives the branch up. Any other checkout keeps it, with a card.
+        if ((await releaseFinishedCopy(deps, batch, holder)) !== 'released') {
+          // The card for an ended fix's copy still names what conflicts, and says why it is there.
+          const ended = fix !== undefined && FINISHED.includes(fix.state);
+          if (ended && cause === 'conflict' && status.headSha !== null) {
+            const held = { fix, path: holder, head: status.headSha };
+            stop(await heldCopyStop(deps, batch, held, signal));
+            return;
+          }
+          stop({
+            kind: 'other',
+            why: `${branch} is checked out at ${holder}, so 10db can't merge ${batch.baseBranch} into it. Close that checkout, or update the pull request on GitHub.`,
+          });
+          return;
+        }
+        holder = null;
+      }
+      if (own !== null && existsAsEntry(own)) {
+        // Undefined when git can't read the worktree, which making it whole below answers.
+        const current = await deps.git.currentBranch(own).catch(() => undefined);
+        // A kept worktree a session was given the branch from takes it back first: making it whole
+        // would replace it, and what it was kept for would go with it.
+        if (current !== undefined && current !== branch) {
+          // A fix on its way to the branch has it next.
+          if (fixesOf(db, batch).some(fixStillRuns)) {
+            waitForFix();
+            return;
+          }
+          const why = await takeBackKeptBranch(deps.git, {
+            main,
+            path: own,
+            branch,
+            current,
+            holder,
+          });
+          if (why !== null) {
+            stop({ kind: 'other', why });
+            return;
+          }
+          kept = true;
+        }
       }
       // The branch as GitHub has it: a fix, or Update branch, may have moved it past the local one.
       const head = status.headSha;
@@ -3393,18 +3455,10 @@ export function createShipper(deps: ShipperDeps): Shipper {
           return;
         }
         const paths = brought.held.paths;
-        // A session resolves it, once this job has let go of the branch. The batch's kept worktree
-        // never does, so no session could be given the branch.
-        if (cause === 'conflict' && head !== null && !kept) return { head, paths };
-        stop({
-          kind: 'conflict',
-          paths,
-          ...(kept
-            ? {
-                reasons: `10db started no session to resolve them: this work's own worktree at ${path} was kept and holds the branch.`,
-              }
-            : {}),
-        });
+        // A session resolves it, once this job has let go of the branch.
+        if (cause === 'conflict' && head !== null)
+          return { head, paths, kept: keptAt === null ? null : { path: keptAt, branch } };
+        stop({ kind: 'conflict', paths });
         return;
       }
       if (brought.kind === 'install_broken') {
@@ -3563,23 +3617,24 @@ export function createShipper(deps: ShipperDeps): Shipper {
   }
 
   /**
-   * True when `holder` is the worktree of a CI fix or a resolve step of this batch's pull request
-   * that is still running. Any other holder, such as one that failed and kept its worktree, does not
-   * let go of the branch by itself, so waiting for it would hide that the pull request conflicts.
+   * Whether a CI fix or a resolve step still works, and so lets go of the branch by itself. A resolve
+   * step's batch stays open after its session failed, so its run says whether it does.
    */
-  function heldByRunningFix(batch: BatchDto, holder: string): boolean {
+  function fixStillRuns(fix: BatchDto): boolean {
+    return readConflictResolve(db, fix.id) !== null
+      ? resolveStanding(db, fix) === ResolveStanding.Running
+      : RUNNING_BATCH.includes(fix.state);
+  }
+
+  /**
+   * The CI fix or resolve step of this batch's pull request whose worktree is `holder`. Only one
+   * that still runs lets go of the branch by itself, so waiting for any other, such as one that failed
+   * and kept its worktree, would hide that the pull request conflicts.
+   */
+  function fixHolding(batch: BatchDto, holder: string): BatchDto | undefined {
     const where = comparablePath(holder);
-    // A resolve step's batch stays open after its session failed, so its run says whether it works.
-    const running = (fix: BatchDto): boolean =>
-      readConflictResolve(db, fix.id) !== null
-        ? resolveStanding(db, fix) === ResolveStanding.Running
-        : RUNNING_BATCH.includes(fix.state);
-    return listBatches(db, { projectId: batch.projectId }).some(
-      (other) =>
-        other.ciFixOf === batch.id &&
-        other.worktreePath !== null &&
-        running(other) &&
-        samePath(comparablePath(other.worktreePath), where),
+    return fixesOf(db, batch).find(
+      (fix) => fix.worktreePath !== null && samePath(comparablePath(fix.worktreePath), where),
     );
   }
 
@@ -3659,8 +3714,25 @@ export function createShipper(deps: ShipperDeps): Shipper {
   /** Starts the session that resolves the conflict, or says on a card why none could be. */
   async function resolveConflict(batchId: BatchId, wanted: ResolveWanted): Promise<void> {
     let start: ResolveStart;
+    const { head, paths, kept } = wanted;
     try {
-      start = await startConflictResolve({ ctx: deps, root: getBatch(db, batchId), ...wanted });
+      start = await startConflictResolve({
+        ctx: deps,
+        root: getBatch(db, batchId),
+        head,
+        paths,
+        letGo: async () => {
+          if (kept === null) return null;
+          const why = await releaseKeptBranch(deps.git, kept);
+          // Said as soon as it is detached: it stays so whatever becomes of the session.
+          if (why === null) {
+            const { projectId } = getBatch(db, batchId);
+            const notice = worktreeNotices.detached(kept.path, kept.branch, head, true);
+            post(deps.inbox, projectId, notice);
+          }
+          return why;
+        },
+      });
     } catch (error) {
       start = { kind: 'refused', why: `10db could not start a session: ${detailOf(error)}` };
     }

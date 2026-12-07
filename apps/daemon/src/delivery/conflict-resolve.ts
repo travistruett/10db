@@ -1,4 +1,5 @@
 import {
+  FixBatchKind,
   mintId,
   StepRole,
   UNFINISHED_BATCH_STATES,
@@ -21,7 +22,7 @@ import {
 } from '@10db/db';
 import { insertPlannedWorkstream, planForStart } from '../team';
 import { oneLine, TITLE_MAX } from './ci-fix-text';
-import { fixesOf } from './ci-stop';
+import { fixesOf, resolvesOf } from './ci-stop';
 import {
   readConflictResolve,
   resolveRefusedAt,
@@ -54,12 +55,12 @@ export type ResolveStart =
 
 /** Why no resolve step can be made for `head` now, or null when one can. */
 function standingInTheWay(db: DbReader, root: BatchDto, head: string): ResolveStart | null {
-  const fixes = fixesOf(db, root);
-  // One fix batch per head: the index on a root and its head holds that.
-  if (fixes.some((fix) => fix.ciFixHead === head))
+  // One resolve step per head. A CI fix of the same head does not count: it answered the checks,
+  // not the conflict.
+  if (resolvesOf(db, root).some((fix) => fix.ciFixHead === head))
     return {
       kind: 'refused',
-      why: '10db already made a fix for this commit of the pull request, so it started no session to resolve the conflict.',
+      why: '10db already made a session to resolve the conflict for this commit of the pull request.',
     };
   if (resolveRefusedAt(db, root.id, head))
     return {
@@ -71,7 +72,7 @@ function standingInTheWay(db: DbReader, root: BatchDto, head: string): ResolveSt
     readConflictResolve(db, fix.id) !== null
       ? resolveStanding(db, fix) === ResolveStanding.Running
       : UNFINISHED_BATCH_STATES.includes(fix.state);
-  return fixes.some(busy) ? { kind: 'wait' } : null;
+  return fixesOf(db, root).some(busy) ? { kind: 'wait' } : null;
 }
 
 function description(input: {
@@ -100,14 +101,17 @@ function description(input: {
  * Starts a session that resolves the conflict between the root batch's pull request and its base: a
  * fix batch on the pull request's own branch, whose one task runs only an implement step and is sent
  * to its merge step, on the project's own accounts as any lane is. In one write it makes the task,
- * the batch and the mark that says it is a resolve step, then queues the cut. The caller has let go
- * of the branch.
+ * the batch and the mark that says it is a resolve step, then queues the cut, which needs the branch
+ * checked out nowhere: the caller's own worktree for the merge is gone, and `letGo` frees one that
+ * stays. It is asked only once nothing else stands in the way, and a string it answers says why the
+ * branch can't be had, so no session starts.
  */
 export async function startConflictResolve(input: {
   readonly ctx: DeliveryContext;
   readonly root: BatchDto;
   readonly head: string;
   readonly paths: readonly string[];
+  readonly letGo: () => Promise<string | null>;
 }): Promise<ResolveStart> {
   const { ctx, head, paths } = input;
   const db = ctx.state.db;
@@ -116,6 +120,8 @@ export async function startConflictResolve(input: {
   if (branch === null) return { kind: 'refused', why: 'The pull request has no branch here.' };
   const blocked = standingInTheWay(db, root, head);
   if (blocked !== null) return blocked;
+  const held = await input.letGo();
+  if (held !== null) return { kind: 'refused', why: held };
 
   const project = getProject(db, root.projectId);
   let theirs: string[] = [];
@@ -166,7 +172,7 @@ export async function startConflictResolve(input: {
       baseBranch: now.baseBranch,
       autoMerge: now.autoMerge,
       worktreePath: copyPath,
-      ciFix: { of: now.id, head },
+      ciFix: { of: now.id, head, kind: FixBatchKind.Resolve },
     });
     patchBatch(w, id, { branch });
     writeConflictResolve(w, id, {

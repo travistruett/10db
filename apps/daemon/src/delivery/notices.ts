@@ -552,8 +552,24 @@ export const baseNotices = {
   }),
 };
 
-/** What delivery posts, as an event, about a finished worktree's files: nothing is asked of the builder. */
+/** What delivery posts, as an event, about a finished worktree: nothing is asked of the builder. */
 export const worktreeNotices = {
+  /**
+   * A kept worktree gave up `branch`, at its commit `head`, for work on the pull request. `takenBack`
+   * is whether it is the pull request's own batch's, which a later catch-up puts back on the branch.
+   */
+  detached: (path: string, branch: string, head: string, takenBack: boolean): DeliveryNotice => ({
+    tier: CardTier.Notice,
+    taskId: null,
+    key: `worktree-detached:${path}:${head}`,
+    tone: 'info',
+    line: `Detached a kept worktree from ${branch} so work on its pull request can go on`,
+    body: `The worktree ${path} was kept and held ${branch}, so 10db detached it at its commit ${head.slice(0, 7)}. No file in it changed.\n\n${
+      takenBack
+        ? `10db puts it back on ${branch} the next time it updates the pull request. That may not happen: to have it back sooner, switch it to ${branch} once that work is over.`
+        : `Its own fix is over, so 10db leaves it detached.`
+    }`,
+  }),
   /** `saved` are the worktree's files now under `dir`; the worktree is removed. */
   savedAndRemoved: (path: string, dir: string, saved: readonly string[]): DeliveryNotice => ({
     tier: CardTier.Notice,
