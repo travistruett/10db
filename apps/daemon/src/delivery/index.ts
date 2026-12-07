@@ -197,7 +197,7 @@ export {
   sweepEndedLaneBranches,
 } from './branch-sweep';
 export { createFinishedWorkSweep } from './finished-work-sweep';
-export { readCleanupReport } from './cleanup-report';
+export { countPrunedBackups, readCleanupReport } from './cleanup-report';
 export { closeGoneMergedWorktreeCards, createHandMadeFolderLook } from './hand-made-worktrees';
 export { undoHandMadeRemoval } from './hand-made-undo';
 export {

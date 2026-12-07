@@ -18,7 +18,7 @@ import { PrState } from '../github';
 import { flagFailedRun } from '../inbox';
 import { raise } from './context';
 import { worktreeCards, WorktreeChoice } from './cards';
-import { readCleanupReport } from './cleanup-report';
+import { countPrunedBackups, PRUNED_BACKUPS_FILE, readCleanupReport } from './cleanup-report';
 import { createFinishedWorkSweep } from './finished-work-sweep';
 import { retireWorktree } from './worktree-cleanup';
 
@@ -70,8 +70,15 @@ describe('the finished work sweep', () => {
       worktreeCards.missing(dropped.batch, pathOf(dropped.batch), 'waits'),
     );
     h.state.write((w) => closeTask(w, dropped.ws.taskId));
+    // The installer's list of the backups it pruned, with a line nothing can read.
+    const backup = '/Users/b/Library/Application Support/10db-backup-20261001T000000Z';
+    const listed = join(h.dataDir, PRUNED_BACKUPS_FILE);
+    writeFileSync(listed, `2048\t${backup}\nnot a line\n`);
+    countPrunedBackups({ ...h.ctx, clock }, h.dataDir);
+    expect(existsSync(listed)).toBe(false);
 
-    await createSweep()();
+    const sweep = createSweep();
+    await sweep();
 
     expect(getBatch(h.store.db, dropped.batch.id).state).toBe('ABANDONED');
     expect(existsSync(pathOf(dropped.batch))).toBe(false);
@@ -85,10 +92,27 @@ describe('the finished work sweep', () => {
 
     // Settings › Capacity reads what was removed and the space it took.
     const report = readCleanupReport(h.store.db);
-    expect(report.recent).toMatchObject([{ kind: 'worktree', name: pathOf(dropped.batch) }]);
-    expect(report.bytesFreed).toBeGreaterThan(0);
+    expect(report.recent).toMatchObject([
+      { kind: 'worktree', name: pathOf(dropped.batch) },
+      { kind: 'backup', name: backup, bytes: 2048 * 1024 },
+    ]);
+    expect(report.bytesFreed).toBeGreaterThan(2048 * 1024);
     expect(report.held).toBe(1);
     expect(report.lastSweptAt).not.toBeNull();
+    // The first cleanup is the leftovers found on the update: all of the above, and nothing later.
+    expect(report.firstSweep).toEqual({
+      finishedAt: report.lastSweptAt,
+      bytesFreed: report.bytesFreed,
+      removedCount: 2,
+    });
+
+    h.state.write((w) => closeTask(w, wanted.ws.taskId));
+    clock.advance(6 * 60 * 60_000);
+    await sweep();
+
+    const later = readCleanupReport(h.store.db);
+    expect(later.removedCount).toBe(3);
+    expect(later.firstSweep).toEqual(report.firstSweep);
   });
 
   it('retries a finished batch removal every six hours, but not one the builder kept', async () => {

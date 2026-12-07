@@ -71,7 +71,11 @@
   pushed 10db branches whose pull request merged or closed (`pushed-branches.ts`: only while origin's tip
   is the head GitHub reports the pull request merged or closed at, never the remote-tracking ref, which
   any fetch moves; never one an unended batch uses as its branch or base, a pass's only once it settled). `cleanup-report.ts` counts each removal it makes (a folder's size by `du` before it goes)
-  in app setting `cleanup.report`, read by `GET /settings/cleanup` (Settings › Capacity › Cleanup);
-  start-up recovery's removals are not counted. It never calls
+  in app setting `cleanup.report`, read by `GET /settings/cleanup` (Settings › Capacity › Cleanup).
+  Start-up recovery's removals are counted too, without their size, and so are the database backups an
+  install pruned (`countPrunedBackups` reads the list `install-app.sh` leaves in
+  `<data dir>/self-update/pruned-backups`); local branches are not. The first sweep to finish looking is
+  the one-time sweep on update, and the report keeps what it removed apart (`firstSweep`): a sweep reads
+  `inFirstSweep` once and passes it to each removal it queues, which is counted after the look. It never calls
   `sweepWorktrees`, which on a running daemon could take a scratch worktree in use for an orphan
   (`decisions/2026-12-07-a-batch-whose-tasks-are-all-closed-is-abandoned.md`).

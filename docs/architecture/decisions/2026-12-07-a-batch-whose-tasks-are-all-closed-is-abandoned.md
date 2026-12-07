@@ -24,9 +24,25 @@ hours (`delivery/finished-work-sweep.ts`). It does three things.
    GitHub stops moving that head once the pull request merges or closes, so a branch someone pushed to after
    that stays, and so does its remote-tracking ref.
 
-What the sweep removes is counted in the app setting `cleanup.report`: each folder's size, measured before it
-goes, each branch, when it last looked and how many folders it left held. Settings › Capacity › Cleanup shows
-it. Start-up recovery's removals are not counted.
+What cleanup removes is counted in the app setting `cleanup.report`: each folder's size, measured before it
+goes, each branch on origin, when the sweep last looked and how many folders it left held. Settings › Capacity ›
+Cleanup shows it. Also counted:
+
+- **Start-up recovery's removals**, the finished batches' worktrees and the worktrees no batch names. Their
+  size is not measured, so they add to the count and not to the space, except a copy's worktree, which is
+  retired in a job and measured there.
+- **The database backups an install pruned.** `install-app.sh` appends each one's size and path to
+  `<data dir>/self-update/pruned-backups`; the daemon counts the list at its next start and removes it.
+
+Local branches that cleanup deletes are not counted.
+
+**The first cleanup is the one-time sweep on update.** No extra sweep runs: the first sweep ever to finish
+looking is the one that meets what was left over from before 10db swept by itself, and it runs after the first
+pull request watch round of the update's first start. The report keeps what it removed apart
+(`CleanupReport.firstSweep`): everything counted until that sweep has looked (recovery's removals and the
+install's pruned backups at that start) and the removals it queued, whenever they finish. A sweep that stops
+before it has looked leaves the next one to be the first. Settings shows it as First Cleanup, beside the
+running total.
 
 Abandoning here is the same abandon the builder uses: the branch's tip is kept at
 `refs/10db/abandoned/<batch>`, and what only the worktree holds is saved under the kept folder and checked
@@ -49,6 +65,12 @@ folder every two minutes.
 Turned down: taking the lease from the remote-tracking ref `origin/<branch>`. Any fetch, the builder's own or
 10db's, moves it to whatever origin holds, so after a teammate's push and a fetch it would name their commit and
 the delete would take it from origin and from this Mac.
+
+Turned down: measuring each folder before start-up recovery removes it. Recovery removes them in line, so `du`
+on each would hold every start, and recovery looks again at folders it then keeps.
+
+Turned down: a one-time sweep that deletes folders under the worktree root that no batch names and git does
+not list. Nothing says whether such a folder holds work, and there is no git to compare it with.
 
 Turned down: running the start-up orphan sweep on the same timer. On a running daemon, a pass's scratch gate or
 a teardown's scratch worktree is locked with a batch id that no batch's path matches, so it would look like an

@@ -313,6 +313,7 @@ import {
   settleLeftOutByReviewCards,
   runSecondReviews,
   closeGoneMergedWorktreeCards,
+  countPrunedBackups,
   createFinishedWorkSweep,
   createHandMadeFolderLook,
   removeMergedBranches,
@@ -3707,6 +3708,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   outageBreaker.restore();
   // A move back that came due reads the pauses.
   moveBack.restore();
+  // Where the install scripts and the daemon leave each other files.
+  const selfUpdateDir = join(opts.dataDir, 'self-update');
+  // The backups the install that started this daemon pruned are part of what cleanup removed. A list
+  // that can't be counted is tried at the next start.
+  try {
+    countPrunedBackups(delivery, selfUpdateDir);
+  } catch (error) {
+    logger.warn({ err: error }, 'pruned backups not counted');
+  }
   await recoverBatches({
     folderHold,
     state,
@@ -4700,7 +4710,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         ? null
         : createScriptInstaller({
             releaseDir: build.releaseDir,
-            workDir: join(opts.dataDir, 'self-update'),
+            workDir: selfUpdateDir,
             dataDir: opts.dataDir,
             gh: ghBin,
             env: () => delivery.networkEnv(),

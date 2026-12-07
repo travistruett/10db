@@ -579,8 +579,12 @@ stamp_days_before() {
 # named by hand are never removed and don't count. It keeps the newest $backups_kept and any from
 # the last $backups_kept_days days, counted from this install's stamp; this install's own backup
 # always stays. When the cutoff can't be worked out, it keeps the recent ones by count alone.
+# Each one removed is added to <data dir>/self-update/pruned-backups as "<KiB><tab><path>", the size
+# empty when du can't say; 10db counts the list in Settings › Capacity › Cleanup at its next start
+# and removes it (PRUNED_BACKUPS_FILE in apps/daemon/src/delivery/cleanup-report.ts).
 prune_backups() {
-  local prefix path name cutoff="" newest_first="" count=0 removed=""
+  local prefix path name kib cutoff="" newest_first="" count=0 removed=""
+  local pruned_list="$data_dir/self-update/pruned-backups"
   prefix="$(dirname "$data_dir")/$(basename "$data_dir")-backup-"
   cutoff="$(stamp_days_before "$stamp" "$backups_kept_days")" && is_stamp "$cutoff" || cutoff="$stamp"
   for path in "$prefix"*; do
@@ -592,7 +596,12 @@ prune_backups() {
     name="${path#"$prefix"}"
     count=$((count + 1))
     [ "$count" -gt "$backups_kept" ] && [ "$path" != "$backup_dir" ] && [[ ! "$name" > "$cutoff" ]] || continue
-    rm -rf "$path" && removed="$removed $(basename "$path")"
+    kib="$(du -sk "$path" 2> /dev/null | cut -f1)" && [[ "$kib" =~ ^[0-9]+$ ]] || kib=""
+    rm -rf "$path" || continue
+    removed="$removed $(basename "$path")"
+    # The list is only for the count: an install never fails for it.
+    mkdir -p "$(dirname "$pruned_list")" 2> /dev/null \
+      && printf '%s\t%s\n' "$kib" "$path" >> "$pruned_list" 2> /dev/null || true
   done <<< "$newest_first"
   [ -z "$removed" ] || echo "  Removed older database backups, keeping the newest $backups_kept and any from the last $backups_kept_days days:$removed"
 }

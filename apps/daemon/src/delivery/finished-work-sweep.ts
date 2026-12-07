@@ -31,7 +31,7 @@ import { keptWorktreeKey, WorktreeChoice } from './cards';
 import type { DeliveryContext } from './context';
 import { retireCopy } from './copy-retire';
 import { jobKey, JobQueue } from './jobs';
-import { countWorktreeRemoval, recordCleanup } from './cleanup-report';
+import { countWorktreeRemoval, inFirstSweep, recordCleanup } from './cleanup-report';
 import { removePushedBranches } from './pushed-branches';
 import { FINISHED, retireWorktree } from './worktree-cleanup';
 
@@ -99,6 +99,7 @@ function keptByBuilder(db: DbReader, batch: BatchDto): boolean {
 function abandonDropped(
   ctx: DeliveryContext,
   abandon: (batchId: BatchId, reason: string) => unknown,
+  first: boolean,
   signal: AbortSignal,
 ): Set<BatchId> {
   const db = ctx.state.db;
@@ -107,7 +108,7 @@ function abandonDropped(
     if (stopped(signal)) break;
     try {
       if (!isDropped(db, batch)) continue;
-      countWorktreeRemoval(ctx, batch, () => abandon(batch.id, CLOSED_REASON));
+      countWorktreeRemoval(ctx, batch, first, () => abandon(batch.id, CLOSED_REASON));
       abandoned.add(batch.id);
       for (const run of listWorkstreamPlaces(db, { batchId: batch.id }))
         ctx.inbox.cancelForWorkstream(run.id);
@@ -122,7 +123,11 @@ function abandonDropped(
 }
 
 /** Queues another removal for each finished batch that still holds its worktree. */
-function retryRemovals(ctx: DeliveryContext, except: ReadonlySet<BatchId>): Set<BatchId> {
+function retryRemovals(
+  ctx: DeliveryContext,
+  except: ReadonlySet<BatchId>,
+  first: boolean,
+): Set<BatchId> {
   const db = ctx.state.db;
   const queued = new Set<BatchId>();
   const carded = batchesWithOpenCards(db);
@@ -136,7 +141,7 @@ function retryRemovals(ctx: DeliveryContext, except: ReadonlySet<BatchId>): Set<
       if (listWorkstreamPlaces(db, { batchId: batch.id, states: LANE_STATES }).length > 0) continue;
       const copy = local !== null || getPullRequestCopy(db, batch.id) !== null;
       queued.add(batch.id);
-      countWorktreeRemoval(ctx, batch, () => {
+      countWorktreeRemoval(ctx, batch, first, () => {
         ctx.jobs.run(jobKey(batch, JobQueue.Ship), async (signal) => {
           try {
             if (copy) await retireCopy(ctx, batch.id, signal);
@@ -162,6 +167,9 @@ function retryRemovals(ctx: DeliveryContext, except: ReadonlySet<BatchId>): Set<
  * again to remove each finished batch's worktree, queues the sweep of ended runs' branches, and
  * deletes from origin the branches of pull requests that merged or closed (`removePushedBranches`). It
  * never sweeps worktrees no batch names, which at this time may be scratch ones in use.
+ *
+ * The first sweep ever to finish looking is the first cleanup: it clears what was left over before
+ * 10db swept by itself, and the report keeps what it removed apart (`CleanupReport.firstSweep`).
  */
 export function createFinishedWorkSweep(
   ctx: DeliveryContext,
@@ -172,9 +180,11 @@ export function createFinishedWorkSweep(
     const now = ctx.clock.now().getTime();
     if (now - lastAt < SWEEP_EVERY_MS || stopped(signal)) return;
     const db = ctx.state.db;
-    const abandoned = abandonDropped(ctx, (id, reason) => deps.abandon(id, reason), signal);
+    // Read once: the removals queued below are counted after this sweep has looked.
+    const first = inFirstSweep(db);
+    const abandoned = abandonDropped(ctx, (id, reason) => deps.abandon(id, reason), first, signal);
     if (stopped(signal)) return;
-    const retried = retryRemovals(ctx, abandoned);
+    const retried = retryRemovals(ctx, abandoned, first);
     for (const project of listActiveProjects(db)) queueLaneBranchSweep(ctx, project.id);
     // Set before the network work below, so a slow origin never starts a second sweep.
     lastAt = now;
@@ -183,10 +193,11 @@ export function createFinishedWorkSweep(
     recordCleanup(
       ctx,
       branches.map((name) => ({ kind: CleanupKind.PushedBranch, name, bytes: null })),
-      { held: held.length },
+      { held: held.length, first },
     );
     ctx.logger.info(
       {
+        first,
         abandoned: abandoned.size,
         retried: retried.size,
         pushedBranchesDeleted: branches.length,

@@ -20,11 +20,21 @@ function spaceText(bytes: number): string {
 const KIND_LABEL: Readonly<Record<CleanupKind, string>> = {
   [CleanupKind.Worktree]: 'Folder',
   [CleanupKind.PushedBranch]: 'Branch on GitHub',
+  [CleanupKind.Backup]: 'Backup',
 };
 
-function freedLine(report: CleanupReport): string {
-  const count = report.removedCount === 1 ? '1 item' : `${String(report.removedCount)} items`;
-  return `${spaceText(report.bytesFreed)} freed · ${count} removed`;
+function freedLine(of: Pick<CleanupReport, 'bytesFreed' | 'removedCount'>): string {
+  const count = of.removedCount === 1 ? '1 item' : `${String(of.removedCount)} items`;
+  return `${spaceText(of.bytesFreed)} freed · ${count} removed`;
+}
+
+/** What the first cleanup cleared: the leftovers from before 10db cleaned up by itself. */
+function firstLine(first: CleanupReport['firstSweep'], now: number): string {
+  if (first.finishedAt === null)
+    return first.removedCount === 0
+      ? 'Not run yet; it runs soon after 10db starts.'
+      : `${freedLine(first)} so far`;
+  return `${freedLine(first)} · ${fromNow(first.finishedAt, now)}`;
 }
 
 function lookLine(report: CleanupReport, now: number): string {
@@ -53,8 +63,9 @@ function RemovedRow({ item, now }: { readonly item: CleanupItem; readonly now: n
 /**
  * Settings › Capacity › Cleanup (`GET /settings/cleanup`): what the cleanup of finished work removed.
  * Every 6 hours 10db removes the worktree folders of batches that landed or were dropped and the
- * branches on GitHub whose pull request merged or closed; this card shows the space it freed, when it
- * last looked, how many folders it left in use, and the newest removals.
+ * branches on GitHub whose pull request merged or closed; this card shows the space it freed, what the
+ * first cleanup cleared of that, when it last looked, how many folders it left in use, and the newest
+ * removals, which include the database backups an install pruned.
  */
 export function CleanupCard() {
   const query = useCleanupReport();
@@ -63,7 +74,7 @@ export function CleanupCard() {
   return (
     <SettingsCard
       title="Cleanup"
-      description="Folders and branches of finished work that 10db removed."
+      description="Folders and branches of finished work, and old database backups, that 10db removed."
     >
       <SettingRow
         stacked
@@ -84,6 +95,22 @@ export function CleanupCard() {
       >
         {null}
       </SettingRow>
+      {report === undefined ? null : (
+        <SettingRow
+          stacked
+          label="First Cleanup"
+          description={firstLine(report.firstSweep, now)}
+          help={
+            <HelpText>
+              What 10db cleared the first time it cleaned up, after the update that added cleanup:
+              the folders, branches and old database backups left over from before. It is part of
+              Space Freed.
+            </HelpText>
+          }
+        >
+          {null}
+        </SettingRow>
+      )}
       {report === undefined ? null : (
         <SettingRow stacked label="Last Look" description={lookLine(report, now)}>
           {null}
