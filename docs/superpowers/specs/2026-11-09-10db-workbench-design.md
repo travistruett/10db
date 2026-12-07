@@ -552,7 +552,7 @@ Off Now are signed off first, in the order the modal lists them, before anything
   A later pass that takes the task puts the kept work back file by file: a file still exactly as step 4 left
   it takes the kept version; any other is merged three ways, the commit it was kept on as the base, the file
   on disk as one side and the kept version as the other (`merge-tree` with a named base, as a revert uses it,
-  `apps/daemon/src/git/git.ts:1597`); a file that does not merge cleanly is left and named on the thread.
+  `apps/daemon/src/git/git.ts:1597`). It goes back whole or not at all: when a file does not merge cleanly, no file is written, the work stays saved at its ref, and the thread names the file (`decisions/2026-12-07-saved-work-goes-back-whole-or-not-at-all.md`).
 - **Unowned edits** (W10): files that differ from the pass's branch and that no task of the pass owns are
   listed, dirt from before the pass marked as such. For each, the builder places it in a signed-off task (it
   lands as one more commit naming that task) or leaves it out (it stays uncommitted in the folder).
