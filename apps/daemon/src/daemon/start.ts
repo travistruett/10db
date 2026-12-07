@@ -34,6 +34,7 @@ import {
   RoutedBy,
   AgentSkillNotInstallable,
   isTerminal,
+  harnessRule,
   requireProjectHarness,
   WorkstreamId,
   WorkstreamState,
@@ -2871,6 +2872,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     if (ran === undefined)
       throw new ConflictError("This chat's conversation has no session on record to continue");
     const row = getAccountRow(db, ran.accountId);
+    // Archiving removes the account's Keychain item, so a terminal on it would fail without saying why.
+    if (row.archived)
+      throw new ConflictError(`${row.label} is archived, so this chat can't open in a terminal`);
+    const rule = harnessRule(row.kind, ran.provider);
+    if (!rule.allowed) throw new ConflictError(rule.why);
     const onThread: ProjectDto = {
       ...project,
       accountId: row.id,

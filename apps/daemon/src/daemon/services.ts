@@ -74,6 +74,7 @@ import {
   type EvalSwitchBody,
   NewEvalOrigin,
   type NewEvalBody,
+  requireProjectHarness,
   signInHarnessOf,
 } from '@10db/contracts';
 import {
@@ -1590,12 +1591,18 @@ export function createServices(deps: {
     modelPicks: (accountId, rigor, projectId) => {
       const account = liveAccount(db, accountId);
       // A missing project is a 404, not the global playbook.
-      if (projectId !== undefined) getProject(db, projectId);
+      const project = projectId === undefined ? null : getProject(db, projectId);
       return {
         accountId,
         picks: rolePicks(
           {
-            ...routingInputs(db, { accountId, harness: signInHarnessOf(account.kind) }),
+            ...routingInputs(db, {
+              accountId,
+              harness:
+                project === null
+                  ? signInHarnessOf(account.kind)
+                  : requireProjectHarness(project, account),
+            }),
             playbook: playbookInputs(db, projectId ?? null).playbook,
           },
           rigor,

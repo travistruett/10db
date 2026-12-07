@@ -24,3 +24,4 @@ window, Hand Back.
 - A paired device never opens an app on this Mac's screen: the route passes `copyOnly` for a `device`
   principal, and its open (or Again) behaves as `TerminalApp.Copy` whatever Settings › Sessions says.
 - With no sandbox runtime (`start.ts`) a terminal still opens, without the chat's servers, plugins or instructions, and a note says so (the preview names it too, through the `setupNotes` dep). Each note is cut at 800 characters without splitting a surrogate pair (`note-cap.ts`), since a long list of skills left out would fill the popover.
+- The terminal runs on the account and harness of the newest session row that ran the conversation's thread (`takeoverSource` in `start.ts`), never the project's current pair. It refuses an archived account, a pair `HARNESS_RULES` now refuses (with the rule's reason) and a thread with no session row, before any launch.
