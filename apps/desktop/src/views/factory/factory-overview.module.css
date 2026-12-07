@@ -76,6 +76,15 @@
   grid-column: 1 / 4;
 }
 
+/* A task line's title and the mark beside it: the title gives up room first, the mark stays whole. */
+.lineTitleCell {
+  grid-column: 1 / 4;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .lineProgress {
   grid-column: 4;
 }

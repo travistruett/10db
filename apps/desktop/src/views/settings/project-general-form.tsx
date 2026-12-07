@@ -8,6 +8,7 @@ import {
   SegmentedControl,
   Select,
   Stack,
+  Switch,
   TagsInput,
   Text,
   TextInput,
@@ -54,6 +55,8 @@ export function ProjectGeneralForm({
     'generatedPaths',
     'regenerateCommand',
     'maxLanes',
+    'autoStart',
+    'autoStartPerDay',
     'handoffPct',
     'nudgePct',
     'humanWaitMinutes',
@@ -345,6 +348,31 @@ export function ProjectGeneralForm({
             error={errors.maxLanes}
             onChange={(v) => {
               set({ maxLanes: asNumber(v) });
+            }}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Auto-start"
+          description="Starts the top Ready task when a lane is free and nothing is queued."
+          help="Takes tasks in Board order, risky kinds included. It passes over Icebox, Backlog, a task that has run before and one it can't start yet. Turning it off stops new starts and leaves running tasks alone."
+        >
+          <Switch
+            aria-label="Auto-start"
+            checked={values.autoStart}
+            onChange={(e) => {
+              set({ autoStart: e.currentTarget.checked });
+            }}
+          />
+        </SettingRow>
+        <SettingRow label="Tasks a Day" description="The most tasks Auto-start starts in one day.">
+          <NumberInput
+            aria-label="Tasks a Day"
+            min={1}
+            allowDecimal={false}
+            value={values.autoStartPerDay}
+            error={errors.autoStartPerDay}
+            onChange={(v) => {
+              set({ autoStartPerDay: asNumber(v) });
             }}
           />
         </SettingRow>

@@ -1168,7 +1168,7 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await page.goto('/board');
   await expect(page.getByRole('button', { name: /^Project: sessions-radar/ })).toBeVisible();
   await page
-    .getByRole('navigation', { name: 'Sections' })
+    .getByRole('navigation', { name: 'Sections', exact: true })
     .getByRole('link', { name: 'Radar' })
     .click();
   await expect(page).toHaveURL(/\/radar/);

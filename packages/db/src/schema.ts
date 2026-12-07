@@ -380,6 +380,10 @@ export const projects = sqliteTable('projects', {
   autoCeilingShare: real('auto_ceiling_share').notNull().default(0.1),
   /** Sessions of 10db's own work a day, on a plan that reported no share, before new ones wait. */
   autoCeilingSessions: integer('auto_ceiling_sessions').notNull().default(20),
+  /** A free lane starts the top Ready task on its own. */
+  autoStart: integer('auto_start', { mode: 'boolean' }).notNull().default(false),
+  /** The most tasks the lane pull starts in a day. */
+  autoStartPerDay: integer('auto_start_per_day').notNull().default(10),
   delivery: text('delivery').$type<Delivery>().notNull().default('local'),
   baseBranch: text('base_branch').notNull().default('main'),
   /** What a finished task's pull request does unless its task says otherwise. */
@@ -896,6 +900,8 @@ export const workstreams = sqliteTable(
      * turning the loop off later never changes how a run already made finishes.
      */
     loop: integer('loop', { mode: 'boolean' }).notNull().default(false),
+    /** When Auto-start's lane pull started the run; null for a run anything else started. */
+    pulledAt: text('pulled_at'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

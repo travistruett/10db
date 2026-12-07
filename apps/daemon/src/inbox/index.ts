@@ -15,6 +15,7 @@ export {
   type AutoCeilingCards,
   type WaitingRun,
 } from './auto-ceiling-card';
+export { createAutoStartCards, type AutoStartCards } from './auto-start-card';
 export { createGuardrailAnswers } from './guardrail-revert';
 export {
   guardrailDiffOf,

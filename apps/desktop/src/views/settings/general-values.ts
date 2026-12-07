@@ -82,6 +82,10 @@ export interface GeneralValues {
   /** Rebuilds the generated paths after a merge; '' means none, which paths can't be saved without. */
   readonly regenerateCommand: string;
   readonly maxLanes: number | '';
+  /** Whether a free lane starts the top Ready task by itself. */
+  readonly autoStart: boolean;
+  /** Tasks a day Auto-start may start. */
+  readonly autoStartPerDay: number | '';
   readonly handoffPct: number | '';
   readonly nudgePct: number | '';
   readonly humanWaitMinutes: number | '';
@@ -190,6 +194,8 @@ export function generalValues(project: ProjectDto): GeneralValues {
     generatedPaths: project.generatedPaths,
     regenerateCommand: project.regenerateCommand ?? '',
     maxLanes: project.maxLanes,
+    autoStart: project.autoStart,
+    autoStartPerDay: project.autoStartPerDay,
     handoffPct: project.handoffPct,
     nudgePct: project.nudgePct,
     humanWaitMinutes: project.humanWaitMinutes,
@@ -299,6 +305,12 @@ export function checkGeneral(
   else if (checkedGenerated.names.length === 0 && regenerateCommand !== '')
     errors.generatedPaths = REGENERATE_NEEDS_PATHS;
   if (values.maxLanes === '') errors.maxLanes = 'Enter the lane cap';
+  if (
+    values.autoStartPerDay === '' ||
+    !Number.isInteger(values.autoStartPerDay) ||
+    values.autoStartPerDay < 1
+  )
+    errors.autoStartPerDay = 'Enter a whole number of tasks, at least 1';
   if (values.handoffPct === '') errors.handoffPct = 'Enter the handoff percentage';
   if (values.nudgePct === '') errors.nudgePct = 'Enter the nudge percentage';
   else if (values.handoffPct !== '' && values.nudgePct <= values.handoffPct)
@@ -377,6 +389,9 @@ export function checkGeneral(
   }
   if (values.maxLanes !== '' && values.maxLanes !== project.maxLanes)
     patch.maxLanes = values.maxLanes;
+  if (values.autoStart !== project.autoStart) patch.autoStart = values.autoStart;
+  if (values.autoStartPerDay !== '' && values.autoStartPerDay !== project.autoStartPerDay)
+    patch.autoStartPerDay = values.autoStartPerDay;
   if (values.handoffPct !== '' && values.handoffPct !== project.handoffPct)
     patch.handoffPct = values.handoffPct;
   if (values.nudgePct !== '' && values.nudgePct !== project.nudgePct)

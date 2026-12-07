@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "61ae6d67-4e4a-457f-b111-9c1f400dcb6f",
+  "id": "a3045d9e-8483-455c-9cc9-2c63fcc62808",
   "prevId": "1d7e4073-b74f-4907-950b-ba9e9d83cd88",
   "tables": {
     "aa_models": {
@@ -872,13 +872,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "ci_fix_kind": {
-          "name": "ci_fix_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "ci_stopped": {
           "name": "ci_stopped",
           "type": "text",
@@ -928,8 +921,7 @@
           "name": "batches_ci_fix_idx",
           "columns": [
             "ci_fix_of",
-            "ci_fix_head",
-            "ci_fix_kind"
+            "ci_fix_head"
           ],
           "isUnique": true,
           "where": "ci_fix_of IS NOT NULL AND ci_fix_head IS NOT NULL"
@@ -7578,6 +7570,22 @@
           "notNull": true,
           "autoincrement": false,
           "default": 20
+        },
+        "auto_start": {
+          "name": "auto_start",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "auto_start_per_day": {
+          "name": "auto_start_per_day",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 10
         },
         "delivery": {
           "name": "delivery",
@@ -14799,6 +14807,13 @@
           "notNull": true,
           "autoincrement": false,
           "default": false
+        },
+        "pulled_at": {
+          "name": "pulled_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         },
         "created_at": {
           "name": "created_at",
