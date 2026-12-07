@@ -7,7 +7,7 @@ import {
 import { ActionIcon, Menu } from '@mantine/core';
 import { IconDots } from '@tabler/icons-react';
 import { notifications } from '@mantine/notifications';
-import { useNavigate } from '@tanstack/react-router';
+import { useLocation, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useArchiveRun } from '../../daemon/radar-queries';
 import { useTopicNames } from '../../daemon/radar-topic-queries';
@@ -68,6 +68,7 @@ export function RunRowMenu({
   readonly onPicked: () => void;
 }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const archive = useArchiveRun(run.id);
   const topicNames = useTopicNames();
   const [renaming, setRenaming] = useState(false);
@@ -113,7 +114,14 @@ export function RunRowMenu({
           <Menu.Item
             disabled={archive.isPending}
             onClick={() => {
-              archive.mutate(true, { onError: failed('Couldn’t archive the report') });
+              archive.mutate(true, {
+                // Archiving the report that is open sends the page Home, as its own ⋯ does.
+                onSuccess: () => {
+                  if (location.pathname === `/radar/runs/${run.id}`)
+                    void navigate({ to: '/radar' });
+                },
+                onError: failed('Couldn’t archive the report'),
+              });
             }}
           >
             <MenuItemText label="Archive" hint={ARCHIVE_HINT} />

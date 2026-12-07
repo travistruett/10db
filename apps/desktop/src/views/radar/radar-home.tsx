@@ -8,7 +8,7 @@ import { GuideLink } from '../../shell/page-intro';
 import { usePageGuide } from '../../shell/page-guide';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { TitleRow } from '../../shell/title-row';
-import { startingChecked, type CheckedAgainst } from './check-against';
+import { ALL_PROJECTS, startingChecked, type CheckedAgainst } from './check-against';
 import { RADAR_GUIDE, RadarGuide } from './radar-guide';
 import { HomeReports, homeReports } from './report-lists';
 import { ResearchBox } from './research-box';
@@ -65,6 +65,13 @@ export function RadarHome({
     field.current?.focus();
     dropIdeaBox();
   }, []);
+  // New Topic and Ideas follow this page's project picker: one project picked is that project, All projects is all
+  // of them, and several picked fall back to the rail's.
+  const picks = checked.filter((value) => value !== ALL_PROJECTS);
+  const onlyPick = picks.length === 1 ? projects.find((p) => p.id === picks[0]) : undefined;
+  const newTopicProject: ProjectId | null = checked.includes(ALL_PROJECTS)
+    ? null
+    : (onlyPick?.id ?? railProject);
   const all = runs.data ?? [];
   const loaded = runs.data !== undefined && topics !== undefined;
   return (
@@ -133,7 +140,7 @@ export function RadarHome({
         onClose={() => {
           setCreating(false);
         }}
-        project={railProject}
+        project={newTopicProject}
       />
       <RadarGuide guide={guide} />
     </Container>

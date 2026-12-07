@@ -65,7 +65,10 @@ export function WorkBar({
   const command = state?.askedFor === FirstChangeKind.Command;
   const last = command ? null : (state?.lastChoice ?? null);
   // The filled button is the offered answer; with no earlier answer, a new branch is, unless only the checkout can run it.
-  const offered = command ? WorkPlace.Here : (last ?? WorkPlace.Branch);
+  // Until the work state is read nothing is offered: its command flag decides the default, and a default drawn first
+  // would flip.
+  const offered =
+    state === undefined ? null : command ? WorkPlace.Here : (last ?? WorkPlace.Branch);
   const hereWords = 'Your Checkout';
   const branchWords = 'A New Branch';
   useEffect(() => {
@@ -125,9 +128,11 @@ export function WorkBar({
       <Text size="sm">
         <WaitingDot />
         <b>
-          {command
-            ? `${agentLabel} wants to run a command outside its sandbox.`
-            : `${agentLabel} is about to start changing files.`}
+          {state === undefined
+            ? `${agentLabel} needs a place to work.`
+            : command
+              ? `${agentLabel} wants to run a command outside its sandbox.`
+              : `${agentLabel} is about to start changing files.`}
         </b>{' '}
         Where should this work happen?
       </Text>
