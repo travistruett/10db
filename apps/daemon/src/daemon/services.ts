@@ -105,7 +105,6 @@ import {
   humanTouchDays,
   inboxCardTypes,
   watchpointCost,
-  watchpointStats,
   rigorFigures,
   acceptanceFigures,
   findAccountRow,
@@ -1353,10 +1352,9 @@ export function createServices(deps: {
         coverageSubjects(yours),
       );
     },
-    watchpointCost: () => watchpointCost(db, deps.clock.now()),
-    watchpointStats: (projectId) => {
-      getProject(db, projectId);
-      return watchpointStats(db, projectId, deps.clock.now());
+    watchpointCost: (projectId) => {
+      if (projectId !== null) getProject(db, projectId);
+      return watchpointCost(db, deps.clock.now(), projectId ?? undefined);
     },
     keepAwake: () => deps.keepAwake.status(),
     setKeepAwake: (mode) => deps.keepAwake.setMode(mode),

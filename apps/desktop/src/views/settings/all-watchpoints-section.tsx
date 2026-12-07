@@ -173,7 +173,7 @@ export function AllWatchpointsSection() {
   const yours = useYourWatchpoints();
   const set = useSetYourWatchpoints();
   const countFor = coverageLookup(useWatchpointCoverage(null));
-  const costs = useWatchpointCost().data;
+  const costs = useWatchpointCost(null).data;
   const added = useJustAdded();
   const edit = useWatchpointEditing<Watchpoint>((w) => w.label);
   const [removing, setRemoving] = useState<Watchpoint | null>(null);
@@ -306,7 +306,7 @@ export function AllWatchpointsSection() {
           coverage={edit.editing === null ? undefined : countFor(edit.editing.key)}
           takenKeys={new Set(list.map((w) => w.key))}
           saving={set.isPending}
-          problem={edit.problem}
+          problem={removing === null ? edit.problem : null}
           onDirty={edit.setDirty}
           onSave={(next) => {
             void save(withItem(list, next), edit.close);

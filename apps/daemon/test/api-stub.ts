@@ -113,7 +113,6 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     projectWatchpoints: () => ({ effective: [], entries: [] }),
     setProjectWatchpoints: none,
     watchpointHits: none,
-    watchpointStats: () => [],
     watchpointCost: () => [],
     watchpointCoverage: () => Promise.resolve([]),
     yourWatchpointCoverage: () => Promise.resolve([]),
