@@ -3,7 +3,6 @@ import {
   WatchpointCostDto,
   WatchpointCoverageDto,
   WatchpointHitsDto,
-  WatchpointStatsDto,
   YourWatchpoints,
   type ProjectId,
   type ProjectWatchpoints,
@@ -95,19 +94,6 @@ export function useWatchpointHits(id: WorkstreamId | undefined) {
               await client.workstreams[':id']['watchpoint-hits'].$get({ param: { id } }),
               WatchpointHitsDto,
             ),
-  });
-}
-
-/** Each watchpoint's last 30 days in the project: the tasks it hit and the Look cards it raised. */
-export function useWatchpointStats(projectId: ProjectId) {
-  const { client } = useDaemon();
-  return useQuery({
-    queryKey: watchpointKeys.stats(projectId),
-    queryFn: async () =>
-      readJson(
-        await client.projects[':projectId'].watchpoints.stats.$get({ param: { projectId } }),
-        z.array(WatchpointStatsDto),
-      ),
   });
 }
 
