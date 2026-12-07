@@ -1,22 +1,46 @@
-/* A report item's row: its tag, its title on up to two lines and its size, outcome or reason, a hairline between rows. */
+/* A report's items under section headers: a header per verdict, rows indented beneath it, filtered rows folded
+   behind one footer. Hairlines sit above every part but the first. */
+.list > * + *,
+.list section > * + * {
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 6px;
+  font-size: 12px;
+  color: var(--mantine-color-dimmed);
+  background: light-dark(var(--mantine-color-gray-0), rgba(255, 255, 255, 0.02));
+}
+
+.name {
+  font-weight: 600;
+  color: var(--mantine-color-bright);
+}
+
+.dot {
+  flex: none;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
 .row {
   display: flex;
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 48px;
-  padding: 8px 12px 8px 16px;
+  min-height: 44px;
+  padding: 8px 12px 8px 30px;
   border: 0;
-  border-bottom: 1px solid var(--mantine-color-default-border);
   background: transparent;
   color: var(--mantine-color-text);
   text-align: left;
   cursor: pointer;
   font: inherit;
-}
-
-.row:last-child {
-  border-bottom: 0;
 }
 
 .row:hover {
@@ -32,11 +56,6 @@
   background: var(--tendb-color-panel);
 }
 
-.tag {
-  flex: none;
-  width: 72px;
-}
-
 .title {
   flex: 1;
   min-width: 0;
@@ -45,8 +64,11 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   font-size: var(--mantine-font-size-sm);
-  font-weight: 500;
   line-height: 1.4;
+}
+
+.row[data-primary] .title {
+  font-weight: 500;
   color: var(--mantine-color-bright);
 }
 
@@ -72,5 +94,39 @@
   flex: none;
   display: grid;
   place-items: center;
+  color: var(--mantine-color-dimmed);
+}
+
+.footer {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  padding: 9px 14px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.footer:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.footer:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--mantine-color-anchor);
+}
+
+.summary {
   color: var(--mantine-color-dimmed);
 }
