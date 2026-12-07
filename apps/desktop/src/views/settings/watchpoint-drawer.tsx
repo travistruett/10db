@@ -1,4 +1,5 @@
 import {
+  hasChangeClassifier,
   JudgeDecision,
   MAX_WATCHPOINT_QUESTION_LENGTH,
   Watchpoint,
@@ -13,19 +14,23 @@ import {
   Alert,
   Button,
   Code,
+  Box,
   Group,
   Input,
   Stack,
+  Switch,
   TagsInput,
   Text,
   Textarea,
   TextInput,
+  Tooltip,
 } from '@mantine/core';
+import { IconInfoCircle } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { useJudgeStatus } from '../../daemon/judge-queries';
 import { SurfaceDrawer } from '../../shell/surface-drawer';
 import { rungOf } from './watchpoint-ladder';
-import { LoudnessControl } from './watchpoint-loudness';
+import { Fader, FaderLevel, FaderNames } from './watchpoint-fader';
 import { lines } from './list-drafts';
 import { PathMeanings } from './table-cells';
 import { keyFor } from './watchpoint-lists';
@@ -39,6 +44,7 @@ interface Draft {
   readonly guidance: string;
   readonly knowledge: string[];
   readonly loudness: WatchpointLoudness;
+  readonly cardOnlyOnRisky: boolean;
 }
 
 const EMPTY: Draft = {
@@ -50,6 +56,7 @@ const EMPTY: Draft = {
   guidance: '',
   knowledge: [],
   loudness: WatchpointLoudness.Show,
+  cardOnlyOnRisky: false,
 };
 
 /** Why a watchpoint's question isn't asked now, or null while it is. */
@@ -72,6 +79,7 @@ function draftOf(watchpoint: WatchpointValue): Draft {
     guidance: watchpoint.guidance,
     knowledge: watchpoint.knowledge,
     loudness: watchpoint.loudness,
+    cardOnlyOnRisky: watchpoint.cardOnlyOnRisky,
   };
 }
 
@@ -133,6 +141,8 @@ export function WatchpointDrawer({
   problem,
   note,
   onUseDefault,
+  onRemove,
+  offUnavailable,
   onSave,
   onClose,
   onDirty,
@@ -148,6 +158,10 @@ export function WatchpointDrawer({
   readonly note?: string;
   /** Drops the project's copy, so the watchpoint follows All Projects again; given only for a copy. */
   readonly onUseDefault?: () => void;
+  /** Asks to remove the watchpoint; given only for one the page can remove. */
+  readonly onRemove?: () => void;
+  /** Why Off isn't a choice here, said in its stop's tooltip: Off is set from a row, in a project. */
+  readonly offUnavailable: string;
   readonly onSave: (next: WatchpointValue) => void;
   readonly onClose: () => void;
   readonly onDirty: (dirty: boolean) => void;
@@ -173,6 +187,14 @@ export function WatchpointDrawer({
   };
   const unasked = whyUnasked(useJudgeStatus().data);
   const badPattern = lines(draft.lines).find((p) => !WatchpointLinePattern.safeParse(p).success);
+  // The option is for a watchpoint whose change can be told apart (a migration, a contract), and means nothing at Show.
+  const offersRisky =
+    draft.loudness !== WatchpointLoudness.Show &&
+    hasChangeClassifier({
+      key: watchpoint?.key ?? keyFor(draft.label, takenKeys),
+      starter: watchpoint?.starter ?? null,
+      globs: lines(draft.paths),
+    });
   const submit = () => {
     if (watchpoint !== null && !dirty) {
       onClose();
@@ -188,6 +210,8 @@ export function WatchpointDrawer({
       guidance: draft.guidance.trim(),
       knowledge: draft.knowledge,
       loudness: draft.loudness,
+      // A switch that isn't offered can't be left on.
+      cardOnlyOnRisky: offersRisky && draft.cardOnlyOnRisky,
       starter: watchpoint?.starter ?? null,
     });
     if (!parsed.success) {
@@ -212,6 +236,11 @@ export function WatchpointDrawer({
       closeOnClickOutside
       footer={
         <>
+          {onRemove === undefined || watchpoint === null ? null : (
+            <Button variant="subtle" color="red" mr="auto" onClick={onRemove}>
+              Remove Watchpoint
+            </Button>
+          )}
           <Button variant="default" onClick={onClose}>
             Cancel
           </Button>
@@ -240,6 +269,47 @@ export function WatchpointDrawer({
             )}
           </Group>
         )}
+        <Input.Wrapper label="When It Matches">
+          <Box w={300} mt={6}>
+            <Fader
+              width={300}
+              level={draft.loudness}
+              risky={offersRisky && draft.cardOnlyOnRisky}
+              ariaLabel="When the watchpoint matches"
+              offGets=""
+              unavailable={{ off: offUnavailable }}
+              onPick={(level) => {
+                if (level !== FaderLevel.Off) change({ loudness: level });
+              }}
+            />
+            <FaderNames />
+          </Box>
+          <Text size="xs" c="dimmed" mt="sm">
+            {rungOf(draft.loudness)?.gets}
+          </Text>
+        </Input.Wrapper>
+        {offersRisky ? (
+          <Switch
+            size="md"
+            label={
+              <Group gap="xs" component="span" wrap="nowrap">
+                Card only on risky changes
+                <Tooltip
+                  multiline
+                  w={260}
+                  label="Changes that only add, such as a new field or endpoint, go to Activity with no card."
+                >
+                  <IconInfoCircle size={16} aria-label="About card only on risky changes" />
+                </Tooltip>
+              </Group>
+            }
+            aria-label="Card only on risky changes"
+            checked={draft.cardOnlyOnRisky}
+            onChange={(e) => {
+              change({ cardOnlyOnRisky: e.currentTarget.checked });
+            }}
+          />
+        ) : null}
         <TextInput
           label="Name"
           aria-label="Watchpoint name"
@@ -329,20 +399,6 @@ export function WatchpointDrawer({
             change({ knowledge });
           }}
         />
-        <Input.Wrapper label="When It Matches">
-          <LoudnessControl
-            mt={6}
-            size="sm"
-            ariaLabel="When the watchpoint matches"
-            value={draft.loudness}
-            onChange={(loudness) => {
-              change({ loudness });
-            }}
-          />
-          <Text size="xs" c="dimmed" mt={6}>
-            {rungOf(draft.loudness)?.gets}
-          </Text>
-        </Input.Wrapper>
         {invalid ? (
           <Alert color="red" title="Check the watchpoint">
             {invalid}

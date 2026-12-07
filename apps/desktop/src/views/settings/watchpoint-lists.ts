@@ -100,13 +100,6 @@ export function isOffHere(row: ProjectRow): boolean {
   return row.entry !== null && isWatchpointOff(row.entry);
 }
 
-/** The row's When It Matches: Default, Off, or the loudness of the project's copy. */
-export function choiceOf(row: ProjectRow): ProjectChoice | WatchpointLoudness {
-  if (row.entry === null) return ProjectChoice.Default;
-  if (isWatchpointOff(row.entry)) return ProjectChoice.Off;
-  return row.entry.loudness;
-}
-
 /**
  * The project's entries after a When It Matches choice on one of the builder's: Default drops the project's
  * entry, Off writes an `off`, and a loudness keeps a copy at that loudness (the project's own copy, if it has one).
