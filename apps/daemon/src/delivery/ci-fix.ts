@@ -250,6 +250,10 @@ export async function startCiFix(input: {
       workspaceMode: 'worktree',
       ...(landing === undefined ? {} : { landing }),
     });
+    // A fix of this head made before the builder spent more attempts no longer counts, so it gives
+    // up its place as the head's one CI fix.
+    for (const earlier of ciFixesOf(w.tx, now))
+      if (earlier.ciFixHead === head) patchBatch(w, earlier.id, { ciFixKind: null });
     const batch = insertBatch(w, {
       id,
       projectId: project.id,

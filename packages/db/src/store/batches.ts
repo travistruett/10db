@@ -66,6 +66,8 @@ export interface BatchPatch {
   readonly prRequired?: RequiredChecksDto | null;
   readonly prMergeBlocked?: PullRequestMergeBlocked | null;
   readonly ciStopped?: CiStopped | null;
+  /** Null gives up the batch's place as its head's one fix of that kind. */
+  readonly ciFixKind?: FixBatchKind | null;
 }
 
 /** The pull request status a batch row holds; null until the watcher has read it once. */

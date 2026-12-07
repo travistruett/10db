@@ -49,6 +49,7 @@
 - `compose-stack-removal.ts`: `decisions/2026-12-02-a-finished-task-removes-the-compose-projects-its-lanes-started.md`.
 - `conflict-resolve.ts`: `decisions/2026-12-04-a-lane-resolves-a-pull-requests-conflict-before-any-card.md`; `conflict-resolve-end.ts` also `decisions/2026-12-07-a-force-push-past-a-failed-resolve-step-is-followed.md`.
 - `kept-worktree-branch.ts`: a kept worktree gives a resolve step or a fix batch's cut the branch, and the catch-up takes the root's back before `ensureWorktreeWhole`, which would replace a detached one (`decisions/2026-12-06-a-conflict-gets-its-session-after-a-ci-fix-and-from-a-kept-worktree.md`, `decisions/2026-12-07-a-finished-batchs-clean-kept-worktree-gives-up-the-pull-requests-branch.md`).
+- `ci-fix.ts`: after Spend More Attempts a head takes another CI fix, and the earlier ones of that head give up `ci_fix_kind` in the same write (`decisions/2026-12-07-spending-more-attempts-fixes-the-same-head-and-a-removal-keeps-a-detached-commit.md`).
 - `held-copy.ts`: when an ended fix's kept copy keeps the pull request's branch (it has uncommitted work, or can't be read), the conflict card names the files (`Git.conflictingPaths`, nothing checked out) and why the copy is still there. No session starts.
 - `landing-record.ts`: the `landing` evidence row, `decisions/2026-12-05-a-landing-records-its-commit-and-whether-its-own-check-was-green.md`.
 - `pr-landing.ts`: a merged PR's landing row, read until each run has one.

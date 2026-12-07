@@ -232,6 +232,27 @@ describe('stopping after fixes that did not help', () => {
     expect(h.cards().filter((c) => c.title.includes('CI'))).toEqual([]);
     expect(hasPendingNotice(root)).toBe(true);
   });
+
+  it('fixes the same head again once the builder spends more attempts', async () => {
+    const { batch: root } = await shipped(h);
+    h.gh.setJobLog('77', { kind: 'ready', log: 'boom\n' });
+    const w = watcher();
+    await failsAfterRerun(w, root.prUrl ?? '', () => begin(w), job('build', '76'), job('build'));
+    const first = h.only(fixBatches(root));
+    await finishFix(first);
+    await round(w);
+    const stop = clock.now().getTime();
+    await roundAt(w, stop, 30);
+
+    createCiStopAnswers(h.ctx)(h.only(outOfMovesCards()), { choice: 'Spend More Attempts' });
+    await new Promise((resolve) => setImmediate(resolve));
+    await round(w);
+
+    const fixes = fixBatches(root);
+    expect(fixes).toHaveLength(2);
+    expect(fixes.find((b) => b.id !== first.id)?.ciFixHead).toBe(first.ciFixHead);
+    expect(getBatch(h.store.db, root.id).ciStopped).toBeNull();
+  });
 });
 
 describe('the stop card’s Retry', () => {
