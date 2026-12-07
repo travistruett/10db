@@ -1338,9 +1338,23 @@ describe('a shipped pull request that conflicts with its base', () => {
     );
   });
 
-  it("names the conflicting files, and why 10db's own copy is still held, when the failed session's copy could not be removed", async () => {
+  it.each([
+    {
+      keptBy: 'its uncommitted file',
+      teardown: null,
+      says: ['uncommitted changes', 'notes.txt', 'offers Remove worktree'],
+      never: 'offers Retry',
+    },
+    {
+      keptBy: 'its failed teardown',
+      teardown: 'false',
+      says: ['teardown', 'offers Retry'],
+      never: 'Remove worktree',
+    },
+  ])("names the conflicting files, and why 10db's own copy is still held: $keptBy", async (row) => {
     const batch = await shippedWith('README.md', '# ours\n');
     const branch = batch.branch ?? '';
+    h.state.write((c) => patchProject(c, h.project.id, { copyTeardownCommand: row.teardown }));
     h.teammatePush('main', 'README.md', '# theirs\n');
     conflicts(batch);
     const fixes = (): BatchDto[] =>
@@ -1367,8 +1381,8 @@ describe('a shipped pull request that conflicts with its base', () => {
     expect(card.body).toContain('README.md');
     expect(card.body).toContain('src/other.ts');
     expect(card.body).toContain(copy);
-    expect(card.body).toContain('uncommitted changes');
-    expect(card.body).toContain('notes.txt');
+    for (const said of row.says) expect(card.body).toContain(said);
+    expect(card.body).not.toContain(row.never);
     expect(readFileSync(join(copy, 'notes.txt'), 'utf8')).toBe('half done\n');
     expect(fixes()).toHaveLength(1);
   });
