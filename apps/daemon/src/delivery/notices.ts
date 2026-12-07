@@ -919,16 +919,8 @@ export const waitingOnBaseNotice = (
 ): Notice => ({
   key: waitingOnBaseKey(head),
   tone: 'info',
-<<<<<<< 5b9b8de63006790defd0227b12bb8e01ac103572
   line: `Failing checks are not green on ${base} either; 10db started no fix and waits for ${base}`,
-  body: `${record.checks.map((c) => `"${c}"`).join(', ')} failed here and ${record.checks.length === 1 ? 'is' : 'are'} not green on ${base} (failing, cancelled or still running there), so 10db started no CI fix. When ${base} passes them, 10db merges ${base} into the pull request so its checks run again. If ${base} is still not green after an hour, 10db treats the failure as this pull request's own.`,
-||||||| 78005fd82
-  line: `Failing checks also fail on ${base}; 10db started no fix and waits for ${base}`,
-  body: `${record.checks.map((c) => `"${c}"`).join(', ')} fail on ${base} too, so the failure is not in this pull request and 10db started no CI fix. When ${base} passes them, 10db merges ${base} into the pull request so its checks run again. If ${base} is still failing after an hour, 10db treats the failure as this pull request's own.`,
-=======
-  line: `Failing checks also fail on ${base}; 10db started no fix and waits for ${base}`,
-  body: `${record.checks.map((c) => `"${c}"`).join(', ')} fail on ${base} too, so the failure is not in this pull request and 10db started no CI fix. When ${base} passes them, 10db merges ${base} into the pull request so its checks run again. If ${base} is still failing after an hour, 10db starts one fix task for ${base} that every waiting pull request shares.`,
->>>>>>> 1a400e52ff16e76d0e71341b9567a0740bb2d244
+  body: `${record.checks.map((c) => `"${c}"`).join(', ')} failed here and ${record.checks.length === 1 ? 'is' : 'are'} not green on ${base} (failing, cancelled or still running there), so 10db started no CI fix. When ${base} passes them, 10db merges ${base} into the pull request so its checks run again. If ${base} is still failing after an hour, 10db starts one fix task for ${base} that every waiting pull request shares; a check only cancelled or still running there by then counts as this pull request's own.`,
   record: JSON.stringify(record),
 });
 

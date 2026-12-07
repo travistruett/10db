@@ -257,11 +257,14 @@ describe('the pull request watch', () => {
       pending: [],
       cancelled: [],
     });
+    h.gh.setJobLog('e2e', { kind: 'ready', log: 'cancelled\n' });
+    const started: string[] = [];
     const w = createPrWatch({
       ctx: h.ctx,
       clock,
       intervalMs: INTERVAL,
       ciFix: true,
+      startTask: (id) => started.push(id),
     });
     watches.push(w);
     w.start();
@@ -280,6 +283,12 @@ describe('the pull request watch', () => {
     expect(h.cards().map((c) => c.title)).toContain('Pull request checks failed for "Alpha": lint');
     // A check the base fails too is never run again.
     expect(h.gh.reruns).toEqual([]);
+
+    // A cancelled run is no failure of the base to fix, however long it stays so.
+    clock.advance(60 * 60_000);
+    await round(w);
+    await round(w);
+    expect(started).toEqual([]);
   });
 
   describe('a pull request 10db lands', () => {

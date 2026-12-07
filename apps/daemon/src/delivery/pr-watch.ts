@@ -392,16 +392,8 @@ export function createPrWatch(input: {
       readonly projectId: ProjectId;
       readonly repo: string;
       readonly branch: string;
-<<<<<<< 5b9b8de63006790defd0227b12bb8e01ac103572
-      readonly head: string;
-      readonly checks: BaseChecks;
-||||||| 78005fd82
-      readonly head: string;
-      readonly checks: readonly string[];
-=======
       readonly prUrl: string;
-      readonly checks: readonly string[];
->>>>>>> 1a400e52ff16e76d0e71341b9567a0740bb2d244
+      readonly checks: BaseChecks;
     }
   >();
   /**
@@ -1442,23 +1434,12 @@ export function createPrWatch(input: {
 
   /**
    * Sorts a pull request's failing required checks into the base's and its own. Returns the checks a
-<<<<<<< 5b9b8de63006790defd0227b12bb8e01ac103572
    * fix is for, or null while the pull request waits: no failing check is green on the base, or the
    * base has passed them and the pull request's checks are being run again on a new head.
-   * The wait is stored on the batch (a restart keeps it) and ends after `BASE_WAIT_MS` with the
-   * base still not green, which makes the failure the pull request's own.
-||||||| 78005fd82
-   * fix is for, or null while the pull request waits: every failing check fails on the base too, or
-   * the base has passed them and the pull request's checks are being run again on a new head.
-   * The wait is stored on the batch (a restart keeps it) and ends after `BASE_WAIT_MS` with the
-   * base still failing, which makes the failure the pull request's own.
-=======
-   * fix is for, or null while the pull request waits: every failing check fails on the base too, or
-   * the base has passed them and the pull request's checks are being run again on a new head.
    * The wait is stored on the batch (a restart keeps it). A base still failing after `BASE_WAIT_MS`
    * gets one fix task of its own (`fileBaseFix`), which every pull request failing those checks goes
-   * on waiting for. A check no fix of the base answers for is then the pull request's own.
->>>>>>> 1a400e52ff16e76d0e71341b9567a0740bb2d244
+   * on waiting for. A check no fix of the base answers for, one the base only cancelled or still
+   * runs included, is then the pull request's own.
    */
   async function followBase(
     root: BatchDto,
@@ -1492,18 +1473,16 @@ export function createPrWatch(input: {
         setBatchNotice(write, root.id, waitingOnBaseNotice(head, branch, next));
       });
     };
-    const track = (checks: BaseChecks): void => {
+    /** Waits for the base on these checks, and leaves the others to the pull request. */
+    const waitOn = (checks: readonly string[]): RequiredChecksDto | null => {
       waitingOnBase.set(root.id, {
         projectId: root.projectId,
         repo,
         branch,
         prUrl: root.prUrl ?? '',
-        checks,
+        // A check the base could not be read for is waited on as a failing one.
+        checks: new Map(checks.map((name) => [name, base?.get(name) ?? BaseCheckState.Failing])),
       });
-    };
-    /** Waits for the base on these checks, and leaves the others to the pull request. */
-    const waitOn = (checks: readonly string[]): RequiredChecksDto | null => {
-      track(checks);
       const rest = required.failing.filter((job) => !checks.includes(job.name));
       return rest.length === 0 ? null : { ...required, failing: rest };
     };
@@ -1520,7 +1499,8 @@ export function createPrWatch(input: {
         root,
         repo,
         branch,
-        failing: sorted.base,
+        // Only a failure is a task: a run the base cancelled or still runs has nothing to fix.
+        failing: sorted.base.filter((job) => base?.get(job.name) === BaseCheckState.Failing),
         now,
         signal,
         onWork: noteWork,
@@ -1543,15 +1523,7 @@ export function createPrWatch(input: {
     if (outlived) return own();
     if (sorted.base.length > 0) {
       if (was?.checks.join() !== names.join()) store({ ...record, checks: names });
-<<<<<<< 5b9b8de63006790defd0227b12bb8e01ac103572
-      track(new Map([...(base ?? [])].filter(([name]) => names.includes(name))));
-      return sorted.change.length === 0 ? null : { ...required, failing: sorted.change };
-||||||| 78005fd82
-      track(names);
-      return sorted.change.length === 0 ? null : { ...required, failing: sorted.change };
-=======
       return waitOn(names);
->>>>>>> 1a400e52ff16e76d0e71341b9567a0740bb2d244
     }
     // The base passes what this head waited on, which ran before the base's fix.
     if (was !== null && base !== null) {
@@ -1607,45 +1579,26 @@ export function createPrWatch(input: {
   }
 
   /**
-<<<<<<< 5b9b8de63006790defd0227b12bb8e01ac103572
-   * One card per base branch that blocks pull requests, naming how many wait on it; withdrawn when
+   * One card per base branch that blocks pull requests, naming those that wait on it; withdrawn when
    * none waits any more. A base whose checks are only still running raises none, and an open card
    * then says it is being checked. `seen`: the card key and project of each branch a pull request
    * read this round.
-||||||| 78005fd82
-   * One card per base branch that blocks pull requests, naming how many wait on it; withdrawn when
-   * none waits any more. `seen`: the card key and project of each branch a pull request read this round.
-=======
-   * One card per base branch that blocks pull requests, naming those that wait on it; withdrawn when
-   * none waits any more. `seen`: the card key and project of each branch a pull request read this round.
->>>>>>> 1a400e52ff16e76d0e71341b9567a0740bb2d244
    */
   function syncBaseCards(seen: ReadonlyMap<string, ProjectId>): void {
     const waiting = new Map<
       string,
-<<<<<<< 5b9b8de63006790defd0227b12bb8e01ac103572
-      { repo: string; branch: string; checks: Map<string, BaseCheckState>; n: number }
-||||||| 78005fd82
-      { repo: string; branch: string; checks: Set<string>; n: number }
-=======
-      { repo: string; branch: string; checks: Set<string>; prUrls: string[] }
->>>>>>> 1a400e52ff16e76d0e71341b9567a0740bb2d244
+      { repo: string; branch: string; checks: Map<string, BaseCheckState>; prUrls: string[] }
     >();
     for (const { repo, branch, checks, prUrl } of waitingOnBase.values()) {
       const key = prCardKey.baseRed(repo, branch);
-<<<<<<< 5b9b8de63006790defd0227b12bb8e01ac103572
-      const entry = waiting.get(key) ?? { repo, branch, checks: new Map(), n: 0 };
+      const entry = waiting.get(key) ?? {
+        repo,
+        branch,
+        checks: new Map<string, BaseCheckState>(),
+        prUrls: new Array<string>(),
+      };
       for (const [name, state] of checks) entry.checks.set(name, state);
-      entry.n += 1;
-||||||| 78005fd82
-      const entry = waiting.get(key) ?? { repo, branch, checks: new Set<string>(), n: 0 };
-      for (const name of checks) entry.checks.add(name);
-      entry.n += 1;
-=======
-      const entry = waiting.get(key) ?? { repo, branch, checks: new Set<string>(), prUrls: [] };
-      for (const name of checks) entry.checks.add(name);
       entry.prUrls.push(prUrl);
->>>>>>> 1a400e52ff16e76d0e71341b9567a0740bb2d244
       waiting.set(key, entry);
     }
     ctx.state.write((write) => {
@@ -1658,16 +1611,8 @@ export function createPrWatch(input: {
         const card = prCards.baseRed({
           repo: entry.repo,
           branch: entry.branch,
-<<<<<<< 5b9b8de63006790defd0227b12bb8e01ac103572
           checks: entry.checks,
-          waiting: entry.n,
-||||||| 78005fd82
-          checks: [...entry.checks],
-          waiting: entry.n,
-=======
-          checks: [...entry.checks],
           waiting: entry.prUrls.toSorted(),
->>>>>>> 1a400e52ff16e76d0e71341b9567a0740bb2d244
         });
         if (findOpenByFoldKey(write.tx, projectId, key) !== undefined)
           rewriteIn(write, projectId, card);

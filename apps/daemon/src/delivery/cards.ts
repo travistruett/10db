@@ -1812,9 +1812,9 @@ export const prCards = {
   baseRed: (input: {
     readonly repo: string;
     readonly branch: string;
-<<<<<<< 5b9b8de63006790defd0227b12bb8e01ac103572
     readonly checks: BaseChecks;
-    readonly waiting: number;
+    /** The waiting pull requests. */
+    readonly waiting: readonly string[];
   }): Card => {
     const { repo, branch, checks } = input;
     const named = (state: BaseCheckState): string =>
@@ -1825,7 +1825,7 @@ export const prCards = {
     const failing = named(BaseCheckState.Failing);
     const cancelled = named(BaseCheckState.Cancelled);
     const running = named(BaseCheckState.Checking);
-    const waits = `${String(input.waiting)} pull request${input.waiting === 1 ? ' waits' : 's wait'} on it`;
+    const waits = `${String(input.waiting.length)} pull request${input.waiting.length === 1 ? ' waits' : 's wait'} on it`;
     return {
       tier: CardTier.Status,
       urgency: Urgency.High,
@@ -1848,14 +1848,17 @@ export const prCards = {
         ]
           .filter((line) => line !== '')
           .join(' '),
+        `Waiting:\n${input.waiting.map((url) => `- ${url}`).join('\n')}`,
         [
           '10db starts no CI fix for those pull requests yet.',
-          failing !== ''
-            ? `Fix ${branch} once (or revert what broke it).`
-            : cancelled !== ''
-              ? `Run the cancelled checks on ${branch} again, or push to it.`
-              : '',
-          `When ${branch} passes the checks, 10db merges it into each pull request that lands itself and pushes, so their checks run again on a new head (the others have their failed jobs run again). After an hour of waiting 10db treats the failure as the pull request's own and starts a fix.`,
+          failing === ''
+            ? ''
+            : `If ${branch} still fails after an hour, 10db starts one fix task for ${branch}.`,
+          cancelled === '' ? '' : `Run the cancelled checks on ${branch} again, or push to it.`,
+          `When ${branch} passes the checks, 10db merges it into each pull request that lands itself and pushes, so their checks run again on a new head (the others have their failed jobs run again).`,
+          cancelled === '' && running === ''
+            ? ''
+            : "A check still only cancelled or running there after an hour counts as the pull request's own, and 10db starts a fix on it.",
         ]
           .filter((line) => line !== '')
           .join(' '),
@@ -1864,40 +1867,6 @@ export const prCards = {
       detail: { repo, branch },
     };
   },
-||||||| 78005fd82
-    readonly checks: readonly string[];
-    readonly waiting: number;
-  }): Card => ({
-    tier: CardTier.Status,
-    urgency: Urgency.High,
-    closesWhen: { by: 'withdrawn', when: 'the base passes these checks again (pr-watch)' },
-    decision: decidedByRule(),
-    title: `${input.branch} is red: ${String(input.waiting)} pull request${input.waiting === 1 ? ' waits' : 's wait'} on it`,
-    body: [
-      `${input.repo}'s ${input.branch} fails ${input.checks.join(', ')}, and pull requests fail the same checks.`,
-      `10db starts no CI fix for those pull requests: the failure is not in their changes. Fix ${input.branch} once (or revert what broke it). When ${input.branch} passes the checks, 10db merges it into each pull request that lands itself and pushes, so their checks run again on a new head (the others have their failed jobs run again). After an hour of waiting 10db treats the failure as the pull request's own and starts a fix.`,
-    ].join('\n\n'),
-    foldKey: prCardKey.baseRed(input.repo, input.branch),
-    detail: { repo: input.repo, branch: input.branch },
-  }),
-=======
-    readonly checks: readonly string[];
-    /** The waiting pull requests. */
-    readonly waiting: readonly string[];
-  }): Card => ({
-    tier: CardTier.Status,
-    urgency: Urgency.High,
-    closesWhen: { by: 'withdrawn', when: 'the base passes these checks again (pr-watch)' },
-    decision: decidedByRule(),
-    title: `${input.branch} is red: ${String(input.waiting.length)} pull request${input.waiting.length === 1 ? ' waits' : 's wait'} on it`,
-    body: [
-      `${input.repo}'s ${input.branch} fails ${input.checks.join(', ')}, and pull requests fail the same checks.`,
-      `Waiting:\n${input.waiting.map((url) => `- ${url}`).join('\n')}`,
-      `10db starts no CI fix for those pull requests: the failure is not in their changes. If ${input.branch} still fails after an hour, 10db starts one fix task for ${input.branch}. When ${input.branch} passes the checks, 10db merges it into each pull request that lands itself and pushes, so their checks run again on a new head (the others have their failed jobs run again).`,
-    ].join('\n\n'),
-    foldKey: prCardKey.baseRed(input.repo, input.branch),
-    detail: { repo: input.repo, branch: input.branch },
-  }),
   /** The same check fails for one cause on several pull requests: which wait, and on which fix. */
   sharedFix: (input: {
     readonly repo: string;
@@ -1929,7 +1898,6 @@ export const prCards = {
       detail: { repo: input.repo, branch: input.branch },
     };
   },
->>>>>>> 1a400e52ff16e76d0e71341b9567a0740bb2d244
   /** GitHub refused the rerun the stop card's Retry asked for. */
   rerunFailed: (root: BatchDto, error: unknown): Card => ({
     tier: CardTier.Ask,

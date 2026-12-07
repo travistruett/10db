@@ -385,13 +385,8 @@ import {
   readStepLog,
   waitForUnownedFix,
   withLoggedCrash,
-<<<<<<< 5b9b8de63006790defd0227b12bb8e01ac103572
-  type BaseHeld,
-||||||| 78005fd82
-=======
   heldFiles,
   type BaseHeld,
->>>>>>> 1a400e52ff16e76d0e71341b9567a0740bb2d244
   type BaseUpdate,
   type BaseUpdates,
   type BatchStarter,
@@ -7197,14 +7192,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       ctl.fence,
       {
         kind: WorkstreamFailure.BaseNotMerged,
-<<<<<<< 5b9b8de63006790defd0227b12bb8e01ac103572
-        words: baseWords({ base, paths, reason: 'conflict' }),
-        reason: `${base} conflicts with this batch's branch in ${shown}${more}, in a way git can't lay out as conflict markers for a session to resolve (a file one side deleted and the other changed, a binary or oversized file, or a lockfile), and a claim this run needs waits on it. A merge step could not settle it, so the run stopped here instead of repeating its rounds. To go on, bring ${base} and the batch's branch together yourself, in the batch's copy${batch?.worktreePath ? ` (${batch.worktreePath})` : ''} or in your own tools, then Retry this run; or change the batch's base to a branch that does not conflict.`,
-||||||| 78005fd82
-        reason: `${base} conflicts with this batch's branch in ${shown}${more}, in a way git can't lay out as conflict markers for a session to resolve (a file one side deleted and the other changed, a binary or oversized file, or a lockfile), and a claim this run needs waits on it. A merge step could not settle it, so the run stopped here instead of repeating its rounds. To go on, bring ${base} and the batch's branch together yourself, in the batch's copy${batch?.worktreePath ? ` (${batch.worktreePath})` : ''} or in your own tools, then Retry this run; or change the batch's base to a branch that does not conflict.`,
-=======
+        words: baseWords({ base, paths: held.paths, reason: 'conflict' }),
         reason: `${base} conflicts with this batch's branch in ${heldFiles(held, 10)}. Git can't lay that out as conflict markers for a session to resolve, and a claim this run needs waits on it. A merge step could not settle it, so the run stopped here instead of repeating its rounds. To go on, bring ${base} and the batch's branch together yourself, in the batch's copy${batch?.worktreePath ? ` (${batch.worktreePath})` : ''} or in your own tools, then Retry this run; or change the batch's base to a branch that does not conflict.`,
->>>>>>> 1a400e52ff16e76d0e71341b9567a0740bb2d244
       },
       undefined,
       false,
@@ -8797,7 +8786,6 @@ export function createRunner(opts: RunnerOptions): Runner {
       opts.state.write((ctx) => {
         transitionWorkstream(ctx, id, { to: S.Verifying, fence: ctl.fence, reason });
       });
-<<<<<<< 5b9b8de63006790defd0227b12bb8e01ac103572
     };
     if (update.kind === 'conflicted') {
       if (!waited || row.nextAction.kind === 'merge') return false;
@@ -8808,19 +8796,12 @@ export function createRunner(opts: RunnerOptions): Runner {
     if (update.kind !== 'not_merged') return false;
     if (update.held?.reason === 'conflict' && resolveAttempt(db, row.batchId) !== null) {
       toVerifying('the conflict with the base cannot be laid out for a session');
-      failForUnmergedBase(id, ctl, update.held.paths);
+      failForUnmergedBase(id, ctl, update.held);
       return true;
     }
     if (!waited) return false;
     toVerifying("the base this run waited for couldn't be brought in");
     failForBaseNotBroughtIn(id, ctl, batch, update);
-||||||| 78005fd82
-    });
-    failForUnmergedBase(id, ctl, held.paths);
-=======
-    });
-    failForUnmergedBase(id, ctl, held);
->>>>>>> 1a400e52ff16e76d0e71341b9567a0740bb2d244
     return true;
   }
 
