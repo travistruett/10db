@@ -126,17 +126,25 @@ export function planForStart(db: DbReader, taskId: TaskId): StepPlanDto {
 }
 
 /**
+ * Who made a run, when it was not the builder: `selfStarted` says 10db filed or started it itself (a gate
+ * fix task, a CI fix), `pulled` that Auto-start's lane pull did.
+ */
+export interface RunOrigin {
+  readonly selfStarted?: boolean;
+  readonly pulled?: boolean;
+}
+
+/**
  * Inserts the task's workstream on its plan; `batchId` is the batch it runs in, null in local delivery.
- * `selfStarted` says 10db filed and started the run itself (a gate fix task, a CI fix). The start of a
- * skip follow-up, which 10db also starts by itself, is read from its record, so every way it starts
- * (a base start, a join, a restart) carries the mark.
+ * The start of a skip follow-up, which 10db also starts by itself, is read from its record, so every way
+ * it starts (a base start, a join, a restart) carries `selfStarted`.
  */
 export function insertPlannedWorkstream(
   ctx: WriteContext,
   taskId: TaskId,
   plan: StepPlanDto,
   batchId: BatchId | null,
-  opts: { readonly selfStarted?: boolean } = {},
+  opts: RunOrigin = {},
 ): WorkstreamDto {
   const [first] = plan.steps;
   if (!first) throw new InvalidError('The plan resolved to no steps');
@@ -144,6 +152,7 @@ export function insertPlannedWorkstream(
     batchId,
     first: { model: first.model, effort: first.effort },
     selfStarted: opts.selfStarted ?? skipFollowUpSourceTask(ctx.tx, taskId) !== null,
+    pulled: opts.pulled === true,
   });
   patchWorkstream(ctx, ws.id, null, {
     steps: plan.steps.map((s, i) => {
@@ -170,7 +179,7 @@ export function insertJoinedWorkstream(
   taskId: TaskId,
   plan: StepPlanDto,
   batchId: BatchId,
-  opts: { readonly selfStarted?: boolean } = {},
+  opts: RunOrigin = {},
 ): WorkstreamDto {
   const earlier = listWorkstreams(ctx.tx, { batchId }).filter((run) => run.taskId === taskId);
   const ws = insertPlannedWorkstream(ctx, taskId, plan, batchId, opts);
@@ -223,7 +232,7 @@ export function actionEntering(ctx: WriteContext, row: WorkstreamRow, to: number
 export function startTaskWithPlan(
   state: StateStore,
   taskId: TaskId,
-  opts: { readonly selfStarted?: boolean } = {},
+  opts: RunOrigin = {},
 ): WorkstreamDto {
   const plan = planForStart(state.db, taskId);
   return state.write((ctx) => insertPlannedWorkstream(ctx, taskId, plan, null, opts));

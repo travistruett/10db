@@ -10,6 +10,7 @@ import {
 import { Box, Group, Paper, Stack, Text, Tooltip } from '@mantine/core';
 import { IconPaperclip } from '@tabler/icons-react';
 import type { RunWithSteps } from '../../daemon/run-steps';
+import { AUTO_STARTED_LABEL, AUTO_STARTED_LINE } from './auto-started';
 import { ciResult } from './ci-line';
 import { EvalMarkerLines } from './eval-marker';
 import { IndicatorRow, type Indicator } from './indicator-row';
@@ -97,6 +98,7 @@ export function cardSummary(
       ? `Shares its branch with ${String(sharedWith - 1)} other ${sharedWith === 2 ? 'task' : 'tasks'}.`
       : null,
     waits.length > 0 ? `Waits on ${waits.join(', ')}.` : null,
+    workstream?.pulledAt ? AUTO_STARTED_LINE : null,
     landing ? `${landing}.` : null,
     task.status === TaskStatus.Cancelled ? 'Cancelled.' : null,
     task.linearUnlinked === true ? 'Not linked to a Linear issue.' : null,
@@ -132,12 +134,13 @@ function shortGoalTitle(title: string): string {
 }
 
 /**
- * The card's indicators, in the order they show: the goal it serves, then only what says where it stands
- * (it waits on another task, its CI failed, it was cancelled). Rigor, kinds, a passing CI, a shared branch
- * and the Workbench are the drawer's to say.
+ * The card's indicators, in the order they show: the goal it serves, whether 10db started it by itself,
+ * then only what says where it stands (it waits on another task, its CI failed, it was cancelled). Rigor,
+ * kinds, a passing CI, a shared branch and the Workbench are the drawer's to say.
  */
 function indicatorsOf(
   task: TaskDto,
+  workstream: RunWithSteps | undefined,
   peers: TaskCardProps['peers'],
   batch: BatchDto | undefined,
   batches: readonly BatchDto[],
@@ -152,6 +155,14 @@ function indicatorsOf(
           label: shortGoalTitle(goalTitle),
           color: 'gray',
           tooltip: goalTitle,
+        }
+      : null,
+    workstream?.pulledAt
+      ? {
+          kind: 'auto-started',
+          label: AUTO_STARTED_LABEL,
+          color: 'gray',
+          tooltip: AUTO_STARTED_LINE,
         }
       : null,
     ci === 'failed' ? { kind: 'ci', label: 'CI failed', color: 'red' } : null,
@@ -203,7 +214,7 @@ export function TaskCard({
   const waiting = colored && state.color === 'yellow';
   const blocked = task.blocked !== undefined;
   const line = state !== null && (blocked || LINE_COLORS.has(state.color)) ? state : null;
-  const indicators = indicatorsOf(task, peers, batch, batches, goalTitle);
+  const indicators = indicatorsOf(task, workstream, peers, batch, batches, goalTitle);
   const hasPreview = useHasPreview(task, batch);
   return (
     <Paper

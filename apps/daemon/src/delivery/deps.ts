@@ -1,6 +1,7 @@
 import {
   BatchState,
   BoardStatus,
+  PullRequestState,
   TaskStatus,
   type BatchDto,
   type BatchId,
@@ -83,6 +84,35 @@ export async function unmergedDependencies(input: {
     }
   }
   return found;
+}
+
+/**
+ * Whether a dependency's code is not on origin/<base> by the rows alone, for a caller that must not ask
+ * GitHub: `unmergedDependencies` with the pull request state the PR watch last read, where one it has
+ * not read yet counts as not merged. `joins` is the batch the task would join, whose work it shares.
+ */
+export function awaitsMergedDependency(
+  db: DbReader,
+  task: TaskDto,
+  joins: BatchId | null,
+): boolean {
+  return task.dependsOn.some((depId) => {
+    const done = latestDoneWorkstream(db, depId);
+    if (!done?.batchId || done.batchId === joins) return false;
+    const batch = getBatch(db, done.batchId);
+    switch (batch.state) {
+      case BatchState.Closed:
+        return false;
+      case BatchState.Shipped:
+        return !isLocalCopy(db, batch.id) && batch.pr?.state !== PullRequestState.Merged;
+      case BatchState.Abandoned:
+      case BatchState.Cutting:
+      case BatchState.Open:
+      case BatchState.Shipping:
+      case BatchState.Failed:
+        return true;
+    }
+  });
 }
 
 async function notOnBase(
