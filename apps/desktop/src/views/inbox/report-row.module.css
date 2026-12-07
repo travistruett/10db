@@ -1,28 +1,41 @@
 /*
- * The pinned Report row: a summary band above the list, not a card. No fill of its own, a hairline under it to part
- * it from the cards, and a chevron because it opens a view; it takes the list's hover tone under the pointer.
+ * The pinned Report row: a summary band above the list, not a card. It has the list rows' height, side padding and
+ * two lines, so its text lines up with the cards under it; no fill of its own, and the list's hover tone under the
+ * pointer. A rule with equal room on both sides parts it from the cards: a section break, a step stronger than the
+ * hairlines between rows.
  */
-.row {
-  display: block;
-  width: 100%;
-  margin-bottom: 10px;
-  padding: 10px 12px 12px;
-  border-radius: var(--mantine-radius-md);
+.band {
   position: relative;
+  flex: none;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
 }
 
-.row::after {
+.band::after {
   content: '';
   position: absolute;
   right: 12px;
-  bottom: -6px;
+  bottom: 0;
   left: 12px;
   height: 1px;
   background: var(--mantine-color-default-border);
 }
 
+.row {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  padding: 0 12px;
+  border-radius: var(--mantine-radius-md);
+}
+
 .row:hover {
-  background: var(--panel-row-hover, var(--mantine-color-default-hover));
+  background: var(
+    --panel-row-hover,
+    color-mix(in srgb, var(--mantine-color-default-hover) 50%, transparent)
+  );
 }
 
 .row:focus-visible {
@@ -30,9 +43,18 @@
   outline-offset: -2px;
 }
 
-.mark {
-  flex-shrink: 0;
-  color: var(--mantine-color-dimmed);
+.head,
+.line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.line {
+  gap: 0.3em;
+  height: 17px;
+  font-size: 12px;
 }
 
 .chevron {
@@ -42,6 +64,7 @@
 }
 
 .decisions {
+  flex-shrink: 0;
   color: var(--mantine-color-yellow-filled);
   font-weight: 600;
 }

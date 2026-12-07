@@ -10,7 +10,16 @@ import { IconEye, IconFold } from '@tabler/icons-react';
 import { ContentWidth } from '../../shell/content-width';
 import { SectionLabel } from '../../shell/section-label';
 import { StatTile } from '../../shell/stat-tile';
-import { CardLine, Fold, Line, LineAction, Panel, ReadingLine, plural } from './report-parts';
+import {
+  CardLine,
+  FirstLines,
+  Fold,
+  Line,
+  LineAction,
+  Panel,
+  ReadingLine,
+  plural,
+} from './report-parts';
 
 /** What an account paid for, as the plan's kind says it: a share of its limit, or tokens and dollars. */
 function planUse(account: NightReportAccountUse): string {
@@ -30,10 +39,11 @@ function heading(report: ReportDto): { readonly title: string; readonly byline: 
     return { title: 'The last 7 days', byline: 'What changed across your projects.' };
   return {
     title: 'Since you last looked',
-    byline:
+    byline: `${
       report.lastReadAt === null
-        ? 'The last 7 days. Mark Read starts this window again.'
-        : `Since you marked it read, ${new Date(report.lastReadAt).toLocaleString()}.`,
+        ? 'The last 24 hours'
+        : `Since ${new Date(report.lastReadAt).toLocaleString()}`
+    }. Leaving the Report marks it read.`,
   };
 }
 
@@ -147,13 +157,17 @@ export function ReportBody({
             <SectionLabel>Worth knowing</SectionLabel>
             {listed.map((group) => (
               <Panel key={group.key} title={group.label} count={group.listed.length}>
-                {group.listed.map((reading) => (
-                  <ReadingLine
-                    key={reading.workstreamId}
-                    reading={reading}
-                    onOpenTask={onOpenTask}
-                  />
-                ))}
+                <FirstLines
+                  one="change"
+                  many="changes"
+                  lines={group.listed.map((reading) => (
+                    <ReadingLine
+                      key={reading.workstreamId}
+                      reading={reading}
+                      onOpenTask={onOpenTask}
+                    />
+                  ))}
+                />
               </Panel>
             ))}
             {report.assumptions.length === 0 ? null : (
@@ -162,27 +176,31 @@ export function ReportBody({
                 count={report.assumptions.length}
                 note="Where a lane went ahead instead of waiting"
               >
-                {report.assumptions.map((a, i) => {
-                  const { taskId } = a;
-                  return (
-                    <Line
-                      key={`${a.question}${String(i)}`}
-                      title={a.question}
-                      fact={`Went ahead on ${a.assumed ?? 'nothing'} · ${a.outcome}`}
-                      project={a.project}
-                      action={
-                        taskId === undefined ? null : (
-                          <LineAction
-                            label="View Task"
-                            onClick={() => {
-                              onOpenTask(taskId);
-                            }}
-                          />
-                        )
-                      }
-                    />
-                  );
-                })}
+                <FirstLines
+                  one="assumption"
+                  many="assumptions"
+                  lines={report.assumptions.map((a, i) => {
+                    const { taskId } = a;
+                    return (
+                      <Line
+                        key={`${a.question}${String(i)}`}
+                        title={a.question}
+                        fact={`Went ahead on ${a.assumed ?? 'nothing'} · ${a.outcome}`}
+                        project={a.project}
+                        action={
+                          taskId === undefined ? null : (
+                            <LineAction
+                              label="View Task"
+                              onClick={() => {
+                                onOpenTask(taskId);
+                              }}
+                            />
+                          )
+                        }
+                      />
+                    );
+                  })}
+                />
               </Panel>
             )}
             {report.skipped.length === 0 ? null : (
@@ -191,13 +209,17 @@ export function ReportBody({
                 count={report.skipped.length}
                 note="Left for you while you were away"
               >
-                {report.skipped.map((line, i) => (
-                  <Line
-                    key={`${line.title}${String(i)}`}
-                    title={line.title}
-                    project={line.project}
-                  />
-                ))}
+                <FirstLines
+                  one="skipped run"
+                  many="skipped runs"
+                  lines={report.skipped.map((line, i) => (
+                    <Line
+                      key={`${line.title}${String(i)}`}
+                      title={line.title}
+                      project={line.project}
+                    />
+                  ))}
+                />
               </Panel>
             )}
           </Stack>

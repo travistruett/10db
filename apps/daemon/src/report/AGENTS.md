@@ -1,7 +1,7 @@
 # apps/daemon/src/report
 
 The rolling Report the Inbox pins (built): what changed since the builder last looked, or in the last 24 hours or 7
-days. `GET /report?window=since_read|day|week` (`ReportDto`) and `POST /report/read` (Mark Read) answer it; both are
+days. `GET /report?window=since_read|day|week` (`ReportDto`) and `POST /report/read` (marks it read) answer it; both are
 refused to the 10db-task skill and to screens.
 
 - It is read over a window from the store on every request, with no model call and nothing kept: `readWatchpointReadings`
@@ -14,9 +14,12 @@ refused to the 10db-task skill and to screens.
 - The sections are the night report's, not a copy: `night-report/morning-sections.ts` over `readMorningInputs`
   (decisions needed and setup health are the asks open now, assumptions and skipped lines the window's, plan use per
   account: a Claude plan's share of its limit, tokens and dollars on a key or Bedrock, Codex tokens).
-- Mark Read sends the `until` of the window shown (capped at now, never before an earlier read), so work that landed while the
-  Report was open stays unread. "Last read" is the app setting `report-last-read` (`getReportLastRead`, `setReportLastRead`). The since-read window
-  starts there, or seven days back before the first Mark Read. Mark Read resets what the window holds; the open asks stay,
+- Leaving the Report marks it read (`POST /report/read`; the app sends it as the builder goes back to the Inbox or opens a
+  card from it, `decisions/2026-12-06-leaving-the-report-marks-it-read.md`). It sends the `until` of the since-read
+  window last shown (capped at now, never before an earlier read), so work that landed while the Report was open stays
+  unread. "Last read" is the app setting `report-last-read` (`getReportLastRead`, `setReportLastRead`). The since-read
+  window starts there, or a day back before the first read. A read resets what the window holds; the open asks stay,
   since they still wait.
-- `counts` are what the Inbox's pinned row says: decisions (open asks and setup health), worth knowing (listed hits,
-  assumptions, skipped lines) and routine (folded additive hits).
+- `counts` are the Report's three tiles: decisions (open asks and setup health), worth knowing (listed hits,
+  assumptions, skipped lines) and routine (folded additive hits). The Inbox's pinned row shows only decisions as a
+  number; for the rest it names the projects the news came from.
