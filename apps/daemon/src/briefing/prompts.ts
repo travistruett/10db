@@ -554,7 +554,7 @@ const HAND_OFF_RULE =
 
 /** A Codex model that has finished its work reaches for write_handoff as a way to say so. */
 const CODEX_HAND_OFF_RULE =
-  'Ending your turn is how you finish a step: when the work is done and committed, end your turn without calling write_handoff. Never call write_handoff to finish a step. Call it only when 10db asks you to hand off, or when you must stop with work left, which you name under progress.notDone; then finish your current step, call write_handoff, and end your turn.';
+  "Ending your turn is how you finish a step: when the work is done and committed, end your turn without calling write_handoff. Call write_handoff only when 10db asks you to hand off; then finish your current step, call it, and end your turn. 10db refuses a handoff it did not ask for, so never stop to checkpoint, to report progress or because a command failed: keep working until the step is done. When the step can't go on, call wait_on_prerequisite (another task's work must land first) or report_blocked (it needs the builder), not write_handoff.";
 
 /** The lines a Codex lane reads in its own words, by the line Claude's briefing has. */
 const CODEX_RULES: ReadonlyMap<string, string> = new Map([

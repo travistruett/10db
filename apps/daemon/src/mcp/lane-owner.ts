@@ -103,7 +103,7 @@ export async function resolveLaneOwner(
     return owner === undefined
       ? {
           kind: 'none',
-          why: `No other task of this project has a run on ${name}, so there is no task to wait for. Say in your handoff what is missing.`,
+          why: `No other task of this project has a run on ${name}, so there is no task to wait for. If the step can't go on without it, ask the builder for it with ask_human with oneWayDoor set, then call report_blocked naming that question.`,
         }
       : { kind: 'task', taskId: owner.taskId };
   }
@@ -123,7 +123,7 @@ export async function resolveLaneOwner(
     return owner === undefined
       ? {
           kind: 'none',
-          why: `No other task's lane branch holds ${ref.commit}, so there is no task to wait for. Say in your handoff what is missing.`,
+          why: `No other task's lane branch holds ${ref.commit}, so there is no task to wait for. If the step can't go on without it, ask the builder for it with ask_human with oneWayDoor set, then call report_blocked naming that question.`,
         }
       : { kind: 'task', taskId: owner.taskId };
   } catch (error) {
