@@ -1,7 +1,7 @@
-import type { TaskDto, TaskId } from '@10db/contracts';
+import { WorkspaceMode, type TaskDto, type TaskId } from '@10db/contracts';
 
 export interface PullCandidate {
-  readonly task: Pick<TaskDto, 'id' | 'boardOrder' | 'workstreamId' | 'passId'>;
+  readonly task: Pick<TaskDto, 'id' | 'boardOrder' | 'workstreamId' | 'passId' | 'workspaceMode'>;
   /** Why the task can't start now; null when nothing is in its way. */
   readonly conflict: string | null;
 }
@@ -10,6 +10,8 @@ export interface PullCandidate {
  * The task a free lane starts on its own: the highest on the Board of the Ready tasks that can start
  * now. The picker's resumed-first and unblocks order is for a sheet the builder reads, so it is not
  * followed here. A task that has a run already is never started again, and a pass starts its own pages.
+ * A task set to Your folder is never taken: a run there checks out a branch in the builder's own
+ * checkout, which only the builder's Start may do.
  */
 export function nextToPull<C extends PullCandidate>(
   candidates: readonly C[],
@@ -22,6 +24,7 @@ export function nextToPull<C extends PullCandidate>(
         conflict === null &&
         task.workstreamId === null &&
         (task.passId ?? null) === null &&
+        task.workspaceMode !== WorkspaceMode.Shared &&
         !passOver(task.id),
     ) ?? null
   );

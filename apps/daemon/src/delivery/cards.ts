@@ -441,6 +441,12 @@ export const startCards = {
     body: `${found.map((f) => `- ${f.task.title} needs ${f.dep.title}: ${f.reason}`).join('\n')}\n\n${found.map(unmergedNextStep).join('\n')}`,
     ofTheseTasks: true,
   }),
+  /** A pulled copy that could no longer be one when its turn came: nothing runs until the builder starts it. */
+  leftInFolder: (reason: string): CardText => ({
+    title: `${NOT_STARTED}: Auto-start won't start it in Your folder`,
+    body: `It can no longer be a separate copy: ${reason}\n\nStart runs it in Your folder. Or fix the cause and set it back to a separate copy.`,
+    ofTheseTasks: true,
+  }),
   notStarted: (error: unknown): CardText => ({
     title: `${NOT_STARTED}: ${detailOf(error)}`,
     body: 'Nothing was pushed. Fix the cause, then start again.',

@@ -4562,6 +4562,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     cards: createAutoStartCards({ state, inbox }),
     joiningProblem: (taskId) => starter.joiningProblem(taskId),
+    copyUnfit: (project, task) => starter.copyUnfit(project, task),
     // As the Board's Start does, so a refused start raises its card and a batch is joined as Start joins it.
     start: (task) => {
       const own = { selfStarted: true, pulled: true };
