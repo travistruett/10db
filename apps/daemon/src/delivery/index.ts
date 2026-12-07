@@ -29,7 +29,7 @@ export {
 export { heldLeftOutNotices, uncarriedSaid } from './notices';
 export { baseConflictFilingRefusal } from './base-conflict-proposals';
 export { createDependencyChanges, type DependencyChanges } from './dependency-change';
-export { createLaneBaseMerges, type LaneBaseMerge, type LaneBaseMerges } from './lane-base-merge';
+export { createLaneBaseMerges, type LaneBaseMerges } from './lane-base-merge';
 export { retireWorktree } from './worktree-cleanup';
 export {
   createPassCopyRuns,
