@@ -62,6 +62,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { offJudge } from '../../test/engine';
+import { applyAssumptionAnswer, fileUnheldAnswers } from '../assumptions';
 import { createTempRepo, isolatedGitEnv, seedWorkstream, waitFor } from '../../test/fixtures';
 import type { Judge } from '../judge';
 import { claimedChanges, handOverEdits, ownsFolderWork } from '../runner';
@@ -201,6 +202,17 @@ beforeEach(async () => {
     onFlagAnswer: (item, answer) => {
       answerDeadlock(item, answer);
     },
+    // As the daemon wires it.
+    onAssumptionAnswer: (ctx, item, answer) =>
+      applyAssumptionAnswer(
+        ctx,
+        item,
+        answer,
+        () => undefined,
+        (id) => {
+          startedPrerequisites.push(id);
+        },
+      ),
   });
   answerDeadlock = createClaimDeadlockAnswers({
     state,
@@ -1148,7 +1160,7 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     expect(state.write((ctx) => releaseAnsweredHolds(ctx))).toEqual([]);
   });
 
-  it('files a prerequisite once, and a prerequisite of that prerequisite joins one card on the root', async () => {
+  it('files a prerequisite once, and files a prerequisite of that prerequisite with no card too', async () => {
     const root = await seedSession(['api']);
     const other = await seedSession(['api'], undefined, { project: root.project, title: 'Lane B' });
     const proposalCards = () =>
@@ -1182,7 +1194,7 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     expect(attached.json).toMatchObject({ taskId: filedId });
     repeatsTitle = null;
 
-    // The filed task's own lane asks for more: nothing is filed, and its asks share one card on the root.
+    // The filed task's own lane asks for more: that is filed too, with no card, and a rewording attaches.
     const ownLane = state.write((ctx) => {
       // Waiting on it takes the prerequisite out of the Icebox, which a run needs to start.
       moveTask(ctx, link.id, { to: null, after: null, before: null });
@@ -1196,22 +1208,21 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
       'chain-link-3',
       'Recover the failed gate of the owner lane',
     );
-    expect(first.json).toMatchObject({ taskId: null });
-    expect(first.json?.['note']).toContain(getTask(state.db, root.task.id).title);
-    expect(proposalCards()).toHaveLength(1);
+    const furtherId = TaskId.parse(first.json?.['taskId']);
+    expect(first.json?.['note']).toContain(`wait_on_prerequisite with taskId ${furtherId}`);
+    repeatsTitle = getTask(state.db, furtherId).title;
     const second = await prerequisite(
       linkLane,
       'chain-link-4',
       'Resume the owner gate at its last commit',
     );
-    expect(second.json).toMatchObject({ taskId: null });
-    expect(second.json?.['note']).toContain('added yours to the card');
-    expect(proposalCards()).toHaveLength(1);
-    // Four prerequisite proposals in all, and one task filed.
-    expect(listTasks(state.db, root.project.id)).toHaveLength(tasksAtStart + 1);
+    expect(second.json).toMatchObject({ taskId: furtherId });
+    // Four prerequisite proposals in all, two tasks filed and no card.
+    expect(listTasks(state.db, root.project.id)).toHaveLength(tasksAtStart + 2);
+    expect(proposalCards()).toEqual([]);
   });
 
-  it('replays the AMP-144 prerequisites of 2026-12-02 and files at most one task where it filed 15', async () => {
+  it('replays the AMP-144 prerequisites of 2026-12-02 and files two tasks and no card where it filed 15', async () => {
     // The owner lane has the readers committed on its lane branch, unlanded; three lanes need them.
     const owner = await seedSession(['api']);
     const project = owner.project;
@@ -1280,8 +1291,13 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
       });
     });
     const link = await connectSession(ownLane.id);
-    for (const title of [
+    // Its first ask is filed; the judge then reads the rest as that task.
+    const further = await ask(
+      link,
       'Recover the failed managed gate for the existing AMP-144 owner lane',
+    );
+    repeatsTitle = getTask(state.db, TaskId.parse(further.json?.['taskId'])).title;
+    for (const title of [
       'Resume the existing AMP-144 owner gate at 2bcd55ac0',
       'Link this task to the existing owner of the evidence readers lane',
       'Resolve the owner of the evidence readers commit in the 10db task registry',
@@ -1293,12 +1309,132 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
 
     // Fifteen asks, as on the day; the day filed fifteen tasks.
     expect(n).toBe(15);
-    expect(listTasks(state.db, project.id).length - tasksAtStart).toBe(1);
+    expect(listTasks(state.db, project.id).length - tasksAtStart).toBe(2);
     expect(
       listInbox(state.db, { states: [InboxState.Open], projectId: project.id }).filter(
         (i) => i.kind === 'proposal',
       ),
-    ).toHaveLength(1);
+    ).toEqual([]);
+  });
+
+  it('replays the Ampsio writer fence of 2026-12-06 with no judge: one task, and one card for a repeated optional ask', async () => {
+    judgeOff = true;
+    const lane = await seedSession(['api']);
+    const proposalCards = () =>
+      listInbox(state.db, { states: [InboxState.Open], projectId: lane.project.id }).filter(
+        (i) => i.kind === 'proposal',
+      );
+    const tasksAtStart = listTasks(state.db, lane.project.id).length;
+    const ask = (opId: string, title: string, prerequisite: boolean) =>
+      lane.call('propose', {
+        opId,
+        kind: 'new_task',
+        title,
+        body: 'One firm’s write must not fail another firm’s protected page.',
+        kinds: ['security'],
+        prerequisite,
+      });
+
+    const filed = await ask(
+      'writer-fence-1',
+      'Establish complete tenant-scoped protected-write fence',
+      true,
+    );
+    const id = TaskId.parse(filed.json?.['taskId']);
+    expect(getTask(state.db, id).kinds.map((k) => k.key)).toContain('security');
+    for (const [opId, title] of [
+      ['writer-fence-2', 'Establish complete tenant-scoped protected dependency writer fence'],
+      ['writer-fence-3', 'Establish complete tenant-scoped native dependency writer fence'],
+    ] as const) {
+      const again = await ask(opId, title, true);
+      expect(again.json).toMatchObject({ taskId: id });
+      expect(again.json?.['note']).toContain(`wait_on_prerequisite with taskId ${id}`);
+    }
+    expect(listTasks(state.db, lane.project.id)).toHaveLength(tasksAtStart + 1);
+    expect(proposalCards()).toEqual([]);
+
+    await ask('audit-key-1', 'Rotate the audit log signing key', false);
+    const reworded = await ask('audit-key-2', 'Rotate the audit log signing key nightly', false);
+    expect(reworded.json?.['note']).toContain('You already proposed this work');
+    expect(proposalCards()).toHaveLength(1);
+
+    // The optional ask turns out to be needed: it is filed, and its card closes with it.
+    const needed = await ask('audit-key-3', 'Rotate the audit log signing key', true);
+    expect(needed.json?.['taskId']).toEqual(expect.stringMatching(/^tsk_/));
+    expect(proposalCards()).toEqual([]);
+  });
+
+  it('files the prerequisite a lane question names, and waits on it, when its choice is picked', async () => {
+    const lane = await seedSession(['api']);
+    awaySessions.set(lane.session.id, {
+      skips: createSkipRecorder(
+        { state, log: capturingLogger },
+        { workstreamId: lane.workstream.id, sessionId: lane.session.id },
+      ),
+      taskId: lane.task.id,
+      projectId: lane.project.id,
+      block: () => undefined,
+    });
+    const questions = () =>
+      listInbox(state.db, { states: [InboxState.Open], projectId: lane.project.id }).filter(
+        (i) => i.kind === 'question',
+      );
+    const tasksAtStart = listTasks(state.db, lane.project.id).length;
+    const title = 'Add a tenant-scoped write fence';
+    const ask = {
+      category: QuestionCategory.Engineering,
+      question: 'This needs a tenant-scoped write fence first. Create it?',
+      options: [
+        { label: 'Create prerequisite', description: 'File the fence as its own task' },
+        { label: 'Park this task', description: 'Leave it' },
+        { label: 'Park the task', description: 'Leave it' },
+      ],
+    };
+
+    // A choice that says it creates a prerequisite has to say which.
+    const unnamed = await lane.call('ask_human', {
+      ...ask,
+      opId: 'fence-ask-0',
+      oneWayDoor: true,
+    });
+    expect(unnamed.isError).toBe(true);
+    expect(questions()).toEqual([]);
+
+    const prerequisite = {
+      option: 'Create prerequisite',
+      title,
+      description: 'One firm’s write must not fail another firm’s page.',
+    };
+    await lane.call('ask_human', { ...ask, opId: 'fence-ask-1', oneWayDoor: true, prerequisite });
+    const [card] = questions();
+    if (card === undefined) throw new Error('no question card');
+    expect(card.options.map((o) => o.label)).toEqual(['Create prerequisite', 'Park the task']);
+    expect(listTasks(state.db, lane.project.id)).toHaveLength(tasksAtStart);
+
+    inbox.answer(card.id, { choice: 'Create prerequisite' });
+    const dependsOn = getTask(state.db, lane.task.id).dependsOn;
+    expect(dependsOn.map((id) => getTask(state.db, id).title)).toEqual([title]);
+    expect(startedPrerequisites).toEqual(dependsOn);
+    // The run ending without having read the answer files no task to change its work.
+    state.write((ctx) => {
+      fileUnheldAnswers(ctx, lane.workstream.id);
+    });
+    expect(listTasks(state.db, lane.project.id)).toHaveLength(tasksAtStart + 1);
+
+    // Assumed, the task exists at once and the lane is told to wait on it.
+    const assumed = await lane.call('ask_human', {
+      ...ask,
+      opId: 'fence-ask-2',
+      question: 'The audit trail needs a signing key first. Create it?',
+      assume: 'Create prerequisite',
+      undo: 'Remove the task',
+      prerequisite: { ...prerequisite, title: 'Rotate the audit log signing key' },
+    });
+    const filed = listTasks(state.db, lane.project.id).find(
+      (t) => t.title === 'Rotate the audit log signing key',
+    );
+    expect(assumed.json?.['note']).toContain(`wait_on_prerequisite with taskId ${filed?.id ?? ''}`);
+    expect(filed).toBeDefined();
   });
 
   it('tells a prerequisite that names the lane branch of a cancelled task so, and files nothing', async () => {

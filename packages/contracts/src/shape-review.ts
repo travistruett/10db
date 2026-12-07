@@ -119,8 +119,8 @@ export type OneWayPathsDto = z.infer<typeof OneWayPathsDto>;
 
 /**
  * The size of a lane's proposal, title and body in characters, up to which 10db files a new task to
- * the Icebox by itself when it carries no risk tag. Settings › General; zero sends every proposal to
- * the Inbox.
+ * the Icebox by itself when it carries no risk tag. Settings › General; zero sends every proposal but
+ * a prerequisite, which no limit holds, to the Inbox.
  */
 export const DEFAULT_SMALL_PROPOSAL_LIMIT = 1200;
 export const MAX_SMALL_PROPOSAL_LIMIT = 20_000;

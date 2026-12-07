@@ -54,7 +54,7 @@ describe('the seeded kinds carry the behaviour the risk tags had', () => {
     }
   });
 
-  it('files a prerequisite over the size limit, and still cards one that carries a kind asking for a card', () => {
+  it('files a prerequisite whatever its size, kinds, words, batch, limit or step cap', () => {
     const long = {
       kind: 'new_task' as const,
       title: 'Add the index first',
@@ -62,10 +62,17 @@ describe('the seeded kinds carry the behaviour the risk tags had', () => {
     };
     const base = { ...long, known: seeded, limit: 1200, prerequisite: true };
     expect(proposalFiling({ ...long, known: seeded, limit: 1200 }).file).toBe(false);
-    expect(proposalFiling(base).file).toBe(true);
-    expect(proposalFiling({ ...base, kinds: ['migration'] })).toMatchObject({
-      file: false,
-      reason: "It changes stored data in a way that can't simply be undone.",
-    });
+    expect(
+      proposalFiling({
+        ...base,
+        title: 'Migrate the credentials table first',
+        kinds: ['migration', 'security'],
+        joinsRunningBatch: true,
+        limit: 0,
+        stepCapReached: true,
+      }).file,
+    ).toBe(true);
+    // Only a new task can be a prerequisite: anything else is still the builder's.
+    expect(proposalFiling({ ...base, kind: 'change_task' }).file).toBe(false);
   });
 });

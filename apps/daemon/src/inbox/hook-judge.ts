@@ -137,8 +137,8 @@ const NO_RUNS: CallRuns = { runs: [], cut: false, differs: false };
  * gives the session's rules answer, and for `FLOOR_BACKOFF_MS` after a timeout or an error asks no model. A shell
  * call is shown with the committed text of what it runs (`callRuns`). The judges' verdict on a call is kept for the
  * session, keyed by the call, the allow lines and that text, so the same call is answered the same way and a changed
- * grant or script judges it again. For `FLOOR_BACKOFF_MS` after the second opinion
- * timed out or failed, a call the first judge leaves unclear skips without asking it.
+ * grant or script judges it again. For `FLOOR_BACKOFF_MS` after the second opinion timed out or failed in a way
+ * that won't clear alone (`secondDown`), a call the first judge leaves unclear skips without asking it.
  */
 export function createHookJudge(
   deps: { readonly judge: Judge; readonly state: StateStore; readonly logger: Logger },

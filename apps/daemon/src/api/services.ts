@@ -820,7 +820,7 @@ export interface ApiServices extends PlanRecordServices {
   setOneWayPaths(projectId: ProjectId, input: OneWayPathsDto): OneWayPathsDto;
   /**
    * Settings › General: how large a lane's proposal can be, in characters, for 10db to file it to the
-   * Icebox without an Inbox card. Zero sends every proposal to the Inbox.
+   * Icebox without an Inbox card. Zero sends every proposal but a prerequisite to the Inbox.
    */
   getSmallProposalLimit(projectId: ProjectId): SmallProposalLimitDto;
   setSmallProposalLimit(projectId: ProjectId, input: SmallProposalLimitDto): SmallProposalLimitDto;

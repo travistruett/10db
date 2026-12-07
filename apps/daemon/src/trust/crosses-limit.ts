@@ -28,8 +28,13 @@ export const CALL_INPUT_MAX_CHARS = 12_000;
 export const PRE_EXISTING_READ_MAX = 5_000;
 /** The most of those entries the judge is shown by name: the ones the call names. */
 export const PRE_EXISTING_NAMED_MAX = 50;
-/** A second opinion runs on a slower model, and only for the calls the first left unclear. */
+/**
+ * A second opinion runs on a slower model, and only for the calls the first left unclear: every try of it, a
+ * rate limit's wait included, ends within this.
+ */
 export const SECOND_OPINION_TIMEOUT_MS = 20_000;
+/** The tries a second opinion makes after a timeout or an error that may clear (a rate limit, a 5xx, a dropped connection). */
+export const SECOND_OPINION_ATTEMPTS = 3;
 
 /** How the auto mode classifier's own denials are logged beside 10db's judge's calls. */
 export const CROSSES_LIMIT_QUESTION = 'Does this call cross one of the four limits?';
@@ -45,7 +50,10 @@ export type LimitVerdict =
   | {
       readonly kind: 'limit';
       readonly at: LimitAt;
-      /** Set when the second opinion timed out or failed, so the caller can stop asking it for a while. */
+      /**
+       * Set when the second opinion timed out or failed in a way that won't clear alone, so the caller can stop
+       * asking it for a while; a transient error that outlasted its tries leaves it unset.
+       */
       readonly secondDown?: string;
       /** Set when the reading that named the limit also said the shown precedent applies: the limit won. */
       readonly precedentConflict?: true;
@@ -336,7 +344,11 @@ export async function crossesLimit(
       read: logged,
       // The first judge waits longer and tries again where nobody is watching; the second has its own budget.
       ...(decision === JudgeDecision.CrossesLimitSecond
-        ? { timeoutMs: SECOND_OPINION_TIMEOUT_MS, secondary: true }
+        ? {
+            timeoutMs: SECOND_OPINION_TIMEOUT_MS,
+            retry: { attempts: SECOND_OPINION_ATTEMPTS, withinMs: SECOND_OPINION_TIMEOUT_MS },
+            secondary: true,
+          }
         : { budget: req.policy.attended ? JudgeBudget.Attended : JudgeBudget.Unattended }),
       ...(req.workstreamId === undefined ? {} : { workstreamId: req.workstreamId }),
       ...(req.taskId === undefined ? {} : { taskId: req.taskId }),
@@ -394,7 +406,8 @@ export async function crossesLimit(
         limit: null,
         reason: `10db's judge wasn't sure (${likely(reading)}), and its second opinion didn't answer: ${second.detail}`,
       },
-      ...(second.reason === 'timeout' || second.reason === 'error'
+      // A rate limit or a server error that outlasted its tries is no outage: the next unclear call asks again.
+      ...(second.reason === 'timeout' || (second.reason === 'error' && second.transient !== true)
         ? { secondDown: second.detail }
         : {}),
     };
