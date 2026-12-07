@@ -26,13 +26,24 @@ export function findToolOp(
     .get();
 }
 
-/** Whether any session of the workstream has recorded a call of the tool. */
-export function hasToolOp(db: DbReader, workstreamId: WorkstreamId, tool: string): boolean {
+/** Whether any session of the workstream, or only `sessionId` when given, has recorded a call of the tool. */
+export function hasToolOp(
+  db: DbReader,
+  workstreamId: WorkstreamId,
+  tool: string,
+  sessionId?: SessionId,
+): boolean {
   return (
     db
       .select({ id: schema.toolOps.id })
       .from(schema.toolOps)
-      .where(and(eq(schema.toolOps.workstreamId, workstreamId), eq(schema.toolOps.tool, tool)))
+      .where(
+        and(
+          eq(schema.toolOps.workstreamId, workstreamId),
+          eq(schema.toolOps.tool, tool),
+          sessionId === undefined ? undefined : eq(schema.toolOps.sessionId, sessionId),
+        ),
+      )
       .limit(1)
       .get() !== undefined
   );
