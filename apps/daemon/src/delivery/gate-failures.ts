@@ -50,7 +50,7 @@ export async function readStepLog(step: GateStepFailure): Promise<string | null>
 // eslint-disable-next-line no-control-regex -- terminal colour codes are what this strips.
 const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
 
-function plain(text: string): string {
+export function withoutColour(text: string): string {
   return text.replace(ANSI, '');
 }
 
@@ -64,7 +64,7 @@ const WORRYING = /FAILED|Error|error:/;
 
 /** A gate's output with colour codes, trailing spaces, blank lines and container lifecycle lines dropped. */
 function readableLines(tail: string): string[] {
-  return plain(tail)
+  return withoutColour(tail)
     .split('\n')
     .map((line) => line.trimEnd())
     .filter((line) => line.trim() !== '' && !LIFECYCLE.test(line));
@@ -100,7 +100,7 @@ const TEST_FILE = /^\S+\.(?:test|spec)\.[cm]?[jt]sx?$/;
  */
 export function failingTests(log: string): FailingTest[] {
   const found = new Map<string, FailingTest>();
-  for (const line of plain(log).split('\n')) {
+  for (const line of withoutColour(log).split('\n')) {
     const match = /^\s*FAIL\s+(.+)$/.exec(line);
     if (!match?.[1]) continue;
     const words = match[1].split(/\s+/);
@@ -128,7 +128,7 @@ const REASON_MAX = 300;
  * `AssertionError: expected 1 to be 2`). A test with no such line has no entry.
  */
 export function failureReasons(log: string): Map<string, string> {
-  const lines = plain(log).split('\n');
+  const lines = withoutColour(log).split('\n');
   const reasons = new Map<string, string>();
   lines.forEach((line, at) => {
     const [test] = failingTests(line);
@@ -171,7 +171,7 @@ export async function readGateFailures(
   checkout: string,
   output: string,
 ): Promise<GateStepFailure[]> {
-  const text = plain(output);
+  const text = withoutColour(output);
   const named = failedSteps(text);
   const steps =
     named.length > 0
