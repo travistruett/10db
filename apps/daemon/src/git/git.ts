@@ -3142,16 +3142,12 @@ export function createGit(opts: GitOptions = {}): Git {
     from: string,
     paths: readonly string[],
   ): Promise<void> {
-    for (const path of paths) {
-      const entry = await treeEntry(c, from, path);
-      await git(
-        c,
-        entry === null
-          ? ['update-index', '--force-remove', '--', path]
-          : ['update-index', '--add', '--cacheinfo', `${entry.mode},${entry.oid},${path}`],
-        { env },
-      );
-    }
+    const entries = await treeEntries(c, from, paths);
+    await stageEntries(
+      c,
+      env,
+      paths.map((path) => ({ path, entry: entries.get(path) ?? null })),
+    );
   }
 
   async function recordPaths(input: {
@@ -3203,11 +3199,8 @@ export function createGit(opts: GitOptions = {}): Git {
             ? await treeWithDisk(c, tip, named)
             : {
                 tree: await treeTaking(c, tip, from, named),
-                files: await Promise.all(
-                  named.map(async (path) => ({
-                    path,
-                    blob: (await treeEntry(c, from, path))?.oid ?? null,
-                  })),
+                files: await treeEntries(c, from, named).then((held) =>
+                  named.map((path) => ({ path, blob: held.get(path)?.oid ?? null })),
                 ),
               };
       const { key, value } = input.trailer;
@@ -3315,17 +3308,55 @@ export function createGit(opts: GitOptions = {}): Git {
     );
   }
 
+  /** The mode and blob each of `paths` has in commit `rev`, by path; none for one it lacks. */
+  async function treeEntries(
+    c: Pinned,
+    rev: string,
+    paths: readonly string[],
+  ): Promise<Map<string, { readonly mode: string; readonly oid: string }>> {
+    if (paths.length === 0) return new Map();
+    // `-t`: a folder asked for along with a file in it is listed too.
+    const out = await gitOnPaths(c, ['ls-tree', '-t', '-z', '--full-tree', rev], paths, {
+      env: { GIT_LITERAL_PATHSPECS: '1' },
+    });
+    return new Map(parseTree(out).map(({ path, mode, oid }) => [path, { mode, oid }]));
+  }
+
   /** The mode and blob `path` has in commit `rev`; null when it has none there. */
   async function treeEntry(
     c: Pinned,
     rev: string,
     path: string,
   ): Promise<{ readonly mode: string; readonly oid: string } | null> {
-    const out = await git(c, ['ls-tree', '-z', '--full-tree', rev, '--', path], {
-      env: { GIT_LITERAL_PATHSPECS: '1' },
-    });
-    const found = parseTree(out).find((entry) => entry.path === path);
-    return found ? { mode: found.mode, oid: found.oid } : null;
+    return (await treeEntries(c, rev, [path])).get(path) ?? null;
+  }
+
+  /**
+   * Sets each path of `entries` in a private index to its mode and blob, or removes it where it is
+   * null, many to a git call. The removals go first, so a file can take a folder's place. Not
+   * `--index-info`, which skips a path git won't hold and succeeds; `--cacheinfo` refuses it.
+   */
+  async function stageEntries(
+    c: Pinned,
+    env: { GIT_INDEX_FILE: string; GIT_LITERAL_PATHSPECS: string },
+    entries: readonly {
+      readonly path: string;
+      readonly entry: { readonly mode: string; readonly oid: string } | null;
+    }[],
+  ): Promise<void> {
+    const gone = entries.filter((e) => e.entry === null).map((e) => e.path);
+    if (gone.length > 0)
+      await git(c, ['update-index', '--force-remove', '-z', '--stdin'], {
+        env,
+        input: `${gone.join('\0')}\0`,
+      });
+    const held = entries.flatMap(({ path, entry }) =>
+      entry === null ? [] : [`${entry.mode},${entry.oid},${path}`],
+    );
+    for (const turn of argvTurns(held))
+      await git(c, ['update-index', '--add', ...turn.flatMap((info) => ['--cacheinfo', info])], {
+        env,
+      });
   }
 
   /** Writes `bytes` to the object store as a blob, with no filter, and answers its id. */
@@ -3386,14 +3417,7 @@ export function createGit(opts: GitOptions = {}): Git {
             },
       );
       const to = await withPrivateIndex(c, from, async (next) => {
-        for (const { path, entry } of targets)
-          await git(
-            c,
-            entry === null
-              ? ['update-index', '--force-remove', '--', path]
-              : ['update-index', '--add', '--cacheinfo', `${entry.mode},${entry.oid},${path}`],
-            { env: next },
-          );
+        await stageEntries(c, next, targets);
         return (await git(c, ['write-tree'], { env: next })).trim();
       });
       try {
@@ -3431,33 +3455,64 @@ export function createGit(opts: GitOptions = {}): Git {
       const c = await pinned(repo);
       const written: string[] = [];
       const left: string[] = [];
-      for (const { path, from } of [...named].sort((a, b) => (a.path < b.path ? -1 : 1))) {
-        const now = (await blobsOnDisk(c, [path])).get(path) ?? null;
-        const target = await treeEntry(c, from, path);
-        // Already as asked: a rerun after a restart writes nothing twice.
-        if (now === (target?.oid ?? null)) {
-          written.push(path);
-          continue;
-        }
-        // Nothing is written beyond a link or a file: git would refuse, and a link may lead out.
-        if (!expected.has(path) || expected.get(path) !== now || blockedOnTheWay(c.real, path)) {
-          left.push(path);
-          continue;
-        }
-        // A directory in the way may hold files git ignores: writing the path would remove them all.
-        if (lstatSync(join(c.real, path), { throwIfNoEntry: false })?.isDirectory() === true) {
-          left.push(path);
-          continue;
-        }
+      const targets = new Map<string, Awaited<ReturnType<typeof treeEntries>>>();
+      for (const from of new Set(named.map((e) => e.from))) {
+        const paths = named.filter((e) => e.from === from).map((e) => e.path);
+        targets.set(from, await treeEntries(c, from, paths));
+      }
+
+      interface Write {
+        readonly path: string;
+        readonly entry: { readonly mode: string; readonly oid: string } | null;
+        readonly now: string | null;
+      }
+      /** Writes them in one go; when git refuses, in halves, down to the files it refuses. */
+      const write = async (writes: readonly Write[]): Promise<void> => {
+        let done = false;
         try {
-          const done = await writeThroughGit(c, [{ path, entry: target }], new Map([[path, now]]));
-          (done ? written : left).push(path);
+          done = await writeThroughGit(c, writes, new Map(writes.map((w) => [w.path, w.now])));
         } catch (error) {
           if (!(error instanceof GitError)) throw error;
-          left.push(path);
         }
+        if (done || writes.length === 1) {
+          (done ? written : left).push(...writes.map((w) => w.path));
+          return;
+        }
+        const half = Math.ceil(writes.length / 2);
+        await write(writes.slice(0, half));
+        await write(writes.slice(half));
+      };
+
+      let pending = [...named].sort((a, b) => (a.path < b.path ? -1 : 1));
+      while (pending.length > 0) {
+        const disk = await blobsOnDisk(
+          c,
+          pending.map((e) => e.path),
+        );
+        const writes: Write[] = [];
+        // A file on the way may be one this round removes: these are looked at again after it.
+        const blocked: typeof pending = [];
+        for (const { path, from } of pending) {
+          const now = disk.get(path) ?? null;
+          const target = targets.get(from)?.get(path) ?? null;
+          // Already as asked: a rerun after a restart writes nothing twice.
+          if (now === (target?.oid ?? null)) written.push(path);
+          else if (!expected.has(path) || expected.get(path) !== now) left.push(path);
+          // Nothing is written beyond a link or a file: git would refuse, and a link may lead out.
+          else if (blockedOnTheWay(c.real, path)) blocked.push({ path, from });
+          // A directory in the way may hold files git ignores: writing the path would remove them all.
+          else if (lstatSync(join(c.real, path), { throwIfNoEntry: false })?.isDirectory() === true)
+            left.push(path);
+          else writes.push({ path, entry: target, now });
+        }
+        if (writes.length === 0) {
+          left.push(...blocked.map((e) => e.path));
+          break;
+        }
+        await write(writes);
+        pending = blocked;
       }
-      return { written, left };
+      return { written: written.sort(), left: left.sort() };
     });
   }
 
@@ -3469,17 +3524,22 @@ export function createGit(opts: GitOptions = {}): Git {
     const named = expect.map((e) => ({ path: checkPathName(e.path), blob: e.blob }));
     return withRepoLock(realpathSync(repo), async () => {
       const c = await pinned(repo);
-      const writes = [];
-      for (const { path } of named) {
-        // A directory in the way may hold files git ignores: writing the path would remove them all.
-        if (
-          blockedOnTheWay(c.real, path) ||
-          lstatSync(join(c.real, path), { throwIfNoEntry: false })?.isDirectory() === true
+      const paths = named.map((e) => e.path);
+      // A directory in the way may hold files git ignores: writing the path would remove them all.
+      if (
+        paths.some(
+          (path) =>
+            blockedOnTheWay(c.real, path) ||
+            lstatSync(join(c.real, path), { throwIfNoEntry: false })?.isDirectory() === true,
         )
-          return false;
-        writes.push({ path, entry: await treeEntry(c, from, path) });
-      }
-      return writeThroughGit(c, writes, new Map(named.map((e) => [e.path, e.blob])));
+      )
+        return false;
+      const entries = await treeEntries(c, from, paths);
+      return writeThroughGit(
+        c,
+        paths.map((path) => ({ path, entry: entries.get(path) ?? null })),
+        new Map(named.map((e) => [e.path, e.blob])),
+      );
     });
   }
 
@@ -3493,19 +3553,15 @@ export function createGit(opts: GitOptions = {}): Git {
     const c = await pinned(input.repo);
     const merged = await mergeTree(c, input.tip, input.other, input.from);
     const conflicted = new Set(merged.conflicted);
-    const missing: string[] = [];
-    for (const path of [...new Set(input.paths.map(checkPathName))].sort()) {
-      if (conflicted.has(path)) {
-        missing.push(path);
-        continue;
-      }
-      const [held, wanted] = await Promise.all([
-        treeEntry(c, input.tip, path),
-        treeEntry(c, merged.tree, path),
-      ]);
-      if (held?.oid !== wanted?.oid || held?.mode !== wanted?.mode) missing.push(path);
-    }
-    return missing;
+    const paths = [...new Set(input.paths.map(checkPathName))].sort();
+    const held = await treeEntries(c, input.tip, paths);
+    const wanted = await treeEntries(c, merged.tree, paths);
+    return paths.filter(
+      (path) =>
+        conflicted.has(path) ||
+        held.get(path)?.oid !== wanted.get(path)?.oid ||
+        held.get(path)?.mode !== wanted.get(path)?.mode,
+    );
   }
 
   async function lastChangeTrailer(input: {
@@ -3632,9 +3688,10 @@ export function createGit(opts: GitOptions = {}): Git {
       }[] = [];
       const present: string[] = [];
       const conflicts: string[] = [];
+      const kept = await treeEntries(c, input.theirs, paths);
       for (const { path, asLeft } of files) {
         const now = before.get(path) ?? null;
-        const theirs = await treeEntry(c, input.theirs, path);
+        const theirs = kept.get(path) ?? null;
         if (now === (theirs?.oid ?? null)) {
           present.push(path);
           continue;
@@ -3681,16 +3738,7 @@ export function createGit(opts: GitOptions = {}): Git {
     paths: readonly string[],
   ): Promise<string> {
     return withPrivateIndex(c, base, async (env) => {
-      for (const path of paths) {
-        const entry = await treeEntry(c, from, path);
-        await git(
-          c,
-          entry === null
-            ? ['update-index', '--force-remove', '--', path]
-            : ['update-index', '--add', '--cacheinfo', `${entry.mode},${entry.oid},${path}`],
-          { env },
-        );
-      }
+      await takeInto(c, env, from, paths);
       return (await git(c, ['write-tree'], { env })).trim();
     });
   }
@@ -3718,12 +3766,14 @@ export function createGit(opts: GitOptions = {}): Git {
       const held = await revParse(c, `${to}^{commit}`);
       let moved = sha;
       if (held === earlier?.sha && held !== sha) {
-        const keep: string[] = [];
-        for (const path of await pathsBetween(c, earlier.base, earlier.sha)) {
-          const ours = await treeEntry(c, sha, path);
-          const was = await treeEntry(c, earlier.workBase, path);
-          if (ours?.oid === was?.oid && ours?.mode === was?.mode) keep.push(path);
-        }
+        const changed = await pathsBetween(c, earlier.base, earlier.sha);
+        const ours = await treeEntries(c, sha, changed);
+        const was = await treeEntries(c, earlier.workBase, changed);
+        const keep = changed.filter(
+          (path) =>
+            ours.get(path)?.oid === was.get(path)?.oid &&
+            ours.get(path)?.mode === was.get(path)?.mode,
+        );
         const tree = await treeTaking(c, sha, earlier.sha, keep);
         // Never pushed, so never signed.
         moved = (
