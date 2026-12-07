@@ -1916,6 +1916,7 @@ describe('pull-request delivery', () => {
         cardProject: () => null,
         headOf: () => Promise.resolve('b'.repeat(40)),
         isAhead: () => Promise.resolve(true),
+        commitSubjects: () => Promise.resolve([]),
         stage: () =>
           Promise.resolve({ ok: true, current: false, dir: '/stage', commit: 'b'.repeat(40) }),
         stopStage: () => Promise.resolve(),

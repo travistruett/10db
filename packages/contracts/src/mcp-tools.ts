@@ -73,6 +73,7 @@ export const McpToolName = {
   FileFollowUp: 'file_follow_up',
   RequestClaim: 'request_claim',
   InstallDependencies: 'install_dependencies',
+  MergeBase: 'merge_base',
   Commit: 'commit',
   RestoreCommitted: 'restore_committed',
   RecordEvidence: 'record_evidence',
@@ -85,6 +86,19 @@ export const McpToolName = {
   KeepContext: 'keep_context',
 } as const;
 export type McpToolName = (typeof McpToolName)[keyof typeof McpToolName];
+
+/** What `merge_base` came to. */
+export const MergeBaseResult = {
+  /** The copy now holds the base's newer commits. */
+  Merged: 'merged',
+  /** The copy already held the base as it is now. */
+  UpToDate: 'up_to_date',
+  /** The base is merged, with git's conflict markers left for the lane to resolve. */
+  Conflicted: 'conflicted',
+  /** The base's newer commits are not in the copy. */
+  NotMerged: 'not_merged',
+} as const;
+export type MergeBaseResult = (typeof MergeBaseResult)[keyof typeof MergeBaseResult];
 
 export const KnowledgeHit = z.object({
   kind: z.literal('decision'),
@@ -363,6 +377,7 @@ export const McpToolInputs = {
     reason: z.string().min(1),
   }),
   install_dependencies: z.object({ opId: OpId }),
+  merge_base: z.object({ opId: OpId }),
   commit: z.object({
     opId: OpId,
     paths: z.array(z.string().min(1)).min(1).max(200),
@@ -614,6 +629,13 @@ export const McpToolOutputs = {
     changed: z.array(z.string()).default([]),
     /** The install's log; null when nothing ran. */
     logPath: z.string().nullable().default(null),
+    /** What to do next. */
+    instruction: z.string(),
+  }),
+  merge_base: z.object({
+    result: z.enum(MergeBaseResult),
+    /** The files the lane must look at: those with conflict markers, or those in the merge's way. */
+    files: z.array(z.string()).default([]),
     /** What to do next. */
     instruction: z.string(),
   }),

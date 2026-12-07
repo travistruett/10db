@@ -1,4 +1,5 @@
 import { CommitSha } from '@10db/contracts';
+import { z } from 'zod';
 import {
   createConditionalGet,
   GhError,
@@ -38,6 +39,33 @@ export function githubHeadOfMain(
   };
 }
 
+const Subjects = z.array(z.string());
+
+/**
+ * The subject lines of the commits `head` holds and `base` does not, as far as one page of GitHub's
+ * comparison lists them. Rejects when GitHub can't be asked or answers something else.
+ */
+export function githubCommitSubjects(
+  exec: GhExec,
+  call: () => GhCall,
+): (repo: string, base: string, head: string) => Promise<readonly string[]> {
+  return async (repo, base, head) => {
+    const path = comparePath(repo, base, head);
+    const args = ['api', path, '--jq', '[.commits[].commit.message | split("\\n")[0]]'];
+    const result = await exec(args, call());
+    if (result.exitCode !== 0) throw ghFailureOf(args, result);
+    return Subjects.parse(JSON.parse(result.stdout));
+  };
+}
+
+function comparePath(repo: string, base: string, head: string): string {
+  if (!REPOSITORY.test(repo)) throw new Error(`'${repo}' is not a GitHub repository name`);
+  if (!CommitSha.safeParse(base).success || !CommitSha.safeParse(head).success) {
+    throw new Error('a commit to compare is not a full commit SHA');
+  }
+  return `repos/${repo}/compare/${base}...${head}`;
+}
+
 const COMPARISON = new Set(['ahead', 'behind', 'identical', 'diverged']);
 /** gh's words for a commit GitHub does not have, or cannot compare with: not an error to retry. */
 const UNKNOWN_COMMIT = /HTTP (404|422)/;
@@ -55,11 +83,7 @@ export function githubMainIsAhead(
 ): (repo: string, base: string, head: string) => Promise<boolean> {
   let last: { readonly path: string; readonly ahead: boolean } | null = null;
   return async (repo, base, head) => {
-    if (!REPOSITORY.test(repo)) throw new Error(`'${repo}' is not a GitHub repository name`);
-    if (!CommitSha.safeParse(base).success || !CommitSha.safeParse(head).success) {
-      throw new Error('a commit to compare is not a full commit SHA');
-    }
-    const path = `repos/${repo}/compare/${base}...${head}`;
+    const path = comparePath(repo, base, head);
     if (last?.path === path) return last.ahead;
     const args = ['api', path, '--jq', '.status'];
     const result = await exec(args, call());

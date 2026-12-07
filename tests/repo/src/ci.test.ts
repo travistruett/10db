@@ -44,6 +44,9 @@ const GATE_JOBS = ['gate-static', 'gate-test', 'gate-e2e'];
 const CONTAINER_JOBS = ['gate-e2e'];
 /** The informational jobs that comment on a pull request, which no ruleset may require. */
 const REPORT_JOBS = ['test-report', 'test-report-post'];
+/** The job that asks for main's failed e2e jobs to run again, and the workflow that runs them. */
+const RERUN_JOB = 'rerun-e2e';
+const CI_RERUN = '.github/workflows/ci-rerun.yml';
 const Permissions = z.record(z.string(), z.string());
 const StepMinutes = z.number().positive();
 
@@ -74,8 +77,43 @@ describe('CI workflow', () => {
       'policy',
       'dependency-review',
       'cargo-deny',
+      RERUN_JOB,
       ...REPORT_JOBS,
     ]);
+  });
+
+  it('reruns main’s e2e jobs once, and only when nothing else failed', () => {
+    // A flaky WebKit test on main must not keep a build from installing, and a second failure or
+    // any other job's failure must stay red.
+    const { jobs } = readWorkflow(CI);
+    const job = jobs[RERUN_JOB];
+    const others = Object.keys(jobs).filter(
+      (name) => ![RERUN_JOB, 'gate-e2e', ...REPORT_JOBS].includes(name),
+    );
+    expect([job?.needs].flat().sort()).toEqual(['gate-e2e', ...others].sort());
+    const conditions = (job?.if ?? '')
+      .replace(/^\$\{\{|\}\}$/g, '')
+      .split('&&')
+      .map((condition) => condition.trim());
+    expect(conditions.sort()).toEqual(
+      [
+        '!cancelled()',
+        "github.event_name == 'push'",
+        "github.ref == 'refs/heads/main'",
+        'github.run_attempt == 1',
+        "needs.gate-e2e.result == 'failure'",
+        "!contains(needs.*.result, 'cancelled')",
+        ...others.map((name) => `needs.${name}.result != 'failure'`),
+      ].sort(),
+    );
+    // A run can't rerun itself while this job is part of it, so another workflow does it.
+    expect(job?.permissions).toEqual({ actions: 'write' });
+    expect(job?.steps?.filter((step) => step.uses !== undefined)).toEqual([]);
+    const rerun = readWorkflow(CI_RERUN);
+    expect(Object.keys(rerun.on)).toEqual(['workflow_dispatch']);
+    const steps = Object.values(rerun.jobs).flatMap((each) => stepsOf(each));
+    // The run id is an input: spliced into `run:` it could run code.
+    expect(steps.filter((step) => step.run?.includes('${{'))).toEqual([]);
   });
 
   it('runs the test report on pull requests only, after a failed shard too, without blocking', () => {
@@ -241,10 +279,12 @@ describe('CI workflow', () => {
     // and the entry times out.
     const parsed = readWorkflow(CI);
     expect(parsed.on['merge_group']).toEqual({ types: ['checks_requested'] });
-    // No job may be limited to other events, except dependency-review (next test). desktop has an
-    // `if` too, but on desktop-scope's answer from the files, never on the event.
+    // No required job may be limited to other events, except dependency-review (next test). desktop
+    // has an `if` too, but on desktop-scope's answer from the files, never on the event. The report
+    // jobs and the e2e rerun are required by no ruleset.
+    const unrequired = [...REPORT_JOBS, RERUN_JOB];
     const limited = Object.entries(parsed.jobs)
-      .filter(([name, job]) => job.if !== undefined && !REPORT_JOBS.includes(name))
+      .filter(([name, job]) => job.if !== undefined && !unrequired.includes(name))
       .map(([name]) => name);
     expect(limited).toEqual(['desktop', 'dependency-review']);
   });
@@ -518,7 +558,8 @@ describe.each(workflowPaths())('%s is hardened', (path) => {
 
   it('pins every action to a full commit SHA with a version comment', () => {
     const uses = text.split('\n').filter((line) => /^\s*(- )?uses:/.test(line));
-    expect(uses.length).toBeGreaterThan(0);
+    // The rerun only calls gh; an empty list anywhere else means this pattern stopped matching.
+    if (path !== CI_RERUN) expect(uses.length).toBeGreaterThan(0);
     expect(
       uses.filter((line) => !/uses: [\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/.test(line)),
     ).toEqual([]);

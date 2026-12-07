@@ -258,6 +258,7 @@ import {
   createBaseUpdates,
   createDependencyChanges,
   type DependencyChanges,
+  createLaneBaseMerges,
   createMigrationsBase,
   createBatchCardAnswers,
   createBranchCardAnswers,
@@ -662,6 +663,7 @@ import {
   createScriptInstaller,
   createSelfUpdate,
   createSelfUpdateCardAnswers,
+  githubCommitSubjects,
   githubHeadOfMain,
   githubMainIsAhead,
   holdBoth,
@@ -1403,6 +1405,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   let startSignInSetup: (taskId: TaskId) => void = () => undefined;
   // Starts the task of a test file that flaked again, once those services exist.
   let startFlakyFix: (taskId: TaskId) => void = () => undefined;
+  // Starts the fix task of a base branch that stays red, once those services exist.
+  let startBaseFix: (taskId: TaskId) => void = () => undefined;
   // Starts the prerequisite a question's answer filed, once those services exist.
   let startAnsweredPrerequisite: (taskId: TaskId) => void = () => undefined;
 
@@ -2233,6 +2237,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const baseUpdates = createBaseUpdates(delivery);
   // Before a task gets the migrations hazard, from request_claim or at its start.
   const migrationsBase = createMigrationsBase(delivery, baseUpdates);
+  // A lane's own ask for its base (merge_base), merged in the batch's turn too.
+  const laneBaseMerges = createLaneBaseMerges(delivery, baseUpdates);
   // A lane's dependency change, installed in the batch's turn by the daemon (install_dependencies).
   const installedChanges = createDependencyChanges(delivery, baseUpdates);
   // A served app of the pass's copy reads what the install changed: it starts again once an install lands.
@@ -3912,6 +3918,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     ctx: delivery,
     clock,
     ciFix: true,
+    startTask: (taskId) => {
+      startBaseFix(taskId);
+    },
     // A pull request that conflicts gets its base merged in, and a merge GitHub refused is retried.
     landing: shipper,
     // A pull request that merges or closes ends the fix session still working on it.
@@ -4588,6 +4597,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     // 10db filed and started it by itself, so its run counts toward, and waits at, the daily ceiling.
     startOnItsOwn(taskId, 'fix for a flaky test file', { selfStarted: true });
   };
+  startBaseFix = (taskId) => {
+    startOnItsOwn(taskId, 'fix for a red base branch', { selfStarted: true });
+  };
   // A prerequisite held on a card only the builder answers starts once it is answered; a card answered
   // while the daemon was down is found when it starts.
   const startAnsweredHolds = (): void => {
@@ -4694,6 +4706,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           opts.selfUpdate?.headOf ??
           githubBudget.paced(updateIntervalMs, githubHeadOfMain(ghExec, ghCall)),
         isAhead: opts.selfUpdate?.isAhead ?? githubMainIsAhead(ghExec, ghCall),
+        commitSubjects: githubCommitSubjects(ghExec, ghCall),
         stage: (target, running, skip, keep) => installer.stage(target, running, skip, keep),
         mayStage: (lastAt) => githubBudget.mayRead(updateIntervalMs, lastAt),
         stopStage: () => installer.stop(),
@@ -5120,6 +5133,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         createdRunner.deliverMessage(taskId, messageId, { redo: false }),
       migrationsBase,
       dependencyChanges,
+      laneBaseMerges,
       startPrerequisite: (taskId) => {
         startOnItsOwn(taskId, 'prerequisite of a waiting task');
       },

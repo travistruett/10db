@@ -107,10 +107,10 @@ describe('rulesets', () => {
     expect(source).not.toMatch(/which the queue counts as passing/);
   });
 
-  it('requires exactly the checks that ci.yml reports, but desktop-scope and the informational test report, then pr-title', () => {
+  it('requires exactly the checks that ci.yml reports, but desktop-scope, the informational test report and the e2e rerun, then pr-title', () => {
     // desktop-scope is not required: the required desktop check is skipped, which counts as
-    // passing, when it says no macOS runner is needed. Each test shard is a required check of its
-    // own, so 10db reads the failing job's own log and cancelled state.
+    // passing, when it says no macOS runner is needed. rerun-e2e runs only on main. Each test shard
+    // is a required check of its own, so 10db reads the failing job's own log and cancelled state.
     const main = byName('main-protection');
     const checks = (rule(main, 'required_status_checks')?.parameters?.['required_status_checks'] ??
       []) as {
@@ -120,7 +120,7 @@ describe('rulesets', () => {
     // pr-title runs in a workflow of its own, so a title edit starts nothing else.
     expect(checks.map((c) => c.context)).toEqual([
       ...workflowCheckNames('.github/workflows/ci.yml').filter(
-        (name) => !['desktop-scope', 'test-report', 'test-report-post'].includes(name),
+        (name) => !['desktop-scope', 'test-report', 'test-report-post', 'rerun-e2e'].includes(name),
       ),
       ...workflowCheckNames('.github/workflows/pr-title.yml'),
     ]);

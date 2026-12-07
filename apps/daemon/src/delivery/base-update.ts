@@ -12,7 +12,13 @@ import {
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { z } from 'zod';
-import { SecretHandling, within, type BranchMerge, type ResolvedConflict } from '../git';
+import {
+  SecretHandling,
+  within,
+  type BranchMerge,
+  type ResolvedConflict,
+  type UnresolvedConflict,
+} from '../git';
 import { batchBaseRef } from './base-ref';
 import {
   baseCards,
@@ -178,6 +184,19 @@ export interface BaseHeld {
   /** Both sides changed `paths`; uncommitted changes, or files git doesn't track, are in the way. */
   readonly reason: 'conflict' | 'uncommitted' | 'untracked';
   readonly paths: readonly string[];
+  /** The conflicted files no session can be shown in markers, each with why. */
+  readonly unmarkable?: readonly UnresolvedConflict[];
+}
+
+/**
+ * The files of a held conflict that a message blames, the first `limit` of them: those markers can't
+ * show with why each, else every file.
+ */
+export function heldFiles({ paths, unmarkable = [] }: BaseHeld, limit = Infinity): string {
+  const files =
+    unmarkable.length > 0 ? unmarkable.map((u) => `${u.path} (${u.reason})`) : [...paths];
+  const more = files.length > limit ? ` and ${String(files.length - limit)} more` : '';
+  return `${files.slice(0, limit).join(unmarkable.length > 0 ? '; ' : ', ')}${more}`;
 }
 
 export interface BeforeGateOptions {
@@ -206,6 +225,11 @@ export interface BeforeGateOptions {
    * the batch, since no gate note will say that the lane started without the base's newer commits.
    */
   readonly atLaunch?: true;
+  /**
+   * A lane asked mid-session (`lane-base-merge.ts`) and is told what happened by the call's answer,
+   * so no Inbox card is raised about the base; the next gate raises what still stands.
+   */
+  readonly forLane?: true;
   /** The caller says on a card of its own that a migration was lost, as the shipping gate's failure does. */
   readonly raisesUncarried?: true;
   /**
@@ -1018,7 +1042,8 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
       if (
         options.forPullRequest !== true &&
         options.raisesUncarried !== true &&
-        options.standingOnly !== true
+        options.standingOnly !== true &&
+        options.forLane !== true
       )
         offerClear(batch, path);
       showUnreadable(batch, notice);
@@ -1325,7 +1350,11 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
             `conflict in ${named(paths)}`,
             `${origin} conflicts with this branch in ${named(paths)}, so this gate ran without its newer commits: a failure they fix shows here until the conflict is resolved, which the batch's tasks show.`,
           ),
-          ...holding({ reason: 'conflict', paths }),
+          ...holding({
+            reason: 'conflict',
+            paths,
+            unmarkable: (merged.unresolved ?? []).filter((u) => !u.markable),
+          }),
         });
       }
       case 'blocked': {

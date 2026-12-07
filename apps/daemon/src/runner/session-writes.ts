@@ -12,8 +12,8 @@ import { TENDB_MCP_SERVER } from '../sessions';
 /**
  * The 10db tools a session calls that never write a file in its checkout. A commit writes git's
  * objects and index, never the working tree; `ask_human` only waits on the builder. Any other tool,
- * 10db's own included, may write: `install_dependencies` and `restore_committed` do, and
- * `request_claim` may take a base first.
+ * 10db's own included, may write: `install_dependencies`, `merge_base` and `restore_committed` do,
+ * and `request_claim` may take a base first.
  */
 const NON_WRITING_TENDB_TOOLS: ReadonlySet<string> = new Set([
   McpToolName.Commit,

@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { lstat, readdir, rm } from 'node:fs/promises';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { isUtf8 } from 'node:buffer';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, posix, resolve, sep } from 'node:path';
 import { InvalidError } from '@10db/contracts';
@@ -30,7 +31,7 @@ import {
   type ConfigRoots,
 } from './checkout-trust';
 import { parseScopedConfig, type ConfigEntry } from './config-trust';
-import { BOTH_CHANGED, hasConflictMarkers, resolveAddedLines } from './conflict-text';
+import { hasConflictMarkers, resolveAddedLines } from './conflict-text';
 import { equalOrUnder, insideAny, isPlainDirectory, samePath, surelyInside } from './lane-writable';
 import {
   branchOfRef,
@@ -189,6 +190,8 @@ export type FileAt =
 export interface UnresolvedConflict {
   readonly path: string;
   readonly reason: string;
+  /** Git's markers in the file show the choice, so a session can resolve it. */
+  readonly markable?: true;
 }
 
 /**
@@ -266,8 +269,8 @@ export type BranchMerge =
         readonly dropped: readonly string[];
       }[];
       /**
-       * Text files where both sides changed the same lines, committed with git's conflict markers in
-       * them because the caller asked for that (`resolve.leaveMarkers`): the merge commit stands, but
+       * Conflicted text files committed with git's conflict markers in them because the caller asked
+       * for that (`resolve.leaveMarkers`): the merge commit stands, but
        * these files are not resolved, and neither the generated directories nor a gate can be trusted
        * until someone has resolved them.
        */
@@ -502,8 +505,9 @@ export interface MergeIntoBranchInput {
   /**
    * Settle conflicts instead of stopping at them. Text files where each side only added lines at the
    * same place keep both; a conflict in a path of `generated` takes the base's version of it: the
-   * whole directory for a path ending in `/`, else that one file, however large. Anything else, such as two edits of one line, a deletion, a
-   * binary file or a lockfile, still stops the merge. Without it every conflict does.
+   * whole directory for a path ending in `/`, else that one file, however large. Anything else, such
+   * as two edits of one line, a deletion, a binary file or a lockfile, still stops the merge. Without
+   * it every conflict does.
    * `generatedHeld`, for a caller that can't regenerate now, leaves every conflict in a directory of
    * `generated` a conflict for that reason instead: a generated file is never merged by line.
    */
@@ -511,10 +515,10 @@ export interface MergeIntoBranchInput {
     readonly generated: readonly string[];
     readonly generatedHeld?: string;
     /**
-     * A text file where both sides changed the same lines is committed with git's conflict markers
-     * in it (`marked` in the result), when that is every conflict left; the merge commit then has
-     * the base as its second parent and someone resolves the markers in a commit of their own.
-     * Anything else that stays a conflict, a lockfile or a deleted file, still stops the merge.
+     * A conflict in a text file's content is committed with git's conflict markers in it (`marked`
+     * in the result), when that is every conflict left; the merge commit then has the base as its
+     * second parent and someone resolves the markers in a commit of their own. A conflict markers
+     * can't show, such as a binary file, a deleted file or a lockfile, still stops the merge.
      */
     readonly leaveMarkers?: boolean;
   };
@@ -530,8 +534,17 @@ interface ConflictEntry {
 
 const CONFLICT_ENTRY = /^(\d{6}) ([0-9a-f]{40}(?:[0-9a-f]{24})?) ([123])\t([\s\S]+)$/;
 
-/** The largest conflicted file whose lines 10db will merge itself. */
+/** The largest file whose lines 10db merges when it puts saved work back over the file on disk. */
 const RESOLVABLE_BYTES = 1_000_000;
+
+/**
+ * The largest file of a base merge 10db reads, to settle it or to see its conflict markers: far past
+ * any source file with both sides and their ancestor in it, and under what a git call may print.
+ */
+const MARKABLE_BYTES = 32 * 1024 * 1024;
+
+/** How far git looks for the NUL byte that makes a file binary to it. */
+const BINARY_SNIFF_BYTES = 8000;
 
 /** The modes git stores a regular file with. */
 const REGULAR_FILE_MODES: readonly string[] = ['100644', '100755'];
@@ -2594,15 +2607,23 @@ export function createGit(opts: GitOptions = {}): Git {
     return { tree, conflicted: [...new Set(entries.map((e) => e.path))].sort(), entries };
   }
 
-  /** The text of the blob at `path` in `tree`, null when it isn't text 10db can merge by line. */
-  async function mergeableText(c: Pinned, tree: string, path: string): Promise<string | null> {
-    const size = Number((await git(c, ['cat-file', '-s', `${tree}:${path}`])).trim());
-    if (!Number.isFinite(size) || size > RESOLVABLE_BYTES) return null;
-    const text = await git(c, ['cat-file', 'blob', `${tree}:${path}`]);
-    return text.includes('\0') || text.includes('�') ? null : text;
+  /** The blob `object` names, null when it is over `MARKABLE_BYTES`. */
+  async function readableBlob(c: Pinned, object: string): Promise<Buffer | null> {
+    const size = Number((await git(c, ['cat-file', '-s', object])).trim());
+    if (!Number.isFinite(size) || size > MARKABLE_BYTES) return null;
+    return gitCapped(c, ['cat-file', 'blob', object], MARKABLE_BYTES);
   }
 
-  /** What one conflicted text file comes to: its merged blob, or why it stays a conflict. */
+  /** True when the blob `object` names has a line that opens a conflict and one that closes it. */
+  async function holdsMarkers(c: Pinned, object: string): Promise<boolean> {
+    const blob = await readableBlob(c, object);
+    return blob !== null && hasConflictMarkers(blob.toString('utf8'));
+  }
+
+  /**
+   * What one conflicted file comes to: its merged blob, or why it stays a conflict, with `markers`
+   * when the file in the merged tree shows the choice to a session.
+   */
   async function resolveFile(
     c: Pinned,
     tree: string,
@@ -2619,41 +2640,44 @@ export function createGit(opts: GitOptions = {}): Git {
     const base = sides.get(1);
     const ours = sides.get(2);
     const theirs = sides.get(3);
-    if (!base) {
-      // Git writes a file both sides added into the merged tree with its markers, as it does a file both
-      // changed, so a session can resolve it when it is a text file of one kind on both sides.
-      const showable =
-        ours?.mode !== undefined &&
-        ours.mode === theirs?.mode &&
-        REGULAR_FILE_MODES.includes(ours.mode) &&
-        (await mergeableText(c, tree, path)) !== null;
-      return showable
-        ? { reason: 'both sides added this file', markers: true }
-        : { reason: 'both sides added this file' };
-    }
+    // A path with one version alone is where a rename, or a folder in the way, put it.
+    if ((!ours && !theirs) || (!base && (!ours || !theirs)))
+      return {
+        reason: 'the sides renamed it differently, or one put a folder where the other has a file',
+      };
     if (!ours || !theirs) return { reason: 'one side deleted this file and the other changed it' };
-    if (
-      ours.mode !== theirs.mode ||
-      !REGULAR_FILE_MODES.includes(ours.mode) ||
-      !REGULAR_FILE_MODES.includes(base.mode)
-    )
-      return { reason: "the sides differ in the file's type or mode, or it isn't a regular file" };
-    const text = await mergeableText(c, tree, path);
-    if (text === null) return { reason: "it isn't a text file small enough to merge by line" };
+    const present = base ? [base, ours, theirs] : [ours, theirs];
+    if (present.some((side) => !REGULAR_FILE_MODES.includes(side.mode)))
+      return { reason: "it is a symlink or a submodule, which conflict markers can't show" };
+    // As git judges it: with a binary side it merges no lines and keeps one side's file whole.
+    for (const side of present)
+      if ((await gitCapped(c, ['cat-file', 'blob', side.oid], BINARY_SNIFF_BYTES)).includes(0))
+        return { reason: base ? 'it is a binary file' : 'both sides added this binary file' };
+    const merged = await readableBlob(c, `${tree}:${path}`);
+    if (merged === null) return { reason: 'it is too large for 10db to read' };
+    const text = merged.toString('utf8');
+    // Git writes both versions into the merged tree's file, so it is a session's to resolve, unless a
+    // side has markers of its own: the file would still read as unresolved once it was resolved.
+    const toSession = async (reason: string): Promise<{ reason: string; markers?: true }> => {
+      if (!hasConflictMarkers(text)) return { reason };
+      if ((await holdsMarkers(c, ours.oid)) || (await holdsMarkers(c, theirs.oid)))
+        return { reason: "it has conflict markers of its own, so 10db can't tell when it is done" };
+      return { reason, markers: true };
+    };
+    if (!base) return toSession('both sides added this file');
     const resolution = resolveAddedLines(text);
-    if (resolution.kind === 'unresolved')
-      return resolution.reason === BOTH_CHANGED
-        ? { reason: resolution.reason, markers: true }
-        : { reason: resolution.reason };
+    if (resolution.kind === 'unresolved') return toSession(resolution.reason);
+    // Writing the text back would replace the bytes that aren't UTF-8; git's own blob keeps them.
+    if (!isUtf8(merged)) return toSession("it isn't UTF-8, so 10db doesn't rewrite it");
     if (path.endsWith('.json')) {
       try {
         JSON.parse(resolution.text);
       } catch {
-        return { reason: 'the merged file is not valid JSON' };
+        return toSession('the merged file is not valid JSON');
       }
     }
     const oid = (await git(c, ['hash-object', '-w', '--stdin'], { input: resolution.text })).trim();
-    return { oid, mode: ours.mode };
+    return { oid, mode: ours.mode === base.mode ? theirs.mode : ours.mode };
   }
 
   /** The files of `dir` in commit `rev`. */
@@ -2694,7 +2718,6 @@ export function createGit(opts: GitOptions = {}): Git {
     }
     const byPath = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
     const unresolved: UnresolvedConflict[] = [];
-    const markable = new Set<string>();
     const merged: { path: string; oid: string; mode: string }[] = [];
     const dirs = new Set<string>();
     for (const [path, found] of [...sides].sort(([a], [b]) => byPath(a, b))) {
@@ -2708,14 +2731,17 @@ export function createGit(opts: GitOptions = {}): Git {
         continue;
       }
       const file = await resolveFile(c, tree, path, found);
-      if ('reason' in file) {
-        unresolved.push({ path, reason: file.reason });
-        if (file.markers) markable.add(path);
-      } else merged.push({ path, ...file });
+      if ('reason' in file)
+        unresolved.push({
+          path,
+          reason: file.reason,
+          ...(file.markers ? { markable: true as const } : {}),
+        });
+      else merged.push({ path, ...file });
     }
     // Markers are left only when every conflict that stays is one they show: otherwise some of the
     // merge is a choice no session can see in the files, and it stays the builder's.
-    const marking = leaveMarkers === true && unresolved.every((u) => markable.has(u.path));
+    const marking = leaveMarkers === true && unresolved.every((u) => u.markable);
     if (unresolved.length > 0 && !marking) return { kind: 'unresolved', unresolved };
     const regenerate: { dir: string; dropped: string[] }[] = [];
     for (const dir of [...dirs].sort()) {
@@ -4249,10 +4275,8 @@ export function createGit(opts: GitOptions = {}): Git {
         .sort();
       const marked: string[] = [];
       for (const path of paths) {
-        const after = await mergeableText(c, head, path).catch(() => null);
-        if (after === null || !hasConflictMarkers(after)) continue;
-        const before = await mergeableText(c, tip, path).catch(() => null);
-        if (before === null || !hasConflictMarkers(before)) marked.push(path);
+        if (!(await holdsMarkers(c, `${head}:${path}`).catch(() => false))) continue;
+        if (!(await holdsMarkers(c, `${tip}:${path}`).catch(() => false))) marked.push(path);
       }
       if (marked.length > 0) return { kind: 'markers', paths: marked };
       const written = new Set(paths);
@@ -5650,10 +5674,8 @@ export function createGit(opts: GitOptions = {}): Git {
     async conflictMarkers(repo, paths, rev = 'HEAD') {
       const c = await pinned(repo);
       const found: string[] = [];
-      for (const path of paths) {
-        const text = await mergeableText(c, rev, path).catch(() => null);
-        if (text !== null && hasConflictMarkers(text)) found.push(path);
-      }
+      for (const path of paths)
+        if (await holdsMarkers(c, `${rev}:${path}`).catch(() => false)) found.push(path);
       return found;
     },
     async keepNote(repo, ref, text) {

@@ -43,6 +43,7 @@ import {
 } from '@10db/db';
 import {
   ConflictError,
+  currentStep,
   DecisionRule,
   EventType,
   HandoffCause,
@@ -57,6 +58,7 @@ import {
   Urgency,
   TaskId,
   TaskStatus,
+  ToolAccess,
   WorkstreamState,
   type BatchId,
   type ProjectDto,
@@ -137,6 +139,8 @@ let migrationsBaseTaken: WorkstreamId[] = [];
 let installDependencies: DependencyChanges['install'];
 /** The batches a dependency change was installed for, in order. */
 let dependencyInstalls: BatchId[] = [];
+/** The batches a lane asked to have its base merged into, in order. */
+let baseMerges: BatchId[] = [];
 /** The prerequisites the daemon was asked to start, in order. */
 let startedPrerequisites: TaskId[] = [];
 /** Holders the update drain has parked, as far as the claim waits are told. */
@@ -241,6 +245,7 @@ beforeEach(async () => {
   migrationsBaseTaken = [];
   takeMigrationsBase = () => Promise.resolve({ kind: 'ready' });
   dependencyInstalls = [];
+  baseMerges = [];
   startedPrerequisites = [];
   installDependencies = () => Promise.resolve({ kind: 'installed', changed: [], logPath: 'x.log' });
   parkedHolders = new Set();
@@ -285,6 +290,12 @@ beforeEach(async () => {
       install: (batchId, signal) => {
         dependencyInstalls.push(batchId);
         return installDependencies(batchId, signal);
+      },
+    },
+    laneBaseMerges: {
+      merge: (batchId) => {
+        baseMerges.push(batchId);
+        return Promise.resolve({ result: 'conflicted', files: ['a.ts'], instruction: 'resolve' });
       },
     },
   });
@@ -760,6 +771,29 @@ describe('edits left behind in a shared checkout', () => {
     } finally {
       copy.cleanup();
     }
+  });
+});
+
+describe('merge_base', () => {
+  it('answers with what 10db merged into the lane’s own batch, and merges nothing for a read-only step', async () => {
+    const s = await seedSession(['api'], { path: repo.path, branch: 'main' });
+    const row = getWorkstreamRow(state.db, s.workstream.id);
+
+    const answer = await s.call('merge_base', { opId: 'op-merge-base-1' });
+
+    expect(answer.json).toEqual({ result: 'conflicted', files: ['a.ts'], instruction: 'resolve' });
+    expect(baseMerges).toEqual([row.batchId]);
+
+    state.write((ctx) => {
+      patchWorkstream(ctx, row.id, null, {
+        steps: [{ ...currentStep(row), tools: ToolAccess.ReadOnly }],
+      });
+    });
+    const refused = await s.call('merge_base', { opId: 'op-merge-base-2' });
+
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('read-only');
+    expect(baseMerges).toHaveLength(1);
   });
 });
 

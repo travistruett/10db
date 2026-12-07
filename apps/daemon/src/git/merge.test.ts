@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -507,6 +508,16 @@ describe('mergeIntoBranch', () => {
           resolve: MARKING,
           result: { kind: 'conflict' },
         },
+        {
+          // Theirs is text, so the merged tree's file reads as text too: the sides say it is binary.
+          name: 'a file that was binary before one side made it text',
+          arrange: sides({ 'a.dat': 'x\0base' }, { 'a.dat': 'ours\n' }, { 'a.dat': 'theirs\n' }),
+          resolve: MARKING,
+          result: {
+            kind: 'conflict',
+            unresolved: [{ path: 'a.dat', reason: 'it is a binary file' }],
+          },
+        },
       ]);
     });
 
@@ -620,6 +631,31 @@ describe('mergeIntoBranch', () => {
         ]);
       });
 
+      it('hands every text content conflict to a session: a long source file past 1 MB that holds U+FFFD, a chmod beside an edit, JSON that no longer parses and a heading underlined as markers are', async () => {
+        const long = (side: string) =>
+          Array.from({ length: 20_000 }, (_, i) =>
+            i === 10_000
+              ? `export const side = '${side}';`
+              : `export const line${String(i)} = '� ${'.'.repeat(40)}';`,
+          ).join('\n');
+        const files = (side: string, json: string) => ({
+          'src/long.ts': long(side),
+          'tool.sh': `echo ${side}\n`,
+          'package.json': json,
+          'notes.md': `Notes\n=======\n${side}\n`,
+        });
+        seed(files('seed', '{\n  "a": 1,\n  "z": 9\n}\n'));
+        commitFiles(files('own', '{\n  "a": 1,\n  "b": 2,\n  "z": 9\n}\n'), 'own');
+        rawGit('switch', '-q', 'main');
+        chmodSync(join(repo.path, 'tool.sh'), 0o755);
+        commitFiles(files('theirs', '{\n  "a": 1,\n  "c": 3\n  "z": 9\n}\n'), 'theirs');
+        rawGit('switch', '-q', 'work');
+        const all = ['notes.md', 'package.json', 'src/long.ts', 'tool.sh'];
+
+        expect(await merge(MARKING)).toMatchObject({ kind: 'merged', marked: all });
+        expect(await git.conflictMarkers(repo.path, all)).toEqual(all);
+      });
+
       it('leaves a file both sides added that markers cannot show as a conflict', async () => {
         commitFiles({ 'a.bin': 'x\0own' }, 'own');
         onMain({ 'a.bin': 'x\0theirs' }, 'theirs');
@@ -627,7 +663,7 @@ describe('mergeIntoBranch', () => {
         expect(await merge(MARKING)).toMatchObject({
           kind: 'conflict',
           paths: ['a.bin'],
-          unresolved: [{ path: 'a.bin', reason: 'both sides added this file' }],
+          unresolved: [{ path: 'a.bin', reason: 'both sides added this binary file' }],
         });
         expect(snapshot()).toEqual(before);
       });
@@ -663,9 +699,8 @@ describe('mergeIntoBranch', () => {
         expect(read('packages/db/drizzle/0001_theirs.sql')).toBe('theirs\n');
       });
 
-      it('takes a generated file too big to merge from the base whole and marks the small file beside it', async () => {
-        const entries = (tag: string) =>
-          JSON.stringify(Array.from({ length: 60_000 }, (_, i) => `${tag}-${String(i)}-padding`));
+      it('takes a declared generated file from the base whole and marks the file beside it', async () => {
+        const entries = (tag: string) => `["${tag}"]\n`;
         seed({
           'api/schema.json': entries('seed'),
           'src/schema.ts': 'export const a = 1;\n',
@@ -678,11 +713,6 @@ describe('mergeIntoBranch', () => {
           { 'api/schema.json': entries('theirs'), 'src/schema.ts': 'export const a = 3;\n' },
           'theirs',
         );
-        expect(entries('own').length).toBeGreaterThan(1_000_000);
-
-        // Without the path declared the big file keeps the whole merge out.
-        expect(await merge(MARKING)).toMatchObject({ kind: 'conflict' });
-
         const merged = await merge({ generated: ['api/schema.json'], leaveMarkers: true });
         if (merged.kind !== 'merged') throw new Error(`expected a merge, got ${merged.kind}`);
         expect(merged.marked).toEqual(['src/schema.ts']);

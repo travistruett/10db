@@ -154,6 +154,8 @@ jobs:
           name: playwright-test-results-${{ matrix.shard }}
           path: apps/desktop/test-results/
           if-no-files-found: ignore
+          # A rerun that fails too uploads under the same name.
+          overwrite: true
           retention-days: 7
 
   # Decides whether desktop needs a macOS runner, from the files of the change alone: a pull request's
@@ -281,6 +283,47 @@ jobs:
           version: 2026.10.25
           install_args: rust cargo-deny
       - run: make deny
+
+  # Asks for the failed e2e jobs of a push to main to run once more, so a flaky browser test doesn't
+  # keep the build from installing (decisions/2026-12-07-main-reruns-failed-e2e-once.md). It asks
+  # ci-rerun.yml, because a run can't be rerun while this job is part of it. Every required job is a
+  # need, so one failing beside e2e leaves the run red. No ruleset requires it.
+  rerun-e2e:
+    needs:
+      [
+        gate-static,
+        gate-test,
+        gate-e2e,
+        desktop-scope,
+        desktop,
+        policy,
+        dependency-review,
+        cargo-deny,
+      ]
+    if: >-
+      ${{ !cancelled()
+      && github.event_name == 'push'
+      && github.ref == 'refs/heads/main'
+      && github.run_attempt == 1
+      && needs.gate-e2e.result == 'failure'
+      && !contains(needs.*.result, 'cancelled')
+      && needs.gate-static.result != 'failure'
+      && needs.gate-test.result != 'failure'
+      && needs.desktop-scope.result != 'failure'
+      && needs.desktop.result != 'failure'
+      && needs.policy.result != 'failure'
+      && needs.dependency-review.result != 'failure'
+      && needs.cargo-deny.result != 'failure' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: gh workflow run ci-rerun.yml --ref main -f run_id="$RUN_ID"
 
   # Comments on a pull request with its tests added, seconds added and test lines per code line
   # (decisions/2026-11-06-pull-requests-report-their-test-cost.md). Informational: no ruleset

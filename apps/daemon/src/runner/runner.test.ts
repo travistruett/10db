@@ -7582,7 +7582,14 @@ describe("a lane whose batch's base conflicts with its branch and who needs the 
     const notMerged: BaseUpdate = {
       kind: 'not_merged',
       note: 'origin/main conflicts with this branch, so this gate ran without its newer commits',
-      held: { reason: 'conflict', paths: ['accounts/money.py', 'gone.txt'] },
+      held: {
+        reason: 'conflict',
+        paths: ['README.md', 'gone.txt', 'logo.png'],
+        unmarkable: [
+          { path: 'gone.txt', reason: 'one side deleted this file and the other changed it' },
+          { path: 'logo.png', reason: 'it is a binary file' },
+        ],
+      },
     };
     const { workstream, asks } = await conflicting(
       ['api'],
@@ -7600,11 +7607,15 @@ describe("a lane whose batch's base conflicts with its branch and who needs the 
     expect(engine.adapter.prompts).toHaveLength(1);
     expect(asks).toEqual(['{"inSession":true}']);
     expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'base_not_merged' });
-    expect(ws(workstream.id).failureReason).toContain('accounts/money.py, gone.txt');
+    // Each file markers can't show, with which kind it is; the one they can is not blamed.
+    const named =
+      'gone.txt (one side deleted this file and the other changed it); logo.png (it is a binary file)';
+    expect(ws(workstream.id).failureReason).toContain(named);
+    expect(ws(workstream.id).failureReason).not.toContain('README.md');
     expect(listEvidence(engine.store.db, workstream.id)).toEqual([]);
     const cards = listInbox(engine.store.db, { states: ['OPEN'] });
     expect(cards).toHaveLength(1);
-    expect(cards[0]?.body).toContain('accounts/money.py, gone.txt');
+    expect(cards[0]?.body).toContain(named);
   });
 
   it('stops a run that holds the hazard from its start before any session starts, when the base cannot be laid out as markers', async () => {
