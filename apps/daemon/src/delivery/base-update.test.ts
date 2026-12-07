@@ -1965,10 +1965,12 @@ describe("a batch in the builder's own checkout (shared mode)", () => {
     const prerequisite = h.teammatePush('main', 'src/ui/prerequisite.txt');
     writeFileSync(join(h.repo, 'README.md'), '# half written\n');
     const updates = createBaseUpdates(h.ctx);
+    expect(await updates.holdsBase(batch.id, signal)).toBe(false);
     expect(await updates.atLaunch(batch.id, signal, { afterPrerequisite: true })).toMatchObject({
       kind: 'merged',
       base: prerequisite,
     });
+    expect(await updates.holdsBase(batch.id, signal)).toBe(true);
     expect(gitIn(h.repo, 'rev-parse', 'HEAD')).toBe(prerequisite);
     expect(existsSync(join(h.repo, 'src/ui/prerequisite.txt'))).toBe(true);
     expect(readFileSync(join(h.repo, 'README.md'), 'utf8')).toBe('# half written\n');

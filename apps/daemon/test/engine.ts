@@ -91,6 +91,7 @@ import {
   createKeptWorkGate,
   putBackAtStart,
   skipFollowUpStarter,
+  type BaseUpdates,
   type DeliveryJobs,
   type KeptWorkGate,
 } from '../src/delivery';
@@ -661,6 +662,13 @@ export async function createTestEngine(
     },
   });
   const autoCeiling = createAutoCeiling({ state, clock });
+  // The engine's repository has no origin to fetch a base from: every branch is up to date.
+  const baseUpdates: BaseUpdates = runnerOverrides.baseUpdates ?? {
+    beforeGate: () => Promise.resolve({ kind: 'up_to_date', note: null }),
+    gate: (_batchId, _signal, run) => run(),
+    holdsBase: () => Promise.resolve(true),
+    atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
+  };
   const guarded = protectedPaths({ dataDir: data.path, home: homedir(), loginConfigDir: null });
   const server = serve({
     fetch: createMcpHandler({
@@ -680,6 +688,7 @@ export async function createTestEngine(
       handoffWritten: (id) => live.get(id)?.handoffWritten(),
       keepContext: (id, reason) => live.get(id)?.keepContext(reason) ?? null,
       ...(runnerOverrides.migrationsBase ? { migrationsBase: runnerOverrides.migrationsBase } : {}),
+      baseUpdates,
       awayFor: (id) => live.get(id)?.away,
       handOverClaim: (handover) => handOverEdits({ state, git }, handover),
       ownsFolderWork: (id, claims) => ownsFolderWork({ state, git }, id, claims),
@@ -713,12 +722,7 @@ export async function createTestEngine(
     git,
     jobs,
     gate: createGateRunner({ sandbox: null, logger: silentLogger }),
-    // The engine's repository has no origin to fetch a base from: every branch is up to date.
-    baseUpdates: {
-      beforeGate: () => Promise.resolve({ kind: 'up_to_date', note: null }),
-      gate: (_batchId, _signal, run) => run(),
-      atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
-    },
+    baseUpdates,
     // As the daemon does: the run's saved work goes back once it holds its lane and claims.
     putBackSaved: (id, signal) =>
       putBackAtStart(

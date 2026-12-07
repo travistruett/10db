@@ -128,10 +128,12 @@ import { buildContextPack, quoteSlackAnswer } from '../briefing';
 import {
   baseConflictFilingRefusal,
   checkoutOf,
+  keepsItsHead,
   laneBranchOf,
   MIGRATIONS_HAZARD,
   ownChangedPaths,
   runCommits,
+  type BaseUpdates,
   type DependencyChanges,
   type MigrationsBase,
 } from '../delivery';
@@ -221,6 +223,31 @@ function waitOnNote(task: Pick<TaskDto, 'id' | 'title'>): string {
   return `It is the task "${task.title}" (${task.id}). Call wait_on_prerequisite with taskId ${task.id}, commit what you have, write the handoff naming what is left, and end your turn; don't ask the builder about it.`;
 }
 
+/** Whether a lane's checkout has a finished prerequisite's work, and if not, whether it can get it. */
+const PrerequisiteWork = { Held: 'held', Missing: 'missing', OutOfReach: 'out_of_reach' } as const;
+type PrerequisiteWork = (typeof PrerequisiteWork)[keyof typeof PrerequisiteWork];
+
+/** What a wait on a prerequisite that has finished answers. */
+function landedAnswer(title: string, work: PrerequisiteWork) {
+  switch (work) {
+    case PrerequisiteWork.Held:
+      return {
+        waiting: false,
+        message: `${title} has already landed, so nothing is left to wait for. Carry on.`,
+      };
+    case PrerequisiteWork.Missing:
+      return {
+        waiting: true,
+        message: `This checkout lacks ${title}'s work. Commit what you have, write the handoff naming what is left, and end your turn: 10db brings the base in and starts this task again from your handoff. Don't redo that work.`,
+      };
+    case PrerequisiteWork.OutOfReach:
+      return {
+        waiting: false,
+        message: `This checkout lacks ${title}'s work and can't take the base: its branch stays where its pull request's checks failed. Don't redo that work. If your fix needs it, call report_blocked and say so.`,
+      };
+  }
+}
+
 function ownScope(task: TaskDto): TaskScope {
   return {
     goalId: task.goalId ?? null,
@@ -300,6 +327,11 @@ export interface McpDeps {
   readonly deliverMessage?: (taskId: TaskId, messageId: TaskMessageId) => Promise<void>;
   /** Brings a task's base into its branch before it gets the migrations hazard; absent, it isn't. */
   readonly migrationsBase?: MigrationsBase;
+  /**
+   * Says whether a lane's checkout holds the base, so a landed prerequisite's work; absent, it is
+   * taken to.
+   */
+  readonly baseUpdates?: Pick<BaseUpdates, 'holdsBase'>;
   /** Installs a lane's dependency change in its copy; absent, `install_dependencies` is refused. */
   readonly dependencyChanges?: DependencyChanges;
   /** Starts a prerequisite a lane's task waits on, as the Board's Start does; absent, it waits on the Board. */
@@ -768,6 +800,25 @@ export function createToolHandlers(
       inboxId: null,
       instruction: taken.instruction,
     };
+  }
+
+  /**
+   * A run with no batch works in the project's folder as it is, and a prerequisite done in the run's
+   * own batch is on its branch. Otherwise the checkout has the work only if it holds the base now.
+   */
+  async function checkoutFor(prerequisiteId: TaskId): Promise<PrerequisiteWork> {
+    const { batchId } = getWorkstreamRow(db, workstreamId);
+    if (batchId === null) return PrerequisiteWork.Held;
+    const { status, workstreamId: run } = getTask(db, prerequisiteId);
+    if (run !== null && getWorkstreamRow(db, run).batchId === batchId) return PrerequisiteWork.Held;
+    const signal = deps.sessionSignal(sessionId) ?? new AbortController().signal;
+    // An unfinished one is waited for anyway: should it finish before that is written, nothing yet
+    // says the checkout has it.
+    const held =
+      status === TaskStatus.Done &&
+      (deps.baseUpdates === undefined || (await deps.baseUpdates.holdsBase(batchId, signal)));
+    if (held) return PrerequisiteWork.Held;
+    return keepsItsHead(db, batchId) ? PrerequisiteWork.OutOfReach : PrerequisiteWork.Missing;
   }
 
   return {
@@ -1970,12 +2021,10 @@ export function createToolHandlers(
 
     wait_on_prerequisite: async (input) => {
       const { task } = context();
-      // A wait asks for the handoff its answer names. That handoff is asked for only while the task still
-      // waits, which is when the run parks on it: one after the prerequisite landed starts a fresh session,
-      // and must count toward a run of handoffs that changed nothing.
+      // A wait asks for the handoff its answer names: the run parks on every answer that says to wait,
+      // and starts again from that handoff.
       const answered = (reply: { readonly waiting: boolean; readonly message: string }) => {
-        if (reply.waiting && dependencyWaits(db, task.id).length > 0)
-          deps.askedToHandOff(sessionId);
+        if (reply.waiting) deps.askedToHandOff(sessionId);
         return reply;
       };
       // A reply is replayed only to the session it was given to: that is a retry of a lost answer. An opId
@@ -2007,6 +2056,8 @@ export function createToolHandlers(
       const waitsOn = prerequisiteId;
       let written: { reply: { waiting: boolean; message: string }; start: TaskId | null };
       try {
+        // Read before the write, since git answers asynchronously.
+        const checkout = await checkoutFor(waitsOn);
         written = deps.state.write((ctx) => {
           const added = addPrerequisite(ctx, task.id, waitsOn);
           const { prerequisite } = added;
@@ -2019,10 +2070,7 @@ export function createToolHandlers(
             : null;
           const lands = `Commit what you have, write the handoff naming what is left, and end your turn: no new session starts until it lands, then this task starts again from your handoff.`;
           const result = !added.waits
-            ? {
-                waiting: false,
-                message: `${prerequisite.title} has already landed, so nothing is left to wait for. Carry on.`,
-              }
+            ? landedAnswer(prerequisite.title, checkout)
             : ended === null
               ? {
                   waiting: true,

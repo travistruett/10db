@@ -1,6 +1,8 @@
 import {
   BatchState,
   InboxState,
+  McpToolName,
+  McpToolOutputs,
   TaskStatus,
   WorkstreamFailure,
   WorkstreamState,
@@ -15,6 +17,7 @@ import {
   insertTask,
   listInbox,
   listSessions,
+  listToolOpResults,
   patchWorkstream,
   schema,
   setTaskStatus,
@@ -133,6 +136,7 @@ describe('a run waiting on a prerequisite', () => {
         baseUpdates: {
           beforeGate: () => Promise.resolve({ kind: 'up_to_date', note: null }),
           gate: (_batchId, _signal, run) => run(),
+          holdsBase: () => Promise.resolve(true),
           atLaunch: (_batchId, _signal, launch) => {
             launches.push(launch);
             return Promise.resolve(
@@ -186,6 +190,48 @@ describe('a run waiting on a prerequisite', () => {
       { afterPrerequisite: true, inSession: false },
       { afterPrerequisite: true, inSession: false },
     ]);
+  });
+
+  it('waits on a landed prerequisite whose work the checkout lacks, and never says to carry on', async () => {
+    const script: FakeScriptBook['Alpha'] = [];
+    engine = await createTestEngine(
+      { Alpha: script },
+      {},
+      {
+        baseUpdates: {
+          beforeGate: () => Promise.resolve({ kind: 'up_to_date', note: null }),
+          gate: (_batchId, _signal, run) => run(),
+          holdsBase: () => Promise.resolve(false),
+          atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
+        },
+      },
+    );
+    const { db } = engine.store;
+    const { projectId } = engine.addTask('Other').task;
+    const batch = engine.state.write((ctx) =>
+      insertBatch(ctx, { projectId, title: 'Greetings', baseBranch: 'main' }),
+    );
+    const { workstream } = engine.addTask('Alpha', ['api'], [], undefined, batch.id);
+    const prerequisite = engine.state.write((ctx) => {
+      const task = insertTask(ctx, projectId, {
+        title: 'Attribute the deal history',
+        acceptanceCriteria: ['x'],
+        areas: ['ui'],
+      });
+      setTaskStatus(ctx, task.id, TaskStatus.Done);
+      return task;
+    });
+    script.push([waitOn(prerequisite.id), turn], [turn]);
+
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+
+    const [answer] = listToolOpResults(db, workstream.id, McpToolName.WaitOnPrerequisite).map(
+      (result) => McpToolOutputs.wait_on_prerequisite.parse(result),
+    );
+    expect(answer?.waiting).toBe(true);
+    expect(answer?.message).not.toContain('Carry on');
+    expect(getWorkstream(db, workstream.id).state).toBe(WorkstreamState.Queued);
   });
 
   it('lets a prerequisite on the same area run, then starts again after it', async () => {

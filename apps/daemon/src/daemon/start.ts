@@ -5116,6 +5116,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       deliverMessage: (taskId, messageId) =>
         createdRunner.deliverMessage(taskId, messageId, { redo: false }),
       migrationsBase,
+      baseUpdates,
       dependencyChanges,
       startPrerequisite: (taskId) => {
         startOnItsOwn(taskId, 'prerequisite of a waiting task');

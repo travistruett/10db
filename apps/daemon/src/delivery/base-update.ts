@@ -8,6 +8,7 @@ import {
   listWorkstreams,
   patchBatch,
   patchWorkstream,
+  type DbReader,
 } from '@10db/db';
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -23,6 +24,7 @@ import {
   detailOf,
   LostChoice,
 } from './cards';
+import { batchCheckout } from './checkout';
 import { readConflictResolve, writeConflictResolve } from './conflict-resolve-state';
 import {
   hideNotices,
@@ -253,6 +255,19 @@ export interface BaseUpdates {
    * Never throws.
    */
   atLaunch(batchId: BatchId, signal: AbortSignal, launch?: Launch): Promise<BaseUpdate>;
+  /**
+   * Whether the batch's checkout holds its base branch as origin has it now, fetched first. Nothing is
+   * merged. False too when the fetch or git can't answer.
+   */
+  holdsBase(batchId: BatchId, signal: AbortSignal): Promise<boolean>;
+}
+
+/**
+ * Whether no launch brings the base into the batch's branch: a CI fix's branch is the pull request's,
+ * which stays at the head CI failed on until a resolve step is made to merge it.
+ */
+export function keepsItsHead(db: DbReader, batchId: BatchId): boolean {
+  return getBatch(db, batchId).ciFixOf !== null && readConflictResolve(db, batchId) === null;
 }
 
 /** What the lane launching on a batch's copy needs of it. */
@@ -1974,13 +1989,12 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
     },
     async atLaunch(batchId, signal, launch = {}) {
       const batch = getBatch(db, batchId);
-      // The builder's own checkout is merged into only for a lane that waited on a prerequisite, and
-      // a CI fix batch's branch is the pull request's, which stays at the head CI failed on. A
-      // resolve step is the exception: merging the base, its conflicts left as markers for the
-      // session, is what it was made for.
+      // The builder's own checkout is merged into only for a lane that waited on a prerequisite. A
+      // resolve step merges the base, its conflicts left as markers for the session: that is what it
+      // was made for.
       const resolve = readConflictResolve(db, batchId) !== null;
       const waited = launch.afterPrerequisite === true;
-      if ((batch.worktreePath === null && !waited) || (batch.ciFixOf !== null && !resolve))
+      if ((batch.worktreePath === null && !waited) || keepsItsHead(db, batchId))
         return { kind: 'up_to_date', note: null };
       const update = await baseUpdates.gate(batchId, signal, () =>
         baseUpdates.beforeGate(batchId, signal, {
@@ -1990,6 +2004,22 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
         }),
       );
       return update ?? { kind: 'aborted' };
+    },
+    async holdsBase(batchId, signal) {
+      try {
+        const batch = getBatch(db, batchId);
+        const { repoPath } = getProject(db, batch.projectId);
+        if (!isLocalCopy(db, batchId))
+          await ctx.git.fetch(repoPath, batch.baseBranch, networkCall(ctx, signal));
+        return await ctx.git.isAncestor(
+          batchCheckout(db, batch),
+          batchBaseRef(db, batchId),
+          'HEAD',
+        );
+      } catch (error) {
+        ctx.logger.warn({ batchId, err: why(error) }, 'base not compared with the checkout');
+        return false;
+      }
     },
   };
   return baseUpdates;

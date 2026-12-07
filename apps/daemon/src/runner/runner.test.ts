@@ -7046,6 +7046,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
             order.push(`batch gate ${batchId}`);
             return run();
           },
+          holdsBase: () => Promise.resolve(true),
           atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
         };
       }
@@ -7108,6 +7109,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
         // A sibling's gate holds the batch's turn for as long as this test runs.
         const behindASibling: BaseUpdates = {
           beforeGate: () => Promise.resolve({ kind: 'up_to_date', note: null }),
+          holdsBase: () => Promise.resolve(true),
           atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
           gate: (_batchId, gateSignal) =>
             new Promise((resolve) => {
@@ -7237,6 +7239,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
             order.push(`batch gate ${batchId}`);
             return go();
           },
+          holdsBase: () => Promise.resolve(true),
           atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
         };
         const restore = watchGates(order);
@@ -7291,6 +7294,7 @@ describe('the base merge leaving conflict markers in a task that used its fix at
     const baseUpdates: BaseUpdates = {
       beforeGate: () => Promise.resolve(answers.shift() ?? { kind: 'up_to_date', note: null }),
       gate: (_batchId, _signal, go) => go(),
+      holdsBase: () => Promise.resolve(true),
       atLaunch: (batchId) => {
         engine.state.write((ctx) => {
           for (const w of listWorkstreams(ctx.tx, { batchId }))
@@ -7325,6 +7329,7 @@ describe('the base merge leaving conflict markers in a task that used its fix at
         return Promise.resolve(answers.shift() ?? { kind: 'up_to_date', note: null });
       },
       gate: (_batchId, _signal, go) => go(),
+      holdsBase: () => Promise.resolve(true),
       atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
     };
     engine = await createTestEngine({ Alpha: [[turn], [turn]] }, {}, { baseUpdates });
@@ -7355,6 +7360,7 @@ describe('the base merge leaving conflict markers in a task that used its fix at
         return Promise.resolve(conflicted);
       },
       gate: (_batchId, _signal, go) => go(),
+      holdsBase: () => Promise.resolve(true),
       atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
     };
     engine = await createTestEngine({ Alpha: [[turn], [turn]] }, {}, { baseUpdates });
@@ -7515,6 +7521,7 @@ describe("a lane whose batch's base conflicts with its branch and who needs the 
         return Promise.resolve(answer);
       },
       gate: (_batchId, _signal, go) => go(),
+      holdsBase: () => Promise.resolve(true),
       atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
     };
     engine = await createTestEngine({ Alpha: script }, {}, { migrationsBase, baseUpdates });
@@ -7634,6 +7641,7 @@ describe("the batch's base when a lane launches", () => {
     const baseUpdates: BaseUpdates = {
       beforeGate: () => Promise.resolve({ kind: 'up_to_date', note: null }),
       gate: (_batchId, _signal, run) => run(),
+      holdsBase: () => Promise.resolve(true),
       atLaunch: (batchId) => {
         launches.push({ batch: batchId, sessions: engine.adapter.prompts.length });
         return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
@@ -7710,6 +7718,7 @@ describe("a batch's gate while new work is held", () => {
         order.push('turn');
         return run();
       },
+      holdsBase: () => Promise.resolve(true),
       atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
     };
   }
