@@ -10,7 +10,12 @@ import {
 import { Box, Group, Paper, Stack, Text, Tooltip } from '@mantine/core';
 import { IconPaperclip } from '@tabler/icons-react';
 import type { RunWithSteps } from '../../daemon/run-steps';
-import { AUTO_STARTED_LABEL, AUTO_STARTED_LINE } from './auto-started';
+import {
+  AUTO_START_SKIPS_LINE,
+  AUTO_STARTED_LABEL,
+  AUTO_STARTED_LINE,
+  autoStartSkips,
+} from './auto-started';
 import { ciResult } from './ci-line';
 import { EvalMarkerLines } from './eval-marker';
 import { IndicatorRow, type Indicator } from './indicator-row';
@@ -41,6 +46,8 @@ export interface TaskCardProps {
   readonly goalTitle?: string | undefined;
   /** The eval suites the task's change touched, with where each stands. */
   readonly evalMarkers?: readonly EvalMarkerDto[] | undefined;
+  /** The project's Auto-start setting: a Ready card it leaves for the builder says so. */
+  readonly autoStart?: boolean | undefined;
 }
 
 /**
@@ -79,6 +86,7 @@ export function cardSummary(
   batches?: readonly BatchDto[],
   placement: string | null = null,
   sharedWith = 1,
+  autoStart = false,
 ): string {
   const waits = waitsOn(task, peers);
   const criteria = task.criteriaCount ?? task.acceptanceCriteria.length;
@@ -99,6 +107,7 @@ export function cardSummary(
       : null,
     waits.length > 0 ? `Waits on ${waits.join(', ')}.` : null,
     workstream?.pulledAt ? AUTO_STARTED_LINE : null,
+    startNote === null && autoStartSkips(autoStart, task) ? `${AUTO_START_SKIPS_LINE}.` : null,
     landing ? `${landing}.` : null,
     task.status === TaskStatus.Cancelled ? 'Cancelled.' : null,
     task.linearUnlinked === true ? 'Not linked to a Linear issue.' : null,
@@ -199,6 +208,7 @@ export function TaskCard({
   place,
   goalTitle,
   evalMarkers = [],
+  autoStart = false,
 }: TaskCardProps) {
   const state = startNote
     ? noteState(startNote)
@@ -279,6 +289,12 @@ export function TaskCard({
               </Text>
             </Tooltip>
           </Group>
+        ) : null}
+        {/* Dimmed, not a state color: nothing is wrong, the task waits for Start. */}
+        {startNote === null && autoStartSkips(autoStart, task) ? (
+          <Text size="xs" c="dimmed">
+            {AUTO_START_SKIPS_LINE}
+          </Text>
         ) : null}
         <EvalMarkerLines markers={evalMarkers} />
         <IndicatorRow indicators={indicators} />
