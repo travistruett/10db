@@ -1,7 +1,7 @@
 import {
   AccountKind,
   harnessOf,
-  Provider,
+  HARNESS_LABEL,
   ConflictError,
   EventType,
   McpSignInState,
@@ -15,10 +15,16 @@ import {
 } from '@10db/contracts';
 import { findAccountRow, listAccounts } from '@10db/db';
 import type { Clock } from '../clock';
-import { AccountLaunchError, claudeMcpSignInCommand, type Launcher } from '../environment';
+import {
+  AccountLaunchError,
+  claudeMcpSignInCommand,
+  HARNESS_TRAITS,
+  type Launcher,
+} from '../environment';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import type { YourMcpPlan } from '../session-setup';
+import { harnessReadsServer } from './mcp-server-visibility';
 import {
   McpAuthState,
   McpSignInError,
@@ -70,6 +76,16 @@ function signInCandidates(plan: Pick<YourMcpPlan, 'remote'>): SignInCandidate[] 
           },
         ]
       : [],
+  );
+}
+
+/** A claude.ai connector account: a claude.ai login on a harness that has connectors. */
+function usesClaudeAiConnectors(account: Parameters<typeof harnessOf>[0]): boolean {
+  const harness = harnessOf(account);
+  return (
+    harness !== null &&
+    HARNESS_TRAITS[harness].claudeAiConnectors &&
+    account.kind === AccountKind.ClaudeSubscription
   );
 }
 
@@ -136,6 +152,8 @@ export function createMcpSignIns(deps: {
   ): Promise<Read> => {
     const row = findAccountRow(db, accountId);
     if (row === undefined) return { kind: 'unreadable', message: UNREADABLE };
+    const harness = harnessOf(row);
+    if (harness === null) return { kind: 'unreadable', message: UNREADABLE };
     let env: Readonly<Record<string, string>>;
     try {
       env = deps.launcher.probe(row).env;
@@ -153,7 +171,7 @@ export function createMcpSignIns(deps: {
     const read = deps.adapter
       .mcpAuthStatus({
         kind: row.kind,
-        harness: Provider.Codex,
+        harness,
         env,
         servers: Object.fromEntries(candidates.map((c) => [c.name, c.server])),
       })
@@ -236,15 +254,24 @@ export function createMcpSignIns(deps: {
     // The login shell's own folder is the default account's, which signs in in the builder's Claude Code.
     const ownFolder = (configDir: string | null): boolean =>
       configDir === null || configDir === deps.launcher.loginConfigDir();
-    const codex = accounts.filter((account) => harnessOf(account) === Provider.Codex);
-    const reads = await Promise.all(codex.map((account) => statusOf(account.id, candidates)));
+    // Accounts whose harness 10db signs in for, each with the candidates that harness can see.
+    const driven = accounts.flatMap((account) => {
+      const harness = harnessOf(account);
+      if (harness === null || HARNESS_TRAITS[harness].mcpSignIn !== 'driven_by_10db') return [];
+      return [
+        { account, candidates: candidates.filter((c) => harnessReadsServer(harness, c.key)) },
+      ];
+    });
+    const reads = await Promise.all(
+      driven.map(({ account, candidates: seen }) => statusOf(account.id, seen)),
+    );
     return {
-      rows: codex.flatMap((account, index) => {
+      rows: driven.flatMap(({ account, candidates: seen }, index) => {
         const read = reads[index];
-        return read === undefined ? [] : rowsFor(account, candidates, read);
+        return read === undefined ? [] : rowsFor(account, seen, read);
       }),
       terminal: accounts.flatMap((account) =>
-        account.kind === AccountKind.ClaudeSubscription &&
+        usesClaudeAiConnectors(account) &&
         account.configDir !== null &&
         !ownFolder(account.configDir)
           ? [
@@ -258,7 +285,7 @@ export function createMcpSignIns(deps: {
       ),
       candidates: candidates.map((candidate) => candidate.key),
       ownClaudeCode: accounts.flatMap((account) =>
-        account.kind === AccountKind.ClaudeSubscription && ownFolder(account.configDir)
+        usesClaudeAiConnectors(account) && ownFolder(account.configDir)
           ? [{ accountId: account.id, accountLabel: account.label }]
           : [],
       ),
@@ -293,15 +320,21 @@ export function createMcpSignIns(deps: {
     const account = findAccountRow(db, input.accountId);
     if (account === undefined || account.archived)
       throw new NotFoundError('account', input.accountId);
+    const harness = harnessOf(account);
     const candidate = signInCandidates(deps.plan()).find((c) => c.key === input.key);
     if (candidate === undefined) throw new NotFoundError('mcp server', input.key);
-    if (harnessOf(account) !== Provider.Codex)
+    if (harness === null || HARNESS_TRAITS[harness].mcpSignIn !== 'driven_by_10db')
       throw new ConflictError(
         'Only a Codex account signs in to a server here. Sign a Claude account in with its own Claude Code.',
       );
+    if (!harnessReadsServer(harness, candidate.key))
+      throw new NotFoundError('mcp server', input.key);
     const env = deps.launcher.probe(account).env;
-    if (env['CODEX_HOME'] === undefined || env['CODEX_HOME'] === '')
-      throw new ConflictError('This account has no Codex folder to keep a sign-in in.');
+    const home = env[HARNESS_TRAITS[harness].home.envVar];
+    if (home === undefined || home === '')
+      throw new ConflictError(
+        `This account has no ${HARNESS_LABEL[harness]} folder to keep a sign-in in.`,
+      );
     const id = slotKey(account.id, candidate.key);
     const under = slots.get(id);
     if (under?.state === McpSignInState.SigningIn) {
@@ -322,7 +355,7 @@ export function createMcpSignIns(deps: {
       try {
         const handle = await deps.adapter.startMcpSignIn({
           kind: account.kind,
-          harness: Provider.Codex,
+          harness,
           env,
           name: candidate.name,
           server: candidate.server,
