@@ -97,10 +97,6 @@
   background: color-mix(in srgb, var(--mantine-color-dimmed) 70%, transparent);
 }
 
-.bar[data-noisy] {
-  background: var(--mantine-color-yellow-filled);
-}
-
 @keyframes arrive {
   from {
     opacity: 0;

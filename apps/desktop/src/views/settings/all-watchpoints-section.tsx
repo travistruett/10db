@@ -281,6 +281,7 @@ export function AllWatchpointsSection() {
             addedKey={added.key}
             pending={set.isPending}
             offWhere={null}
+            cardsTitle="Cards, 14 Days"
             onOpen={(key) => {
               const row = list.find((w) => w.key === key);
               if (row !== undefined) edit.request(row);
@@ -310,15 +311,14 @@ export function AllWatchpointsSection() {
           onSave={(next) => {
             void save(withItem(list, next), edit.close);
           }}
+          offUnavailable={OFF_ALL_PROJECTS}
           onClose={edit.close}
           {...(edit.editing === null
             ? {}
             : {
                 onRemove: () => {
-                  const row = edit.editing;
-                  edit.close();
                   edit.setProblem(null);
-                  setRemoving(row);
+                  setRemoving(edit.editing);
                 },
               })}
         />
@@ -338,6 +338,7 @@ export function AllWatchpointsSection() {
           if (removing === null) return;
           void save(withoutKey(list, removing.key), () => {
             setRemoving(null);
+            edit.close();
           });
         }}
       >

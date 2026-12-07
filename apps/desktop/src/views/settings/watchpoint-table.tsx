@@ -1,8 +1,4 @@
-import {
-  isNoisyWatchpoint,
-  type WatchpointCostDto,
-  type WatchpointCoverage,
-} from '@10db/contracts';
+import type { WatchpointCostDto, WatchpointCoverage } from '@10db/contracts';
 import { Box, Group, Switch, Text, Tooltip } from '@mantine/core';
 import { IconChevronRight } from '@tabler/icons-react';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -77,8 +73,7 @@ export function useSortByLoudness(): readonly [boolean, (next: boolean) => void]
 
 const count = (n: number, noun: string): string => `${String(n)} ${noun}${n === 1 ? '' : 's'}`;
 
-function bandTotal(level: FaderLevel, rows: readonly WatchpointTableRow[]): string {
-  if (level === FaderLevel.Show) return 'No cards';
+function bandTotal(rows: readonly WatchpointTableRow[]): string {
   return `${count(
     rows.reduce((sum, row) => sum + (row.cost?.cards ?? 0), 0),
     'card',
@@ -104,7 +99,7 @@ function Paths({ row }: { readonly row: WatchpointTableRow }) {
   );
 }
 
-/** The last 14 days' cards as a bar, scaled to the busiest row, with the count beside it. */
+/** The last 14 days' cards as a bar, scaled to the busiest row, with the count beside it; cards sent back are in its tooltip. */
 function Noise({ row, busiest }: { readonly row: WatchpointTableRow; readonly busiest: number }) {
   if (row.level === FaderLevel.Off)
     return (
@@ -113,20 +108,20 @@ function Noise({ row, busiest }: { readonly row: WatchpointTableRow; readonly bu
       </Text>
     );
   const cards = row.cost?.cards ?? 0;
-  const noisy = isNoisyWatchpoint({ cards, waved: cards - (row.cost?.sentBack ?? 0) });
+  const sentBack = row.cost?.sentBack ?? 0;
   const width = cards === 0 ? 2 : Math.max(4, Math.round((cards / busiest) * 48));
   return (
     <Tooltip
-      label={noisy ? 'Noisy: most of its cards were waved through' : count(cards, 'card')}
+      label={
+        sentBack > 0
+          ? `${count(cards, 'card')}, ${String(sentBack)} sent back`
+          : count(cards, 'card')
+      }
       withinPortal
     >
       <Group gap={10} wrap="nowrap" data-testid="noise">
-        <Box
-          className={classes['bar']}
-          style={{ width }}
-          {...(noisy ? { 'data-noisy': '' } : {})}
-        />
-        <Text size="xs" {...(noisy ? { c: 'yellow' } : { c: 'dimmed' })}>
+        <Box className={classes['bar']} style={{ width }} />
+        <Text size="xs" c="dimmed">
           {cards}
         </Text>
       </Group>
@@ -155,7 +150,7 @@ function Row({
   };
   return (
     <Box
-      role="row"
+      role="listitem"
       aria-label={row.label}
       tabIndex={0}
       className={classes['row']}
@@ -171,13 +166,13 @@ function Row({
         }
       }}
     >
-      <Box role="cell" style={{ minWidth: 0 }}>
-        <Group gap="md" wrap="nowrap" style={{ minWidth: 0 }}>
+      <Box style={{ minWidth: 0 }}>
+        <Group gap="md" wrap="nowrap" style={{ minWidth: 0, overflow: 'hidden' }}>
           <Text
             size="sm"
             fw={600}
             title={row.why === '' ? undefined : row.why}
-            style={{ flex: 'none', maxWidth: '60%' }}
+            style={{ flex: '0 1 auto', minWidth: 0 }}
             truncate
             {...(off ? { c: 'dimmed' } : {})}
           >
@@ -191,7 +186,6 @@ function Row({
         <Paths row={row} />
       </Box>
       <Box
-        role="cell"
         onClick={(e) => {
           e.stopPropagation();
         }}
@@ -208,7 +202,7 @@ function Row({
           }}
         />
       </Box>
-      <Box role="cell">
+      <Box>
         <Noise row={row} busiest={busiest} />
       </Box>
     </Box>
@@ -228,6 +222,7 @@ export function WatchpointTable({
   addedKey,
   pending,
   offWhere,
+  cardsTitle,
   onOpen,
   onLevel,
 }: {
@@ -241,6 +236,8 @@ export function WatchpointTable({
   readonly pending: boolean;
   /** Where Off applies, for the fold's name: "Off in Atlas". */
   readonly offWhere: string | null;
+  /** The cards column's title; says so when the counts reach beyond the page's scope. */
+  readonly cardsTitle: string;
   readonly onOpen: (key: string) => void;
   readonly onLevel: (key: string, level: FaderLevel) => void;
 }) {
@@ -273,83 +270,89 @@ export function WatchpointTable({
         />
       </Box>
       <Box className={classes['panel']}>
-        <Box role="table" aria-label="Watchpoints" style={{ paddingBottom: 8 }}>
-          <Box role="row" className={classes['row']} data-head="">
-            <Text role="columnheader" size="xs" fw={600} c="dimmed">
-              Watchpoint
-            </Text>
-            <Box role="columnheader" style={{ width: FADER_WIDTH }}>
-              <Group gap={4} wrap="nowrap" mb={4}>
-                <Text size="xs" fw={600} c="dimmed">
-                  When It Matches
-                </Text>
-                {help}
-              </Group>
-              <FaderNames />
-            </Box>
-            <Text role="columnheader" size="xs" fw={600} c="dimmed">
-              Cards, 14 Days
-            </Text>
+        <Box className={classes['row']} data-head="">
+          <Text size="xs" fw={600} c="dimmed">
+            Watchpoint
+          </Text>
+          <Box style={{ width: FADER_WIDTH }}>
+            <Group gap={4} wrap="nowrap" mb={4}>
+              <Text size="xs" fw={600} c="dimmed">
+                When It Matches
+              </Text>
+              {help}
+            </Group>
+            <FaderNames />
           </Box>
-          {sorted ? (
-            <Box>
-              {BAND_ORDER.map((level) => {
-                const list = rows.filter((r) => r.level === level);
-                if (list.length === 0) return null;
-                const gets = LADDER.find((rung) => rung.value === level)?.gets ?? '';
-                return (
-                  <Box
-                    key={level}
-                    role="rowgroup"
-                    aria-label={levelLabel(level)}
-                    className={classes['band']}
-                  >
-                    <Box className={classes['bandHead']} style={{ '--tone': levelTone(level) }}>
-                      <Text size="sm" fw={650} style={{ flex: 'none' }}>
-                        {levelLabel(level)}
-                      </Text>
-                      <Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>
-                        {gets}
-                      </Text>
-                      <Text size="xs" c="dimmed" style={{ flex: 'none' }}>
-                        {bandTotal(level, list)}
-                      </Text>
-                    </Box>
+          <Text size="xs" fw={600} c="dimmed">
+            {cardsTitle}
+          </Text>
+        </Box>
+        {sorted ? (
+          <Box role="group" aria-label="Watchpoints" style={{ paddingBottom: 8 }}>
+            {BAND_ORDER.map((level) => {
+              const list = rows.filter((r) => r.level === level);
+              if (list.length === 0) return null;
+              const gets = LADDER.find((rung) => rung.value === level)?.gets ?? '';
+              return (
+                <Box
+                  key={level}
+                  role="group"
+                  aria-label={levelLabel(level)}
+                  className={classes['band']}
+                >
+                  <Box className={classes['bandHead']} style={{ '--tone': levelTone(level) }}>
+                    <Text size="sm" fw={650} style={{ flex: 'none' }}>
+                      {levelLabel(level)}
+                    </Text>
+                    <Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>
+                      {gets}
+                    </Text>
+                    <Text size="xs" c="dimmed" style={{ flex: 'none' }}>
+                      {bandTotal(list)}
+                    </Text>
+                  </Box>
+                  <Box role="list" aria-label={`${levelLabel(level)} watchpoints`}>
                     {list.map(draw)}
                   </Box>
-                );
-              })}
-              {off.length === 0 ? null : (
-                <>
-                  <Box
-                    component="button"
-                    type="button"
-                    className={classes['fold']}
-                    aria-expanded={offOpen}
-                    onClick={() => {
-                      setOffOpen(!offOpen);
-                    }}
-                  >
-                    <IconChevronRight
-                      size={14}
-                      aria-hidden
-                      style={{ transform: offOpen ? 'rotate(90deg)' : undefined }}
-                    />
-                    <span>{offWhere === null ? 'Off' : `Off in ${offWhere}`}</span>
-                    {offOpen ? null : (
-                      <Text size="sm" truncate span>
-                        {off.map((r) => r.label).join(', ')}
-                      </Text>
-                    )}
+                </Box>
+              );
+            })}
+            {off.length === 0 ? null : (
+              <>
+                <Box
+                  component="button"
+                  type="button"
+                  className={classes['fold']}
+                  aria-expanded={offOpen}
+                  onClick={() => {
+                    setOffOpen(!offOpen);
+                  }}
+                >
+                  <IconChevronRight
+                    size={14}
+                    aria-hidden
+                    style={{ transform: offOpen ? 'rotate(90deg)' : undefined }}
+                  />
+                  <span>{offWhere === null ? 'Off' : `Off in ${offWhere}`}</span>
+                  {offOpen ? null : (
+                    <Text size="sm" truncate span>
+                      {off.map((r) => r.label).join(', ')}
+                    </Text>
+                  )}
+                </Box>
+                {offOpen ? (
+                  <Box role="list" aria-label="Off watchpoints">
+                    {off.map(draw)}
                   </Box>
-                  {offOpen ? off.map(draw) : null}
-                </>
-              )}
-            </Box>
-          ) : (
-            rows.map(draw)
-          )}
-        </Box>
+                ) : null}
+              </>
+            )}
+          </Box>
+        ) : (
+          <Box role="list" aria-label="Watchpoints" style={{ paddingBottom: 8 }}>
+            {rows.map(draw)}
+          </Box>
+        )}
       </Box>
     </>
   );

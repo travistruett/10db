@@ -142,6 +142,7 @@ export function WatchpointDrawer({
   note,
   onUseDefault,
   onRemove,
+  offUnavailable,
   onSave,
   onClose,
   onDirty,
@@ -159,6 +160,8 @@ export function WatchpointDrawer({
   readonly onUseDefault?: () => void;
   /** Asks to remove the watchpoint; given only for one the page can remove. */
   readonly onRemove?: () => void;
+  /** Why Off isn't a choice here, said in its stop's tooltip: Off is set from a row, in a project. */
+  readonly offUnavailable: string;
   readonly onSave: (next: WatchpointValue) => void;
   readonly onClose: () => void;
   readonly onDirty: (dirty: boolean) => void;
@@ -207,7 +210,8 @@ export function WatchpointDrawer({
       guidance: draft.guidance.trim(),
       knowledge: draft.knowledge,
       loudness: draft.loudness,
-      cardOnlyOnRisky: draft.cardOnlyOnRisky,
+      // A switch that isn't offered can't be left on.
+      cardOnlyOnRisky: offersRisky && draft.cardOnlyOnRisky,
       starter: watchpoint?.starter ?? null,
     });
     if (!parsed.success) {
@@ -273,7 +277,7 @@ export function WatchpointDrawer({
               risky={offersRisky && draft.cardOnlyOnRisky}
               ariaLabel="When the watchpoint matches"
               offGets=""
-              unavailable={{ off: 'Turn a watchpoint off from its row in a project.' }}
+              unavailable={{ off: offUnavailable }}
               onPick={(level) => {
                 if (level !== FaderLevel.Off) change({ loudness: level });
               }}

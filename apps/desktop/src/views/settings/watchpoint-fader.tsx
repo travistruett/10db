@@ -1,6 +1,6 @@
 import { WatchpointLoudness } from '@10db/contracts';
 import { Box, Text, Tooltip } from '@mantine/core';
-import type { MouseEvent } from 'react';
+import type { KeyboardEvent, MouseEvent } from 'react';
 import { LADDER, OFF_RUNG } from './watchpoint-ladder';
 import classes from './watchpoint-fader.module.css';
 
@@ -95,11 +95,32 @@ export function Fader({
 }) {
   const at = FADER_LEVELS.indexOf(level);
   const tone = TONES[level];
+  const blocked = (stop: FaderLevel): boolean => disabled || unavailable[stop] !== undefined;
+  // One tab stop, on the current level; the arrow keys move to the next stop that can be set and pick it.
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const step =
+      event.key === 'ArrowRight' || event.key === 'ArrowDown'
+        ? 1
+        : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+          ? -1
+          : 0;
+    if (step === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    for (let i = at + step; i >= 0 && i < FADER_LEVELS.length; i += step) {
+      const next = FADER_LEVELS[i];
+      if (next === undefined || blocked(next)) continue;
+      event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')[i]?.focus();
+      onPick(next);
+      return;
+    }
+  };
   return (
     <Box
       role="radiogroup"
       aria-label={ariaLabel}
       className={classes['fader']}
+      onKeyDown={onKeyDown}
       style={{
         '--i': at,
         '--reach': Math.max(0, at - 1),
@@ -141,13 +162,15 @@ export function Fader({
               role="radio"
               aria-checked={stop.level === level}
               aria-label={stop.label}
+              // A stop that can't be set stays focusable and keeps its tooltip; a press does nothing.
+              {...(blocked(stop.level) ? { 'aria-disabled': true } : {})}
+              tabIndex={stop.level === level ? 0 : -1}
               className={classes['stop']}
-              disabled={disabled || why !== undefined}
               {...(i > 0 && i < at ? { 'data-passed': '' } : {})}
               style={{ '--i': i, '--stop-tone': stop.tone, '--tone': tone }}
               onClick={(e: MouseEvent) => {
                 e.stopPropagation();
-                if (stop.level !== level) onPick(stop.level);
+                if (stop.level !== level && !blocked(stop.level)) onPick(stop.level);
               }}
             />
           </Tooltip>

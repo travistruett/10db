@@ -607,18 +607,21 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   // Sort by Loudness is on: the row sits in its band, which says what the band gets.
   await expect(page.getByRole('switch', { name: 'Sort by Loudness' })).toBeChecked();
   await expect(
-    page.getByRole('rowgroup', { name: 'Ask' }).getByRole('row', { name: 'Prompts' }),
+    page.getByRole('group', { name: 'Ask' }).getByRole('listitem', { name: 'Prompts' }),
   ).toBeVisible();
   // The row carries its 14-day noise bar. The risky-only option lives in the drawer, under the fader, and is
   // offered where the watchpoint's changes can be told apart: Migrations has it, Prompts does not.
-  await expect(page.getByRole('row', { name: 'Prompts' }).getByTestId('noise')).toBeVisible();
-  await page.getByRole('row', { name: 'Prompts' }).getByText('Prompts', { exact: true }).click();
+  await expect(page.getByRole('listitem', { name: 'Prompts' }).getByTestId('noise')).toBeVisible();
+  await page
+    .getByRole('listitem', { name: 'Prompts' })
+    .getByText('Prompts', { exact: true })
+    .click();
   const prompts = page.getByRole('dialog', { name: 'Watchpoint Prompts' });
   await expect(prompts.getByRole('radio', { name: 'Ask' })).toBeChecked();
   await expect(prompts.getByRole('switch', { name: 'Card only on risky changes' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Cancel' }).click();
   await page
-    .getByRole('row', { name: 'Migrations' })
+    .getByRole('listitem', { name: 'Migrations' })
     .getByText('Migrations', { exact: true })
     .click();
   await page
@@ -638,15 +641,16 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   const promptsHere = page.getByRole('radiogroup', { name: 'When Prompts matches' });
   // A row that follows All Projects shows All Projects' choice; there is no separate Default.
   await expect(promptsHere.getByRole('radio', { name: 'Ask' })).toBeChecked();
+  await expectAccessible(page, 'project watchpoints, sorted, dark');
   // Rows keep their place while the level changes in your order, so the rest of the page works unsorted.
   await page.getByRole('switch', { name: 'Sort by Loudness' }).locator('xpath=..').click();
   await expect(page.getByRole('switch', { name: 'Sort by Loudness' })).not.toBeChecked();
   // The row counts what each watchpoint covers in the checkout: the run's file landed under Greetings.
   await expect(
-    page.getByRole('row', { name: /Greetings/ }).getByText(/^[1-9]\d* files?$/),
+    page.getByRole('listitem', { name: /Greetings/ }).getByText(/^[1-9]\d* files?$/),
   ).toBeVisible();
   // The project's own Review watchpoint sits on the Review stop.
-  const reviewRow = page.getByRole('row', { name: /Greeting Check/ });
+  const reviewRow = page.getByRole('listitem', { name: /Greeting Check/ });
   await expect(reviewRow.getByRole('radio', { name: 'Review' })).toBeChecked();
   await reviewRow.screenshot({
     path: resolve(E2E_DIR, 'review-row.png'),

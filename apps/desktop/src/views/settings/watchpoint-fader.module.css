@@ -42,7 +42,7 @@
   cursor: pointer;
 }
 
-.stop:disabled {
+.stop[aria-disabled='true'] {
   cursor: not-allowed;
 }
 
@@ -62,7 +62,7 @@
   background: var(--tone);
 }
 
-.stop:not(:disabled):hover::before,
+.stop:not([aria-disabled='true']):hover::before,
 .stop:focus-visible::before {
   width: 12px;
   height: 12px;
@@ -75,7 +75,7 @@
   border-radius: 6px;
 }
 
-.stop:disabled::before {
+.stop[aria-disabled='true']::before {
   opacity: 0.4;
 }
 

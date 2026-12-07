@@ -19,7 +19,6 @@ export const watchpointKeys = {
   project: (id: ProjectId) => ['watchpoints', 'project', id] as const,
   /** Every project's last 30 days: a run's reading or a card's answer refetches them. */
   allStats: ['watchpoints', 'stats'],
-  stats: (id: ProjectId) => ['watchpoints', 'stats', id] as const,
   /** Each watchpoint's last 14 days of cards: an answer refetches it. */
   cost: ['watchpoints', 'cost'],
   /** Every count: a landed one refetches them all. */

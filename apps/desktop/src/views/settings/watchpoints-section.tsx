@@ -50,6 +50,9 @@ function noteFor(row: ProjectRow): string {
     : 'Changes apply to this project only.';
 }
 
+/** A project's own watchpoint is removed, not turned off. */
+const OFF_OWN_ROW = 'Remove a watchpoint of this project to stop watching it.';
+
 /** What applies in a project: your watchpoints as it has them, then its own. It never changes your list. */
 export function WatchpointsSection({ project }: { readonly project: ProjectDto }) {
   const yours = useYourWatchpoints();
@@ -196,6 +199,7 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
             addedKey={added.key}
             pending={set.isPending}
             offWhere={project.name}
+            cardsTitle="Cards, 14 Days (all projects)"
             onOpen={(key) => {
               const row = rows.find((r) => r.key === key);
               if (row !== undefined) edit.request(row);
@@ -219,11 +223,13 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
           problem={edit.problem}
           onDirty={edit.setDirty}
           onSave={saveFromDrawer}
+          offUnavailable={
+            opened?.yours === null ? OFF_OWN_ROW : 'Turn it off from its row in the table.'
+          }
           onClose={edit.close}
           {...(opened !== null && opened.yours === null
             ? {
                 onRemove: () => {
-                  edit.close();
                   edit.setProblem(null);
                   setRemoving(opened);
                 },
@@ -254,6 +260,7 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
           if (removing === null) return;
           void save(withoutKey(entries, removing.key), () => {
             setRemoving(null);
+            edit.close();
           });
         }}
       >
