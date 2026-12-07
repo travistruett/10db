@@ -65,10 +65,9 @@ export {
   askPlanReview,
   autoFiledPrerequisiteOf,
   carriesKinds,
+  declaredKinds,
   fileProposalByItself,
   planReviewRoute,
-  prerequisiteChainKey,
-  prerequisiteRoot,
   proposalCardBody,
   NEEDS_FILES_REASON,
   proposalOwns,
@@ -77,8 +76,16 @@ export {
   proposalFiling,
   proposalOptions,
   raisedAsCardLine,
+  prerequisiteKinds,
 } from './proposal-task';
-export { joinProposalCard } from './proposal-join';
+export { joinProposalCard, joinedProposalIds } from './proposal-join';
+export {
+  closeCardAsFiled,
+  createLanePrerequisite,
+  lanePrerequisiteDetail,
+  lanePrerequisiteOf,
+  type LanePrerequisite,
+} from './lane-prerequisite';
 export { createParkAnswers } from './park-answer';
 export {
   holdOffBaseCard,

@@ -17,7 +17,12 @@ import {
 } from '@10db/contracts';
 import { and, asc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm';
 import * as schema from '../schema';
+<<<<<<< 4eed9d5d43f89aaab2512f669951d32eeba9e090
 import { runInCopy } from './batch-copies';
+||||||| bae477d65
+=======
+import { batchesInCopy } from './batch-copy';
+>>>>>>> c76aea0e4d6e78186c4de672f408554801a5c2e6
 import type { DbReader, WriteContext } from './store';
 
 // Trust line §5: what an unattended lane skipped, one row per call in a run, and the
@@ -180,6 +185,7 @@ export interface DoubtSkip {
  * oldest first: the calls a precedent could have answered. A skip is the project's through its run.
  */
 export function listDoubtSkips(db: DbReader, projectId: ProjectId, since: string): DoubtSkip[] {
+  const inCopy = batchesInCopy(db);
   return db
     .select({
       id: schema.skippedActions.id,
@@ -188,7 +194,13 @@ export function listDoubtSkips(db: DbReader, projectId: ProjectId, since: string
       limitName: schema.skippedActions.limitName,
       workstreamId: schema.workstreams.id,
       taskId: schema.workstreams.taskId,
+<<<<<<< 4eed9d5d43f89aaab2512f669951d32eeba9e090
       inCopy: runInCopy(db),
+||||||| bae477d65
+      copy: schema.localCopies.batchId,
+=======
+      batchId: schema.workstreams.batchId,
+>>>>>>> c76aea0e4d6e78186c4de672f408554801a5c2e6
       createdAt: schema.skippedActions.createdAt,
     })
     .from(schema.skippedActions)
@@ -216,7 +228,13 @@ export function listDoubtSkips(db: DbReader, projectId: ProjectId, since: string
               limitName: row.limitName,
               workstreamId: row.workstreamId,
               taskId: row.taskId,
+<<<<<<< 4eed9d5d43f89aaab2512f669951d32eeba9e090
               inCopy: row.inCopy,
+||||||| bae477d65
+              inCopy: row.copy !== null,
+=======
+              inCopy: inCopy(row.batchId),
+>>>>>>> c76aea0e4d6e78186c4de672f408554801a5c2e6
               createdAt: row.createdAt,
             },
           ],

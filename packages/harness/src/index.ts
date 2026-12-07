@@ -96,8 +96,10 @@ export function listSkills(dir: string = HARNESS_PLUGIN_DIR): SkillInfo[] {
 }
 
 /**
- * A craft skill's text without its frontmatter, for a session that has no plugin to load it from;
- * null for a name that is not a craft skill or a file that cannot be read.
+ * A craft skill's text for a session that has no plugin to load it from: its body, with the frontmatter's
+ * description (when to use it) under the body's heading, since Claude Code reads that line before it loads a
+ * skill and a session handed the body alone would follow every skill at once; null for a name that is not a
+ * craft skill or a file that cannot be read.
  */
 export function readSkillBody(name: string, dir: string = HARNESS_PLUGIN_DIR): string | null {
   if (!SKILL_NAMES.some((known) => known === name)) return null;
@@ -108,7 +110,13 @@ export function readSkillBody(name: string, dir: string = HARNESS_PLUGIN_DIR): s
     return null;
   }
   const match = FRONTMATTER.exec(text);
-  return (match ? text.slice(match[0].length) : text).trim();
+  const body = (match ? text.slice(match[0].length) : text).trim();
+  const when = match?.[1] === undefined ? undefined : frontmatterFields(match[1])['description'];
+  if (when === undefined || when === '') return body;
+  const heading = /^# [^\n]*\n/.exec(body)?.[0];
+  return heading === undefined
+    ? `${when}\n\n${body}`
+    : `${heading}\n${when}\n\n${body.slice(heading.length).trim()}`;
 }
 
 /** The default personas 10db seeds when it starts (spec §11.3), one per flow role. */

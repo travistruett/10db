@@ -11,8 +11,8 @@ import {
   NotFoundError,
   PrecedentScope,
   PrecedentState,
+  isJudgeDoubt,
   SkipKind,
-  SkipSource,
   SkippedActionId,
   TaskStatus,
   WorkstreamId,
@@ -33,8 +33,10 @@ import {
   updateInboxItem,
   approvePrecedent,
   approveSkips,
+  batchInCopy,
   getTask,
   getWorkstreamRow,
+  wasDoubtBlocked,
   insertSkipFollowUp,
   insertTask,
   listInbox,
@@ -49,7 +51,6 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { copyIdForBatch } from './copy-id';
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
@@ -213,12 +214,7 @@ function runOption(waits: boolean): InboxOption {
  * one.
  */
 function makesRoutine(skips: readonly SkippedActionDto[]): boolean {
-  return (
-    skips.length > 0 &&
-    skips.every(
-      (s) => s.source === SkipSource.TendbJudge && s.limit === null && s.programKey !== null,
-    )
-  );
+  return skips.length > 0 && skips.every((s) => isJudgeDoubt(s) && s.programKey !== null);
 }
 
 /** The skips of a run a follow-up can run approved. */
@@ -315,8 +311,9 @@ export async function raiseSkippedCard(
     // Config git couldn't list is unknown, not written: such a card still closes with its task.
     const listsConfig = written !== null && written.length > 0;
     // A finished task's skipped calls are in its drawer, which offers Run These Now; only config it
-    // wrote, which waits on the builder's approval, still needs a card.
-    if (task.status !== TaskStatus.Open && !listsConfig) {
+    // wrote, which waits on the builder's approval, still needs a card, and so do calls its lane said it
+    // couldn't do its job without, which only 10db's judge doubted (`recordDoubtBlocked`).
+    if (task.status !== TaskStatus.Open && !listsConfig && !wasDoubtBlocked(ctx.tx, workstreamId)) {
       markListed(ctx, workstreamId, through, null, configHead);
       return;
     }
@@ -442,7 +439,12 @@ export function closeFinishedSkippedCards(
       status = TaskStatus.Cancelled;
     }
     if (status === TaskStatus.Open) continue;
-    if (status === TaskStatus.Done && item.detail?.[CONFIG_DETAIL] === true) continue;
+    // Config waiting on approval, and calls the lane said it needed that only the judge doubted, outlast the task.
+    if (
+      status === TaskStatus.Done &&
+      (item.detail?.[CONFIG_DETAIL] === true || wasDoubtBlocked(db, run.data))
+    )
+      continue;
     inbox.resolve(
       item.id,
       status === TaskStatus.Done ? 'The task is done.' : 'The task was abandoned.',
@@ -543,9 +545,7 @@ function makeKindsRoutine(
   }
   for (const [programKey, of] of byKey) {
     const inCopy = of.every((s) => {
-      const batchId = getWorkstreamRow(ctx.tx, s.workstreamId).batchId;
-      // The same copy test the runner's `inCopy` uses, so a pull-request copy's precedent is copy-scoped.
-      return copyIdForBatch(ctx.tx, batchId) !== null;
+      return batchInCopy(ctx.tx, getWorkstreamRow(ctx.tx, s.workstreamId).batchId);
     });
     const scope = inCopy ? PrecedentScope.Copy : PrecedentScope.Project;
     approvePrecedent(ctx, {

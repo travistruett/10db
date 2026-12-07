@@ -15,6 +15,7 @@ import {
   getWorkstreamRow,
   listDoubtSkips,
   listUnclearLimitCalls,
+  wasDoubtBlocked,
   wasHeldBlocked,
   type DbReader,
 } from '@10db/db';
@@ -165,7 +166,9 @@ export async function precedentCandidates(
     const known = failedBlocked.get(id);
     if (known !== undefined) return known;
     const blocked =
-      getWorkstreamRow(db, id).failureKind === WorkstreamFailure.Blocked || wasHeldBlocked(db, id);
+      getWorkstreamRow(db, id).failureKind === WorkstreamFailure.Blocked ||
+      wasHeldBlocked(db, id) ||
+      wasDoubtBlocked(db, id);
     failedBlocked.set(id, blocked);
     return blocked;
   };

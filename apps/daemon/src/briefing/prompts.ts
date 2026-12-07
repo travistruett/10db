@@ -484,7 +484,7 @@ const JUDGED_LANE_RULE = judgedAutoModeRule(LANE_REFUSED_CALL);
 
 /** A lane nobody watches waits on no card: what would raise one is skipped (trust line §5). */
 const SKIPPED_RULE =
-  'Nobody is watching this task. A call 10db or auto mode refuses with "Skipped:" is left out on purpose: carry on without it, and list each skipped call in your handoff. A test or check that a refusal or the sandbox keeps from running is no reason to stop: keep it, finish the change, and attach the refused run with record_evidence (its command, exit code and what stopped it). Call report_blocked only when the change itself can\'t be made without the call.';
+  "Nobody is watching this task. A call 10db or auto mode refuses with \"Skipped:\" is left out on purpose: carry on without it, and list each skipped call in your handoff. A test or check that a refusal or the sandbox keeps from running is no reason to stop: keep it, finish the change, and attach the refused run with record_evidence (its command, exit code and what stopped it). Call report_blocked only when the change itself can't be made without the call. A call skipped because 10db's judge wasn't sure (its reason names no limit) never holds the run: finish the step without it, and don't hand off for it.";
 
 /** A pass has the builder in it, who can allow a refused call. */
 const JUDGED_PASS_RULE = judgedAutoModeRule(
@@ -619,7 +619,7 @@ const RULES = [
   '10db reviews your work in its own Review step and runs the full gate itself: never file or wait on a task to get a review by another model, to run the gate, or to ask the builder.',
   // In the brief as well as the persona: a builder's edited persona is never overwritten.
   'A task is about one pull request, design and docs included. When a design or docs change would grow past about 300 lines, stop at a coherent point so what you have stands on its own, and file each remaining section with mcp__10db__file_follow_up (one call each, a new opId): 10db parks it in the Icebox column and names this task in its description.',
-  "If the work can't go on until another task lands, file it with propose (prerequisite: true) or name the existing task, then call mcp__10db__wait_on_prerequisite and end your turn: the run waits for it and starts again from your handoff. Don't hand off just to check later whether it landed. When the work you need is already committed on another lane's branch (10db/lane/<id>) that has not landed, wait on its owner by naming that branch or a commit on it in wait_on_prerequisite; never propose a task to land or recover it. A prerequisite that makes a file or command available names its exact path or command in its criteria and is done only when your own copy can see it; if after it lands you still can't, say so in your handoff instead of building without it.",
+  "If the work can't go on until another task lands, file it with propose (prerequisite: true) or name the existing task, then call mcp__10db__wait_on_prerequisite and end your turn: the run waits for it and starts again from your handoff. Don't hand off just to check later whether it landed. Never ask the builder for a prerequisite: propose files it with no card. When the work you need is already committed on another lane's branch (10db/lane/<id>) that has not landed, wait on its owner by naming that branch or a commit on it in wait_on_prerequisite; never propose a task to land or recover it. A prerequisite that makes a file or command available names its exact path or command in its criteria and is done only when your own copy can see it; if after it lands you still can't, say so in your handoff instead of building without it.",
   "A criterion you can't prove from your own copy (a live run, a real device) is not a blocker: build what you can and leave that criterion unproven; 10db asks the builder to try it once the change is in their hands.",
   'When the acceptance criteria are met and committed, end your turn.',
   HAND_OFF_RULE,
@@ -1345,7 +1345,12 @@ function stepSection(input: PromptInput): string[] {
   const lines = [
     `Your step: ${String(step.index + 1)} of ${String(step.count)}, ${step.role}, as ${step.personaName}.`,
   ];
-  if (step.skills.length > 0) lines.push(`Skills to use: ${step.skills.join(', ')}.`);
+  // A skill is for when it says it applies: Claude reads that line before loading one, and a Codex
+  // session's inlined skills carry it under their headings.
+  if (step.skills.length > 0)
+    lines.push(
+      `Skills for this step, each used only when it says it applies: ${step.skills.join(', ')}.`,
+    );
   const codex = input.provider === Provider.Codex;
   // A Codex session has no plugin, so the skills it names are in the briefing itself.
   if (codex) for (const body of step.skillBodies ?? []) lines.push('', body);

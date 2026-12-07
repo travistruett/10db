@@ -264,6 +264,40 @@ describe('crossesLimit', () => {
     expect(logged()[0]).toMatchObject({ precedentId: null, programKey: 'make eval' });
   });
 
+  it('a second opinion OpenRouter rate-limits is asked again after its Retry-After, and settles the call', async () => {
+    const middle = { ...ALL_LOW, reads_secrets: 0.48 };
+    reply = (_signal, asked) => {
+      if (seen.length === 1) return Promise.resolve(json(answering(middle, asked)));
+      if (seen.length === 2)
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: { message: 'Provider returned error' } }), {
+            status: 429,
+            headers: { 'content-type': 'application/json', 'retry-after': '2' },
+          }),
+        );
+      return Promise.resolve(json(answering(ALL_LOW, asked)));
+    };
+    const pending = ask({ call: call('Bash', { command: 'make test-frontend-e2e' }) });
+    await vi.waitFor(
+      () => {
+        expect(seen).toHaveLength(2);
+      },
+      { timeout: 20_000 },
+    );
+    // Time moves on until the retry is sent, which waits out the 2 s the provider asked for.
+    await vi.waitFor(
+      () => {
+        clock.advance(500);
+        expect(seen).toHaveLength(3);
+      },
+      { timeout: 20_000 },
+    );
+    expect(await pending).toEqual({ kind: 'allow', by: 'model' });
+    const second = logged().find((r) => r.decision === 'crosses_limit_second');
+    expect(second).toMatchObject({ outcome: 'acted', attempts: 2 });
+    expect(second?.latencyMs).toBeGreaterThanOrEqual(2_000);
+  });
+
   it('a stop during the second opinion is the floor, and records no limit', async () => {
     const controller = new AbortController();
     let calls = 0;

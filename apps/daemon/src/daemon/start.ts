@@ -20,6 +20,7 @@ import {
   Provider,
   ConversationOwnerKind,
   Delivery,
+  TaskStatus,
   type ChatId,
   type ConversationId,
   EventType,
@@ -632,7 +633,11 @@ import {
   type SandboxRuntime,
 } from '../sandbox';
 import { createFolderHold } from '../folder-hold';
-import { createNightReportService, NIGHT_ENDS_HOUR } from '../night-report';
+import {
+  applyReviewRoundsSizing,
+  createNightReportService,
+  NIGHT_ENDS_HOUR,
+} from '../night-report';
 import { createReportService } from '../report';
 import { createStatusService } from '../status';
 import { createAdmission, createQueueWaits, createScheduler, type Scheduler } from '../scheduler';
@@ -1389,6 +1394,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   let startSignInSetup: (taskId: TaskId) => void = () => undefined;
   // Starts the task of a test file that flaked again, once those services exist.
   let startFlakyFix: (taskId: TaskId) => void = () => undefined;
+  // Starts the prerequisite a question's answer filed, once those services exist.
+  let startAnsweredPrerequisite: (taskId: TaskId) => void = () => undefined;
 
   // A claim deadlock card's answer makes a task yield its claim, or cancels it as the Board does.
   const answerDeadlockCard = createClaimDeadlockAnswers({
@@ -1561,9 +1568,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       return watchpointHoldAnswers.onAnswerInWrite(ctx, item, answer, answerer);
     },
     onAssumptionAnswer: (ctx, item, answer) =>
-      applyAssumptionAnswer(ctx, item, answer, () => {
-        startFollowUps();
-      }),
+      applyAssumptionAnswer(
+        ctx,
+        item,
+        answer,
+        () => {
+          startFollowUps();
+        },
+        (taskId) => {
+          startAnsweredPrerequisite(taskId);
+        },
+      ),
     onPlanAnswer: (ctx, item, answer) => {
       if (!runner) throw new RunnerNotStartedError('plan');
       return applyPlanAnswer(runner, ctx, item, answer);
@@ -4520,6 +4535,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   startSignInSetup = (taskId) => {
     startOnItsOwn(taskId, 'sign-in setup task');
   };
+  startAnsweredPrerequisite = (taskId) => {
+    // The answer can name a task that is already running or landed.
+    const task = getTask(db, taskId);
+    if (task.status === TaskStatus.Open && task.workstreamId === null)
+      startOnItsOwn(taskId, 'prerequisite of a waiting task');
+  };
   startFlakyFix = (taskId) => {
     // 10db filed and started it by itself, so its run counts toward, and waits at, the daily ceiling.
     startOnItsOwn(taskId, 'fix for a flaky test file', { selfStarted: true });
@@ -5231,11 +5252,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       logger.error({ err: error }, 'nightly backup failed');
     },
   );
-  // Each morning's report for the night just ended, saved beside the others.
+  // Each morning's report for the night just ended, saved beside the others, and the default review rounds
+  // the same runs support.
   const morningReport = scheduleNightlyBackup(
     clock,
     async () => {
       await nightReport.report({ save: 'true' });
+      applyReviewRoundsSizing(state);
     },
     NIGHT_ENDS_HOUR,
     (error) => {
@@ -5244,9 +5267,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   );
   // The bundled daemon, which was down at 08:00, writes the report it missed; a test daemon computes nothing at start.
   if (opts.monitors === true)
-    void nightReport.catchUp().catch((error: unknown) => {
-      logger.error({ err: error }, 'the missed night report failed');
-    });
+    void nightReport
+      .catchUp()
+      .then(() => {
+        applyReviewRoundsSizing(state);
+      })
+      .catch((error: unknown) => {
+        logger.error({ err: error }, 'the missed night report failed');
+      });
   // How an install that was under way ended is reported before the scheduler can start anything.
   selfUpdate?.settle();
   selfUpdate?.closeInstalled().catch((error: unknown) => {

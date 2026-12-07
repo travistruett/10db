@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { AccountId, InboxItemId, ProjectId, TaskId } from './ids';
+import { Rigor } from './rigor';
+import { StepRole } from './states';
 
 /**
  * `GET /night-report`: a window of the builder's choosing. A date (`2026-11-28`) is local midnight; a full timestamp
@@ -150,6 +152,40 @@ export const NightReportAccountUse = z.object({
 });
 export type NightReportAccountUse = z.infer<typeof NightReportAccountUse>;
 
+const Tally = z.number().int().nonnegative();
+
+/** One round of one reviewing role at one rigor. Rounds from the fourth share a row. */
+export const NightReportReviewRound = z.object({
+  role: z.enum(StepRole),
+  rigor: z.enum(Rigor),
+  round: z.number().int().positive(),
+  verdicts: Tally,
+  rejections: Tally,
+  blocking: Tally,
+  nonBlocking: Tally,
+  /** Tasks whose last verdict was in this round, and of those the ones it left rejected. */
+  stopped: Tally,
+  endedRejected: Tally,
+  /**
+   * From round 2, the blockers by what the reviewer said of each: an earlier finding again, breakage from the
+   * fix, or a new security or data-loss problem. A free-text rejection says nothing, so it is unclassified.
+   */
+  repeat: Tally,
+  fromFix: Tally,
+  newRisk: Tally,
+  unclassified: Tally,
+});
+export type NightReportReviewRound = z.infer<typeof NightReportReviewRound>;
+
+/** The review rounds of the tasks reviewed last, whatever the report's window. */
+export const NightReportReviewRounds = z.object({
+  tasks: Tally,
+  rows: z.array(NightReportReviewRound),
+  /** The rigors whose default review rounds these counts raise, and to what. */
+  raised: z.array(z.object({ rigor: z.enum(Rigor), reviewRounds: Tally })),
+});
+export type NightReportReviewRounds = z.infer<typeof NightReportReviewRounds>;
+
 export const NightReportDto = z.object({
   since: z.iso.datetime(),
   until: z.iso.datetime(),
@@ -165,6 +201,7 @@ export const NightReportDto = z.object({
   skipped: z.array(NightReportCardLine),
   /** Use per account in the window. */
   accounts: z.array(NightReportAccountUse),
+  reviewRounds: NightReportReviewRounds,
   /** The night's binding constraint, in plain words. */
   constraint: z.string(),
   /** What the report cannot say yet. */

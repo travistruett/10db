@@ -126,7 +126,7 @@ describe('readSkillBody', () => {
       join(dir, 'skills', 'planning', 'SKILL.md'),
       '---\nname: planning\ndescription: Use when x\n---\n\n# Plan\nStep one.\n',
     );
-    expect(readSkillBody('planning', dir)).toBe('# Plan\nStep one.');
+    expect(readSkillBody('planning', dir)).toBe('# Plan\n\nUse when x\n\nStep one.');
     for (const [what, name] of [
       ['a name that is not a craft skill', 'drafts'],
       ['a path out of the skills directory', '../personas/planner'],
