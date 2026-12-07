@@ -1,0 +1,166 @@
+import { clipText, WorkstreamFailure } from '@10db/contracts';
+
+/**
+ * What a failed run's card says in plain words, built by 10db from what it recorded. The quoted parts are a
+ * gate's or an agent's own text: they are only ever shown as text and sent back as a note.
+ */
+export interface FailureWords {
+  /** The card's first line: what failed, naming the check, finding or file. */
+  readonly happened: string;
+  /** What Try Again tells the lane, for the builder to read and edit before it is sent. */
+  readonly retryNote: string;
+}
+
+/** A gate step that failed, with the tests and the log 10db could read for it. */
+export interface FailedCheck {
+  readonly name: string;
+  readonly command: string | null;
+  readonly tests: readonly { readonly file: string; readonly name: string | null }[];
+  readonly log: string | null;
+}
+
+const HAPPENED_MAX = 200;
+/** Leaves the builder room to add to the note under the answer's own limit. */
+const NOTE_MAX = 3500;
+const NOTE_OPENS = "10db's note on what stopped the last run.";
+
+function words(happened: string, note: readonly string[]): FailureWords {
+  return {
+    happened: clipText(happened, HAPPENED_MAX),
+    retryNote: clipText([NOTE_OPENS, ...note].join('\n'), NOTE_MAX),
+  };
+}
+
+function andMore(items: readonly string[]): string {
+  const [first = '', ...rest] = items;
+  return rest.length === 0 ? first : `${first} and ${String(rest.length)} more`;
+}
+
+const FORMAT_OR_LINT = /(?:^|[-_:])(?:format|fmt|lint|prettier|eslint)(?:$|[-_:])/i;
+const WORD_BUDGET = /word budget/i;
+
+/**
+ * Whether one more session can be expected to fix the gate with nobody's judgement: every failing check is a
+ * formatter, a linter, or a test of nothing but a notes file's word budget.
+ */
+export function isMechanicalGateFailure(checks: readonly FailedCheck[]): boolean {
+  return (
+    checks.length > 0 &&
+    checks.every(
+      (check) =>
+        FORMAT_OR_LINT.test(check.name) ||
+        (check.tests.length > 0 && check.tests.every((test) => WORD_BUDGET.test(test.name ?? ''))),
+    )
+  );
+}
+
+/** A word budget's failure names each file that is over as `<path>: <n> words`. */
+const OVER_BUDGET = /([\w./-]+\.md): (\d+) words/;
+
+export function gateWords(input: {
+  readonly exitCode: number | null;
+  readonly checks: readonly FailedCheck[];
+  /** The first line of the output that names an error, when one does. */
+  readonly line: string | null;
+  /** The lines of the output worth quoting. */
+  readonly quote: string;
+}): FailureWords {
+  const [first] = input.checks;
+  const over = input.checks.some((c) => c.tests.some((t) => WORD_BUDGET.test(t.name ?? '')))
+    ? input.checks.map((c) => OVER_BUDGET.exec(c.log ?? '')).find((match) => match !== null)
+    : undefined;
+  const tests = input.checks.flatMap((c) => c.tests);
+  const test = tests.map((t) => (t.name === null ? t.file : `${t.file} > ${t.name}`));
+  const exit = input.exitCode === null ? '' : ` (exit ${String(input.exitCode)})`;
+  const said = input.line === null ? '' : `: ${input.line}`;
+  const happened =
+    over !== undefined
+      ? `${over[1] ?? ''} is over its word budget, at ${over[2] ?? ''} words`
+      : first === undefined
+        ? `The gate failed${exit}${said}`
+        : test.length > 0
+          ? `The ${first.name} check failed in ${andMore(test)}`
+          : `The ${andMore(input.checks.map((c) => c.name))} check failed${said}`;
+  return words(happened, [
+    `The gate failed${exit}. Fix this before anything else.`,
+    ...input.checks.map(
+      (c) => `Failing check: ${c.name}${c.command === null ? '' : ` (\`${c.command}\`)`}`,
+    ),
+    ...(test.length === 0 ? [] : ['Failing tests:', ...test.slice(0, 10)]),
+    'What it printed:',
+    input.quote,
+  ]);
+}
+
+export function reviewWords(input: {
+  readonly role: string;
+  readonly findings: readonly { readonly location?: string | null; readonly text: string }[];
+}): FailureWords {
+  const count = input.findings.length;
+  const lines = input.findings.map((f) => {
+    const text = f.text.replace(/\s+/g, ' ').trim();
+    return f.location ? `${f.location}: ${text}` : text;
+  });
+  const [first] = lines;
+  return words(
+    first === undefined
+      ? `The ${input.role} step rejected the work`
+      : `The ${input.role} step found ${String(count)} blocking issue${count === 1 ? '' : 's'}${count === 1 ? ':' : ', first'} ${first}`,
+    ['These findings still block:', ...lines.map((line, i) => `${String(i + 1)}. ${line}`)],
+  );
+}
+
+export function handoffWords(input: {
+  readonly role: string;
+  /** What the last handoff said stood in its way, when it said. */
+  readonly blocker: string | null;
+}): FailureWords {
+  const blocker = input.blocker?.replace(/\s+/g, ' ').trim() ?? '';
+  return words(
+    `The ${input.role} step kept handing off with nothing changed${blocker === '' ? '' : `: ${blocker}`}`,
+    [
+      ...(blocker === '' ? [] : [`The last session said this stood in its way: ${blocker}`]),
+      'Sort that out or work round it first, and commit what is done before handing off again.',
+    ],
+  );
+}
+
+/** Why the base could not be brought into the branch: the files git named, and in what way they are stuck. */
+export function baseWords(input: {
+  readonly base: string;
+  readonly paths: readonly string[];
+  readonly reason: 'conflict' | 'uncommitted' | 'untracked' | 'markers';
+}): FailureWords {
+  const files = input.paths.length === 0 ? 'the branch' : andMore(input.paths);
+  const happened = {
+    conflict: `${input.base} conflicts with this work in ${files}`,
+    uncommitted: `Uncommitted changes in ${files} stop ${input.base} from being merged`,
+    untracked: `Untracked files stop ${input.base} from being merged: ${files}`,
+    markers: `The conflicts from merging ${input.base} are still unresolved in ${files}`,
+  }[input.reason];
+  return words(happened, [`${happened}.`, ...input.paths.slice(0, 20)]);
+}
+
+/** Why the card recommends trying again for this kind of failure, or null where it recommends nothing. */
+export function whyTryAgain(kind: WorkstreamFailure): string | null {
+  switch (kind) {
+    case WorkstreamFailure.GateFailed:
+      return 'The failing check is specific, and the next try starts from it and its output.';
+    case WorkstreamFailure.RejectedAtLimit:
+      return 'The findings name what to change, so another try has something to work from.';
+    case WorkstreamFailure.HandoffLoop:
+      return 'The next try is told what stopped the last one, in the note below.';
+    case WorkstreamFailure.BaseNotMerged:
+      return 'Once the files named above no longer clash, another try merges the base and goes on.';
+    case WorkstreamFailure.RetryLimit:
+      return 'Another try gets fresh attempts at what stopped this one.';
+    case WorkstreamFailure.Blocked:
+    case WorkstreamFailure.InstallBroken:
+    case WorkstreamFailure.LandingRefused:
+    case WorkstreamFailure.NoPnpm:
+    case WorkstreamFailure.NoResult:
+    case WorkstreamFailure.NothingBuilt:
+    case WorkstreamFailure.SessionFailed:
+      return null;
+  }
+}

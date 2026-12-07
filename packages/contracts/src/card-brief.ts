@@ -4,6 +4,12 @@ import type { InboxOption } from './entities';
 /** The `detail` key a builder card's brief is stored under, beside `detail.opens` and `detail.closesItself`. */
 export const CARD_BRIEF = 'brief';
 
+/** The `detail` key of the one line saying why the card recommends the answer it does. */
+export const RECOMMENDATION_REASON_DETAIL = 'recommendationReason';
+
+/** The `detail` key of the note a card's try-again answer starts with, which the builder can edit. */
+export const RETRY_NOTE_DETAIL = 'retryNote';
+
 /**
  * What a builder card opens with, in 10db's words and never a model's: what happened, why the card is the
  * builder's, what a leftover does, and any facts 10db checked. What each button does is the option's own

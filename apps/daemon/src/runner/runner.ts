@@ -52,6 +52,8 @@ import {
   parseFindings,
   PermissionChoice,
   REVIEW_CARD_DETAIL,
+  RECOMMENDATION_REASON_DETAIL,
+  RETRY_NOTE_DETAIL,
   SKIPPED_CALLS_DETAIL,
   SkipKind,
   SkipSource,
@@ -373,11 +375,14 @@ import {
   heldLandingOf,
   markResolveCarded,
   resolveAttempt,
+  BatchCardChoice,
   fileUnownedFix,
+  firstWorryingLine,
   gateBlame,
   gateTailLines,
   INFRA_RERUN_MS,
   readGateFailures,
+  readStepLog,
   waitForUnownedFix,
   withLoggedCrash,
   type BaseHeld,
@@ -442,6 +447,13 @@ import {
   failureCauseLine,
   flagFailedRun,
   flagMcpFailure,
+  baseWords,
+  gateWords,
+  handoffWords,
+  isMechanicalGateFailure,
+  reviewWords,
+  whyTryAgain,
+  type FailureWords,
   postNotice,
   OutOfMovesChoice,
   OutOfMovesKind,
@@ -1333,7 +1345,13 @@ function laneBrowserSession(
 interface Failure {
   readonly kind: WorkstreamFailure;
   readonly reason: string;
+  /** What the failed card says in plain words, where the call knows more than the reason does. */
+  readonly words?: FailureWords;
 }
+
+/** Opens the record of a gate failure 10db sends back once more by itself, past the step's limit. */
+const OWN_TRY_NOTE =
+  '10db: this failure needs nobody’s judgement, so it gets one more try past the limit. Fix only what failed.';
 
 /** The steps once an implement step that passed has had its forced Review and QA decisions applied. */
 interface SafetyNet {
@@ -1995,7 +2013,20 @@ export function createRunner(opts: RunnerOptions): Runner {
     review?: ReviewCardDetail,
     kind?: WorkstreamFailure,
     outOfMoves = false,
+    told?: FailureWords,
   ): void {
+    // A step that looped on its hand-offs is explained by what the last one said stood in its way.
+    const handoff = kind === WorkstreamFailure.HandoffLoop ? latestHandoffForStep(db, row) : null;
+    const words =
+      handoff === null
+        ? told
+        : handoffWords({
+            role: currentStep(row).role,
+            blocker:
+              handoff.content.continuity.blockers[0] ??
+              handoff.content.validation.environmentProblems[0] ??
+              handoff.content.progress.nextAction,
+          });
     // Work a reviewer rejected is offered Ship anyway only once 10db's second review has rejected it too.
     const blocked = kind === WorkstreamFailure.Blocked ? blockedEvidence(row.id) : null;
     const batch = batchCardFields(
@@ -2023,6 +2054,18 @@ export function createRunner(opts: RunnerOptions): Runner {
     const blocker =
       builtNothingKind && review?.findings[0] ? blockerLine(findingBody(review.findings[0])) : null;
     const options = oom?.options ?? batch?.options;
+    const tryAgain = oom === null ? BatchCardChoice.Retry : OutOfMovesChoice.More;
+    const retries = options?.some((option) => option.label === tryAgain) === true;
+    const advice =
+      blocker !== null
+        ? {
+            choice: OutOfMovesChoice.Change,
+            why: 'The run says what blocked it, so your note can send the next one round it.',
+          }
+        : retries && kind !== undefined
+          ? { choice: tryAgain, why: whyTryAgain(kind) }
+          : null;
+    const advised = advice?.why == null ? null : { choice: advice.choice, why: advice.why };
     // Where a lane run's work went is added to the card by its take-out, once it has moved it: only
     // then is it known whether there is a lane branch to name.
     opts.state.write((ctx) => {
@@ -2039,7 +2082,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       flagFailedRun(ctx, row, {
         body: attempt === null ? said : `${attempt}\n\n${said}`,
         ...(builtNothingKind ? { title: reason } : {}),
-        ...(blocker === null ? {} : { recommendation: OutOfMovesChoice.Change }),
+        ...(words === undefined ? {} : { happened: words.happened }),
+        ...(advised === null ? {} : { recommendation: advised.choice }),
         ...(options ? { options } : {}),
         ...(batch || oom || review || blocked?.skipped.length
           ? {
@@ -2048,6 +2092,8 @@ export function createRunner(opts: RunnerOptions): Runner {
                 ...oom?.detail,
                 ...(review ? { [REVIEW_CARD_DETAIL]: review } : {}),
                 ...(blocked?.skipped.length ? { [SKIPPED_CALLS_DETAIL]: blocked.skipped } : {}),
+                ...(advised === null ? {} : { [RECOMMENDATION_REASON_DETAIL]: advised.why }),
+                ...(retries && words !== undefined ? { [RETRY_NOTE_DETAIL]: words.retryNote } : {}),
               },
             }
           : {}),
@@ -2108,7 +2154,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     opts.state.write((ctx) => {
       failIn(ctx, id, fence, row, failure);
     });
-    flagFailed(row, failure.reason, review, failure.kind, outOfMoves);
+    flagFailed(row, failure.reason, review, failure.kind, outOfMoves, failure.words);
   }
 
   /** A step entered now; its floor is the sessions this workstream has run so far. */
@@ -3369,6 +3415,17 @@ export function createRunner(opts: RunnerOptions): Runner {
               : {
                   kind: WorkstreamFailure.RejectedAtLimit,
                   reason: `The ${step.role} step still has ${String(blocking)} blocking finding${blocking === 1 ? '' : 's'} after ${String(rounds)} review round${rounds === 1 ? '' : 's'}`,
+                  ...(result
+                    ? {
+                        words: reviewWords({
+                          role: step.role,
+                          findings: blockingFindings(result).map((f) => ({
+                            location: f.location,
+                            text: findingBody({ severity: 'BLOCKING', ...f }),
+                          })),
+                        }),
+                      }
+                    : {}),
                 },
             result
               ? {
@@ -7021,7 +7078,8 @@ export function createRunner(opts: RunnerOptions): Runner {
   ): void {
     const attempt = row.attempt + 1;
     const batch = row.batchId === null ? null : getBatch(db, row.batchId);
-    if (attempt > opts.limits.maxFixAttempts + 1) {
+    // Markers no session has seen get one, once more past that limit: resolving them needs nobody's call.
+    if (attempt > opts.limits.maxFixAttempts + (update.fresh === true ? 2 : 1)) {
       const base = batch?.baseBranch ?? 'the base';
       const sessions = `${String(row.attempt)} fix and merge sessions of this step`;
       const limit = `its retry limit (${String(opts.limits.maxFixAttempts)}, and one more session for a merge) is used up`;
@@ -7035,6 +7093,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             update.fresh === true
               ? `A new merge of ${base} left conflict markers in ${update.paths.join(', ')} that no session has seen yet, but the step has no session left to resolve them: it ran ${sessions}, and ${limit}`
               : `The conflict markers of the merge of ${base} are still in ${update.paths.join(', ')} after ${sessions}, and ${limit}`,
+          words: baseWords({ base, paths: update.paths, reason: 'markers' }),
         },
         undefined,
         true,
@@ -7131,7 +7190,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       ctl.fence,
       {
         kind: WorkstreamFailure.BaseNotMerged,
-        reason: `${base} conflicts with this batch's branch in ${shown}${more}, in a way git can't lay out as conflict markers for a session to resolve (a file one side deleted and the other changed, a binary or oversized file, or a lockfile), and a claim this run needs waits on it. A merge step could not settle it, so the run stopped here instead of repeating its rounds. To go on, bring ${base} and the batch's branch together yourself, in the batch's copy${batch?.worktreePath ? ` (${batch.worktreePath})` : ''} or in your own tools, then Retry this run; or change the batch's base to a branch that does not conflict.`,
+        words: baseWords({ base, paths, reason: 'conflict' }),
+        reason: `${base} conflicts with this batch's branch in ${shown}${more},in a way git can't lay out as conflict markers for a session to resolve (a file one side deleted and the other changed, a binary or oversized file, or a lockfile), and a claim this run needs waits on it. A merge step could not settle it, so the run stopped here instead of repeating its rounds. To go on, bring ${base} and the batch's branch together yourself, in the batch's copy${batch?.worktreePath ? ` (${batch.worktreePath})` : ''} or in your own tools, then Retry this run; or change the batch's base to a branch that does not conflict.`,
       },
       undefined,
       false,
@@ -8299,12 +8359,37 @@ export function createRunner(opts: RunnerOptions): Runner {
         syncBaseRedCards(ctx, project.id, gatedBase.branch);
     };
     const attempt = row.attempt + 1;
+    const spent = attempt > opts.limits.maxFixAttempts;
+    // Past the limit the failing checks are read: they word the card, and say whether one more session
+    // is certain enough to be worth giving without asking.
+    const checks = spent
+      ? await Promise.all(
+          (await readGateFailures(checkout, result.tail)).map(async (step) => ({
+            name: step.name,
+            command: step.command,
+            tests: step.tests,
+            log: await readStepLog(step),
+          })),
+        )
+      : [];
+    // Once a run: the record of the failure that got the try says so, so a restart gives no second one.
+    const ownTry =
+      spent &&
+      !result.timedOut &&
+      isMechanicalGateFailure(checks) &&
+      !listEvidence(db, id).some(
+        (e) => e.kind === EvidenceKind.Gate && e.summary.startsWith(OWN_TRY_NOTE),
+      );
     const evidenceId = opts.state.write((ctx) => {
-      const stored = insertEvidence(ctx, evidence).id;
+      const stored = insertEvidence(
+        ctx,
+        ownTry ? { ...evidence, summary: `${OWN_TRY_NOTE}\n\n${evidence.summary}` } : evidence,
+      ).id;
       recordBaseVerdict(ctx, red, stored);
       return stored;
     });
-    if (attempt > opts.limits.maxFixAttempts) {
+    if (spent && !ownTry) {
+      const printed = checks[0]?.log ?? result.tail;
       // A gate that reads git meets a lane run's work as uncommitted: its commits are not on HEAD. Said only
       // when the gate's output points at git's state, since most failures are the code's, and only of a run
       // that has commits: one that committed nothing has no lane branch to name.
@@ -8319,6 +8404,12 @@ export function createRunner(opts: RunnerOptions): Runner {
         {
           kind: WorkstreamFailure.GateFailed,
           reason: `The gate failed ${String(attempt)} times (last exit ${String(result.exitCode)})${unlanded}`,
+          words: gateWords({
+            exitCode: result.exitCode,
+            checks,
+            line: firstWorryingLine(printed),
+            quote: gateTailLines(printed),
+          }),
         },
         undefined,
         true,
@@ -8640,6 +8731,9 @@ export function createRunner(opts: RunnerOptions): Runner {
     }
     fail(id, ctl.fence, {
       kind: WorkstreamFailure.BaseNotMerged,
+      ...(held === undefined
+        ? {}
+        : { words: baseWords({ base, paths: held.paths, reason: held.reason }) }),
       reason: `This run waited on a prerequisite, and 10db couldn't bring ${base} into ${batch.branch ?? 'its branch'}, so no session started without that work. ${why} Your changes are as they were. ${next}`,
     });
   }

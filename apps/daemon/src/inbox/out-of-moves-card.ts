@@ -329,7 +329,9 @@ export function createOutOfMovesAnswers(
       case OutOfMovesKind.Recovery:
       case OutOfMovesKind.NothingBuilt: {
         if (card.workstreamId === null) return;
-        if (choice === OutOfMovesChoice.More) deps.retry(card.workstreamId);
+        // Keep Trying carries the note the card started with, as the builder left it.
+        if (choice === OutOfMovesChoice.More)
+          deps.retry(card.workstreamId, note === '' ? undefined : note);
         else if (choice === OutOfMovesChoice.Change) deps.retry(card.workstreamId, note);
         else dropRun(card.batchId, card.workstreamId);
         return;
