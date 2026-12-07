@@ -1629,6 +1629,9 @@ export function createServices(deps: {
         deps.state.write((ctx) => {
           dropPendingPageLabels(ctx, id);
         });
+      // The lane pull runs after a tick, so Auto-start turned on or given more room starts at once.
+      if (saved.autoStart && (patch.autoStart !== undefined || patch.autoStartPerDay !== undefined))
+        deps.scheduler.requestTick();
       return saved;
     },
     listAccounts: () => deps.accounts.list(),

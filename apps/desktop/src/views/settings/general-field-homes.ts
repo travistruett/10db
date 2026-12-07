@@ -19,6 +19,8 @@ export const FIELD_HOMES: Readonly<Record<keyof GeneralValues, FieldHome>> = {
   generatedPaths: { label: 'Generated Paths', section: General },
   regenerateCommand: { label: 'Regenerate Command', section: General },
   maxLanes: { label: 'Most Tasks at Once', section: General },
+  autoStart: { label: 'Auto-start', section: General },
+  autoStartPerDay: { label: 'Tasks a Day', section: General },
   handoffPct: { label: 'Fresh Session', section: General },
   nudgePct: { label: 'Firm Reminder', section: General },
   humanWaitMinutes: { label: 'Wait for Your Answer', section: General },

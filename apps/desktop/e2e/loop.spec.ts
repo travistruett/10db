@@ -71,7 +71,8 @@ async function chooseScope(page: Page, scope: 'This Project' | 'All Projects'): 
 
 async function open(page: Page, view: View): Promise<void> {
   await page
-    .getByRole('navigation', { name: 'Sections' })
+    // Exact: the Settings panel's "Settings sections" holds links such as Board Columns.
+    .getByRole('navigation', { name: 'Sections', exact: true })
     // A count or the Factory's status dot follows the name.
     .getByRole('link', { name: new RegExp(`^${view}(\\s|$)`) })
     .click();
@@ -125,9 +126,9 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   page,
   request,
 }) => {
-  // The whole journey, from a task through review, the Inbox and both watchpoint scopes to a reload, runs
-  // past the default two minutes on CI's WebKit.
-  test.setTimeout(240_000);
+  // The whole journey, from a task through review, the Inbox and both watchpoint scopes to a reload and
+  // Auto-start, runs past the default two minutes on CI's WebKit.
+  test.setTimeout(300_000);
   // The window opens on the first run while there is no project (first-run.spec.ts covers it), so
   // the project on the disposable repo is created through the API before the page loads.
   const created = await request.post(`${daemonUrl}/projects`, {
@@ -1215,6 +1216,99 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     const removed = await request.post(`${daemonUrl}/tasks/${id}/remove`, { headers: authHeader });
     expect(removed.ok()).toBe(true);
   }
+
+  // Auto-start: with the project's switch on, a free lane starts the top Ready task by itself, and the
+  // Board, the drawer and the Factory say 10db started it. Every task left in Ready has run before, which
+  // Auto-start passes over, so the one made here is the only one it can take. It works in Your Folder so
+  // its run starts at once, with no copy to cut.
+  const PulledRuns = z.array(
+    z.looseObject({
+      id: z.string(),
+      projectId: z.string(),
+      taskTitle: z.string(),
+      pulledAt: z.string().nullable(),
+    }),
+  );
+  const projectRuns = async () =>
+    PulledRuns.parse(
+      await (
+        await request.get(`${daemonUrl}/workstreams?active=true`, {
+          headers: authHeader,
+          maxRetries: 2,
+        })
+      ).json(),
+    ).filter((run) => run.projectId === projectId);
+  // A run still going would hold Your Folder, so each is stopped before the switch goes on.
+  for (const run of await projectRuns())
+    await request.post(`${daemonUrl}/workstreams/${run.id}/cancel`, { headers: authHeader });
+  await expect.poll(async () => (await projectRuns()).length, { timeout: 60_000 }).toBe(0);
+  const PULLED = 'Start the pulled note';
+  const pulledTask = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
+    headers: authHeader,
+    data: { title: PULLED, acceptanceCriteria: ['the note exists'], areas: ['greeting'] },
+  });
+  expect(pulledTask.ok()).toBe(true);
+  const pulledId = z.object({ id: z.string() }).parse(await pulledTask.json()).id;
+  const inFolder = await request.patch(`${daemonUrl}/tasks/${pulledId}`, {
+    headers: authHeader,
+    data: { workspaceMode: 'shared' },
+  });
+  expect(inFolder.ok()).toBe(true);
+  // Off by default: the task waits in Ready until the switch goes on.
+  await open(page, 'Settings');
+  await chooseScope(page, 'This Project');
+  const autoStart = page.getByRole('switch', { name: 'Auto-start' });
+  await expect(autoStart).not.toBeChecked();
+  await expect(page.getByRole('textbox', { name: 'Tasks a Day' })).toHaveValue('10');
+  expect((await projectRuns()).some((run) => run.taskTitle === PULLED)).toBe(false);
+  // Toggled from the keyboard: the sticky Unsaved bar can sit over the switch.
+  await autoStart.focus();
+  await autoStart.press('Space');
+  await expect(autoStart).toBeChecked();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  const pulledRun = async () => (await projectRuns()).find((run) => run.taskTitle === PULLED);
+  await expect
+    .poll(async () => (await pulledRun())?.pulledAt ?? null, { timeout: 60_000 })
+    .not.toBeNull();
+  await open(page, 'Board');
+  const pulledCard = page.getByRole('listitem', { name: PULLED, exact: true });
+  await expect(pulledCard.getByTestId('indicator-auto-started')).toContainText('Auto-started');
+  await expect(page.getByRole('button', { name: PULLED, exact: true })).toHaveAccessibleDescription(
+    /Started by the lane pull, allowed by this project's Auto-start setting\./,
+  );
+  await page.getByRole('button', { name: PULLED, exact: true }).click();
+  await expect(
+    taskDrawer.getByText('10db started this: the lane pull, allowed by Auto-start.'),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(taskDrawer).toBeHidden();
+  const pulledProject = await openProject();
+  await expect(
+    pulledProject
+      .getByRole('button', { name: new RegExp(PULLED) })
+      .first()
+      .getByText('Auto-started', { exact: true }),
+  ).toBeVisible();
+  // Off stops new starts and leaves the running task alone; it is stopped after, so later specs see a
+  // quiet Factory.
+  await open(page, 'Settings');
+  await chooseScope(page, 'This Project');
+  await autoStart.focus();
+  await autoStart.press('Space');
+  await expect(autoStart).not.toBeChecked();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  const stillRunning = await pulledRun();
+  expect(stillRunning?.pulledAt).not.toBeNull();
+  expect(
+    (
+      await request.post(`${daemonUrl}/workstreams/${stillRunning?.id ?? ''}/cancel`, {
+        headers: authHeader,
+      })
+    ).ok(),
+  ).toBe(true);
+  await expect.poll(async () => (await projectRuns()).length, { timeout: 60_000 }).toBe(0);
 });
 
 /** Shows a Knowledge list's shelf, chosen in its first column's filter. */

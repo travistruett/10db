@@ -34,6 +34,8 @@ export function projectDto(overrides: Partial<ProjectDto> = {}): ProjectDto {
     leftOutPages: [],
     hazards: [],
     maxLanes: 2,
+    autoStart: false,
+    autoStartPerDay: 10,
     provider: 'claude',
     accountId: DEFAULT_ACCOUNT.id,
     movedFromAccountId: null,

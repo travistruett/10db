@@ -39,6 +39,7 @@ import {
   and,
   asc,
   count,
+  countDistinct,
   desc,
   eq,
   gt,
@@ -47,6 +48,7 @@ import {
   isNotNull,
   isNull,
   like,
+  lt,
   notExists,
   or,
   sql,
@@ -230,6 +232,7 @@ function toDto(row: WorkstreamRow, facts: RunFacts): WorkstreamDto {
     revertTold: revertTold(row, facts.revertRecords),
     waitingOn: facts.waitingOn,
     loop: row.loop,
+    pulledAt: row.pulledAt,
     handingOff: row.handingOff,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -357,6 +360,31 @@ export function countWorkstreams(db: DbReader, states: readonly WorkstreamState[
   );
 }
 
+/**
+ * How many of the project's tasks Auto-start's lane pull started in `[sinceIso, untilIso)`. Tasks, not
+ * runs: a pulled run that is replaced by another (a copy diverted to Your folder) is one start.
+ */
+export function countPulledTasks(
+  db: DbReader,
+  projectId: ProjectId,
+  sinceIso: string,
+  untilIso: string,
+): number {
+  return (
+    db
+      .select({ n: countDistinct(schema.workstreams.taskId) })
+      .from(schema.workstreams)
+      .where(
+        and(
+          eq(schema.workstreams.projectId, projectId),
+          gte(schema.workstreams.pulledAt, sinceIso),
+          lt(schema.workstreams.pulledAt, untilIso),
+        ),
+      )
+      .get()?.n ?? 0
+  );
+}
+
 /** Where a run works and what its task is, without the rest of its DTO. */
 export interface WorkstreamPlace {
   readonly id: WorkstreamId;
@@ -468,6 +496,7 @@ export function listRetryableFailedRuns(db: DbReader, projectId: ProjectId): Ret
 /**
  * `first` is the model and effort of the plan's first step, which the workstream shows until routing sets the next.
  * `selfStarted` marks a run 10db filed and started itself, for life: false for every start the builder asked for.
+ * `pulled` marks the one Auto-start's lane pull made; such a run is `selfStarted` too.
  */
 export function insertWorkstream(
   ctx: WriteContext,
@@ -476,6 +505,7 @@ export function insertWorkstream(
     readonly batchId?: BatchId | null;
     readonly first: { readonly model: string; readonly effort: Effort };
     readonly selfStarted?: boolean;
+    readonly pulled?: boolean;
   },
 ): WorkstreamDto {
   const task = getTask(ctx.tx, taskId);
@@ -554,6 +584,7 @@ export function insertWorkstream(
       ? HandoffArm.Control
       : percentPairArm(project.handoffPct, project.nudgePct),
     loop: projectLoop(ctx.tx, project.id) !== null,
+    pulledAt: opts.pulled === true ? ctx.now : null,
     createdAt: ctx.now,
     updatedAt: ctx.now,
   };
@@ -892,6 +923,51 @@ export function countLanes(db: DbReader): LaneCounts {
     byAccount.set(r.accountId, (byAccount.get(r.accountId) ?? 0) + 1);
   }
   return { global: rows.length, byProject, byAccount, byPass };
+}
+
+/** A QUEUED run of a project, with what tells whether it could take one of the project's lanes. */
+export interface QueuedProjectRun {
+  readonly id: WorkstreamId;
+  readonly taskId: TaskId;
+  /** Its task sits in a Board column the builder parked it in, so it never launches. */
+  readonly parked: boolean;
+  /** Auto-start's lane pull started it, and it has not launched yet. */
+  readonly pulledUnstarted: boolean;
+}
+
+/**
+ * The project's runs that are QUEUED for one of its own lanes. The page of a pass that still holds its
+ * tasks is left out, as `countLanes` leaves it out: it waits for the builder to write to it, and runs
+ * in one of the pass's lanes.
+ */
+export function listQueuedProjectRuns(db: DbReader, projectId: ProjectId): QueuedProjectRun[] {
+  return db
+    .select({
+      id: schema.workstreams.id,
+      taskId: schema.workstreams.taskId,
+      pulledAt: schema.workstreams.pulledAt,
+      stepIndex: schema.workstreams.stepIndex,
+      nextAction: schema.workstreams.nextAction,
+      boardColumnId: schema.tasks.boardColumnId,
+      passState: schema.passes.state,
+    })
+    .from(schema.workstreams)
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
+    .leftJoin(schema.passes, eq(schema.passes.id, schema.tasks.passId))
+    .where(
+      and(
+        eq(schema.workstreams.projectId, projectId),
+        eq(schema.workstreams.state, WorkstreamState.Queued),
+      ),
+    )
+    .all()
+    .filter((r) => r.passState === null || !passHoldsTasks(r.passState))
+    .map((r) => ({
+      id: r.id,
+      taskId: r.taskId,
+      parked: r.boardColumnId !== null,
+      pulledUnstarted: r.pulledAt !== null && r.stepIndex === 0 && r.nextAction.kind === 'start',
+    }));
 }
 
 /**

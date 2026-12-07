@@ -87,6 +87,11 @@ export interface Card {
 export type CardText = Pick<Card, 'title' | 'body' | 'foldKey' | 'detail'> & {
   /** Set when time or 10db can clear the cause (a busy folder, a network read, an interrupted start). */
   readonly clearsItself?: true;
+  /**
+   * Set when the cause is in the named tasks alone (their dependencies, the branch they land in), so
+   * another task of the project would start; `forTasks` keeps it in `START_REFUSED_OF_THESE_TASKS`.
+   */
+  readonly ofTheseTasks?: true;
 };
 
 /** The answers of a card that offers to delete a task's local branch. */
@@ -403,6 +408,7 @@ export const startCards = {
   branchMissing: (branch: string): CardText => ({
     title: `Not started: origin has no branch named ${branch}`,
     body: `A task set to merge into ${branch} is built from it, and its pull request targets it, so ${branch} has to exist on origin first. Create it on origin (git push origin <commit>:refs/heads/${branch}), or change where the task lands, then start again.`,
+    ofTheseTasks: true,
   }),
   ghUnavailable: (error: unknown): CardText =>
     ghCard(NOT_STARTED, error, 'start again') ?? {
@@ -417,6 +423,7 @@ export const startCards = {
     title: 'Not started: tasks depend on unfinished work',
     body: `${blocked.map((b) => `- ${b.task.title} needs ${b.deps.map((d) => d.title).join(', ')}`).join('\n')}\n\nStart them together, or finish those tasks first.`,
     clearsItself: true,
+    ofTheseTasks: true,
   }),
   /** `where` and `depWhere` are the placements in words ("Your folder", "a separate copy"). */
   crossPlacementDependency: (
@@ -427,10 +434,12 @@ export const startCards = {
   ): CardText => ({
     title: 'Not started: a task depends on a task that runs somewhere else',
     body: `${task.title} runs in ${where} but needs ${dep.title}, which runs in ${depWhere}. Tasks that depend on each other must run in the same place: change where one of them runs, then start them again.`,
+    ofTheseTasks: true,
   }),
   unmergedDependencies: (found: readonly UnmergedDependency[]): CardText => ({
     title: 'Not started: tasks depend on code that is not on the base branch',
     body: `${found.map((f) => `- ${f.task.title} needs ${f.dep.title}: ${f.reason}`).join('\n')}\n\n${found.map(unmergedNextStep).join('\n')}`,
+    ofTheseTasks: true,
   }),
   notStarted: (error: unknown): CardText => ({
     title: `${NOT_STARTED}: ${detailOf(error)}`,
@@ -729,6 +738,12 @@ export type StartChoice = (typeof StartChoice)[keyof typeof StartChoice];
 /** The `detail` key of a refused start's card: what Retry start asks the starter to do again. */
 export const START_REFUSED_DETAIL = 'startRefused';
 
+/**
+ * The `detail` key, true, of a refused start's card whose cause is in its tasks alone
+ * (`CardText.ofTheseTasks`): another task of the project would start.
+ */
+export const START_REFUSED_OF_THESE_TASKS = 'refusedOfTheseTasks';
+
 /** What a start was asked to do, kept on the card so Retry start can repeat it. */
 export interface StartRequest {
   readonly title: string;
@@ -760,7 +775,7 @@ export function forTasks(
 ): Card {
   const ids = [...taskIds];
   const these = ids.length > 1 ? 'these tasks' : 'this task';
-  const { clearsItself, ...text } = card;
+  const { clearsItself, ofTheseTasks, ...text } = card;
   const refused: Card = {
     ...text,
     foldKey: card.foldKey ?? `start-refused:${[...ids].sort().join(',')}:${card.title}`,
@@ -768,6 +783,7 @@ export function forTasks(
     detail: {
       ...card.detail,
       taskIds: ids,
+      ...(ofTheseTasks ? { [START_REFUSED_OF_THESE_TASKS]: true } : {}),
       [START_REFUSED_DETAIL]: {
         ...(request?.title ? { title: request.title } : {}),
         ...(request?.batchId ? { batchId: request.batchId } : {}),

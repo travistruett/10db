@@ -2,6 +2,7 @@
   "Tidy the readme": [[{ "do": "hang" }]],
   "Add the first copy note": [[{ "do": "hang" }]],
   "Add the second copy note": [[{ "do": "hang" }]],
+  "Start the pulled note": [[{ "do": "hang" }]],
   "Fix the gate: 1 test fails in test · Greet the e2e": [
     [
       {

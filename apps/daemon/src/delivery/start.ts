@@ -64,6 +64,7 @@ import {
   insertPlannedWorkstream,
   planForStart,
   retryWorkstream,
+  type RunOrigin,
 } from '../team';
 import { batchBranchName } from './branch-name';
 import { endCarriedRun, shapeCarriedRun, type CarriedRun } from './carried-run';
@@ -105,10 +106,10 @@ import { reopenWhenWhole, reopenWorktreeBatch } from './worktree-repair';
 
 /**
  * `selfStarted` marks a start 10db made by itself, so its runs count toward, and are held at, the
- * project's daily ceiling. A start the builder or their agent asked for never passes it.
+ * project's daily ceiling; `pulled` one of those that Auto-start's lane pull made. A start the builder
+ * or their agent asked for passes neither.
  */
-export interface StartOptions {
-  readonly selfStarted?: boolean;
+export interface StartOptions extends RunOrigin {
   /** A held run's place to go on from in the new batch: its steps, step and next action, not a fresh plan. */
   readonly carry?: CarriedRun;
 }
@@ -205,12 +206,12 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
    */
   const joining = new Set<TaskId>();
   /**
-   * The tasks of a start 10db made by itself whose runs are not written yet. Each insert takes its
-   * task's mark once, so the run is `selfStarted`; a refused start, or a join that ends without
-   * starting fresh, forgets it, so a later start by the builder is never marked. It ends with the
-   * process, as a pending join does; a recut keeps the runs already written, mark and all.
+   * The tasks of a start 10db made by itself whose runs are not written yet, each with its marks. Each
+   * insert takes its task's marks once; a refused start, or a join that ends without starting fresh,
+   * forgets them, so a later start by the builder is never marked. It ends with the process, as a
+   * pending join does; a recut keeps the runs already written, marks and all.
    */
-  const ownStarts = new Set<TaskId>();
+  const ownStarts = new Map<TaskId, RunOrigin>();
 
   /**
    * Tasks whose carried run was dropped by a refused or failed start, or ended into a batch still being
@@ -236,8 +237,11 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     );
   }
 
-  const own = (taskId: TaskId): StartOptions =>
-    ownStarts.delete(taskId) ? { selfStarted: true } : {};
+  const own = (taskId: TaskId): RunOrigin => {
+    const origin = ownStarts.get(taskId) ?? {};
+    ownStarts.delete(taskId);
+    return origin;
+  };
 
   function forgetOwn(taskIds: Iterable<TaskId>): void {
     for (const id of taskIds) {
@@ -255,7 +259,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     if (opts?.selfStarted !== true) return start();
     // A mark already held belongs to a pending join of an earlier start, which keeps it.
     const added = taskIds.filter((id) => !ownStarts.has(id));
-    for (const id of added) ownStarts.add(id);
+    for (const id of added) ownStarts.set(id, { selfStarted: true, pulled: opts.pulled === true });
     try {
       return start();
     } catch (error) {
@@ -280,7 +284,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     taskId: TaskId,
     plan: StepPlanDto,
     batchId: BatchId | null,
-    startOpts: { readonly selfStarted?: boolean },
+    startOpts: RunOrigin,
     joins = false,
   ): WorkstreamDto {
     const carry = carries.get(taskId);
@@ -552,19 +556,20 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       ),
     );
     ctx.state.write((w) => {
-      // A run 10db started by itself keeps its mark in Your folder.
-      const selfStarted = new Set<TaskId>();
+      // A run 10db started by itself keeps its marks in Your folder.
+      const marks = new Map<TaskId, RunOrigin>();
       for (const run of listWorkstreams(w.tx, { batchId: batch.id })) {
         if (isTerminal(run.state) || !away.has(run.taskId)) continue;
-        if (getWorkstreamRow(w.tx, run.id).selfStarted) selfStarted.add(run.taskId);
-        const own = unfit.get(run.taskId);
+        if (getWorkstreamRow(w.tx, run.id).selfStarted)
+          marks.set(run.taskId, { selfStarted: true, pulled: run.pulledAt !== null });
+        const why = unfit.get(run.taskId);
         transitionWorkstream(w, run.id, {
           to: WorkstreamState.Cancelled,
           fence: null,
           reason:
-            own === undefined
+            why === undefined
               ? 'it waits for a task that left this copy for Your folder'
-              : `it works in Your folder: ${own}`,
+              : `it works in Your folder: ${why}`,
         });
       }
       if (staying.length === 0) {
@@ -574,7 +579,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       for (const [id, reason] of unfit) {
         placeTaskByRule(w, id, { workspaceMode: WorkspaceMode.Shared, reason });
         const plan = plans.get(id);
-        if (plan) insertRun(w, id, plan, null, selfStarted.has(id) ? { selfStarted: true } : {});
+        if (plan) insertRun(w, id, plan, null, marks.get(id) ?? {});
       }
       for (const card of cards) raiseIn(w, project.id, card);
     });

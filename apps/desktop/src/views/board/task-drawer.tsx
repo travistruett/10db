@@ -372,6 +372,12 @@ export function TaskDrawer({
             </Text>
           ) : null}
           <TaskGoalLink task={task} />
+          {/* Read from the run, so a finished task keeps saying it. */}
+          {workstream?.pulledAt ? (
+            <Text size="sm" c="dimmed">
+              10db started this: the lane pull, allowed by Auto-start.
+            </Text>
+          ) : null}
         </Stack>
         <TaskNotices
           taskId={task.id}

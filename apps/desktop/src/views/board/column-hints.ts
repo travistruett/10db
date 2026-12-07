@@ -4,7 +4,7 @@ import type { LayoutColumn } from './board-layout';
 /** What lands in each derived column, from `deriveBoardStatus`. */
 export const SYSTEM_HINT: Readonly<Record<BoardStatus, string>> = {
   [BoardStatus.Backlog]: 'Waiting on another task to finish.',
-  [BoardStatus.Ready]: 'Next up. Start Ready Tasks picks from here.',
+  [BoardStatus.Ready]: 'Next up. Start Ready Tasks picks from here, and so does Auto-start.',
   [BoardStatus.InProgress]: 'Being worked on now, or being shipped.',
   [BoardStatus.InReview]:
     'Pull request open: waiting on its checks and your review. Done once it merges.',

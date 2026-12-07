@@ -7,6 +7,9 @@ export type CeilingMeasure = (typeof CeilingMeasure)[keyof typeof CeilingMeasure
 /** What a project's three ceiling fields hold until the builder changes them. */
 export const AUTO_CEILING_DEFAULTS = { usd: 10, share: 0.1, sessions: 20 } as const;
 
+/** The most tasks Auto-start starts in a project's day until the builder changes it. */
+export const AUTO_START_PER_DAY_DEFAULT = 10;
+
 /**
  * `GET /projects/:id/auto-ceiling`: what 10db's own work for the project has counted today (the project's
  * local day), the ceilings those are held to with the day's Carry On Todays, and the measure in use.
