@@ -620,13 +620,6 @@ export const gateNotices = {
     line: `The ship waits for "${owner}" to settle files its gate read`,
     body: `The shipping gate failed only on files another task is still working on: ${paths.join(', ')}. They are "${owner}"'s, not this batch's, so nothing is sent back for them. The gate runs again once "${owner}" commits to them again or no task is left that can.`,
   }),
-  /** The shipping gate failed on files no run owns: the project's one fix task works on them. */
-  heldOnFix: (fix: string, paths: readonly string[]): Notice => ({
-    key: NOTICE_KEY.gateHeld,
-    tone: 'info',
-    line: `The ship waits for the fix task "${fix}"`,
-    body: `The shipping gate failed on files no running task owns and this batch did not change: ${paths.join(', ')}. One fix task for the project, "${fix}", works on them. The gate runs again once it lands.`,
-  }),
   /** The shipping gate's machinery crashed: it runs again, and keeps doing so while others hit it too. */
   crashed: (label: string, everyMinutes: number | null): Notice => ({
     key: NOTICE_KEY.gateHeld,

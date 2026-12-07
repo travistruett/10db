@@ -30,8 +30,6 @@ export type GateFailureAction =
   | { readonly kind: 'rerun' }
   /** Another task's files hold the ship until none of them has an owner. */
   | { readonly kind: 'hold' }
-  /** Files nobody owns: the project's one fix task for the failure, and the ship waits for it. */
-  | { readonly kind: 'unowned_fix' }
   /** A crashed gate runs again, with no fix task and no card. */
   | { readonly kind: 'infra_rerun' }
   | { readonly kind: 'fix' }
@@ -41,9 +39,11 @@ export type GateFailureAction =
 export type ShipBlame = 'own' | 'foreign' | 'unowned' | 'base' | 'infra';
 
 /**
- * What 10db does about a batch's failed ship gate. Another task's files, files nobody owns and a crash
- * never reach "outside twice": they hold, file the project's fix task or run again. Only the base's
- * failure, once it has failed a second run, is out of moves for it.
+ * What 10db does about a batch's failed ship gate. Another task's files and a crash never run out of
+ * moves: they hold or run again. Files nobody owns are fixed inside the batch, like the batch's own
+ * failure: a ship gate reads them only in pull-request delivery, where a run outside a batch never
+ * launches and a shipping batch takes no new run, so nothing else could fix them. Only the base's
+ * failure, once it has failed a second run, is out of moves for being outside twice.
  */
 export function gateFailureAction(input: {
   readonly blame: ShipBlame;
@@ -54,7 +54,6 @@ export function gateFailureAction(input: {
 }): GateFailureAction {
   // The order is the rule: the first case that matches wins.
   if (input.blame === 'foreign') return { kind: 'hold' };
-  if (input.blame === 'unowned') return { kind: 'unowned_fix' };
   if (input.blame === 'infra') return { kind: 'infra_rerun' };
   if (input.blame === 'base' && !input.reran) return { kind: 'rerun' };
   if (input.blame === 'base' && !input.fix.forceInside) {
