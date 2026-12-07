@@ -55,7 +55,7 @@
   `docs/architecture/db-storage.md`.
 - Three context or unasked hand-offs in a row with no changed file and no commit relax the next session; a fourth fails the run `HandoffLoop` (`noProgressMove`, from `handoffsOfStep`; progress is a new commit or changed files differing from the last).
 - A step that called `report_blocked` ends its turn `blocked` and its run HELD on its branch (`holdOnBranch`;
-  `decisions/2026-12-05-a-run-that-needs-the-builder-ends-holding-only-its-branch.md`). An unassumed question is its
+  `decisions/2026-12-05-a-run-that-needs-the-builder-ends-holding-only-its-branch.md`); a skip that is only 10db's judge's doubt never holds one (`decisions/2026-12-06-a-run-never-waits-on-the-builder-for-the-judges-doubt.md`). An unassumed question is its
   card, else `raiseHeldCard`. Every release goes through `requeueHeld`: in place while the batch
   is open and has not left it out, else `startTask({ carry })` carries it into a new batch. Answers:
   `applyHeldAnswer`, `releaseHeld`, `deliverParkedAnswer`.
