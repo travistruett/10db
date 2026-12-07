@@ -30,7 +30,7 @@ import { asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 
-// Radar (docs/superpowers/specs/2026-11-30-10db-radar-design.md): runs, the report each files and the
+// Radar (~/Agents/notes/10db/specs/2026-11-30-10db-radar-design.md): runs, the report each files and the
 // findings the builder triages. A run settles once; a finding is triaged once.
 
 export type ResearchRunRow = typeof schema.researchRuns.$inferSelect;

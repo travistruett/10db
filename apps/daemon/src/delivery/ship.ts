@@ -1628,7 +1628,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
       }
       if (rearm) {
         // A fix batch re-arms a pull request whose auto-merge is probably on already, and gh's answer
-        // to that is not known (docs/architecture/research/spike-15-gh-ci-checks.md): any error
+        // to that is not known (~/Agents/notes/10db/research/spike-15-gh-ci-checks.md): any error
         // counts as armed, never as the refused card.
         deps.logger.info(
           { batchId: batch.id, prUrl, err: error instanceof Error ? error.message : String(error) },

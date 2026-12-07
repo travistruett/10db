@@ -4,7 +4,7 @@
 
 ## Decision
 
-Designed, not built. The design is `docs/superpowers/specs/2026-11-27-10db-review-links-design.md` (§5.1, §5.4).
+Designed, not built. The design is `~/Agents/notes/10db/specs/2026-11-27-10db-review-links-design.md` (§5.1, §5.4).
 
 - A review link shows a build of one commit, which the builder picks when making the link. It never proxies the
   project's dev server (`previewCommand`, `appUrl`).

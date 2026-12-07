@@ -28,4 +28,4 @@ on its own server entry.
 can't be loaded later, and a brief, a nudge or a guard refusal can name it. A miss strands the step. The
 lane without the saving still works.
 
-The measurement is under "Each provider" in `docs/architecture/research/2026-11-29-lane-starting-context.md`.
+The measurement is under "Each provider" in `~/Agents/notes/10db/research/2026-11-29-lane-starting-context.md`.

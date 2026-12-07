@@ -1,7 +1,7 @@
 # apps/desktop/src/picker
 
 The picker that runs inside a project's Preview window (Pick on Page spec
-`docs/superpowers/specs/2026-11-25-10db-pick-on-page-design.md` §3), not in 10db's own window.
+`~/Agents/notes/10db/specs/2026-11-25-10db-pick-on-page-design.md` §3), not in 10db's own window.
 
 - `picker-source.ts` (beside `vite.config.ts`) bundles `main.ts` with esbuild into one IIFE, served as
   `virtual:picker-source`. `desktop/preview.ts` imports it on the first Mark Up Page and hands it to the

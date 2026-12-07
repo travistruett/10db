@@ -16,7 +16,7 @@ auto-merge the only alternatives are waiting at the PR or `--admin`, which skips
 checks in charge and removes the wait.
 
 It is also what the batch-delivery design's later "auto-merge on ship" action relies on
-(`docs/superpowers/specs/2026-10-21-10db-batch-delivery-design.md`, `gh pr merge --auto --squash`).
+(`~/Agents/notes/10db/specs/2026-10-21-10db-batch-delivery-design.md`, `gh pr merge --auto --squash`).
 
 Who merges doesn't change: a merge, queued or not, stays the builder's call. Turned down: keeping it off and
 merging by hand after CI, which is the wait this removes.

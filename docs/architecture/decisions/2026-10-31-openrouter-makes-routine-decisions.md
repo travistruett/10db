@@ -6,7 +6,7 @@
 
 ## Decision
 
-Design: `docs/superpowers/specs/2026-10-31-10db-openrouter-decisions-design.md`.
+Design: `~/Agents/notes/10db/specs/2026-10-31-10db-openrouter-decisions-design.md`.
 
 - The daemon's **judge** (`apps/daemon/src/judge/`) asks a model a typed question through OpenRouter with one key
   (Keychain service `10db`, account `openrouter-api-key`): TypeSafe's System One models on OpenRouter's

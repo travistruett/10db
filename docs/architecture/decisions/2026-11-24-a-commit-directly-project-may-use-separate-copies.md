@@ -4,7 +4,7 @@
 
 ## Decision
 
-A project with `delivery: local` may turn on `localCopies` (Settings › Delivery, with a required teardown command). A task the builder places in a Separate copy gets its own branch, folder and databases. Its project's default `workspaceMode` stays `shared`. Only one copy of a project is unfinished at a time, and a task goes into a copy only when the project has a gate, the task's rigor runs a review, and the task lands on the base. `delivery` can't change while a copy is unfinished. Design: `docs/superpowers/specs/2026-11-24-10db-local-copy-landing-design.md` §2.
+A project with `delivery: local` may turn on `localCopies` (Settings › Delivery, with a required teardown command). A task the builder places in a Separate copy gets its own branch, folder and databases. Its project's default `workspaceMode` stays `shared`. Only one copy of a project is unfinished at a time, and a task goes into a copy only when the project has a gate, the task's rigor runs a review, and the task lands on the base. `delivery` can't change while a copy is unfinished. Design: `~/Agents/notes/10db/specs/2026-11-24-10db-local-copy-landing-design.md` §2.
 
 ## Why
 

@@ -4,7 +4,7 @@
 - **Amends:** `decisions/2026-11-24-the-limits-judge-asks-a-question-per-limit.md` (one more question and one more
   step in reading the answers) and `decisions/2026-11-12-10db-trusts-the-developer-and-contains-the-agent.md`
   (what the builder's answer to a skipped call becomes). The design is
-  `docs/superpowers/specs/2026-11-25-failures-reach-you-only-when-you-can-act-design.md`. Designed, not built.
+  `~/Agents/notes/10db/specs/2026-11-25-failures-reach-you-only-when-you-can-act-design.md`. Designed, not built.
 
 ## Decision
 

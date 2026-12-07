@@ -13,7 +13,7 @@ import { comparePages, decodePicture, type DecodedPicture } from './picture-diff
 import { lookPair, sameLook, textChanged, type TaskVerdicts } from './verdict';
 
 // The one image a changed route is posted as (spec
-// docs/superpowers/specs/2026-11-30-10db-pictures-that-show-the-change-design.md §3.1, §3.3): the route's whole-page
+// ~/Agents/notes/10db/specs/2026-11-30-10db-pictures-that-show-the-change-design.md §3.1, §3.3): the route's whole-page
 // before and after compared, what to show of them chosen (`planCrop`), the two drawn by the pictures browser
 // into one picture with the caption above. The same change in several viewports or themes is drawn once, for
 // the first of them, and the others are named.

@@ -4,7 +4,7 @@
 - **Supersedes:** the web-search line of `decisions/2026-11-12-codex-is-judged-by-10dbs-judge.md` (`cached` in
   every session, `live` never sent), the plan line "Web search stays `disabled`" of
   `decisions/2026-11-14-plan-and-sessions-run-on-codex-without-claude-only-subagents.md`, and call 12 and Task 13
-  row 5 of `docs/superpowers/plans/2026-11-12-10db-trust-t5-tendb-judge-and-codex.md`
+  row 5 of `~/Agents/notes/10db/plans/2026-11-12-10db-trust-t5-tendb-judge-and-codex.md`
 
 ## Decision
 

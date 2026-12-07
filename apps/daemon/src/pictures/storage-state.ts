@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { CopyId, ProjectId } from '@10db/contracts';
 import { z } from 'zod';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10, §13: a project's sign-in
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10, §13: a project's sign-in
 // to its dev app, as Playwright writes it. It is a credential: kept under the data directory, mode 0600.
 
 const Cookie = z.looseObject({

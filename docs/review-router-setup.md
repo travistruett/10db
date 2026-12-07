@@ -1,6 +1,6 @@
 # Setting up a review router
 
-**Status:** built for R1 of `docs/superpowers/specs/2026-11-28-10db-review-loop-design.md`: the router, the
+**Status:** built for R1 of `~/Agents/notes/10db/specs/2026-11-28-10db-review-loop-design.md`: the router, the
 tunnel, the door and Settings › Remote Access › Review Links (Connect This Mac, Test, Disconnect). Links are
 made in a Workbench page's Share for Review (R2a and R2b). The design is
 `docs/architecture/decisions/2026-11-28-reviewers-reach-a-preview-through-a-router-on-cloudflare-and-a-door-that-takes-only-signed-requests.md`;

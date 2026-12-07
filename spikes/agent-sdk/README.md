@@ -10,4 +10,4 @@ the builder's own subscription. They are not part of the pnpm workspace, and not
   `apiKeySource` is `none`, `apiProvider` is `firstParty`, and `subscriptionType` is set.
 - Every probe is bounded: a 180 s abort, a 120 s turn timeout and `maxBudgetUsd: 0.5`.
 - `pnpm --dir spikes/agent-sdk typecheck` checks the probes against the SDK types without calling a model.
-- Evidence goes to `out/` (gitignored). Results are written up in `docs/architecture/research/spike-*.md`.
+- Evidence goes to `out/` (gitignored). Results are written up in `~/Agents/notes/10db/research/spike-*.md`.

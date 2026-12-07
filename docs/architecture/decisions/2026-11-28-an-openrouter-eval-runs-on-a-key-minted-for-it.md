@@ -14,7 +14,7 @@ provisioning key is a Keychain item set in Settings › Billing and read only by
 
 Direct Anthropic and OpenAI keys and Bedrock stay click only until an eval proxy (its own Core design) keeps the key
 outside every sandbox and caps spend by reserving each call's worst case. The design is
-`docs/superpowers/specs/2026-11-28-10db-live-evals-design.md` §3.
+`~/Agents/notes/10db/specs/2026-11-28-10db-live-evals-design.md` §3.
 
 ## Why
 

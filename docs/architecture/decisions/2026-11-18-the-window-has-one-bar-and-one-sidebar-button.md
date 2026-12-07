@@ -1,7 +1,7 @@
 # The window has one bar and one sidebar button, and a wide window never hides the panel
 
 - **Date:** 2026-11-18
-- **Amends:** `docs/superpowers/specs/2026-11-17-10db-app-shell-design.md` §1.1 (the title row), §1.2 (the
+- **Amends:** `~/Agents/notes/10db/specs/2026-11-17-10db-app-shell-design.md` §1.1 (the title row), §1.2 (the
   toggle), §1.3 (the panel's head and hiding it) and decision 6 of its list (⌘\ and a click on the open section's
   rail item)
 

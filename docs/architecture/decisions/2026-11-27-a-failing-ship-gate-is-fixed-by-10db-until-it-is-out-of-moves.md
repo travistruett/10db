@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-27
 
-Designed, not built: `docs/superpowers/plans/2026-11-27-ship-gate-out-of-moves.md` is the plan.
+Designed, not built: `~/Agents/notes/10db/plans/2026-11-27-ship-gate-out-of-moves.md` is the plan.
 
 ## Decision
 

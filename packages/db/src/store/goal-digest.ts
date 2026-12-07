@@ -40,7 +40,7 @@ import { sentCards, type SentCard } from './waiting-on';
 import { dependenciesDone, mergedDespiteFailure, startedRun } from './tasks';
 import { findPersonByHandle, BUILDER_HANDLE } from './team';
 
-// Goals spec docs/superpowers/specs/2026-10-29-10db-goals-design.md §8: the digest is computed
+// Goals spec ~/Agents/notes/10db/specs/2026-10-29-10db-goals-design.md §8: the digest is computed
 // here, from the rows the daemon already keeps, never stored.
 
 /** How many items a Δ row keeps behind Show Earlier. */

@@ -6,7 +6,7 @@
 
 ## Decision
 
-Designed, not built. The design is `docs/superpowers/specs/2026-11-27-10db-review-links-design.md` (§1, §5.1,
+Designed, not built. The design is `~/Agents/notes/10db/specs/2026-11-27-10db-review-links-design.md` (§1, §5.1,
 §5.2, §5.5).
 
 - A guest, someone the builder sends a review link to, reaches 10db through a Cloudflare named tunnel. 10db still

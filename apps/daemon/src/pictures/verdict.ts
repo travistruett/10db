@@ -10,7 +10,7 @@ import { declaredTexts, liveMasks } from './live-text';
 import { comparePictures, decodePicture } from './picture-diff';
 
 // What a task's pictures came to, route by route, made once when its after capture ends (spec
-// docs/superpowers/specs/2026-11-30-10db-pictures-that-show-the-change-design.md §2.3, §2.4): the first
+// ~/Agents/notes/10db/specs/2026-11-30-10db-pictures-that-show-the-change-design.md §2.3, §2.4): the first
 // settled before of a route against its newest after, in the viewport and theme the route was first
 // pictured in. Every destination reads the stored result; none pairs pictures itself.
 

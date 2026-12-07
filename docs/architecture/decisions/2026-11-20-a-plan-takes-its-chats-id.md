@@ -22,5 +22,5 @@ minted id would not exist until the plan did, so the folder's name is derived fr
 its chat. Minting at the first session and opening that folder was turned down because it makes a plan row, or a
 second id to store, for every session that never plans.
 
-The spec is `docs/superpowers/specs/2026-11-19-10db-plan-in-sessions-design.md` and the plan is
-`docs/superpowers/plans/2026-11-20-10db-plan-in-sessions-s2.md`.
+The spec is `~/Agents/notes/10db/specs/2026-11-19-10db-plan-in-sessions-design.md` and the plan is
+`~/Agents/notes/10db/plans/2026-11-20-10db-plan-in-sessions-s2.md`.

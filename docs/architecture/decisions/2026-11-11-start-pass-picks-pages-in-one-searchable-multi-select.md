@@ -1,7 +1,7 @@
 # Start Pass picks pages in one searchable multi-select
 
 - **Date:** 2026-11-11
-- **Amends:** `docs/superpowers/specs/2026-11-09-10db-workbench-design.md` §4.2 (the picker)
+- **Amends:** `~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md` §4.2 (the picker)
 
 ## Decision
 

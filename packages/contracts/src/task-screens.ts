@@ -4,7 +4,7 @@ import { GitObjectName } from './git-names';
 import { PassTurnId, TaskId, TaskScreenId } from './ids';
 import { RouteSteps } from './page-story';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10, §11, §13: pictures of the
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10, §11, §13: pictures of the
 // builder's app, taken by the daemon's own browser before, during and after a task, kept by their hash
 // on the Mac and never sent to a model. A `lane` picture is the exception: a lane's own browser takes it
 // and sends it to that lane's model.

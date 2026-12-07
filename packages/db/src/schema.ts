@@ -1944,7 +1944,7 @@ export const judgeCalls = sqliteTable(
   ],
 );
 
-// --- Shape (docs/superpowers/specs/2026-11-02-10db-brainstorm-chat-design.md §13) ----------------
+// --- Shape (~/Agents/notes/10db/specs/2026-11-02-10db-brainstorm-chat-design.md §13) ----------------
 
 /** A Shape conversation: a structured brainstorm that turns talk into goals, tasks and records. */
 export const shapes = sqliteTable(

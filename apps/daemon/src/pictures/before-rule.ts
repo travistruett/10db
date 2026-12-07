@@ -1,4 +1,4 @@
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10: a before shows the page
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10: a before shows the page
 // before the task's first edit. It is asked only while the task has started nothing (a pass page: no
 // turn; a task outside a pass: no session) and has no kept work, and a finished one is kept only when
 // the task recorded no call that may write at or before the shot's end. Codex reports a call only once it

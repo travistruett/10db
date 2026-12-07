@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-12
 - **Amends:** `decisions/2026-11-08-the-inbox-holds-what-needs-the-builder.md`, and the goals spec
-  (`docs/superpowers/specs/2026-10-29-10db-goals-design.md`) §9 and §12
+  (`~/Agents/notes/10db/specs/2026-10-29-10db-goals-design.md`) §9 and §12
 
 ## Decision
 
@@ -26,7 +26,7 @@
   `decisions/2026-11-08-the-inbox-holds-what-needs-the-builder.md`; Waiting holds what the builder waits on
   someone else for. A card returns to Open when its timer returns it, a recipient disagrees, or Slack is
   disconnected.
-- **The send lifecycle** follows `docs/superpowers/plans/2026-11-11-10db-stakeholder-questions-state-table.md`.
+- **The send lifecycle** follows `~/Agents/notes/10db/plans/2026-11-11-10db-stakeholder-questions-state-table.md`.
   Crash recovery finds a post by its `tendb_send` metadata, not a text hash.
 - **The builder's name** comes from their own Slack member, picked in "Which one is you?" when Slack connects.
 - **Per provider:** routing, sending, reading and agreeing run on the card and the send after the lane has

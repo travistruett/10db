@@ -48,7 +48,7 @@ role changes and sent only for a page. Merging two areas in the form keeps the r
 
 ## Why
 
-The Workbench (`docs/superpowers/specs/2026-11-09-10db-workbench-design.md` §7) holds a page for a task's life
+The Workbench (`~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md` §7) holds a page for a task's life
 and a shared area one turn at a time, and opens a page by its route. A file under two pages would belong to two
 tasks at once, so the overlap is refused where the areas are made, not first found when a pass opens. Judging it
 from globs rather than from the repository's files catches a file added later and needs no git read in the

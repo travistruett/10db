@@ -21,7 +21,7 @@ import type { DbReader, WriteContext } from './store';
 import { compositeNamed } from './picture-verdicts';
 import { getTask } from './tasks';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10, §11: a task's pictures
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10, §11: a task's pictures
 // as rows. The daemon writes a picture's file, named by its hash, before it calls these.
 
 export type TaskScreenRow = typeof schema.taskScreens.$inferSelect;

@@ -6,7 +6,7 @@
 
 ## Decision
 
-Spec: `docs/superpowers/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design.md` §7.1.
+Spec: `~/Agents/notes/10db/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design.md` §7.1.
 
 - A pass copy's app, and the copy setup, run with the project's Allow localhost (`sandboxLoopback`) and nothing
   more. No run gets loopback the project hasn't turned on.

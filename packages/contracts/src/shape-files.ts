@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ProjectId, ConversationFileId, ShapeId } from './ids';
 
-// Shape spec docs/superpowers/specs/2026-11-02-10db-brainstorm-chat-design.md §5.4, §5.6. The files a
+// Shape spec ~/Agents/notes/10db/specs/2026-11-02-10db-brainstorm-chat-design.md §5.4, §5.6. The files a
 // builder drops into a conversation, and the text a terminal session hands over with start_shape.
 
 const Timestamp = z.iso.datetime();

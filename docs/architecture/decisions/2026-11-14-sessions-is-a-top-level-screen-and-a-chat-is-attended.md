@@ -32,8 +32,8 @@
 
 ## Why
 
-The sessions spec (`docs/superpowers/specs/2026-11-11-10db-sessions-design.md`) and the trust line
-(`docs/superpowers/specs/2026-11-12-10db-trust-line-design.md`) give the reasons: the builder works with agents the
+The sessions spec (`~/Agents/notes/10db/specs/2026-11-11-10db-sessions-design.md`) and the trust line
+(`~/Agents/notes/10db/specs/2026-11-12-10db-trust-line-design.md`) give the reasons: the builder works with agents the
 way they work in Claude Code, across projects, and 10db holds the line at the limits rather than at every call.
 
 Turned down:

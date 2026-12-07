@@ -225,7 +225,7 @@ write a module's notes there, not here. This file keeps what crosses modules.
 ## Stakeholder questions
 
 - `src/stakeholders/` holds the stakeholder-question logic (designed in
-  `docs/superpowers/specs/2026-11-11-10db-stakeholder-questions-design.md`). `triage.ts` routes a question card
+  `~/Agents/notes/10db/specs/2026-11-11-10db-stakeholder-questions-design.md`). `triage.ts` routes a question card
   that no explicit route claimed: `InboxService.ask` inserts it `routedBy: 'triage_pending'` with the builder when
   something is wired to run triage (`onQuestionOpened`) and the judge can run (not `TENDB_JUDGE=off`, the master
   switch and `question_route` on), and the callback runs `triage.run` after the write commits. `run` never throws,

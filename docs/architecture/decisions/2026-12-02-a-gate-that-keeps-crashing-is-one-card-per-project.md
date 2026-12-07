@@ -1,7 +1,7 @@
 # A gate that keeps crashing is one card per project
 
 - **Date:** 2026-12-02
-- **Amends:** `docs/superpowers/specs/2026-12-02-a-card-names-its-cause-design.md` §3 (the Gate crash row), §5 and §8 stage 3, which this builds without the folder cause
+- **Amends:** `~/Agents/notes/10db/specs/2026-12-02-a-card-names-its-cause-design.md` §3 (the Gate crash row), §5 and §8 stage 3, which this builds without the folder cause
 
 ## Decision
 

@@ -1,7 +1,7 @@
 # A pull request's title is written from its tasks and the paths it changed
 
 - **Date:** 2026-10-28
-- **Amends:** the batch delivery design (`docs/superpowers/specs/2026-10-21-10db-batch-delivery-design.md`
+- **Amends:** the batch delivery design (`~/Agents/notes/10db/specs/2026-10-21-10db-batch-delivery-design.md`
   §6 step 4, the `<pr_title_prefix>: <title>` title)
 
 ## Decision

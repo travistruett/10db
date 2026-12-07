@@ -22,7 +22,7 @@ unfinished shared batch and any number of worktree batches. The shared cut and t
 lanes working in the main checkout. The batch stays the unit of delivery (W2): cut, ship, retry, abandon and
 recovery still work one batch at a time.
 
-The design is `docs/superpowers/specs/2026-10-29-10db-task-placement-design.md`. It is designed, not built.
+The design is `~/Agents/notes/10db/specs/2026-10-29-10db-task-placement-design.md`. It is designed, not built.
 
 ## Why
 

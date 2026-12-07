@@ -4,7 +4,7 @@
 
 ## Decision
 
-Designed, not built; the plan is `docs/superpowers/plans/2026-11-27-claim-deadlock-yield-then-queue.md`.
+Designed, not built; the plan is `~/Agents/notes/10db/plans/2026-11-27-claim-deadlock-yield-then-queue.md`.
 
 - Two tasks that each wait for a claim the other holds raise no card. After 2 minutes the task whose wait found
   the cycle (the later asker) gives up the claims the other waits for. The other task gets committed work only;

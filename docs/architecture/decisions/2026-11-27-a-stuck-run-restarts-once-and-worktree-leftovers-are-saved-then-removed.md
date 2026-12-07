@@ -6,7 +6,7 @@
 
 ## Decision
 
-Designed, not built; the plan is `docs/superpowers/plans/2026-11-27-stuck-run-restart-and-worktree-leftovers.md`.
+Designed, not built; the plan is `~/Agents/notes/10db/plans/2026-11-27-stuck-run-restart-and-worktree-leftovers.md`.
 
 - An active run (starting, running or verifying) that the watchdog finds stuck is stopped and requeued once from
   its latest handoff, keeping its claims, with no card. The restart spends one of the run's recovery attempts.

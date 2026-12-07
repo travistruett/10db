@@ -9,7 +9,7 @@
 ## Decision
 
 - **The pin.** The Workbench's pictures of the builder's app (spec
-  `docs/superpowers/specs/2026-11-09-10db-workbench-design.md` §10-§13) are taken by Chrome for Testing's
+  `~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md` §10-§13) are taken by Chrome for Testing's
   headless shell at one build, `BROWSER_PIN` in `apps/daemon/src/pictures/browser-pin.ts`: version
   158.0.8127.18 for mac-arm64, from `cdn.playwright.dev`, with the SHA-512 of its zip recorded beside it. It is
   the build the daemon's `playwright-core` (1.65.0, pinned exactly) names in its `browsers.json`, and a test

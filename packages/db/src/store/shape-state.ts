@@ -48,7 +48,7 @@ import { getShape, planOfConversation, shapeConversation } from './shapes';
 import type { DbReader, WriteContext } from './store';
 import { shapeItemOf, shapeMessageOf } from './transcript-kinds';
 
-// Shape spec docs/superpowers/specs/2026-11-02-10db-brainstorm-chat-design.md §5.3, §6 Rows, §11.
+// Shape spec ~/Agents/notes/10db/specs/2026-11-02-10db-brainstorm-chat-design.md §5.3, §6 Rows, §11.
 // The daemon's shape module decides what these rows say; these functions only keep them.
 
 // --- The conversation ---------------------------------------------------------------------------

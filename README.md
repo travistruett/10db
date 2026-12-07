@@ -124,7 +124,7 @@ vulnerability, see [SECURITY.md](SECURITY.md).
 - [Review links for people without the app](docs/review-guest-mode.md)
 - [Restore from a backup](docs/restoring-10db-from-a-backup.md) and
   [move a project to another Mac](docs/moving-a-project-to-another-mac.md)
-- [The design](docs/superpowers/specs/2026-10-13-10db-factory-loop-design.md) and
+- [The design](docs/architecture/) and
   [architecture decisions](docs/architecture/decisions/)
 
 ## Contributing

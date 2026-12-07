@@ -1,7 +1,7 @@
 # Activity is a drawer on the Factory page, not an Inbox list
 
 - **Date:** 2026-11-19
-- **Amends:** `docs/superpowers/specs/2026-11-17-10db-inbox-signal-design.md` decision 2 ("Activity lives in the
+- **Amends:** `~/Agents/notes/10db/specs/2026-11-17-10db-inbox-signal-design.md` decision 2 ("Activity lives in the
   Inbox panel")
 
 ## Decision

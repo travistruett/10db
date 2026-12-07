@@ -4,7 +4,7 @@
 
 ## Decision
 
-Spec: `docs/superpowers/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design.md` §5.3.
+Spec: `~/Agents/notes/10db/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design.md` §5.3.
 
 - Before a pass's first `ready`, when a stack is seen (a compose service holding the web package, an
   `appStartCommand`, or a served app that answers but fails health) and the project has no Copy App Command, one

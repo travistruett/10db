@@ -11,7 +11,7 @@ import {
 import type { SettleReason } from './page-ready';
 import type { StorageState } from './storage-state';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10, §13: the seam between
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10, §13: the seam between
 // what takes pictures and the browser. A `PageCamera` is the only thing that touches Playwright; the
 // queue, the sign-in and the service above it are built against this interface.
 

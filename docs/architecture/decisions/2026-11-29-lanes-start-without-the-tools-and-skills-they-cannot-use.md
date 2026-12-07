@@ -43,4 +43,4 @@ Codex lanes are unchanged: Codex reads none of these options.
 - NotebookEdit on edit steps stays: refusing it only where a repository has no notebooks needs a new git
   read, and a deferred tool costs only its name.
 - `apps/daemon/scripts/lane-context.ts` measures each of these and checks that no role used a tool it is now
-  refused; the figures are in `docs/architecture/research/2026-11-29-lane-starting-context.md`.
+  refused; the figures are in `~/Agents/notes/10db/research/2026-11-29-lane-starting-context.md`.
