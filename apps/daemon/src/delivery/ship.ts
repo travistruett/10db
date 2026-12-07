@@ -3509,7 +3509,12 @@ export function createShipper(deps: ShipperDeps): Shipper {
       // A merge that was not pushed is not kept: the next catch-up would find the branch ahead of
       // GitHub's, and, once the builder updates the pull request there, apart from it.
       if (pushed) unpushedHead.delete(batchId);
-      else if (before !== null) await rewind(batchId, main, branch, before, wrote, keptAt);
+      else if (before !== null) {
+        // The worktree it made may have stayed, for a stop or a failed teardown: the branch is
+        // checked out there, so only there can it be put back.
+        const at = keptAt ?? (made ? getBatch(db, batchId).worktreePath : null);
+        await rewind(batchId, main, branch, before, wrote, at);
+      }
     }
     return undefined;
   }
@@ -3526,7 +3531,8 @@ export function createShipper(deps: ShipperDeps): Shipper {
     branch: string,
     to: string,
     wrote: string | null,
-    keptAt: string | null,
+    /** The worktree that holds the branch; null when none does. */
+    at: string | null,
   ): Promise<void> {
     let tip: string | null = null;
     try {
@@ -3539,7 +3545,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
         );
         return;
       }
-      await deps.git.rewindBranch(keptAt ?? main, branch, tip, to);
+      await deps.git.rewindBranch(at ?? main, branch, tip, to);
       unpushedHead.delete(batchId);
     } catch (error) {
       // The merge stays on the branch: the next catch-up of this run may take it back from GitHub's head.

@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
-import { BuilderOwns, type BatchDto, type WorkstreamDto } from '@10db/contracts';
+import { BuilderOwns, StepRole, type BatchDto, type WorkstreamDto } from '@10db/contracts';
 import {
   getAppSetting,
   getBatch,
@@ -19,6 +19,7 @@ import {
   getPullRequestCopy,
   getTask,
   getWorkstream,
+  insertLocalCopy,
   listInbox,
   listTasks,
   listWorkstreams,
@@ -28,7 +29,7 @@ import {
   setTaskStatus,
   transitionBatch,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { commitIn, onOrigin, opened, pathOf } from '../../test/delivery-worlds';
 import { isolatedGitEnv } from '../../test/fixtures';
@@ -41,11 +42,14 @@ import {
   copyIdForBatch,
   createBaseUpdates,
   createBatchCardAnswers,
+  createWorktreeCardAnswers,
   ensureWorktreeWhole,
+  qaAppCommandFor,
   retireWorktree,
   type DeliveryContext,
 } from './index';
 import { baseConflictKey } from './cards';
+import { retireCopy } from './copy-retire';
 import { baseNotices } from './notices';
 import { raise } from './context';
 import { INSTALL_SUMMARY } from './worktree-dependencies';
@@ -196,6 +200,14 @@ describe('shipping a worktree batch', () => {
     const copyId = copyIdForBatch(h.store.db, batch.id);
     if (copyId === null) throw new Error('a pull-request batch started with no copy id');
     expect(getCopyName(h.store.db, copyId)).toMatch(/-10db-alpha-/);
+    // QA may start the copy's app in a local copy, and not yet in a pull-request one.
+    h.state.write((c) => {
+      patchProject(c, h.project.id, { copyAppCommand: 'serve' });
+      insertLocalCopy(c, { batchId: plain.batch.id, teardownCommand: '' });
+    });
+    const qaCommand = (batchId: BatchDto['id']) =>
+      qaAppCommandFor(h.store.db, { role: StepRole.Qa, projectId: h.project.id, batchId });
+    expect([qaCommand(batch.id), qaCommand(plain.batch.id)]).toEqual([null, 'serve']);
     await commitIn(h, batch, 'src/api/alpha.txt');
     h.settle(ws.id, 'DONE');
     h.shipper.checkBatch(batch.id);
@@ -205,6 +217,62 @@ describe('shipping a worktree batch', () => {
     expect(readFileSync(gateSaw, 'utf8')).toBe(copyId);
     expect(readFileSync(tornDown, 'utf8')).toBe('ran\n');
     expect(getPullRequestCopy(h.store.db, batch.id)?.retiredAt).not.toBeNull();
+    expect(h.cards()).toEqual([]);
+  });
+
+  it('removes a pull-request copy whose pinned teardown keeps failing when the builder answers Remove anyway, freeing its branch', async () => {
+    h.state.write((c) => patchProject(c, h.project.id, { copyTeardownCommand: 'false' }));
+    const { batch, ws } = await opened(h);
+    const wt = pathOf(batch);
+    await commitIn(h, batch, 'src/api/alpha.txt');
+    h.settle(ws.id, 'DONE');
+    h.shipper.checkBatch(batch.id);
+    await h.jobs.idle();
+    const card = h.only(h.cards());
+    expect(card.options.map((o) => o.label)).toEqual(['Retry', 'Remove anyway']);
+    expect(existsSync(wt)).toBe(true);
+    const inbox = createInboxService({
+      state: h.state,
+      onParkedAnswer: () => undefined,
+      onFlagAnswer: createWorktreeCardAnswers(h.ctx, {
+        starter: h.starter,
+        abandon: (id) => h.shipper.abandon(id),
+      }),
+    });
+
+    inbox.answer(card.id, { choice: 'Remove anyway' });
+    await h.jobs.idle();
+
+    expect(getBatch(h.store.db, batch.id).worktreePath).toBeNull();
+    expect(worktreePaths()).toEqual([realpathSync(h.repo)]);
+    expect(getPullRequestCopy(h.store.db, batch.id)?.retiredAt).not.toBeNull();
+    expect(h.cards()).toEqual([]);
+  });
+
+  it('runs one teardown of a copy at a time, and none for a caller stopped while it waited', async () => {
+    h.state.write((c) => patchProject(c, h.project.id, { copyTeardownCommand: 'true' }));
+    const { batch } = await opened(h);
+    h.state.write((c) => {
+      transitionBatch(c, batch.id, { to: 'SHIPPING' });
+      transitionBatch(c, batch.id, { to: 'CLOSED' });
+    });
+    const run = h.ctx.copyTeardown.run.bind(h.ctx.copyTeardown);
+    const entered = Promise.withResolvers<undefined>();
+    const gate = Promise.withResolvers<undefined>();
+    const spy = vi.spyOn(h.ctx.copyTeardown, 'run').mockImplementation(async (input) => {
+      entered.resolve(undefined);
+      await gate.promise;
+      return run(input);
+    });
+    const first = retireCopy(h.ctx, batch.id, new AbortController().signal);
+    await entered.promise;
+    const stop = new AbortController();
+    const second = retireCopy(h.ctx, batch.id, stop.signal);
+    stop.abort();
+    gate.resolve(undefined);
+
+    expect(await Promise.all([first, second])).toEqual(['retired', 'failed']);
+    expect(spy).toHaveBeenCalledTimes(1);
     expect(h.cards()).toEqual([]);
   });
 

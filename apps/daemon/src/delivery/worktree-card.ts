@@ -18,7 +18,7 @@ import {
   type WorktreeOffer,
 } from './cards';
 import { post, raise, withdraw, type DeliveryContext } from './context';
-import { finishCopyRetirement, retireCopy } from './copy-retire';
+import { finishCopyRetirement, retireCopy, skipTeardown } from './copy-retire';
 import { postFolderCleared, saveAndClearFolderEdits } from './folder-edits';
 import { handMadeCards } from './hand-made-cards';
 import { removeMergedHandMade } from './hand-made-worktrees';
@@ -64,6 +64,8 @@ const message = (error: unknown): string =>
  *   doesn't list as a worktree (only one under the worktree root). Both run in the project's queue; one
  *   that fails raises a new card saying why, with the same offer. An orphan that is no longer one (git
  *   doesn't list it, a batch holds it again, 10db no longer has it locked) is left, and a card says nothing was removed and why.
+ * - Retry on a teardown card retires the copy again; Remove anyway first drops its pinned teardown
+ *   (`skipTeardown`), so the copy goes without it.
  * - Switch back on a wrong-branch card puts the checkout of an open or failed batch on the batch's branch
  *   (`switchToBatchBranch`).
  * - Switch back, or Switch to the base branch, puts the shared checkout on the place the batch found it
@@ -117,16 +119,17 @@ export function createWorktreeCardAnswers(
         if (answer.choice === WorktreeChoice.Abandon) abandon(offer.batchId);
         return;
       case 'teardown': {
-        if (answer.choice !== WorktreeChoice.Retry) return;
+        const anyway = answer.choice === WorktreeChoice.RemoveAnyway;
+        if (answer.choice !== WorktreeChoice.Retry && !anyway) return;
         const batch = getBatch(ctx.state.db, offer.batchId);
         const pass = passOfBatch(ctx.state.db, batch.id);
-        ctx.jobs.run(jobKey(batch, JobQueue.Ship), (signal) =>
+        ctx.jobs.run(jobKey(batch, JobQueue.Ship), async (signal) => {
+          if (anyway) await skipTeardown(ctx, offer.batchId);
           // A pass's copy is torn down by the pass's own retire; its app stopped with the first try.
-          (pass === undefined
+          await (pass === undefined
             ? retireCopy(ctx, offer.batchId, signal)
-            : retirePassCopy(ctx, {}, pass.id, signal)
-          ).then(() => undefined),
-        );
+            : retirePassCopy(ctx, {}, pass.id, signal));
+        });
         return;
       }
       case 'kept': {

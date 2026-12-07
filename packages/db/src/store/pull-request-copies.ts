@@ -1,7 +1,7 @@
 import { CopyId, CopyName, NotFoundError, type BatchId, type ProjectId } from '@10db/contracts';
 import { eq, isNull } from 'drizzle-orm';
 import * as schema from '../schema';
-import { takeCopyName } from './copy-names';
+import { copyNameHeld, takeCopyName } from './copy-names';
 import { copyIdOf } from './local-copies';
 import type { DbReader, WriteContext } from './store';
 
@@ -82,6 +82,11 @@ export function pinPullRequestCopyTeardown(w: WriteContext, batchId: BatchId, sh
   writeCopy(w, batchId, { teardownSha: sha });
 }
 
+/** The builder removed the copy without its teardown: no retirement of it runs one. */
+export function skipPullRequestCopyTeardown(w: WriteContext, batchId: BatchId): void {
+  writeCopy(w, batchId, { teardownSha: null });
+}
+
 /** Torn down and its worktree gone. */
 export function retirePullRequestCopy(w: WriteContext, batchId: BatchId): void {
   writeCopy(w, batchId, { retiredAt: w.now });
@@ -89,14 +94,25 @@ export function retirePullRequestCopy(w: WriteContext, batchId: BatchId): void {
 
 /**
  * Live again: a finished batch's worktree was made again, so its commands run in the copy again and
- * its retirement tears it down again. A batch with no copy is left as it is.
+ * its retirement tears it down again. A retired copy's name was free to take, so one a live copy
+ * holds by now is replaced; the copy's id stays. A batch with no copy is left as it is.
  */
 export function reopenPullRequestCopy(w: WriteContext, batchId: BatchId): void {
-  w.tx
-    .update(schema.pullRequestCopies)
-    .set({ retiredAt: null, updatedAt: w.now })
-    .where(eq(schema.pullRequestCopies.batchId, batchId))
-    .run();
+  const copy = getPullRequestCopy(w.tx, batchId);
+  if (!copy?.retiredAt) return;
+  const copyName = copyNameHeld(w.tx, copy.copyName) ? newName(w, copy) : copy.copyName;
+  writeCopy(w, batchId, { retiredAt: null, copyName });
+}
+
+/** Read from the batch's row here, as the batches store imports this module. */
+function newName(w: WriteContext, copy: PullRequestCopy): CopyName {
+  const batch = w.tx
+    .select({ projectId: schema.batches.projectId, title: schema.batches.title })
+    .from(schema.batches)
+    .where(eq(schema.batches.id, copy.batchId))
+    .get();
+  if (batch === undefined) throw new NotFoundError('batch', copy.batchId);
+  return takeCopyName(w, { ...batch, copyId: copy.copyId });
 }
 
 /** Every pull-request copy not yet retired. */
