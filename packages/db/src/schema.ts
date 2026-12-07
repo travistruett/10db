@@ -536,8 +536,9 @@ export const batches = sqliteTable(
   },
   (t) => [
     index('batches_project_idx').on(t.projectId),
-    // One fix per root and head, so a second watch round or a restart starts none.
-    uniqueIndex('batches_ci_fix_idx')
+    // A root and head may hold a CI fix and then a conflict resolve step: each is held to one by
+    // the write that makes it.
+    index('batches_ci_fix_idx')
       .on(t.ciFixOf, t.ciFixHead)
       .where(sql`ci_fix_of IS NOT NULL AND ci_fix_head IS NOT NULL`),
     uniqueIndex('batches_one_unfinished')

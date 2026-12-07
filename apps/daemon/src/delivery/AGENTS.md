@@ -48,6 +48,7 @@
 - A fully cancelled batch keeps its work unshipped (`keepCancelledWork`); restarting the task joins it (`cancelled-kept.ts`).
 - `compose-stack-removal.ts`: `decisions/2026-12-02-a-finished-task-removes-the-compose-projects-its-lanes-started.md`.
 - `conflict-resolve.ts`: `decisions/2026-12-04-a-lane-resolves-a-pull-requests-conflict-before-any-card.md`.
+- `kept-worktree-branch.ts`: a kept worktree gives a resolve step the branch, and the catch-up takes it back before `ensureWorktreeWhole`, which would replace a detached one (`decisions/2026-12-06-a-conflict-gets-its-session-after-a-ci-fix-and-from-a-kept-worktree.md`).
 - `landing-record.ts`: the `landing` evidence row, `decisions/2026-12-05-a-landing-records-its-commit-and-whether-its-own-check-was-green.md`.
 - `pr-landing.ts`: a merged PR's landing row, read until each run has one.
 - A pull-request batch's worktree is a separate copy when its project has a Teardown Command (`pull_request_copies`, written by `insertBatch`; `decisions/2026-12-06-a-pull-request-copy-needs-a-teardown-command.md`): its commands carry its own `TENDB_COPY_ID` and `TENDB_COPY_NAME` (`copyIdForBatch`), and every finished one is retired through `retireCopy`, which runs its pinned teardown before the worktree goes (`ship.ts` `retire`, `conflict-resolve-end.ts`, recovery's step 5a; one with no teardown to run is retired in recovery's step 5); a catch-up that makes its worktree again sets it live again (`decisions/2026-12-06-a-pull-request-batchs-worktree-is-a-separate-copy.md`).
