@@ -11,7 +11,7 @@ import {
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
-import type { DependencyWait } from '@10db/db';
+import type { DependencyWait, PrerequisiteEnd } from '@10db/db';
 import type { Clock } from '../clock';
 import type { CopyHolder } from '../delivery';
 import type { StateStore } from '../events';
@@ -255,6 +255,21 @@ function accountLine(why: AccountWaitWhy): string {
   }
 }
 
+/** How a dependency's wait line says it ended. */
+const endedWords: Readonly<Record<PrerequisiteEnd, string>> = {
+  failed: 'failed',
+  cancelled: 'was cancelled',
+  unmerged:
+    "finished but its work won't reach the base: its pull request closed without merging or its batch was abandoned",
+};
+
+/** What the ended prerequisite's Inbox card offers, as its wait line names it. */
+const endedAnswers: Readonly<Record<PrerequisiteEnd, string>> = {
+  failed: 'retry it, drop it or cancel what waits',
+  cancelled: 'retry it, drop it or cancel what waits',
+  unmerged: 'drop it or cancel what waits',
+};
+
 /** The plain words of each wait the scheduler records, with whether it can end by itself. */
 export const queueWait = {
   lane: (): FoundWait => ({
@@ -346,7 +361,9 @@ export const queueWait = {
     carded: (prerequisiteId: TaskId) => boolean,
   ): FoundWait | null => {
     const stuck = (d: DependencyWait): boolean =>
-      d.ended !== null || (d.landing && d.landingBatchId !== null && d.landingBatchId === ownBatch);
+      d.ended !== null ||
+      d.waitsForThis ||
+      (d.landing && d.landingBatchId !== null && d.landingBatchId === ownBatch);
     const onCardOf = (d: DependencyWait): boolean => d.ended !== null && carded(d.taskId);
     // A stuck dependency with no card to answer comes first, so a carded one never hides it.
     const dep = deps.find((d) => stuck(d) && !onCardOf(d)) ?? deps.find(stuck) ?? deps[0];
@@ -367,11 +384,15 @@ export const queueWait = {
           ? dep.landingBatchId === ownBatch
             ? `for ${dep.title}'s copy to land, which waits for this task`
             : `for ${dep.title}'s copy to land`
-          : dep.merging
-            ? `for ${dep.title}'s pull request to merge`
-            : `for ${dep.title} to finish`
-        : `for ${dep.title}, which ${dep.ended === 'cancelled' ? 'was cancelled' : 'failed'}${
-            onCard ? ': its card in the Inbox can retry it, drop it or cancel what waits' : ''
+          : dep.merge === 'ship'
+            ? dep.waitsForThis
+              ? `for ${dep.title}'s batch to ship, which waits for this task`
+              : `for ${dep.title}'s batch to ship`
+            : dep.merge === 'merge'
+              ? `for ${dep.title}'s pull request to merge`
+              : `for ${dep.title} to finish`
+        : `for ${dep.title}, which ${endedWords[dep.ended]}${
+            onCard ? `: its card in the Inbox can ${endedAnswers[dep.ended]}` : ''
           }`;
     return {
       kind: QueueWaitKind.Dependency,

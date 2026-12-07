@@ -281,6 +281,8 @@ export function createStallCardAnswers(deps: {
       if (prerequisiteId === null) return;
       switch (answer.choice) {
         case CauseChoice.RetryDependency:
+          // An unmerged prerequisite finished: there is nothing to run again, and its card offers no Retry.
+          if (ended?.unmerged === true) return;
           if (failed !== null) deps.retry(failed);
           else deps.startPrerequisite(prerequisiteId);
           return;

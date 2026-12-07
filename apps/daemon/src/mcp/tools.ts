@@ -2030,7 +2030,10 @@ export function createToolHandlers(
                 }
               : {
                   waiting: true,
-                  message: `${prerequisite.title} is now this task's prerequisite, but it ${ended === 'failed' ? 'failed' : 'was cancelled'}, so it lands only if the builder retries it: the tasks waiting on it are on one card in the Inbox, which can retry it, drop it or cancel them. Do not try to land or redo its work. ${lands}`,
+                  message:
+                    ended === 'unmerged'
+                      ? `${prerequisite.title} is now this task's prerequisite, but it finished and its pull request closed without merging (or its batch was abandoned), so its work reaches the base only if the builder acts: the tasks waiting on it are on one card in the Inbox, which can drop it or cancel them. Do not try to land or redo its work. ${lands}`
+                      : `${prerequisite.title} is now this task's prerequisite, but it ${ended === 'failed' ? 'failed' : 'was cancelled'}, so it lands only if the builder retries it: the tasks waiting on it are on one card in the Inbox, which can retry it, drop it or cancel them. Do not try to land or redo its work. ${lands}`,
                 };
           let start: TaskId | null = null;
           let reply = result;

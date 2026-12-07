@@ -648,6 +648,33 @@ export function workstreamDoneAt(db: DbReader, id: WorkstreamId): string | null 
   );
 }
 
+/** What a run's move into PAUSED_LIMIT says first when it parks on a prerequisite (`wait_on_prerequisite`). */
+export const PREREQUISITE_PARK_REASON = 'waiting on a prerequisite';
+
+/**
+ * Whether the run parked on a prerequisite at or after `since`: its move into PAUSED_LIMIT gave
+ * `PREREQUISITE_PARK_REASON`.
+ */
+export function parkedOnPrerequisiteSince(db: DbReader, id: WorkstreamId, since: string): boolean {
+  return (
+    db
+      .select({ seq: schema.events.seq })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.entityType, 'workstream'),
+          eq(schema.events.entityId, id),
+          eq(schema.events.type, EventType.WorkstreamChanged),
+          gte(schema.events.at, since),
+          sql`json_extract(${schema.events.data}, '$.to') = ${WorkstreamState.PausedLimit}`,
+          sql`json_extract(${schema.events.data}, '$.reason') LIKE ${`${PREREQUISITE_PARK_REASON}%`}`,
+        ),
+      )
+      .limit(1)
+      .get() !== undefined
+  );
+}
+
 function checkFence(row: WorkstreamRow, fence: number | null): void {
   if (fence !== null && row.fence !== fence) throw new StaleFenceError(row.id);
 }
