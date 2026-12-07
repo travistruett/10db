@@ -185,6 +185,7 @@ import {
   latestHandoffForStep,
   latestPassTurn,
   latestToolOp,
+  latestWorkstreamOf,
   listPermissionRules,
   listPersonas,
   listSessions,
@@ -896,8 +897,9 @@ export interface Runner {
   /** What the run's held gate waits on: null while its gate is not held. */
   readonly gateHoldOf: GateHoldOf;
   /**
-   * The runs that held gates wait on to settle files. The scheduler starts a queued one over the lane
-   * caps, since the held runs fill lanes until it has run.
+   * The runs that held gates wait on: the owners that must settle files, and the queued run of a fix
+   * task. The scheduler starts a queued one over the lane caps, since the held runs fill lanes until it
+   * has run.
    */
   gateAwaited(): ReadonlySet<WorkstreamId>;
   isRunning(id: WorkstreamId): boolean;
@@ -1377,6 +1379,8 @@ interface Control {
    * restart runs the gate again and reads afresh.
    */
   gateHold: readonly string[] | null;
+  /** While the gate is held for the project's fix task, that task. In memory, like `gateHold`. */
+  gateFix: TaskId | null;
   /**
    * The acceptance check's calls. A stop ends them, a pause excepted: the decisions account's judge is not the
    * build account whose limit paused the run.
@@ -8478,8 +8482,10 @@ export function createRunner(opts: RunnerOptions): Runner {
               command: stepCheck(getProject(ctx.tx, row.projectId))?.command ?? 'the check',
             }),
           );
-          // This run keeps its lane while it waits, so nothing else asks for the fix task to start.
-          if (fix.filed) opts.onLaneFreed();
+          // This run keeps its lane while it waits, so the scheduler is asked to look for the fix task,
+          // which `gateAwaited` lets over the lane caps.
+          ctl.gateFix = fix.taskId;
+          opts.onLaneFreed();
           const fixTitle = getTask(db, fix.taskId).title;
           opts.gateWaits?.gateFix(id, { title: fixTitle, paths: blame.paths, taskId: fix.taskId });
           notice(
@@ -8536,6 +8542,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       ctl.gateAbort = null;
       ctl.releaseHold = null;
       ctl.gateHold = null;
+      ctl.gateFix = null;
       opts.gateWaits?.endGate(id);
     }
   }
@@ -9032,6 +9039,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         gateAbort: null,
         releaseHold: null,
         gateHold: null,
+        gateFix: null,
         acceptAbort: null,
         holdAbort: null,
         parked: false,
@@ -9099,6 +9107,11 @@ export function createRunner(opts: RunnerOptions): Runner {
     gateAwaited() {
       const awaited = new Set<WorkstreamId>();
       for (const [id, ctl] of active) {
+        // Read each time: a retried fix task has a new run, and one between steps is queued again.
+        if (ctl.gateFix !== null) {
+          const fixRun = latestWorkstreamOf(db, ctl.gateFix);
+          if (fixRun?.state === S.Queued) awaited.add(fixRun.id);
+        }
         if (ctl.gateHold === null || ctl.gateHold.length === 0) continue;
         const row = getWorkstreamRow(db, id);
         const owner = foreignOwner(db, row, ctl.gateHold, runner.gateHoldOf);

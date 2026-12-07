@@ -33,6 +33,7 @@ longer than that run.
 
 The held run fills a lane while its owner may be queued for one, so the scheduler starts a queued run that a
 held gate waits on over the lane caps (`gateAwaited`), as it does for a claim a running session waits for.
+The same holds for the queued run of the fix task a held gate waits on.
 
 The ship gate's hold reads the same rule. This is daemon work with no provider session, so a Claude plan, Claude
 through Bedrock or an API key, and a ChatGPT/Codex plan behave the same.

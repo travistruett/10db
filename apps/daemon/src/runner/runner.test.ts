@@ -8976,6 +8976,11 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     expect(gateEvidence(alpha.id)).toEqual([]);
     // Alpha, Beta and the fix task's run: a request made once all three were there.
     expect(ticks).toContain(3);
+    // Alpha fills a lane until the fix task has run, so the scheduler may start it over the caps.
+    const fixRuns = listWorkstreams(engine.store.db, {}).filter(
+      (w) => w.id !== alpha.id && w.id !== beta.id,
+    );
+    expect([...engine.runner.gateAwaited()]).toEqual(fixRuns.map((w) => w.id));
   });
 });
 
