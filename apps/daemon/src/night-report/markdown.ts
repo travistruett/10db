@@ -167,7 +167,58 @@ type Report = Pick<
   | 'setupHealth'
   | 'skipped'
   | 'accounts'
+  | 'reviewRounds'
 >;
+
+function reviewRoundLines({ tasks, rows, raised }: NightReportDto['reviewRounds']): string[] {
+  const title = '## Review rounds';
+  if (tasks === 0) return [title, '', 'No task has a review or QA verdict yet.', ''];
+  return [
+    title,
+    '',
+    `The ${String(tasks)} tasks with the newest review or QA verdict, whatever this report's window:`,
+    '',
+    ...table(
+      [
+        'role',
+        'rigor',
+        'round',
+        'verdicts',
+        'rejections',
+        'blocking',
+        'non-blocking',
+        'tasks stopping here',
+        'left rejected',
+        'repeat',
+        'from the fix',
+        'new risk',
+        'unclassified',
+      ],
+      rows.map((r) =>
+        [
+          r.role,
+          r.rigor,
+          r.round,
+          r.verdicts,
+          r.rejections,
+          r.blocking,
+          r.nonBlocking,
+          r.stopped,
+          r.endedRejected,
+          r.repeat,
+          r.fromFix,
+          r.newRisk,
+          r.unclassified,
+        ].map(String),
+      ),
+    ),
+    '',
+    raised.length === 0
+      ? 'These counts change no default review rounds.'
+      : `These counts raise the default review rounds: ${raised.map((r) => `${r.rigor} to ${String(r.reviewRounds)}`).join(', ')}. A playbook row of your own still wins.`,
+    '',
+  ];
+}
 
 /** What the morning needs, ahead of the figures. */
 function morningLines(report: Report): string[] {
@@ -204,6 +255,7 @@ export function renderMarkdown(report: Report, window: { since: Date; until: Dat
     '',
     ...morningLines(report),
     ...report.projects.flatMap(projectSection),
+    ...reviewRoundLines(report.reviewRounds),
     '## What this report cannot say yet',
     '',
     ...report.notes.map((n) => `- ${n}`),
