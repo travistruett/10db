@@ -13,6 +13,7 @@ import {
   getBatchRow,
   getLocalCopy,
   getProject,
+  getPullRequestCopy,
   isLivePromoting,
   isLocalCopy,
   listActiveProjects,
@@ -20,6 +21,7 @@ import {
   listCheckoutReturns,
   listLiveWorktrees,
   listOpenLocalCopies,
+  listOpenPullRequestCopies,
   listWorkstreams,
   patchBatch,
   queuedCopyBatchIds,
@@ -43,7 +45,7 @@ import {
   type ShipFailure,
 } from './cards';
 import { copyLandingCards, migrateAfterLanding } from './copy-landing-cards';
-import { retireCopy } from './copy-retire';
+import { finishCopyRetirement, retireCopy, tearsDown } from './copy-retire';
 import { cuttingTasks, forgetCuttingTasks } from './cutting-tasks';
 import { forgetStartSiblings } from './start-siblings';
 import type { FolderHold } from '../folder-hold';
@@ -54,7 +56,7 @@ import { settleLeftOutCards } from './left-out-settle';
 import { removeScratchLeftovers } from './scratch-gate';
 import type { Shipper } from './ship';
 import type { BatchStarter } from './start';
-import { retireWorktree } from './worktree-cleanup';
+import { FINISHED, retireWorktree } from './worktree-cleanup';
 import { removeIfEmptyDirectory } from './worktree-leftover';
 import { chatBranchMerged } from './chat-worktree-merged';
 import { sweepWorktrees } from './worktree-sweep';
@@ -307,7 +309,10 @@ export async function recoverBatches(deps: {
     // its card.
     for (const batch of listLiveWorktrees(db)) {
       try {
-        if (isLocalCopy(db, batch.id)) continue;
+        // A copy with a teardown to run is retired in 5a.
+        const prCopy = getPullRequestCopy(db, batch.id);
+        if (isLocalCopy(db, batch.id) || (prCopy?.retiredAt === null && tearsDown(prCopy)))
+          continue;
         if (
           batch.state === BatchState.Shipped ||
           batch.state === BatchState.Closed ||
@@ -322,11 +327,14 @@ export async function recoverBatches(deps: {
         );
         continue;
       }
-      if (getBatch(db, batch.id).worktreePath === null) report.retired.push(batch.id);
+      if (getBatch(db, batch.id).worktreePath !== null) continue;
+      report.retired.push(batch.id);
+      if (getPullRequestCopy(db, batch.id)?.retiredAt === null)
+        await finishCopyRetirement(deps.worktrees.ctx, batch.id);
     }
 
-    // 5a. Finished local copies not yet retired: the retirement (a landed copy's migrate command, then its
-    // teardown, both of which may run long) is queued after the sweeps below, so startup never waits on
+    // 5a. Finished copies not yet retired, local and pull-request ones: the retirement (a landed copy's
+    // migrate command, then its teardown, both of which may run long) is queued after the sweeps below, so startup never waits on
     // it, shutdown stops it, and no sweep takes its scratch worktree for an orphan.
     try {
       for (const copy of listOpenLocalCopies(db)) {
@@ -349,6 +357,13 @@ export async function recoverBatches(deps: {
         } catch (error) {
           deps.logger.warn({ batchId: batch.id, err: message(error) }, 'copy not retired');
         }
+      }
+      // A pull-request copy lands nothing: its retirement is its teardown and its worktree's. One
+      // with nothing to tear down was retired with its worktree in step 5.
+      for (const copy of listOpenPullRequestCopies(db)) {
+        const batch = getBatch(db, copy.batchId);
+        if (FINISHED.includes(batch.state) && (tearsDown(copy) || batch.worktreePath === null))
+          copiesToRetire.push({ batch, landing: null });
       }
     } catch (error) {
       deps.logger.warn({ err: message(error) }, 'copies not listed for retirement');

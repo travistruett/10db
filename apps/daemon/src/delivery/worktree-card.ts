@@ -5,7 +5,7 @@ import {
   type InboxItemDto,
   type ProjectId,
 } from '@10db/contracts';
-import { getBatch, getBatchRow, getLocalCopy, getProject, passOfBatch, patchBatch } from '@10db/db';
+import { getBatch, getBatchRow, getProject, passOfBatch, patchBatch } from '@10db/db';
 import { z } from 'zod';
 import { returnCheckout } from './checkout-return';
 import { switchToBatchBranch } from './checkout-switch';
@@ -137,9 +137,9 @@ export function createWorktreeCardAnswers(
         ctx.jobs.run(jobKey(batch, JobQueue.Ship), async () => {
           try {
             await retireWorktree(ctx, offer.batchId, true);
-            // A copy's retirement ends with its ref and journal, which only `retireCopy` writes.
-            if (getLocalCopy(ctx.state.db, offer.batchId) !== null)
-              await finishCopyRetirement(ctx, offer.batchId);
+            // A copy's retirement ends with its ref and its row, which only `retireCopy` writes; its
+            // teardown ran before its worktree was kept.
+            await finishCopyRetirement(ctx, offer.batchId);
             const pass = passOfBatch(ctx.state.db, offer.batchId);
             if (pass !== undefined) await finishPassRetirement(ctx, pass.id);
           } catch (error) {

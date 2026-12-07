@@ -51,6 +51,7 @@ export * from './knowledge-search';
 export * from './principles';
 export * from './landing-groups';
 export * from './local-copies';
+export * from './pull-request-copies';
 export { getCopyName, nameUnnamedCopies } from './copy-names';
 export * from './radar-settings';
 export * from './research';
