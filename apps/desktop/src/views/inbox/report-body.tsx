@@ -185,7 +185,7 @@ export function ReportBody({
                       <Line
                         key={`${a.question}${String(i)}`}
                         title={a.question}
-                        fact={`Went ahead on ${a.assumed ?? 'nothing'} · ${a.outcome}`}
+                        fact={a.fact}
                         project={a.project}
                         action={
                           taskId === undefined ? null : (

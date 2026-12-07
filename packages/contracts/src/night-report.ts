@@ -131,6 +131,8 @@ export const NightReportAssumption = z.object({
   /** The option the lane went ahead on; null when it assumed none. */
   assumed: z.string().nullable(),
   outcome: z.string(),
+  /** What was answered and what the lane did, as the report prints it. */
+  fact: z.string(),
 });
 export type NightReportAssumption = z.infer<typeof NightReportAssumption>;
 

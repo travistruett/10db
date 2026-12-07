@@ -3,6 +3,7 @@ import {
   EvidenceKind,
   InboxState,
   type AccountId,
+  type AssumptionOutcome,
   type BatchId,
   type InboxItemId,
   type ProjectId,
@@ -109,7 +110,10 @@ export interface NightReportInputs {
     taskId: TaskId;
     question: string;
     assumed: string | null;
-    outcome: string;
+    answer: string | null;
+    /** The task an answer filed; null when it filed none. */
+    changeTaskId: TaskId | null;
+    outcome: AssumptionOutcome;
   }[];
   /** The asks open now: what the builder still has to decide, and what only their hands can fix. */
   readonly openAsks: readonly {
@@ -198,6 +202,8 @@ export function readMorningInputs(
       taskId: schema.assumptions.taskId,
       question: schema.assumptions.question,
       assumed: schema.assumptions.assumed,
+      answer: schema.assumptions.answer,
+      changeTaskId: schema.assumptions.changeTaskId,
       outcome: schema.assumptions.outcome,
     })
     .from(schema.assumptions)
