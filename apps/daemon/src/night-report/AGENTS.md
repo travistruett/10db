@@ -3,6 +3,7 @@
 The night report: what 10db did over a window, computed from its own store. `GET /night-report?since&until`
 (`NightReportDto`) answers it, and with `save=true` writes its Markdown under `<dataDir>/night-reports/`; the daemon writes one at
 08:00 local for the night just ended (`scheduleNightlyBackup` at `NIGHT_ENDS_HOUR`), and on start when it is missing; the `10db-task` CLI's `report` prints it.
+With no window named it covers the last night, and before 08:00 the night still running, from 19:00 to now.
 
 - `@10db/db`'s `readNightReportInputs` only gathers rows; every rule is here, pure, over `NightReportInputs`.
   `compute.ts` is the sums; `attribution.ts` is the two rules the numbers rest on; `lanes.ts` replays lane use by
