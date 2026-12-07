@@ -1978,6 +1978,7 @@ export function createPrWatch(input: {
             required: requiredOf(required),
             now: clock.now().getTime(),
             askNewHead: () => askNewHead(root, requiredOf(required), signal),
+            signal,
           });
           // A check run again once waits for its rerun before any fix.
           if (own !== null && held.size === 0)

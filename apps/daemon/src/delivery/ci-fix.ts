@@ -216,11 +216,13 @@ export async function startCiFix(input: {
     });
   }
   if (signal.aborted) return false;
-  // Every failing job's log is gone, so there is nothing to give a fix session.
+  // Every failing job's log is gone, so there is nothing to give a fix session. A pull request that
+  // waits on another's fix is not stopped: the check it left there had its log.
   if (jobs.length === 0) {
-    ctx.state.write((w) => {
-      stopCiFixing(w, root.id, CiStopped.NoLog);
-    });
+    if (waiting.size === 0)
+      ctx.state.write((w) => {
+        stopCiFixing(w, root.id, CiStopped.NoLog);
+      });
     return false;
   }
 

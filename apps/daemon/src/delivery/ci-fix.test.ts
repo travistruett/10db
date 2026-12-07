@@ -289,17 +289,23 @@ const advisory = (minute: string): string =>
     `2026-12-07T09:${minute}:02.100Z ##[error]Process completed with exit code 1.`,
   ].join('\n');
 
-/** Two pull requests whose required check `deny` fails for one cause, past its one rerun. */
-async function twoFailingAlike(w: PrWatch): Promise<[BatchDto, BatchDto]> {
+/**
+ * Two pull requests whose required check `deny` fails for one cause, past its one rerun. `also` are
+ * further failing checks of the second.
+ */
+async function twoFailingAlike(
+  w: PrWatch,
+  ...also: RequiredCheckJobDto[]
+): Promise<[BatchDto, BatchDto]> {
   const { batch: first } = await shipped(h, { title: 'Alpha' });
   const { batch: second } = await shipped(h, { title: 'Beta' });
   h.gh.setJobLog('77', { kind: 'ready', log: advisory('16') });
   h.gh.setJobLog('87', { kind: 'ready', log: advisory('24') });
   fails(first.prUrl ?? '', job('deny', '76'));
-  fails(second.prUrl ?? '', job('deny', '86'));
+  fails(second.prUrl ?? '', job('deny', '86'), ...also);
   await begin(w);
   fails(first.prUrl ?? '', job('deny', '77'));
-  fails(second.prUrl ?? '', job('deny', '87'));
+  fails(second.prUrl ?? '', job('deny', '87'), ...also);
   await round(w);
   return [first, second];
 }
@@ -321,7 +327,8 @@ describe('one check failing for one cause on several pull requests', () => {
       },
     };
     const w = watcher({ landing });
-    const [first, second] = await twoFailingAlike(w);
+    // A commit status has no log: with `deny` waited on, it alone must not stop the fixing.
+    const [first, second] = await twoFailingAlike(w, job('licence', null));
 
     expect(fixBatches(first)).toHaveLength(1);
     expect(fixBatches(second)).toEqual([]);
@@ -332,7 +339,9 @@ describe('one check failing for one cause on several pull requests', () => {
     await w.stop();
     const restarted = watcher({ landing });
     await begin(restarted);
+    await round(restarted);
     expect(fixBatches(second)).toEqual([]);
+    expect(getBatch(h.store.db, second.id).ciStopped).toBeNull();
 
     h.gh.setState(first.prUrl ?? '', 'MERGED');
     await round(restarted);
@@ -341,12 +350,17 @@ describe('one check failing for one cause on several pull requests', () => {
     expect(fixBatches(second)).toEqual([]);
   });
 
-  it('is fixed by a waiting pull request when the one fixing it closes unmerged', async () => {
+  it.each([
+    ['the one fixing it closes unmerged', 'CLOSED'],
+    ['its head already holds the merged fix', 'MERGED'],
+  ] as const)('is fixed by a waiting pull request when %s', async (_when, state) => {
     const w = watcher();
     const [first, second] = await twoFailingAlike(w);
     expect(fixBatches(second)).toEqual([]);
 
-    h.gh.setState(first.prUrl ?? '', 'CLOSED');
+    // The merge commit is one the second pull request was cut with.
+    h.gh.mergeShas.set(first.prUrl ?? '', second.baseSha ?? '');
+    h.gh.setState(first.prUrl ?? '', state);
     await round(w);
     await round(w);
     expect(fixBatches(second)).toHaveLength(1);

@@ -5,17 +5,19 @@
 
 ## Decision
 
-- **One cause, one fix.** A failing required check has a cause: a fingerprint of its jobs' logs with the
-  times, ids and paths of a run taken out (`delivery/ci-failure-cause.ts`). The first pull request into a
+- **One cause, one fix.** A failing required check has a cause: a fingerprint of its own log and those of the
+  jobs that failed behind it, with the times, ids and paths of a run taken out, and with what every run prints
+  (step echoes, warnings, compile progress) ignored (`delivery/ci-failure-cause.ts`). The first pull request into a
   base branch to start a CI fix for a cause leads it. Another pull request of that project and branch failing
   the same check for the same cause starts no fix for it and waits (`delivery/shared-ci-fix.ts`). A log that
   was not read leaves the cause unknown, and the pull request fixes the failure itself.
 - **The waiter takes the fix from the base.** Once the lead merges, 10db merges the base into a waiting pull
   request that lands itself. A pull request the builder merges has its failed jobs run again, which does not
   take the new base: the builder uses Update branch.
-- **A wait ends.** It is given up when the lead closes or stops fixing, after three hours, or when the head
-  with the base still fails. A pull request never waits again on a lead it gave up on, and never on one that
-  waits on it.
+- **A wait ends.** It is given up when the lead closes or stops fixing, after three hours, when the head
+  already holds the merged fix, or when the head with the base still fails. A pull request never waits again
+  on a lead it gave up on, and never on one that waits on it. While it waits, a failing check with no log does
+  not stop its fixing.
 - **A base still red after the hour gets one fix task.** This replaces "the failure is then the pull
   request's own": 10db files one task that lands on that base, starts it, and every pull request failing
   those checks goes on waiting for it, for at most three hours (`delivery/base-ci-fix.ts`). That fix's own

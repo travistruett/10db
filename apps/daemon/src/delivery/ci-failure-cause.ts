@@ -4,7 +4,13 @@ import { stripAnsi } from './ci-fix-text';
 /** The time GitHub puts before each line of a job's log, after the mark that can start the file. */
 const TIMESTAMP = /^\W?\d{4}-\d\d-\d\dT[\d:.]+Z ?/;
 /** A line that says something is wrong. */
-const WRONG = /error|fail|panic|assert|\[warn\]|✗|✘|×|RUSTSEC-\d|GHSA-|CVE-\d/i;
+const WRONG = /error|fail|panic|assert|\[warn\]|^diff in |✗|✘|×|RUSTSEC-\d|GHSA-|CVE-\d/i;
+/** A line that runs print whether they pass or not, though it may name an error or a failure. */
+const BOILERPLATE =
+  /^##\[warning\]|^(?:Compiling|Checking|Downloaded|Documenting|Fresh|Locking|Adding|Updating) \S+ v\d/;
+/** Opens the runner's echo of a step: its script or action, inputs and environment. */
+const ECHO_START = '##[group]Run ';
+const ECHO_END = '##[endgroup]';
 /** A line naming only a file, such as the heading over a linter's findings. */
 const PATH_ONLY = /^[\w./@-]*\/[\w./@-]+\.\w{1,6}$/;
 /** A line that says only that some command failed, which every failure prints. */
@@ -24,6 +30,18 @@ function steady(line: string): string {
     .trim();
 }
 
+/** The lines a job's steps printed, without the runner's echo of each step. */
+function printed(log: string): string[] {
+  const lines: string[] = [];
+  let echo = false;
+  for (const line of stripAnsi(log).split(/\r?\n/).map(steady)) {
+    if (line.startsWith(ECHO_START)) echo = true;
+    if (!echo) lines.push(line);
+    else if (line === ECHO_END) echo = false;
+  }
+  return lines;
+}
+
 /**
  * A fingerprint of why a check failed, from the logs of its failing jobs: the lines that say what is
  * wrong, whatever their order, time or commit. Two pull requests with the same one fail for the same
@@ -31,9 +49,8 @@ function steady(line: string): string {
  */
 export function ciFailureCause(logs: readonly string[]): string | null {
   const lines = logs
-    .flatMap((log) => stripAnsi(log).split(/\r?\n/))
-    .map(steady)
-    .filter((line) => !GENERIC.test(line) && !PASSED.test(line));
+    .flatMap(printed)
+    .filter((line) => !GENERIC.test(line) && !PASSED.test(line) && !BOILERPLATE.test(line));
   const wrong = lines.filter((line) => WRONG.test(line));
   if (wrong.length === 0) return null;
   const said = [...new Set([...wrong, ...lines.filter((line) => PATH_ONLY.test(line))])].sort();

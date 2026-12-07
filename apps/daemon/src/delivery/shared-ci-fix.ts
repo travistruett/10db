@@ -11,6 +11,7 @@ import {
   clearBatchNotice,
   getAppSetting,
   getBatch,
+  getProject,
   setAppSetting,
   setBatchNotice,
   type DbReader,
@@ -19,7 +20,7 @@ import {
 import { z } from 'zod';
 import { ciFailureCause } from './ci-failure-cause';
 import { ciFixesOf } from './ci-stop';
-import type { DeliveryContext } from './context';
+import { ghCall, networkCall, type DeliveryContext } from './context';
 import {
   NOTICE_KEY,
   waitingOnFixNotice,
@@ -69,19 +70,17 @@ export interface ReadJob {
 }
 
 /**
- * The cause of each required check's failure, from the logs of its jobs. The jobs that failed behind
- * an aggregate check speak for it, and a job whose log was not read leaves the cause unknown.
+ * The cause of each required check's failure, from its own log and those of the jobs that failed
+ * behind it. A job whose log was not read leaves the cause unknown.
  */
 export function causesByCheck(jobs: readonly ReadJob[]): Map<string, string> {
-  const byCheck = new Map<string, ReadJob[]>();
+  const byCheck = new Map<string, (string | null)[]>();
   for (const job of jobs) {
     const check = job.reportedBy ?? job.name;
-    byCheck.set(check, [...(byCheck.get(check) ?? []), job]);
+    byCheck.set(check, [...(byCheck.get(check) ?? []), job.log]);
   }
   const causes = new Map<string, string>();
-  for (const [check, all] of byCheck) {
-    const behind = all.filter((job) => job.reportedBy !== undefined);
-    const logs = (behind.length > 0 ? behind : all).map((job) => job.log);
+  for (const [check, logs] of byCheck) {
     if (!logs.every((log): log is string => log !== null)) continue;
     const cause = ciFailureCause(logs);
     if (cause !== null) causes.set(check, cause);
@@ -203,10 +202,46 @@ export function leadSharedFix(
 }
 
 /**
+ * Whether the head already has the merge of the lead's pull request: bringing the base in would then
+ * change nothing for the checks. False when git or GitHub can't say.
+ */
+async function headHoldsFix(
+  ctx: DeliveryContext,
+  root: BatchDto,
+  head: string,
+  lead: BatchDto,
+  signal: AbortSignal,
+): Promise<boolean> {
+  if (head === '' || root.repo === null || lead.prUrl === null) return false;
+  const status = await ctx.gh.prStatus({ repo: root.repo, ref: lead.prUrl }, ghCall(ctx, signal));
+  const merge = status?.mergeSha;
+  if (merge === undefined || merge === null) return false;
+  const main = getProject(ctx.state.db, root.projectId).repoPath;
+  try {
+    return await ctx.git.operation(async () => {
+      // The builder's Update branch makes a head on GitHub that is not here yet.
+      if (!(await ctx.git.hasCommit(main, head)))
+        await ctx.git.fetchCommit(main, head, networkCall(ctx, signal));
+      return (
+        (await ctx.git.hasCommit(main, merge)) && (await ctx.git.isAncestor(main, merge, head))
+      );
+    });
+  } catch (error) {
+    if (signal.aborted) throw error;
+    ctx.logger.warn(
+      { batchId: root.id, lead: lead.id, err: error instanceof Error ? error.message : error },
+      "could not tell whether the head holds another pull request's fix",
+    );
+    return false;
+  }
+}
+
+/**
  * Moves the pull request's waits on, and returns the checks it still leaves to another's fix. A wait
  * ends when its check no longer fails; once the lead merges, the base is asked into this pull request
  * (`askNewHead`, false when nothing could be asked yet). It gives up on a lead that closed or stopped
- * fixing, after `SHARED_FIX_WAIT_MS`, or when the head with the base still fails the check.
+ * fixing, after `SHARED_FIX_WAIT_MS`, when the head already holds the merged fix, or when the head
+ * with the base still fails the check.
  */
 export async function followSharedFix(input: {
   readonly ctx: DeliveryContext;
@@ -215,8 +250,9 @@ export async function followSharedFix(input: {
   readonly required: RequiredChecksDto;
   readonly now: number;
   readonly askNewHead: () => Promise<boolean>;
+  readonly signal: AbortSignal;
 }): Promise<ReadonlySet<string>> {
-  const { ctx, root, head, required, now } = input;
+  const { ctx, root, head, required, now, signal } = input;
   const db = ctx.state.db;
   const was = waitingOnFixRecord(getBatch(db, root.id).notices);
   if (was.waits.length === 0) return new Set();
@@ -245,7 +281,8 @@ export async function followSharedFix(input: {
       lead.pr?.state === PullRequestState.Closed ||
       (!merged && lead.ciStopped !== null) ||
       now - wait.since >= SHARED_FIX_WAIT_MS ||
-      failsWithBase
+      failsWithBase ||
+      (merged && wait.askedHead === null && (await headHoldsFix(ctx, root, head, lead, signal)))
     ) {
       gaveUp.add(wait.lead);
       continue;
