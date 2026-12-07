@@ -98,19 +98,17 @@ export function HomeReports({
                   {meta.join(' · ')}
                 </Text>
               </Box>
-              <Group gap={8} wrap="nowrap">
-                {/* New has its own slot, so Act and Try start at one place whether or not it shows. */}
-                <Box w={fresh || ready ? 38 : 0} style={{ flex: 'none' }}>
-                  {fresh ? (
-                    <Badge size="xs" variant="filled" tt="none">
-                      New
-                    </Badge>
-                  ) : null}
-                </Box>
+              {/* Right-aligned, so Act and Try line up at the row's end whether or not New shows. */}
+              <Group gap={8} wrap="nowrap" justify="flex-end">
+                {fresh ? (
+                  <Badge size="sm" variant="filled" tt="none">
+                    New
+                  </Badge>
+                ) : null}
                 {ready ? (
                   <FindingPills act={run.openAct} tryCount={run.openTry} />
                 ) : (
-                  <Badge size="xs" variant="light" color={stateColor(run)} tt="none">
+                  <Badge size="sm" variant="light" color={stateColor(run)} tt="none">
                     {stateWords(run, now)}
                   </Badge>
                 )}
