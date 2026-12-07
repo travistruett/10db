@@ -6,7 +6,6 @@ import {
   readFileSync,
   readlinkSync,
   realpathSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { lstat, readdir, rm } from 'node:fs/promises';
@@ -866,6 +865,17 @@ export interface Git extends ChatGit {
     expect: readonly { readonly path: string; readonly blob: string | null }[],
   ): Promise<{ readonly written: string[]; readonly left: string[] }>;
   /**
+   * Puts every path of `expect` back as commit `from` has it (removed where `from` lacks it), through
+   * git and all or none, under the repo lock: false, with nothing written, when any path no longer
+   * holds the blob `expect` names for it (null: absent), is a directory, or stands beyond a link or a
+   * file.
+   */
+  restoreAllFiles(
+    repo: string,
+    from: string,
+    expect: readonly { readonly path: string; readonly blob: string | null }[],
+  ): Promise<boolean>;
+  /**
    * Moves the commit kept at `from` to `to`, both under `refs/10db/`: `to` is set to it, then `from`
    * goes. Resolves with the commit, or with what `to` holds when `from` is gone (a rerun), or null.
    * With `earlier`, work still kept at `to` that is not in the folder: while `to` holds it, `to` gets
@@ -931,7 +941,8 @@ export interface Git extends ChatGit {
    * where `theirs` lacks it); any other is merged three ways from `base` (`merge-file`, which runs no
    * driver). When any file does not merge cleanly, is not a regular file, stands beyond a link or a
    * file, or changes on disk while it is planned, nothing is written and the answer names those files.
-   * A write that fails puts every file it wrote back as it was, then throws.
+   * Every file is written or removed through git (`read-tree -m -u`), never through a path the daemon
+   * follows itself; a write that fails puts every file it wrote back as it was.
    */
   putBackFiles(input: {
     readonly repo: string;
@@ -3274,6 +3285,98 @@ export function createGit(opts: GitOptions = {}): Git {
     return found ? { mode: found.mode, oid: found.oid } : null;
   }
 
+  /** Writes `bytes` to the object store as a blob, with no filter, and answers its id. */
+  async function blobOf(c: Pinned, bytes: Buffer): Promise<string> {
+    return (
+      await git(c, ['hash-object', '-w', '--no-filters', '--stdin'], { input: bytes })
+    ).trim();
+  }
+
+  /** Each path's mode and blob as `ls-files -s -z` lists the index `env` names. */
+  async function indexedEntries(
+    c: Pinned,
+    env: { GIT_INDEX_FILE: string; GIT_LITERAL_PATHSPECS: string },
+  ): Promise<Map<string, { readonly mode: string; readonly oid: string }>> {
+    const listed = await git(c, ['ls-files', '-s', '-z'], { env });
+    return new Map(
+      listed
+        .split('\0')
+        .filter(Boolean)
+        .map((record) => {
+          const tab = record.indexOf('\t');
+          const [mode = '', oid = ''] = record.slice(0, tab).split(' ');
+          return [record.slice(tab + 1), { mode, oid }] as const;
+        }),
+    );
+  }
+
+  /**
+   * Makes each of `writes` hold its blob (with `mode` null, the mode it has on disk), or go where its
+   * entry is null, through git alone and all or none. Every path must hold the blob `expect` names for
+   * it (null: absent) as git indexes it now; then `read-tree -m -u` checks every file before it writes
+   * one, writes and removes nothing beyond a link, and never overwrites a file that changed or an
+   * untracked one. False, with nothing written, when a check fails. A write git stops part-way is put
+   * back as it was, through git, and answers false; any other failure is put back and thrown.
+   */
+  async function writeThroughGit(
+    c: Pinned,
+    writes: readonly {
+      readonly path: string;
+      readonly entry: { readonly mode: string | null; readonly oid: string } | null;
+    }[],
+    expect: ReadonlyMap<string, string | null>,
+  ): Promise<boolean> {
+    if (writes.length === 0) return true;
+    const paths = writes.map((w) => w.path);
+    return withPrivateIndex(c, null, async (env) => {
+      await indexAsOnDisk(c, env, paths);
+      const now = await indexedEntries(c, env);
+      if (paths.some((p) => !expect.has(p) || (now.get(p)?.oid ?? null) !== expect.get(p)))
+        return false;
+      const from = (await git(c, ['write-tree'], { env })).trim();
+      const targets = writes.map(({ path, entry }) =>
+        entry === null
+          ? { path, entry: null }
+          : {
+              path,
+              entry: { mode: entry.mode ?? now.get(path)?.mode ?? '100644', oid: entry.oid },
+            },
+      );
+      const to = await withPrivateIndex(c, from, async (next) => {
+        for (const { path, entry } of targets)
+          await git(
+            c,
+            entry === null
+              ? ['update-index', '--force-remove', '--', path]
+              : ['update-index', '--add', '--cacheinfo', `${entry.mode},${entry.oid},${path}`],
+            { env: next },
+          );
+        return (await git(c, ['write-tree'], { env: next })).trim();
+      });
+      try {
+        // Git checks every file before it writes one, and every directory on the way.
+        await git(c, ['read-tree', '-m', '-u', from, to], { env });
+        return true;
+      } catch (error) {
+        // A file that now holds what it was to be written was written by this call: it goes back.
+        const after = await blobsOnDisk(c, paths);
+        const ours = targets.filter(
+          ({ path, entry }) =>
+            (after.get(path) ?? null) === (entry?.oid ?? null) &&
+            (entry?.oid ?? null) !== (now.get(path)?.oid ?? null),
+        );
+        if (ours.length > 0)
+          await writeThroughGit(
+            c,
+            ours.map(({ path }) => ({ path, entry: now.get(path) ?? null })),
+            new Map(ours.map(({ path, entry }) => [path, entry?.oid ?? null])),
+          );
+        if (error instanceof GitError) return false;
+        throw error;
+      }
+    });
+  }
+
   async function restoreFiles(
     repo: string,
     entries: readonly { readonly path: string; readonly from: string }[],
@@ -3298,37 +3401,42 @@ export function createGit(opts: GitOptions = {}): Git {
           left.push(path);
           continue;
         }
-        const file = join(c.real, path);
-        const entry = lstatSync(file, { throwIfNoEntry: false });
         // A directory in the way may hold files git ignores: writing the path would remove them all.
-        if (entry?.isDirectory() === true) {
+        if (lstatSync(join(c.real, path), { throwIfNoEntry: false })?.isDirectory() === true) {
           left.push(path);
           continue;
         }
-        if (target === null) {
-          if (entry) rmSync(file, { force: true });
-          written.push(path);
-          continue;
-        }
         try {
-          await withPrivateIndex(c, null, async (env) => {
-            await git(
-              c,
-              ['update-index', '--add', '--cacheinfo', `${target.mode},${target.oid},${path}`],
-              {
-                env,
-              },
-            );
-            // Git checks every directory on the way and writes nothing through a link.
-            await git(c, ['checkout-index', '-f', '-q', '--', path], { env });
-          });
-          written.push(path);
+          const done = await writeThroughGit(c, [{ path, entry: target }], new Map([[path, now]]));
+          (done ? written : left).push(path);
         } catch (error) {
           if (!(error instanceof GitError)) throw error;
           left.push(path);
         }
       }
       return { written, left };
+    });
+  }
+
+  async function restoreAllFiles(
+    repo: string,
+    from: string,
+    expect: readonly { readonly path: string; readonly blob: string | null }[],
+  ): Promise<boolean> {
+    const named = expect.map((e) => ({ path: checkPathName(e.path), blob: e.blob }));
+    return withRepoLock(realpathSync(repo), async () => {
+      const c = await pinned(repo);
+      const writes = [];
+      for (const { path } of named) {
+        // A directory in the way may hold files git ignores: writing the path would remove them all.
+        if (
+          blockedOnTheWay(c.real, path) ||
+          lstatSync(join(c.real, path), { throwIfNoEntry: false })?.isDirectory() === true
+        )
+          return false;
+        writes.push({ path, entry: await treeEntry(c, from, path) });
+      }
+      return writeThroughGit(c, writes, new Map(named.map((e) => [e.path, e.blob])));
     });
   }
 
@@ -3448,13 +3556,17 @@ export function createGit(opts: GitOptions = {}): Git {
     const path = checkPathName(input.path);
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
+      const before = (await blobsOnDisk(c, [path])).get(path) ?? null;
       const done = await mergeOnDisk(c, path, input.base, input.theirs);
       if (done === 'same') return 'merged';
       if (done === null) return 'conflict';
       // The builder's editor is not under the lock: a file written while it merged is left.
-      if (mergeableNow(c, path)?.equals(done.ours) !== true) return 'conflict';
-      writeFileSync(join(c.real, path), done.merged);
-      return 'merged';
+      const written = await writeThroughGit(
+        c,
+        [{ path, entry: { mode: null, oid: await blobOf(c, done.merged) } }],
+        new Map([[path, before]]),
+      );
+      return written ? 'merged' : 'conflict';
     });
   }
 
@@ -3471,11 +3583,10 @@ export function createGit(opts: GitOptions = {}): Git {
       const c = await pinned(input.repo);
       const paths = files.map((f) => f.path);
       const before = await blobsOnDisk(c, paths);
-      type Write =
-        | { readonly path: string; readonly entry: { readonly mode: string; readonly oid: string } }
-        | { readonly path: string; readonly entry: null }
-        | { readonly path: string; readonly bytes: Buffer };
-      const writes: Write[] = [];
+      const writes: {
+        readonly path: string;
+        readonly entry: { readonly mode: string | null; readonly oid: string } | null;
+      }[] = [];
       const present: string[] = [];
       const conflicts: string[] = [];
       for (const { path, asLeft } of files) {
@@ -3498,48 +3609,22 @@ export function createGit(opts: GitOptions = {}): Git {
         const done = await mergeOnDisk(c, path, input.base, input.theirs);
         if (done === null) conflicts.push(path);
         else if (done === 'same' || done.merged.equals(done.ours)) present.push(path);
-        else writes.push({ path, bytes: done.merged });
+        else writes.push({ path, entry: { mode: null, oid: await blobOf(c, done.merged) } });
       }
       if (conflicts.length > 0) return { kind: 'refused', conflicts };
-      // The builder's editor is not under the lock: a file changed while it was planned is not written.
-      const again = await blobsOnDisk(c, paths);
-      const moved = paths.filter((p) => (again.get(p) ?? null) !== (before.get(p) ?? null));
-      if (moved.length > 0) return { kind: 'refused', conflicts: moved };
-      // What each file holds now, so a write that fails puts every one back.
-      const held = writes.map(({ path }) => {
-        const file = join(c.real, path);
-        const stat = lstatSync(file, { throwIfNoEntry: false });
-        return stat?.isFile() === true
-          ? { file, bytes: readFileSync(file), mode: stat.mode }
-          : { file, bytes: null, mode: 0 };
-      });
-      try {
-        const whole = writes.flatMap((w) => ('entry' in w && w.entry !== null ? [w] : []));
-        if (whole.length > 0)
-          await withPrivateIndex(c, null, async (env) => {
-            for (const { path, entry } of whole)
-              await git(
-                c,
-                ['update-index', '--add', '--cacheinfo', `${entry.mode},${entry.oid},${path}`],
-                {
-                  env,
-                },
-              );
-            // Git checks every directory on the way and writes nothing through a link.
-            await git(c, ['checkout-index', '-f', '-q', '--', ...whole.map((w) => w.path)], {
-              env,
-            });
-          });
-        for (const w of writes) {
-          if ('bytes' in w) writeFileSync(join(c.real, w.path), w.bytes);
-          else if (w.entry === null) rmSync(join(c.real, w.path), { force: true });
-        }
-      } catch (error) {
-        for (const { file, bytes, mode } of held) {
-          rmSync(file, { force: true });
-          if (bytes !== null) writeFileSync(file, bytes, { mode });
-        }
-        throw error;
+      // The builder's editor is not under the lock: a file changed since it was planned stops them all.
+      const written = await writeThroughGit(
+        c,
+        writes,
+        new Map(writes.map(({ path }) => [path, before.get(path) ?? null])),
+      );
+      if (!written) {
+        const again = await blobsOnDisk(c, paths);
+        const changed = paths.filter((p) => (again.get(p) ?? null) !== (before.get(p) ?? null));
+        return {
+          kind: 'refused',
+          conflicts: changed.length > 0 ? changed : writes.map((w) => w.path),
+        };
       }
       return { kind: 'applied', written: writes.map((w) => w.path), present };
     });
@@ -5553,6 +5638,7 @@ export function createGit(opts: GitOptions = {}): Git {
     hashOnDisk,
     secretPaths,
     restoreFiles,
+    restoreAllFiles,
     changesMissing,
     lastChangeTrailer,
     moveKeptRef,

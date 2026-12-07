@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { insertBatch, recordPullRequestStatus, transitionBatch } from './batches';
 import { insertLocalCopy } from './local-copies';
+import { addPrerequisite } from './prerequisites';
 import type { Store } from './store';
 import { dependenciesDone, dependencyWaits, insertTask, setTaskStatus } from './tasks';
 import { createTestStore, seedProject } from './test-support';
@@ -74,7 +75,8 @@ describe('dependenciesDone', () => {
     expect(dependenciesDone(store.db, outside)).toBe(true);
   });
 
-  it("holds a dependent in another pull request batch until the dependency's pull request merges", () => {
+  /** Tasks, batches and runs in a pull-request project with worktree copies. */
+  const pullRequestProject = () => {
     const project = seedProject(store, { delivery: 'pull_request', workspaceMode: 'worktree' });
     const task = (title: string, dependsOn: TaskId[] = []) =>
       store.write((ctx) =>
@@ -95,6 +97,30 @@ describe('dependenciesDone', () => {
         });
         return transitionBatch(ctx, batch.id, { to: BatchState.Open }).id;
       }).value;
+    const queue = (taskId: TaskId, batchId: BatchId) =>
+      store.write((ctx) => insertWorkstream(ctx, taskId, { batchId, first })).value.id;
+    const finish = (taskId: TaskId, batchId: BatchId) => {
+      const run = queue(taskId, batchId);
+      for (const to of [S.Starting, S.Running, S.Verifying, S.Done])
+        store.write((ctx) => transitionWorkstream(ctx, run, { to, fence: null }));
+      store.write((ctx) => {
+        setTaskStatus(ctx, taskId, TaskStatus.Done);
+      });
+    };
+    const ship = (batchId: BatchId, prUrl?: string) => {
+      store.write((ctx) => transitionBatch(ctx, batchId, { to: BatchState.Shipping }));
+      store.write((ctx) =>
+        transitionBatch(ctx, batchId, {
+          to: BatchState.Shipped,
+          ...(prUrl === undefined ? {} : { patch: { prUrl } }),
+        }),
+      );
+    };
+    return { task, openBatch, queue, finish, ship };
+  };
+
+  it("holds a dependent in another pull request batch until the dependency's pull request merges", () => {
+    const { task, openBatch, queue, finish, ship } = pullRequestProject();
     const pr = (batchId: BatchId, state: PullRequestState) =>
       store.write((ctx) =>
         recordPullRequestStatus(ctx, batchId, {
@@ -110,29 +136,52 @@ describe('dependenciesDone', () => {
     const waiting = task('B', [dependency]);
     const joined = task('C', [dependency]);
     const own = openBatch('own');
-    const run = store.write((ctx) => insertWorkstream(ctx, dependency, { batchId: own, first }))
-      .value.id;
-    for (const to of [S.Starting, S.Running, S.Verifying, S.Done])
-      store.write((ctx) => transitionWorkstream(ctx, run, { to, fence: null }));
-    store.write((ctx) => {
-      setTaskStatus(ctx, dependency, TaskStatus.Done);
-    });
-    store.write((ctx) => insertWorkstream(ctx, waiting, { batchId: openBatch('other'), first }));
-    store.write((ctx) => insertWorkstream(ctx, joined, { batchId: own, first }));
+    finish(dependency, own);
+    queue(waiting, openBatch('other'));
+    queue(joined, own);
 
     // Done, but its pull request is not open yet: its work is on no base the waiter can start from.
     expect(dependenciesDone(store.db, waiting)).toBe(false);
     expect(dependenciesDone(store.db, joined)).toBe(true);
 
-    store.write((ctx) => transitionBatch(ctx, own, { to: BatchState.Shipping }));
-    store.write((ctx) => transitionBatch(ctx, own, { to: BatchState.Shipped }));
+    ship(own, 'https://github.com/o/r/pull/1');
     pr(own, PullRequestState.Open);
     expect(dependenciesDone(store.db, waiting)).toBe(false);
 
     pr(own, PullRequestState.Closed);
-    expect(dependencyWaits(store.db, waiting).map((w) => w.ended)).toEqual(['failed']);
+    expect(dependencyWaits(store.db, waiting).map((w) => w.ended)).toEqual(['unmerged']);
 
     pr(own, PullRequestState.Merged);
     expect(dependenciesDone(store.db, waiting)).toBe(true);
+
+    // A batch that shipped with no pull request landed on the base by itself, as a pass's does at its close.
+    const local = task('D');
+    const after = task('E', [local]);
+    const landed = openBatch('landed');
+    finish(local, landed);
+    queue(after, openBatch('later'));
+    ship(landed);
+    expect(dependenciesDone(store.db, after)).toBe(true);
+  });
+
+  it('says a dependency waits for this task when its unshipped batch has a member waiting on this task', () => {
+    const { task, openBatch, queue, finish } = pullRequestProject();
+    // A and B share a batch; P waits on A from its own batch; B then waits on P, as wait_on_prerequisite adds.
+    const a = task('A');
+    const b = task('B');
+    const p = task('P', [a]);
+    const shared = openBatch('shared');
+    finish(a, shared);
+    queue(b, shared);
+    queue(p, openBatch('own'));
+
+    expect(dependencyWaits(store.db, p).map((w) => [w.merge, w.waitsForThis])).toEqual([
+      ['ship', false],
+    ]);
+
+    store.write((ctx) => addPrerequisite(ctx, b, p));
+    expect(dependencyWaits(store.db, p).map((w) => [w.merge, w.waitsForThis])).toEqual([
+      ['ship', true],
+    ]);
   });
 });

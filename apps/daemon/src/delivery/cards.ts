@@ -1013,12 +1013,20 @@ function shipCard(
 }
 
 export const shipCards = {
-  /** `checkout` names a worktree the changes are in; the shared checkout is not named. */
-  dirtyCheckout: (batch: BatchDto, paths: readonly string[], checkout?: string): ShipFailure => ({
+  /**
+   * `checkout` names a worktree the changes are in; the shared checkout is not named. `copied` names
+   * the kept folder 10db already copied them to, when it did.
+   */
+  dirtyCheckout: (
+    batch: BatchDto,
+    paths: readonly string[],
+    checkout?: string,
+    copied?: string,
+  ): ShipFailure => ({
     failure: BatchFailure.DirtyCheckout,
     card: shipCard(batch, {
       title: `${notShipped(batch)}: the checkout has uncommitted changes`,
-      body: `10db ships only a clean branch. Commit these with a fix task on this work, or discard them${checkout === undefined ? '' : ` in ${checkout}`}, then try again:\n${listPaths(paths)}\n\n${RETRY}`,
+      body: `10db ships only a clean branch. Commit these with a fix task on this work, or discard them${checkout === undefined ? '' : ` in ${checkout}`}, then try again:\n${listPaths(paths)}${copied === undefined ? '' : `\n\n10db copied them to ${copied} and checked each copy, but could not put them all back as the branch has them, so it put none back.`}\n\n${RETRY}`,
       detail: answers(batch),
     }),
   }),
