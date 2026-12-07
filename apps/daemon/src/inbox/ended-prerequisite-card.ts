@@ -11,6 +11,7 @@ import {
   findOpenByFoldKey,
   type DbReader,
   type EndedPrerequisite,
+  type PrerequisiteEnd,
   type Json,
   type WriteContext,
 } from '@10db/db';
@@ -18,6 +19,7 @@ import { z } from 'zod';
 import { CardTier, decidedByBuilder } from './card-tier';
 import {
   CAUSE_LINES_SHOWN,
+  CauseChoice,
   CAUSE_SYMPTOMS,
   causeSymptomsOf,
   withCauseOptions,
@@ -39,6 +41,8 @@ const ENDED_PREREQUISITE = 'endedPrerequisite';
 const EndedPrerequisiteDetail = z.object({
   prerequisiteTaskId: TaskId,
   failedRunId: WorkstreamId.nullable(),
+  /** Absent on a card written before it was stored: such a card is a failed or cancelled prerequisite. */
+  unmerged: z.boolean().default(false),
 });
 
 /** What an ended-prerequisite card is about, read back from the database: a boundary, so it is parsed. */
@@ -51,6 +55,20 @@ export function endedPrerequisiteOf(
 
 /** The run's stall key, which the card's lines are keyed by (`runStallKey` in `stalls/rules.ts`). */
 const runKey = (runId: WorkstreamId): string => `stuck:run:${runId}`;
+
+/** The card title's words for how the prerequisite ended. */
+const endedTitle: Readonly<Record<PrerequisiteEnd, string>> = {
+  failed: 'failed',
+  cancelled: 'was cancelled',
+  unmerged: "won't reach the base",
+};
+
+const endedBody: Readonly<Record<PrerequisiteEnd, (name: string) => string>> = {
+  failed: (name) => `${name} failed, and its failure card is closed.`,
+  cancelled: (name) => `${name} was cancelled, so it will never land by itself.`,
+  unmerged: (name) =>
+    `${name} finished, but its pull request closed without merging or its batch was abandoned, so its work will not reach the base by itself. Drop it to let the waiting tasks go on without it, or cancel what waits.`,
+};
 
 /**
  * Raises, in the caller's write, the one card for a prerequisite that ended: its title counts the tasks
@@ -79,15 +97,15 @@ export function raiseEndedPrerequisiteCard(
     [ENDED_PREREQUISITE]: {
       prerequisiteTaskId: ended.prerequisite.id,
       failedRunId: ended.failedRunId,
+      unmerged: ended.ended === 'unmerged',
     },
     [CAUSE_SYMPTOMS]: symptoms,
   };
-  const title = `"${name}" ${ended.ended === 'cancelled' ? 'was cancelled' : 'failed'}; ${String(count)} ${count === 1 ? 'task waits' : 'tasks wait'} on it`;
-  const body = withHoldingUp(
-    ended.ended === 'cancelled'
-      ? `${name} was cancelled, so it will never land by itself.`
-      : `${name} failed, and its failure card is closed.`,
-    detail,
+  const title = `"${name}" ${endedTitle[ended.ended]}; ${String(count)} ${count === 1 ? 'task waits' : 'tasks wait'} on it`;
+  const body = withHoldingUp(endedBody[ended.ended](name), detail);
+  // A finished task is not run again, so an unmerged one offers no Retry: the builder answers for what waits.
+  const options = withCauseOptions([], detail).filter(
+    (o) => ended.ended !== 'unmerged' || o.label !== CauseChoice.RetryDependency,
   );
   return flagCard(ctx, {
     projectId: input.projectId,
@@ -105,7 +123,7 @@ export function raiseEndedPrerequisiteCard(
       ifLeft: 'The tasks keep waiting here until you answer.',
     },
     body,
-    options: withCauseOptions([], detail),
+    options,
     detail,
     foldKey: key,
   });
