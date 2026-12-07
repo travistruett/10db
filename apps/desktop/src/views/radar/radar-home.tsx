@@ -8,7 +8,7 @@ import { GuideLink } from '../../shell/page-intro';
 import { usePageGuide } from '../../shell/page-guide';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { TitleRow } from '../../shell/title-row';
-import { startingChecked, type CheckedAgainst } from './check-against';
+import { ALL_PROJECTS, startingChecked, type CheckedAgainst } from './check-against';
 import { RADAR_GUIDE, RadarGuide } from './radar-guide';
 import { HomeReports, homeReports } from './report-lists';
 import { ResearchBox } from './research-box';
@@ -65,6 +65,15 @@ export function RadarHome({
     field.current?.focus();
     dropIdeaBox();
   }, []);
+  // New Topic and Ideas follow this page's project picker: All projects is all of them, else the rail's project when
+  // it is among the picks, else the first pick.
+  const picks = checked.filter((value) => value !== ALL_PROJECTS);
+  const pickedProjects = projects.filter((p) => picks.includes(p.id));
+  const newTopicProject: ProjectId | null = checked.includes(ALL_PROJECTS)
+    ? null
+    : (pickedProjects.find((p) => p.id === railProject)?.id ??
+      pickedProjects[0]?.id ??
+      railProject);
   const all = runs.data ?? [];
   const loaded = runs.data !== undefined && topics !== undefined;
   return (
@@ -126,14 +135,15 @@ export function RadarHome({
           const project = picked.project ?? (checked.length === 1 ? checked[0] : undefined);
           const name = projects.find((p) => p.id === project)?.name ?? 'your project';
           setText(ideaQuestion(picked, name));
-          if (picked.project !== null) setChecked([picked.project]);
+          if (picked.project !== null && !checked.includes(picked.project))
+            setChecked([picked.project]);
           field.current?.focus();
         }}
         opened={creating}
         onClose={() => {
           setCreating(false);
         }}
-        project={railProject}
+        project={newTopicProject}
       />
       <RadarGuide guide={guide} />
     </Container>

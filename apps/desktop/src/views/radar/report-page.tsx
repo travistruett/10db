@@ -37,6 +37,7 @@ import { PageIntro } from '../../shell/page-intro';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { TitleRow } from '../../shell/title-row';
 import { ProvenanceDrawer } from '../knowledge/provenance-drawer';
+import { useDiscussionHidden } from './discussion-hidden';
 import { DiscussionAsk, DiscussionThread, useDiscussionChat } from './discussion';
 import { useDiscussReport } from '../../daemon/radar-queries';
 import { PinnedBarPage } from './pinned-bar-page';
@@ -176,6 +177,7 @@ function LoadedReport({
   const [renaming, setRenaming] = useState(false);
   const filed = run.state === ResearchRunState.Filed || run.state === ResearchRunState.CutShort;
   const chat = useDiscussionChat(run.discussionChatId);
+  const [hiddenDiscussion] = useDiscussionHidden(chat?.id ?? null);
   // Opening a report that has filed is what "New" in the lists waits for.
   useEffect(() => {
     if (filed) markReportSeen(run.id);
@@ -202,7 +204,9 @@ function LoadedReport({
       {...(filed
         ? {
             bar: <ReportAsk run={run} chat={chat} />,
-            ...(chat === null ? {} : { thread: <DiscussionThread chat={chat} column /> }),
+            ...(chat === null || hiddenDiscussion
+              ? {}
+              : { thread: <DiscussionThread chat={chat} column /> }),
           }
         : {})}
     >
@@ -297,7 +301,12 @@ function LoadedReport({
                           <Menu.Item
                             disabled={archive.isPending}
                             onClick={() => {
-                              archive.mutate(run.archivedAt === null, {
+                              const archiving = run.archivedAt === null;
+                              archive.mutate(archiving, {
+                                // An archived report leaves the lists, so the page goes to Home.
+                                onSuccess: () => {
+                                  if (archiving) void navigate({ to: '/radar' });
+                                },
                                 onError: (error) => {
                                   notifications.show({
                                     color: 'red',

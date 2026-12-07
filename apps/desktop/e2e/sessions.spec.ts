@@ -72,6 +72,22 @@ async function scanModal(page: Page, what: string): Promise<void> {
   }
 }
 
+/**
+ * Closes the open menu with Escape, once the key can reach it. A menu takes focus on a timer after it opens
+ * and closes on Escape only from inside; WebKit on Linux leaves focus on the clicked trigger until then, where
+ * the key does nothing, and the next click on the trigger would close the menu instead of opening it.
+ */
+async function escapeMenu(page: Page): Promise<void> {
+  const menu = page.getByRole('menu');
+  await expect
+    .poll(() => menu.evaluate((el) => el.contains(document.activeElement)), {
+      message: 'the menu holds focus',
+    })
+    .toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+}
+
 /** The polite region's messages, as the page recorded them from its first paint. */
 function record(): void {
   const announced: string[] = [];
@@ -1120,7 +1136,7 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(plain).toHaveCount(0);
   await page.getByRole('button', { name: 'More session actions' }).click();
   await expect(page.getByRole('menuitem', { name: 'Show Plan Tasks' })).toBeVisible();
-  await page.keyboard.press('Escape');
+  await escapeMenu(page);
   await archive();
 
   // A first message that proposes starts the plan with no Show Plan Tasks.
@@ -1150,6 +1166,14 @@ test('Radar: a question in Check files a report, its finding becomes a task that
       }),
     },
   );
+  // A second project, for Home's picker to switch to.
+  await createProject(request, 'radar-second', [{ name: 'repo', globs: ['**'] }], {
+    ...FILES,
+    'package.json': JSON.stringify({
+      name: 'radar-second',
+      dependencies: { '@mantine/core': '9.8.0' },
+    }),
+  });
   // The builder's own task, which the discussion's agent asks to remove once it may work: the judge's card.
   const kept = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
     headers: auth,
@@ -1222,6 +1246,19 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await page.getByRole('option').filter({ hasText: 'sessions-radar' }).click();
   await expect(field).toContainText('sessions-radar');
   await expect(field).not.toContainText('projects');
+  // New Topic and Ideas follow this picker, not the rail's project.
+  await field.click();
+  await page.getByRole('option').filter({ hasText: 'radar-second' }).click();
+  await expect(field).toContainText('radar-second');
+  await page.getByRole('region', { name: 'Check' }).getByRole('button', { name: 'Ideas' }).click();
+  const forPicked = page.getByRole('dialog', { name: 'New Topic' });
+  await expect(forPicked.getByRole('heading', { name: 'For radar-second' })).toBeVisible();
+  await expect(forPicked.getByRole('heading', { name: 'For sessions-radar' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(forPicked).toHaveCount(0);
+  await field.click();
+  await page.getByRole('option').filter({ hasText: 'sessions-radar' }).click();
+  await expect(field).toContainText('sessions-radar');
   // The model chip lists every connected account's models (with one account, the Sessions chip); it stays for All projects, whose run the daemon resolves to a first project and Settings › Radar's account.
   const chip = page
     .getByRole('region', { name: 'Check' })
@@ -1279,7 +1316,7 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await expect(chip).toContainText(picked);
   await chip.click();
   await expect(folded).toContainText(picked);
-  await page.keyboard.press('Escape');
+  await escapeMenu(page);
   // The run goes back to the account it resolves to.
   await chip.click();
   await page.getByRole('menuitemradio', { name: /\(default\)$/ }).click();
@@ -1330,6 +1367,22 @@ test('Radar: a question in Check files a report, its finding becomes a task that
     .getByRole('menuitemradio', { name: /^Claude/ })
     .last()
     .click();
+  // The bar's filled default depends on what the work state says (a command outside the sandbox makes Your
+  // Checkout the default, and the e2e daemon has no sandbox to raise one). The state read when the chat appears
+  // is the one before the ask, which the bar may open on from the cache; while the refetch for the ask is held, no
+  // button may be filled: a default drawn first would flip when the state arrived.
+  let releaseWork = (): void => undefined;
+  const workRead = new Promise<void>((resolve) => {
+    releaseWork = resolve;
+  });
+  let workReads = 0;
+  await page.route(/\/chats\/[^/?]+\/work(\?|$)/, async (route) => {
+    if (route.request().method() === 'GET') {
+      workReads += 1;
+      if (workReads > 1) await workRead;
+    }
+    await route.continue();
+  });
   await ask.fill('Edit from the discussion');
   await ask.press('Enter');
   await expect(thread.getByText('Edit from the discussion')).toBeVisible({ timeout: 60_000 });
@@ -1338,6 +1391,16 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   // docked over the box. Choosing resumes the turn by itself.
   const where = finding.getByRole('group', { name: 'Where this work happens' });
   await expect(where).toBeVisible({ timeout: 60_000 });
+  await expect(where.getByRole('button', { name: /^A New Branch/ })).toHaveAttribute(
+    'data-variant',
+    'default',
+  );
+  await expect(where.getByRole('button', { name: /^Your Checkout/ })).toHaveAttribute(
+    'data-variant',
+    'default',
+  );
+  releaseWork();
+  await expect(where.locator('button[data-variant="filled"]')).toHaveCount(1);
   await where.getByRole('button', { name: /^Your Checkout/ }).click();
   // What the agent then asks is answered in the discussion too: its question docks where the box was.
   const waiting = finding.getByRole('region', { name: 'Waiting for your answer' });
@@ -1352,6 +1415,18 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await finding.getByRole('button', { name: 'Close Finding' }).click();
   await actRow.click();
   await expect(thread.getByText('Edit from the discussion')).toBeVisible();
+  // Hide Discussion collapses the thread back to the ask box; Show Discussion, or typing in the box, brings back
+  // the same chat with the same messages.
+  await finding.getByRole('button', { name: 'Hide discussion' }).click();
+  await expect(thread).toHaveCount(0);
+  await expect(finding.getByRole('textbox', { name: 'Ask about this finding' })).toBeVisible();
+  await finding.getByRole('button', { name: 'Show discussion' }).click();
+  await expect(thread.getByText('Edit from the discussion')).toBeVisible();
+  await finding.getByRole('button', { name: 'Hide discussion' }).click();
+  await expect(thread).toHaveCount(0);
+  await ask.fill('Still here?');
+  await expect(thread.getByText('Edit from the discussion')).toBeVisible();
+  await ask.fill('');
   const open = (await (
     await request.get(`${daemonUrl}/chats?open=1`, { headers: auth })
   ).json()) as {
@@ -1507,6 +1582,13 @@ test('Radar: a question in Check files a report, its finding becomes a task that
   await expect(page.getByRole('heading', { name: 'Lane prompts, trimmed' }).first()).toBeVisible();
   await expect(panel.getByText('Lane prompts, trimmed')).toBeVisible();
   await expect(panel.getByText('Lane profile tool list')).toHaveCount(0);
+
+  // Archiving from the report's own page leaves it for Home, which is then what shows.
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Archive' }).click();
+  await expect(page).toHaveURL(/\/radar$/);
+  await expect(page.getByRole('region', { name: 'Check' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Lane prompts, trimmed' })).toHaveCount(0);
 
   // New Topic is a stepper over real inputs, saved field by field as a draft; the assistant is offered, named for
   // the account it runs on (a Claude plan here), not started.

@@ -199,7 +199,7 @@ export function DockedAsk({
         {...(agentLabel === undefined ? {} : { agentLabel })}
         {...(onAnswered === undefined ? {} : { onAnswered })}
       />
-      <Group justify="flex-end">
+      <Group justify="flex-end" mt="sm">
         <Button size="compact-xs" variant="subtle" color="gray" onClick={onStop}>
           Stop
         </Button>

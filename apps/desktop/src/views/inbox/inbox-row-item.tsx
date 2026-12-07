@@ -30,18 +30,34 @@ export const OUTCOME_LABELS: Readonly<Record<InboxOutcome, string>> = {
 export const OpenRowKind = { System: 'system', Inbox: 'inbox' } as const;
 export type OpenRowKind = (typeof OpenRowKind)[keyof typeof OpenRowKind];
 
-/** A row of Open: one of 10db's own cards, or a row the daemon sent. `key` is what selection follows. */
+/**
+ * A row of Open: one of 10db's own cards, or a row the daemon sent. `key` is what selection follows.
+ * `element` is what the row's element is kept by: a flag's key holds its words, so a card whose words change
+ * gets a new key, and keyed by that its element would be replaced under the pointer, losing a click whose
+ * press came before the change and release after. The row's first card stays the same through it.
+ */
 export type OpenRow =
-  | { readonly kind: typeof OpenRowKind.System; readonly key: string; readonly card: SystemCard }
-  | { readonly kind: typeof OpenRowKind.Inbox; readonly key: string; readonly row: InboxRow };
+  | {
+      readonly kind: typeof OpenRowKind.System;
+      readonly key: string;
+      readonly element: string;
+      readonly card: SystemCard;
+    }
+  | {
+      readonly kind: typeof OpenRowKind.Inbox;
+      readonly key: string;
+      readonly element: string;
+      readonly row: InboxRow;
+    };
 
 /** The row of a system card; its key never collides with a card's id or a group's key. */
 export function systemRow(card: SystemCard): OpenRow {
-  return { kind: OpenRowKind.System, key: `system:${card.key}`, card };
+  const key = `system:${card.key}`;
+  return { kind: OpenRowKind.System, key, element: key, card };
 }
 
 export function inboxRowOf(row: InboxRow): OpenRow {
-  return { kind: OpenRowKind.Inbox, key: row.key, row };
+  return { kind: OpenRowKind.Inbox, key: row.key, element: row.items[0].id, row };
 }
 
 const firstLine = (text: string): string => text.split('\n')[0] ?? '';
