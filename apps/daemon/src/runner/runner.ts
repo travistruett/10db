@@ -5178,6 +5178,9 @@ export function createRunner(opts: RunnerOptions): Runner {
           ? 'a session has too little room'
           : `each session used ${String(Math.min(...peaks))}-${String(Math.max(...peaks))}k tokens`;
       const role = currentStep(getWorkstreamRow(db, id)).role;
+      // Sessions that handed off on their own were never near their line: their handoffs say what stopped them.
+      if (run.every((h) => h.cause === HandoffCause.Unasked))
+        return `The ${role} step handed off ${String(run.length)} times without changing a file or committing, though 10db never asked it to${peaks.length === 0 ? '' : ` (${used}, well inside its window)`}. Each session stopped on its own; its handoff says what stopped it.`;
       return `The ${role} step handed off ${String(run.length)} times on its context line without changing a file or committing, even with the line raised once: ${used}. The task likely needs more reading than a session has room for: split it or trim what it reads first.`;
     };
     /**
