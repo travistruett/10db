@@ -8,7 +8,7 @@ import { USAGE_HANDOFF_AT, USAGE_HANDOFF_MAX, USAGE_HANDOFF_MIN } from './accoun
 import { AllowedCommands } from './allowed-commands';
 import { AuthoringPrompt, HoldCause } from './assumptions';
 import { CriterionMark } from './criterion-marks';
-import { AUTO_CEILING_DEFAULTS } from './auto-ceiling';
+import { AUTO_CEILING_DEFAULTS, AUTO_START_PER_DAY_DEFAULT } from './auto-ceiling';
 import { ModelSetting } from './catalogue';
 import { BranchName, PrTitlePrefix } from './git-names';
 import { ClaudeHarnessSettingsText, CodexHarnessSettings } from './harness-settings';
@@ -654,6 +654,10 @@ export const ProjectInput = z
     autoCeilingShare: z.number().positive().max(1).default(AUTO_CEILING_DEFAULTS.share),
     /** Sessions of 10db's own work a day that could not be measured before its new sessions wait. */
     autoCeilingSessions: z.int().min(1).default(AUTO_CEILING_DEFAULTS.sessions),
+    /** A free lane starts the top Ready task on its own. */
+    autoStart: z.boolean().default(false),
+    /** The most tasks Auto-start starts in a day. */
+    autoStartPerDay: z.int().min(1).default(AUTO_START_PER_DAY_DEFAULT),
     /** How finished work leaves the machine: on the checked-out branch, or as a batch's pull request. */
     delivery: z.enum(Delivery).default(Delivery.Local),
     /** The branch on `origin` a batch is cut from and its pull request targets. */
@@ -883,6 +887,9 @@ export const ProjectDto = z.object({
   autoCeilingUsd: z.number(),
   autoCeilingShare: z.number(),
   autoCeilingSessions: z.int(),
+  /** A daemon without the lane pull answers neither, which reads as off. */
+  autoStart: z.boolean().default(false),
+  autoStartPerDay: z.int().default(AUTO_START_PER_DAY_DEFAULT),
   delivery: z.enum(Delivery),
   baseBranch: z.string(),
   landing: z.enum(ProjectLanding),
@@ -1013,6 +1020,9 @@ export const ProjectPatch = z
     autoCeilingUsd: z.number().positive(),
     autoCeilingShare: z.number().positive().max(1),
     autoCeilingSessions: z.int().min(1),
+    /** Off stops new pulls; running work is left alone. */
+    autoStart: z.boolean(),
+    autoStartPerDay: z.int().min(1),
     delivery: z.enum(Delivery),
     baseBranch: BranchName,
     landing: z.enum(ProjectLanding),
@@ -1482,6 +1492,8 @@ export const WorkstreamDto = z.object({
   revertTold: z.boolean().default(false),
   /** The run was made while its project ran a Linear project to done; stamped once, when the run is made. */
   loop: z.boolean().default(false),
+  /** When Auto-start's lane pull started the run; null for a run anything else started. */
+  pulledAt: Timestamp.nullable().default(null),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });

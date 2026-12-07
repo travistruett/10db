@@ -230,6 +230,7 @@ function toDto(row: WorkstreamRow, facts: RunFacts): WorkstreamDto {
     revertTold: revertTold(row, facts.revertRecords),
     waitingOn: facts.waitingOn,
     loop: row.loop,
+    pulledAt: row.pulledAt,
     handingOff: row.handingOff,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -468,6 +469,7 @@ export function listRetryableFailedRuns(db: DbReader, projectId: ProjectId): Ret
 /**
  * `first` is the model and effort of the plan's first step, which the workstream shows until routing sets the next.
  * `selfStarted` marks a run 10db filed and started itself, for life: false for every start the builder asked for.
+ * `pulled` marks the one Auto-start's lane pull made; such a run is `selfStarted` too.
  */
 export function insertWorkstream(
   ctx: WriteContext,
@@ -476,6 +478,7 @@ export function insertWorkstream(
     readonly batchId?: BatchId | null;
     readonly first: { readonly model: string; readonly effort: Effort };
     readonly selfStarted?: boolean;
+    readonly pulled?: boolean;
   },
 ): WorkstreamDto {
   const task = getTask(ctx.tx, taskId);
@@ -554,6 +557,7 @@ export function insertWorkstream(
       ? HandoffArm.Control
       : percentPairArm(project.handoffPct, project.nudgePct),
     loop: projectLoop(ctx.tx, project.id) !== null,
+    pulledAt: opts.pulled === true ? ctx.now : null,
     createdAt: ctx.now,
     updatedAt: ctx.now,
   };

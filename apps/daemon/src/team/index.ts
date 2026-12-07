@@ -13,6 +13,7 @@ export {
   resolveStepPlan,
   retryWorkstream,
   startTaskWithPlan,
+  type RunOrigin,
 } from './steps';
 export {
   afterMarkersResolved,

@@ -341,6 +341,7 @@ import type {
   ProvenanceDto,
   RigorSource,
 } from '@10db/contracts';
+import type { RunOrigin } from '../team';
 
 /** What starting a task made: its workstream in local delivery, the batch it runs in for pull requests. */
 export type TaskStarted =
@@ -506,13 +507,10 @@ export interface ApiServices extends PlanRecordServices {
    * latest run failed in an open or failed batch runs again in that batch, keeping its commits; with
    * `fresh` it starts over from the base branch instead, and the batch that held only its failed
    * attempt is abandoned. `selfStarted` marks a start 10db made by itself, so the new run counts
-   * toward the project's daily ceiling; a held or retried run keeps its own mark.
+   * toward the project's daily ceiling, and `pulled` one Auto-start's lane pull made; a held or
+   * retried run keeps its own marks.
    */
-  startTask(
-    taskId: TaskId,
-    input?: StartTaskInput,
-    opts?: { readonly selfStarted?: boolean },
-  ): TaskStarted;
+  startTask(taskId: TaskId, input?: StartTaskInput, opts?: RunOrigin): TaskStarted;
   /**
    * Puts the started task's queued workstream first in line for the next free lane. Throws
    * ConflictError for a task whose latest workstream isn't waiting for one.
@@ -526,14 +524,10 @@ export interface ApiServices extends PlanRecordServices {
   holdTask(taskId: TaskId, byAgent: boolean): WorkstreamDto;
   /**
    * Starts the tasks and answers every batch the start made or joined: one in shared mode (new, or
-   * the project's open or failed batch), one per dependency group in worktree mode. `selfStarted`
-   * marks a start 10db made by itself, as `startTask`'s does.
+   * the project's open or failed batch), one per dependency group in worktree mode. `opts` marks a
+   * start 10db made by itself, as `startTask`'s does.
    */
-  startBatch(
-    projectId: ProjectId,
-    input: BatchStartInput,
-    opts?: { readonly selfStarted?: boolean },
-  ): BatchDto[];
+  startBatch(projectId: ProjectId, input: BatchStartInput, opts?: RunOrigin): BatchDto[];
   /**
    * The batches the project's list route sends, newest first: the unfinished ones and those the window's
    * tasks (`listTaskWindow`, same `reach`) ran in. A finished task's pull request can sit in an old
