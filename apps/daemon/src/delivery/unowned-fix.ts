@@ -81,9 +81,10 @@ async function pathState(
 }
 
 /**
- * Waits for the project's fix task for files no run owns: 'settled' once it has landed, 'stopped' when
- * `signal` aborts. A fix task that was cancelled or failed does not release the gate by itself, since
- * nothing has changed for the gate to read: the wait then ends when one of the files changes.
+ * Waits for the project's fix task for files no run owns: 'settled' once it has landed or `blocked` says
+ * the wait could now last for ever, 'stopped' when `signal` aborts. A fix task that was cancelled or failed
+ * does not release the gate by itself, since nothing has changed for the gate to read: the wait then ends
+ * when one of the files changes.
  */
 export async function waitForUnownedFix(
   deps: {
@@ -96,13 +97,14 @@ export async function waitForUnownedFix(
     readonly checkout: string;
     readonly paths: readonly string[];
     readonly signal: AbortSignal;
+    readonly blocked?: () => boolean;
   },
 ): Promise<'settled' | 'stopped'> {
   const was = await Promise.all(input.paths.map((p) => pathState(deps.git, input.checkout, p)));
   for (;;) {
     if (!(await pause(deps.clock, GATE_FILES_POLL_MS, input.signal))) return 'stopped';
     const outcome = fixOutcome(deps.db, input.taskId);
-    if (outcome === 'done') return 'settled';
+    if (outcome === 'done' || input.blocked?.() === true) return 'settled';
     if (outcome === 'working') continue;
     for (const [at, path] of input.paths.entries()) {
       if ((await pathState(deps.git, input.checkout, path)) !== was[at]) return 'settled';

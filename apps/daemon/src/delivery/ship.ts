@@ -158,6 +158,7 @@ import { passesUnderQuarantine, quarantinedFiles } from './quarantine';
 import { gateFailureAction, failureSignature } from './gate-failure-action';
 import { gateBlame, type GateBlame, type GateFacts, type GateFactsInput } from './gate-blame';
 import { gateTailLines } from './gate-failures';
+import { withLoggedCrash } from './gate-crash-logs';
 import { infraLineOf } from './gate-infra-lines';
 import { createShipGateReleases } from './ship-gate-release';
 import { filesOfRanges, runCommits } from './run-commits';
@@ -1810,7 +1811,11 @@ export function createShipper(deps: ShipperDeps): Shipper {
         return null;
       }
       return {
-        gate,
+        // Read while the step logs are this run's: everything after reads a crash from the output.
+        gate:
+          gate.exitCode === 0 || gate.timedOut
+            ? gate
+            : { ...gate, tail: await withLoggedCrash(checkout, gate.tail) },
         note: gateNote(before.update ?? { kind: 'up_to_date', note: null }),
         startedAt: before.startedAt,
       };
