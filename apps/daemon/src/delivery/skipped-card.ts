@@ -33,7 +33,6 @@ import {
   updateInboxItem,
   approvePrecedent,
   approveSkips,
-  isLocalCopy,
   getTask,
   getWorkstreamRow,
   insertSkipFollowUp,
@@ -50,6 +49,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
+import { copyIdForBatch } from './copy-id';
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
@@ -544,7 +544,8 @@ function makeKindsRoutine(
   for (const [programKey, of] of byKey) {
     const inCopy = of.every((s) => {
       const batchId = getWorkstreamRow(ctx.tx, s.workstreamId).batchId;
-      return batchId !== null && isLocalCopy(ctx.tx, batchId);
+      // The same copy test the runner's `inCopy` uses, so a pull-request copy's precedent is copy-scoped.
+      return copyIdForBatch(ctx.tx, batchId) !== null;
     });
     const scope = inCopy ? PrecedentScope.Copy : PrecedentScope.Project;
     approvePrecedent(ctx, {

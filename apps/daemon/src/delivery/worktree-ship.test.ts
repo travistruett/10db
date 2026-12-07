@@ -180,9 +180,12 @@ describe('shipping a worktree batch', () => {
     expect(h.cards()).toEqual([]);
   });
 
-  it("runs a pull-request batch's gate under its own copy id and tears the copy down once when it ships", async () => {
+  it("runs a pull-request batch's gate under its own copy id and tears the copy down once when it ships, and gives none to a project with no Teardown Command", async () => {
     const gateSaw = join(h.dataDir, 'gate-copy-id');
     const tornDown = join(h.dataDir, 'teardowns');
+    // Its commands act on the builder's stack, so nothing may call it a copy.
+    const plain = await opened(h, { title: 'Beta' });
+    expect(copyIdForBatch(h.store.db, plain.batch.id)).toBeNull();
     h.state.write((c) =>
       patchProject(c, h.project.id, {
         gateCommand: `printf '%s' "$TENDB_COPY_ID" > '${gateSaw}'`,
