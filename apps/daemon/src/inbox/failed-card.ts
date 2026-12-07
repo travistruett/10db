@@ -67,8 +67,8 @@ export interface FailedCardContent {
 }
 
 /**
- * What the failed card opens with. The run used up what 10db may try by itself, so whether it gets another
- * go, ships what it made or stops is the builder's call; the answers' own lines say what each does.
+ * What the failed card opens with. The run used up what 10db may try by itself, so the next move is the
+ * builder's call. Which moves there are differs by card, and the answers' own lines say what each does.
  */
 function failedBrief(input: {
   readonly happened: string;
@@ -78,7 +78,7 @@ function failedBrief(input: {
   return {
     happened: clipText(input.happened, 200),
     yours:
-      'The run used all the tries 10db may take by itself, so only you can say whether it gets another go, ships what it made, or stops.',
+      'The run used all the tries 10db may take by itself, so only you can say what happens to it next.',
     did:
       input.runs > 1
         ? [`Ran the task ${String(input.runs)} times, and each run failed.`]
