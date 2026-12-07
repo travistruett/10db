@@ -8383,17 +8383,11 @@ export function createRunner(opts: RunnerOptions): Runner {
           ownShas: gate.ownShas,
           baseChanged: [],
           rerunUsed: gate.rerunUsed,
-          heldAreas: areasOf(row.id),
+          // The run keeps these while its gate is held.
+          heldClaims: activeClaims(db, row.id),
         },
       ),
     );
-  }
-
-  /** The areas a run claims, which it keeps while its gate is held. */
-  function areasOf(id: WorkstreamId): string[] {
-    return activeClaims(db, id)
-      .filter((c) => c.kind === ClaimKind.Area)
-      .map((c) => c.name);
   }
 
   /**
@@ -8435,7 +8429,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       unownedFixBlocked(
         db,
         runner.gateHoldOf,
-        { ...row, areas: areasOf(id) },
+        { ...row, claims: activeClaims(db, id) },
         { signature, paths },
       );
     // Read and recorded with no await between: of two runs whose gates blame each other, the second sees
@@ -8522,7 +8516,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               checkout,
               paths: blame.paths,
               signal: abort.signal,
-              // A run that comes to be held while it keeps an area the task needs ends the wait.
+              // A claim the task comes to need that this run or a held run keeps ends the wait.
               blocked: () => fixBlocked(blame.paths, blame.signature),
             },
           );

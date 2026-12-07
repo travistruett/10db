@@ -112,7 +112,7 @@ export async function gateFacts(
     unownedFixBlocked(
       db,
       deps.holdOf,
-      { ...input.row, areas: input.heldAreas },
+      { ...input.row, claims: input.heldClaims },
       // The signature the fix task is filed under, as `gateBlame` spells it.
       { signature: signature ?? paths.join('\n'), paths },
     );

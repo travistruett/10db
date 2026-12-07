@@ -123,7 +123,7 @@ import {
   listJudgeCalls,
 } from '@10db/db';
 import { readSkillBody } from '@10db/harness';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startWait } from './start-wait';
 import { fileFlakyTests } from '../delivery';
 import {
@@ -137,7 +137,7 @@ import {
 import { accountItemLabel, createLauncher } from '../environment';
 import { createEventBus } from '../events';
 import { createFolderHold } from '../folder-hold';
-import { KEEP_NOT_OFFERED, recordBreak } from '../mcp';
+import { KEEP_NOT_OFFERED, parkOnClaim, recordBreak } from '../mcp';
 import { createQueueWaits, createScheduler } from '../scheduler';
 import { GATE_FILES_POLL_MS } from './gate-foreign-hold';
 import { insertPlannedWorkstream, planForStart } from '../team';
@@ -9004,6 +9004,59 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     });
     expect(ws(beta.id)).toMatchObject({ attempt: 1, nextAction: { kind: 'fix' } });
     await engine.runner.cancel(alpha.id);
+  });
+
+  // Value: protects=a gate never waits for a fix task whose session needs a hazard the run keeps;
+  // fails_when=only the fix task's areas are compared with the run's claims; why_new=claims (gate hold
+  // deadlock); no_claim=a hazard no glob ties to the files that the session never asks for.
+  it.each([
+    { needs: 'its files sit under', globs: ['src/db/**'], asks: false },
+    { needs: 'its session parked on', globs: ['migrations/**'], asks: true },
+  ])('never waits for a fix task that needs a hazard $needs', async ({ globs, asks }) => {
+    const held: { waits?: ReturnType<typeof createQueueWaits> } = {};
+    engine = await createTestEngine(
+      { Alpha: [[write('src/api/a.txt'), commit('op-hazard-alpha', ['src/api/a.txt']), turn]] },
+      {
+        delivery: 'local',
+        gateCommand: 'true',
+        changedCheckCommand: `echo 'src/db/z.txt:1:1: E501'; exit 1`,
+        areas: ['api', 'db'].map((name) => ({ name, globs: [`src/${name}/**`] })),
+        hazards: [{ name: 'schema', globs, commands: [] }],
+      },
+      {
+        gateWaits: {
+          gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
+          gateTurn: (id) => held.waits?.gateTurn(id),
+          gateFiles: (id, input) => held.waits?.gateFiles(id, input),
+          gateFix: (id, input) => held.waits?.gateFix(id, input),
+          gateCrash: (id, input) => held.waits?.gateCrash(id, input),
+          gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
+          endGate: (id) => held.waits?.endGate(id),
+        },
+      },
+    );
+    const waits = createQueueWaits({ state: engine.state, clock: engine.clock });
+    held.waits = waits;
+    mkdirSync(join(engine.repoPath, 'src/db'), { recursive: true });
+    writeFileSync(join(engine.repoPath, 'src/db/z.txt'), 'left by hand\n');
+    const alpha = engine.addTask('Alpha', ['api', 'schema']).workstream;
+    engine.launch(alpha.id);
+    if (asks) {
+      await waitFor(() => waits.get(alpha.id)?.line.includes('fix task'));
+      // The fix task's session asked for the hazard Alpha keeps, and left to wait for it.
+      const fix = listWorkstreams(engine.store.db, {}).find((w) => w.id !== alpha.id);
+      assert(fix);
+      engine.state.write((ctx) => {
+        parkOnClaim(ctx, { workstreamId: fix.id, kind: 'hazard', name: 'schema' });
+      });
+    }
+    await waitFor(() => {
+      engine.clock.advance(GATE_FILES_POLL_MS);
+      return ws(alpha.id).state === 'QUEUED' || undefined;
+    });
+    expect(ws(alpha.id)).toMatchObject({ attempt: 1, nextAction: { kind: 'fix' } });
+    // A fix task is filed only where the need showed after the wait began.
+    expect(listWorkstreams(engine.store.db, {})).toHaveLength(asks ? 2 : 1);
   });
 
   // Value: protects=the fix task a held gate waits on starts beside that run in Your Folder, through the

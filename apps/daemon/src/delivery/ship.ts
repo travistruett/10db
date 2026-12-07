@@ -1106,7 +1106,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
             ownShas: own.shas,
             baseChanged: [],
             rerunUsed: crashRerun,
-            heldAreas: [],
+            heldClaims: [],
           }),
         );
       } catch (error) {

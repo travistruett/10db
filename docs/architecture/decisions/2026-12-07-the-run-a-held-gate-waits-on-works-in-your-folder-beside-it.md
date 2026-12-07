@@ -21,14 +21,15 @@ ChatGPT/Codex plan behave the same.
 
 A held run keeps the folder claim and cannot finish until the run it waits on has worked, which asked for the
 same claim. One held run was enough to stop both until the builder cancelled one. A waiting chat added a second
-loop: it waits for the held run, and the fix task's first start gave way to it. Areas need no rule of their
-own: `decisions/2026-12-07-a-gate-never-waits-for-a-fix-task-a-held-run-blocks.md` keeps a gate from waiting on
-a task whose area a held run keeps.
+loop: it waits for the held run, and the fix task's first start gave way to it. Areas and hazards need no rule
+of their own: `decisions/2026-12-07-a-held-gates-fix-task-needs-more-claims-than-its-areas.md` keeps a gate from
+waiting on a fix task that needs a claim a held run keeps.
 
 The cost: both tasks' work is in the folder during the hold, so the joined run's gate reads the held run's
-commits and a failure on them is judged like any other. A held run starts no session, but one the builder
-cancels or takes over while the joined run works frees the folder claim, and another folder task may then start
-beside it.
+commits and a failure on them is judged like any other. Such a failure can be charged to the joined run, which
+cannot claim those files while the held run keeps their area; a gate that waits on a fix task stops waiting only
+if the task's session asks for that claim. A held run starts no session, but one the builder cancels or takes
+over while the joined run works frees the folder claim, and another folder task may then start beside it.
 
 Turned down: charging the held run an attempt when the fix task needs the folder it keeps (every unowned file in
 Your Folder would be charged, and no fix task would ever run); moving the held run's work out of the folder (it
