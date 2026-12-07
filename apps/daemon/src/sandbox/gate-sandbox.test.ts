@@ -368,6 +368,7 @@ describe.skipIf(SANDBOXED)('createGateSandbox', () => {
         pnpm_config_state_dir: join(cache, 'pnpm-state'),
         pnpm_config_cache_dir: join(cache, 'pnpm-cache'),
         pnpm_config_manage_package_manager_versions: 'false',
+        pnpm_config_verify_deps_before_run: 'false',
         CARGO_HOME: join(cache, 'cargo'),
         UV_CACHE_DIR: join(cache, 'uv'),
         UV_TOOL_DIR: join(cache, 'uv-tools'),
