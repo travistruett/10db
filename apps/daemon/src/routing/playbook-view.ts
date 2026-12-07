@@ -9,7 +9,7 @@ import {
   type Rigor,
 } from '@10db/contracts';
 import { DEFAULT_CELLS, DEFAULT_PROCESS, DEFAULT_ROWS } from './playbook-defaults';
-import type { PlaybookScopes } from './playbook';
+import { defaultReviewRounds, type PlaybookScopes } from './playbook';
 
 const ROLES: readonly StepRole[] = Object.values(StepRole);
 
@@ -57,7 +57,7 @@ export function playbookView(playbook: PlaybookScopes): PlaybookDto {
         source: steps?.source ?? 'default',
       },
       reviewRounds: {
-        value: rounds?.row.reviewRounds ?? fallback.reviewRounds,
+        value: rounds?.row.reviewRounds ?? defaultReviewRounds(rigor, playbook),
         source: rounds?.source ?? 'default',
       },
       fixBy: { value: fix?.row.fixBy ?? fallback.fixBy, source: fix?.source ?? 'default' },

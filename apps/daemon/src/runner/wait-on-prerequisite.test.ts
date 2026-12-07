@@ -260,4 +260,45 @@ describe('a run waiting on a prerequisite', () => {
     await engine.runner.idle();
     expect(getWorkstream(db, dependent.workstream.id).state).toBe(WorkstreamState.Done);
   });
+
+  it('counts the hand-offs of later sessions that repeat a landed wait, so their run ends the step', async () => {
+    const script: FakeScriptBook['Alpha'] = [];
+    engine = await createTestEngine({ Alpha: script });
+    const { task, workstream } = engine.addTask('Alpha');
+    const prerequisite = engine.state.write((ctx) =>
+      insertTask(ctx, task.projectId, {
+        title: 'Attribute the deal history',
+        acceptanceCriteria: ['x'],
+        areas: ['api'],
+      }),
+    );
+    // Each later session repeats the first one's wait under its opId and hands off, changing nothing.
+    const repeats = (n: number) => [
+      waitOn(prerequisite.id),
+      handOff(`op-repeat-h${String(n)}`),
+      turn,
+    ];
+    script.push(
+      [waitOn(prerequisite.id), handOff('op-repeat-h0'), turn],
+      repeats(1),
+      repeats(2),
+      repeats(3),
+      repeats(4),
+      [turn],
+    );
+    const { db } = engine.store;
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(getWorkstream(db, workstream.id).state).toBe(WorkstreamState.Queued);
+
+    engine.state.write((ctx) => {
+      setTaskStatus(ctx, prerequisite.id, TaskStatus.Done);
+    });
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+
+    // The wait has ended, so each repeat's hand-off is one nobody asked for, and three end the step.
+    expect.soft(getWorkstream(db, workstream.id).state).toBe(WorkstreamState.Done);
+    expect.soft(listSessions(db, workstream.id)).toHaveLength(4);
+  });
 });

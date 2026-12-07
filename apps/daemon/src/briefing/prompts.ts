@@ -484,7 +484,7 @@ const JUDGED_LANE_RULE = judgedAutoModeRule(LANE_REFUSED_CALL);
 
 /** A lane nobody watches waits on no card: what would raise one is skipped (trust line §5). */
 const SKIPPED_RULE =
-  'Nobody is watching this task. A call 10db or auto mode refuses with "Skipped:" is left out on purpose: carry on without it, and list each skipped call in your handoff. A test or check that a refusal or the sandbox keeps from running is no reason to stop: keep it, finish the change, and attach the refused run with record_evidence (its command, exit code and what stopped it). Call report_blocked only when the change itself can\'t be made without the call.';
+  "Nobody is watching this task. A call 10db or auto mode refuses with \"Skipped:\" is left out on purpose: carry on without it, and list each skipped call in your handoff. A test or check that a refusal or the sandbox keeps from running is no reason to stop: keep it, finish the change, and attach the refused run with record_evidence (its command, exit code and what stopped it). Call report_blocked only when the change itself can't be made without the call. A call skipped because 10db's judge wasn't sure (its reason names no limit) never holds the run: finish the step without it, and don't hand off for it.";
 
 /** A pass has the builder in it, who can allow a refused call. */
 const JUDGED_PASS_RULE = judgedAutoModeRule(
@@ -1345,7 +1345,12 @@ function stepSection(input: PromptInput): string[] {
   const lines = [
     `Your step: ${String(step.index + 1)} of ${String(step.count)}, ${step.role}, as ${step.personaName}.`,
   ];
-  if (step.skills.length > 0) lines.push(`Skills to use: ${step.skills.join(', ')}.`);
+  // A skill is for when it says it applies: Claude reads that line before loading one, and a Codex
+  // session's inlined skills carry it under their headings.
+  if (step.skills.length > 0)
+    lines.push(
+      `Skills for this step, each used only when it says it applies: ${step.skills.join(', ')}.`,
+    );
   const codex = input.provider === Provider.Codex;
   // A Codex session has no plugin, so the skills it names are in the briefing itself.
   if (codex) for (const body of step.skillBodies ?? []) lines.push('', body);

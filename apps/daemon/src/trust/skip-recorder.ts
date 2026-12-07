@@ -1,9 +1,10 @@
+import type { SkipSource } from '@10db/contracts';
 import {
   Approval,
   approvalOf,
   SKIP_SUMMARY_MAX,
+  isJudgeDoubt,
   SkipKind,
-  SkipSource,
   type LimitName,
   type SessionId,
   type WorkstreamId,
@@ -96,13 +97,7 @@ export function createSkipRecorder(
         { toolName: skip.toolName, kind: skip.kind, source: skip.source },
         'skipped a call',
       );
-      if (
-        skip.source === SkipSource.TendbJudge &&
-        skip.kind === SkipKind.Classifier &&
-        skip.limit === null &&
-        skip.programKey !== undefined &&
-        skip.programKey !== null
-      ) {
+      if (isJudgeDoubt(skip) && skip.programKey !== undefined && skip.programKey !== null) {
         try {
           deps.onDoubtSkip?.();
         } catch (error) {

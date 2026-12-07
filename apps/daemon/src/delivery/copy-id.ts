@@ -7,7 +7,7 @@ export class CopyJournalMissingError extends Error {
   readonly batchId: BatchId;
   constructor(batchId: BatchId, detail: string) {
     super(
-      `The separate copy of batch ${batchId} has no usable journal (${detail}), so nothing runs in it.`,
+      `The separate copy of batch ${batchId} can't be used (${detail}), so nothing runs in it.`,
     );
     this.batchId = batchId;
   }
@@ -27,6 +27,9 @@ export function copyIdForBatch(db: DbReader, batchId: BatchId | null): CopyId | 
     return batchCopyId(db, batchId);
   } catch (error) {
     if (!(error instanceof ZodError)) throw error;
-    throw new CopyJournalMissingError(batchId, 'its copy id is unreadable');
+    throw new CopyJournalMissingError(
+      batchId,
+      'the copy id its local copy journal, pull-request copy row or pass holds does not parse',
+    );
   }
 }
