@@ -58,7 +58,7 @@ store.write((ctx) => {
         areas: [area],
       });
       const run = insertWorkstream(ctx, task.id, {
-        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+        first: { model: 'seeded-model', effort: 'medium' },
       });
       transitionWorkstream(ctx, run.id, {
         to: WorkstreamState.Cancelled,

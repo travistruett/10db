@@ -121,21 +121,16 @@
   writes and the card closes) or, with none open, records the same verdict itself. A hash that is no longer current is
   a `ConflictError`.
 - A skipped-calls card (`closeFinishedSkippedCards`) closes when its task is done or abandoned; a later run of the task finishing makes it done. The calls it listed stay in the task's drawer, whose Run These Now (`POST /workstreams/:id/skips/run`, `runSkippedCalls`) makes the follow-up the card's answer makes. A finished task's run raises a card only for config it wrote (`detail.listsConfig`), which waits on the builder's approval, or for doubts its lane was refused a hold on (`wasDoubtBlocked`); either card outlasts the task. A guardrail config path (`guardrailOf` not null) is left off the card only while the guardrail hold card (`guardrail-hold:<root>`) of the run's pull request is open; otherwise (local copy, failed run, pull request not read yet) every config path is listed. When the hold card is raised, `dropHeldConfigFromSkippedCards` takes those paths off the open skipped cards of the batches that ship into it, and resolves one left with nothing. It keeps Dismiss, also when it rides on a failed run's card.
-- The precedent card (`precedent-card.ts`) is one card per project (`precedentFoldKey`). `refreshPrecedentCard`
-  raises, rewords or resolves it, dropping every candidate whose key and scope have a `trust_precedents` row in any
-  state, read inside its write. `applyPrecedentAnswer`: Approve writes `active`, Keep Skipping writes `declined`,
-  Report writes nothing (the desktop copies the report); a kind that already has a row is left alone, and an
-  unknown kind is a `ConflictError`. `precedent-service.ts` computes the candidates before it writes, so a slow
-  refresh never re-offers an answered kind; it refreshes at start, open cards hourly, and on a doubt skip. Its
-  routes are `GET /projects/:id/precedents`, `POST /projects/:id/precedents/answer` and
-  `PATCH /projects/:id/precedents/:pid` (`daemon/trust-services.ts`). Run and Make Routine
-  (`delivery/skipped-card.ts`) is offered only when every skip is a keyed doubt; it approves each kind in the
-  follow-up's write, and `settleHashes` stores the runs hash after the commit. Nothing here writes a trust grant
-  (`trust/AGENTS.md` says what a precedent can and can't do). `precedent-advice.ts` words each candidate and
-  recommends an answer by fixed rules over its program key, committed script and calls, with no model call, so
-  every account reads the same. It recommends Approve only for an everyday check (tests, lint, types, format,
-  build) with no stop at a limit and nothing seen reaching outside the project; a command it can't place is Keep
-  Skipping.
+- The precedent card (`precedent-card.ts`) is one per project (`precedentFoldKey`). `refreshPrecedentCard`
+  raises, rewords or resolves it, dropping each candidate whose key and scope have a `trust_precedents` row,
+  read inside its write. `applyPrecedentAnswer`: Approve writes `active`, Keep Skipping `declined`, Report nothing
+  (the desktop copies the report); a kind with a row is left alone, an unknown kind is a `ConflictError`.
+  `precedent-service.ts` computes the candidates before it writes, so a slow refresh never re-offers an answered
+  kind; it refreshes at start, open cards hourly, and on a doubt skip. Routes: `daemon/trust-services.ts`. Run and
+  Make Routine (`delivery/skipped-card.ts`) is offered only when every skip is a keyed doubt; it approves each kind
+  in the follow-up's write, and `settleHashes` stores the runs hash after the commit. Nothing here writes a trust
+  grant (`trust/AGENTS.md`). `precedent-advice.ts` words each kind and recommends by fixed rules, no model call:
+  Approve only an everyday check with no limit stop and nothing reaching outside the project.
 - Uses and conflicts (`hook-judge.ts`) count only a fresh verdict, never a cached one. An allow by precedent adds
   a use; a limit with `precedentConflict` adds a conflict, and at `PRECEDENT_CONFLICTS_MAX` (3) the row is paused
   and `onPrecedentPaused` raises the conflict card (`precedent-conflict:<id>`, with Keep, Edit and Remove; answered
