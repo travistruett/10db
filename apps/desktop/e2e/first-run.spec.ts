@@ -155,8 +155,8 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   await page.keyboard.press('Escape');
 
   await page.goto('/settings/overview');
-  // The rows above the archived projects grow as each connection is read, moving Restore down the page,
-  // so it is clicked once none is still loading.
+  // Every row above the archived projects holds its loaded height while it reads, so Restore stays put;
+  // it is clicked once none is still loading.
   await expect(page.getByRole('button', { name: `Restore ${ARCHIVED}` })).toBeVisible();
   await expect(page.getByRole('status', { name: /^Loading / })).toHaveCount(0);
   await page.getByRole('button', { name: `Restore ${ARCHIVED}` }).click();
