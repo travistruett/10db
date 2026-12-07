@@ -30,6 +30,7 @@ import type {
   BatchState,
   CellSetting,
   CiStopped,
+  FixBatchKind,
   BoardColumnId,
   ClaimId,
   ClaimKind,
@@ -515,11 +516,16 @@ export const batches = sqliteTable(
     prRequired: text('pr_required', { mode: 'json' }).$type<StoredRequiredChecks>(),
     /** Why GitHub will not merge the pull request as it is (`conflicts` or `behind`), or `queued`: it waits in the merge queue. */
     prMergeBlocked: text('pr_merge_blocked').$type<PullRequestMergeBlocked>(),
-    /** A CI fix batch's root batch and the pull request head it fixes; null on any other batch. */
+    /**
+     * A fix batch's root batch and the pull request head it fixes: a CI fix, or a step that resolves a
+     * conflict. Null on any other batch.
+     */
     ciFixOf: text('ci_fix_of')
       .$type<BatchId>()
       .references((): AnySQLiteColumn => batches.id),
     ciFixHead: text('ci_fix_head'),
+    /** Which of the two a fix batch is; null on one stored without it, which the index holds to nothing. */
+    ciFixKind: text('ci_fix_kind').$type<FixBatchKind>(),
     /** Why 10db stopped fixing the pull request's failing checks. */
     ciStopped: text('ci_stopped').$type<CiStopped>(),
     /** The Workbench pass whose batch this is; null for any other batch. */
@@ -536,10 +542,9 @@ export const batches = sqliteTable(
   },
   (t) => [
     index('batches_project_idx').on(t.projectId),
-    // A root and head may hold a CI fix and then a conflict resolve step: each is held to one by
-    // the write that makes it.
-    index('batches_ci_fix_idx')
-      .on(t.ciFixOf, t.ciFixHead)
+    // One fix of each kind per root and head. SQLite counts NULL kinds as distinct.
+    uniqueIndex('batches_ci_fix_idx')
+      .on(t.ciFixOf, t.ciFixHead, t.ciFixKind)
       .where(sql`ci_fix_of IS NOT NULL AND ci_fix_head IS NOT NULL`),
     uniqueIndex('batches_one_unfinished')
       .on(t.projectId)

@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import {
   CiStopped,
+  FixBatchKind,
   mintId,
   type BatchDto,
   type RequiredCheckJobDto,
@@ -256,7 +257,7 @@ export async function startCiFix(input: {
       baseBranch: now.baseBranch,
       autoMerge: now.autoMerge,
       worktreePath: copyPath,
-      ciFix: { of: now.id, head },
+      ciFix: { of: now.id, head, kind: FixBatchKind.Ci },
     });
     patchBatch(w, id, { branch });
     if (stored.note !== null) patchCiOutOfMoves(w, now.id, { note: null });

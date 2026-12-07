@@ -10,7 +10,13 @@ import {
   setBatchNotice,
   transitionBatch,
 } from '@10db/db';
-import { BuilderOwns, type BatchId, type ProjectId, type WorkstreamId } from '@10db/contracts';
+import {
+  BuilderOwns,
+  FixBatchKind,
+  type BatchId,
+  type ProjectId,
+  type WorkstreamId,
+} from '@10db/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { waitFor } from '../../test/fixtures';
@@ -838,7 +844,7 @@ describe('the required checks of a pull request', () => {
         title,
         baseBranch: 'main',
         worktreePath: `/tmp/wt/${title}`,
-        ciFix: { of: root.id, head },
+        ciFix: { of: root.id, head, kind: FixBatchKind.Ci },
       }),
     ).id;
     for (const to of ['OPEN', 'SHIPPING'] as const)
@@ -876,7 +882,7 @@ describe('the required checks of a pull request', () => {
         title: 'Fix CI: lint',
         baseBranch: 'main',
         worktreePath: '/tmp/wt/lint',
-        ciFix: { of: root.id, head: 'abc' },
+        ciFix: { of: root.id, head: 'abc', kind: FixBatchKind.Ci },
       }),
     ).id;
     for (const to of ['OPEN', 'SHIPPING'] as const)

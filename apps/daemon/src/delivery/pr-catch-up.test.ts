@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { mintId, type BatchDto } from '@10db/contracts';
+import { FixBatchKind, mintId, type BatchDto } from '@10db/contracts';
 import {
   getBatch,
   getTask,
@@ -1194,7 +1194,7 @@ describe('a shipped pull request that conflicts with its base', () => {
         projectId: h.project.id,
         title: 'Fix CI',
         baseBranch: 'main',
-        ciFix: { of: batch.id, head: before },
+        ciFix: { of: batch.id, head: before, kind: FixBatchKind.Ci },
       });
       for (const to of ['OPEN', 'SHIPPING', 'CLOSED'] as const) transitionBatch(w, ciFix, { to });
     });
@@ -1377,7 +1377,7 @@ describe('a shipped pull request that conflicts with its base', () => {
     expect(kept).not.toBe('');
   });
 
-  it('takes the branch off the kept worktree for a resolving session, keeping its files, puts the worktree back on it at the next conflict, and leaves it alone with a card while it holds uncommitted work', async () => {
+  it('takes the branch off the kept worktree for a resolving session and says so, keeping its files, and puts the worktree back on it at the next conflict unless that would write over uncommitted work', async () => {
     const batch = await shippedWith('README.md', '# ours\n', { keepWorktree: true });
     const kept = batch.worktreePath ?? '';
     const branch = batch.branch ?? '';
@@ -1388,6 +1388,7 @@ describe('a shipped pull request that conflicts with its base', () => {
       listBatches(h.store.db, { projectId: h.project.id }).filter((b) => b.ciFixOf === batch.id);
     const conflictCards = () => h.cards().filter((c) => c.title.includes('conflicts with main'));
     const onBranch = (): string => h.git$('-C', kept, 'rev-parse', '--abbrev-ref', 'HEAD');
+    const detachNotices = () => h.notices().filter((n) => n.body.includes('detached'));
 
     await catchUp(batch);
 
@@ -1396,6 +1397,9 @@ describe('a shipped pull request that conflicts with its base', () => {
     expect(resolve).toMatchObject({ state: 'OPEN', branch });
     expect(onBranch()).toBe('HEAD');
     expect(readFileSync(join(kept, '.env'), 'utf8')).toBe('SECRET=1\n');
+    const told = h.only(detachNotices());
+    expect(told.body).toContain(kept);
+    expect(told.body).toContain(branch);
 
     // The session resolves it and its work is pushed.
     const run = h.only(listWorkstreams(h.store.db, { batchId: resolve.id }));
@@ -1407,23 +1411,24 @@ describe('a shipped pull request that conflicts with its base', () => {
     const resolved = tipOnOrigin(branch);
     expect(resolved).not.toBe(before);
 
-    // Main moves into a conflict again, while the builder has an unfinished file in the kept worktree.
+    // Main moves into a conflict again, while the builder has unfinished work in the kept worktree:
+    // an edit that putting the branch back would write over, and a file of their own.
     h.teammatePush('main', 'README.md', '# theirs again\n');
     conflicts(batch);
+    writeFileSync(join(kept, 'README.md'), '# half done\n');
     writeFileSync(join(kept, 'notes.txt'), 'half done\n');
     h.shipClock.advance(31 * 60_000);
 
     await catchUp(batch);
 
-    // Back on the branch, with its files at the resolved commit, and not let go again.
-    expect(onBranch()).toBe(branch);
-    expect(readFileSync(join(kept, 'README.md'), 'utf8')).toBe('# both\n');
-    expect(h.only(conflictCards()).body).toContain('notes.txt');
+    expect(onBranch()).toBe('HEAD');
+    expect(readFileSync(join(kept, 'README.md'), 'utf8')).toBe('# half done\n');
+    expect(h.only(conflictCards()).body).toContain('README.md');
     expect(fixes()).toHaveLength(1);
-    expect(readFileSync(join(kept, '.env'), 'utf8')).toBe('SECRET=1\n');
 
-    // The file is gone and the retry time passes: the session gets the branch.
-    rmSync(join(kept, 'notes.txt'));
+    // The edit is undone and the retry time passes: the worktree goes back, and gives the branch to a
+    // second session with the untracked file still in it.
+    writeFileSync(join(kept, 'README.md'), '# ours\n');
     h.shipClock.advance(31 * 60_000);
 
     await catchUp(batch);
@@ -1431,7 +1436,10 @@ describe('a shipped pull request that conflicts with its base', () => {
     expect(conflictCards()).toEqual([]);
     expect(fixes()).toHaveLength(2);
     expect(onBranch()).toBe('HEAD');
+    expect(readFileSync(join(kept, 'README.md'), 'utf8')).toBe('# both\n');
+    expect(readFileSync(join(kept, 'notes.txt'), 'utf8')).toBe('half done\n');
     expect(readFileSync(join(kept, '.env'), 'utf8')).toBe('SECRET=1\n');
+    expect(detachNotices()).toHaveLength(2);
   });
 
   it('raises one card when a checkout 10db did not make holds the branch', async () => {

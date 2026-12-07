@@ -151,6 +151,7 @@ import {
   ghCall,
   hideNotices,
   networkCall,
+  post,
   pushCall,
   raise,
   showNotice,
@@ -216,6 +217,7 @@ import {
   NOTICE_KEY,
   supersededNotices,
   updateNotices,
+  worktreeNotices,
 } from './notices';
 import { measurementsOfRuns } from './pr-measurements';
 import { readPrScopes, scopeOf } from './pr-scopes';
@@ -3686,7 +3688,16 @@ export function createShipper(deps: ShipperDeps): Shipper {
         root: getBatch(db, batchId),
         head,
         paths,
-        letGo: async () => (kept === null ? null : releaseKeptBranch(deps.git, kept)),
+        letGo: async () => {
+          if (kept === null) return null;
+          const why = await releaseKeptBranch(deps.git, kept);
+          // Said as soon as it is detached: it stays so whatever becomes of the session.
+          if (why === null) {
+            const { projectId } = getBatch(db, batchId);
+            post(deps.inbox, projectId, worktreeNotices.detached(kept.path, kept.branch, head));
+          }
+          return why;
+        },
       });
     } catch (error) {
       start = { kind: 'refused', why: `10db could not start a session: ${detailOf(error)}` };

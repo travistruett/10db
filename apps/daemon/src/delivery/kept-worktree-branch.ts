@@ -9,19 +9,22 @@ export interface KeptWorktree {
 
 /**
  * Takes the branch off a kept worktree, so a session can check it out: HEAD stays at its commit and no
- * file changes. Null once it is off; otherwise why not, for the conflict's card. Anything uncommitted
- * there keeps the branch, so nothing of it is left behind on a detached HEAD.
+ * file is written, so uncommitted, untracked and ignored files stay as they are. Null once it is off;
+ * otherwise why not, for the conflict's card.
  */
 export async function releaseKeptBranch(
   git: Pick<Git, 'head' | 'switchBack'>,
   { path, branch }: KeptWorktree,
 ): Promise<string | null> {
-  const outcome = await git.switchBack(path, branch, { branch: null, sha: await git.head(path) });
-  if (outcome.kind === 'switched') return null;
-  const held = `10db started no session to resolve them: this work's own worktree at ${path} was kept and holds the branch`;
-  return outcome.kind === 'dirty'
-    ? `${held}, with uncommitted changes that 10db leaves alone:\n${listPaths(outcome.paths)}\n\nMove or discard them there and 10db tries again.`
-    : `${held}.`;
+  const outcome = await git.switchBack(
+    path,
+    branch,
+    { branch: null, sha: await git.head(path) },
+    { keepChanges: true },
+  );
+  return outcome.kind === 'switched'
+    ? null
+    : `10db started no session to resolve them: this work's own worktree at ${path} was kept and holds the branch.`;
 }
 
 /**

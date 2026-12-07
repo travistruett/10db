@@ -1,4 +1,5 @@
 import {
+  FixBatchKind,
   mintId,
   StepRole,
   UNFINISHED_BATCH_STATES,
@@ -171,7 +172,7 @@ export async function startConflictResolve(input: {
       baseBranch: now.baseBranch,
       autoMerge: now.autoMerge,
       worktreePath: copyPath,
-      ciFix: { of: now.id, head },
+      ciFix: { of: now.id, head, kind: FixBatchKind.Resolve },
     });
     patchBatch(w, id, { branch });
     writeConflictResolve(w, id, {

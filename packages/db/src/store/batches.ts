@@ -17,6 +17,7 @@ import {
   fitNotice,
   type BatchId,
   type CiStopped,
+  type FixBatchKind,
   type LandingGroupId,
   type Notice,
   type PassId,
@@ -358,8 +359,8 @@ export function insertBatch(
     readonly id?: BatchId;
     /** A worktree batch names its worktree here; a shared batch leaves it out and runs alone. */
     readonly worktreePath?: string;
-    /** A CI fix batch names the root batch it fixes and the pull request head it fixes. */
-    readonly ciFix?: { readonly of: BatchId; readonly head: string };
+    /** A fix batch names the root batch it fixes, the pull request head it fixes and its kind. */
+    readonly ciFix?: { readonly of: BatchId; readonly head: string; readonly kind: FixBatchKind };
     /**
      * A Workbench pass's batch, on the pass's branch with `baseSha` as its start. With `worktreePath` it is
      * CUTTING until the pass's copy is cut; without, it is OPEN with nothing to cut.
@@ -412,6 +413,7 @@ export function insertBatch(
     prMergeBlocked: null,
     ciFixOf: input.ciFix?.of ?? null,
     ciFixHead: input.ciFix?.head ?? null,
+    ciFixKind: input.ciFix?.kind ?? null,
     ciStopped: null,
     passId: input.pass?.id ?? null,
     notices: [],

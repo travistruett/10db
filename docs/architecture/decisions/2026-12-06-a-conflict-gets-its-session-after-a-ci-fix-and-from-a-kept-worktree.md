@@ -6,16 +6,21 @@
 
 ## Decision
 
-- **A CI fix of the same head.** One head takes one CI fix and one resolve step. `(ci_fix_of, ci_fix_head)`
-  is indexed, not unique, and each write that makes a fix batch checks for its own kind. A resolve step
-  still waits while a CI fix is unfinished.
+- **A CI fix of the same head.** One head takes one CI fix and one resolve step. A fix batch stores which
+  it is (`batches.ci_fix_kind`), and `(ci_fix_of, ci_fix_head, ci_fix_kind)` is unique; the write that makes
+  one checks too. A batch stored before the column has none, which the index holds to nothing. A resolve
+  step still waits while a CI fix is unfinished.
 - **The batch's kept worktree holds the branch.** Just before the session is made, 10db detaches that
-  worktree's HEAD at its commit, writing no file (`delivery/kept-worktree-branch.ts`). Anything uncommitted
-  or untracked there keeps the branch, and the conflict card names it.
+  worktree's HEAD at its commit, writing no file (`delivery/kept-worktree-branch.ts`), so what is
+  uncommitted, untracked or ignored there stays where it is.
+- **Saying so.** An Activity notice names the folder, says it was detached and how it goes back: 10db does
+  it at the next catch-up, or the builder switches it to the branch. It is posted at the release rather than
+  put in the tasks' "a session is resolving it" notice, which the resolved conflict replaces while the
+  worktree is still detached.
 - **Taking it back.** The next catch-up that finds the worktree detached, at a commit the branch holds, and
-  no fix working, puts it back on the branch as `git switch` does, writing over no uncommitted or
-  git-ignored file. A worktree on another branch, mid-rebase, or at a commit the branch lacks is left as it
-  is with a card, and is no longer replaced.
+  no fix working, puts it back on the branch as `git switch` does, writing over no uncommitted, untracked or
+  git-ignored file. A worktree on another branch, mid-rebase, at a commit the branch lacks, or holding a
+  file the switch would write is left as it is with a card, and is no longer replaced.
 - **Providers.** The same on a Claude plan, Claude through Bedrock or an API key, and a ChatGPT/Codex plan.
 
 ## Why

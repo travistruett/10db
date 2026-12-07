@@ -20,8 +20,8 @@ Design: `docs/superpowers/specs/2026-10-31-10db-ci-decides-design.md`.
 - **A failed required check starts a fix**: the pull request watch reads `gh pr checks --required`, and for a
   failing head reads the failing Actions job's log and makes a fix task in a follow-up batch cut from the pull
   request's branch at that head, which pushes to the same pull request. No batch state is added: the batch that
-  opened the pull request stays `SHIPPED`. The write that makes a fix checks the indexed
-  `(ci_fix_of, ci_fix_head)`, so there is one fix per head.
+  opened the pull request stays `SHIPPED`. A unique `(ci_fix_of, ci_fix_head, ci_fix_kind)` makes one CI fix
+  per head.
 - **At most two fixes per pull request.** A fix with no commits of its own, a third failure, a failure with no
   log to read, or a fix batch that cannot be cut stops fixing: the task is Blocked, and a card offers a rerun of the failed jobs. A passing or newer
   run, or the pull request closing, clears it. Auto-merge stays armed during a fix.

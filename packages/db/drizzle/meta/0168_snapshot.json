@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "ae48f709-789b-4fdb-9182-fddd6aefd70f",
+  "id": "61ae6d67-4e4a-457f-b111-9c1f400dcb6f",
   "prevId": "1d7e4073-b74f-4907-950b-ba9e9d83cd88",
   "tables": {
     "aa_models": {
@@ -872,6 +872,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "ci_fix_kind": {
+          "name": "ci_fix_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "ci_stopped": {
           "name": "ci_stopped",
           "type": "text",
@@ -921,9 +928,10 @@
           "name": "batches_ci_fix_idx",
           "columns": [
             "ci_fix_of",
-            "ci_fix_head"
+            "ci_fix_head",
+            "ci_fix_kind"
           ],
-          "isUnique": false,
+          "isUnique": true,
           "where": "ci_fix_of IS NOT NULL AND ci_fix_head IS NOT NULL"
         },
         "batches_one_unfinished": {

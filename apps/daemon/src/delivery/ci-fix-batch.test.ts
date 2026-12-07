@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { mintId, type BatchDto, type WorkstreamDto } from '@10db/contracts';
+import { FixBatchKind, mintId, type BatchDto, type WorkstreamDto } from '@10db/contracts';
 import {
   findOpenByFoldKey,
   getBatch,
@@ -84,7 +84,7 @@ function fixBatchOf(
       baseBranch: root.baseBranch,
       autoMerge: root.autoMerge,
       worktreePath: worktreePathFor(realpathSync(h.worktreeRoot), h.project, `fix-${id}`),
-      ciFix: { of: root.id, head },
+      ciFix: { of: root.id, head, kind: FixBatchKind.Ci },
     });
     patchBatch(w, id, { branch: branchOf(root) });
     for (const [taskId, plan] of plans) insertPlannedWorkstream(w, taskId, plan, id);
