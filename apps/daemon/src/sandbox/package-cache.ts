@@ -11,6 +11,10 @@ import { join } from 'node:path';
  * pnpm runs as the version on PATH, never switching to the one a project's `packageManager` pins: the
  * switch fetches that version into the run's empty cache and first locks a directory in `/tmp` that
  * only a package install may write, so in any other run every pnpm command failed before it started.
+ * pnpm also runs no install of its own before `pnpm run` and `pnpm exec` (`verifyDepsBeforeRun`, on by
+ * default in pnpm 12): only 10db's package install may take pnpm's locks in `/tmp`, so the install
+ * could never run here, and it failed on every command whenever pnpm judged `node_modules` stale, as
+ * it does when the pnpm that installed the copy is older than the one the project pins.
  */
 export function packageCacheEnv(cacheDir: string): Record<string, string> {
   return {
@@ -21,6 +25,7 @@ export function packageCacheEnv(cacheDir: string): Record<string, string> {
     pnpm_config_state_dir: join(cacheDir, 'pnpm-state'),
     pnpm_config_cache_dir: join(cacheDir, 'pnpm-cache'),
     pnpm_config_manage_package_manager_versions: 'false',
+    pnpm_config_verify_deps_before_run: 'false',
     CARGO_HOME: join(cacheDir, 'cargo'),
     UV_CACHE_DIR: join(cacheDir, 'uv'),
     UV_TOOL_DIR: join(cacheDir, 'uv-tools'),
