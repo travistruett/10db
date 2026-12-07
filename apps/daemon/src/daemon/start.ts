@@ -2183,6 +2183,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     // empty), so several such cuts at once are several downloads.
     dependencies: createWorktreeDependencies(worktreeTools),
     generators: createWorktreeGenerators(worktreeTools),
+    // Bound late: the pictures start after delivery is wired, and a daemon may run none.
+    holdCopyCaptures: (batchId, signal) =>
+      pictures?.holdCopy(batchId, signal) ?? Promise.resolve(() => undefined),
     copyTeardown: createCopyTeardown({
       gate: gateRunner,
       clock,

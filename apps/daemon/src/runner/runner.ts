@@ -650,7 +650,7 @@ import {
 } from './next-action';
 import { endedExit, neverStarted, START_WAITS_BEFORE_ASK, startWait } from './start-wait';
 import { readBackThread, type ReadBack } from './read-back';
-import { takesPictures, taskInLocalCopy } from '../pictures';
+import { takesPictures, taskInPicturedCopy } from '../pictures';
 import { checkTaskAnchors } from '../plan-record';
 import {
   buildThreadDigest,
@@ -4943,7 +4943,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       inPass: pass !== null,
       attended: policy.attended,
       pictures:
-        project.appUrl !== null && takesPictures(project, task, [], taskInLocalCopy(db, task.id)),
+        project.appUrl !== null &&
+        takesPictures(project, task, [], taskInPicturedCopy(db, task.id)),
       browser: laneSession !== null && opts.endLaneBrowser !== undefined,
       ...(qaAppCommand === null ? {} : { qaAppCommand }),
       ...(qaBuilderApp === null

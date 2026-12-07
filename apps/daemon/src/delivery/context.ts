@@ -73,6 +73,12 @@ export interface DeliveryContext {
   readonly composeEngine?: ComposeEngine | undefined;
   /** Runs a retiring local copy's pinned teardown command. */
   readonly copyTeardown: CopyTeardown;
+  /**
+   * Holds the pictures of a pull-request copy's tasks while it is torn down, after waiting for those
+   * still owed; answers the release. None holds nothing (delivery tests).
+   */
+  readonly holdCopyCaptures?:
+    ((batchId: BatchId, signal: AbortSignal) => Promise<() => void>) | undefined;
   /** Runs a project's declared migrate command on its dev database after a landing brings migrations. */
   readonly devMigrate: DevMigrate;
   /** The login environment network calls run in (environment/buildNetworkEnv). */

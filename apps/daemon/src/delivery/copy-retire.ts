@@ -145,12 +145,31 @@ async function retirePullRequest(
 ): Promise<'retired' | 'failed'> {
   // Its lanes may still run in a copy whose batch has not finished.
   if (!FINISHED.includes(batch.state)) return 'failed';
-  if (copy.retiredAt === null && !(await runPinnedTeardown(ctx, batch, copy, signal)))
-    return 'failed';
-  const outcome = await retireWorktree(ctx, batch.id);
-  if (outcome.kind === 'kept' || outcome.kind === 'untrusted') return 'failed';
-  await finishPullRequestRetirement(ctx, batch.id);
-  return 'retired';
+  const release = await holdCaptures(ctx, batch.id, copy, signal);
+  try {
+    if (copy.retiredAt === null && !(await runPinnedTeardown(ctx, batch, copy, signal)))
+      return 'failed';
+    const outcome = await retireWorktree(ctx, batch.id);
+    if (outcome.kind === 'kept' || outcome.kind === 'untrusted') return 'failed';
+    await finishPullRequestRetirement(ctx, batch.id);
+    return 'retired';
+  } finally {
+    release();
+  }
+}
+
+/**
+ * Holds a live pull-request copy's pictures so its teardown comes after them and nothing starts its
+ * app again until the release. A retired copy has no app to hold.
+ */
+async function holdCaptures(
+  ctx: DeliveryContext,
+  batchId: BatchId,
+  copy: PullRequestCopy,
+  signal: AbortSignal,
+): Promise<() => void> {
+  const held = copy.retiredAt === null ? ctx.holdCopyCaptures?.(batchId, signal) : undefined;
+  return (await held) ?? (() => undefined);
 }
 
 /** The teardown ref goes on a best effort, and the copy is retired; its branch is the pull request's. */
@@ -183,8 +202,14 @@ export async function finishCopyRetirement(
     const prCopy = getPullRequestCopy(ctx.state.db, batchId);
     if (prCopy === null) return;
     const batch = getBatch(ctx.state.db, batchId);
-    if (prCopy.retiredAt === null && !(await runPinnedTeardown(ctx, batch, prCopy, signal))) return;
-    await finishPullRequestRetirement(ctx, batchId);
+    const release = await holdCaptures(ctx, batchId, prCopy, signal);
+    try {
+      if (prCopy.retiredAt === null && !(await runPinnedTeardown(ctx, batch, prCopy, signal)))
+        return;
+      await finishPullRequestRetirement(ctx, batchId);
+    } finally {
+      release();
+    }
     return;
   }
   await dropBranchAndRef(ctx, batchId);
