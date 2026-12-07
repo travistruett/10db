@@ -1126,7 +1126,7 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     expect(state.write((ctx) => releaseAnsweredHolds(ctx))).toEqual([]);
   });
 
-  it('files a prerequisite once, and a prerequisite of that prerequisite joins one card on the root', async () => {
+  it('files a prerequisite once, and files a prerequisite of that prerequisite with no card too', async () => {
     const root = await seedSession(['api']);
     const other = await seedSession(['api'], undefined, { project: root.project, title: 'Lane B' });
     const proposalCards = () =>
@@ -1160,7 +1160,7 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     expect(attached.json).toMatchObject({ taskId: filedId });
     repeatsTitle = null;
 
-    // The filed task's own lane asks for more: nothing is filed, and its asks share one card on the root.
+    // The filed task's own lane asks for more: that is filed too, with no card, and a rewording attaches.
     const ownLane = state.write((ctx) => {
       // Waiting on it takes the prerequisite out of the Icebox, which a run needs to start.
       moveTask(ctx, link.id, { to: null, after: null, before: null });
@@ -1174,22 +1174,21 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
       'chain-link-3',
       'Recover the failed gate of the owner lane',
     );
-    expect(first.json).toMatchObject({ taskId: null });
-    expect(first.json?.['note']).toContain(getTask(state.db, root.task.id).title);
-    expect(proposalCards()).toHaveLength(1);
+    const furtherId = TaskId.parse(first.json?.['taskId']);
+    expect(first.json?.['note']).toContain(`wait_on_prerequisite with taskId ${furtherId}`);
+    repeatsTitle = getTask(state.db, furtherId).title;
     const second = await prerequisite(
       linkLane,
       'chain-link-4',
       'Resume the owner gate at its last commit',
     );
-    expect(second.json).toMatchObject({ taskId: null });
-    expect(second.json?.['note']).toContain('added yours to the card');
-    expect(proposalCards()).toHaveLength(1);
-    // Four prerequisite proposals in all, and one task filed.
-    expect(listTasks(state.db, root.project.id)).toHaveLength(tasksAtStart + 1);
+    expect(second.json).toMatchObject({ taskId: furtherId });
+    // Four prerequisite proposals in all, two tasks filed and no card.
+    expect(listTasks(state.db, root.project.id)).toHaveLength(tasksAtStart + 2);
+    expect(proposalCards()).toEqual([]);
   });
 
-  it('replays the AMP-144 prerequisites of 2026-12-02 and files at most one task where it filed 15', async () => {
+  it('replays the AMP-144 prerequisites of 2026-12-02 and files two tasks and no card where it filed 15', async () => {
     // The owner lane has the readers committed on its lane branch, unlanded; three lanes need them.
     const owner = await seedSession(['api']);
     const project = owner.project;
@@ -1258,8 +1257,13 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
       });
     });
     const link = await connectSession(ownLane.id);
-    for (const title of [
+    // Its first ask is filed; the judge then reads the rest as that task.
+    const further = await ask(
+      link,
       'Recover the failed managed gate for the existing AMP-144 owner lane',
+    );
+    repeatsTitle = getTask(state.db, TaskId.parse(further.json?.['taskId'])).title;
+    for (const title of [
       'Resume the existing AMP-144 owner gate at 2bcd55ac0',
       'Link this task to the existing owner of the evidence readers lane',
       'Resolve the owner of the evidence readers commit in the 10db task registry',
@@ -1271,12 +1275,12 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
 
     // Fifteen asks, as on the day; the day filed fifteen tasks.
     expect(n).toBe(15);
-    expect(listTasks(state.db, project.id).length - tasksAtStart).toBe(1);
+    expect(listTasks(state.db, project.id).length - tasksAtStart).toBe(2);
     expect(
       listInbox(state.db, { states: [InboxState.Open], projectId: project.id }).filter(
         (i) => i.kind === 'proposal',
       ),
-    ).toHaveLength(1);
+    ).toEqual([]);
   });
 
   it('tells a prerequisite that names the lane branch of a cancelled task so, and files nothing', async () => {

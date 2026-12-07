@@ -67,8 +67,6 @@ export {
   carriesKinds,
   fileProposalByItself,
   planReviewRoute,
-  prerequisiteChainKey,
-  prerequisiteRoot,
   proposalCardBody,
   NEEDS_FILES_REASON,
   proposalOwns,
@@ -77,6 +75,7 @@ export {
   proposalFiling,
   proposalOptions,
   raisedAsCardLine,
+  prerequisiteKinds,
 } from './proposal-task';
 export { joinProposalCard } from './proposal-join';
 export { createParkAnswers } from './park-answer';

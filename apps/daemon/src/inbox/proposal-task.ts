@@ -4,7 +4,6 @@ import {
   clipText,
   ConflictError,
   InvalidError,
-  NotFoundError,
   PROPOSAL_ACCEPT_EFFECTS,
   ProposalAnswer,
   ProposalKind,
@@ -36,7 +35,6 @@ import {
   insertTaskFromProposal,
   proposalSourceTask,
   resolveProposal,
-  type DbReader,
   type WorkstreamRow,
   type WriteContext,
 } from '@10db/db';
@@ -97,39 +95,12 @@ function prerequisiteFirstLine(
 const PREREQUISITE_FIRST_LINE =
   /^Filed by 10db without an Inbox card: ".*" is a prerequisite of the task ".*" \(([^()\s]+)\)\.$/;
 
-/** How many links of a prerequisite chain are followed before the walk gives up on a cycle it can't see. */
-const CHAIN_DEPTH_MAX = 50;
-
 /** The task `task` was auto-filed as a prerequisite of, read from its first line; null for any other task. */
 export function autoFiledPrerequisiteOf(task: Pick<TaskDto, 'description'>): TaskId | null {
   const match = PREREQUISITE_FIRST_LINE.exec(task.description.split('\n', 1)[0] ?? '');
   const id = TaskId.safeParse(match?.[1]);
   return id.success ? id.data : null;
 }
-
-/**
- * The task a chain of auto-filed prerequisites starts from: `task` is a prerequisite 10db filed for it, or
- * for a prerequisite of it. Null when `task` was not auto-filed as one, or the task it was filed for is gone.
- */
-export function prerequisiteRoot(db: DbReader, task: TaskDto): TaskDto | null {
-  const seen = new Set<TaskId>([task.id]);
-  let root: TaskDto | null = null;
-  for (let depth = 0; depth < CHAIN_DEPTH_MAX; depth += 1) {
-    const parent = autoFiledPrerequisiteOf(root ?? task);
-    if (parent === null || seen.has(parent)) break;
-    seen.add(parent);
-    try {
-      root = getTask(db, parent);
-    } catch (error) {
-      if (error instanceof NotFoundError) break;
-      throw error;
-    }
-  }
-  return root;
-}
-
-/** The fold key of the one card a prerequisite chain raises for the builder, by the task it starts from. */
-export const prerequisiteChainKey = (root: TaskId): string => `prerequisite-chain:${root}`;
 
 /**
  * Files a pending new-task proposal to the Icebox without a card and marks it accepted, in the
@@ -183,7 +154,7 @@ export function fileProposalByItself(
   resolveProposal(ctx, proposalId, {
     status: 'accepted',
     rationale: prerequisite
-      ? 'Filed by 10db: a prerequisite of its task, and no kind that needs a card'
+      ? 'Filed by 10db: a prerequisite of its task'
       : 'Filed by 10db: small and no kind that needs a card',
   });
   return { task, again: false };
@@ -315,12 +286,14 @@ export function proposalFiling(proposal: {
   /** Set when the step the lane is in has already filed as many tasks as a step may. */
   readonly stepCapReached?: boolean | undefined;
   /**
-   * Set when the lane says its task can't meet its criteria without this work, inside its goal. A
-   * prerequisite is filed whatever its size; a kind, a risk word, filing off, a batch or the step cap still
-   * send it to a person.
+   * Set when the lane says its task can't meet its criteria without this work, inside its goal. A new
+   * task that is a prerequisite is always filed: a card would stop an unattended task, and what its kinds
+   * guard, the filed task's rigor and review guard.
    */
   readonly prerequisite?: boolean | undefined;
 }): ProposalFiling {
+  if (proposal.prerequisite === true && proposal.kind === ProposalKind.NewTask)
+    return { file: true };
   const asking = askingForCard(proposal.kinds, proposal.known);
   const carries = asking.length === 0 ? null : riskSentence(asking, proposal.known, true);
   const structural = structuralReason(proposal);
@@ -330,7 +303,6 @@ export function proposalFiling(proposal: {
   const named = namedKeys.length === 0 ? null : riskSentence(namedKeys, proposal.known, false);
   // Over the limit only counts when nothing else already sends the proposal to a person.
   const size =
-    proposal.prerequisite !== true &&
     structural === null &&
     named === null &&
     proposal.title.length + proposal.body.length > proposal.limit
@@ -437,6 +409,20 @@ function structuralReason(proposal: {
   if (proposal.joinsRunningBatch === true)
     return 'It asks to join a batch that is already running.';
   return null;
+}
+
+/**
+ * The kinds a prerequisite is filed with: those its lane declared, and those its words name that the lane
+ * left off. No card stops it, so its kinds are what raise its rigor and its review.
+ */
+export function prerequisiteKinds(proposal: {
+  readonly title: string;
+  readonly body: string;
+  readonly kinds?: readonly string[] | undefined;
+  readonly known: readonly KnownKind[];
+}): TaskKind[] {
+  const keys = [...(proposal.kinds ?? []), ...undeclaredRisksNamed(proposal)];
+  return withKindsNamed([], [...new Set(keys)], proposal.known, 'agent');
 }
 
 /** The risks the proposal's text names, for kinds that ask for a card, that its lane did not declare, once each. */

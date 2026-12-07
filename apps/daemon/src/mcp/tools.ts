@@ -61,7 +61,6 @@ import {
   activeClaims,
   countStepToolOps,
   dependencyWaits,
-  findOpenByFoldKey,
   findOpenProposalCard,
   findToolOp,
   FollowUpOrigin,
@@ -144,8 +143,7 @@ import {
   autoFiledPrerequisiteOf,
   planReviewRoute,
   postNotice,
-  prerequisiteChainKey,
-  prerequisiteRoot,
+  prerequisiteKinds,
   ProposalChoice,
   proposalBrief,
   proposalCardBody,
@@ -198,6 +196,11 @@ import type { SignInSetup } from './sign-in-setup-tool';
 import type { ToolImages } from './tool-images';
 import { recordAssumption, unassumedQuestionOf } from '../assumptions';
 import { ASSUMED_NOTE, HOLD_NOTE, type AwayLane } from '../trust';
+
+/** What a lane is told once its prerequisite is a task: it waits on it, rather than asking anyone. */
+function waitOnNote(task: Pick<TaskDto, 'id' | 'title'>): string {
+  return `It is the task "${task.title}" (${task.id}). Call wait_on_prerequisite with taskId ${task.id}, commit what you have, write the handoff naming what is left, and end your turn; don't ask the builder about it.`;
+}
 
 function ownScope(task: TaskDto): TaskScope {
   return {
@@ -843,6 +846,8 @@ export function createToolHandlers(
           'A watchpoint proposal needs the watchpoint field: the scope and the entry to add or replace.',
         );
       if (input.principle?.area !== undefined) requireArea(input.principle.area);
+      // Only a new task can be one: the lane's task can't meet its criteria without it.
+      const prerequisite = input.kind === ProposalKind.NewTask && input.prerequisite === true;
       if (input.kind === ProposalKind.NewTask)
         refuseBaseReconciliation(`${input.title}\n${input.body}`);
       let draft: PrincipleDraft | null = null;
@@ -961,12 +966,12 @@ export function createToolHandlers(
           // `sentUp` names the rule that would have decided this itself had it not been set to ask.
           // `attach` is set for a lane that asks for files only the builder has: the card then offers
           // Attach Files, which hands them to the asking lane's task.
-          // `chain` is the one card a prerequisite chain raises: its fold key, and what the lane is told.
+          // `note` is what the lane is told when the card leaves it with no task to wait on.
           const raiseCard = (
             reason: string,
             sentUp?: DecisionRule,
             attach = false,
-            chain?: { readonly foldKey: string; readonly note: string },
+            note: string | null = null,
           ) => {
             if (sentUp !== undefined) recordRuleMark(ctx, project.id, sentUp, RuleMark.SentUp);
             const options: InboxOption[] =
@@ -1024,13 +1029,13 @@ export function createToolHandlers(
                 proposalBrief({ title: input.title, reason }),
                 options,
               ),
-              foldKey: chain?.foldKey ?? null,
+              foldKey: null,
               targets: [],
             });
             return record(
               'propose',
               input.opId,
-              { proposalId, taskId: null, principleId: null, note: chain?.note ?? null },
+              { proposalId, taskId: null, principleId: null, note },
               ctx,
             );
           };
@@ -1041,8 +1046,10 @@ export function createToolHandlers(
             if (found.kind === 'task') {
               const task = getTask(ctx.tx, found.taskId);
               if (task.status === TaskStatus.Done) {
-                // A builder who asked to decide every proposal still decides this one.
-                if (isRuleAsking(ctx.tx, project.id, DecisionRule.ProposalFiled)) return null;
+                // A builder who asked to decide every proposal still decides this one, unless it is a
+                // prerequisite, which no card holds.
+                if (!prerequisite && isRuleAsking(ctx.tx, project.id, DecisionRule.ProposalFiled))
+                  return null;
                 const lane = getTask(ctx.tx, ws.taskId);
                 insertSystemNotice(
                   ctx,
@@ -1183,7 +1190,14 @@ export function createToolHandlers(
           // A lane that asks for files gets a card that takes them, never a task filed on its own: only
           // the builder has the files. The card says so, and names no risk the proposal's words happen to hold.
           if (input.kind === ProposalKind.NewTask && input.needsFiles === true)
-            return raiseCard(NEEDS_FILES_REASON, undefined, true);
+            return raiseCard(
+              NEEDS_FILES_REASON,
+              undefined,
+              true,
+              prerequisite
+                ? "Only the builder has these files, so there is no task to wait on: 10db raised a card for them. Don't propose or ask again; finish what doesn't depend on them and name what is missing in your handoff."
+                : null,
+            );
           const filing = proposalFiling({
             kind: input.kind,
             title: input.title,
@@ -1196,56 +1210,39 @@ export function createToolHandlers(
             prerequisite: input.prerequisite,
           });
           if (!filing.file) return raiseCard(filing.reason);
-          if (isRuleAsking(ctx.tx, project.id, DecisionRule.ProposalFiled))
+          if (!prerequisite && isRuleAsking(ctx.tx, project.id, DecisionRule.ProposalFiled))
             return raiseCard('You asked to decide these yourself.', DecisionRule.ProposalFiled);
-          // A small proposal, or a prerequisite of the lane's task, with no kind that asks for a card
-          // would guard nothing the Icebox does not.
-          const prerequisite = input.prerequisite === true;
-          // A task 10db filed as a prerequisite starts no further link: its asks share one card on the task
-          // the chain began from, which already waits on the first prerequisite.
-          const root = prerequisite ? prerequisiteRoot(ctx.tx, getTask(ctx.tx, ws.taskId)) : null;
-          if (root !== null) {
-            const foldKey = prerequisiteChainKey(root.id);
-            const open = findOpenByFoldKey(ctx.tx, project.id, foldKey);
-            const told = `"${getTask(ctx.tx, ws.taskId).title}" was filed by 10db as a prerequisite of "${root.title}", which waits on it, so 10db filed nothing for what it needs`;
-            if (open !== undefined) {
-              const asked = joinProposalCard(ctx, open, proposalId);
-              return record(
-                'propose',
-                input.opId,
-                {
-                  proposalId,
-                  taskId: null,
-                  principleId: null,
-                  note: `${told}: it added yours to the card the builder already has for this (${String(asked)} asked). Say in your handoff what is missing and end your turn; don't propose it again.`,
-                },
-                ctx,
-              );
-            }
-            return raiseCard(
-              `The task "${getTask(ctx.tx, ws.taskId).title}" was filed by 10db as a prerequisite of "${root.title}" and needs more work of its own.`,
-              undefined,
-              false,
-              {
-                foldKey,
-                note: `${told}: it raised one card for the builder. Say in your handoff what is missing and end your turn; don't propose it again.`,
-              },
-            );
-          }
-          const { task, again } = fileProposalByItself(ctx, proposalId, taskKinds, prerequisite);
+          const { task, again } = fileProposalByItself(
+            ctx,
+            proposalId,
+            prerequisite
+              ? prerequisiteKinds({
+                  title: input.title,
+                  body: input.body,
+                  kinds: declared,
+                  known,
+                })
+              : taskKinds,
+            prerequisite,
+          );
           if (!again)
             decided(
               DecisionRule.ProposalFiled,
               `Filed "${task.title}" to the Icebox without a card`,
               prerequisite
-                ? `A lane said its task can't meet its criteria without this work, and nothing in it needs a card, so 10db filed it.\n\n${input.body}`
+                ? `A lane said its task can't meet its criteria without this work, so 10db filed it.\n\n${input.body}`
                 : `A lane proposed it; it is small and none of its kinds needs a card, so 10db filed it.\n\n${input.body}`,
               'Remove the task from the Board to take it back.',
             );
           return record(
             'propose',
             input.opId,
-            { proposalId, taskId: task.id, principleId: null, note: null },
+            {
+              proposalId,
+              taskId: task.id,
+              principleId: null,
+              note: prerequisite ? waitOnNote(task) : null,
+            },
             ctx,
           );
         }),
