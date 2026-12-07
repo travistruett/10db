@@ -276,6 +276,16 @@ export const McpToolInputs = {
       .describe(
         "True when the choice can't be undone or needs access this lane doesn't have: the lane goes ahead with nothing, finishes what doesn't depend on it, commits and calls report_blocked",
       ),
+    prerequisite: z
+      .object({
+        option: z.string().min(1).describe('The label of the option that files the task'),
+        title: Title,
+        description: z.string().min(1).max(4000),
+      })
+      .optional()
+      .describe(
+        'In a task nobody is watching: the task one of your options creates, as a prerequisite of yours. Choosing that option files it and makes your task depend on it. To need a prerequisite without asking, call propose with prerequisite: true instead',
+      ),
   }),
   record_decision: z.object({
     opId: OpId,
@@ -293,7 +303,8 @@ export const McpToolInputs = {
     /**
      * The keys of the kinds the proposed work has (security, auth, migration, dependency, ui, docs, or one
      * the builder made). A small new-task proposal whose kinds need no card is filed to the Icebox without
-     * one; a kind that asks for a card always raises it. A key no kind has is ignored.
+     * one; a kind that asks for a card raises it, except on a prerequisite, whose kinds set the filed
+     * task's rigor and review instead. A key no kind has is ignored.
      */
     kinds: z.array(HyphenatedKey).optional(),
     /**
@@ -314,7 +325,7 @@ export const McpToolInputs = {
       .boolean()
       .optional()
       .describe(
-        "For a new task: true when your task can't meet its acceptance criteria without this work and it adds nothing your task's goal didn't ask for. 10db files it once, whatever its size, unless a kind or risk needs a card. Then call wait_on_prerequisite with the taskId of the answer, so your run waits for it instead of handing off in a loop.",
+        "For a new task: true when your task can't meet its acceptance criteria without this work and it adds nothing your task's goal didn't ask for. 10db files it once with no card, whatever its size or kinds, or answers with the open task it repeats. Then call wait_on_prerequisite with the taskId of the answer, so your run waits for it instead of handing off in a loop.",
       ),
     costs: z
       .string()

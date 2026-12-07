@@ -1,7 +1,8 @@
-import { getWorkstream, listEventsAfter, listSessions } from '@10db/db';
+import { getWorkstream, insertTask, listEventsAfter, listSessions } from '@10db/db';
 import { afterEach, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import { handoffArgs } from '../../test/fixtures';
+import type { FakeScriptBook } from '../sessions';
 
 // A step whose sessions only read and hand off on their context, changing nothing, is given room once and
 // then stopped: the read-only loop that two 12-05 runs spent six minutes in.
@@ -74,4 +75,38 @@ it('raises the line once after three context hand-offs that add nothing to an ea
       'context at 50%',
       'context at 90%',
     ]);
+});
+
+it('parks a step on the prerequisite it waits on after three hand-offs that changed nothing, instead of failing it', async () => {
+  const script: FakeScriptBook['Alpha'] = [
+    readsAndHandsOff(1),
+    readsAndHandsOff(2),
+    readsAndHandsOff(3),
+  ];
+  engine = await createTestEngine({ Alpha: script });
+  const { task, workstream } = engine.addTask('Alpha');
+  const prerequisite = engine.state.write((ctx) =>
+    insertTask(ctx, task.projectId, {
+      title: 'Make the account link open its account',
+      acceptanceCriteria: ['x'],
+      areas: ['api'],
+    }),
+  );
+  script.push([
+    reading(10),
+    {
+      do: 'mcp',
+      tool: 'wait_on_prerequisite',
+      args: { opId: 'op-loop-wait', taskId: prerequisite.id, why: 'The link does not navigate' },
+    },
+    handOff('op-loop-4'),
+    turn,
+  ]);
+  engine.launch(workstream.id);
+  await engine.runner.idle();
+
+  const row = getWorkstream(engine.store.db, workstream.id);
+  expect.soft(row.failureKind).toBeNull();
+  expect.soft(row.state).toBe('QUEUED');
+  expect.soft(listSessions(engine.store.db, workstream.id)).toHaveLength(4);
 });
