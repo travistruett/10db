@@ -1,0 +1,52 @@
+name: ci-rerun
+
+# Runs the failed jobs of one ci run on main again, once. ci.yml's rerun-e2e job starts it when only
+# the e2e jobs failed: a run can't be rerun while it is in progress, and that job is part of it.
+# A green rerun turns the run's conclusion to success, which is what install-app.sh reads
+# (decisions/2026-12-07-main-reruns-failed-e2e-once.md).
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: The ci run on main whose failed jobs run again
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  rerun:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "run_id must be a number"; exit 1; }
+          # The run may still be finishing. The job's timeout bounds the wait, failed reads included.
+          while :; do
+            if facts="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" \
+              --jq '"\(.path) \(.event) \(.head_branch) \(.run_attempt) \(.status) \(.conclusion)"')"; then
+              read -r path event branch attempt status conclusion <<< "$facts"
+              if [ "${path%%@*}" != .github/workflows/ci.yml ] || [ "$event" != push ] || [ "$branch" != main ]; then
+                echo "Run $RUN_ID is not ci on a push to main"
+                exit 1
+              fi
+              if [ "$attempt" != 1 ]; then
+                echo "Run $RUN_ID has been rerun already"
+                exit 0
+              fi
+              [ "$status" != completed ] || break
+            fi
+            sleep 10
+          done
+          if [ "$conclusion" != failure ]; then
+            echo "Run $RUN_ID ended in $conclusion; nothing to rerun"
+            exit 0
+          fi
+          gh run rerun "$RUN_ID" --failed

@@ -21,4 +21,4 @@ loaded later, and a brief, a nudge or a guard refusal can name any of them
 A model Codex's catalog does not list (a DeepSeek or Qwen model on OpenRouter) gets every tool in full. That
 lane works as before and lacks the saving; a follow-up task covers it.
 
-The measurement is under "Each provider" in `docs/architecture/research/2026-11-29-lane-starting-context.md`.
+The measurement is under "Each provider" in `~/Agents/notes/10db/research/2026-11-29-lane-starting-context.md`.

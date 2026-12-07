@@ -28,7 +28,7 @@ holds (`GET /admission`, one line per hold, in the order load, disk, lane cap):
 
 ## Why
 
-The build-process audit (`docs/architecture/research/2026-11-14-build-process-audit.md` §3.7, §7) found the Mac
+The build-process audit (`~/Agents/notes/10db/research/2026-11-14-build-process-audit.md` §3.7, §7) found the Mac
 queueing for the CPU at loads far below 4× the cores (a load of 40 on a 10-core Mac): tests and gates time out
 long before then, and those failures read as the batch's. Twice the cores held for minutes is already a Mac whose
 gates queue. The clear level sits below the start level so a load near 2× does not flap the hold at every

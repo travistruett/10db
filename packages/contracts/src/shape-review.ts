@@ -8,7 +8,7 @@ import {
   ShapeFindingState,
 } from './shape';
 
-// Shape spec docs/superpowers/specs/2026-11-02-10db-brainstorm-chat-design.md §7. What the screen
+// Shape spec ~/Agents/notes/10db/specs/2026-11-02-10db-brainstorm-chat-design.md §7. What the screen
 // reads of ceremony, reviewers' findings and the implementer rehearsal, and the project's one-way paths.
 
 const Timestamp = z.iso.datetime();

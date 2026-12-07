@@ -5,7 +5,7 @@ import { DeniedBy, InvalidError, Provider, type ProjectDto, type ProjectId } fro
 import { getProject, listPermissionRules, listProjects } from '@10db/db';
 import { allCheckouts, projectAtCheckout } from '../delivery';
 import { trustSwitchesFor, warnInvalidTrust } from '../permissions';
-import { sessionConfigDir, type AwsCredentialsExporter } from '../environment';
+import { HARNESS_TRAITS, sessionConfigDir, type AwsCredentialsExporter } from '../environment';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
 import type { ProtectedPath } from '../guard';
@@ -306,6 +306,35 @@ export function createTakeoverPreparer(
   };
 }
 
+/**
+ * What a Plan session does when no lane sandbox could be built for it, by the harness's `planWithoutLaneSandbox`.
+ * 'deny_all_tools' and 'own_read_only' start with no sandbox: the deny-all permission check (Claude) or the
+ * harness's own read-only permissions (Codex) keep it from running a command. 'refuse' stops the start here.
+ */
+function withoutLaneSandbox(harness: Provider): void {
+  switch (HARNESS_TRAITS[harness].planWithoutLaneSandbox) {
+    case 'deny_all_tools':
+    case 'own_read_only':
+      return;
+    case 'refuse':
+      throw new InvalidError('This session needs the sandbox, which this Mac has none of.');
+  }
+}
+
+/**
+ * Whether a Full access chat's calls go to the permission broker with the builder's setup left to the agent
+ * (Claude Code reads its own), or the setup is relayed and the sandbox's own check judges the calls (Codex). A new
+ * harness decides which: relay is also `input.relay` for a Claude session on a folder that isn't the builder's.
+ */
+function brokersCalls(harness: Provider): boolean {
+  switch (harness) {
+    case Provider.Claude:
+      return true;
+    case Provider.Codex:
+      return false;
+  }
+}
+
 export function createShapePreparer(
   deps: SessionReadDeps,
 ): (input: ShapePrepareInput) => Promise<ShapePrepared> {
@@ -343,10 +372,11 @@ export function createShapePreparer(
         ...(input.planFiles === undefined ? {} : { planFiles: input.planFiles }),
         // The agent that runs the session, and a ChatGPT session's temp root, as its lane's would be.
         provider: input.harness,
-        ...(input.harness === Provider.Codex ? { tempRoot: deps.codexLaneTempRoot } : {}),
+        ...(HARNESS_TRAITS[input.harness].ownTempRoot ? { tempRoot: deps.codexLaneTempRoot } : {}),
       });
     } catch (error) {
       logger.warn({ err: error, projectId: project.id }, 'a Plan sandbox could not be built');
+      withoutLaneSandbox(input.harness);
       return {
         sandbox: null,
         projectMcpServers: {},
@@ -517,7 +547,7 @@ export function createFullAccessPreparer(
   const relayed = laneSandbox === null ? null : createShapePreparer({ ...deps, laneSandbox });
   const nothing = (): Promise<void> => Promise.resolve();
   return async (input) => {
-    const claude = input.harness === Provider.Claude;
+    const brokered = brokersCalls(input.harness);
     let base: ShapePrepared | null = null;
     let relayNote: string | null = null;
     if (input.relay && relayed !== null) {
@@ -548,7 +578,7 @@ export function createFullAccessPreparer(
     );
     return {
       sandbox: null,
-      projectMcpServers: claude ? {} : (base?.projectMcpServers ?? {}),
+      projectMcpServers: brokered ? {} : (base?.projectMcpServers ?? {}),
       yourMcpServers: base?.yourMcpServers ?? {},
       claudeConnectors: base?.claudeConnectors ?? false,
       claudeConnectorsOff: base?.claudeConnectorsOff ?? [],
@@ -556,7 +586,7 @@ export function createFullAccessPreparer(
       credentialsExpireAt: base?.credentialsExpireAt ?? null,
       instructions: base?.instructions ?? null,
       setup: base?.setup ?? EMPTY_SETUP,
-      canUseTool: claude || base === null ? broker : (req) => base.canUseTool(req),
+      canUseTool: brokered || base === null ? broker : (req) => base.canUseTool(req),
       trackProcesses: () => undefined,
       markOwn: () => undefined,
       endJobs: nothing,
@@ -603,9 +633,9 @@ export function createReporterPreparer(
         mcpServers: {},
         readOnly: true,
         provider: input.harness,
-        ...(input.harness === Provider.Codex ? { tempRoot: deps.codexLaneTempRoot } : {}),
+        ...(HARNESS_TRAITS[input.harness].ownTempRoot ? { tempRoot: deps.codexLaneTempRoot } : {}),
       });
-    else if (input.harness === Provider.Codex)
+    else if (!HARNESS_TRAITS[input.harness].toollessRunsUnsandboxed)
       throw new InvalidError('A ChatGPT session needs the sandbox, which this Mac has none of.');
     const sandboxed = session;
     let tracked = false;

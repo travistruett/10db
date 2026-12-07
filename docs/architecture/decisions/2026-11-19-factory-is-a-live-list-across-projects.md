@@ -1,7 +1,7 @@
 # Factory is one live list of every project's runs, by what they need
 
 - **Date:** 2026-11-19
-- **Amends:** `docs/superpowers/specs/2026-10-29-10db-goals-design.md` §2 ("Factory: goals running") and §8
+- **Amends:** `~/Agents/notes/10db/specs/2026-10-29-10db-goals-design.md` §2 ("Factory: goals running") and §8
 
 ## Decision
 

@@ -31,6 +31,7 @@ import {
   type TaskDto,
   Verdict,
 } from '@10db/contracts';
+import { HARNESS_TRAITS } from '../environment';
 import { quotedWords, renderDecisionIndex, renderDecisions, renderRules } from '../knowledge';
 import type { BandLines } from '../runner';
 import { coreBudgetRule, isOutsideCopy } from '../sandbox';
@@ -554,7 +555,7 @@ const HAND_OFF_RULE =
 
 /** A Codex model that has finished its work reaches for write_handoff as a way to say so. */
 const CODEX_HAND_OFF_RULE =
-  'Ending your turn is how you finish a step: when the work is done and committed, end your turn without calling write_handoff. Never call write_handoff to finish a step. Call it only when 10db asks you to hand off, or when you must stop with work left, which you name under progress.notDone; then finish your current step, call write_handoff, and end your turn.';
+  "Ending your turn is how you finish a step: when the work is done and committed, end your turn without calling write_handoff. Call write_handoff only when 10db asks you to hand off; then finish your current step, call it, and end your turn. 10db refuses a handoff it did not ask for, so never stop to checkpoint, to report progress or because a command failed: keep working until the step is done. When the step can't go on, call wait_on_prerequisite (another task's work must land first) or report_blocked (it needs the builder), not write_handoff.";
 
 /** The lines a Codex lane reads in its own words, by the line Claude's briefing has. */
 const CODEX_RULES: ReadonlyMap<string, string> = new Map([
@@ -599,6 +600,13 @@ const DEPS_RULE =
   'To add or change a dependency, edit the package.json with an exact version (no ^, ~ or range), then call install_dependencies: 10db resolves it, writes pnpm-lock.yaml and installs, outside your sandbox. Never run pnpm add or pnpm install yourself, which your sandbox cannot do and which can leave the copy’s node_modules broken. Commit the manifests and the lockfile afterwards.';
 
 /**
+ * A lane's sandbox can't merge, so one that needs what landed on its base is told the tool that does;
+ * otherwise it asks the builder to merge and waits.
+ */
+const BASE_RULE =
+  'When you need work that landed on the base after your copy was cut (a CI fix, a prerequisite, a changed API), call mcp__10db__merge_base: 10db merges the base into your copy and answers merged, up to date or the conflicted files for you to resolve. Never run git merge or pull, and never ask the builder to merge it.';
+
+/**
  * The rule bullets an indexed brief leaves out, because a tool's refusal already says what to do
  * instead. A Codex lane keeps them: no check yet shows that Codex hands a hook's deny reason to the model.
  */
@@ -608,6 +616,7 @@ const RULES = [
   CLAIMS_RULE,
   COMMIT_ONLY_RULE,
   DEPS_RULE,
+  BASE_RULE,
   'Before you end your turn, commit every change in your claims through mcp__10db__commit. A step that ends with changes uncommitted is sent back to you, and no gate runs on it.',
   'When a decision is not yours to make, ask with ask_human (or your question tool). Record routine engineering decisions with record_decision.',
   'If you depart from the plan or a principle, call report_deviation with your reason.',
@@ -652,7 +661,9 @@ const CODEX_IMAGE_SENTENCE =
   " If a screenshot's image doesn't show, open its path with view_image.";
 
 const browserRule = (provider: Provider | undefined): string =>
-  provider === Provider.Codex ? BROWSER_RULE + CODEX_IMAGE_SENTENCE : BROWSER_RULE;
+  provider !== undefined && HARNESS_TRAITS[provider].picturesAsFiles
+    ? BROWSER_RULE + CODEX_IMAGE_SENTENCE
+    : BROWSER_RULE;
 
 /** Told to a session whose pages 10db pictures for the builder (Workbench spec §10 "Which pages"). */
 const PICTURES_RULE =
@@ -736,6 +747,16 @@ function sandboxRulesFor(provider: Provider, setup: SetupLines): readonly string
         }),
         setup,
       );
+  }
+}
+
+/** A note naming the harness's own tools, for the harness whose tool names the briefing's rules don't use. */
+function toolNamesNote(provider: Provider): string | null {
+  switch (provider) {
+    case Provider.Claude:
+      return null;
+    case Provider.Codex:
+      return CODEX_TOOL_NAMES;
   }
 }
 
@@ -919,7 +940,8 @@ function planBlock(plan: ContextPack['plan'], brief: LaneBrief): string[] {
 
 /** The rule bullets as the brief carries them: an indexed Claude brief leaves out those a refusal covers. */
 function briefRules(rules: readonly string[], brief: LaneBrief, provider: Provider): string[] {
-  if (brief !== LaneBrief.Index || provider !== Provider.Claude) return [...rules];
+  if (brief !== LaneBrief.Index || !HARNESS_TRAITS[provider].refusalsExplainRules)
+    return [...rules];
   return rules.filter((rule) => !REFUSAL_COVERED_RULES.has(rule));
 }
 
@@ -1351,12 +1373,13 @@ function stepSection(input: PromptInput): string[] {
     lines.push(
       `Skills for this step, each used only when it says it applies: ${step.skills.join(', ')}.`,
     );
-  const codex = input.provider === Provider.Codex;
-  // A Codex session has no plugin, so the skills it names are in the briefing itself.
-  if (codex) for (const body of step.skillBodies ?? []) lines.push('', body);
+  // A session with no plugin has the skills it names in the briefing itself.
+  if (HARNESS_TRAITS[input.provider].skills === 'inline')
+    for (const body of step.skillBodies ?? []) lines.push('', body);
   if (step.instructions) lines.push('', `How you work:\n${step.instructions}`);
   if (step.plansFirst === true) lines.push('', PLAN_FIRST);
-  if (codex) lines.push('', CODEX_TOOL_NAMES);
+  const toolNames = toolNamesNote(input.provider);
+  if (toolNames !== null) lines.push('', toolNames);
   if (input.priorResults.length > 0) {
     lines.push('', 'Earlier steps:');
     for (const prior of input.priorResults) {

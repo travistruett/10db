@@ -4,7 +4,7 @@
 
 ## Decision
 
-The gate command is optional (`docs/superpowers/specs/2026-10-28-10db-first-run-design.md`, F5 and F6).
+The gate command is optional (`~/Agents/notes/10db/specs/2026-10-28-10db-first-run-design.md`, F5 and F6).
 A project with none runs its steps as before, but a task whose last step finishes is not verified by a
 program: its workstream goes `RUNNING → VERIFYING → WAITING_HUMAN` with `nextAction.kind = 'builder_review'`,
 no session and no lease, and a targeted Inbox card of the new kind `check` ("Ready for you to check") that

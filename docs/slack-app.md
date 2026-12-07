@@ -1,8 +1,8 @@
 # Setting up Slack for stakeholder questions
 
-**Status:** built (`docs/superpowers/specs/2026-11-11-10db-stakeholder-questions-design.md`). Settings ›
+**Status:** built (`~/Agents/notes/10db/specs/2026-11-11-10db-stakeholder-questions-design.md`). Settings ›
 People in 10db walks you through these steps and copies the manifest for you. The research behind each
-choice, with sources, is `docs/architecture/research/slack-stakeholder-questions.md`.
+choice, with sources, is `~/Agents/notes/10db/research/slack-stakeholder-questions.md`.
 
 10db asks a stakeholder in Slack through a small Slack app that you make in your own workspace from a
 manifest. It is never published or distributed: it lives only in that workspace, posts as "10db" in a direct
@@ -180,7 +180,7 @@ step 11's `reactions.get` lists `white_check_mark` with your user id. Write down
 replies it already fetches, and if not, it asks `reactions.get` for it. If step 3 or 8 says `channel_not_found`
 or `missing_scope`, or a DM won't let you type, write down the exact error: it decides how 10db sets the app
 up. Paste the answers, with the token and ids removed, at the end of
-`docs/architecture/research/slack-stakeholder-questions.md` before the build starts.
+`~/Agents/notes/10db/research/slack-stakeholder-questions.md` before the build starts.
 
 ## 4. In 10db (once built)
 

@@ -1490,7 +1490,17 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
         h.teammatePush('main', 'pnpm-lock.yaml', 'a\nc\nz\n');
         const before = state(pathOf(batch));
         const asked = await createBaseUpdates(h.ctx).beforeGate(batch.id, signal, inSession);
-        expect(asked.kind).toBe('not_merged');
+        expect(asked).toMatchObject({
+          kind: 'not_merged',
+          held: {
+            unmarkable: [
+              {
+                path: 'pnpm-lock.yaml',
+                reason: "pnpm's lockfile is made by pnpm, not merged by line",
+              },
+            ],
+          },
+        });
         expect(state(pathOf(batch))).toEqual(before);
         expect(h.only(getBatch(h.store.db, batch.id).notices).line).toBe(
           'Conflicts with main: pnpm-lock.yaml',

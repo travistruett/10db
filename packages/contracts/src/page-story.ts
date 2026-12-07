@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-// Spec docs/superpowers/specs/2026-11-30-10db-pictures-that-show-the-change-design.md §4: a lane's
+// Spec ~/Agents/notes/10db/specs/2026-11-30-10db-pictures-that-show-the-change-design.md §4: a lane's
 // story of steps on a changed page, rehearsed when reported and replayed as a GIF when the task is done.
 
 const Timestamp = z.iso.datetime();

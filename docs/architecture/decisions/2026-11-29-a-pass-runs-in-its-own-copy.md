@@ -9,12 +9,12 @@
   (a pass is no holder of Your folder), `decisions/2026-11-09-abandon-pass-puts-unsigned-pages-back.md` and
   `decisions/2026-11-14-abandon-pass-deletes-unsigned-pages-work.md` (nothing is put back into Your folder),
   `decisions/2026-11-10-a-pass-gates-what-its-pull-request-holds.md` (the gate in Your folder at the close becomes
-  the gate in the copy), and `docs/superpowers/specs/2026-11-24-10db-local-copy-landing-design.md` §4 (a pass's
+  the gate in the copy), and `~/Agents/notes/10db/specs/2026-11-24-10db-local-copy-landing-design.md` §4 (a pass's
   batch carries a copy id read from the pass, not a journal row)
 
 ## Decision
 
-Spec: `docs/superpowers/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design.md` §3, §4, §6, §9.
+Spec: `~/Agents/notes/10db/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design.md` §3, §4, §6, §9.
 
 - A pass's batch has a worktree, cut with the worktree code Board copies use (`cutWorktree`'s steps,
   `seedAndInstall` with the lockfile's template), on the pass branch, at `origin/<base>` for a pull request

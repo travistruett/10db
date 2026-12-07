@@ -50,7 +50,7 @@ import type { DbReader, WriteContext } from './store';
 import { getTask } from './tasks';
 import { taskItemOf, taskMessageOf } from './transcript-kinds';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §4.3, §6.3, §11. A task's
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §4.3, §6.3, §11. A task's
 // thread as rows: its conversation's items (decision
 // 2026-11-13-one-conversation-store-keeps-ids-and-orders-by-seq.md), in `seq` order. The daemon keeps
 // a picture's bytes on disk before it calls these; they keep the rows.

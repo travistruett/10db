@@ -1,7 +1,7 @@
 # apps/desktop/src/shell
 
 The window's frame and the parts every view shares. Design: `DESIGN.md` (Navigation, Page header, Surfaces,
-Drawers), spec `docs/superpowers/specs/2026-11-17-10db-app-shell-design.md`.
+Drawers), spec `~/Agents/notes/10db/specs/2026-11-17-10db-app-shell-design.md`.
 
 - `ShowAllFold` (`show-all-fold.tsx`) is every Show All: long text cut at `maxHeight`, folded only when it would
   hide about three lines or more, so text a little past the cut shows whole and Show All always reveals something.

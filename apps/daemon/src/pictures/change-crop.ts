@@ -1,6 +1,6 @@
 import type { Cluster } from './picture-diff';
 
-// What part of a changed page its image shows (spec docs/superpowers/specs/2026-11-30-10db-pictures-that-show-the-change-design.md
+// What part of a changed page its image shows (spec ~/Agents/notes/10db/specs/2026-11-30-10db-pictures-that-show-the-change-design.md
 // §3.1): the changed clusters' box with room round it, or, when the change is spread over most of the page or far
 // apart, the viewport's worth where it starts or the whole page.
 

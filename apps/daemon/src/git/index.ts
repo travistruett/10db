@@ -50,6 +50,7 @@ export {
   type LandedPaths,
   type ResolvedConflict,
   type SwitchBack,
+  type UnresolvedConflict,
 } from './git';
 export { GitNetworkError, GitNetworkFailure, type NetworkCall } from './network';
 export { SecretHandling, secretRefusal } from './secret-paths';

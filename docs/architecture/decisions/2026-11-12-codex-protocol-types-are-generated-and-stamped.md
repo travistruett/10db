@@ -41,7 +41,7 @@
   folder, without the binary.
 - Validating with `z.fromJSONSchema` at runtime was turned down: it is strict on objects, so a field a newer
   Codex adds would break a session, and it gives no static types (research T2 in
-  `docs/architecture/research/2026-11-11-sessions-research.md`).
+  `~/Agents/notes/10db/research/2026-11-11-sessions-research.md`).
 - codex-acp was turned down: it loses receipts and adds a second pin (research T2).
 - The type test runs from the generated type to the runtime input, not from the runtime output to the
   generated type. That is the direction a tolerant reader needs. The other direction fails on every field 10db

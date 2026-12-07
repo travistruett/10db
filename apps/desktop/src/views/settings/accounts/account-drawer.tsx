@@ -114,8 +114,8 @@ function AccountDrawerBody({
             <Title order={4}>Settings</Title>
             <EditAccountForm account={account} />
           </Stack>
+          {/* The button says what it does, so the section has no heading of its own. */}
           <Stack gap="xs">
-            <Title order={4}>Archive</Title>
             <ArchiveAccount
               account={account}
               confirming={confirmingArchive}
@@ -168,7 +168,8 @@ export function AccountDrawer({
       opened={opened}
       onClose={onClose}
       label={name}
-      title={name}
+      // The title is the label alone: the identity is in the table's row and the drawer's sign-in.
+      title={account?.label ?? 'Account'}
       {...(account ? { showing: account.id } : {})}
     >
       {account ? (

@@ -5,7 +5,7 @@
 
 ## Decision
 
-Design: `docs/superpowers/specs/2026-11-21-10db-accounts-harnesses-and-sign-ins-design.md`, "Decisions on any API
+Design: `~/Agents/notes/10db/specs/2026-11-21-10db-accounts-harnesses-and-sign-ins-design.md`, "Decisions on any API
 account".
 
 - `JudgeConfig.accountId` may name an OpenRouter, Anthropic API key or Bedrock account

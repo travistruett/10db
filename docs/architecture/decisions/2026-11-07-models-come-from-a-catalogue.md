@@ -9,7 +9,7 @@
 ## Decision
 
 10db knows which models exist and what each is for from a catalogue, not from a table in the source or a map the builder
-fills in. The design is `docs/superpowers/specs/2026-11-06-10db-model-catalogue-design.md`; this records what was built
+fills in. The design is `~/Agents/notes/10db/specs/2026-11-06-10db-model-catalogue-design.md`; this records what was built
 and the points where the build settled a question.
 
 - **Sources.** The models come from models.dev (`apps/daemon/src/catalogue/`) and from each account's own list (what its

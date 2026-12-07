@@ -385,7 +385,13 @@ import {
   readStepLog,
   waitForUnownedFix,
   withLoggedCrash,
+<<<<<<< 5b9b8de63006790defd0227b12bb8e01ac103572
   type BaseHeld,
+||||||| 78005fd82
+=======
+  heldFiles,
+  type BaseHeld,
+>>>>>>> 1a400e52ff16e76d0e71341b9567a0740bb2d244
   type BaseUpdate,
   type BaseUpdates,
   type BatchStarter,
@@ -405,6 +411,7 @@ import {
   type Launcher,
   type SessionLaunch,
   accountAgentOf,
+  HARNESS_TRAITS,
 } from '../environment';
 import { createPassGitSession, type Git } from '../git';
 import { unassumedQuestionOf } from '../assumptions';
@@ -4448,7 +4455,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     // blocks while they fit the account's limits and what the thread's budget has left.
     // A Codex lane can open no stored picture by its path (its guard refuses `view_image`, its
     // sandbox the data directory), so Codex is sent every picture as its file, every time.
-    const readsPictureFiles = provider === Provider.Codex;
+    const readsPictureFiles = HARNESS_TRAITS[provider].picturesAsFiles;
     const feedback = action.kind === 'feedback' ? getTaskMessageRow(db, action.messageId) : null;
     // The builder writes to the task's implementer: only an implement step's sessions are handed what
     // an earlier session was handed and no turn took (§12).
@@ -4637,7 +4644,9 @@ export function createRunner(opts: RunnerOptions): Runner {
               recordStacks(ctx, id, stacks);
             });
           },
-          ...(agent.harness === Provider.Codex ? { tempRoot: opts.codexLaneTempRoot } : {}),
+          ...(HARNESS_TRAITS[agent.harness].ownTempRoot
+            ? { tempRoot: opts.codexLaneTempRoot }
+            : {}),
         });
       } catch (error) {
         releaseStart();
@@ -5084,8 +5093,8 @@ export function createRunner(opts: RunnerOptions): Runner {
         personaName: step.personaName,
         instructions: setupPass === null ? (persona?.instructions ?? null) : null,
         skills,
-        // A Codex session has no plugin to load a skill from.
-        ...(provider === Provider.Codex
+        // A session with no plugin to load a skill from is handed the skill bodies.
+        ...(HARNESS_TRAITS[provider].skills === 'inline'
           ? {
               skillBodies: skills.flatMap((name) => {
                 const body = opts.skillBody(name);
@@ -5519,7 +5528,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       // Codex's code mode answers a script text only, so the pictures a tool returned reach its model as a
       // message steered into the turn instead. The message carries 10db's own caption, never the tool's text:
       // that text can hold what a page or file says, and it already reaches the model as the tool's result.
-      ...(provider === Provider.Codex
+      ...(HARNESS_TRAITS[provider].steersToolImages
         ? {
             showImages: (shown: ToolImages) => {
               if (shown.images.length > 0)
@@ -6245,10 +6254,9 @@ export function createRunner(opts: RunnerOptions): Runner {
             if (st.continuation && !st.reorientWritten) {
               if (isReorientAct(event.call, capability)) {
                 st.reorientWritten = true;
-                const reorientCalls =
-                  provider === Provider.Codex
-                    ? st.toolCalls
-                    : Math.max(0, (st.usage?.calls ?? 1) - 1);
+                const reorientCalls = HARNESS_TRAITS[provider].usageReportsCalls
+                  ? Math.max(0, (st.usage?.calls ?? 1) - 1)
+                  : st.toolCalls;
                 const reorientMs = Math.max(0, opts.clock.now().getTime() - st.startedMs);
                 opts.state.write((ctx) => {
                   updateSessionUsage(ctx, session.id, { reorientCalls, reorientMs });
@@ -7163,7 +7171,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         });
     });
     if (stuck?.held !== undefined) {
-      failForUnmergedBase(id, ctl, stuck.held.paths);
+      failForUnmergedBase(id, ctl, stuck.held);
       return true;
     }
     if (update?.kind !== 'conflicted') return false;
@@ -7176,14 +7184,12 @@ export function createRunner(opts: RunnerOptions): Runner {
    * step could settle it: fails the run once, naming the files and the builder's ways on. Retrying the
    * run once the files agree meets the base again.
    */
-  function failForUnmergedBase(id: WorkstreamId, ctl: Control, paths: readonly string[]): void {
+  function failForUnmergedBase(id: WorkstreamId, ctl: Control, held: BaseHeld): void {
     const row = getWorkstreamRow(db, id);
     const batch = row.batchId === null ? null : getBatch(db, row.batchId);
     const base = batch?.baseBranch ?? 'the base';
-    const shown = paths.slice(0, 10).join(', ');
-    const more = paths.length > 10 ? ` and ${String(paths.length - 10)} more` : '';
     opts.logger.warn(
-      { workstreamId: id, batchId: row.batchId, base, files: paths.length },
+      { workstreamId: id, batchId: row.batchId, base, files: held.paths.length },
       'run stopped: the base conflicts with the batch in files no merge step can lay out',
     );
     fail(
@@ -7191,8 +7197,14 @@ export function createRunner(opts: RunnerOptions): Runner {
       ctl.fence,
       {
         kind: WorkstreamFailure.BaseNotMerged,
+<<<<<<< 5b9b8de63006790defd0227b12bb8e01ac103572
         words: baseWords({ base, paths, reason: 'conflict' }),
         reason: `${base} conflicts with this batch's branch in ${shown}${more}, in a way git can't lay out as conflict markers for a session to resolve (a file one side deleted and the other changed, a binary or oversized file, or a lockfile), and a claim this run needs waits on it. A merge step could not settle it, so the run stopped here instead of repeating its rounds. To go on, bring ${base} and the batch's branch together yourself, in the batch's copy${batch?.worktreePath ? ` (${batch.worktreePath})` : ''} or in your own tools, then Retry this run; or change the batch's base to a branch that does not conflict.`,
+||||||| 78005fd82
+        reason: `${base} conflicts with this batch's branch in ${shown}${more}, in a way git can't lay out as conflict markers for a session to resolve (a file one side deleted and the other changed, a binary or oversized file, or a lockfile), and a claim this run needs waits on it. A merge step could not settle it, so the run stopped here instead of repeating its rounds. To go on, bring ${base} and the batch's branch together yourself, in the batch's copy${batch?.worktreePath ? ` (${batch.worktreePath})` : ''} or in your own tools, then Retry this run; or change the batch's base to a branch that does not conflict.`,
+=======
+        reason: `${base} conflicts with this batch's branch in ${heldFiles(held, 10)}. Git can't lay that out as conflict markers for a session to resolve, and a claim this run needs waits on it. A merge step could not settle it, so the run stopped here instead of repeating its rounds. To go on, bring ${base} and the batch's branch together yourself, in the batch's copy${batch?.worktreePath ? ` (${batch.worktreePath})` : ''} or in your own tools, then Retry this run; or change the batch's base to a branch that does not conflict.`,
+>>>>>>> 1a400e52ff16e76d0e71341b9567a0740bb2d244
       },
       undefined,
       false,
@@ -8785,6 +8797,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       opts.state.write((ctx) => {
         transitionWorkstream(ctx, id, { to: S.Verifying, fence: ctl.fence, reason });
       });
+<<<<<<< 5b9b8de63006790defd0227b12bb8e01ac103572
     };
     if (update.kind === 'conflicted') {
       if (!waited || row.nextAction.kind === 'merge') return false;
@@ -8801,6 +8814,13 @@ export function createRunner(opts: RunnerOptions): Runner {
     if (!waited) return false;
     toVerifying("the base this run waited for couldn't be brought in");
     failForBaseNotBroughtIn(id, ctl, batch, update);
+||||||| 78005fd82
+    });
+    failForUnmergedBase(id, ctl, held.paths);
+=======
+    });
+    failForUnmergedBase(id, ctl, held);
+>>>>>>> 1a400e52ff16e76d0e71341b9567a0740bb2d244
     return true;
   }
 

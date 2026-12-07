@@ -18,6 +18,7 @@ import {
   RehearsalOutcome,
   ScreenKind,
   PictureVerdict,
+  Provider,
   ScreenTheme,
   SignInCheckState,
   STORY_FAILURE_TEXT,
@@ -51,6 +52,7 @@ import {
   type TaskPreviewDto,
   type TaskPreviewOpenDto,
 } from '@10db/contracts';
+import { HARNESS_TRAITS } from '../environment';
 import {
   findOpenPass,
   findPass,
@@ -80,7 +82,7 @@ import {
   listTaskScreens,
   listTaskThread,
   listGoalRouteScreens,
-  listTaskCodexStarts,
+  listTaskSessionStarts,
   latestPassTurn,
   passCopyFacts,
   listTaskPageReports,
@@ -158,11 +160,16 @@ import { decodePicture } from './picture-diff';
 import { GIF_HEIGHT, GIF_MAX_BYTES, GIF_WIDTH, stepGif } from './story-frames';
 import { liveSetAside, taskVerdicts, type TaskVerdicts } from './verdict';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10, §12: the pictures of a
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10, §12: the pictures of a
 // task's pages, taken by the daemon's browser through one queue. A pass page gets a before when the pass
 // opens or it joins, a picture after each Ready turn that changed something, and an after at sign-off; a
 // Your-folder task naming a routed page gets a before at its first launch and an after once done. Each
 // capture's route, outcome, milliseconds and bytes are logged; a picture is never sent anywhere.
+
+/** The harnesses that report a call only after it ran, so the before rule counts their sessions as writers. */
+const UNREPORTING_PROVIDERS: readonly Provider[] = Object.values(Provider).filter(
+  (provider) => !HARNESS_TRAITS[provider].reportsWriteTools,
+);
 
 /** The longest a task's first launch waits for its before. */
 const BEFORE_WAIT_MS = 20_000;
@@ -1222,7 +1229,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
   /** What the task's sessions did up to `until`, as the before rule reads it. */
   const activityOf = (taskId: TaskId, until: string): TaskActivity => ({
     calls: listTaskToolCalls(db, taskId, until),
-    codexStarts: listTaskCodexStarts(db, taskId),
+    unreportedStarts: listTaskSessionStarts(db, taskId, UNREPORTING_PROVIDERS),
   });
 
   const inLocalCopy = (task: TaskDto): boolean => taskInLocalCopy(db, task.id);

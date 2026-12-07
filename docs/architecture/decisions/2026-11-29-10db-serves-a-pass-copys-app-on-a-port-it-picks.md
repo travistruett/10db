@@ -8,7 +8,7 @@
 
 ## Decision
 
-Spec: `docs/superpowers/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design.md` §5, §7.
+Spec: `~/Agents/notes/10db/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design.md` §5, §7.
 
 - The preview module runs one app per live pass, in the pass's copy, at `http://127.0.0.1:<port>` on a free
   port 10db picks (the guest preview's `freePort`, preferring `passes.app_port`).

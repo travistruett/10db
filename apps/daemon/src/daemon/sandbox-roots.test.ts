@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { mintId } from '@10db/contracts';
+import { mintId, Provider } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tempDir, type TempDir } from '../../test/fixtures';
 import { silentLogger } from '../log';
@@ -185,6 +185,7 @@ describe('the sandbox roots', () => {
         },
         env: {},
         rules: [],
+        provider: Provider.Claude,
         resumeProviderSessionId: null,
         configDir: join(base.path, '.claude'),
         checkouts: [base.path],

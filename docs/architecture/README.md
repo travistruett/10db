@@ -10,9 +10,7 @@
 - `db-storage.md`: what each table and migration in `packages/db` holds, by feature; the rules
   for changing the schema stay in `packages/db/AGENTS.md`.
 - `open-questions.md`: questions with no answer yet, each with who or what can answer it.
-- `proposals/`: changes under discussion. `reviews/`: review reports. `research/`: spike results
-  and vendor research, each claim marked VERIFIED (with a source) or UNKNOWN.
+- `proposals/`: changes under discussion. `reviews/`: review reports.
 
-The full first-slice design is
-[../superpowers/specs/2026-10-13-10db-factory-loop-design.md](../superpowers/specs/2026-10-13-10db-factory-loop-design.md).
-Implementation plans are in [../superpowers/plans/](../superpowers/plans/).
+The design is these files and `decisions/`. Specs, plans and research are working documents kept in the builder's
+notes (`~/Agents/notes/10db/`), not in the repository.

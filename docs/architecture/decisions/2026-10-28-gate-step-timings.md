@@ -2,7 +2,7 @@
 
 - **Date:** 2026-10-28
 - **Amends:** the M0 plan's gate summary line
-  (`docs/superpowers/plans/2026-10-13-10db-01-m0-scaffold.md`, "`make gate`, which prints exactly one final
+  (`~/Agents/notes/10db/plans/2026-10-13-10db-01-m0-scaffold.md`, "`make gate`, which prints exactly one final
   line")
 
 ## Decision

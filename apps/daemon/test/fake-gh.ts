@@ -91,8 +91,18 @@ export class FakeGh implements Gh {
   readonly failRerunOf = new Map<string, GhError>();
   /** The Actions jobs GitHub cancelled because no hosted runner picked them up (no runner, no steps). */
   readonly noRunnerJobs = new Set<string>();
+<<<<<<< 5b9b8de63006790defd0227b12bb8e01ac103572
   /** The checks not green on the base branch, as `baseChecks` reads them. */
   readonly baseNotGreen = new Map<string, BaseCheckState>();
+||||||| 78005fd82
+  /** The checks failing on the base branch, as `baseFailingChecks` reads them. */
+  readonly baseFailing = new Set<string>();
+=======
+  /** The merge commit of a merged pull request, by its URL; a stand-in that is no commit otherwise. */
+  readonly mergeShas = new Map<string, string>();
+  /** The checks failing on the base branch, as `baseFailingChecks` reads them. */
+  readonly baseFailing = new Set<string>();
+>>>>>>> 1a400e52ff16e76d0e71341b9567a0740bb2d244
   /** The status check contexts the base requires, as `baseRequiredContexts` reads them. */
   readonly baseRequired = new Set<string>();
   /** The failed jobs of each Actions run, by run id, as `runFailedJobs` reads them; a run not set has none. */
@@ -199,7 +209,10 @@ export class FakeGh implements Gh {
               autoMergeOn: found.autoMergeOn,
               checksFinishedAt: lastCheckFinishedAt(found.rollup),
               mergedAt: found.pr.state === 'MERGED' ? '2026-01-01T00:00:00Z' : null,
-              mergeSha: found.pr.state === 'MERGED' ? `merge-${found.headSha ?? 'none'}` : null,
+              mergeSha:
+                found.pr.state === 'MERGED'
+                  ? (this.mergeShas.get(input.ref) ?? `merge-${found.headSha ?? 'none'}`)
+                  : null,
               mergeable: found.mergeable,
               ...summariseChecks(found.rollup),
             }

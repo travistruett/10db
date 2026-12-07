@@ -12,7 +12,7 @@ import {
 } from '@10db/contracts';
 import { areaMatches } from '../guard';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10 "Which pages", "When"
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10 "Which pages", "When"
 // and "How": which tasks take pictures, of which routes, and which turns are worth one.
 
 /** One picture to take: a route in one viewport and theme. */

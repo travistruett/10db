@@ -15,7 +15,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
-import { mintId } from '@10db/contracts';
+import { mintId, Provider } from '@10db/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createGit } from '../src/git';
@@ -497,6 +497,7 @@ describe.skipIf(!SEATBELT)('toolchains under the gate sandbox (Seatbelt)', () =>
         },
         env,
         rules: [],
+        provider: Provider.Claude,
         resumeProviderSessionId: null,
         configDir: join(homedir(), '.claude'),
         // Every worktree of this repo, as a lane on it sees them: each is another checkout it may not write.

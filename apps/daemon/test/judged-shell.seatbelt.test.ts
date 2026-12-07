@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { mintId } from '@10db/contracts';
+import { mintId, Provider } from '@10db/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createGit } from '../src/git';
 import { resolveSandboxRuntime } from '../src/paths';
@@ -63,6 +63,7 @@ describe.skipIf(!SEATBELT)('git state under a lane profile (Seatbelt)', () => {
       },
       env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: join(root, 'home') },
       rules: [],
+      provider: Provider.Claude,
       resumeProviderSessionId: null,
       configDir: join(root, 'home', '.claude'),
       checkouts: [checkout],

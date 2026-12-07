@@ -29,7 +29,7 @@
 
 ## Why
 
-The build-process audit (`research/2026-11-14-build-process-audit.md` §3.2) found a plan of 20 milestones that was
+The build-process audit (`~/Agents/notes/10db/research/2026-11-14-build-process-audit.md` §3.2) found a plan of 20 milestones that was
 never cut against what the builder needed, and later plans written before their predecessors merged. Nothing in
 10db asked "which of these do you need for the goal". The builder's judgment goes in a cut they mark once, and the
 rest of the Plan stays as an outline.

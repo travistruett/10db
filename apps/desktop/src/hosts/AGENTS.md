@@ -1,6 +1,6 @@
 # apps/desktop/src/hosts
 
-The Macs this window may show besides this one (`docs/superpowers/specs/2026-11-25-10db-remote-host-design.md`):
+The Macs this window may show besides this one (`~/Agents/notes/10db/specs/2026-11-25-10db-remote-host-design.md`):
 the shell's list and Keychain, and the window's store of them.
 
 - The shell owns the list: `window-hosts.json` in the data directory (`src-tauri/src/hosts.rs`), never in the

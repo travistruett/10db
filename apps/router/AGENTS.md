@@ -1,7 +1,7 @@
 # apps/router
 
 The review router: a Cloudflare Worker and one SQLite-backed Durable Object per install (`Install`), the only
-part of the review loop that runs off the Mac. Spec: `docs/superpowers/specs/2026-11-28-10db-review-loop-design.md`
+part of the review loop that runs off the Mac. Spec: `~/Agents/notes/10db/specs/2026-11-28-10db-review-loop-design.md`
 §2.1, §2.2, §3.2, §4.1, §4.6 and §5. Built: the control API, the reviewer's side and the stand-in.
 
 - **The order of checks is the security** (`worker.ts`): the host by name (`hosts.ts`), then the label's tag or

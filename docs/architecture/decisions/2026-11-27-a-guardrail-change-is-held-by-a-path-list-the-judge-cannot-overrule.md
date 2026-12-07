@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-27
 
-Status: designed, not built. The plan is `docs/superpowers/plans/2026-11-27-guardrail-changes-reach-the-builder.md`.
+Status: designed, not built. The plan is `~/Agents/notes/10db/plans/2026-11-27-guardrail-changes-reach-the-builder.md`.
 
 ## Decision
 
@@ -29,7 +29,7 @@ Status: designed, not built. The plan is `docs/superpowers/plans/2026-11-27-guar
 
 ## Why
 
-- The spec (`docs/superpowers/specs/2026-11-27-what-reaches-the-builder-design.md`, §1 row 3 and §2) makes the
+- The spec (`~/Agents/notes/10db/specs/2026-11-27-what-reaches-the-builder-design.md`, §1 row 3 and §2) makes the
   guardrails the builder's because the contained can't hold its own keys, and says a deterministic yes can't be
   overruled by the judge. A judge that reads a diff as harmless is reading text an agent wrote.
 - Per-batch hits were turned down in plan review: a CI-fix batch is cut from the pull request's head, so its own

@@ -24,7 +24,7 @@
   page's ref, not HEAD) are refused with an error. The hazard deny in `guard/judge.ts` (outside a pass), the
   `git restore`/`git checkout` deny in `guard/git-rules.ts` and the migrations base's `uncommitted`
   instruction (`delivery/migrations-base.ts`, naming only the hazard files) name the tool.
-- Which lane tools load up front (`docs/architecture/research/2026-11-29-lane-starting-context.md`): the Claude
+- Which lane tools load up front (`~/Agents/notes/10db/research/2026-11-29-lane-starting-context.md`): the Claude
   server config keeps `alwaysLoad: true` (`sessions/claude-session.ts`), which loads every tool and makes the
   first turn wait for the server. Every lane tool outside `ALWAYS_LOADED_LANE_TOOLS` (`server.ts`) is listed
   with `_meta['anthropic/alwaysLoad']: false` (`ALWAYS_LOAD_META`), so Claude Code names it at the start and
@@ -37,12 +37,19 @@
   `_meta` and defers every tool itself, the set's too, for a model in its catalog; for any other model it
   loads them all. 10db filters no tools for Codex
   (`docs/architecture/decisions/2026-12-06-10db-leaves-codex-tool-deferral-to-codex.md`).
+- `merge_base { opId }` is a deferred lane tool (`delivery/lane-base-merge.ts`). It writes files, so it stays out
+  of `NON_WRITING_TENDB_TOOLS`, and a read-only step and a Workbench pass page are refused with an error.
 - `keep_context { reason, opId }` is a deferred lane tool; only the band's firm nudge names it. The runner
   answers (`McpDeps.keepContext`); a refusal is an answer (`kept: false`), never an error. `commit` (a new
   commit, outside a pass) and a plan-first build step's `complete_step` tell the runner through
   `McpDeps.checkpoint`; whether that is a checkpoint is the runner's call, so no git read lives here.
   `write_handoff` tells it through `McpDeps.handoffWritten` once the row is written, never for a call the
   server refused or a replay, so a refused call leaves the band nudging.
+- `write_handoff` from a live Codex session 10db has not asked to hand off (`handoffCauseOf` answers `unasked`) is
+  refused as a result (`handoffId: null`, `HANDOFF_NOT_ASKED`), with no row and nothing kept under the opId; a
+  Claude session's is written and the runner judges it. An answer that tells a session to write a handoff also
+  calls `askedToHandOff`, or a Codex lane is told to do what the tool then refuses
+  (`decisions/2026-12-07-a-codex-lane-hands-off-only-when-10db-asks.md`).
 - `resize_task { rigor, why, opId }` (`mcp/tools.ts`, `setAgentRigor` in `packages/db`): a plan or build session sets its own task's rigor (source `agent`, reason `why`) and the next step boundary re-plans. Refusals are results (`resized: false`, `message`), never errors: any other step, a Workbench page (`task.passId`), a rigor the builder pinned (`rigorSource` builder), and a rigor below the kinds' minimum (`refuseRigorBelowKinds`). A success is recorded under its `opId` in the same write as the rigor, so a replay answers the first result and raises nothing; the notice (`postNotice` in that same write, key `resize:<taskId>`, info, on the task, no card and no answer) is posted with it, so a replay posts none and a crash loses neither; a later resize posts another notice, and Activity groups repeats.
 
 - `wait_on_prerequisite { taskId | branch | commit, why, opId }` (`mcp/tools.ts`, `addPrerequisite` in `packages/db`;

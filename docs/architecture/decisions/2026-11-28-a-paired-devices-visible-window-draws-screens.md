@@ -1,7 +1,7 @@
 # A paired device's visible window draws screens
 
 - **Date:** 2026-11-28
-- **Amends:** `docs/superpowers/specs/2026-11-25-10db-remote-host-design.md` §4.3 (the Device row and the
+- **Amends:** `~/Agents/notes/10db/specs/2026-11-25-10db-remote-host-design.md` §4.3 (the Device row and the
   `/screens/claim` bullet)
 
 ## Decision

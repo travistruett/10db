@@ -10,9 +10,6 @@ const THEIRS = /^>{7}( |$)/;
 
 const unresolved = (reason: string): TextResolution => ({ kind: 'unresolved', reason });
 
-/** Why `resolveAddedLines` leaves a hunk where the ancestor had lines: a choice, which markers show. */
-export const BOTH_CHANGED = 'both sides changed the same lines';
-
 /** True when `text` has a line that opens a conflict and a line that closes one. */
 export function hasConflictMarkers(text: string): boolean {
   const lines = text.split(/\r?\n/);
@@ -81,8 +78,10 @@ export function resolveAddedLines(text: string): TextResolution {
         break;
       case 'theirs':
         if (THEIRS.test(line)) {
-          if (base > 0) return unresolved(BOTH_CHANGED);
-          out.push(...ours, ...withoutShared(ours, theirs));
+          if (base > 0) return unresolved('both sides changed the same lines');
+          // One at a time: a long file's hunk spread into one call overflows the stack.
+          for (const added of ours) out.push(added);
+          for (const added of withoutShared(ours, theirs)) out.push(added);
           hunks += 1;
           side = 'text';
         } else if (OURS.test(line) || BASE.test(line) || MIDDLE.test(line))

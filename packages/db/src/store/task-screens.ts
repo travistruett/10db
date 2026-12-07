@@ -1,6 +1,6 @@
+import type { Provider } from '@10db/contracts';
 import {
   EventType,
-  Provider,
   mintId,
   NotFoundError,
   ScreenKind,
@@ -21,7 +21,7 @@ import type { DbReader, WriteContext } from './store';
 import { compositeNamed } from './picture-verdicts';
 import { getTask } from './tasks';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10, §11: a task's pictures
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10, §11: a task's pictures
 // as rows. The daemon writes a picture's file, named by its hash, before it calls these.
 
 export type TaskScreenRow = typeof schema.taskScreens.$inferSelect;
@@ -428,13 +428,20 @@ export function markScreensPruned(ctx: WriteContext, ids: readonly TaskScreenId[
     });
 }
 
-/** When each of the task's Codex sessions started, on every run, oldest first. */
-export function listTaskCodexStarts(db: DbReader, taskId: TaskId): string[] {
+/** When each of the task's sessions on one of `providers` started, on every run, oldest first. */
+export function listTaskSessionStarts(
+  db: DbReader,
+  taskId: TaskId,
+  providers: readonly Provider[],
+): string[] {
+  if (providers.length === 0) return [];
   return db
     .select({ startedAt: schema.sessions.startedAt })
     .from(schema.sessions)
     .innerJoin(schema.workstreams, eq(schema.workstreams.id, schema.sessions.workstreamId))
-    .where(and(eq(schema.workstreams.taskId, taskId), eq(schema.sessions.provider, Provider.Codex)))
+    .where(
+      and(eq(schema.workstreams.taskId, taskId), inArray(schema.sessions.provider, [...providers])),
+    )
     .orderBy(asc(schema.sessions.startedAt))
     .all()
     .map((s) => s.startedAt);

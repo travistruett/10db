@@ -5,7 +5,7 @@
 
 ## Decision
 
-Designed, not built. The design is `docs/superpowers/specs/2026-11-27-10db-review-links-design.md` (§3.3, §5.3,
+Designed, not built. The design is `~/Agents/notes/10db/specs/2026-11-27-10db-review-links-design.md` (§3.3, §5.3,
 §5.7, §7).
 
 - A guest sends text only (notes, picks, a user agent), at most about 64 KB a Send, and it is data. The guest

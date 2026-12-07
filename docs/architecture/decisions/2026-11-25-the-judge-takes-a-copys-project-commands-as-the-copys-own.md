@@ -29,7 +29,7 @@ project target; otherwise it is judged as reaching the builder's stack. `COPY_ID
 In the first separate-copy pilot the judge refused a wrapper's `manage.py check` as reading secrets and
 `make migrate`, a stack's `db-prepare` and its `down --volumes` as destroying data: it was told nothing about the
 copy, so it judged them against the shared databases. The separate-copy spec
-(`docs/superpowers/specs/2026-11-24-10db-local-copy-landing-design.md`) makes scoping a copy's databases by
+(`~/Agents/notes/10db/specs/2026-11-24-10db-local-copy-landing-design.md`) makes scoping a copy's databases by
 `TENDB_COPY_ID` the project's contract; the judge now trusts that contract. A project whose target isn't
 copy-aware would reach the shared database, which the contract rules out.
 

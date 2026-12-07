@@ -7,7 +7,7 @@
 
 ## Decision
 
-Design: `docs/superpowers/specs/2026-11-12-10db-settings-explicit-design.md`.
+Design: `~/Agents/notes/10db/specs/2026-11-12-10db-settings-explicit-design.md`.
 
 - **Sort by what the credential is, not by the feature that uses it.** Accounts hold model access: anything that
   pays for model calls, OpenRouter included. Integrations hold outside services that are not models: GitHub,

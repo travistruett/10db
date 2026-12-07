@@ -1,8 +1,9 @@
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10: a before shows the page
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10: a before shows the page
 // before the task's first edit. It is asked only while the task has started nothing (a pass page: no
 // turn; a task outside a pass: no session) and has no kept work, and a finished one is kept only when
-// the task recorded no call that may write at or before the shot's end. Codex reports a call only once it
-// has run, so a Codex session that began by then may have written with nothing reported yet.
+// the task recorded no call that may write at or before the shot's end. A harness that reports a call only
+// after it ran (`reportsWriteTools` false) may have a session that began by then and wrote with nothing reported
+// yet, so its session starts count as writes.
 
 /** What the before rule reads of a task. */
 export interface BeforeFacts {
@@ -24,8 +25,8 @@ export interface ToolCall {
 /** What a task's sessions did, as the before rule reads it. */
 export interface TaskActivity {
   readonly calls: readonly ToolCall[];
-  /** When each of the task's Codex sessions started. */
-  readonly codexStarts: readonly string[];
+  /** When each of the task's sessions on a harness that reports a call only after it ran started. */
+  readonly unreportedStarts: readonly string[];
 }
 
 /**
@@ -53,6 +54,6 @@ export function wroteBefore(activity: TaskActivity, shotEnd: string): boolean {
   const end = Date.parse(shotEnd);
   return (
     activity.calls.some((c) => WRITING_TOOLS.includes(c.tool) && Date.parse(c.at) <= end) ||
-    activity.codexStarts.some((at) => Date.parse(at) <= end)
+    activity.unreportedStarts.some((at) => Date.parse(at) <= end)
   );
 }

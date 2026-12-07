@@ -58,5 +58,5 @@ failure an explicit exit 2 turns it into a refusal. The pin is in the file becau
 against the trust write. The translation uses `:minimal` because the spike measured `:root` deny plus a list crashing
 every command, and `full` because `limited` buys no method limit on HTTPS.
 
-The spike is `docs/architecture/research/spike-16-codex-app-server.md`; the design is
-`docs/superpowers/specs/2026-11-05-10db-chatgpt-plan-design.md`.
+The spike is `~/Agents/notes/10db/research/spike-16-codex-app-server.md`; the design is
+`~/Agents/notes/10db/specs/2026-11-05-10db-chatgpt-plan-design.md`.

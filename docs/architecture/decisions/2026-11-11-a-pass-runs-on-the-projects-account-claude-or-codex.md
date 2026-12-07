@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-11
 - **Supersedes:** W19 ("A pass is Claude only") and the non-goal "Codex in a pass" of
-  `docs/superpowers/specs/2026-11-09-10db-workbench-design.md`
+  `~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md`
 
 ## Decision
 

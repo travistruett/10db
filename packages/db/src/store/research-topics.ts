@@ -30,7 +30,7 @@ import {
 } from './research';
 import type { DbReader, WriteContext } from './store';
 
-// Radar topics (docs/superpowers/specs/2026-11-30-10db-radar-design.md, "M2"): a topic is written as a draft,
+// Radar topics (~/Agents/notes/10db/specs/2026-11-30-10db-radar-design.md, "M2"): a topic is written as a draft,
 // saved to run on its rhythm, and removed without taking the runs it made.
 
 export type ResearchTopicRow = typeof schema.researchTopics.$inferSelect;

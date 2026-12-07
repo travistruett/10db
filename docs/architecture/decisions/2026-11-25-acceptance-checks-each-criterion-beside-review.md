@@ -1,7 +1,7 @@
 # Acceptance checks each criterion beside Review, and never waits on the builder
 
 - **Date:** 2026-11-25
-- **Spec:** `docs/superpowers/specs/2026-11-25-acceptance-checks-each-criterion-design.md`
+- **Spec:** `~/Agents/notes/10db/specs/2026-11-25-acceptance-checks-each-criterion-design.md`
 
 ## Decision
 

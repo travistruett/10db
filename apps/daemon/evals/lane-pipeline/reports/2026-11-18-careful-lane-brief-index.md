@@ -24,7 +24,7 @@
 ## Size, before and after
 
 One typical lane brief, the same task both ways: a Careful build step whose section is Task 3 of
-`docs/superpowers/plans/2026-11-13-process-per-rigor.md` (its own section and the Global constraints as shared),
+`~/Agents/notes/10db/plans/2026-11-13-process-per-rigor.md` (its own section and the Global constraints as shared),
 three cited Plan decisions, and a knowledge pack near its 1,500-token budget (nine policies, one heuristic,
 three decisions). Tokens are characters ÷ 4 (`CHARS_PER_TOKEN`), an estimate, not a tokenizer count.
 

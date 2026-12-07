@@ -14,7 +14,7 @@ import {
 import { KnowledgeTarget } from './knowledge';
 import { Effort } from './states';
 
-// Radar (docs/superpowers/specs/2026-11-30-10db-radar-design.md): a run of 10db's own research session,
+// Radar (~/Agents/notes/10db/specs/2026-11-30-10db-radar-design.md): a run of 10db's own research session,
 // the report it files through `file_report`, and the findings the builder turns into work.
 
 /** What started a run. */

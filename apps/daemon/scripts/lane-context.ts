@@ -18,7 +18,14 @@ import {
   type Options,
   type SDKControlGetContextUsageResponse,
 } from '@anthropic-ai/claude-agent-sdk';
-import { McpToolInputs, McpToolName, mintId, StepRole, TRUST_DEFAULTS } from '@10db/contracts';
+import {
+  McpToolInputs,
+  McpToolName,
+  mintId,
+  Provider,
+  StepRole,
+  TRUST_DEFAULTS,
+} from '@10db/contracts';
 import { serve } from '@hono/node-server';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
@@ -57,7 +64,7 @@ class LaneContextError extends Error {
 }
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
-const NOTE = join(REPO_ROOT, 'docs/architecture/research/2026-11-29-lane-starting-context.md');
+const NOTE = join(homedir(), 'Agents/notes/10db/research/2026-11-29-lane-starting-context.md');
 /** Claude Code prints a sandbox list's first 50 entries, then "… and N more". */
 const PRINTED_ENTRIES = 50;
 const BEGIN = '<!-- lane-context:begin -->';
@@ -507,6 +514,7 @@ async function main(): Promise<void> {
       },
       env: processEnv(),
       rules: [],
+      provider: Provider.Claude,
       resumeProviderSessionId: null,
       configDir: join(home, '.claude'),
       // Every worktree of this repo, as a real lane on it sees them, so denyWrite counts as it would there.

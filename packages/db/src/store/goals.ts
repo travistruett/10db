@@ -26,7 +26,7 @@ import type { DbReader, WriteContext } from './store';
 import { getTasks, insertGoalTask, type Placement } from './tasks';
 import { BUILDER_HANDLE, getPerson } from './team';
 
-// Goals spec docs/superpowers/specs/2026-10-29-10db-goals-design.md §4, §5, §8 (phase 1).
+// Goals spec ~/Agents/notes/10db/specs/2026-10-29-10db-goals-design.md §4, §5, §8 (phase 1).
 
 export interface GoalInsert {
   /** The brief's front matter; its `people` are proposals and are not written here. */

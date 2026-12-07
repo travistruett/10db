@@ -1,4 +1,5 @@
 import {
+  BatchId,
   CardDecider,
   DecisionRule,
   INSTALL_REPAIRED_NOTICE_KEY,
@@ -81,6 +82,11 @@ export const NOTICE_KEY = {
    * ends in `:` and the head; its record says since when and which checks, so a restart keeps the wait.
    */
   checksWaitingOnBase: 'checks-waiting-on-base',
+  /**
+   * A required check fails for the cause another pull request's CI fix is for, so 10db started none
+   * here. Its record says which checks wait on which pull request, across heads.
+   */
+  checksWaitingOnFix: 'checks-waiting-on-fix',
   /**
    * A required check failed on the pull request's head, the base passing it, and 10db ran it again
    * once before fixing it. The key ends in `:` and the head; its record says which runs and jobs were
@@ -887,6 +893,8 @@ export interface WaitingOnBaseRecord {
   readonly checks: readonly string[];
   /** The base passed the checks and 10db asked for them to run again on a new head. */
   readonly asked: boolean;
+  /** The wait outlived its hour and goes on for the fix task of the base. */
+  readonly fixing: boolean;
 }
 
 /** Reads a stored waiting-on-base notice's record; null when it has none or cannot be read. */
@@ -895,10 +903,10 @@ export function waitingOnBaseRecord(notice: Notice): WaitingOnBaseRecord | null 
   try {
     const parsed: unknown = JSON.parse(notice.record);
     if (typeof parsed !== 'object' || parsed === null) return null;
-    const { since, checks, asked } = parsed as Record<string, unknown>;
+    const { since, checks, asked, fixing } = parsed as Record<string, unknown>;
     if (typeof since !== 'number' || !Array.isArray(checks)) return null;
     if (!checks.every((c): c is string => typeof c === 'string')) return null;
-    return { since, checks, asked: asked === true };
+    return { since, checks, asked: asked === true, fixing: fixing === true };
   } catch {
     return null;
   }
@@ -911,10 +919,71 @@ export const waitingOnBaseNotice = (
 ): Notice => ({
   key: waitingOnBaseKey(head),
   tone: 'info',
+<<<<<<< 5b9b8de63006790defd0227b12bb8e01ac103572
   line: `Failing checks are not green on ${base} either; 10db started no fix and waits for ${base}`,
   body: `${record.checks.map((c) => `"${c}"`).join(', ')} failed here and ${record.checks.length === 1 ? 'is' : 'are'} not green on ${base} (failing, cancelled or still running there), so 10db started no CI fix. When ${base} passes them, 10db merges ${base} into the pull request so its checks run again. If ${base} is still not green after an hour, 10db treats the failure as this pull request's own.`,
+||||||| 78005fd82
+  line: `Failing checks also fail on ${base}; 10db started no fix and waits for ${base}`,
+  body: `${record.checks.map((c) => `"${c}"`).join(', ')} fail on ${base} too, so the failure is not in this pull request and 10db started no CI fix. When ${base} passes them, 10db merges ${base} into the pull request so its checks run again. If ${base} is still failing after an hour, 10db treats the failure as this pull request's own.`,
+=======
+  line: `Failing checks also fail on ${base}; 10db started no fix and waits for ${base}`,
+  body: `${record.checks.map((c) => `"${c}"`).join(', ')} fail on ${base} too, so the failure is not in this pull request and 10db started no CI fix. When ${base} passes them, 10db merges ${base} into the pull request so its checks run again. If ${base} is still failing after an hour, 10db starts one fix task for ${base} that every waiting pull request shares.`,
+>>>>>>> 1a400e52ff16e76d0e71341b9567a0740bb2d244
   record: JSON.stringify(record),
 });
+
+/** A check this pull request leaves to the CI fix of another one, the lead. */
+const SharedFixWait = z.object({
+  check: z.string(),
+  lead: BatchId,
+  /** Epoch milliseconds the wait counts from. */
+  since: z.number(),
+  /** The head the base was asked into, once the lead merged; null before that. */
+  askedHead: z.string().nullable(),
+});
+export type SharedFixWait = z.infer<typeof SharedFixWait>;
+
+const WaitingOnFixRecord = z.object({
+  waits: z.array(SharedFixWait),
+  /** The leads this pull request waited on in vain: it never waits on one of them again. */
+  gaveUp: z.array(BatchId),
+});
+export type WaitingOnFixRecord = z.infer<typeof WaitingOnFixRecord>;
+
+/** What the batch's notices say it waits on; nothing when there is no notice or it can't be read. */
+export function waitingOnFixRecord(notices: readonly Notice[]): WaitingOnFixRecord {
+  const stored = notices.find((n) => n.key === NOTICE_KEY.checksWaitingOnFix);
+  if (stored?.record !== undefined) {
+    try {
+      const parsed = WaitingOnFixRecord.safeParse(JSON.parse(stored.record));
+      if (parsed.success) return parsed.data;
+    } catch {
+      // Unreadable: as if it waited on nothing.
+    }
+  }
+  return { waits: [], gaveUp: [] };
+}
+
+export const waitingOnFixNotice = (
+  record: WaitingOnFixRecord,
+  /** The pull requests of the leads waited on. */
+  fixes: readonly string[],
+): Notice => {
+  const checks = record.waits.map((w) => `"${w.check}"`).join(', ');
+  return {
+    key: NOTICE_KEY.checksWaitingOnFix,
+    tone: 'info',
+    line:
+      record.waits.length === 0
+        ? "10db stopped waiting on another pull request's CI fix"
+        : "Waiting on another pull request's CI fix",
+    body:
+      record.waits.length === 0
+        ? 'A fix 10db waited for did not reach this pull request, so a check that still fails is fixed here.'
+        : `${checks} fails here for the same cause as on ${fixes.join(', ')}, which has the one fix. When that pull request merges, 10db merges the base into this one so its checks run again. If it closes, stops or has not merged within three hours, 10db fixes the failure here.`,
+    record: JSON.stringify(record),
+  };
+};
 
 /** What 10db has done about cancelled-for-no-runner jobs on one pull request head. */
 export interface NoRunnerRecord {

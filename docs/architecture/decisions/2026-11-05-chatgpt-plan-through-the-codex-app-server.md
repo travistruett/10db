@@ -38,5 +38,5 @@ A separate home is needed because `~/.codex` would load the builder's own MCP se
 writes trust entries into the `config.toml` of the home it runs on. 10db holds no credential because the failure to
 avoid is 10db itself holding a ChatGPT credential.
 
-The design is `docs/superpowers/specs/2026-11-05-10db-chatgpt-plan-design.md` and the evidence is
-`docs/architecture/research/spike-16-codex-app-server.md`.
+The design is `~/Agents/notes/10db/specs/2026-11-05-10db-chatgpt-plan-design.md` and the evidence is
+`~/Agents/notes/10db/research/spike-16-codex-app-server.md`.

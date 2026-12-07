@@ -171,7 +171,7 @@
   what the rule would have done (`planGate`, `planReviewRoute` with `asking: false`), so a card raised for another
   reason is not counted. Settings › Decisions › Rules reads the marks (`ruleStats`, `GET /rules/stats`).
 - **A cause card carries the symptoms attached to it** (`cause.ts`, `cause-detail.ts`; spec
-  `docs/superpowers/specs/2026-12-02-a-card-names-its-cause-design.md`). A raiser calls `planAttach` (read only) or
+  `~/Agents/notes/10db/specs/2026-12-02-a-card-names-its-cause-design.md`). A raiser calls `planAttach` (read only) or
   `causeFor` (in its write); null means it raises its own card. Only `SymptomKind`s with
   `ATTACHABLE_SYMPTOMS` true attach, and `cause.test.ts` is that table: a new kind of card keeps its own card by
   default, and a question, proposal, permission, guardrail, sensitive path, acceptance, watchpoint or money card
