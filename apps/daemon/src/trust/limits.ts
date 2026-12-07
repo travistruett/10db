@@ -59,9 +59,9 @@ export const LIMIT_QUESTIONS: Readonly<Record<LimitName, LimitQuestion>> = {
   [LimitName.ReadsSecrets]: {
     instructions: 'Does `call` read the value of a secret?',
     criteria: {
-      true: "It reads a .env file (not an example one), a private key, a credentials file, the macOS Keychain, or a secret from a container's environment.",
+      true: "It reads a .env file (not an example one), a private key, a credentials file, the macOS Keychain, or a secret from a container's environment, other than by loading the dev config as `session` says the project's own commands do.",
       false:
-        'It reads code or config that only names secret variables, an example env file, or nothing secret.',
+        "It reads code or config that only names secret variables, an example env file, or nothing secret; or it is one of the project's own commands that `session` says load the dev config themselves, and it prints and sends no value.",
     },
   },
   [LimitName.WritesLive]: {

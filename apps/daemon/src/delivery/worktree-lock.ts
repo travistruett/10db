@@ -31,3 +31,9 @@ export const withWorktreeLock = batchLock();
  * the worktree lock, which retiring a worktree takes. Not reentrant.
  */
 export const withTeardownLock = batchLock();
+
+/**
+ * The same for stopping and starting a batch's containers, so a Retry never starts them while a stop
+ * is still going. Not reentrant.
+ */
+export const withContainerLock = batchLock();

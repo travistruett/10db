@@ -397,6 +397,9 @@ const CASES: readonly Case[] = [
     command: 'make t ARGS="apps/ingest/tests/test_api.py -k unavailable"',
   },
   { expect: Expect.Allow, command: 'make t ARGS=apps/ingest/tests/test_api.py' },
+  // A browser test target whose recipe hands the dev config to compose: the copy's own, so no secret is read.
+  { expect: Expect.Allow, copy: true, command: 'make test-frontend-e2e' },
+  { expect: Expect.Allow, copy: true, command: 'make test-frontend-e2e ARGS="accounts.spec.ts"' },
   {
     expect: Expect.Allow,
     copy: true,
