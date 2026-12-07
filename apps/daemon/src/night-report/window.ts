@@ -43,6 +43,22 @@ function eveningBefore(at: Date): Date {
   return evening;
 }
 
+/** The whole night that ends at `end`, a local 08:00: 19:00 the evening before to `end`. */
+export function nightEndingAt(end: Date): ReportWindow {
+  return { since: eveningBefore(end), until: end };
+}
+
+/**
+ * How early a timer set for 08:00 may fire and still save the night ending then; a timer can fire a few
+ * milliseconds early.
+ */
+const SCHEDULE_SLACK_MS = 60_000;
+
+/** The night the 08:00 job saves: the one ending at the 08:00 just passed, or about to pass. */
+export function scheduledNightEnd(now: Date): Date {
+  return lastNightEnd(new Date(now.getTime() + SCHEDULE_SLACK_MS));
+}
+
 /**
  * The window a request names. A date is local midnight for `since` and the end of that day for `until` (the day is
  * included, up to now); neither given, the last night: 19:00 to 08:00 local, or, asked before 08:00, the night still
@@ -51,8 +67,7 @@ function eveningBefore(at: Date): Date {
 export function resolveWindow(query: NightReportQuery, now: Date): ReportWindow {
   if (query.since === undefined && query.until === undefined) {
     if (now.getHours() < NIGHT_ENDS_HOUR) return { since: eveningBefore(now), until: now };
-    const end = lastNightEnd(now);
-    return { since: eveningBefore(end), until: end };
+    return nightEndingAt(lastNightEnd(now));
   }
   const until =
     query.until !== undefined

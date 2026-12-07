@@ -5299,7 +5299,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const morningReport = scheduleNightlyBackup(
     clock,
     async () => {
-      await nightReport.report({ save: 'true' });
+      await nightReport.saveMorningReport();
       applyReviewRoundsSizing(state);
     },
     NIGHT_ENDS_HOUR,
