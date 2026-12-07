@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Use when 10db asks you to hand off, or when your context is nearly full.
+description: Use when 10db asks you to hand off. Not for finishing a step, a checkpoint or a blocked step.
 ---
 
 # Handoff
@@ -13,8 +13,7 @@ step.
 2. Call `mcp__10db__write_handoff` with all six parts:
    - **objective:** the task, its acceptance criteria and the non-goals;
    - **progress:** what is done, what is not, and the single next concrete action. List
-     every piece of work left under not done: a handoff that names none, unless 10db
-     asked for it, ends the step instead of starting a fresh session;
+     every piece of work left under not done;
    - **code state:** a summary of anything uncommitted (10db adds files and commits
      from git itself);
    - **reasoning:** decisions, trade-offs and approaches you rejected, with why;
@@ -27,5 +26,9 @@ step.
 
 3. Be specific: name files, functions and commands. "Continue the work" is not a next
    action; "Add the 409 case to `answerInbox` in `src/api/app.ts` and its test" is.
-4. After the handoff is recorded, end your turn. 10db starts the next session when it
-   asked for the handoff or the handoff names work left.
+4. After the handoff is recorded, end your turn; 10db starts the next session.
+
+10db asks when your context or your account is running out, or in a tool's answer that says
+to write the handoff. Don't hand off unasked: 10db may refuse it and record nothing. Keep
+working, end your turn when the step is done, or call `mcp__10db__wait_on_prerequisite` or
+`mcp__10db__report_blocked` when it can't go on.

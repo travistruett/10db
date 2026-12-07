@@ -33,6 +33,7 @@ import {
   releaseClaim,
   recordSkip,
   releaseClaims,
+  handoffForSession,
   seedProject,
   setRuleAsking,
   setTaskStatus,
@@ -45,10 +46,12 @@ import {
   currentStep,
   DecisionRule,
   EventType,
+  HandoffCause,
   InboxState,
   JudgeKind,
   mintId,
   PermissionChoice,
+  Provider,
   QuestionCategory,
   SkipKind,
   SkipSource,
@@ -65,7 +68,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { offJudge } from '../../test/engine';
 import { applyAssumptionAnswer, fileUnheldAnswers } from '../assumptions';
-import { createTempRepo, isolatedGitEnv, seedWorkstream, waitFor } from '../../test/fixtures';
+import {
+  createTempRepo,
+  handoffArgs,
+  isolatedGitEnv,
+  seedWorkstream,
+  waitFor,
+} from '../../test/fixtures';
 import type { Judge } from '../judge';
 import { claimedChanges, handOverEdits, ownsFolderWork } from '../runner';
 import type { DependencyChanges, MigrationsBase } from '../delivery';
@@ -110,6 +119,8 @@ let sessionAbort = new AbortController();
 const sessionStops = new Map<string, AbortController>();
 /** The sessions of lanes nobody watches, with the recorder their questions are kept by. */
 const awaySessions = new Map<string, AwayLane>();
+/** Why the runner says each live session's handoff was asked for; a session it does not hold has none. */
+const handoffCauses = new Map<string, HandoffCause>();
 /** How long one request_claim call waits before answering "still waiting"; a test shortens it. */
 let claimWaitSliceMs = 60_000;
 /** The handler's claim waits, which the daemon also hands the scheduler. */
@@ -253,6 +264,7 @@ beforeEach(async () => {
     waitObserverFor: () => undefined,
     askedToHandOff: () => undefined,
     awayFor: (id) => awaySessions.get(id),
+    handoffCauseOf: (id) => handoffCauses.get(id) ?? null,
     sessionSignal: (id) => {
       const own = sessionStops.get(id);
       return own ? AbortSignal.any([sessionAbort.signal, own.signal]) : sessionAbort.signal;
@@ -361,12 +373,12 @@ async function seedSession(
 }
 
 /** Opens a new session, with its own token and client, on a workstream that already exists. */
-async function connectSession(workstreamId: WorkstreamId) {
+async function connectSession(workstreamId: WorkstreamId, provider: Provider = Provider.Claude) {
   const { token, hash } = mintSessionToken();
   const session = state.write((ctx) =>
     insertSession(ctx, {
       workstreamId,
-      provider: 'claude',
+      provider,
       model: 'sonnet',
       effort: 'medium',
       mode: 'managed',
@@ -782,6 +794,37 @@ describe('merge_base', () => {
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain('read-only');
     expect(baseMerges).toHaveLength(1);
+  });
+});
+
+describe('write_handoff', () => {
+  it('refuses a Codex handoff 10db did not ask for, and records one it asks for or a Claude one', async () => {
+    const claude = await seedSession(['api']);
+    const codex = await connectSession(claude.workstream.id, Provider.Codex);
+    handoffCauses.set(codex.session.id, HandoffCause.Unasked);
+    const args = handoffArgs('hand-off-1', 'Trace the failing click');
+    const unasked = await codex.call('write_handoff', args);
+    expect(unasked.json?.['handoffId']).toBeNull();
+    const told = String(unasked.json?.['instruction']);
+    expect(told).toContain('Keep working in this session');
+    expect(told).toContain('wait_on_prerequisite');
+    expect(told).toContain('report_blocked');
+    expect(handoffForSession(state.db, codex.session.id)).toBeNull();
+
+    // The refusal keeps nothing under the opId, so the same call is recorded once 10db asks.
+    handoffCauses.set(codex.session.id, HandoffCause.Context);
+    const asked = await codex.call('write_handoff', args);
+    expect(handoffForSession(state.db, codex.session.id)).toMatchObject({
+      id: asked.json?.['handoffId'],
+      cause: HandoffCause.Context,
+    });
+
+    // A Claude lane's own handoff is still written: the runner decides whether it stands.
+    handoffCauses.set(claude.session.id, HandoffCause.Unasked);
+    await claude.call('write_handoff', handoffArgs('hand-off-2', 'Trace the failing click'));
+    expect(handoffForSession(state.db, claude.session.id)).toMatchObject({
+      cause: HandoffCause.Unasked,
+    });
   });
 });
 
