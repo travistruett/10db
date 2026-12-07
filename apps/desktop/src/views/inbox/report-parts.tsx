@@ -253,3 +253,35 @@ export function Fold({
     </>
   );
 }
+
+/** How many lines a panel of the Report shows before the rest fold away. */
+const SHOWN_LINES = 5;
+/** A fold hides at least this many lines; fewer are shown, since a fold of one or two saves nothing. */
+const FOLDED_AT_LEAST = 3;
+
+/**
+ * A panel's lines, the first few shown and the rest behind a fold that says how many, so a busy window opens as a
+ * page to scan and not a wall.
+ */
+export function FirstLines({
+  lines,
+  one,
+  many,
+}: {
+  readonly lines: readonly ReactNode[];
+  /** What one folded line is, and what several are: "change", "changes". */
+  readonly one: string;
+  readonly many: string;
+}) {
+  const rest = lines.length - SHOWN_LINES;
+  if (rest < FOLDED_AT_LEAST) return <>{lines}</>;
+  const noun = plural(rest, one, many);
+  return (
+    <>
+      {lines.slice(0, SHOWN_LINES)}
+      <Fold label={`Show ${String(rest)} more ${noun}`} openLabel={`Hide ${String(rest)} ${noun}`}>
+        {lines.slice(SHOWN_LINES)}
+      </Fold>
+    </>
+  );
+}

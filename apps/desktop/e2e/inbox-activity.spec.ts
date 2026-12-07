@@ -271,7 +271,7 @@ async function createTask(request: APIRequestContext, title: string): Promise<st
   return Created.parse(await task.json()).id;
 }
 
-test('the Inbox pins a rolling Report row; it opens full width and Mark Read resets it', async ({
+test('the Inbox pins a rolling Report row; it opens full width and leaving it marks it read', async ({
   page,
   request,
 }) => {
@@ -322,8 +322,9 @@ test('the Inbox pins a rolling Report row; it opens full width and Mark Read res
   await page.goto('/inbox');
   const row = page.getByRole('button', { name: /^Open the Report/ });
   await expect(row).toContainText('Since you last looked');
-  await expect(row).toContainText(`${String(after.worthKnowing)} worth knowing`);
-  await expect(row).toContainText(`${String(after.routine)} routine`);
+  // It says where the news is, never how many lines of it.
+  await expect(row).toContainText(/updates in /i);
+  await expect(row).not.toContainText('worth knowing');
   await row.screenshot({ path: join(E2E_DIR, 'report-row.png') });
   await page.screenshot({ path: join(E2E_DIR, 'report-in-inbox.png') });
 
@@ -342,29 +343,22 @@ test('the Inbox pins a rolling Report row; it opens full width and Mark Read res
   await expectAccessible(page, 'report, dark');
   await page.screenshot({ path: join(E2E_DIR, 'report.png') });
 
-  // Esc goes back to the list.
+  // The 24-hour window holds the same readings.
+  await page.getByText('24 Hours', { exact: true }).click();
+  await expect(page.getByText('Drop the legacy column')).toBeVisible();
+  await page.screenshot({ path: join(E2E_DIR, 'report-24-hours.png') });
+
+  // Esc goes back to the list, and leaving marks what it showed as read: the row has nothing new to name.
   await page.keyboard.press('Escape');
   await expect(page.getByRole('region', { name: 'Inbox panel' })).toBeVisible();
-  await expect(row).toBeVisible();
-
-  // Mark Read resets what it says; the 24-hour window still holds the readings.
-  await row.click();
-  await page.getByRole('button', { name: 'Mark Read' }).click();
   await expect
     .poll(async () => {
       const counts = await reportCounts(request, 'since_read');
       return [counts.worthKnowing, counts.routine];
     })
     .toEqual([0, 0]);
-  await expect(page.getByText('Drop the legacy column')).toHaveCount(0);
-  await page.getByText('24 Hours', { exact: true }).click();
-  await expect(page.getByText('Drop the legacy column')).toBeVisible();
-  await page.screenshot({ path: join(E2E_DIR, 'report-24-hours.png') });
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('region', { name: 'Inbox panel' })).toBeVisible();
-  const read = await reportCounts(request, 'since_read');
-  if (read.decisions === 0) await expect(row).toHaveCount(0);
-  else await expect(row).toContainText('Since you last looked');
+  await expect(row).toContainText(/nothing (else )?new/i);
+  await expect(row).not.toContainText(/updates in/i);
 });
 
 test('a Radar run that ends without a report is a notice in Activity, never a card in Open', async ({

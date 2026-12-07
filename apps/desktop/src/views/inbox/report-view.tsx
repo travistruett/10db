@@ -1,5 +1,5 @@
 import { ReportWindowKind, type InboxItemId, type TaskId } from '@10db/contracts';
-import { Alert, Box, Button, Group, ScrollArea, SegmentedControl } from '@mantine/core';
+import { Alert, Box, Button, ScrollArea, SegmentedControl } from '@mantine/core';
 import { useEffect, useState } from 'react';
 import { useMarkReportRead, useReport } from '../../daemon/report-queries';
 import { TitleRow } from '../../shell/title-row';
@@ -27,8 +27,9 @@ function typesText(target: EventTarget | null): boolean {
 
 /**
  * The Report, full width over the Inbox's list (Esc goes back): what changed since the builder last looked, or in
- * the last 24 hours or 7 days, with Mark Read to start the since-read window again. Nothing in it is a card; a
- * decision's Open Card and a reading's View Task take the builder to the thing itself.
+ * the last 24 hours or 7 days. Leaving it, by Back to Inbox, Esc or a decision's Open Card, marks what it showed as
+ * read, so the next "since you last looked" starts there. Nothing in it is a card; a decision's Open Card and a
+ * reading's View Task take the builder to the thing itself.
  */
 export function ReportView({
   active,
@@ -44,18 +45,27 @@ export function ReportView({
 }) {
   const [window, setWindow] = useState<ReportWindowKind>(ReportWindowKind.SinceRead);
   const report = useReport(window);
+  const sinceRead = useReport(ReportWindowKind.SinceRead).data;
   const markRead = useMarkReportRead();
+  // Up to the end of the since-read window last read, so what lands while the Report is open stays new.
+  const leave = (): void => {
+    if (sinceRead !== undefined) markRead.mutate(sinceRead.until);
+  };
+  const back = (): void => {
+    leave();
+    onBack();
+  };
   // A listener of its own: the window switch's radio keeps focus after a click, and a hotkey hook skips keys from inputs.
   useEffect(() => {
     if (!active) return;
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape' && !event.defaultPrevented && !typesText(event.target)) onBack();
+      if (event.key === 'Escape' && !event.defaultPrevented && !typesText(event.target)) back();
     };
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('keydown', onKey);
     };
-  }, [active, onBack]);
+  });
   return (
     <>
       <TitleRow
@@ -72,20 +82,9 @@ export function ReportView({
           />
         }
         actions={
-          <Group gap="xs" wrap="nowrap">
-            <Button size="xs" variant="default" onClick={onBack}>
-              Back to Inbox
-            </Button>
-            <Button
-              size="xs"
-              loading={markRead.isPending}
-              onClick={() => {
-                if (report.data !== undefined) markRead.mutate(report.data.until);
-              }}
-            >
-              Mark Read
-            </Button>
-          </Group>
+          <Button size="xs" variant="default" onClick={back}>
+            Back to Inbox
+          </Button>
         }
       />
       <ScrollArea style={{ flex: 1, minHeight: 0 }} aria-label="Report" type="auto">
@@ -95,13 +94,15 @@ export function ReportView({
               {report.error.message}
             </Alert>
           ) : report.data === undefined ? null : (
-            <ReportBody report={report.data} onOpenCard={onOpenCard} onOpenTask={onOpenTask} />
+            <ReportBody
+              report={report.data}
+              onOpenCard={(id) => {
+                leave();
+                onOpenCard(id);
+              }}
+              onOpenTask={onOpenTask}
+            />
           )}
-          {markRead.error ? (
-            <Alert color="red" mt="md" title="Couldn't mark it read">
-              {markRead.error.message}
-            </Alert>
-          ) : null}
         </Box>
       </ScrollArea>
     </>

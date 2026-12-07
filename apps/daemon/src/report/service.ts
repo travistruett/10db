@@ -17,13 +17,12 @@ import type { StateStore } from '../events';
 import { groupReadings } from './group-readings';
 
 const DAY_MS = 86_400_000;
-/** Before the builder has ever marked the Report read, it reaches back a week. */
-const FIRST_WINDOW_DAYS = 7;
+const WEEK_DAYS = 7;
 
 export interface ReportService {
   /** What changed in the window: watchpoint readings, and the night report's sections over the same window. */
   report(query: ReportQuery): ReportDto;
-  /** Marks the Report read up to the end of the window shown, so the since-read window starts again from there. */
+  /** Marks the Report read up to the end of the window it showed, so the since-read window starts again from there. */
   markRead(input: ReportReadInput): ReportReadDto;
 }
 
@@ -42,13 +41,12 @@ export function createReportService(deps: ReportDeps): ReportService {
           case ReportWindowKind.Day:
             return new Date(until.getTime() - DAY_MS);
           case ReportWindowKind.Week:
-            return new Date(until.getTime() - FIRST_WINDOW_DAYS * DAY_MS);
+            return new Date(until.getTime() - WEEK_DAYS * DAY_MS);
+          // Before the builder has ever read it, the window is the last day: a week of news reads as a backlog.
           case ReportWindowKind.SinceRead:
             return new Date(
               Math.min(
-                lastReadAt === null
-                  ? until.getTime() - FIRST_WINDOW_DAYS * DAY_MS
-                  : Date.parse(lastReadAt),
+                lastReadAt === null ? until.getTime() - DAY_MS : Date.parse(lastReadAt),
                 until.getTime(),
               ),
             );
