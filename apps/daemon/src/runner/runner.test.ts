@@ -9179,6 +9179,15 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
           Alpha: [[write('src/api/a.txt'), commit('op-turn-alpha', ['src/api/a.txt']), turn]],
           'Fix the failing check in src/ui/z.txt': [
             [write('src/ui/z.txt', 'clean'), commit('op-turn-fix', ['src/ui/z.txt']), turn],
+            // The filed task's plan reviews it, so it lands only once that step runs too.
+            [
+              {
+                do: 'mcp' as const,
+                tool: 'complete_step',
+                args: { opId: 'op-turn-fix-review', summary: 'Clean.', verdict: 'approve' },
+              },
+              turn,
+            ],
           ],
         },
         { delivery, gateCommand: 'true', changedCheckCommand: check, prTitlePrefix: 'feat(app)' },
