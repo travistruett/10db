@@ -3156,6 +3156,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       flagWorktreeMissing(inbox, batch, path);
     },
     awaitedHolders: () => new Set([...claimWaits.awaitedHolders(), ...createdRunner.gateAwaited()]),
+    joinsHeldFolder: (id) => createdRunner.joinsHeldFolder(id),
     awaitedClaims: () => claimWaits.awaitedClaims(),
     held: () => admission.held(),
     heldOnlyForLoad: () => admission.heldOnlyForLoad(),

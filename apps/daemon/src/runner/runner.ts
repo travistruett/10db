@@ -137,6 +137,8 @@ import {
 } from '../trust';
 import {
   activeClaims,
+  claimHolder,
+  FOLDER_CLAIM,
   insertJudgeCall,
   clearLease,
   dependencyWaits,
@@ -905,6 +907,11 @@ export interface Runner {
    * has run.
    */
   gateAwaited(): ReadonlySet<WorkstreamId>;
+  /**
+   * Whether this is one of `gateAwaited` while a gate-held run keeps Your Folder: waiting its turn there
+   * would hold both for ever, so it works beside the held run without the folder claim.
+   */
+  joinsHeldFolder(id: WorkstreamId): boolean;
   isRunning(id: WorkstreamId): boolean;
   /**
    * Stops a stalled run's session and gate and queues it again from its latest handoff, claims kept and
@@ -9141,6 +9148,11 @@ export function createRunner(opts: RunnerOptions): Runner {
         if (owner !== null) awaited.add(owner.workstreamId);
       }
       return awaited;
+    },
+    joinsHeldFolder(id) {
+      const { projectId } = getWorkstreamRow(db, id);
+      const holder = claimHolder(db, { projectId, request: FOLDER_CLAIM });
+      return holder !== null && runner.gateHoldOf(holder) !== null && runner.gateAwaited().has(id);
     },
     isRunning: (id) => active.has(id),
     restartStalled(id, restartOpts = {}) {

@@ -26,6 +26,9 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   ConflictError,
+  ConversationOwnerKind,
+  ConversationProfile,
+  ConversationState,
   EventType,
   EvidenceKind,
   ExternalKind,
@@ -79,6 +82,8 @@ import {
   getWorkstream,
   getWorkstreamRow,
   insertBatch,
+  insertChat,
+  insertConversation,
   insertEvidence,
   insertWorkstream,
   insertInboxItem,
@@ -8999,6 +9004,85 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     });
     expect(ws(beta.id)).toMatchObject({ attempt: 1, nextAction: { kind: 'fix' } });
     await engine.runner.cancel(alpha.id);
+  });
+
+  // Value: protects=the fix task a held gate waits on starts beside that run in Your Folder, through the
+  // real scheduler; fails_when=it asks for the folder claim the held run keeps, or gives way to a chat
+  // that waits for that run; why_new=escaped bug (gate hold deadlock); no_claim=a chat's turn or a takeover.
+  it('starts the fix task a held run waits for although that run keeps Your Folder', async () => {
+    const check = `if grep -q DIRTY src/ui/z.txt; then echo 'src/ui/z.txt:1:1: E501'; exit 1; fi`;
+    const held: { waits?: ReturnType<typeof createQueueWaits> } = {};
+    engine = await createTestEngine(
+      {
+        Alpha: [[write('src/api/a.txt'), commit('op-turn-alpha', ['src/api/a.txt']), turn]],
+        'Fix the failing check in src/ui/z.txt': [
+          [write('src/ui/z.txt', 'clean'), commit('op-turn-fix', ['src/ui/z.txt']), turn],
+        ],
+      },
+      { delivery: 'local', gateCommand: 'true', changedCheckCommand: check },
+      {
+        gateWaits: {
+          gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
+          gateTurn: (id) => held.waits?.gateTurn(id),
+          gateFiles: (id, input) => held.waits?.gateFiles(id, input),
+          gateFix: (id, input) => held.waits?.gateFix(id, input),
+          gateCrash: (id, input) => held.waits?.gateCrash(id, input),
+          gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
+          endGate: (id) => held.waits?.endGate(id),
+        },
+      },
+    );
+    const waits = createQueueWaits({ state: engine.state, clock: engine.clock });
+    held.waits = waits;
+    mkdirSync(join(engine.repoPath, 'src/ui'), { recursive: true });
+    writeFileSync(join(engine.repoPath, 'src/ui/z.txt'), 'DIRTY\n');
+    const folderHold = createFolderHold({ state: engine.state, bus: createEventBus() });
+    const scheduler = createScheduler({
+      folderHold,
+      state: engine.state,
+      clock: engine.clock,
+      caps: { global: 1 },
+      instanceId: 'test-daemon',
+      leaseMs: 60_000,
+      tickMs: 2_000,
+      logger: silentLogger,
+      runner: engine.runner,
+      accounts: { ...engine.accounts, prepare: () => undefined },
+      branches: createGit(),
+      onWrongBranch: () => undefined,
+      onWorktreeMissing: () => undefined,
+      keptWork: engine.keptWork,
+      awaitedHolders: () => engine.runner.gateAwaited(),
+      joinsHeldFolder: (id) => engine.runner.joinsHeldFolder(id),
+    });
+    const alpha = engine.addTask('Alpha', ['api']).workstream;
+    expect(await scheduler.tick()).toBe(1);
+    await waitFor(() => waits.get(alpha.id)?.line.includes('fix task'));
+    // A chat parks its message until the folder frees, which it does only once Alpha is done.
+    const chat = engine.state.write((ctx) => {
+      const id = mintId('Chat');
+      const conversation = insertConversation(ctx, {
+        projectId: engine.project.id,
+        owner: { kind: ConversationOwnerKind.Chat, id },
+        profile: ConversationProfile.Explore,
+        state: ConversationState.IdleCold,
+      });
+      return insertChat(ctx, {
+        id,
+        projectId: engine.project.id,
+        conversationId: conversation.id,
+        title: 'Retry login',
+        tabPosition: 0,
+      });
+    });
+    folderHold.wait(engine.project.id, chat.id, () => 'kept');
+
+    expect(await scheduler.tick()).toBe(1);
+    await waitFor(() => {
+      engine.clock.advance(GATE_FILES_POLL_MS);
+      return ws(alpha.id).state === 'DONE' || undefined;
+    });
+    expect(ws(alpha.id).attempt).toBe(0);
   });
 
   it('still sends the run back when the failure names a file it committed itself', async () => {
