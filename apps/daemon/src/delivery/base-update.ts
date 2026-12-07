@@ -624,7 +624,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
     );
     return {
       kind: 'not_merged',
-      note: `${origin} has ${String(behind)} commit${behind === 1 ? '' : 's'} this branch doesn't. 10db merges the base only into the worktrees it makes, never into the builder's own checkout, so this gate ran without them: a failure they fix shows here until ${origin} is merged into ${branch}.`,
+      note: `${origin} has ${String(behind)} commit${behind === 1 ? '' : 's'} this branch doesn't. A gate doesn't merge into the builder's own checkout, so this one ran without them: a failure they fix shows here until ${origin} is merged into ${branch}.`,
     };
   }
 

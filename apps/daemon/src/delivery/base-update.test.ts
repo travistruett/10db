@@ -1952,7 +1952,7 @@ describe("a batch in the builder's own checkout (shared mode)", () => {
     const update = await createBaseUpdates(h.ctx).beforeGate(batch.id, signal);
     expect(update).toEqual({
       kind: 'not_merged',
-      note: `origin/main has 2 commits this branch doesn't. 10db merges the base only into the worktrees it makes, never into the builder's own checkout, so this gate ran without them: a failure they fix shows here until origin/main is merged into ${batch.branch ?? ''}.`,
+      note: `origin/main has 2 commits this branch doesn't. A gate doesn't merge into the builder's own checkout, so this one ran without them: a failure they fix shows here until origin/main is merged into ${batch.branch ?? ''}.`,
     });
     expect(state(h.repo)).toEqual(before);
     expect(existsSync(join(h.repo, 'src/ui/one.txt'))).toBe(false);
