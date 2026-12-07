@@ -10,9 +10,10 @@ What a lane assumed when it asked a question, and how the answer compared.
   one caller: a lane never waits, it records the option it goes ahead with and says how to undo it.
 - The row is one per card (`insertAssumption`): two asks folded into one card share it, which is why
   `ask_human` raises its card with `foldPerLane`.
-- `unassumedQuestionOf(db, id)` is the question a run assumed nothing for (a one-way door or an access question):
+- `unassumedQuestionOf(db, id, since)` is the question a run assumed nothing for (a one-way door or an access question):
   its open card, else an answer already on it. `report_blocked` accepts a run that has one, and a run's turn end
-  holds on it (`runner/branch-hold.ts`).
+  holds on it (`runner/branch-hold.ts`). Both pass the start of the current step's first session (`stepStartedAt`),
+  so the two agree and a handoff within the step loses nothing.
 
 ## Answers
 

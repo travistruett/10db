@@ -13,7 +13,7 @@ import {
 
 /**
  * The question of a run that assumed nothing (a one-way door or an access question) asked since `since`
- * (the start of the session whose turn is ending), never one of an earlier session: its open card first,
+ * (the start of the current step's first session), never one of an earlier step: its open card first,
  * else an answer that came in before the run reached its turn end. Undefined when it asked none.
  */
 export function unassumedQuestionOf(

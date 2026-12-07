@@ -96,7 +96,6 @@ describe('the skipped-calls item of a run', () => {
     const world = createTestStore();
     close = world.close;
     const state = createStateStore(world.store, createEventBus());
-    const inbox = createInboxService({ state, onParkedAnswer: () => undefined });
     const { task, workstream } = seedWorkstream(world.store);
     world.store.write((ctx) => {
       ctx.tx

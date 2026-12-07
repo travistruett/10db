@@ -107,7 +107,9 @@ import {
   clearTaskPageStory,
   setTaskPageStory,
   patchWorkstream,
-  listSkipsForWorkstream,
+  lastListed,
+  listStepSkips,
+  stepStartedAt,
   approvedSkipIds,
   recordDoubtBlocked,
   releaseClaim,
@@ -2231,19 +2233,21 @@ export function createToolHandlers(
           ok: false,
           message: 'report_blocked is for tasks nobody is watching.',
         };
-      const startedAt = getSession(db, sessionId).startedAt;
-      // Only this session's skips the builder hasn't already approved: an earlier step's are not this step's block.
-      const ofSession = listSkipsForWorkstream(db, workstreamId).filter(
-        (skip) => skip.kind !== SkipKind.Question && skip.createdAt >= startedAt,
+      const run = getWorkstreamRow(db, workstreamId);
+      // What any session of this step skipped, so a handoff loses none of it, less what an earlier card already
+      // listed or the builder approved: an earlier step's calls are not this step's block.
+      const ofStep = listStepSkips(db, run, lastListed(db, workstreamId) ?? undefined).filter(
+        (skip) => skip.kind !== SkipKind.Question,
       );
       const approved = approvedSkipIds(
         db,
-        ofSession.map((skip) => skip.id),
+        ofStep.map((skip) => skip.id),
       );
-      const skips = ofSession.filter((skip) => !approved.has(skip.id));
+      const skips = ofStep.filter((skip) => !approved.has(skip.id));
       // Only a skip at a limit, or one a judge refused outright, can hold the run: 10db's judge's doubt never does.
       const skipped = skips.some((skip) => !isJudgeDoubt(skip));
-      if (!skipped && unassumedQuestionOf(db, workstreamId, startedAt) === undefined) {
+      const since = stepStartedAt(db, run) ?? getSession(db, sessionId).startedAt;
+      if (!skipped && unassumedQuestionOf(db, workstreamId, since) === undefined) {
         if (skips.length === 0)
           return {
             ok: false,

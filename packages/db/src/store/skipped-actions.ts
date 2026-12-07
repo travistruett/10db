@@ -2,6 +2,7 @@ import {
   approvalOf,
   Approval,
   ConflictError,
+  currentStep,
   EventType,
   mintId,
   SkipKind,
@@ -12,10 +13,11 @@ import {
   type SessionId,
   type SkippedActionDto,
   type SkippedActionId,
+  type StepPosition,
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
-import { and, asc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, inArray, isNotNull, sql } from 'drizzle-orm';
 import * as schema from '../schema';
 import { batchesInCopy } from './batch-copy';
 import type { DbReader, WriteContext } from './store';
@@ -143,23 +145,50 @@ function tighten(ctx: WriteContext, input: SkipInput): void {
     .run();
 }
 
+/** Only the skips recorded after the skip `after`; every one when it is undefined. */
+const recordedAfter = (after: SkippedActionId | undefined) =>
+  after === undefined
+    ? undefined
+    : sql`skipped_actions.rowid > (SELECT rowid FROM skipped_actions WHERE id = ${after})`;
+
 /** The run's skips in the order they were recorded; with `after`, only those recorded later. */
 export function listSkipsForWorkstream(
   db: DbReader,
   workstreamId: WorkstreamId,
   after?: SkippedActionId,
 ): SkippedActionDto[] {
-  const from =
-    after === undefined
-      ? undefined
-      : sql`rowid > (SELECT rowid FROM skipped_actions WHERE id = ${after})`;
   return db
     .select()
     .from(schema.skippedActions)
-    .where(and(eq(schema.skippedActions.workstreamId, workstreamId), from))
+    .where(and(eq(schema.skippedActions.workstreamId, workstreamId), recordedAfter(after)))
     .orderBy(asc(sql`rowid`))
     .all()
     .map(dtoOf);
+}
+
+/**
+ * The skips of the run's current step, across every session of the step (those after its
+ * `sessionFloor`, as `countStepToolOps` counts them); with `after`, only those recorded later.
+ */
+export function listStepSkips(
+  db: DbReader,
+  ws: StepPosition & { readonly id: WorkstreamId },
+  after?: SkippedActionId,
+): SkippedActionDto[] {
+  return db
+    .select({ skip: schema.skippedActions })
+    .from(schema.skippedActions)
+    .innerJoin(schema.sessions, eq(schema.sessions.id, schema.skippedActions.sessionId))
+    .where(
+      and(
+        eq(schema.skippedActions.workstreamId, ws.id),
+        gt(schema.sessions.sequence, currentStep(ws).sessionFloor),
+        recordedAfter(after),
+      ),
+    )
+    .orderBy(asc(sql`skipped_actions.rowid`))
+    .all()
+    .map((row) => dtoOf(row.skip));
 }
 
 /** A skip 10db's judge made because it doubted a call, with the program it ran and the run it came from. */
