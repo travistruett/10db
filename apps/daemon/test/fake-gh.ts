@@ -89,6 +89,8 @@ export class FakeGh implements Gh {
   readonly failRerunOf = new Map<string, GhError>();
   /** The Actions jobs GitHub cancelled because no hosted runner picked them up (no runner, no steps). */
   readonly noRunnerJobs = new Set<string>();
+  /** The merge commit of a merged pull request, by its URL; a stand-in that is no commit otherwise. */
+  readonly mergeShas = new Map<string, string>();
   /** The checks failing on the base branch, as `baseFailingChecks` reads them. */
   readonly baseFailing = new Set<string>();
   /** The status check contexts the base requires, as `baseRequiredContexts` reads them. */
@@ -197,7 +199,10 @@ export class FakeGh implements Gh {
               autoMergeOn: found.autoMergeOn,
               checksFinishedAt: lastCheckFinishedAt(found.rollup),
               mergedAt: found.pr.state === 'MERGED' ? '2026-01-01T00:00:00Z' : null,
-              mergeSha: found.pr.state === 'MERGED' ? `merge-${found.headSha ?? 'none'}` : null,
+              mergeSha:
+                found.pr.state === 'MERGED'
+                  ? (this.mergeShas.get(input.ref) ?? `merge-${found.headSha ?? 'none'}`)
+                  : null,
               mergeable: found.mergeable,
               ...summariseChecks(found.rollup),
             }

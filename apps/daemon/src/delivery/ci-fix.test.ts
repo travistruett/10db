@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { BatchDto, RequiredCheckJobDto } from '@10db/contracts';
+import type { BatchDto, RequiredCheckJobDto, TaskId } from '@10db/contracts';
 import { getBatch, getTask, listBatches, listTasks, listWorkstreams } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
@@ -24,12 +24,15 @@ afterEach(async () => {
 });
 
 /** A watch that starts fixes, as the daemon's does; each call is a daemon "restart" on the same database. */
-function watcher(): PrWatch {
+function watcher(
+  extra: Pick<Parameters<typeof createPrWatch>[0], 'landing' | 'startTask'> = {},
+): PrWatch {
   const w = createPrWatch({
     ctx: h.ctx,
     clock,
     intervalMs: INTERVAL,
     ciFix: true,
+    ...extra,
   });
   watches.push(w);
   return w;
@@ -274,6 +277,117 @@ describe('starting a fix when a required check fails', () => {
     fails(root.prUrl ?? '', job('build'));
     await round(w);
     expect(fixBatches(root)).toHaveLength(1);
+  });
+});
+
+/** The same advisory failing the same check, as `gh run view --log-failed` prints two runs. */
+const advisory = (minute: string): string =>
+  [
+    `${String.fromCharCode(0xfeff)}2026-12-07T09:${minute}:01.000Z error[vulnerability]: stack overflow in serde_json`,
+    `2026-12-07T09:${minute}:01.100Z     ├ ID: RUSTSEC-2026-0649`,
+    `2026-12-07T09:${minute}:02.000Z advisories FAILED`,
+    `2026-12-07T09:${minute}:02.100Z ##[error]Process completed with exit code 1.`,
+  ]
+    .map((line) => `deny\tUNKNOWN STEP\t${line}`)
+    .join('\n');
+
+/**
+ * Two pull requests whose required check `deny` fails for one cause, past its one rerun. `also` are
+ * further failing checks of the second.
+ */
+async function twoFailingAlike(
+  w: PrWatch,
+  ...also: RequiredCheckJobDto[]
+): Promise<[BatchDto, BatchDto]> {
+  const { batch: first } = await shipped(h, { title: 'Alpha' });
+  const { batch: second } = await shipped(h, { title: 'Beta' });
+  h.gh.setJobLog('77', { kind: 'ready', log: advisory('16') });
+  h.gh.setJobLog('87', { kind: 'ready', log: advisory('24') });
+  fails(first.prUrl ?? '', job('deny', '76'));
+  fails(second.prUrl ?? '', job('deny', '86'), ...also);
+  await begin(w);
+  fails(first.prUrl ?? '', job('deny', '77'));
+  fails(second.prUrl ?? '', job('deny', '87'), ...also);
+  await round(w);
+  return [first, second];
+}
+
+/** The body of the one open card whose title matches. */
+const cardBody = (title: RegExp): string =>
+  h.only(h.cards().filter((c) => title.test(c.title))).body;
+
+describe('one check failing for one cause on several pull requests', () => {
+  it('is fixed on one, and the others wait for it and then take it from the base', async () => {
+    const caughtUp: string[] = [];
+    const landing = {
+      catchUp: () => undefined,
+      retryMerge: () => undefined,
+      restartCi: () => true,
+      catchUpToBase: (id: BatchDto['id']) => {
+        caughtUp.push(id);
+        return true;
+      },
+    };
+    const w = watcher({ landing });
+    // A commit status has no log: with `deny` waited on, it alone must not stop the fixing.
+    const [first, second] = await twoFailingAlike(w, job('licence', null));
+
+    expect(fixBatches(first)).toHaveLength(1);
+    expect(fixBatches(second)).toEqual([]);
+    const shared = cardBody(/shared CI fix/);
+    expect(shared).toContain(first.prUrl);
+    expect(shared).toContain(second.prUrl);
+
+    await w.stop();
+    const restarted = watcher({ landing });
+    await begin(restarted);
+    await round(restarted);
+    expect(fixBatches(second)).toEqual([]);
+    expect(getBatch(h.store.db, second.id).ciStopped).toBeNull();
+
+    h.gh.setState(first.prUrl ?? '', 'MERGED');
+    await round(restarted);
+    await round(restarted);
+    expect(caughtUp).toEqual([second.id]);
+    expect(fixBatches(second)).toEqual([]);
+  });
+
+  it.each([
+    ['the one fixing it closes unmerged', 'CLOSED'],
+    ['its head already holds the merged fix', 'MERGED'],
+  ] as const)('is fixed by a waiting pull request when %s', async (_when, state) => {
+    const w = watcher();
+    const [first, second] = await twoFailingAlike(w);
+    expect(fixBatches(second)).toEqual([]);
+
+    // The merge commit is one the second pull request was cut with.
+    h.gh.mergeShas.set(first.prUrl ?? '', second.baseSha ?? '');
+    h.gh.setState(first.prUrl ?? '', state);
+    await round(w);
+    await round(w);
+    expect(fixBatches(second)).toHaveLength(1);
+    expect(h.cards().filter((c) => c.title.includes('shared CI fix'))).toEqual([]);
+  });
+
+  it('that fails on the base too gets one fix task of the base, which they all wait for', async () => {
+    const started: TaskId[] = [];
+    const w = watcher({ startTask: (id) => started.push(id) });
+    h.gh.baseFailing.add('deny');
+    const [first, second] = await twoFailingAlike(w);
+
+    const red = cardBody(/^main is red/);
+    expect(red).toContain(first.prUrl);
+    expect(red).toContain(second.prUrl);
+    expect(started).toEqual([]);
+
+    clock.advance(60 * 60_000);
+    await round(w);
+    await round(w);
+    expect(getTask(h.store.db, h.only(started)).acceptanceCriteria).toEqual([
+      'deny passes on main',
+    ]);
+    expect(fixBatches(first)).toEqual([]);
+    expect(fixBatches(second)).toEqual([]);
   });
 });
 

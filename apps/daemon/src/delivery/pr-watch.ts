@@ -13,6 +13,7 @@ import {
   type PullRequestStatusDto,
   type RequiredCheckJobDto,
   type RequiredChecksDto,
+  type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
 import {
@@ -42,7 +43,8 @@ import {
   type RequiredChecks,
   type WatchedPullRequest,
 } from '../github';
-import { prCardKey, prCards, detailOf } from './cards';
+import { checksWithBaseFix, fileBaseFix, isBaseFix } from './base-ci-fix';
+import { prCardKey, prCards, detailOf, type SharedFixOnCard } from './cards';
 import { classifyCiFailures } from './ci-failure-class';
 import { startCiFix } from './ci-fix';
 import { CHECKS_START_MS, ciRerunStep } from './ci-rerun';
@@ -66,6 +68,7 @@ import {
   UnreportedCheckState,
   unreportedCheckState,
 } from './required-check-missing';
+import { endSharedFixWaits, followSharedFix } from './shared-ci-fix';
 import { createStalledAutoMerge } from './stalled-auto-merge';
 import { withdrawHeldCards } from './watchpoint-hold';
 import {
@@ -89,6 +92,7 @@ import {
   waitingOnBaseHead,
   waitingOnBaseNotice,
   waitingOnBaseRecord,
+  waitingOnFixRecord,
   type CancelledWhy,
   type FailedRerunRecord,
   type NoRunnerRecord,
@@ -304,6 +308,11 @@ export function createPrWatch(input: {
    */
   readonly ciFix?: true;
   /**
+   * Starts the fix task of a base branch that stays red (`fileBaseFix`). Without it no such task is
+   * filed, and a failure that outlives the wait on the base is each pull request's own.
+   */
+  readonly startTask?: (taskId: TaskId) => void;
+  /**
    * Ends a fix whose pull request merged or closed while it was OPEN or FAILED: cancels each live
    * member through the runner, then abandons the batch through the shipper. Without it a fix runs on.
    */
@@ -320,7 +329,7 @@ export function createPrWatch(input: {
    */
   readonly stalledAutoMergeMs?: number;
 }): PrWatch {
-  const { ctx, clock, budget, afterRound, ciFix, endFixes, landing } = input;
+  const { ctx, clock, budget, afterRound, ciFix, startTask, endFixes, landing } = input;
   /**
    * Counts the work the watch has started that takes long enough for the shipper to push meanwhile (a
    * merge, a rerun, a job log download, a copy given up). A pull request read before such work is read
@@ -381,7 +390,7 @@ export function createPrWatch(input: {
       readonly projectId: ProjectId;
       readonly repo: string;
       readonly branch: string;
-      readonly head: string;
+      readonly prUrl: string;
       readonly checks: readonly string[];
     }
   >();
@@ -1427,8 +1436,9 @@ export function createPrWatch(input: {
    * Sorts a pull request's failing required checks into the base's and its own. Returns the checks a
    * fix is for, or null while the pull request waits: every failing check fails on the base too, or
    * the base has passed them and the pull request's checks are being run again on a new head.
-   * The wait is stored on the batch (a restart keeps it) and ends after `BASE_WAIT_MS` with the
-   * base still failing, which makes the failure the pull request's own.
+   * The wait is stored on the batch (a restart keeps it). A base still failing after `BASE_WAIT_MS`
+   * gets one fix task of its own (`fileBaseFix`), which every pull request failing those checks goes
+   * on waiting for. A check no fix of the base answers for is then the pull request's own.
    */
   async function followBase(
     root: BatchDto,
@@ -1438,20 +1448,24 @@ export function createPrWatch(input: {
     reads: Map<string, Promise<ReadonlySet<string> | null>>,
     signal: AbortSignal,
   ): Promise<RequiredChecksDto | null> {
-    if (root.repo === null || branch === null || head === '') return required;
+    const repo = root.repo;
+    // The fix of the base never waits on it: the checks it fails are its own to fix.
+    if (repo === null || branch === null || head === '' || isBaseFix(ctx.state.db, root))
+      return required;
     clearWaitingNotices(root, head);
     const stored = getBatch(ctx.state.db, root.id).notices.find(
       (n) => waitingOnBaseHead(n.key) === head,
     );
     const was = stored === undefined ? null : waitingOnBaseRecord(stored);
     const now = clock.now().getTime();
-    const base = await readBase(root.repo, branch, reads, signal);
+    const base = await readBase(repo, branch, reads, signal);
     const sorted = classifyCiFailures(required.failing, base);
     const names = sorted.base.map((job) => job.name);
     const record: WaitingOnBaseRecord = {
       since: was?.since ?? now,
       checks: was?.checks ?? names,
       asked: was?.asked ?? false,
+      fixing: was?.fixing ?? false,
     };
     const store = (next: WaitingOnBaseRecord): void => {
       ctx.state.write((write) => {
@@ -1461,33 +1475,68 @@ export function createPrWatch(input: {
     const track = (checks: readonly string[]): void => {
       waitingOnBase.set(root.id, {
         projectId: root.projectId,
-        repo: root.repo ?? '',
+        repo,
         branch,
-        head,
+        prUrl: root.prUrl ?? '',
         checks,
       });
     };
-    // A wait that outlived the bound is over: whatever the base does, the failure is this pull request's.
-    if (was !== null && now - was.since >= BASE_WAIT_MS) {
+    /** Waits for the base on these checks, and leaves the others to the pull request. */
+    const waitOn = (checks: readonly string[]): RequiredChecksDto | null => {
+      track(checks);
+      const rest = required.failing.filter((job) => !checks.includes(job.name));
+      return rest.length === 0 ? null : { ...required, failing: rest };
+    };
+    const own = (): RequiredChecksDto => {
       waitingOnBase.delete(root.id);
       return required;
+    };
+    const fixing = was?.fixing === true;
+    const outlived = was !== null && !fixing && now - was.since >= BASE_WAIT_MS;
+    if ((fixing || outlived) && sorted.base.length > 0) {
+      if (startTask === undefined) return own();
+      const filed = await fileBaseFix({
+        ctx,
+        root,
+        repo,
+        branch,
+        failing: sorted.base,
+        now,
+        signal,
+        onWork: noteWork,
+      });
+      if (filed === 'later') return waitOn(names);
+      if (filed !== null) startTask(filed);
+      const fixed = checksWithBaseFix(ctx.state.db, root, branch, now);
+      const covered = names.filter((name) => fixed.has(name));
+      if (covered.length === 0) return own();
+      if (!fixing || was.checks.join() !== covered.join())
+        store({ ...record, checks: covered, asked: false, fixing: true });
+      return waitOn(covered);
     }
+    // The base could not be read: the wait goes on while its fix is still expected.
+    if (fixing && base === null) {
+      const fixed = checksWithBaseFix(ctx.state.db, root, branch, now);
+      return was.checks.every((name) => fixed.has(name)) ? waitOn(was.checks) : own();
+    }
+    // A wait that outlived the bound with no fix of the base is over.
+    if (outlived) return own();
     if (sorted.base.length > 0) {
       if (was?.checks.join() !== names.join()) store({ ...record, checks: names });
-      track(names);
-      return sorted.change.length === 0 ? null : { ...required, failing: sorted.change };
+      return waitOn(names);
     }
     // The base passes what this head waited on, which ran before the base's fix.
     if (was !== null && base !== null) {
       waitingOnBase.delete(root.id);
       if (!was.asked) {
         const asked = await askNewHead(root, required, signal);
-        if (asked) store({ ...record, asked: true });
+        // After a fix of the base, the checks asked for get the whole wait to report.
+        if (asked)
+          store({ ...record, since: fixing ? now : record.since, asked: true, fixing: false });
       }
       return null;
     }
-    waitingOnBase.delete(root.id);
-    return required;
+    return own();
   }
 
   /** Takes the waiting-on-base notices off the batch, except the one for `keepHead`. */
@@ -1530,19 +1579,19 @@ export function createPrWatch(input: {
   }
 
   /**
-   * One card per base branch that blocks pull requests, naming how many wait on it; withdrawn when
+   * One card per base branch that blocks pull requests, naming those that wait on it; withdrawn when
    * none waits any more. `seen`: the card key and project of each branch a pull request read this round.
    */
   function syncBaseCards(seen: ReadonlyMap<string, ProjectId>): void {
     const waiting = new Map<
       string,
-      { repo: string; branch: string; checks: Set<string>; n: number }
+      { repo: string; branch: string; checks: Set<string>; prUrls: string[] }
     >();
-    for (const { repo, branch, checks } of waitingOnBase.values()) {
+    for (const { repo, branch, checks, prUrl } of waitingOnBase.values()) {
       const key = prCardKey.baseRed(repo, branch);
-      const entry = waiting.get(key) ?? { repo, branch, checks: new Set<string>(), n: 0 };
+      const entry = waiting.get(key) ?? { repo, branch, checks: new Set<string>(), prUrls: [] };
       for (const name of checks) entry.checks.add(name);
-      entry.n += 1;
+      entry.prUrls.push(prUrl);
       waiting.set(key, entry);
     }
     ctx.state.write((write) => {
@@ -1556,9 +1605,54 @@ export function createPrWatch(input: {
           repo: entry.repo,
           branch: entry.branch,
           checks: [...entry.checks],
-          waiting: entry.n,
+          waiting: entry.prUrls.toSorted(),
         });
         if (findOpenByFoldKey(write.tx, projectId, key) === undefined)
+          raiseIn(write, projectId, card);
+        else rewriteIn(write, projectId, card);
+      }
+    });
+  }
+
+  /**
+   * One card per repository and base branch whose pull requests wait on a CI fix another of them
+   * carries, naming both; withdrawn when none waits. `groups`: the pull requests the round read.
+   */
+  function syncSharedFixCards(groups: readonly PullRequestGroup[]): void {
+    const branches = new Map<string, { projectId: ProjectId; repo: string; branch: string }>();
+    const branchOf = (root: BatchDto, repo: string): string =>
+      `${root.projectId}\0${repo}\0${root.baseBranch}`;
+    for (const { root } of groups)
+      if (root.repo !== null)
+        branches.set(branchOf(root, root.repo), {
+          projectId: root.projectId,
+          repo: root.repo,
+          branch: root.baseBranch,
+        });
+    /** By branch, then by the lead's pull request: the checks left to it and who waits. */
+    const waiting = new Map<string, Map<string, SharedFixOnCard>>();
+    for (const { root } of groupByPullRequest(listWatchedPullRequests(ctx.state.db))) {
+      if (root.repo === null || root.prUrl === null) continue;
+      const key = branchOf(root, root.repo);
+      for (const wait of waitingOnFixRecord(getBatch(ctx.state.db, root.id).notices).waits) {
+        const fix = getBatch(ctx.state.db, wait.lead).prUrl;
+        if (fix === null) continue;
+        const fixes = waiting.get(key) ?? new Map<string, SharedFixOnCard>();
+        const entry = fixes.get(fix) ?? { fix, checks: new Set(), waiting: new Map() };
+        entry.checks.add(wait.check);
+        entry.waiting.set(root.prUrl, root.autoMerge);
+        waiting.set(key, fixes.set(fix, entry));
+      }
+    }
+    ctx.state.write((write) => {
+      for (const [key, { projectId, repo, branch }] of branches) {
+        const fixes = waiting.get(key);
+        if (fixes === undefined) {
+          withdrawIn(write, projectId, [prCardKey.sharedFix(repo, branch)]);
+          continue;
+        }
+        const card = prCards.sharedFix({ repo, branch, fixes: [...fixes.values()] });
+        if (findOpenByFoldKey(write.tx, projectId, card.foldKey) === undefined)
           raiseIn(write, projectId, card);
         else rewriteIn(write, projectId, card);
       }
@@ -1745,7 +1839,9 @@ export function createPrWatch(input: {
         read?.state === PrState.Open &&
         read.checks === PullRequestChecks.Failing &&
         root.repo !== null &&
-        read.baseRef != null
+        read.baseRef != null &&
+        // A fix of the base owns every check it fails, so its card names them all.
+        !isBaseFix(ctx.state.db, root)
       ) {
         try {
           const base = await readBase(root.repo, read.baseRef, baseReads, signal);
@@ -1875,6 +1971,15 @@ export function createPrWatch(input: {
             baseReads,
             signal,
           );
+          const waiting = await followSharedFix({
+            ctx,
+            root,
+            head: read.headSha ?? '',
+            required: requiredOf(required),
+            now: clock.now().getTime(),
+            askNewHead: () => askNewHead(root, requiredOf(required), signal),
+            signal,
+          });
           // A check run again once waits for its rerun before any fix.
           if (own !== null && held.size === 0)
             await startCiFix({
@@ -1884,6 +1989,9 @@ export function createPrWatch(input: {
               head: read.headSha,
               signal,
               onWork: noteWork,
+              now: clock.now().getTime(),
+              waiting,
+              shares: !isBaseFix(ctx.state.db, root),
             });
         } catch (error) {
           if (controller.signal.aborted) return;
@@ -1893,6 +2001,9 @@ export function createPrWatch(input: {
       } else {
         waitingOnBase.delete(root.id);
         clearWaitingNotices(root, null);
+        // Pending checks keep a wait on a shared fix: they may be the run with the base in it.
+        if ((read !== null && read.state !== PrState.Open) || required?.state === 'passing')
+          endSharedFixWaits(ctx, root);
       }
       // A stop at the limit or on an unchanged head gets its out-of-moves card once its wait is over.
       if (read?.state === PrState.Open && root.ciFixOf === null) {
@@ -1916,6 +2027,7 @@ export function createPrWatch(input: {
         seenBases.set(prCardKey.baseRed(entry.repo, entry.branch), entry.projectId);
       }
       syncBaseCards(seenBases);
+      syncSharedFixCards(groups);
     }
     resumeAfter = ended?.at ?? null;
     settle(unanswered, ended ?? (answered ? null : failed), answered, recheck);

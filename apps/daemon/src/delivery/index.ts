@@ -14,6 +14,8 @@ export { laneLandingDetail, recordLanding } from './landing-record';
 export {
   createBaseUpdates,
   gateNote,
+  heldFiles,
+  type BaseHeld,
   type BaseUpdate,
   type BaseUpdates,
   type BeforeGateOptions,
@@ -27,6 +29,7 @@ export {
 export { heldLeftOutNotices, uncarriedSaid } from './notices';
 export { baseConflictFilingRefusal } from './base-conflict-proposals';
 export { createDependencyChanges, type DependencyChanges } from './dependency-change';
+export { createLaneBaseMerges, type LaneBaseMerges } from './lane-base-merge';
 export { retireWorktree } from './worktree-cleanup';
 export {
   createPassCopyRuns,

@@ -20,6 +20,7 @@ import {
   MAX_STEP_SUMMARY,
   McpToolName,
   McpToolOutputs,
+  MergeBaseResult,
   NotFoundError,
   PrincipleDraft,
   ProposalKind,
@@ -134,6 +135,7 @@ import {
   ownChangedPaths,
   runCommits,
   type DependencyChanges,
+  type LaneBaseMerges,
   type MigrationsBase,
 } from '../delivery';
 import type { StateStore } from '../events';
@@ -303,6 +305,8 @@ export interface McpDeps {
   readonly migrationsBase?: MigrationsBase;
   /** Installs a lane's dependency change in its copy; absent, `install_dependencies` is refused. */
   readonly dependencyChanges?: DependencyChanges;
+  /** Brings a lane's base into its copy for `merge_base`; absent, it answers not_merged. */
+  readonly laneBaseMerges?: LaneBaseMerges;
   /** Starts a prerequisite a lane's task waits on, as the Board's Start does; absent, it waits on the Board. */
   readonly startPrerequisite?: (taskId: TaskId) => void;
   /** The builder's home, which `~/` in a prerequisite's text means; the daemon's own when absent. */
@@ -459,6 +463,8 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
     'Ask for an additional area or hazard claim before editing files in it. When another task holds it, this waits until it frees and returns granted: true, so do not carry on without it; the builder sees a card naming the holder and that you are waiting. A long wait answers granted: false with waiting: true before the call times out: call again with the same opId to keep waiting. granted: false with waiting: false means you did not get it: the builder or 10db made your task give up claims to end a deadlock (you no longer hold them), or, for the migrations hazard, your branch could not take its base first. Follow the instruction it returns.',
   install_dependencies:
     "Install the dependency change you made in your copy's package.json files. Edit the manifests first, with each new or changed dependency pinned to an exact version (no ^, ~ or range), then call this: 10db resolves them, writes pnpm-lock.yaml and installs, outside your sandbox, so every workspace package still resolves its dependencies. Never run pnpm add or pnpm install yourself: your sandbox cannot, and it can leave the copy's node_modules broken. Commit the changed package.json files and pnpm-lock.yaml with the commit tool afterwards. If it answers installed: false, follow its instruction and call again with a new opId.",
+  merge_base:
+    "Merge the base branch, as it is now, into your own copy, when you need work that landed on it after your copy was cut (a CI fix, a prerequisite, a changed API). 10db merges it at once, outside your sandbox, and asks the builder nothing. Commit your changes first: it merges nothing over uncommitted ones. It answers merged, up_to_date, conflicted (git's conflict markers are committed in the files it names, for you to resolve and commit) or not_merged; follow its instruction. Never run git merge or pull yourself.",
   commit:
     'Commit the named paths (and only those) under the repository lock. Returns the commit SHA. Retry with the same opId if unsure it completed.',
   restore_committed:
@@ -1667,6 +1673,34 @@ export function createToolHandlers(
                 instruction: `${outcome.summary} Fix what it names (a version that does not exist, a registry 10db may not reach) and call install_dependencies again with a new opId; if the project's registry host is blocked, a card already asks the builder to allow it. Do not run pnpm yourself.`,
               };
       return deps.state.write((ctx) => record('install_dependencies', input.opId, result, ctx));
+    },
+
+    merge_base: async (input) => {
+      const done = prior(input.opId, McpToolName.MergeBase);
+      if (done !== undefined) return McpToolOutputs.merge_base.parse(done);
+      const row = getWorkstreamRow(db, workstreamId);
+      if (currentStep(row).tools === ToolAccess.ReadOnly)
+        throw new InvalidError('This step is read-only; only an implement step merges the base.');
+      if (passHoldingTask(db, getTask(db, row.taskId)))
+        throw new InvalidError(
+          "A Workbench page works in its pass's copy, which one page can't merge the base into. Carry on without it, and say in your handoff what you need from the base.",
+        );
+      const merges = deps.laneBaseMerges;
+      const result: Out<'merge_base'> | null =
+        merges === undefined || row.batchId === null
+          ? {
+              result: MergeBaseResult.NotMerged,
+              files: [],
+              instruction:
+                "This task has no copy of its own to merge the base into. Carry on with what it holds, and if the work you need isn't there, say so in your handoff.",
+            }
+          : await merges.merge(
+              row.batchId,
+              deps.sessionSignal(sessionId) ?? new AbortController().signal,
+            );
+      if (result === null)
+        throw new InvalidError('The merge was stopped because your session is ending.');
+      return deps.state.write((ctx) => record('merge_base', input.opId, result, ctx));
     },
 
     commit: async (input) => {
