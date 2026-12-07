@@ -18,7 +18,7 @@ The same for Claude and Codex lanes and every account kind.
 - **Names.** A catch-up that sets a retired copy live again gives it a new name when a live copy holds its old
   one. Its id stays, so the databases its commands make by id are the same ones.
 - **QA starts no app** in a pull-request copy (`qaAppCommandFor`); it checks by reading.
-- **Precedent candidates** of a run in a pull-request or pass copy are listed as a copy's (`runInCopy`), as an
+- **Precedent candidates** of a run in a pull-request or pass copy are listed as a copy's (`batchInCopy`), as an
   approval saves them.
 
 ## Why

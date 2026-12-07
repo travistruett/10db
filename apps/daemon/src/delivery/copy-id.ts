@@ -1,25 +1,6 @@
 import { StepRole, type BatchId, type CopyId, type ProjectId } from '@10db/contracts';
 import { ZodError } from 'zod';
-<<<<<<< 4eed9d5d43f89aaab2512f669951d32eeba9e090
-import {
-  getLocalCopy,
-  getProject,
-  getPullRequestCopy,
-  passCopyFacts,
-  passOfBatch,
-  type DbReader,
-} from '@10db/db';
-||||||| bae477d65
-import {
-  getLocalCopy,
-  getPullRequestCopy,
-  passCopyFacts,
-  passOfBatch,
-  type DbReader,
-} from '@10db/db';
-=======
-import { batchCopyId, type DbReader } from '@10db/db';
->>>>>>> c76aea0e4d6e78186c4de672f408554801a5c2e6
+import { batchCopyId, getProject, getPullRequestCopy, passOfBatch, type DbReader } from '@10db/db';
 
 export class CopyJournalMissingError extends Error {
   override readonly name = 'CopyJournalMissingError';

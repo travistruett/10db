@@ -26,12 +26,7 @@ import {
 } from 'drizzle-orm';
 import { z } from 'zod';
 import * as schema from '../schema';
-<<<<<<< 4eed9d5d43f89aaab2512f669951d32eeba9e090
-import { runInCopy } from './batch-copies';
-||||||| bae477d65
-=======
 import { batchesInCopy } from './batch-copy';
->>>>>>> c76aea0e4d6e78186c4de672f408554801a5c2e6
 import type { DbReader, WriteContext } from './store';
 
 export interface JudgeCallInput {
@@ -196,13 +191,7 @@ export function listUnclearLimitCalls(
       probabilities: schema.judgeCalls.probabilities,
       workstreamId: schema.workstreams.id,
       taskId: schema.workstreams.taskId,
-<<<<<<< 4eed9d5d43f89aaab2512f669951d32eeba9e090
-      inCopy: runInCopy(db),
-||||||| bae477d65
-      copy: schema.localCopies.batchId,
-=======
       batchId: schema.workstreams.batchId,
->>>>>>> c76aea0e4d6e78186c4de672f408554801a5c2e6
       createdAt: schema.judgeCalls.createdAt,
     })
     .from(schema.judgeCalls)
@@ -229,13 +218,7 @@ export function listUnclearLimitCalls(
               probabilities: row.probabilities,
               workstreamId: row.workstreamId,
               taskId: row.taskId,
-<<<<<<< 4eed9d5d43f89aaab2512f669951d32eeba9e090
-              inCopy: row.inCopy,
-||||||| bae477d65
-              inCopy: row.copy !== null,
-=======
               inCopy: inCopy(row.batchId),
->>>>>>> c76aea0e4d6e78186c4de672f408554801a5c2e6
               createdAt: row.createdAt,
             },
           ],
