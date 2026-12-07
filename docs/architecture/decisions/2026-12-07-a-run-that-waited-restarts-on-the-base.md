@@ -16,7 +16,9 @@ ends.
 Before a waited run's next session, `BaseUpdates.atLaunch` brings the base into its checkout:
 
 - **A copy** takes it by the usual base merge. A conflict an implement step can settle is left as markers and the run
-  goes to its merge step.
+  goes to its merge step. An earlier base merge still waiting on a session, its markers resolved or not, does not
+  answer for this one: the newer base is merged on top, and the earlier merge's markers and generated directories
+  carry into it.
 - **Your folder** takes it too: the base is merged into the batch's branch with nothing settled (no markers, no
   directory taken from the base, no stash, install or regeneration). Uncommitted edits the merge does not touch stay.
 - **A base that can't be brought in** (a failed fetch, a conflict no merge step can settle, uncommitted or untracked

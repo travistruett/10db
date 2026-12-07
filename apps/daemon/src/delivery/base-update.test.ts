@@ -1450,6 +1450,37 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
         expect(h.cards()).toEqual([]);
       });
 
+      it('brings a newer base into the branch of a run that waited on a prerequisite, over an earlier merge whose markers are still there or already resolved', async () => {
+        const { batch, path } = await overlapping();
+        const updates = createBaseUpdates(h.ctx);
+        const waited = { afterPrerequisite: true, inSession: true } as const;
+        await updates.beforeGate(batch.id, signal, inSession);
+
+        // The markers still stand when the prerequisite lands: the session that resolves them starts
+        // with its work.
+        const first = h.teammatePush('main', 'src/first.txt');
+        const unresolved = await updates.atLaunch(batch.id, signal, waited);
+        expect(unresolved).toMatchObject({ kind: 'conflicted', base: first, paths: ['README.md'] });
+        expect(gitIn(path, 'log', '-1', '--format=%P')).toContain(first);
+        expect(readFileSync(join(path, 'src/first.txt'), 'utf8')).toBe('src/first.txt\n');
+        expect(readFileSync(join(path, 'README.md'), 'utf8')).toContain('<<<<<<< ');
+
+        // The session resolves them and waits again; the next prerequisite lands.
+        await commitOnBatch(batch, 'README.md', '# ours and theirs\n', '-resolved');
+        const second = h.teammatePush('main', 'src/second.txt');
+        const update = await updates.atLaunch(batch.id, signal, waited);
+        expect(update).toMatchObject({
+          kind: 'merged',
+          base: second,
+          head: gitIn(path, 'rev-parse', 'HEAD'),
+        });
+        expect(readFileSync(join(path, 'src/second.txt'), 'utf8')).toBe('src/second.txt\n');
+        expect(getBatch(h.store.db, batch.id).baseSha).toBe(second);
+        expect(getBatch(h.store.db, batch.id).notices).toEqual([]);
+        expect(await h.git.keptRefs(path, 'refs/10db/')).toEqual([]);
+        expect(h.cards()).toEqual([]);
+      });
+
       it('still shows a conflict a session cannot see in markers, as in a lockfile, to the builder as a notice and merges nothing; a gate without a session leaves it to the builder too, with the one notice that says so', async () => {
         h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
         h.commit('pnpm-lock.yaml', 'a\nz\n');

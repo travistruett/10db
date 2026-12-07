@@ -373,6 +373,23 @@ function installsSaid(installs: number, startedOver: boolean): string {
 /** A merge that settled conflicts by itself. */
 type SettledMerge = Extract<BranchMerge, { readonly kind: 'merged' }>;
 
+/**
+ * `merged`, made on top of an `earlier` merge of the base whose generated directories still wait to
+ * be regenerated: both merges' directories are regenerated together, and read from the branch as it
+ * was before the earlier one (its first parent), which still holds the branch's own migrations.
+ */
+function carriedInto(merged: SettledMerge, earlier: PendingMerge): SettledMerge {
+  if (earlier.regenerate.length === 0) return merged;
+  const dropped = new Map<string, readonly string[]>();
+  for (const r of [...earlier.regenerate, ...(merged.regenerate ?? [])])
+    dropped.set(r.dir, [...new Set([...(dropped.get(r.dir) ?? []), ...r.dropped])]);
+  return {
+    ...merged,
+    head: earlier.head,
+    regenerate: [...dropped].map(([dir, files]) => ({ dir, dropped: files })),
+  };
+}
+
 /** Where merging left the branch, and the merge whose generated directories wait for the install. */
 interface Merging {
   readonly update: BaseUpdate;
@@ -1369,9 +1386,15 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
     // An earlier gate merged the base and left markers: the merge stands, and what is left is whether
     // a session has resolved them.
     const pending = await pendingOf(batch, path);
+    // A lane that waited on a prerequisite starts only on the base fetched now: the earlier merge,
+    // its markers resolved or not, is carried into this one rather than answered for it. Its note
+    // stays until this merge settles, so a merge that fails leaves it as it was.
+    let carried: { readonly pending: PendingMerge; readonly waiting: readonly string[] } | null =
+      null;
     if (pending !== null) {
       const waiting = await ctx.git.conflictMarkers(path, pending.marked);
-      if (waiting.length > 0)
+      if (options.afterPrerequisite === true) carried = { pending, waiting };
+      else if (waiting.length > 0)
         return alone(
           migrationsFor === undefined
             ? conflicted(batch, pending.from, waiting)
@@ -1385,7 +1408,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
               },
         );
       // The hazard's merge leaves the regeneration to the next gate, which has a clean worktree.
-      if (migrationsFor === undefined) return resolved(batch, path, pending);
+      else if (migrationsFor === undefined) return resolved(batch, path, pending);
     }
     let merged: BranchMerge;
     try {
@@ -1488,6 +1511,12 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
         });
       }
       case 'up_to_date':
+        // The earlier merge already brought this base in: what is left of it is as a gate finds it.
+        if (carried !== null)
+          return carried.waiting.length > 0
+            ? alone(conflicted(batch, carried.pending.from, carried.waiting))
+            : resolved(batch, path, carried.pending);
+        break;
       case 'merged':
         break;
     }
@@ -1518,15 +1547,21 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
       ctx.state.write((w) => {
         writeConflictResolve(w, batch.id, { ...resolve, merge: merged.head });
       });
-    const marked = merged.marked ?? [];
+    // What is left to settle: this merge's own, and what a carried merge left, its markers and the
+    // directories it took from the base.
+    const settled = carried === null ? merged : carriedInto(merged, carried.pending);
+    const marked = [...new Set([...(carried?.waiting ?? []), ...(merged.marked ?? [])])];
     if (marked.length > 0) {
       // The merge commit stands with git's markers in these files. The generated directories wait
       // for the sources they come from, so 10db keeps what to regenerate until they are resolved.
       const note: PendingMerge = {
-        from: merged.from,
-        head: merged.head,
+        from: settled.from,
+        head: settled.head,
         marked: [...marked],
-        regenerate: (merged.regenerate ?? []).map((r) => ({ dir: r.dir, dropped: [...r.dropped] })),
+        regenerate: (settled.regenerate ?? []).map((r) => ({
+          dir: r.dir,
+          dropped: [...r.dropped],
+        })),
       };
       // The note names the merge commit, so it can only be kept once the merge is made. Without it
       // the next gate finds the branch up to date with the base, and nothing would regenerate the
@@ -1546,8 +1581,8 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
         const reason = `10db couldn't keep the note of what to regenerate (${why(error)}), so it won't regenerate them once the conflicts in ${named(marked)} are resolved${lost}`;
         unkept = `10db couldn't keep a note of this merge (${why(error)}), so the next gate won't know that ${named(marked)} still hold conflict markers.`;
         if (note.regenerate.length > 0) {
-          await keepLost(batch, path, merged, forPullRequest);
-          unkept = `${unregenerated(batch, path, merged, { why: reason, logPath: null, restored: false })} ${unkept}`;
+          await keepLost(batch, path, settled, forPullRequest);
+          unkept = `${unregenerated(batch, path, settled, { why: reason, logPath: null, restored: false })} ${unkept}`;
         }
       }
       ctx.logger.info(
@@ -1569,17 +1604,29 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
       },
       'base merged into the batch branch',
     );
-    const waiting = (merged.regenerate ?? []).length > 0;
+    let earlier: string | null = null;
+    if (carried !== null) {
+      const ref = mergeRef(ctx.worktreeRoot, batch.id);
+      try {
+        await ctx.git.deleteKeptRef(path, ref);
+      } catch (error) {
+        ctx.logger.warn({ batchId: batch.id, ref, err: why(error) }, 'base merge note not dropped');
+      }
+      earlier = `A session resolved the conflicts an earlier merge of ${origin} left in ${named(carried.pending.marked)}.`;
+    }
+    const waiting = (settled.regenerate ?? []).length > 0;
     return {
       update: {
         kind: 'merged',
         base: merged.from,
         head: merged.head,
-        note: joined(settledNote(batch, merged, !waiting), unmoved),
+        note: joined(settledNote(batch, merged, !waiting), earlier, unmoved),
         ...(forPullRequest ? { resolved: merged.resolved ?? [] } : {}),
       },
-      regenerate: waiting ? merged : null,
-      ...(waiting ? { regeneratedNote: joined(settledNote(batch, merged, true), unmoved) } : {}),
+      regenerate: waiting ? settled : null,
+      ...(waiting
+        ? { regeneratedNote: joined(settledNote(batch, merged, true), earlier, unmoved) }
+        : {}),
       // A catch-up stopped by a broken install doesn't push this merge: its card cannot point to it.
       ...(forPullRequest
         ? { stoppedNote: joined(settledNote(batch, merged, !waiting, true), unmoved) }
