@@ -37,8 +37,8 @@ function noticeOnce(ctx: WriteContext, taskId: TaskId, body: string): void {
 
 /**
  * Sets the task's saved-work ref to `sha`, the commit its record names. A lane's park records its
- * lane's tip without the ref; work the ref holds that `sha` neither contains nor grows from is kept
- * at a ref of its own first, so none is dropped.
+ * lane's tip without the ref; work the ref holds that `sha` does not contain is kept at a ref of its
+ * own first, so none is dropped.
  */
 export async function pinKeptRef(
   git: Git,
@@ -49,11 +49,7 @@ export async function pinKeptRef(
   const ref = keptRef(taskId);
   const held = await readKeptRef(git, repo, ref);
   if (held === sha) return;
-  if (
-    held !== null &&
-    !(await git.isAncestor(repo, held, sha)) &&
-    !(await git.isAncestor(repo, sha, held))
-  )
+  if (held !== null && !(await git.isAncestor(repo, held, sha)))
     await git.keepRef(repo, `${ref}-${held.slice(0, 8)}`, held);
   await git.keepRef(repo, ref, sha);
 }
