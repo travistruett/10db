@@ -153,20 +153,6 @@ function laneMode(
 export const UNSANDBOXED_REFUSAL =
   '10db refused to start Claude Code without the lane sandbox. This is a bug in 10db; nothing ran.';
 
-/** A session that ends at once with `message`, before claude is spawned. */
-export function refusedSession(message: string): SessionHandle {
-  const events = createChannel<SessionEvent>();
-  events.push({ type: 'ended', reason: 'error', message });
-  events.end();
-  return {
-    events,
-    send: () => undefined,
-    interrupt: () => Promise.resolve(null),
-    stop: () => Promise.resolve(),
-    setModel: () => Promise.resolve(),
-  };
-}
-
 export interface QueryDeps {
   readonly claudePath: string;
   readonly pluginDir: string;

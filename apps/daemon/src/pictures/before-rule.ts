@@ -1,9 +1,9 @@
 // Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10: a before shows the page
 // before the task's first edit. It is asked only while the task has started nothing (a pass page: no
 // turn; a task outside a pass: no session) and has no kept work, and a finished one is kept only when
-// the task recorded no call that may write at or before the shot's end. A harness whose transcript doesn't
-// name write tools (`reportsWriteTools` false) reports a call only once it has run, so one of its sessions that
-// began by then may have written with nothing reported yet.
+// the task recorded no call that may write at or before the shot's end. A harness that reports a call only
+// after it ran (`reportsWriteTools` false) may have a session that began by then and wrote with nothing reported
+// yet, so its session starts count as writes.
 
 /** What the before rule reads of a task. */
 export interface BeforeFacts {
@@ -25,7 +25,7 @@ export interface ToolCall {
 /** What a task's sessions did, as the before rule reads it. */
 export interface TaskActivity {
   readonly calls: readonly ToolCall[];
-  /** When each of the task's sessions on a harness that doesn't report write tools started. */
+  /** When each of the task's sessions on a harness that reports a call only after it ran started. */
   readonly unreportedStarts: readonly string[];
 }
 

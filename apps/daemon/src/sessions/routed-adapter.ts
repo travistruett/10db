@@ -1,6 +1,6 @@
 import type { Provider } from '@10db/contracts';
 import { HARNESS_TRAITS } from '../environment';
-import { refusedSession } from './claude-session';
+import { refusedSession } from './refused-session';
 import { onProfile } from './agent-profile';
 import type { AgentAdapter, AgentSessionSpec } from './types';
 
@@ -11,6 +11,8 @@ const NO_SANDBOX_REFUSAL =
 /**
  * Whether the spec is a Plan or chat session with no lane sandbox on a harness whose
  * `planWithoutLaneSandbox` is 'refuse'. A Full access chat is the builder's own choice and is not governed by it.
+ * The Linear reporter is an explore session too, so a harness that answers 'refuse' refuses its reporter here as
+ * well as under `toollessRunsUnsandboxed` in the reporter's preparer.
  */
 function refusedWithoutSandbox(spec: AgentSessionSpec): boolean {
   return onProfile(spec, {

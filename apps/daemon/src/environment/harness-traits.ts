@@ -35,8 +35,9 @@ export interface HarnessTraits {
    */
   readonly refusalsExplainRules: boolean;
   /**
-   * Its transcript names write tools, so the pictures' before-rule can count its sessions as writers. A new
-   * harness decides whether its transcript reveals writes.
+   * It reports a tool call as it begins, so the pictures' before-rule sees a write before it lands. False: it
+   * reports a call only after it ran, so the rule counts a session started by then as a writer. A new harness
+   * decides which.
    */
   readonly reportsWriteTools: boolean;
   /**

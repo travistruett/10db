@@ -72,5 +72,4 @@ commands once and 10db saves them after checking them itself.
   `CopySetupStart.signIn`; a setup resumed after a restart is briefed as for an app that did not start) hands the saved app and teardown back unchanged: `takeHandOver` relaxes the run and order checks only when the
   handed app and teardown both equal the saved pair, else each needs a clean run of the session's own; the copy dev
   login always does, and 10db's own check starts the app and verifies the sign-in before saving anything.
-
 - `session-calls.ts` reads a command by both harnesses' names: Claude Code records `Bash`, Codex records `command` (`CODEX_COMMAND`, whose script `unwrapShell` unwraps). A new harness adds its own command tool's name.

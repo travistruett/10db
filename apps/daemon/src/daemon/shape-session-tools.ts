@@ -308,9 +308,8 @@ export function createTakeoverPreparer(
 
 /**
  * What a Plan session does when no lane sandbox could be built for it, by the harness's `planWithoutLaneSandbox`.
- * Both runs are as they always were: the session starts with no sandbox, and what keeps it from running a command
- * is the deny-all permission check (Claude) or the harness's own read-only permissions (Codex), at launch.
- * 'refuse' stops the start here.
+ * 'deny_all_tools' and 'own_read_only' start with no sandbox: the deny-all permission check (Claude) or the
+ * harness's own read-only permissions (Codex) keep it from running a command. 'refuse' stops the start here.
  */
 function withoutLaneSandbox(harness: Provider): void {
   switch (HARNESS_TRAITS[harness].planWithoutLaneSandbox) {
@@ -327,7 +326,7 @@ function withoutLaneSandbox(harness: Provider): void {
  * (Claude Code reads its own), or the setup is relayed and the sandbox's own check judges the calls (Codex). A new
  * harness decides which: relay is also `input.relay` for a Claude session on a folder that isn't the builder's.
  */
-function relaysThroughBroker(harness: Provider): boolean {
+function brokersCalls(harness: Provider): boolean {
   switch (harness) {
     case Provider.Claude:
       return true;
@@ -548,7 +547,7 @@ export function createFullAccessPreparer(
   const relayed = laneSandbox === null ? null : createShapePreparer({ ...deps, laneSandbox });
   const nothing = (): Promise<void> => Promise.resolve();
   return async (input) => {
-    const brokered = relaysThroughBroker(input.harness);
+    const brokered = brokersCalls(input.harness);
     let base: ShapePrepared | null = null;
     let relayNote: string | null = null;
     if (input.relay && relayed !== null) {

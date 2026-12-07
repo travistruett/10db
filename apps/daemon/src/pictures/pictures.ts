@@ -166,7 +166,7 @@ import { liveSetAside, taskVerdicts, type TaskVerdicts } from './verdict';
 // Your-folder task naming a routed page gets a before at its first launch and an after once done. Each
 // capture's route, outcome, milliseconds and bytes are logged; a picture is never sent anywhere.
 
-/** The harnesses whose transcript doesn't name write tools, so the before rule counts their sessions as writers. */
+/** The harnesses that report a call only after it ran, so the before rule counts their sessions as writers. */
 const UNREPORTING_PROVIDERS: readonly Provider[] = Object.values(Provider).filter(
   (provider) => !HARNESS_TRAITS[provider].reportsWriteTools,
 );

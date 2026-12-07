@@ -1,6 +1,7 @@
 import { query as sdkQuery, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { systemClock } from '../clock';
 import { AUTOUPDATE_OFF } from '../environment';
+import { refusedSession } from './refused-session';
 import { checkAccount, seenFrom, type SeenAccount } from './account-check';
 import { onProfile } from './agent-profile';
 import { claudeCapabilities } from './capabilities';
@@ -12,7 +13,6 @@ import { seenModelsFrom } from './claude-model-list';
 import { userMessage } from './claude-mapping';
 import {
   LANE_STARTS,
-  refusedSession,
   spawnClaude,
   startClaudeSession,
   startShapeSession,
