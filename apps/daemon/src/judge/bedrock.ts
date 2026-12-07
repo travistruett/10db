@@ -1,6 +1,7 @@
 import { BedrockRuntimeClient, InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
 import { fromIni } from '@aws-sdk/credential-providers';
 import { z } from 'zod';
+import { isOutboundTransportError } from '../outbound';
 import {
   ERROR_DETAIL_CHARS,
   messagesBody,
@@ -42,6 +43,8 @@ export interface BedrockCall {
   readonly bearerToken: string | null;
   /** Builds the runtime client; production builds the SDK's own. */
   readonly client?: BedrockClientFactory;
+  /** The most requests the SDK makes for this call; its own retry default when absent. */
+  readonly maxAttempts?: number;
   readonly signal: AbortSignal;
 }
 
@@ -73,10 +76,14 @@ async function invokeBedrock(q: BedrockCall, body: Record<string, unknown>): Pro
   if (auth === null) throw new JudgeCallError('Bedrock has neither an AWS profile nor a token');
   // Only the SDK's own client for a profile is kept; a bearer token can change, and an injected client is the caller's.
   const keep = q.client === undefined && q.awsProfile !== null;
-  const key = `${q.awsProfile ?? ''}|${q.region}`;
+  const key = `${q.awsProfile ?? ''}|${q.region}|${String(q.maxAttempts ?? '')}`;
   const client =
     (keep ? profileClients.get(key) : undefined) ??
-    (q.client ?? sdkClient)({ region: q.region, ...auth });
+    (q.client ?? sdkClient)({
+      region: q.region,
+      ...auth,
+      ...(q.maxAttempts === undefined ? {} : { maxAttempts: q.maxAttempts }),
+    });
   if (keep) profileClients.set(key, client);
   try {
     const result = await client.send(
@@ -105,10 +112,13 @@ async function invokeBedrock(q: BedrockCall, body: Record<string, unknown>): Pro
       `Bedrock answered ${status === undefined ? '' : `HTTP ${String(status)} `}${name}${message}`,
       q.bearerToken,
     );
-    // Throttling and server errors may clear; the SDK has already tried them again on its own schedule.
-    throw status !== undefined && isTransientStatus(status)
-      ? new JudgeTransientError(failed, null)
-      : new JudgeCallError(failed);
+    // Throttling, server errors and a connection that dropped with no answer, or mid-answer, may clear. The SDK
+    // reports a destroyed HTTP/2 session as a TimeoutError with no code.
+    const transient =
+      status === undefined || status < 300
+        ? isOutboundTransportError(error) || name === 'TimeoutError'
+        : isTransientStatus(status);
+    throw transient ? new JudgeTransientError(failed, null) : new JudgeCallError(failed);
   } finally {
     if (!keep) client.destroy();
   }

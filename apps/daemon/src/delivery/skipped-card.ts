@@ -85,6 +85,18 @@ const CONFIG_HEADING =
   'Settings files this task changed, which run programs on your machine once they are in place:';
 const EARLIER_CONFIG_HEADING = 'Config this task wrote, which runs only after you approve it:';
 
+const SkippedDetail = z.object({
+  [SKIPPED_DETAIL]: WorkstreamId,
+  skipIds: z.array(SkippedActionId),
+});
+
+/**
+ * Whether a finished task's item still asks something of the builder for a doubt: it lists calls a follow-up can
+ * run, and the run's lane said it couldn't do its job without calls only 10db's judge doubted (`recordDoubtBlocked`).
+ */
+const asksForDoubt = (db: DbReader, id: WorkstreamId, skipIds: readonly SkippedActionId[]) =>
+  skipIds.length > 0 && wasDoubtBlocked(db, id);
+
 /** The answers the item offers; the card shows them as written. */
 export const SkippedChoice = {
   RunTheseNow: 'Run these now',
@@ -310,16 +322,17 @@ export async function raiseSkippedCard(
     const task = getTask(ctx.tx, row.taskId);
     // Config git couldn't list is unknown, not written: such a card still closes with its task.
     const listsConfig = written !== null && written.length > 0;
+    const skipIds = approvableOf(skips).map((s) => s.id);
     // A finished task's skipped calls are in its drawer, which offers Run These Now; only config it
-    // wrote, which waits on the builder's approval, still needs a card, and so do calls its lane said it
-    // couldn't do its job without, which only 10db's judge doubted (`recordDoubtBlocked`).
-    if (task.status !== TaskStatus.Open && !listsConfig && !wasDoubtBlocked(ctx.tx, workstreamId)) {
+    // wrote, which waits on the builder's approval, and doubted calls its lane needed still need a card.
+    if (
+      task.status !== TaskStatus.Open &&
+      !listsConfig &&
+      !asksForDoubt(ctx.tx, workstreamId, skipIds)
+    ) {
       markListed(ctx, workstreamId, through, null, configHead);
       return;
     }
-    const skipIds = skips
-      .filter((s) => s.kind !== SkipKind.Question && s.approval !== Approval.None)
-      .map((s) => s.id);
     // A failed run already shows its builder a card: the skipped calls go on that one.
     const failed =
       row.state === WorkstreamState.Failed
@@ -439,10 +452,11 @@ export function closeFinishedSkippedCards(
       status = TaskStatus.Cancelled;
     }
     if (status === TaskStatus.Open) continue;
-    // Config waiting on approval, and calls the lane said it needed that only the judge doubted, outlast the task.
+    // Config waiting on approval, and runnable calls the lane needed that only the judge doubted, outlast the task.
     if (
       status === TaskStatus.Done &&
-      (item.detail?.[CONFIG_DETAIL] === true || wasDoubtBlocked(db, run.data))
+      (item.detail?.[CONFIG_DETAIL] === true ||
+        asksForDoubt(db, run.data, SkippedDetail.safeParse(item.detail).data?.skipIds ?? []))
     )
       continue;
     inbox.resolve(
@@ -453,11 +467,6 @@ export function closeFinishedSkippedCards(
   }
   return closed;
 }
-
-const SkippedDetail = z.object({
-  [SKIPPED_DETAIL]: WorkstreamId,
-  skipIds: z.array(SkippedActionId),
-});
 
 /** The most of a skip's reason the follow-up's description quotes. */
 const FOLLOW_UP_REASON_MAX = 200;
