@@ -1,7 +1,9 @@
 import {
   BatchState,
   Delivery,
+  QueueWaitKind,
   WorkspaceMode,
+  WorkstreamState,
   type AccountId,
   type ProjectDto,
   type ProjectId,
@@ -11,15 +13,17 @@ import {
 import {
   countLanes,
   countPulledTasks,
-  countQueuedProjectRuns,
+  dependencyWaits,
   findUnfinishedBatch,
   getAccountRow,
   getTask,
   getWorkstream,
   listActiveProjects,
   listOwedTasks,
+  listQueuedProjectRuns,
   listUnfinishedBatches,
   type LaneCounts,
+  type QueuedProjectRun,
 } from '@10db/db';
 import { dayOf, unready, type AccountRuntime, type AutoCeiling } from '../accounts';
 import type { Clock } from '../clock';
@@ -34,11 +38,21 @@ import type { Logger } from '../log';
 import { nextToPull } from '../picker';
 import { proposeCandidates } from '../team';
 import { roomForLane } from './lane-room';
+import type { QueueWaits } from './queue-waits';
+
+/** The states of a run that goes no further until the builder answers, releases or retries it. */
+const NEEDS_BUILDER: readonly WorkstreamState[] = [
+  WorkstreamState.WaitingHuman,
+  WorkstreamState.Held,
+  WorkstreamState.Failed,
+];
 
 export interface LanePullDeps {
   readonly state: StateStore;
   readonly clock: Clock;
   readonly caps: { readonly global: number };
+  /** What the tick found each queued run waiting for. */
+  readonly waits: Pick<QueueWaits, 'get'>;
   /** A capacity hold (load, disk, memory) or a waiting update: nothing new starts. */
   readonly held: () => boolean;
   readonly accounts: Pick<AccountRuntime, 'pauseOf'>;
@@ -60,9 +74,9 @@ export interface LanePull {
 
 /**
  * Keeps free lanes full in the projects with Auto-start on. It runs after a tick's launches, so a lane
- * still free has nothing queued for it. It starts one task a pass and never a second one while the first
- * is still queued, cutting or joining; each check leaves the project alone and writes nothing, and none
- * asks `AccountRuntime.blocked`, which raises cards.
+ * still free has nothing queued that could take it. It starts one task a pass and never a second one
+ * while the first has not launched, or is cutting or joining; each check leaves the project alone and
+ * writes nothing, and none asks `AccountRuntime.blocked`, which raises cards.
  */
 export function createLanePull(deps: LanePullDeps): LanePull {
   const db = deps.state.db;
@@ -90,10 +104,28 @@ export function createLanePull(deps: LanePullDeps): LanePull {
     );
   }
 
+  /**
+   * Whether a queued run waits for a lane, by what the tick that just ran found. A run that waits for
+   * another task or for the builder does not, and holds nothing here: its task has an unmet
+   * dependency or is parked, its wait can't end by itself, or the run it waits behind (for a claim or
+   * its turn) waits for the builder or failed. A run this pull started that has not launched always
+   * counts, whatever it waits for, so no second task is pulled behind it.
+   */
+  function waitsForLane(run: QueuedProjectRun): boolean {
+    if (run.parked || dependencyWaits(db, run.taskId).length > 0) return false;
+    if (run.pulledUnstarted) return true;
+    const wait = deps.waits.get(run.id);
+    if (wait === undefined) return true;
+    if (wait.endless) return false;
+    if (wait.kind !== QueueWaitKind.Claim && wait.kind !== QueueWaitKind.Turn) return true;
+    const behind = wait.on?.workstreamId ?? null;
+    return behind === null || !NEEDS_BUILDER.includes(getWorkstream(db, behind).state);
+  }
+
   /** Whether the project has a free lane, nothing waiting for one and an account that can start. */
   function canTake(project: ProjectDto, lanes: LaneCounts): boolean {
-    // A pass's pages wait for the builder and run in the pass's lanes, so they hold nothing here.
-    if (countQueuedProjectRuns(db, project.id) > 0) return false;
+    // A pass's pages are not listed: they wait for the builder and run in the pass's lanes.
+    if (listQueuedProjectRuns(db, project.id).some(waitsForLane)) return false;
     if (
       listUnfinishedBatches(db, project.id).some(
         (batch) => batch.state === BatchState.Cutting && batch.passId === null,

@@ -19,15 +19,25 @@
   of a kind that sends a card to the Inbox (security, auth, migration, dependency) **is** pulled, like any other: its
   rigor and watchpoints already decide what reaches the builder.
 - **When a project is left alone**, with nothing written: a capacity hold (load, disk, memory) or a waiting update;
-  a `QUEUED` run in the project, or a batch still `Cutting` (the cut is asynchronous, so this keeps a second pull
-  from starting before the first run exists); no room for a lane (`roomForLane`: the global cap, Most Tasks at Once
-  and the account's lane cap); the account paused, not ready or signing in (read through the quiet checks, never
-  `AccountRuntime.blocked`, which raises cards); and an open refused-start card (`closesWhen` `tasks_started`) naming
-  a task the pull started, since what refused it (a dirty checkout, no GitHub sign-in) would refuse the next task
-  too. A Workbench pass's pages are not counted as queued, and its copy's cut is not counted as a cutting batch: a
+  a `QUEUED` run in the project that waits for a lane (below), or a batch still `Cutting` (the cut is asynchronous,
+  so this keeps a second pull from starting before the first run exists); no room for a lane (`roomForLane`: the
+  global cap, Most Tasks at Once and the account's lane cap); the account paused, not ready or signing in (read
+  through the quiet checks, never `AccountRuntime.blocked`, which raises cards); and an open refused-start card
+  (`closesWhen` `tasks_started`) naming a task the pull started, since what refused it (a dirty checkout, no GitHub
+  sign-in) would refuse the next task too. A Workbench pass's pages are not counted as queued, and its copy's cut is not counted as a cutting batch: a
   page waits for the builder to write to it, and runs in the pass's own lanes, as `countLanes` counts it. A refusal
   whose cause is in its task alone (a dependency's code not on the base branch, a landing branch missing on
   origin, dependencies in another placement) holds nothing; the task stays tried and the next one is pulled.
+- **A queued run holds the project only while it waits for a lane** (`waitsForLane`). One that waits for another
+  task or for the builder could not take the free lane, so the pull goes on beside it: a run whose task has an
+  unmet dependency (`dependencyWaits`: a prerequisite that failed, asked a question, or was waited on through
+  `wait_on_prerequisite`), a run whose task is parked in a Board column, a run whose wait the tick found endless,
+  and a run that waits for a claim or its turn behind a run that is `WAITING_HUMAN`, `HELD` or `FAILED`. The claim
+  and turn waits are read from the tick's own `QueueWaits`, recorded just before the pull runs. Every other wait
+  (a lane, the account, Your folder, a copy being cut or a checkout to be read, a claim behind a run that is
+  working) still holds the project. So does a run the pull itself started that has not launched yet, whatever it
+  waits for: without that, in a project whose folder a waiting run holds, each pass would pull another task into
+  the queue behind it until the day's limit was spent.
 - **Starting** goes the way the Board's Start does: `startBatch` in a pull-request project, so the task joins the
   open or cutting batch exactly as a pressed Start would, and `startTask` in a local one. There is no separate
   "related task" rule. In a pull-request project two tasks are skipped without counting as tried, so each is pulled

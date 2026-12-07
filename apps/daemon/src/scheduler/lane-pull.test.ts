@@ -6,10 +6,13 @@ import {
   PullRequestState,
   Rigor,
   TaskStatus,
+  WorkstreamState,
   type TaskDto,
   type TaskId,
 } from '@10db/contracts';
 import {
+  acquireClaims,
+  FOLDER_CLAIM,
   insertBatch,
   insertPass,
   insertTask,
@@ -28,7 +31,7 @@ import { createFolderHold } from '../folder-hold';
 import { createGit } from '../git';
 import { createAutoStartCards } from '../inbox';
 import { silentLogger } from '../log';
-import { createLanePull, createScheduler } from '../scheduler';
+import { createLanePull, createQueueWaits, createScheduler } from '../scheduler';
 import { startTaskWithPlan } from '../team';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 
@@ -67,10 +70,12 @@ async function pulling(
       return knobs.globalCap;
     },
   };
+  const waits = createQueueWaits({ state: engine.state, clock: engine.clock });
   const lanePull = createLanePull({
     state: engine.state,
     clock: engine.clock,
     caps,
+    waits,
     held: () => knobs.held,
     accounts: engine.accounts,
     ceiling: { reached: () => null, raise: () => undefined },
@@ -98,6 +103,7 @@ async function pulling(
     onWrongBranch: () => undefined,
     onWorktreeMissing: () => undefined,
     keptWork: { ready: () => true },
+    waits,
     pull: () => {
       lanePull.run();
     },
@@ -106,12 +112,12 @@ async function pulling(
   return {
     knobs,
     tried,
-    file: (title: string, dependsOn: readonly TaskId[] = []): TaskDto =>
+    file: (title: string, dependsOn: readonly TaskId[] = [], area = 'api'): TaskDto =>
       engine.state.write((ctx) =>
         insertTask(ctx, projectId, {
           title,
           acceptanceCriteria: ['it works'],
-          areas: ['api'],
+          areas: [area],
           rigor: Rigor.Light,
           dependsOn: [...dependsOn],
         }),
@@ -217,6 +223,54 @@ describe('the lane pull', () => {
     turn(true);
     await tick();
     expect(tried).toEqual(['Next']);
+  });
+
+  it('pulls beside queued runs that wait for another task or for the builder', async () => {
+    const { tried, file, tick, turn, runs } = await pulling(
+      {},
+      {
+        areas: [
+          { name: 'api', globs: ['src/api/**'] },
+          { name: 'ui', globs: ['src/ui/**'] },
+          { name: 'docs', globs: ['docs/**'] },
+        ],
+      },
+    );
+    const start = (task: TaskDto) => startTaskWithPlan(engine.state, task.id, {});
+
+    // Asked waits for the builder, holding Your folder. Dependent stays queued for it to finish, and
+    // Behind for the folder.
+    const asked = file('Asked');
+    start(asked);
+    start(file('Dependent', [asked.id]));
+    start(file('Behind'));
+    const run = runs().find((r) => r.taskId === asked.id);
+    if (!run) throw new Error('Asked was not started');
+    engine.state.write((ctx) => {
+      ctx.tx
+        .update(schema.workstreams)
+        .set({ state: WorkstreamState.WaitingHuman })
+        .where(eq(schema.workstreams.id, run.id))
+        .run();
+      acquireClaims(ctx, {
+        projectId: engine.project.id,
+        workstreamId: run.id,
+        requests: [FOLDER_CLAIM],
+        leaseExpiresAt: new Date(engine.clock.now().getTime() + 60_000).toISOString(),
+      });
+    });
+
+    file('Next', [], 'ui');
+    turn(true, 10);
+    await tick();
+    expect(tried).toEqual(['Next']);
+
+    // Next waits for the folder too, but the pull started it and it has not launched: nothing is
+    // pulled behind it.
+    file('Later', [], 'docs');
+    await tick();
+    expect(tried).toEqual(['Next']);
+    expect(runs().filter((r) => r.state === WorkstreamState.Queued)).toHaveLength(3);
   });
 
   it('passes over a task whose dependency’s pull request is not merged until it merges', async () => {

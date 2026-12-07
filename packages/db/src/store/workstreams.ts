@@ -925,14 +925,32 @@ export function countLanes(db: DbReader): LaneCounts {
   return { global: rows.length, byProject, byAccount, byPass };
 }
 
+/** A QUEUED run of a project, with what tells whether it could take one of the project's lanes. */
+export interface QueuedProjectRun {
+  readonly id: WorkstreamId;
+  readonly taskId: TaskId;
+  /** Its task sits in a Board column the builder parked it in, so it never launches. */
+  readonly parked: boolean;
+  /** Auto-start's lane pull started it, and it has not launched yet. */
+  readonly pulledUnstarted: boolean;
+}
+
 /**
- * How many of the project's runs wait QUEUED for one of its own lanes. The page of a pass that still
- * holds its tasks is left out, as `countLanes` leaves it out: it waits for the builder to write to it,
- * and runs in one of the pass's lanes.
+ * The project's runs that are QUEUED for one of its own lanes. The page of a pass that still holds its
+ * tasks is left out, as `countLanes` leaves it out: it waits for the builder to write to it, and runs
+ * in one of the pass's lanes.
  */
-export function countQueuedProjectRuns(db: DbReader, projectId: ProjectId): number {
+export function listQueuedProjectRuns(db: DbReader, projectId: ProjectId): QueuedProjectRun[] {
   return db
-    .select({ passState: schema.passes.state })
+    .select({
+      id: schema.workstreams.id,
+      taskId: schema.workstreams.taskId,
+      pulledAt: schema.workstreams.pulledAt,
+      stepIndex: schema.workstreams.stepIndex,
+      nextAction: schema.workstreams.nextAction,
+      boardColumnId: schema.tasks.boardColumnId,
+      passState: schema.passes.state,
+    })
     .from(schema.workstreams)
     .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
     .leftJoin(schema.passes, eq(schema.passes.id, schema.tasks.passId))
@@ -943,7 +961,13 @@ export function countQueuedProjectRuns(db: DbReader, projectId: ProjectId): numb
       ),
     )
     .all()
-    .filter((r) => r.passState === null || !passHoldsTasks(r.passState)).length;
+    .filter((r) => r.passState === null || !passHoldsTasks(r.passState))
+    .map((r) => ({
+      id: r.id,
+      taskId: r.taskId,
+      parked: r.boardColumnId !== null,
+      pulledUnstarted: r.pulledAt !== null && r.stepIndex === 0 && r.nextAction.kind === 'start',
+    }));
 }
 
 /**

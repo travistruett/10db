@@ -4549,6 +4549,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     state,
     clock,
     caps: laneCaps,
+    waits: queueWaits,
     held: () => admission.held(),
     accounts,
     connecting: () => accountService.connecting(),
