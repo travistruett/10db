@@ -1911,6 +1911,21 @@ export const branchCards = {
     };
   },
   /**
+   * 10db deleted a merged task's branch that held commits the pull request did not carry, once its
+   * tip was kept at the ref `kept`.
+   */
+  mergedBranchDeleted: (batch: BatchDto, kept: string): DeliveryNotice => {
+    const branch = batch.branch ?? '(none)';
+    return {
+      tier: CardTier.Notice,
+      taskId: null,
+      key: branchCardKey.deleted(batch.id),
+      tone: 'info',
+      line: `"${batch.title}" merged: ${branch} deleted`,
+      body: `${branch} held commits the merged pull request did not carry, so 10db kept its tip at ${kept}, then deleted it. To bring it back, run git branch kept/${branch} ${kept}.`,
+    };
+  },
+  /**
    * 10db deleted a `10db/` branch no task names because its tip commit is on `heldBy`: another
    * branch or origin.
    */

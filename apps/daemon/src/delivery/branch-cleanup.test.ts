@@ -288,11 +288,16 @@ describe('a pull request that merged', () => {
     expect(exists(headless.batch.branch)).toBe(true);
   });
 
-  it('leaves a branch checked out in the main checkout until a round after it is switched away, and a branch that holds a commit the pull request did not carry', async () => {
+  // Value: protects=a merged task's branch with commits its pull request never carried goes without
+  // losing them; fails_when=the branch is swept again every round, or is deleted before its tip is
+  // kept; why_new=escaped bug: six such branches were swept every two minutes; no_claim=a branch git
+  // has checked out.
+  it('leaves a branch checked out in the main checkout until a round after it is switched away, and deletes one that holds a commit the pull request did not carry once its tip is kept, saying how to bring it back', async () => {
     const late = await shipped(h, { title: 'Beta' });
     h.gh.setState(late.prUrl, PrState.Merged);
     h.gh.setHead(late.prUrl, late.head);
-    h.git$('update-ref', `refs/heads/${late.batch.branch ?? ''}`, h.commit('src/api/late.txt'));
+    const uncarried = h.commit('src/api/late.txt');
+    h.git$('update-ref', `refs/heads/${late.batch.branch ?? ''}`, uncarried);
     const { batch, head: tip, prUrl } = await shipped(h, { title: 'Alpha' });
     h.git$('switch', '-q', batch.branch ?? '');
     h.gh.setState(prUrl, PrState.Merged);
@@ -301,31 +306,52 @@ describe('a pull request that merged', () => {
     w.start();
     await w.idle();
     expect(exists(batch.branch)).toBe(true);
-    expect(exists(late.batch.branch)).toBe(true);
+    expect(exists(late.batch.branch)).toBe(false);
+    const ref = `refs/10db/abandoned/${late.batch.id}`;
+    expect(h.git$('rev-parse', ref)).toBe(uncarried);
+    const notice = h.only(h.notices().filter((n) => n.key === `branch-deleted:${late.batch.id}`));
+    expect(notice.body).toContain(`git branch kept/${late.batch.branch ?? ''} ${ref}`);
     // Switched away, the next round deletes it.
     h.git$('switch', '-q', 'main');
     w.poke();
     await w.idle();
     expect(exists(batch.branch)).toBe(false);
-    expect(exists(late.batch.branch)).toBe(true);
   });
 
-  it('does not let a pull request whose head this repository lacks hold back the branches after it', async () => {
+  // Value: protects=a branch the sweep must leave is said once, with why; fails_when=every sweep logs
+  // it again; why_new=escaped bug: 1,657 such lines in one day; no_claim=that it is said once across
+  // daemon restarts.
+  it('keeps a branch whose pull request head cannot be had, or that is checked out, saying why once however often it sweeps, and does not let it hold back the branches after it', async () => {
     const first = await shipped(h, { title: 'Alpha' });
     const second = await shipped(h, { title: 'Beta' });
+    const held = await shipped(h, { title: 'Gamma' });
     h.gh.setState(first.prUrl, PrState.Merged);
     // A commit GitHub made that neither this repository nor origin has: nothing says what it holds.
     h.gh.setHead(first.prUrl, 'a'.repeat(40));
     h.gh.setState(second.prUrl, PrState.Merged);
     h.gh.setHead(second.prUrl, second.head);
-    const w = watch();
+    h.gh.setState(held.prUrl, PrState.Merged);
+    h.gh.setHead(held.prUrl, held.head);
+    h.git$('switch', '-q', held.batch.branch ?? '');
+    const w = createPrWatch({ ctx: h.ctx, clock: new ManualClock(), intervalMs: 120_000 });
+    watches.push(w);
     w.start();
     await w.idle();
+    const said: { batchId?: string; why?: string }[] = [];
+    const record = (fields: object): void => {
+      said.push(fields);
+    };
+    const ctx = { ...h.ctx, logger: { ...silentLogger, info: record, warn: record } };
+    for (let i = 0; i < 3; i++) await removeMergedBranches(ctx, new AbortController().signal);
     expect(exists(first.batch.branch)).toBe(true);
     expect(exists(second.batch.branch)).toBe(false);
+    expect(exists(held.batch.branch)).toBe(true);
+    const about = (id: string) => said.filter((f) => f.batchId === id).map((f) => f.why);
+    expect(about(first.batch.id)).toEqual(["the pull request's head could not be fetched"]);
+    expect(about(held.batch.id)).toEqual([expect.stringContaining('checked out in ')]);
   });
 
-  it('fetches a head commit GitHub made, such as a branch update, to see the branch is behind it, and keeps a branch holding a commit the fetched head does not carry', async () => {
+  it('fetches a head commit GitHub made, such as a branch update, to see the branch is behind it, and keeps the tip of a branch holding a commit the fetched head does not carry', async () => {
     /** A merged pull request whose head is a commit GitHub made on origin, after the shipped one. */
     const updated = async (title: string) => {
       const world = await shipped(h, { title });
@@ -338,12 +364,15 @@ describe('a pull request that merged', () => {
     };
     const behind = await updated('Alpha');
     const ahead = await updated('Beta');
-    h.git$('update-ref', `refs/heads/${ahead.branch ?? ''}`, h.commit('src/api/late.txt'));
+    const late = h.commit('src/api/late.txt');
+    h.git$('update-ref', `refs/heads/${ahead.branch ?? ''}`, late);
     const w = watch();
     w.start();
     await w.idle();
     expect(exists(behind.branch)).toBe(false);
-    expect(exists(ahead.branch)).toBe(true);
+    expect(h.git$('for-each-ref', `refs/10db/abandoned/${behind.id}`)).toBe('');
+    expect(exists(ahead.branch)).toBe(false);
+    expect(h.git$('rev-parse', `refs/10db/abandoned/${ahead.id}`)).toBe(late);
   });
 
   it('sweeps after a round that failed, so one pull request that breaks the watch holds nothing back', async () => {
