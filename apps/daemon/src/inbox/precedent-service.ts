@@ -25,6 +25,7 @@ import type { StateStore } from '../events';
 import type { CommittedReader } from '../folders';
 import type { Logger } from '../log';
 import { PRECEDENT_REFRESH_MS, precedentCandidates, type PrecedentEvents } from '../trust';
+import { precedentAdvice } from './precedent-advice';
 import {
   applyPrecedentAnswer,
   postPrecedentChanged,
@@ -90,9 +91,9 @@ export function createPrecedentService(deps: {
         ...row,
         lastAllowed: lastAllowedByPrecedent(db, row.id, LAST_ALLOWED_SHOWN),
       })),
-      candidates: candidates.filter(
-        (c) => !rows.some((r) => r.programKey === c.programKey && r.scope === c.scope),
-      ),
+      candidates: candidates
+        .filter((c) => !rows.some((r) => r.programKey === c.programKey && r.scope === c.scope))
+        .map((c) => ({ ...c, ...precedentAdvice(c) })),
     };
   };
 

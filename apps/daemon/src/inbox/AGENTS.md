@@ -131,7 +131,11 @@
   `PATCH /projects/:id/precedents/:pid` (`daemon/trust-services.ts`). Run and Make Routine
   (`delivery/skipped-card.ts`) is offered only when every skip is a keyed doubt; it approves each kind in the
   follow-up's write, and `settleHashes` stores the runs hash after the commit. Nothing here writes a trust grant
-  (`trust/AGENTS.md` says what a precedent can and can't do).
+  (`trust/AGENTS.md` says what a precedent can and can't do). `precedent-advice.ts` words each candidate and
+  recommends an answer by fixed rules over its program key, committed script and calls, with no model call, so
+  every account reads the same. It recommends Approve only for an everyday check (tests, lint, types, format,
+  build) with no stop at a limit and nothing seen reaching outside the project; a command it can't place is Keep
+  Skipping.
 - Uses and conflicts (`hook-judge.ts`) count only a fresh verdict, never a cached one. An allow by precedent adds
   a use; a limit with `precedentConflict` adds a conflict, and at `PRECEDENT_CONFLICTS_MAX` (3) the row is paused
   and `onPrecedentPaused` raises the conflict card (`precedent-conflict:<id>`, with Keep, Edit and Remove; answered
