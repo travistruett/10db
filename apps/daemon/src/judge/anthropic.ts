@@ -11,6 +11,7 @@ import {
 } from './noul-questions';
 import type { ModelAnswer } from './openrouter';
 import { optionsText } from './openrouter';
+import { reach, transientOf } from './transient';
 
 /**
  * Anthropic's Messages API with structured output, from its documentation
@@ -198,35 +199,34 @@ async function sendAnthropic(
   model: string,
   body: Record<string, unknown>,
 ): Promise<unknown> {
-  const response = await q.fetch(MESSAGES_URL, {
-    method: 'POST',
-    headers: {
-      'x-api-key': q.key,
-      'anthropic-version': ANTHROPIC_VERSION,
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({ model, ...body }),
-    signal: q.signal,
-  });
+  const response = await reach('Anthropic', q.signal, () =>
+    q.fetch(MESSAGES_URL, {
+      method: 'POST',
+      headers: {
+        'x-api-key': q.key,
+        'anthropic-version': ANTHROPIC_VERSION,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ model, ...body }),
+      signal: q.signal,
+    }),
+  );
   const text = await response.text();
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
-    throw new JudgeCallError(
-      response.ok
-        ? 'Anthropic did not answer with JSON'
-        : `Anthropic answered HTTP ${String(response.status)}`,
-    );
+    if (response.ok) throw new JudgeCallError('Anthropic did not answer with JSON');
+    const message = `Anthropic answered HTTP ${String(response.status)}`;
+    throw transientOf(response, message) ?? new JudgeCallError(message);
   }
   if (!response.ok) {
     const message = ErrorBody.safeParse(value);
     const why = message.success
       ? `: ${scrubbed(message.data.error.message, q.key).slice(0, ERROR_DETAIL_CHARS)}`
       : '';
-    throw new JudgeCallError(
-      scrubbed(`Anthropic answered HTTP ${String(response.status)}${why}`, q.key),
-    );
+    const failed = scrubbed(`Anthropic answered HTTP ${String(response.status)}${why}`, q.key);
+    throw transientOf(response, failed) ?? new JudgeCallError(failed);
   }
   return value;
 }

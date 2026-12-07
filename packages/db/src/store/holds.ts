@@ -4,6 +4,7 @@ import {
   EventType,
   isTerminal,
   WorkstreamState,
+  type SessionId,
   type TaskId,
   type WorkstreamDto,
   type WorkstreamId,
@@ -11,6 +12,7 @@ import {
 import { and, eq, sql } from 'drizzle-orm';
 import * as schema from '../schema';
 import { getTask } from './tasks';
+import { findToolOp, hasToolOp, insertToolOp } from './tool-ops';
 import type { DbReader, WriteContext } from './store';
 import { getWorkstream, latestWorkstreamOf, transitionWorkstream } from './workstreams';
 
@@ -92,4 +94,38 @@ export function wasHeldBlocked(db: DbReader, id: WorkstreamId): boolean {
       .limit(1)
       .get() !== undefined
   );
+}
+
+/**
+ * The tool record of a lane's `report_blocked` refused because its only skips were 10db's judge's doubts: the
+ * one kind of `report_blocked` call a tool record keeps, since an accepted one holds the run instead.
+ */
+const DOUBT_BLOCKED_TOOL = 'report_blocked';
+
+/**
+ * Records that the session asked to hold its run for calls 10db's judge only doubted and was refused, so the
+ * run's end still raises its skipped card and the kinds count as blocking. Once per session.
+ */
+export function recordDoubtBlocked(
+  ctx: WriteContext,
+  input: {
+    readonly workstreamId: WorkstreamId;
+    readonly sessionId: SessionId;
+    readonly reason: string;
+  },
+): void {
+  const opId = `doubt-blocked:${input.sessionId}`;
+  if (findToolOp(ctx.tx, input.workstreamId, opId) !== undefined) return;
+  insertToolOp(ctx, {
+    workstreamId: input.workstreamId,
+    sessionId: input.sessionId,
+    opId,
+    tool: DOUBT_BLOCKED_TOOL,
+    result: { refused: 'doubt', reason: input.reason },
+  });
+}
+
+/** Whether a session of the run asked to hold it for a doubted call and was refused (`recordDoubtBlocked`). */
+export function wasDoubtBlocked(db: DbReader, id: WorkstreamId): boolean {
+  return hasToolOp(db, id, DOUBT_BLOCKED_TOOL);
 }
