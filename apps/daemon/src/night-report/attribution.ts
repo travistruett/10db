@@ -21,9 +21,10 @@ export interface LandingJudgement {
 
 /**
  * Whether a batch landed, when, and whether the check on the landed change was green, judged by how the batch was
- * delivered (a pull request URL), not by the project's mode now. A pull request landed when it merged (the read that
- * saw the merge, not when it was opened) and is verified when it merged by auto-merge or its required checks read
- * passing; a pre-merge pass of the other checks alone is not enough, and main's own CI after the merge is not read.
+ * delivered (a pull request URL), not by the project's mode now. A pull request landed when GitHub merged it (with no
+ * recorded merge time it falls in no night: neither the open nor a later read of it is the merge) and is verified when
+ * it merged by auto-merge or its required checks read passing; a pre-merge pass of the other checks alone is not
+ * enough, and main's own CI after the merge is not read.
  * A local batch landed when it shipped and is verified when its last ship check was the full check and exited 0: a
  * rerun of failing test files that passed leaves it unverified.
  */
@@ -41,7 +42,7 @@ export function judgeLanding(batch: NightReportBatch): LandingJudgement {
         batch.prChecks === PullRequestChecks.Passing);
     return {
       landing: green ? Landing.Verified : Landing.Unverified,
-      at: batch.prCheckedAt ?? batch.shippedAt,
+      at: batch.prMergedAt,
     };
   }
   const first = batch.gates[0];

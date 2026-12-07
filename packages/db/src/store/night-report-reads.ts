@@ -1,5 +1,6 @@
 import {
   EventType,
+  EvidenceKind,
   InboxState,
   type AccountId,
   type BatchId,
@@ -77,8 +78,8 @@ export interface NightReportBatch {
   readonly prUrl: string | null;
   /** GitHub merged it by itself once its required checks passed. */
   readonly autoMerge: boolean;
-  /** When the watcher last read the pull request; the read that saw the merge is the last one. */
-  readonly prCheckedAt: string | null;
+  /** When GitHub merged it, from its runs' landing rows; null when no row says. */
+  readonly prMergedAt: string | null;
   /** The ship check's runs, oldest first: a rerun of failing test files has another command. */
   readonly gates: readonly { command: string; exitCode: number | null }[];
   readonly ciFixOf: BatchId | null;
@@ -298,6 +299,8 @@ export function readNightReportInputs(
   const rejects = new Map<string, number>();
   const sessions = new Map<string, NightReportRunRows['sessions'][number][]>();
   const causes = new Map<string, (string | null)[]>();
+  const batchOfRun = new Map<string, BatchId | null>(workstreams.map((w) => [w.id, w.batchId]));
+  const mergedAt = new Map<string, string>();
   const push = <V>(map: Map<string, V[]>, key: string, value: V): void => {
     const list = map.get(key);
     if (list) list.push(value);
@@ -370,6 +373,25 @@ export function readNightReportInputs(
       .where(inArray(schema.handoffs.workstreamId, part))
       .all())
       push(causes, h.id, h.cause);
+    for (const landed of db
+      .select({
+        id: schema.evidence.workstreamId,
+        mergedAt: sql<string | null>`json_extract(${schema.evidence.detail}, '$.pr.mergedAt')`,
+      })
+      .from(schema.evidence)
+      .where(
+        and(
+          eq(schema.evidence.kind, EvidenceKind.Landing),
+          inArray(schema.evidence.workstreamId, part),
+        ),
+      )
+      .orderBy(schema.evidence.id)
+      .all()) {
+      const batchId = batchOfRun.get(landed.id);
+      // A landing without a pull request has no merge time. Times are compared as text, so one spelling.
+      if (batchId && landed.mergedAt !== null)
+        mergedAt.set(batchId, new Date(landed.mergedAt).toISOString());
+    }
   }
 
   const runs: NightReportRunRows[] = workstreams.map((w) => ({
@@ -437,7 +459,6 @@ export function readNightReportInputs(
       gateExitCode: schema.batches.gateExitCode,
       prUrl: schema.batches.prUrl,
       autoMerge: schema.batches.autoMerge,
-      prCheckedAt: schema.batches.prCheckedAt,
       ciFixOf: schema.batches.ciFixOf,
       updatedAt: schema.batches.updatedAt,
     })
@@ -445,6 +466,7 @@ export function readNightReportInputs(
     .all()
     .map(({ updatedAt, ...b }) => ({
       ...b,
+      prMergedAt: mergedAt.get(b.id) ?? null,
       gates: batchGates.get(b.id) ?? [],
       shippedAt: b.state === 'SHIPPED' ? (shippedAt.get(b.id) ?? updatedAt) : null,
     }));

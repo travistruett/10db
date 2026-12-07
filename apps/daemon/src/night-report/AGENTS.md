@@ -13,7 +13,8 @@ With no window named it covers the last night, and before 08:00 the night still 
   file") is credited to its root and counted as cost. Loop-filed work whose root cannot be found is cost with no
   outcome to credit. A new way the loop files a task is added to `createRootResolver`.
 - **Verified landing.** A batch landed in the window and its own check was green: a pull request that merged
-  (credited when the watcher saw the merge, not when it opened) by auto-merge or with its required checks passing, or
+  (credited at GitHub's merge time, from its runs' landing rows; with none recorded it is counted in no night) by
+  auto-merge or with its required checks passing, or
   a local batch whose last ship check was the full check and exited 0. Only the root's own runs earn it; a landed
   follow-up is cost. Delivery is judged by the batch's PR URL, not the project's mode now. A later green
   commit never redeems it. Main's own CI after the merge is not read, so the report says so.
