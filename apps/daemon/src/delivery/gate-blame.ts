@@ -68,8 +68,8 @@ export interface GateFacts {
   /** This run's gate already ran again once for a crash or a timeout. */
   readonly rerunUsed: boolean;
   /**
-   * The project's fix task for the named files would claim an area this run holds, so it could not
-   * start while the run waits for it.
+   * The project's fix task for the named files would claim an area this run holds, or one a gate-held
+   * run keeps, so a run waiting for it could wait for ever. Never at ship, which holds no area.
    */
   readonly fixBlocked: boolean;
 }
@@ -111,8 +111,8 @@ function own(why: string): GateBlame {
  * 3. every named file's last writer passed its gate after writing it and no one wrote since: the run
  *    broke them (through a type or an import), its own;
  * 4. every named file has no owner and no passing gate behind it, in the project's own folder: unowned,
- *    unless the fix task would need an area the run claims, where it would wait on the run that
- *    waits on it: then the run's own;
+ *    unless the fix task would need an area the run claims or a gate-held run keeps, where the two could
+ *    wait on each other: then the run's own;
  * 5. every named file is one the base changed, in a copy: the base's;
  * 8. anything else, or output that can't be read: its own.
  *
@@ -145,7 +145,7 @@ export function gateBlame(facts: GateFacts): GateBlame {
     }
     if (facts.scope === 'folder' && files.every((f) => f.owner === null && !f.writerPassed)) {
       if (facts.fixBlocked) {
-        return own('the files lie in an area the run claims, where no fix task could start');
+        return own('a fix task for the files would need an area this run or a held run keeps');
       }
       return { kind: 'unowned', paths, signature: facts.signature ?? paths.join('\n') };
     }

@@ -11,6 +11,7 @@ import {
   patchBatch,
   patchProject,
   transitionBatch,
+  skipPullRequestCopyTeardown,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
@@ -825,6 +826,60 @@ describe('a shipped pull request that conflicts with its base', () => {
               name,
             )
             .toEqual([]);
+        }
+      },
+      ROWS_TIMEOUT,
+    );
+
+    it(
+      'puts its merge back when the copy it made outlives a stop or a failed teardown, and removes on a stop a copy with none to run',
+      async () => {
+        const stopAfterMerge = (): void => {
+          // The install reads the lockfile at HEAD after the merge.
+          const read = h.git.blobAt.bind(h.git);
+          vi.spyOn(h.git, 'blobAt').mockImplementation((repo, rev, file) => {
+            if (rev === 'HEAD' && file === 'pnpm-lock.yaml') void h.jobs.stop();
+            return read(repo, rev, file);
+          });
+        };
+        const rows: [string, (batch: BatchDto, broken: string) => void, boolean][] = [
+          ['stopped', stopAfterMerge, true],
+          [
+            'its teardown fails',
+            (_batch, broken) => {
+              writeFileSync(broken, '');
+              h.state.write((c) => patchProject(c, h.project.id, { gateCommand: 'false' }));
+            },
+            true,
+          ],
+          [
+            'stopped with no teardown to run',
+            (batch) => {
+              h.state.write((c) => {
+                skipPullRequestCopyTeardown(c, batch.id);
+              });
+              stopAfterMerge();
+            },
+            false,
+          ],
+        ];
+        for (const [i, [name, setUp, stays]] of rows.entries()) {
+          if (i > 0) reboot();
+          const broken = join(h.dataDir, 'teardown-broken');
+          h.state.write((c) =>
+            patchProject(c, h.project.id, { copyTeardownCommand: `test ! -f '${broken}'` }),
+          );
+          const batch = await shippedWith();
+          h.teammatePush('main', 'src/index.ts', BOTH.theirs);
+          conflicts(batch);
+          const pushed = tipOnOrigin(batch.branch);
+          setUp(batch, broken);
+
+          const now = await catchUp(batch);
+
+          expect.soft(tipOnOrigin(batch.branch), name).toBe(pushed);
+          expect.soft(h.git$('rev-parse', `refs/heads/${batch.branch ?? ''}`), name).toBe(pushed);
+          expect.soft(now.worktreePath !== null, name).toBe(stays);
         }
       },
       ROWS_TIMEOUT,

@@ -35,8 +35,8 @@ const WRITING: readonly WorkstreamState[] = [
   WorkstreamState.PausedLimit,
 ];
 
-/** What a queued run does next when it was sent back to its own files. */
-const SENT_BACK: readonly NextAction['kind'][] = ['uncommitted', 'fix', 'merge'];
+/** What a queued run does next when it goes back to its own files: commit or fix them, or check them again. */
+const BACK_TO_FILES: readonly NextAction['kind'][] = ['uncommitted', 'fix', 'merge', 'verify'];
 
 /**
  * The task a shared folder's gate failure waits on: another run in the project's own folder that can still
@@ -106,7 +106,7 @@ function canSettle(
     return settlingRuns(db, run.projectId, claimers, holdOf, further).length === claimers.length;
   }
   if (run.state !== WorkstreamState.Queued) return true;
-  if (!SENT_BACK.includes(getWorkstreamRow(db, run.id).nextAction.kind)) return false;
+  if (!BACK_TO_FILES.includes(getWorkstreamRow(db, run.id).nextAction.kind)) return false;
   const needs = claimRequestsForTask(getTask(db, run.taskId), getProject(db, run.projectId));
   const keeping = listWorkstreamPlaces(db, {
     projectId: run.projectId,
