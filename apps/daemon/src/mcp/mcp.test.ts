@@ -1283,6 +1283,53 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     ).toEqual([]);
   });
 
+  it('replays the Ampsio writer fence of 2026-12-06 with no judge: one task, and one card for a repeated optional ask', async () => {
+    judgeOff = true;
+    const lane = await seedSession(['api']);
+    const proposalCards = () =>
+      listInbox(state.db, { states: [InboxState.Open], projectId: lane.project.id }).filter(
+        (i) => i.kind === 'proposal',
+      );
+    const tasksAtStart = listTasks(state.db, lane.project.id).length;
+    const ask = (opId: string, title: string, prerequisite: boolean) =>
+      lane.call('propose', {
+        opId,
+        kind: 'new_task',
+        title,
+        body: 'One firm’s write must not fail another firm’s protected page.',
+        kinds: ['security'],
+        prerequisite,
+      });
+
+    const filed = await ask(
+      'writer-fence-1',
+      'Establish complete tenant-scoped protected-write fence',
+      true,
+    );
+    const id = TaskId.parse(filed.json?.['taskId']);
+    expect(getTask(state.db, id).kinds.map((k) => k.key)).toContain('security');
+    for (const [opId, title] of [
+      ['writer-fence-2', 'Establish complete tenant-scoped protected dependency writer fence'],
+      ['writer-fence-3', 'Establish complete tenant-scoped native dependency writer fence'],
+    ] as const) {
+      const again = await ask(opId, title, true);
+      expect(again.json).toMatchObject({ taskId: id });
+      expect(again.json?.['note']).toContain(`wait_on_prerequisite with taskId ${id}`);
+    }
+    expect(listTasks(state.db, lane.project.id)).toHaveLength(tasksAtStart + 1);
+    expect(proposalCards()).toEqual([]);
+
+    await ask('audit-key-1', 'Rotate the audit log signing key', false);
+    const reworded = await ask('audit-key-2', 'Rotate the audit log signing key nightly', false);
+    expect(reworded.json?.['note']).toContain('You already proposed this work');
+    expect(proposalCards()).toHaveLength(1);
+
+    // The optional ask turns out to be needed: it is filed, and its card closes with it.
+    const needed = await ask('audit-key-3', 'Rotate the audit log signing key', true);
+    expect(needed.json?.['taskId']).toEqual(expect.stringMatching(/^tsk_/));
+    expect(proposalCards()).toEqual([]);
+  });
+
   it('tells a prerequisite that names the lane branch of a cancelled task so, and files nothing', async () => {
     const owner = await seedSession(['api']);
     const ownerBranch = `10db/lane/${owner.workstream.id.slice(-8)}`;

@@ -65,6 +65,7 @@ import {
   findToolOp,
   FollowUpOrigin,
   getProposal,
+  proposalSourceTask,
   recordJudgeOutcome,
   answeredNoCandidates,
   getBatch,
@@ -136,6 +137,8 @@ import type { DesignCheckDeps } from './design-check-tool';
 import {
   CardTier,
   carriesKinds,
+  closeCardAsFiled,
+  declaredKinds,
   fileProposalByItself,
   joinProposalCard,
   PLAN_REVIEW_WORKSTREAM_DETAIL,
@@ -181,6 +184,7 @@ import { ownerNamedIn, resolveLaneOwner } from './lane-owner';
 import { heldNote, overlappingNotNow } from './not-now-match';
 import { holdOnCard, readCardTextDependsOn } from './prerequisite-holds';
 import { findProposalRepeat, type ProposalRepeat } from './proposal-match';
+import { DIFFERENT_WORK_NOTE, findTitleRepeat } from './title-repeat';
 import type { Judge } from '../judge';
 import { createPlanToolHandlers, PLAN_TOOL_DESCRIPTIONS } from './plan-tools';
 import { judgeReportedRoutes, judgeStories } from './report-pages';
@@ -1111,13 +1115,16 @@ export function createToolHandlers(
             const card =
               other.status === 'pending' ? findOpenProposalCard(ctx.tx, other.id) : undefined;
             if (card === undefined) return null;
+            const own = proposalSourceTask(ctx.tx, other.id)?.id === ws.taskId;
             const asked = joinProposalCard(ctx, card, proposalId);
-            recordJudgeOutcome(ctx, found.callId, JudgeOutcome.Acted);
+            if (found.callId !== null) recordJudgeOutcome(ctx, found.callId, JudgeOutcome.Acted);
             return {
               proposalId,
               taskId: null,
               principleId: null,
-              note: `Another lane already proposed this work as "${other.title}", so 10db added yours to its card instead of raising another (${String(asked)} lanes asked). The builder's answer to that card answers yours. Don't propose it again.`,
+              note: own
+                ? `You already proposed this work as "${other.title}", so 10db added this to its card instead of raising another. The builder's answer to that card answers both. Don't propose it again.`
+                : `Another lane already proposed this work as "${other.title}", so 10db added yours to its card instead of raising another (${String(asked)} lanes asked). The builder's answer to that card answers yours. Don't propose it again.`,
             };
           };
           // What the builder turned down on this task's lanes is theirs to have decided: asked again, in other
@@ -1146,6 +1153,32 @@ export function createToolHandlers(
           }
           const joined = repeat === null ? null : joinRepeat(repeat);
           if (joined !== null) return record('propose', input.opId, joined, ctx);
+          // A title can show a repeat the judge was off for or unsure of.
+          const titled =
+            input.kind === ProposalKind.NewTask
+              ? findTitleRepeat(ctx.tx, {
+                  projectId: project.id,
+                  ownTaskId: ws.taskId,
+                  title: input.title,
+                  prerequisite,
+                })
+              : null;
+          // A prerequisite needs a task, so the card that already asks for it is not joined but met: the
+          // prerequisite is filed below and the card closes with it.
+          const met =
+            titled?.kind === 'proposal' && prerequisite && input.needsFiles !== true
+              ? findOpenProposalCard(ctx.tx, titled.proposalId)
+              : undefined;
+          if (titled !== null && met === undefined) {
+            const again = joinRepeat(titled);
+            if (again !== null)
+              return record(
+                'propose',
+                input.opId,
+                { ...again, note: `${again.note ?? ''} ${DIFFERENT_WORK_NOTE}` },
+                ctx,
+              );
+          }
           if (input.kind === ProposalKind.PlanReview) {
             const routeInput = {
               rigor: getTask(ctx.tx, ws.taskId).effectiveRigor,
@@ -1219,12 +1252,17 @@ export function createToolHandlers(
               ? prerequisiteKinds({
                   title: input.title,
                   body: input.body,
-                  kinds: declared,
+                  // What the lane declared on the card this ask meets still guards the work.
+                  kinds: [
+                    ...declared,
+                    ...declaredKinds(met?.detail ?? null, known).map((k) => k.key),
+                  ],
                   known,
                 })
               : taskKinds,
             prerequisite,
           );
+          if (met !== undefined) closeCardAsFiled(ctx, met, task.title);
           if (!again)
             decided(
               DecisionRule.ProposalFiled,
