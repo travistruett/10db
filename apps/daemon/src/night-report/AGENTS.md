@@ -19,6 +19,10 @@ The night report: what 10db did over a window, computed from its own store. `GET
 - **Per-run figures match the planning scripts** (`runs.py`, `agg.py`, `lanes.py`) on the same window: the runs
   created in the window, grouped by project and provider. Hand-offs, sessions and checks count every row the run
   has, not only those in the window. Runs and rows are read from 30 days before the window.
+- **Review rounds** (`review-rounds.ts`, over `@10db/db`'s `readReviewedRuns`) ignore the window: the 50 tasks with
+  the newest review or QA verdict, counts only. The same runs size each rigor's default review rounds, stored by the
+  08:00 job and at each start, never by a GET
+  (`docs/architecture/decisions/2026-12-06-review-rounds-are-sized-from-10dbs-own-runs.md`).
 - Lane figures replay the recorded states and waits per minute. A run records one wait at a time, so blocked time
   names the last wait, not every blocker.
 - **The morning sections** (`morning-sections.ts`, pure over `NightReportInputs`): decisions needed and setup health are

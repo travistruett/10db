@@ -22,11 +22,14 @@ import {
 } from './playbook-defaults';
 import { effortAbove, effortLevel } from './pools';
 import { ROLE_DEFAULT } from './role-defaults';
+import type { SizedRounds } from './sized-rounds';
 
 /** The playbook overrides a task reads: its project's own, when it has any, and the global ones. */
 export interface PlaybookScopes {
   readonly project: PlaybookOverrides | null;
   readonly global: PlaybookOverrides;
+  /** The default review rounds sized from past runs; a row that sets its own rounds wins over them. */
+  readonly sized?: SizedRounds;
 }
 
 /** What one step of a task asks of the router. */
@@ -98,12 +101,18 @@ function rowSteps(rigor: Rigor, playbook: PlaybookScopes): readonly StepRole[] {
   return DEFAULT_ROWS[rigor];
 }
 
+/** A rigor's review rounds when no scope sets them: the sized ones, else the shipped default. */
+export const defaultReviewRounds = (rigor: Rigor, playbook: PlaybookScopes): number =>
+  playbook.sized?.[rigor] ?? DEFAULT_PROCESS[rigor].reviewRounds;
+
 /** A rigor's review rounds, send-back fix, plan approval and how it ships, each from the project's row, else the global one, else the default. */
 export function rowProcess(rigor: Rigor, playbook: PlaybookScopes): RowProcess {
   const rows = scopesOf(playbook).flatMap((scope) => scope.rows.filter((r) => r.rigor === rigor));
   const fallback = DEFAULT_PROCESS[rigor];
   return {
-    reviewRounds: rows.find((r) => r.reviewRounds !== null)?.reviewRounds ?? fallback.reviewRounds,
+    reviewRounds:
+      rows.find((r) => r.reviewRounds !== null)?.reviewRounds ??
+      defaultReviewRounds(rigor, playbook),
     fixBy: rows.find((r) => r.fixBy !== null)?.fixBy ?? fallback.fixBy,
     approvesPlan: rows.find((r) => r.approvesPlan !== null)?.approvesPlan ?? fallback.approvesPlan,
     plansInBuild: rows.find((r) => r.plansInBuild !== null)?.plansInBuild ?? fallback.plansInBuild,
