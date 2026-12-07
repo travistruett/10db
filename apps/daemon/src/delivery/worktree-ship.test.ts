@@ -357,7 +357,11 @@ describe('shipping a worktree batch', () => {
     expect(h.git$('rev-parse', `refs/heads/${batch.branch ?? ''}`)).toBe(moved);
   });
 
-  it("fails with the worktree's path when it has uncommitted changes", async () => {
+  // Value: protects=a batch's own copy holding files its runs left uncommitted ships what they
+  // committed, the files copied and checked first; fails_when=the batch stops FAILED on dirty_checkout
+  // with no way on, or the files are shipped or lost; why_new=escaped bug (a stray uncommitted file in
+  // a copy stopped its ship with only a card); no_claim=what the builder does with the copy.
+  it("sets aside the worktree's uncommitted files under the kept folder and ships what its runs committed", async () => {
     const { batch, ws } = await opened(h);
     const wt = pathOf(batch);
     await commitIn(h, batch, 'src/api/alpha.txt');
@@ -365,16 +369,20 @@ describe('shipping a worktree batch', () => {
     h.settle(ws.id, 'DONE');
     h.shipper.checkBatch(batch.id);
     await h.jobs.idle();
-    expect(getBatch(h.store.db, batch.id)).toMatchObject({
-      state: 'FAILED',
-      failure: 'dirty_checkout',
-      worktreePath: wt,
-    });
-    const card = h.only(h.cards());
-    expect(card.body).toContain(wt);
-    expect(card.body).toContain('src/api/stray.txt');
-    expect(existsSync(join(wt, 'src', 'api', 'stray.txt'))).toBe(true);
-    expect(onOrigin(h, batch.branch)).toBeNull();
+    expect(getBatch(h.store.db, batch.id).state).toBe('SHIPPED');
+    const shipped = onOrigin(h, batch.branch) ?? 'none';
+    expect(h.git$('ls-tree', '-r', '--name-only', shipped).split('\n')).toContain(
+      'src/api/alpha.txt',
+    );
+    expect(h.git$('ls-tree', '-r', '--name-only', shipped)).not.toContain('stray.txt');
+    const copies = readdirSync(h.keptRoot, { recursive: true, encoding: 'utf8' }).filter(
+      (p) => basename(p) === 'stray.txt',
+    );
+    expect(copies.map((p) => readFileSync(join(h.keptRoot, p), 'utf8'))).toEqual([
+      'not committed\n',
+    ]);
+    const notice = h.notices().find((n) => n.key === `copy-set-aside:${batch.id}`);
+    expect(notice?.body).toContain('src/api/stray.txt');
   });
 
   it("does not ship a batch whose only run was cancelled: its edits stay in the worktree, the tasks' notice says where, and starting the task again goes on from them", async () => {

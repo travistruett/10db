@@ -117,6 +117,7 @@ import {
   ResolveStanding,
 } from './conflict-resolve-state';
 import { fixesOf, resolvesOf } from './ci-stop';
+import { setAsideCopyEdits } from './copy-edits';
 import { createCopyLanding } from './copy-landing';
 import { retireCopy } from './copy-retire';
 import { heldCopyStop } from './held-copy';
@@ -2149,9 +2150,13 @@ export function createShipper(deps: ShipperDeps): Shipper {
         return;
       }
       // Before anything can close the batch and remove its worktree: uncommitted work is never
-      // thrown away, so a dirty checkout fails here with its card and the worktree is kept.
+      // thrown away. The batch's own copy sets it aside under the kept folder and ships what its runs
+      // committed; Your folder, or a copy whose files can't be set aside, fails here with its card.
       const dirty = await deps.git.changedPaths(checkout);
-      if (dirty.length > 0) {
+      if (
+        dirty.length > 0 &&
+        !(worktreePath !== null && (await setAsideCopyEdits(deps, batch, worktreePath, dirty)))
+      ) {
         fail(batch, shipCards.dirtyCheckout(batch, dirty, worktreePath ?? undefined));
         return;
       }
