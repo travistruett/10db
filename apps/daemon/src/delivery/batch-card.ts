@@ -46,21 +46,21 @@ const OPTIONS: readonly InboxOption[] = [
     // The card is not rewritten when the task's placement changes, and `BatchStarter.retry` refuses
     // a task that moved, so the offer says so itself.
     description:
-      "Run this task again with the rest of the work. Refused if the task has since been set to work somewhere else: set it back, or start it over from the task's drawer",
+      'Runs this task again with the rest of the work; refused if it has since been moved elsewhere',
   },
   {
     label: BatchCardChoice.ShipAnyway,
     description:
-      'Ship the work once the rest is done or cancelled. This task failed, but its commits will be in the pull request',
+      "Puts this task's commits in the pull request anyway, once the rest is done or cancelled",
   },
   {
     label: BatchCardChoice.ShipWithout,
     description:
-      "Reverts its commits on the work's branch in one revert commit, then ships the finished tasks. Every other task that failed in this work is left out too, so no rejected commits ship. If the revert conflicts, nothing ships and a card names the files. Needs another finished task",
+      "Reverts every failed task's commits, then ships the finished tasks; needs one finished",
   },
   {
     label: BatchCardChoice.Later,
-    description: "Leave the work open; decide later in the task's drawer",
+    description: "Leaves the work open; decide in the task's drawer",
   },
 ];
 
@@ -73,17 +73,16 @@ const REVERTED_OPTIONS: readonly InboxOption[] = [
   {
     label: BatchCardChoice.ShipAnyway,
     description:
-      "Ship the branch as it stands once the rest is done or cancelled. The revert is in it, so this task's commits stay out of the pull request, but neither that nor the task's drawer says why",
+      "Ships the branch as it stands: this task's work stays reverted, and nothing says why",
   },
   {
     label: BatchCardChoice.ShipWithout,
     description:
-      'Keeps the revert on the branch, reverts only commits it does not cover, says in the drawer and the pull request that the work was left out, then ships the finished tasks',
+      'Keeps the revert, says in the pull request the work was left out, then ships the rest',
   },
   {
     label: BatchCardChoice.Later,
-    description:
-      "Close this card and leave the work open, with the revert on the branch. The task's drawer offers Ship anyway, not Ship without it",
+    description: 'Closes this card and leaves the work open, with the revert on the branch',
   },
 ];
 

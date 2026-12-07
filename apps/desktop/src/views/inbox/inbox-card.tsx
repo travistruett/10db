@@ -50,7 +50,7 @@ import { isPrecedentCard, PrecedentCard } from './precedent-card';
 import { ReviewRejection, reviewRejection } from '../review/review-rejection';
 import { McpApprovalDetails, mcpReview } from './mcp-approval';
 import { CardActions, KeyHint } from './card-actions';
-import { CardBriefBlock, needsNote } from './card-brief';
+import { CardBriefBlock, marks } from './card-brief';
 import { CardHeader } from './card-header';
 import { decisionLine } from './decision-line';
 import { CardSurface } from './card-surface';
@@ -385,7 +385,7 @@ export function InboxCard({
             {session === null ? null : <SessionBadge chat={session} />}
           </>,
         )}
-        {brief === null ? null : <CardBriefBlock item={item} area={principle?.area ?? null} />}
+        {brief === null ? null : <CardBriefBlock item={item} />}
         {review ? (
           <McpApprovalDetails review={review} body={item.body} />
         ) : brief === null || item.body === '' ? (
@@ -472,16 +472,16 @@ export function InboxCard({
                           </Badge>
                         ) : null}
                       </Group>
-                      {option.description && brief === null ? (
+                      {option.description === '' ? null : (
                         <Text size="xs" c="dimmed">
                           {option.description}
                         </Text>
-                      ) : null}
-                      {needsNote(option) ? (
+                      )}
+                      {marks(option) === '' ? null : (
                         <Text size="xs" c="dimmed">
-                          Needs your note
+                          {marks(option)}
                         </Text>
-                      ) : null}
+                      )}
                     </div>
                   </Group>
                 </Radio.Card>
@@ -527,7 +527,7 @@ export function InboxCard({
         ]}
         error={error ?? batch.error}
         decision={
-          // The brief's own lines say what each button does.
+          // A brief and the choices' own lines say what each button does.
           brief === null ? decisionLine(item, { batch: batch.offers, closesItself, count }) : null
         }
         noteRef={noteRef}
