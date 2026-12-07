@@ -68,6 +68,11 @@
   worktree's pin is made at creation, copies the main pin's URLs and is keyed by batch (`checkout_pin.<batch id>`);
   `createGit({ worktreeRoot })` refuses a path at or under the root with no pin as `GitTrustFailure.Unpinned`, and
   `projectAt` resolves a worktree path to its project so refusals raise the project's cards.
+- `removeWorktree` and `removeHandMadeWorktree` share one removal, which calls `GitOptions.onRemoving` before it
+  takes the repo lock and the function that returns once it ends, removed or not. The watcher stops watching there.
+- **A path list of any length goes to git in turns** (`argvTurns`, `gitOnPaths`), or on stdin or in a file where git
+  takes one: spread whole onto one command line, a long list does not start (`spawn E2BIG`). `statusEntries` reads
+  the whole tree once and matches a long list itself.
 - A chat's worktree is owned by its chat (`decisions/2026-11-17-a-session-on-a-new-branch-is-the-same-conversation-in-its-own-worktree.md`): its lock reason is `10db cht_<chat id>` (`chatWorktreeLockReason`, `WORKTREE_LOCK_PREFIX`), `lockedOwner` reads it as `{ kind: 'chat' }`, and its pin is keyed by chat (`checkout_pin.<chat id>`, `chatWorktreePinKey`). The chat row names the worktree before it exists, and `pinOwner` (`daemon/checkout-pins.ts`) finds the owner of a pin by the row, so `addWorktree` can set the pin during the cut. Only `git/` makes and removes worktrees; `delivery/chat-worktree-cut.ts` calls it and is idempotent by path.
 - A review link's generation (review loop spec §3.3) has a commit and a worktree of its own. `keepReview` lays
   its layers on the pass branch's tip through a private index under the repo lock, each path as its layer's
