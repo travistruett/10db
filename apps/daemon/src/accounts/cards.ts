@@ -7,15 +7,16 @@ import {
   accountDisplayName,
   BedrockSettings,
   BuilderOwns,
+  HARNESS_LABEL,
   type CardDecision,
   needsSecret,
-  Provider,
   requireHarness,
   signsInWithLogin,
   type AccountDto,
   type AccountId,
   type AccountRefusal,
   type InboxOption,
+  type SupportedAccountKind,
   type ProjectDto,
   Urgency,
 } from '@10db/contracts';
@@ -66,7 +67,7 @@ function detail(
 
 /** The agent that runs the account's sessions, as a card names it; an account that runs none has no card. */
 const agentOf = (account: Pick<AccountRow, 'kind' | 'label' | 'settings'>): string =>
-  requireHarness(account) === Provider.Codex ? 'Codex' : 'Claude Code';
+  HARNESS_LABEL[requireHarness(account)];
 
 export function signInAgain(account: AccountRow): string {
   if (signsInWithLogin(account.kind)) return `Sign in again with: ${signInCommandFor(account)}`;
@@ -413,13 +414,24 @@ export function refusedCard(account: AccountRow, refusal: AccountRefusal): Accou
   };
 }
 
+function reportedIdentity(kind: SupportedAccountKind): string {
+  switch (kind) {
+    case AccountKind.CodexSignin:
+      return 'this email and workspace';
+    case AccountKind.ClaudeSubscription:
+    case AccountKind.AnthropicApiKey:
+    case AccountKind.Bedrock:
+    case AccountKind.OpenRouter:
+      return 'this email';
+  }
+}
+
 /**
  * For an account on its own directory: the builder confirms the identity the agent reported (spec
  * §5), a subscription's email, or a ChatGPT plan's email and workspace together.
  */
 export function confirmCard(account: AccountRow, email: string): AccountCard {
-  const reported =
-    account.kind === AccountKind.CodexSignin ? 'this email and workspace' : 'this email';
+  const reported = reportedIdentity(account.kind);
   return {
     tier: CardTier.Ask,
     urgency: Urgency.High,

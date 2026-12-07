@@ -93,21 +93,35 @@ export const PLAN_LOGIN_DECIDES_IN_SESSION =
   'a plan login answers each decision in a short session, so it is slower than an API; the limits decisions keep their rules';
 
 /** Whether the account's credential is a saved login that the builder signs in to: a Claude subscription or a ChatGPT plan. */
-export function signsInWithLogin(
-  kind: SupportedAccountKind,
-): kind is typeof AccountKind.ClaudeSubscription | typeof AccountKind.CodexSignin {
-  return kind === AccountKind.ClaudeSubscription || kind === AccountKind.CodexSignin;
+export function signsInWithLogin(kind: SupportedAccountKind): kind is LoginKind {
+  return SIGNS_IN_WITH_LOGIN[kind];
 }
 
-const METERED: readonly AccountKind[] = [
-  AccountKind.AnthropicApiKey,
-  AccountKind.Bedrock,
-  AccountKind.OpenRouter,
-];
+const SIGNS_IN_WITH_LOGIN = {
+  [AccountKind.ClaudeSubscription]: true,
+  [AccountKind.AnthropicApiKey]: false,
+  [AccountKind.Bedrock]: false,
+  [AccountKind.CodexSignin]: true,
+  [AccountKind.OpenRouter]: false,
+} as const satisfies Readonly<Record<SupportedAccountKind, boolean>>;
+
+/** The kinds the table marks true; the predicate's narrowing follows the table. */
+type LoginKind = {
+  [K in keyof typeof SIGNS_IN_WITH_LOGIN]: (typeof SIGNS_IN_WITH_LOGIN)[K] extends true ? K : never;
+}[keyof typeof SIGNS_IN_WITH_LOGIN];
+
+const METERED: Readonly<Record<AccountKind, boolean>> = {
+  [AccountKind.ClaudeSubscription]: false,
+  [AccountKind.AnthropicApiKey]: true,
+  [AccountKind.Bedrock]: true,
+  [AccountKind.CodexSignin]: false,
+  [AccountKind.OpenaiApiKey]: false,
+  [AccountKind.OpenRouter]: true,
+};
 
 /** Billed per token: the SDK's dollars are real, and a monthly cap applies. */
 export function isMetered(kind: AccountKind): boolean {
-  return METERED.includes(kind);
+  return METERED[kind];
 }
 
 /** Why a session on an account was refused, or why the account can't start one yet. */

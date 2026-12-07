@@ -4,6 +4,7 @@ import {
   ApiKeySettings,
   BedrockSettings,
   harnessOf,
+  HARNESSES_OF_KIND,
   isModelTier,
   Provider,
   OpenRouterSettings,
@@ -16,6 +17,8 @@ import { isAbsolute, join } from 'node:path';
 import type { AccountRow } from '@10db/db';
 import type { AccountAgent } from './account-agent';
 import { CLAUDE_CODE_VERIFIED_ON } from './agent-pins';
+import { HARNESS_TRAITS } from './harness-traits';
+import { OPENROUTER_KEY_VAR } from './launch-vars';
 import { readAccountSecret } from './account-secret';
 import type { Keychain } from './keychain';
 import {
@@ -44,20 +47,6 @@ const AWS_LOGIN_VARS: readonly string[] = [
   'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI',
   'AWS_CONTAINER_AUTHORIZATION_TOKEN',
   'AWS_ENDPOINT_URL_BEDROCK_RUNTIME',
-];
-/** The variable Codex reads an OpenRouter key from (`env_key` in its home's config). */
-const OPENROUTER_KEY_VAR = 'OPENROUTER_API_KEY';
-/**
- * A Codex session takes its credential from its own CODEX_HOME (a ChatGPT sign-in) or its account's Keychain
- * secret (an OpenRouter key), never from the login shell.
- */
-const CODEX_LOGIN_VARS: readonly string[] = [
-  'OPENAI_API_KEY',
-  'CODEX_API_KEY',
-  'OPENAI_BASE_URL',
-  'CODEX_ACCESS_TOKEN',
-  'CODEX_HOME',
-  OPENROUTER_KEY_VAR,
 ];
 /** The families of provider switches a terminal clears, with 10db's own variables. */
 const UNSET_PREFIXES: readonly string[] = [...BILLING_SWITCH_PREFIXES, OWN_PREFIX];
@@ -245,10 +234,14 @@ export function signInCommandFor(account: {
   readonly kind: SupportedAccountKind;
   readonly configDir: string | null;
 }): string {
-  if (account.kind !== AccountKind.CodexSignin) return signInCommand(account.configDir);
-  return account.configDir === null
-    ? 'env -u CODEX_HOME codex login'
-    : codexSignInCommand(account.configDir);
+  switch (HARNESSES_OF_KIND[account.kind][0]) {
+    case Provider.Claude:
+      return signInCommand(account.configDir);
+    case Provider.Codex:
+      return account.configDir === null
+        ? 'env -u CODEX_HOME codex login'
+        : codexSignInCommand(account.configDir);
+  }
 }
 
 /**
@@ -260,16 +253,15 @@ export function sessionConfigDir(
   env: Readonly<Record<string, string>>,
   home: string,
 ): string {
-  return harness === Provider.Codex
-    ? (env['CODEX_HOME'] ?? join(home, '.codex'))
-    : (env['CLAUDE_CONFIG_DIR'] ?? join(home, '.claude'));
+  const { envVar, defaultDir } = HARNESS_TRAITS[harness].home;
+  return env[envVar] ?? join(home, defaultDir);
 }
 
 /** The names an account takes from its own settings only, so a terminal unsets them from the builder's shell. */
 function droppedBy(kind: SupportedAccountKind, harness: Provider): readonly string[] {
   return [
     ...(kind === AccountKind.Bedrock ? AWS_LOGIN_VARS : []),
-    ...(harness === Provider.Codex ? CODEX_LOGIN_VARS : []),
+    ...HARNESS_TRAITS[harness].loginVars,
   ];
 }
 
@@ -357,8 +349,7 @@ export function createLauncher(opts: {
     // null is Claude Code's default directory, which only the default account uses. A keyed session still
     // reads the builder's MCP sign-ins, as its own Claude Code does on Bedrock, and runs as its key: the
     // preflight's checkAccount and the init check confirm it.
-    if (account.configDir !== null)
-      env[harness === Provider.Codex ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR'] = account.configDir;
+    if (account.configDir !== null) env[HARNESS_TRAITS[harness].home.envVar] = account.configDir;
     switch (kind) {
       case AccountKind.ClaudeSubscription: {
         SubscriptionSettings.parse(account.settings);
@@ -399,8 +390,7 @@ export function createLauncher(opts: {
     const harness = harnessFor(account);
     refuseSharedHome(account);
     const set: Record<string, string> = {};
-    if (account.configDir !== null)
-      set[harness === Provider.Codex ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR'] = account.configDir;
+    if (account.configDir !== null) set[HARNESS_TRAITS[harness].home.envVar] = account.configDir;
     const none = { keychain: [], apiKeyHelperAccount: null, scrub: false };
     // A key is checked here and read later by whoever uses it; secretRef is set when the secret passes.
     const keyRef = (): string => {
