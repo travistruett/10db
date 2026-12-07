@@ -274,6 +274,28 @@ function revertStillOn(
 }
 
 /**
+ * Why Retry can never take `run` again, or null while it still may: only a failed run can be retried,
+ * and only while its task is not closed and the run is its task's latest. Anything else Retry refuses
+ * (a parked task, a follow-up, a settling landing) passes, so it can still be retried later. A failed
+ * run's lane branch is kept while this is null.
+ */
+export function neverRetried(
+  run: { readonly id: WorkstreamId; readonly state: WorkstreamState },
+  task: {
+    readonly title: string;
+    readonly status: TaskStatus;
+    readonly workstreamId: WorkstreamId | null;
+  },
+): string | null {
+  if (run.state !== WorkstreamState.Failed) return 'Only a failed workstream can be retried';
+  if (task.status === TaskStatus.Cancelled)
+    return `${task.title} was closed, so its run can't be retried`;
+  if (task.workstreamId !== run.id)
+    return `${task.title} has a newer workstream; retry that one or start the task`;
+  return null;
+}
+
+/**
  * A failed workstream goes back to the queue; its current step restarts clean, from its own handoffs
  * only, except where a revert stands on the batch's branch (see `revertStillOn`). Then a read-only
  * step with an implement step before it is not what restarts: the nearest implement step before it
@@ -303,18 +325,12 @@ export function retryWorkstream(
   options: { readonly reviewOnly?: boolean } = {},
 ): WorkstreamDto {
   const row = getWorkstreamRow(state.db, id);
-  if (row.state !== WorkstreamState.Failed)
-    throw new ConflictError('Only a failed workstream can be retried');
   const task = getTask(state.db, row.taskId);
-  if (task.status === TaskStatus.Cancelled)
-    throw new ConflictError(`${task.title} was closed, so its run can't be retried`);
+  const never = neverRetried(row, task);
+  if (never !== null) throw new ConflictError(never);
   if (task.boardColumnId !== null)
     throw new ConflictError(
       `${task.title} is parked; move it to Backlog or Ready before retrying it`,
-    );
-  if (task.workstreamId !== id)
-    throw new ConflictError(
-      `${task.title} has a newer workstream; retry that one or start the task`,
     );
   // A follow-up of Run these now runs what this run skipped: a retry would run beside it.
   const followUp = skipFollowUpOf(state.db, id);

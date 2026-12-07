@@ -3,6 +3,7 @@ import { getBatch, getProject, passOfBatch } from '@10db/db';
 import type { Git } from '../git';
 import { branchCardKey, branchCards } from './cards';
 import { post, raise, withdraw, type DeliveryContext } from './context';
+import { keepTip } from './kept-tip';
 import { abandonedRef } from './lane-branch';
 
 /** What `removeBranch` did. */
@@ -48,13 +49,14 @@ export async function removeBranch(
 
 /**
  * After a batch is CLOSED or ABANDONED and nothing runs in its branch's worktree: deletes the
- * branch while it is still at the commit it was cut from, or when every commit on it is found on
- * another branch or on origin. An abandoned batch's branch that holds commits found nowhere else is
- * deleted too, once its tip is kept at the batch's abandoned ref, which keeps those commits. Either
- * way an abandoned batch's posts one notice saying so and withdraws a card that offered to delete it.
- * A closed batch's branch that holds such commits is kept. A branch git has checked out stays, and the
- * next sweep at startup tries again. `worktreeRemoved` is whether `retireWorktree` just removed the
- * batch's worktree, which the deleted notice then says; a shared batch never had one. Safe to repeat.
+ * branch while it is still at the commit it was cut from. An abandoned batch's branch past it is
+ * deleted too, once its tip is kept at the batch's abandoned ref (`keepTip`), whatever else holds
+ * its commits: a remote-tracking ref can go at the next fetch. It then posts one notice saying so and
+ * withdraws a card that offered to delete it. A closed batch's branch past its base is deleted only
+ * when another local branch holds its tip, and is otherwise kept. A branch git has checked out
+ * stays, and the next sweep at startup tries again. `worktreeRemoved` is whether `retireWorktree`
+ * just removed the batch's worktree, which the deleted notice then says; a shared batch never had
+ * one. Safe to repeat.
  */
 export async function settleBranch(
   ctx: DeliveryContext,
@@ -84,12 +86,11 @@ export async function settleBranch(
     if (first) tip.sha = sha;
     if (sha === base) return true;
     const holders = await ctx.git.refsHolding(repo, sha, branch);
-    if (first) tip.heldBy = holders;
-    if (holders.length > 0) return true;
-    if (!first || !abandoned) return false;
-    tip.kept = abandonedRef(batch.id);
-    await ctx.git.keepRef(repo, tip.kept, sha);
-    return true;
+    if (!first) return holders.length > 0;
+    tip.heldBy = holders;
+    if (!abandoned) return holders.some((ref) => ref.startsWith('heads/'));
+    tip.kept = await keepTip(ctx.git, repo, [abandonedRef(batch.id)], sha);
+    return tip.kept !== null;
   });
   if (!abandoned) return;
   if (removal.kind === 'removed') {
@@ -106,14 +107,22 @@ export async function settleBranch(
 }
 
 /**
- * Carries out the builder's Delete Branch answer: removes the batch's branch whatever it holds. A
- * branch that is checked out stays, and a new card says where.
+ * Carries out the builder's Delete Branch answer: removes the batch's branch whatever it holds, once
+ * a tip past the batch's base is kept at its abandoned ref, so the answer loses nothing. A branch
+ * that is checked out stays, and a new card says where.
  */
 export async function deleteAskedBranch(ctx: DeliveryContext, batchId: BatchId): Promise<void> {
   const batch = getBatch(ctx.state.db, batchId);
   if (batch.branch === null) return;
   const repo = getProject(ctx.state.db, batch.projectId).repoPath;
-  const removal = await removeBranch(ctx.git, repo, batch.branch, () => Promise.resolve(true));
+  // `removeBranch` asks about the branch's tip first, then about its remote-tracking ref's.
+  const seen: { tip: string | null } = { tip: null };
+  const removal = await removeBranch(ctx.git, repo, batch.branch, async (sha) => {
+    if (seen.tip !== null) return true;
+    seen.tip = sha;
+    if (sha === batch.baseSha) return true;
+    return (await keepTip(ctx.git, repo, [abandonedRef(batch.id)], sha)) !== null;
+  });
   switch (removal.kind) {
     case 'checked_out':
       raise(ctx.inbox, batch.projectId, branchCards.checkedOut(batch, removal.path));

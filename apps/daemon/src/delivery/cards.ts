@@ -1885,10 +1885,10 @@ export const branchCardKey = {
 /** What 10db tells the builder about the local branches of finished tasks. */
 export const branchCards = {
   /**
-   * 10db deleted an abandoned task's branch: it held no commits beyond its base, or every commit on
-   * it is on `heldBy` (another branch or origin), or its tip was first kept at the ref `kept`, which
-   * holds the commits found nowhere else. `withWorktree` when the batch's separate copy was removed
-   * with it.
+   * 10db deleted an abandoned task's branch: it held no commits beyond its base, or its tip was first
+   * kept at the ref `kept`; `heldBy` names the other branches or origin refs that also hold it.
+   * `withWorktree` when the batch's separate copy was removed with it. The branch it says to restore
+   * is outside `10db/`, where no sweep deletes it again.
    */
   abandonedBranchDeleted: (
     batch: BatchDto,
@@ -1896,7 +1896,8 @@ export const branchCards = {
     tip: { readonly heldBy: readonly string[]; readonly kept: string | null },
   ): DeliveryNotice => {
     const branch = batch.branch ?? '(none)';
-    const deleted = `10db deleted it${withWorktree ? ' along with its worktree' : ''}`;
+    const deleted = `deleted it${withWorktree ? ' along with its worktree' : ''}`;
+    const also = tip.heldBy.length > 0 ? ` Its commits are also on ${refsNamed(tip.heldBy)}.` : '';
     return {
       tier: CardTier.Notice,
       taskId: null,
@@ -1905,12 +1906,8 @@ export const branchCards = {
       line: `"${batch.title}" given up: ${batch.branch ?? 'its branch'} deleted`,
       body:
         tip.kept !== null
-          ? `${branch} held commits found on no other branch, so before ${deleted} it kept its tip at ${tip.kept}. To bring the branch back, run git branch ${branch} ${tip.kept}.`
-          : `${
-              tip.heldBy.length > 0
-                ? `Every commit on ${branch} is also on ${refsNamed(tip.heldBy)}`
-                : `The branch ${branch} held no commits beyond ${batch.baseBranch}`
-            }, so ${deleted}. Nothing was lost.`,
+          ? `10db kept the tip of ${branch} at ${tip.kept}, then ${deleted}.${also} To bring it back, run git branch kept/${branch} ${tip.kept}.`
+          : `The branch ${branch} held no commits beyond ${batch.baseBranch}, so 10db ${deleted}. Nothing was lost.`,
     };
   },
   /**

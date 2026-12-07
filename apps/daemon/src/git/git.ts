@@ -969,6 +969,12 @@ export interface Git extends ChatGit {
   /** Sets `ref`, under `refs/10db/`, to commit `sha`, whatever it held. */
   keepRef(repo: string, ref: string, sha: string): Promise<void>;
   /**
+   * Creates `ref`, under `refs/10db/`, at commit `sha` only when no such ref exists, so a commit kept
+   * there is never replaced. True when `ref` names `sha` afterwards; false when it already named
+   * another commit, which it still names.
+   */
+  keepRefIfAbsent(repo: string, ref: string, sha: string): Promise<boolean>;
+  /**
    * A commit of `files` alone, at the root, with no parent and never signed, by `author`: the
    * pictures a pass's pull request shows. Each file is read from its path on disk; nothing in the
    * checkout or its index is touched, and no ref names the commit.
@@ -5465,6 +5471,25 @@ export function createGit(opts: GitOptions = {}): Git {
       const commit = await revParse(c, `${sha}^{commit}`);
       if (commit === null) throw new InvalidError(`${sha} names no commit`);
       await git(c, ['update-ref', '--no-deref', '-m', '10db: kept ref', ref, commit]);
+    },
+    async keepRefIfAbsent(repo, ref, sha) {
+      if (!ref.startsWith(KEPT_REF_PREFIX))
+        throw new InvalidError(`${ref} is not under ${KEPT_REF_PREFIX}`);
+      const c = await pinned(repo);
+      const commit = await revParse(c, `${sha}^{commit}`);
+      if (commit === null) throw new InvalidError(`${sha} names no commit`);
+      const held = await revParse(c, ref);
+      if (held !== null) return held === commit;
+      try {
+        // An empty old value makes git refuse when the ref appeared since it was read.
+        await git(c, ['update-ref', '--no-deref', '-m', '10db: kept ref', ref, commit, '']);
+      } catch (error) {
+        if (!(error instanceof GitError)) throw error;
+        const now = await revParse(c, ref);
+        if (now === null) throw error;
+        return now === commit;
+      }
+      return true;
     },
     async blobsAt(repo, rev, paths) {
       const named = [...new Set(paths.map(checkPathName))].sort();

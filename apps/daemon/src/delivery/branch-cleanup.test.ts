@@ -141,7 +141,7 @@ describe('an abandoned task whose branch holds commits', () => {
       h.notices().filter((n) => n.key === `branch-deleted:${counted.batch.id}`),
     );
     expect(notice.line).toBe(`"Alpha" given up: ${branch} deleted`);
-    expect(notice.body).toContain(`git branch ${branch} ${ref}`);
+    expect(notice.body).toContain(`git branch kept/${branch} ${ref}`);
 
     // Outside 10db/ nothing is removed, and a branch that is not there is reported.
     h.git$('branch', 'precious');
@@ -518,7 +518,11 @@ describe('the sweep at startup', () => {
     ]);
     expect(
       h.only(h.notices().filter((n) => n.key === `branch-deleted:${merged.id}`)).body,
-    ).toContain('is also on origin/other');
+    ).toContain('also on origin/other');
+    // A tip held only by a remote-tracking ref, which a fetch may prune, is kept too.
+    expect(h.git$('rev-parse', `refs/10db/abandoned/${merged.id}`)).toBe(
+      h.git$('rev-parse', 'refs/remotes/origin/other'),
+    );
   });
 
   it('leaves an abandoned branch git has checked out in the main checkout, or is rebasing there where it shows as detached, raising no card, and deletes it at the first startup after the checkout is back on main', async () => {
@@ -545,14 +549,14 @@ describe('the sweep at startup', () => {
 
 describe('the lane branches of ended runs', () => {
   /** A Commit Directly run pinned to its own lane branch holding one commit, moved to `to`. */
-  function laneRun(title: string, to: WorkstreamState) {
+  function laneRun(title: string, to: WorkstreamState, sharing?: string) {
     const task = h.addTask(title);
     const id = h.state.write(
       (c) =>
         insertWorkstream(c, task.id, { first: { model: 'claude-sonnet-5-5', effort: 'medium' } })
           .id,
     );
-    const lane = laneBranchName(id);
+    const lane = sharing ?? laneBranchName(id);
     const tip = holdingOwn(lane, `${title} work`);
     h.state.write((c) => {
       patchWorkstream(c, id, null, { branch: 'main', laneBranch: lane });
@@ -565,7 +569,7 @@ describe('the lane branches of ended runs', () => {
   // cancelled run's branch is left (cruft), a failed run's branch goes while its task could still be
   // retried, or the tip is not kept so the run's commits can no longer be read; why_new=core git:
   // branch deletion; no_claim=a run that still holds claims or a task with saved work, which stay.
-  it("deletes a cancelled run's branch, and a failed run's once its task is closed, keeping each tip at the run's abandoned ref its commits are still read from, and leaves a failed run's whose task may be retried", async () => {
+  it("deletes a cancelled run's branch, and a failed run's once its task is closed, keeping each tip at the run's abandoned ref its commits are still read from and a later run on the same name never moves, and leaves a failed run's whose task may be retried", async () => {
     const cancelled = laneRun('Cancelled', 'CANCELLED');
     const retryable = laneRun('Retryable', 'FAILED');
     const closed = laneRun('Closed', 'FAILED');
@@ -581,5 +585,12 @@ describe('the lane branches of ended runs', () => {
       expect(h.git$('rev-parse', `refs/10db/abandoned/${run.id}`)).toBe(run.tip);
       expect(await laneTip(h.git, h.repo, { lane: run.lane, base: 'main' }, run.id)).toBe(run.tip);
     }
+
+    // A later run on a branch of the same name: its tip is kept beside the first run's, never over it.
+    const later = laneRun('Later', 'CANCELLED', cancelled.lane);
+    await sweepEndedLaneBranches(h.ctx, h.project.id);
+    expect(exists(cancelled.lane)).toBe(false);
+    expect(h.git$('rev-parse', `refs/10db/abandoned/${cancelled.id}`)).toBe(cancelled.tip);
+    expect(h.git$('rev-parse', `refs/10db/abandoned/${later.id}`)).toBe(later.tip);
   });
 });
