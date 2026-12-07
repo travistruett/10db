@@ -12,8 +12,8 @@ export const LANDED_LANE_REF_PREFIX = 'refs/10db/landed/';
 /**
  * Where the tip of a branch whose work ended without landing is kept before the branch goes: a
  * cancelled run's lane branch, or a failed one's once its task is closed, by run id, and an abandoned
- * batch's branch, by batch id. It keeps the commits from git's gc, and `git branch <name> <ref>`
- * brings the branch back.
+ * batch's branch, by batch id. It keeps the commits from git's gc, and `git branch kept/<name>
+ * <ref>` brings the branch back under a name no sweep deletes.
  */
 export const ABANDONED_REF_PREFIX = 'refs/10db/abandoned/';
 
@@ -32,8 +32,12 @@ export function abandonedRef(id: WorkstreamId | BatchId): string {
 export function keptLaneBranch(ref: string): string | null {
   const prefix = KEPT_LANE_REF_PREFIXES.find((p) => ref.startsWith(p));
   if (prefix === undefined) return null;
-  const id = WorkstreamId.safeParse(ref.slice(prefix.length));
-  return id.success ? laneBranchName(id.data) : null;
+  const name = ref.slice(prefix.length);
+  // A tip kept beside a run's own ref (`keepTip`) carries 12 hex of the commit after the run's id.
+  const id = WorkstreamId.safeParse(name);
+  const beside = WorkstreamId.safeParse(name.replace(/-[0-9a-f]{12}$/, ''));
+  if (id.success) return laneBranchName(id.data);
+  return beside.success ? laneBranchName(beside.data) : null;
 }
 
 /** The commit a run's lane work ends at: its branch's tip, or the kept one; null when neither is there. */
