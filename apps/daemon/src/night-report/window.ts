@@ -5,12 +5,10 @@ export interface ReportWindow {
   readonly until: Date;
 }
 
-/** The hour the last night ends, local time; the night starts 13 hours earlier. */
+/** The hours a night ends and starts, local time. */
 export const NIGHT_ENDS_HOUR = 8;
 export const NIGHT_STARTS_HOUR = 19;
-const NIGHT_HOURS = 13;
-const HOUR_MS = 3_600_000;
-const DAY_MS = 24 * HOUR_MS;
+const DAY_MS = 86_400_000;
 /** The longest window a report replays minute by minute; the 21-day baseline fits well inside. */
 const MAX_WINDOW_DAYS = 92;
 
@@ -37,30 +35,48 @@ export function lastNightEnd(now: Date): Date {
   return end;
 }
 
+/** 19:00 local the evening before `at`'s day, whatever a clock change did to the hours between. */
+function eveningBefore(at: Date): Date {
+  const evening = new Date(at);
+  evening.setDate(evening.getDate() - 1);
+  evening.setHours(NIGHT_STARTS_HOUR, 0, 0, 0);
+  return evening;
+}
+
+/** The whole night that ends at `end`, a local 08:00: 19:00 the evening before to `end`. */
+export function nightEndingAt(end: Date): ReportWindow {
+  return { since: eveningBefore(end), until: end };
+}
+
+/**
+ * How early a timer set for 08:00 may fire and still save the night ending then; a timer can fire a few
+ * milliseconds early.
+ */
+const SCHEDULE_SLACK_MS = 60_000;
+
+/** The night the 08:00 job saves: the one ending at the 08:00 just passed, or about to pass. */
+export function scheduledNightEnd(now: Date): Date {
+  return lastNightEnd(new Date(now.getTime() + SCHEDULE_SLACK_MS));
+}
+
 /**
  * The window a request names. A date is local midnight for `since` and the end of that day for `until` (the day is
- * included, up to now); neither given, the last night: 19:00 to 08:00 local; only `until`, the day before it.
+ * included, up to now); neither given, the last night: 19:00 to 08:00 local, or, asked before 08:00, the night still
+ * running, from 19:00 to now; only `until`, the day before it.
  */
 export function resolveWindow(query: NightReportQuery, now: Date): ReportWindow {
+  if (query.since === undefined && query.until === undefined) {
+    if (now.getHours() < NIGHT_ENDS_HOUR) return { since: eveningBefore(now), until: now };
+    return nightEndingAt(lastNightEnd(now));
+  }
   const until =
     query.until !== undefined
       ? new Date(Math.min(parse(query.until, 'until', true).getTime(), now.getTime()))
-      : query.since !== undefined
-        ? now
-        : lastNightEnd(now);
+      : now;
   const since =
     query.since !== undefined
       ? parse(query.since, 'since', false)
-      : query.until !== undefined
-        ? new Date(until.getTime() - DAY_MS)
-        : new Date(until.getTime() - NIGHT_HOURS * HOUR_MS);
-  if (query.since === undefined && query.until === undefined) {
-    // 19:00 the evening before, whatever a clock change did to the hours between.
-    const evening = new Date(until);
-    evening.setDate(evening.getDate() - 1);
-    evening.setHours(NIGHT_STARTS_HOUR, 0, 0, 0);
-    return { since: evening, until };
-  }
+      : new Date(until.getTime() - DAY_MS);
   if (since >= until) throw new InvalidError('since must be before until');
   if (until.getTime() - since.getTime() > MAX_WINDOW_DAYS * DAY_MS)
     throw new InvalidError(`a report covers at most ${String(MAX_WINDOW_DAYS)} days`);

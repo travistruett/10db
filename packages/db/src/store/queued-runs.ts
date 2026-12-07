@@ -101,11 +101,16 @@ export function readQueuedRuns(db: DbReader): QueuedRuns {
         setsUpPass: schema.tasks.copySetupPassId,
         boardColumnId: schema.tasks.boardColumnId,
         keptClaims: schema.tasks.keptClaims,
+        keptWorkSha: schema.tasks.keptWorkSha,
       })
       .from(schema.tasks)
       .where(inArray(schema.tasks.id, queuedTaskIds))
       .all()
-      .map((task) => [task.id, task]),
+      .map(({ keptWorkSha, keptClaims, ...task }) => [
+        task.id,
+        // Saved work that went back leaves its claims on the row; a start asks for none of them.
+        { ...task, keptClaims: keptWorkSha === null ? [] : keptClaims },
+      ]),
   );
   const projects = new Map(
     db

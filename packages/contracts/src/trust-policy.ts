@@ -135,6 +135,30 @@ export const PrecedentChoice = {
 } as const;
 export type PrecedentChoice = ValueOf<typeof PrecedentChoice>;
 
+/** Each answer's button on the proposal card. */
+export const PRECEDENT_CHOICE_LABELS = {
+  [PrecedentChoice.Approve]: 'Approve',
+  [PrecedentChoice.KeepSkipping]: 'Keep Skipping',
+  [PrecedentChoice.Report]: 'Report',
+} as const satisfies Record<PrecedentChoice, string>;
+
+/** What each answer does, as the proposal card says it once. */
+export const PRECEDENT_CHOICE_EFFECTS = {
+  [PrecedentChoice.Approve]:
+    "10db's judge treats this kind of command as routine from now on, so fewer calls are skipped. You can remove it in Settings › This Project › Trust.",
+  [PrecedentChoice.KeepSkipping]:
+    'These calls are judged as they are today, and 10db stops asking about this kind.',
+  [PrecedentChoice.Report]:
+    'Copies the details so someone can look into it. Nothing changes, and the kind stays here.',
+} as const satisfies Record<PrecedentChoice, string>;
+
+export const PRECEDENT_LIMIT_PROMISE =
+  'Approve never lets a call cross a hard limit: destroying data, sending data out, reading secrets or writing to anything live.';
+
+/** What the proposal card says of a kind with no skipped call. */
+export const PRECEDENT_NOTHING_SKIPPED =
+  "Nothing is being skipped today, so this isn't blocking work.";
+
 export const PRECEDENT_KIND_MAX = 200;
 export const PRECEDENT_EXAMPLE_MAX = 200;
 export const PRECEDENT_EXAMPLES_MAX = 5;
@@ -250,6 +274,16 @@ export const PrecedentCandidateDto = z.object({
 });
 export type PrecedentCandidateDto = z.infer<typeof PrecedentCandidateDto>;
 
+/** A candidate as the card shows it: what the command does and where, and the answer 10db recommends and why. */
+export const PrecedentOfferDto = PrecedentCandidateDto.extend({
+  does: z.string(),
+  advice: z.object({
+    choice: z.enum([PrecedentChoice.Approve, PrecedentChoice.KeepSkipping]),
+    reason: z.string(),
+  }),
+});
+export type PrecedentOfferDto = z.infer<typeof PrecedentOfferDto>;
+
 /** The `detail` key of a project's proposal card; its value is the project's id, and the desktop draws the card from it. */
 export const PRECEDENT_CARD_DETAIL = 'precedentProject';
 
@@ -288,6 +322,6 @@ export const ProjectPrecedentsDto = z.object({
   precedents: z.array(
     TrustPrecedentDto.extend({ lastAllowed: z.array(PrecedentAllowedCall).max(5) }),
   ),
-  candidates: z.array(PrecedentCandidateDto),
+  candidates: z.array(PrecedentOfferDto),
 });
 export type ProjectPrecedentsDto = z.infer<typeof ProjectPrecedentsDto>;

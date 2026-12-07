@@ -1,6 +1,6 @@
 import { ConflictError, type TaskId } from '@10db/contracts';
 import { getProject, getTask, passHoldingTask, setTaskKeptWork, type WriteContext } from '@10db/db';
-import { jobKey, JobQueue } from '../delivery';
+import { jobKey, JobQueue, wentBackRef } from '../delivery';
 import { keptRef, type PassWorkDeps } from './kept-work';
 
 // Workbench spec §5.4: work a take-out saved stays with the task until a pass puts it back, it lands,
@@ -41,6 +41,7 @@ export function discardKeptWorkWith<T>(
           return inWrite(ctx);
         });
         await deps.git.deleteKeptRef(project.repoPath, keptRef(taskId));
+        await deps.git.deleteKeptRef(project.repoPath, wentBackRef(taskId));
         deps.logger.info({ projectId: project.id, taskId }, 'saved work discarded');
         resolve(answer);
       } catch (error) {

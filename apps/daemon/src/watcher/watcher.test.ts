@@ -196,8 +196,36 @@ const touch = (rel: string) => {
   mkdirSync(dirname(join(repo.path, rel)), { recursive: true });
   writeFileSync(join(repo.path, rel), 'x');
 };
+const commitAll = (rel: string, text: string): void => {
+  mkdirSync(dirname(join(repo.path, rel)), { recursive: true });
+  writeFileSync(join(repo.path, rel), text);
+  execFileSync('git', ['add', rel], { cwd: repo.path, env: isolatedGitEnv() });
+  execFileSync('git', ['commit', '-q', '-m', `Add ${rel}`], {
+    cwd: repo.path,
+    env: isolatedGitEnv(),
+  });
+};
 
 describe('watcher', () => {
+  // Value: protects=a batch of any size is checked and its stray writes still card or are told;
+  // fails_when=a long path list is put on one git command line again, dropping the whole batch;
+  // why_new=escaped bug: "watcher batch failed: spawn E2BIG" when node_modules was cloned or deleted;
+  // no_claim=how long such a batch takes
+  it('checks a batch too long for one command line and still cards the guardrail write in it', async () => {
+    running();
+    watcher.sync();
+    // Past ARG_MAX on macOS and Linux.
+    for (let i = 0; i < 50_000; i += 1) emit(`node_modules/${'x'.repeat(100)}/${String(i)}.js`);
+    touch('docs/AGENTS.md');
+    touch('docs/new.md');
+    emit('docs/AGENTS.md');
+    emit('docs/new.md');
+    await watcher.flush();
+
+    expect(flags().map((f) => f.body)).toEqual(['docs/AGENTS.md']);
+    expect(noticedPaths()).toEqual(['docs/new.md']);
+  });
+
   // Value: protects=a write outside every claim to a path that is no guardrail is a notice in Activity,
   // told once, and raises no card, while a guardrail path (agent instructions) still raises its card;
   // fails_when=a stray to an ordinary path cards the builder again, or a guardrail path goes quiet;
@@ -251,16 +279,6 @@ describe('watcher', () => {
     expect(written.shown === 'text' ? written.text : '').toContain('+x');
     expect(guarded?.options.map((o) => o.label)).toEqual(['Keep', 'Revert']);
   });
-
-  const commitAll = (rel: string, text: string): void => {
-    mkdirSync(dirname(join(repo.path, rel)), { recursive: true });
-    writeFileSync(join(repo.path, rel), text);
-    execFileSync('git', ['add', rel], { cwd: repo.path, env: isolatedGitEnv() });
-    execFileSync('git', ['commit', '-q', '-m', `Add ${rel}`], {
-      cwd: repo.path,
-      env: isolatedGitEnv(),
-    });
-  };
 
   // Value: protects=a stray write onto a guardrail path is a builder card with its diff, and Revert puts the
   // committed file back or keeps a verified copy before removing an untracked one; fails_when=the card loses
@@ -601,6 +619,66 @@ describe('watcher', () => {
     });
   });
 
+  describe('a guardrail file and what is committed', () => {
+    const agent = '.claude/agents/x.md';
+    const rewrite = async (text: string) => {
+      writeFileSync(join(repo.path, agent), text);
+      emit(agent);
+      await watcher.flush();
+    };
+    /** A running lane whose first session started at the checkout's HEAD, as the runner records it. */
+    const startedHere = () => {
+      commitAll(agent, 'one\n');
+      const { workstream } = running();
+      const baseHead = execFileSync('git', ['rev-parse', 'HEAD'], {
+        cwd: repo.path,
+        env: isolatedGitEnv(),
+        encoding: 'utf8',
+      }).trim();
+      state.write((ctx) => {
+        patchWorkstream(ctx, workstream.id, null, { baseHead });
+      });
+      watcher.sync();
+    };
+
+    // Value: protects=a guardrail card opens only for content that differs from the commit, and closes once the
+    // file is back to it; fails_when=a same-bytes rewrite cards again, or a restored file keeps its card;
+    // why_new=escaped bug: two "A task edited your hooks" cards with nothing to show; no_claim=bulk cards
+    it('raises no card for the same bytes, cards a change, and closes the card once the file is back', async () => {
+      startedHere();
+      await rewrite('one\n');
+      expect(flags()).toEqual([]);
+
+      await rewrite('two\n');
+      expect(flags().map((f) => f.title)).toEqual(['A task edited your hooks']);
+      await rewrite('one\n');
+      expect(flags()).toEqual([]);
+
+      await rewrite('three\n');
+      writeFileSync(join(repo.path, agent), 'one\n');
+      // With no event, as after a restart.
+      expect(await watcher.resolveSettledStrays()).toBe(1);
+      expect(flags()).toEqual([]);
+    });
+
+    // Value: protects=a change a task committed before its batch ran still cards, with the diff from where the
+    // task started; fails_when=the commit hides the change, or the card shows an empty diff or offers a Revert
+    // that restores the same bytes; why_new=permissions (the guardrail card); no_claim=a finished task's commit
+    it('cards a change the task committed, with its diff and no Revert, and leaves that card open', async () => {
+      startedHere();
+      commitAll(agent, 'two\n');
+      emit(agent);
+      await watcher.flush();
+
+      const [card] = flags();
+      const shown = GuardrailDiffDetail.parse(card?.detail?.[GUARDRAIL_DIFF_DETAIL]);
+      expect(shown.shown === 'text' ? shown.text : '').toMatch(/-one\n\+two/);
+      expect(card?.options.map((o) => o.label)).toEqual(['Keep']);
+      expect(await watcher.resolveSettledStrays()).toBe(0);
+      expect(flags()).toHaveLength(1);
+    });
+  });
+
   // Value: protects=a write inside another task's claim to an ordinary path is a notice in Activity naming
   // writer and holder, told once, while a guardrail path inside the claim still raises the builder's card;
   // fails_when=an ordinary claim write cards the builder again (29 in a day, all answered Keep It), or a
@@ -933,6 +1011,46 @@ describe('worktree checkouts', () => {
     writeFileSync(join(root, rel), 'x');
     fake.open.get(root)?.onChange(rel);
   };
+
+  // Value: protects=10db's own removal of a copy cards nothing it deletes, still judges what was written
+  // before it, and watches the copy again when it stops; fails_when=a removal deletes a watched copy, drops
+  // its pending writes, or leaves a refused one unwatched; why_new=escaped bug: 21 stray-write cards for the
+  // files a copy's removal deleted; no_claim=a write made into the copy while it is removed is not seen
+  it('raises nothing for what its own removal of a copy deletes, but judges the writes made before it', async () => {
+    commitAll('docs/AGENTS.md', 'rules\n');
+    const lane = inWorktree('Alpha', 'api');
+    execFileSync(
+      'git',
+      ['-C', repo.path, 'worktree', 'lock', '--reason', `10db ${lane.batch.id}`, lane.path],
+      { env: isolatedGitEnv(), stdio: 'pipe' },
+    );
+    watcher.sync();
+
+    // A removal that does not go through, as a refused one does: the copy is watched again.
+    const release = await watcher.removing(lane.path);
+    expect(fake.open.has(lane.path)).toBe(false);
+    release();
+    expect(fake.open.has(lane.path)).toBe(true);
+
+    const git = createGit({
+      worktreeRoot: dirname(lane.path),
+      onRemoving: async (path) => {
+        const done = await watcher.removing(path);
+        // Half-way through the removal: a file is gone, and a lane change has synced the watches.
+        rmSync(join(path, 'docs/AGENTS.md'));
+        watcher.sync();
+        fake.open.get(lane.path)?.onChange('docs/AGENTS.md');
+        await watcher.flush();
+        return done;
+      },
+    });
+    writeAt(lane.path, '.mcp.json');
+    expect(await git.removeWorktree(repo.path, lane.path)).toBe('removed');
+    await watcher.flush();
+
+    expect(flags().map((f) => f.body)).toEqual([`${lane.path}: .mcp.json`]);
+    expect(strayNotices()).toEqual([]);
+  });
 
   it("judges a write in a worktree by its batch's areas", async () => {
     const a = inWorktree('Alpha', 'ui');

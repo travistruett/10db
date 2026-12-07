@@ -26,7 +26,7 @@ export interface ComputedReport extends MorningSections {
 }
 
 const NOTES: string[] = [
-  "A pull request lands when it merges, and is verified when it auto-merged or its required checks passed; main's own CI after the merge is not read yet.",
+  "A pull request lands when it merges, and is verified when it auto-merged or its required checks passed; main's own CI after the merge is not read yet. A merge with no recorded merge time is counted in no night.",
   'Check failures caused by the base branch are not recorded yet, so they sit in "own or base".',
   "Plan share is the plan meter's share for lane sessions; the rest of a plan's use (the builder's own sessions) is unallocated and not shown. Codex records thread tokens only.",
   'A run records one wait at a time, so blocked time names the last wait the scheduler gave, not every blocker.',

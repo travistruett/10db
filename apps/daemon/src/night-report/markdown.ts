@@ -228,10 +228,7 @@ function morningLines(report: Report): string[] {
     ...lineList(
       'Assumptions made',
       'No lane assumed an answer.',
-      report.assumptions.map(
-        (a) =>
-          `${a.project}: ${a.question} (went ahead on ${a.assumed === null ? 'nothing' : `"${a.assumed}"`}; ${a.outcome})`,
-      ),
+      report.assumptions.map((a) => `${a.project}: ${a.question} (${a.fact})`),
     ),
     ...lineList(
       'Skipped while you were away',

@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, watch as fsWatch } from 'node:fs';
+import { existsSync, lstatSync, realpathSync, watch as fsWatch } from 'node:fs';
 import { join, sep } from 'node:path';
 import {
   ACTIVE_STATES,
@@ -125,6 +125,7 @@ import {
   GUARDRAIL_DIFF_DETAIL,
   guardrailDiffOf,
   guardrailStrayOptions,
+  GuardrailStrayChoice,
   guardrailStrayTitle,
   isGuardrailStrayTitle,
   type GuardrailDiff,
@@ -236,6 +237,12 @@ export interface Watcher {
    * they are now: a batch or a step end that finds one unchanged since raises no card for it.
    */
   daemonWrote(root: string, paths: readonly string[]): Promise<void>;
+  /**
+   * For 10db's own removal of the checkout `root`: judges what was written there so far, then stops
+   * watching it, so nothing the removal deletes is read as a write. Resolves with the function to call
+   * once the removal ends, which watches the checkout again if it is still there and still wanted.
+   */
+  removing(root: string): Promise<() => void>;
   stop(): void;
 }
 
@@ -341,6 +348,19 @@ export function createWatcher(deps: {
   let stopped = false;
   // A function, so a check after an await is not narrowed to the value `stopped` had before it.
   const isStopped = (): boolean => stopped;
+  // The checkouts 10db is removing now (`removing`), by real path, each with how many removals of it are
+  // in progress.
+  const removals = new Map<string, number>();
+  // A path that is gone has no real path to read and is taken as written; nothing there is watched anyway.
+  function realRootOf(root: string): string {
+    try {
+      return realpathSync(root);
+    } catch {
+      return root;
+    }
+  }
+  const isBeingRemoved = (root: string): boolean =>
+    removals.size > 0 && removals.has(realRootOf(root));
 
   /** The batch a workstream works in when that batch has its own worktree. */
   function worktreeBatchOf(ws: { readonly batchId: BatchId | null }): BatchId | null {
@@ -591,11 +611,13 @@ export function createWatcher(deps: {
    * The paths among `rels` that are on the guardrail list and hold a file that can be stamped, with the list's
    * label, the stamp and the file's diff: what their card shows. A path the list lacks (agent instructions, `.env`,
    * git's own files), one with no stamp, and any path past the bulk threshold keep the card they always had.
+   * `since` names the commit to diff a path from when a task committed its change.
    */
   async function guardrailDiffs(
     site: Site,
     rels: readonly string[],
     stamps: ReadonlyMap<string, string | null>,
+    since: ReadonlyMap<string, string>,
   ): Promise<Map<string, { label: string; sha: string; diff: GuardrailDiff }>> {
     const found = new Map<string, { label: string; sha: string; diff: GuardrailDiff }>();
     const candidates = rels
@@ -609,7 +631,7 @@ export function createWatcher(deps: {
         found.set(rel, {
           label: guard.label,
           sha,
-          diff: await guardrailDiffOf(deps.git, site.root, rel),
+          diff: await guardrailDiffOf(deps.git, site.root, rel, since.get(rel)),
         });
       }),
     );
@@ -753,10 +775,12 @@ export function createWatcher(deps: {
     notes: ReadonlyMap<string, string> = new Map(),
     /** The sha256 already read for a path (null: unreadable), so its card stamps the text that was judged. */
     stamps: ReadonlyMap<string, string | null> = new Map(),
+    /** For a path whose change a task committed, the commit that task started from. */
+    since: ReadonlyMap<string, string> = new Map(),
   ): Promise<string[]> {
     const raised = withoutTrusted(project, site, strays, stamps);
     if (raised.length === 0) return raised;
-    const guarded = await guardrailDiffs(site, raised, stamps);
+    const guarded = await guardrailDiffs(site, raised, stamps, since);
     const runs =
       raised.length > LEFT_BY_MAX_PATHS ? [] : retryableFailedRuns(project, site.batchId);
     const left = leftBy(raised, site.root, runs, (rel) => {
@@ -849,7 +873,12 @@ export function createWatcher(deps: {
                     }
                   : {}),
               }
-            : { options: guardrailStrayOptions(shown.diff.tracked) }),
+            : {
+                // A committed change has no Revert: putting back `HEAD` would write the same bytes.
+                options: guardrailStrayOptions(shown.diff.tracked).filter(
+                  (option) => !since.has(rel) || option.label !== GuardrailStrayChoice.Revert,
+                ),
+              }),
           foldKey: strayFoldKey(site.scope, rel),
         },
         TrustChoice.Trust,
@@ -1719,11 +1748,11 @@ export function createWatcher(deps: {
    * Closes each open "Write outside every claim" card there is nothing left to do about: its checkout is
    * gone; or its paths (every change in the checkout, for a bulk card that lists fewer than it counts) are
    * committed and clean; or no unfinished workstream could own the write. A write that can change what runs
-   * stays carded until the builder answers it, whatever its workstreams did, unless its checkout is gone.
-   * Returns how many it closed.
+   * stays carded until the builder answers it, whatever its workstreams did, unless its checkout is gone or
+   * its file is back to what is committed (`resolveReturned`). Returns how many it closed.
    */
   async function resolveSettledStrays(): Promise<number> {
-    let closed = 0;
+    let closed = await resolveReturned();
     for (const row of listOpenFlagRows(db)) {
       if (stopped) break;
       const scope = /^stray-write:([^:]+):/.exec(row.foldKey ?? '')?.[1];
@@ -1796,50 +1825,132 @@ export function createWatcher(deps: {
   }
 
   /**
-   * The commits 10db merges into a batch's copy from: the base branch as last fetched (base-update merges
-   * `refs/remotes/origin/<base>`, and fast-forwards to it when the branch has nothing of its own), and the
-   * base the batch records once merged. None for the main checkout, which 10db never merges into.
+   * What a checkout's committed files are measured against: `bases`, the commits 10db merges into a batch's
+   * copy from (the base branch as last fetched, the base the batch records, and where the copy's branch last
+   * met the base branch; none for the main checkout), and `starts`, the commit each task working in the
+   * checkout started from (null for a running one with none recorded).
    */
-  function incomingBases(batchId: BatchId | null): string[] {
-    if (batchId === null) return [];
-    const batch = getBatch(db, batchId);
-    const bases = [`refs/remotes/origin/${batch.baseBranch}`];
-    if (batch.baseSha !== null) bases.push(batch.baseSha);
-    return bases;
+  interface Committed {
+    readonly bases: readonly string[];
+    readonly starts: readonly (string | null)[];
   }
 
-  /** Whether HEAD holds `rel` as a regular file with the very blob one of `bases` holds there. */
-  async function sameAsBase(root: string, rel: string, bases: readonly string[]): Promise<boolean> {
-    const head = await deps.git.blobAt(root, 'HEAD', rel).catch(() => null);
-    if (head === null) return false;
-    for (const base of bases)
-      if ((await deps.git.blobAt(root, base, rel).catch(() => null)) === head) return true;
-    return false;
+  async function committedIn(
+    projectId: ProjectId,
+    batchId: BatchId | null,
+    root: string,
+  ): Promise<Committed> {
+    const starts = lanesInCheckout(projectId, batchId).flatMap((lane) => {
+      const { baseHead, state } = getWorkstreamRow(db, lane);
+      // A run that has had no session has committed nothing.
+      return baseHead === null && !LANE_STATES.includes(state) ? [] : [baseHead];
+    });
+    if (batchId === null) return { bases: [], starts };
+    const batch = getBatch(db, batchId);
+    const remote = `refs/remotes/origin/${batch.baseBranch}`;
+    const met = await deps.git.mergeBase(root, 'HEAD', remote).catch(() => null);
+    return { bases: [remote, batch.baseSha, met].filter((base) => base !== null), starts };
+  }
+
+  /** The mode and blob commit `rev` holds for the regular file `rel`; null when it holds none. */
+  async function entryAt(root: string, rev: string, rel: string): Promise<string | null> {
+    const [entry] = await deps.git.blobsAt(root, rev, [rel]);
+    return entry?.blob && entry.mode?.startsWith('100') ? `${entry.mode} ${entry.blob}` : null;
+  }
+
+  /** A path with something to card: `since` is the commit to diff from when a task committed the change. */
+  interface Differs {
+    readonly since: string | null;
   }
 
   /**
-   * Whether a sensitive path holds only what 10db's own base merge or fast-forward brought into the copy, so
-   * no lane's write is left to card. A file qualifies when git doesn't report it as changed and HEAD's blob
-   * for it is the incoming base's own: a file a lane committed (through the commit tool, before its batch
-   * ran) has a blob no base holds, so it still cards, as does any edit, deletion or untracked or ignored
-   * file (`.env`, `.git/config`). A directory qualifies when it holds at least one file, every file in it
-   * qualifies, and git reports nothing under it. A path git can't be asked about stays flagged.
+   * Null when a file git reports as unchanged is what was committed with no task's change in it: HEAD holds it
+   * as an incoming base does, or as every task working here found it. A task's own commit before its batch runs
+   * is a change all the same. Anything git does not hold or can't be asked about differs.
    */
-  async function onlyFromBase(
+  async function committedFile(
+    root: string,
+    rel: string,
+    { bases, starts }: Committed,
+  ): Promise<Differs | null> {
+    const unknown = { since: null };
+    try {
+      const head = await entryAt(root, 'HEAD', rel);
+      if (head === null) return unknown;
+      for (const base of bases)
+        if ((await entryAt(root, base, rel).catch(() => null)) === head) return null;
+      for (const start of starts) {
+        if (start === null) return unknown;
+        if ((await entryAt(root, start, rel)) !== head) return { since: start };
+      }
+      return null;
+    } catch {
+      return unknown;
+    }
+  }
+
+  /**
+   * `committedFile` for a path of a batch, which may be a directory: one is quiet when it holds at least one
+   * file, git reports nothing under it and every file in it is quiet. An edit, a deletion and an untracked or
+   * ignored file (`.env`, `.git/config`) always differ.
+   */
+  async function committedPath(
     root: string,
     rel: string,
     changed: ReadonlySet<string>,
-    bases: readonly string[],
-  ): Promise<boolean> {
-    if (bases.length === 0) return false;
+    committed: Committed,
+  ): Promise<Differs | null> {
+    const differs = { since: null };
     if (!isRealDirectory(join(root, rel)))
-      return !changed.has(rel) && (await sameAsBase(root, rel, bases));
+      return changed.has(rel) ? differs : committedFile(root, rel, committed);
     const files = filesUnder(root, rel);
-    if (files === null || files.length === 0) return false;
+    if (files === null || files.length === 0) return differs;
     const reported = await deps.git.changedPaths(root, [rel]).catch(() => null);
-    if (reported === null || reported.length > 0) return false;
-    for (const file of files) if (!(await sameAsBase(root, file, bases))) return false;
-    return true;
+    if (reported === null || reported.length > 0) return differs;
+    for (const file of files)
+      if ((await committedFile(root, file, committed)) !== null) return differs;
+    return null;
+  }
+
+  /**
+   * Closes each open card about one guardrail or sensitive file that is back to what is committed. A file still
+   * holding the very content its card shows stays carded, however it was committed since. `only` limits the
+   * check to the paths of one checkout's batch. Returns how many it closed.
+   */
+  async function resolveReturned(only?: {
+    readonly scope: string;
+    readonly paths: ReadonlySet<string>;
+  }): Promise<number> {
+    let closed = 0;
+    for (const row of listOpenFlagRows(db)) {
+      if (stopped) break;
+      const scope = /^stray-write:([^:]+):/.exec(row.foldKey ?? '')?.[1];
+      if (scope === undefined || (only !== undefined && scope !== only.scope)) continue;
+      try {
+        const item = getInboxItem(db, row.id);
+        const path = item.detail?.['path'];
+        if (item.state !== InboxState.Open || typeof path !== 'string') continue;
+        if (row.foldKey !== strayFoldKey(scope, path)) continue;
+        if (only !== undefined && !only.paths.has(path)) continue;
+        if (!isSensitiveStray(item) && !isGuardrailPath(path)) continue;
+        const root = checkoutOfScope(scope);
+        if (root === null || !existsSync(root)) continue;
+        const shown = stampOf(item.detail);
+        if (shown !== null && stampFile(root, path) === shown) continue;
+        if ((await deps.git.changedPaths(root, [path])).length > 0) continue;
+        const batch = BatchId.safeParse(scope);
+        const committed = await committedIn(item.projectId, batch.data ?? null, root);
+        if ((await committedFile(root, path, committed)) !== null || isStopped()) continue;
+        deps.inbox.resolve(item.id, 'The file is back to what is committed.');
+        closed += 1;
+      } catch (error) {
+        deps.logger.warn(
+          { cardId: row.id, err: String(error) },
+          'could not check whether a carded file is back to what is committed',
+        );
+      }
+    }
+    return closed;
   }
 
   async function processBatch(
@@ -1889,15 +2000,24 @@ export function createWatcher(deps: {
     // claim over the whole repository covers a `.mcp.json` in it too. Claude Code's staging directory, as a
     // real directory, is its bookkeeping, and a sensitive directory holding only that is the `.claude/` a
     // session start made for it. Each one dropped as bookkeeping is logged.
-    // A sensitive path holding only what 10db's own base merge brought into the copy is no lane's write.
+    // A sensitive path that holds what is committed, with no task's change in it, is no lane's write.
+    await resolveReturned({ scope: site.scope, paths: new Set(paths) });
     const hidden: string[] = [];
     const notes = new Map<string, string>();
     const stamps = new Map<string, string | null>();
-    const bases = incomingBases(batchId);
+    const since = new Map<string, string>();
+    const committed = await committedIn(projectId, batchId, entry.root);
     for (const rel of paths) {
       if (changed.has(rel) && !isSensitivePath(rel)) continue;
       if (!isSensitivePath(rel) && !isInsideClaudeCodeBookkeeping(rel)) continue;
-      if (isSensitivePath(rel) && (await onlyFromBase(entry.root, rel, changed, bases))) continue;
+      if (isSensitivePath(rel)) {
+        const differs = await committedPath(entry.root, rel, changed, committed);
+        if (differs === null) continue;
+        if (differs.since !== null) {
+          since.set(rel, differs.since);
+          notes.set(rel, 'A task working here committed this change');
+        }
+      }
       if (!existsAsEntry(join(entry.root, rel))) continue;
       const bookkeeping = bookkeepingAt(entry.root, rel);
       if (bookkeeping.length > 0) logBookkeeping(projectId, entry.root, rel, bookkeeping);
@@ -1958,6 +2078,7 @@ export function createWatcher(deps: {
       inPass?.working,
       notes,
       stamps,
+      since,
     );
     // The card each carded config now has, so its answer can be told from its withdrawal.
     for (const rel of notes.keys()) {
@@ -2094,60 +2215,85 @@ export function createWatcher(deps: {
           },
         });
 
-  return {
-    sync() {
-      if (stopped) return;
-      runningByRoot = null;
-      forgetEndedLanes();
-      const wanted = new Map<string, { projectId: ProjectId; batchId: BatchId | null }>();
-      for (const ws of listWorkstreamPlaces(db, { states: WATCHED_STATES })) {
-        const root = placeRootOf(ws);
-        if (!wanted.has(root))
-          wanted.set(root, { projectId: ws.projectId, batchId: placeBatchOf(ws) });
-      }
-      for (const root of [...watched.keys()]) if (!wanted.has(root)) unwatch(root);
-      for (const [root, { projectId, batchId }] of wanted) {
-        if (watched.has(root) || !existsSync(root)) continue;
-        try {
-          const handle = watch(
-            root,
-            (rel) => {
-              enqueue(root, rel);
-            },
-            (error) => {
-              deps.logger.warn(
-                { projectId, root, err: error.message },
-                'file watcher failed; it restarts on the next lane change',
-              );
-              unwatch(root);
-            },
-          );
-          watched.set(root, { projectId, batchId, root, handle });
-          // Read now, not at the first batch, so the first change to the config is seen as one.
-          const config = configTextOf(root, GIT_CONFIG_PATH);
-          if (config !== null)
-            seenConfigs.set(
-              root,
-              new Map([[GIT_CONFIG_PATH, { baseline: config, carded: null, cardId: null }]]),
+  function sync(): void {
+    if (stopped) return;
+    runningByRoot = null;
+    forgetEndedLanes();
+    const wanted = new Map<string, { projectId: ProjectId; batchId: BatchId | null }>();
+    for (const ws of listWorkstreamPlaces(db, { states: WATCHED_STATES })) {
+      const root = placeRootOf(ws);
+      if (!wanted.has(root))
+        wanted.set(root, { projectId: ws.projectId, batchId: placeBatchOf(ws) });
+    }
+    // A checkout being removed stays watched until its pending writes are judged; `removing` ends the watch.
+    for (const root of [...watched.keys()])
+      if (!wanted.has(root) && !isBeingRemoved(root)) unwatch(root);
+    for (const [root, { projectId, batchId }] of wanted) {
+      if (watched.has(root) || isBeingRemoved(root) || !existsSync(root)) continue;
+      try {
+        const handle = watch(
+          root,
+          (rel) => {
+            enqueue(root, rel);
+          },
+          (error) => {
+            deps.logger.warn(
+              { projectId, root, err: error.message },
+              'file watcher failed; it restarts on the next lane change',
             );
-        } catch (error) {
-          deps.logger.warn({ projectId, root, err: String(error) }, 'could not watch the checkout');
-        }
+            unwatch(root);
+          },
+        );
+        watched.set(root, { projectId, batchId, root, handle });
+        // Read now, not at the first batch, so the first change to the config is seen as one.
+        const config = configTextOf(root, GIT_CONFIG_PATH);
+        if (config !== null)
+          seenConfigs.set(
+            root,
+            new Map([[GIT_CONFIG_PATH, { baseline: config, carded: null, cardId: null }]]),
+          );
+      } catch (error) {
+        deps.logger.warn({ projectId, root, err: String(error) }, 'could not watch the checkout');
       }
-      if (probe === null) return;
-      if (watched.size > 0) probe.start();
-      else {
-        probe.stop();
-        clearStallCards();
-      }
-    },
+    }
+    if (probe === null) return;
+    if (watched.size > 0) probe.start();
+    else {
+      probe.stop();
+      clearStallCards();
+    }
+  }
+
+  async function removing(root: string): Promise<() => void> {
+    const real = realRootOf(root);
+    removals.set(real, (removals.get(real) ?? 0) + 1);
+    const roots = [...watched.keys()].filter((at) => realRootOf(at) === real);
+    // What was written before the removal is still there to read, so it is judged first.
+    void flush();
+    await Promise.all(roots.map((at) => queues.get(at) ?? Promise.resolve()));
+    for (const at of roots) unwatch(at);
+    let ended = false;
+    return () => {
+      if (ended) return;
+      ended = true;
+      const others = (removals.get(real) ?? 1) - 1;
+      if (others > 0) removals.set(real, others);
+      else removals.delete(real);
+      sync();
+    };
+  }
+
+  return {
+    sync,
+
+    removing,
 
     async stepEnd(workstreamId) {
       const ws = getWorkstream(db, workstreamId);
       const batchId = worktreeBatchOf(ws);
       const project = forCheckout(getProject(db, ws.projectId), batchId);
       const root = checkoutOf(db, ws);
-      if (!existsSync(root)) return [];
+      if (!existsSync(root) || isBeingRemoved(root)) return [];
       // A file restored since its excused deletion is no longer in git's changes, so check every one here.
       forgetRestored(root);
       const changed = await withoutDaemonWrites(

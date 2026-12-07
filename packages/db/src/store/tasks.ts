@@ -2727,6 +2727,40 @@ export function getTaskKeptWork(db: DbReader, id: TaskId): TaskKeptWork | null {
     : { keptSha: row.keptSha, keptBaseSha: row.keptBaseSha, claims: row.claims };
 }
 
+/** What is left of a saved-work record once its work went back into a checkout and before it landed. */
+export type TaskPutBackWork = Pick<TaskKeptWork, 'keptBaseSha' | 'claims'>;
+
+/** The base and claims of saved work that went back and is not yet landed or forgotten; else null. */
+export function getTaskPutBackWork(db: DbReader, id: TaskId): TaskPutBackWork | null {
+  const row = db
+    .select({
+      keptSha: schema.tasks.keptWorkSha,
+      keptBaseSha: schema.tasks.keptBaseSha,
+      claims: schema.tasks.keptClaims,
+    })
+    .from(schema.tasks)
+    .where(eq(schema.tasks.id, id))
+    .get();
+  if (!row) throw new NotFoundError('task', id);
+  return row.keptSha !== null || row.keptBaseSha === null
+    ? null
+    : { keptBaseSha: row.keptBaseSha, claims: row.claims };
+}
+
+/**
+ * The task's saved work went back into a checkout: it has none saved any more (`getTaskKeptWork` is
+ * null), and the record's base and claims stay for a landing that turns out not to hold the work.
+ */
+export function markTaskKeptWorkPutBack(ctx: WriteContext, id: TaskId): void {
+  getTask(ctx.tx, id);
+  ctx.tx
+    .update(schema.tasks)
+    .set({ keptWorkSha: null, updatedAt: ctx.now })
+    .where(eq(schema.tasks.id, id))
+    .run();
+  ctx.emit({ type: EventType.TaskChanged, entityType: 'task', entityId: id });
+}
+
 /** Records the work a take-out saved for the task, or clears it with null. */
 export function setTaskKeptWork(ctx: WriteContext, id: TaskId, kept: TaskKeptWork | null): void {
   getTask(ctx.tx, id);
