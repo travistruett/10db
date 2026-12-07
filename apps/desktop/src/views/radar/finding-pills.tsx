@@ -24,8 +24,8 @@ export function FindingPills({
       {tryCount === 0 ? null : (
         <Badge
           size="sm"
-          variant="light"
-          color="violet"
+          variant="outline"
+          color="blue"
           tt="none"
         >{`Try ${String(tryCount)}`}</Badge>
       )}

@@ -14,17 +14,31 @@ const TAG_LABELS: Readonly<Record<ItemTag, string>> = {
 };
 
 const TAG_COLORS: Readonly<Record<ItemTag, string>> = {
-  // Act is the app's blue, the colour of the counts that point at it; orange stays for warnings.
+  // Act is the app's blue, the colour of the counts that point at it; orange stays for warnings. Try is the
+  // same blue one step quieter, drawn as an outline.
   [ItemTag.Act]: 'blue',
-  [ItemTag.Try]: 'violet',
+  [ItemTag.Try]: 'blue',
   [ItemTag.Watch]: 'teal',
   [ItemTag.SetAside]: 'gray',
 };
 
 /** An item's tag as a small coloured badge: the list's rows and the drawer's head both wear it. */
-export function TagBadge({ tag }: { readonly tag: ItemTag }) {
+export function TagBadge({
+  tag,
+  fill = false,
+}: {
+  readonly tag: ItemTag;
+  /** Fills its column, text centred, so the list's tags line up as one column. */
+  readonly fill?: boolean;
+}) {
   return (
-    <Badge size="sm" variant="light" color={TAG_COLORS[tag]} tt="none">
+    <Badge
+      size="sm"
+      fullWidth={fill}
+      variant={tag === ItemTag.Try ? 'outline' : 'light'}
+      color={TAG_COLORS[tag]}
+      tt="none"
+    >
       {TAG_LABELS[tag]}
     </Badge>
   );
@@ -109,7 +123,7 @@ export function FindingList({
             }}
           >
             <span className={classes['tag']}>
-              <TagBadge tag={tagOf(item)} />
+              <TagBadge tag={tagOf(item)} fill />
             </span>
             <span className={classes['title']}>
               {item.kind === 'finding' ? item.finding.title : item.entry.title}
