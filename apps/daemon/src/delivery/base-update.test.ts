@@ -1958,4 +1958,31 @@ describe("a batch in the builder's own checkout (shared mode)", () => {
     expect(existsSync(join(h.repo, 'src/ui/one.txt'))).toBe(false);
     expect(getBatch(h.store.db, batch.id).baseSha).toBe(batch.baseSha);
   });
+
+  it("brings the base into the branch of a run that waited on a prerequisite, keeping uncommitted edits it doesn't touch, and leaves everything as it was when an edit is in the way", async () => {
+    h = createDeliveryHarness({}, { trigger: false });
+    const { batch } = await opened(h, { sessionStarted: true });
+    const prerequisite = h.teammatePush('main', 'src/ui/prerequisite.txt');
+    writeFileSync(join(h.repo, 'README.md'), '# half written\n');
+    const updates = createBaseUpdates(h.ctx);
+    expect(await updates.atLaunch(batch.id, signal, { afterPrerequisite: true })).toMatchObject({
+      kind: 'merged',
+      base: prerequisite,
+    });
+    expect(gitIn(h.repo, 'rev-parse', 'HEAD')).toBe(prerequisite);
+    expect(existsSync(join(h.repo, 'src/ui/prerequisite.txt'))).toBe(true);
+    expect(readFileSync(join(h.repo, 'README.md'), 'utf8')).toBe('# half written\n');
+    expect(getBatch(h.store.db, batch.id).baseSha).toBe(prerequisite);
+
+    h.teammatePush('main', 'README.md', '# theirs\n');
+    const before = state(h.repo);
+    expect(await updates.atLaunch(batch.id, signal, { afterPrerequisite: true })).toMatchObject({
+      kind: 'not_merged',
+      held: { reason: 'uncommitted', paths: ['README.md'] },
+    });
+    expect(state(h.repo)).toEqual(before);
+    expect(readFileSync(join(h.repo, 'README.md'), 'utf8')).toBe('# half written\n');
+    // The folder is handed back: nothing else is held out of it.
+    expect(h.ctx.folderHold.reserveGit(batch.projectId, 'a test').reserved).toBe(true);
+  });
 });
