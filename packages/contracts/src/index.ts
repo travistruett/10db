@@ -60,6 +60,7 @@ export { DevUiConnectionDto, HealthPublicResponse, HealthResponse } from './heal
 export * from './devices';
 export * from './sharing';
 export * from './offsite-backup';
+export * from './cleanup';
 export * from './radar-tools';
 export * from './research';
 export * from './research-topics';

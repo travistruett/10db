@@ -92,6 +92,7 @@ export const DEV_UI_READS: readonly string[] = [
   '/projects/:projectId/watchpoints',
   '/projects/:projectId/watchpoints/cost',
   '/settings/watchpoints/cost',
+  '/settings/cleanup',
   '/settings/agent-skill',
   '/agent-skill',
   '/settings/lane-permissions',

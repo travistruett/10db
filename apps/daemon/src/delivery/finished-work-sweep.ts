@@ -1,5 +1,6 @@
 import {
   BatchState,
+  CleanupKind,
   CopyStep,
   LANE_STATES,
   PullRequestState,
@@ -30,6 +31,7 @@ import { keptWorktreeKey, WorktreeChoice } from './cards';
 import type { DeliveryContext } from './context';
 import { retireCopy } from './copy-retire';
 import { jobKey, JobQueue } from './jobs';
+import { countWorktreeRemoval, recordCleanup } from './cleanup-report';
 import { removePushedBranches } from './pushed-branches';
 import { FINISHED, retireWorktree } from './worktree-cleanup';
 
@@ -105,7 +107,7 @@ function abandonDropped(
     if (stopped(signal)) break;
     try {
       if (!isDropped(db, batch)) continue;
-      abandon(batch.id, CLOSED_REASON);
+      countWorktreeRemoval(ctx, batch, () => abandon(batch.id, CLOSED_REASON));
       abandoned.add(batch.id);
       for (const run of listWorkstreamPlaces(db, { batchId: batch.id }))
         ctx.inbox.cancelForWorkstream(run.id);
@@ -134,16 +136,18 @@ function retryRemovals(ctx: DeliveryContext, except: ReadonlySet<BatchId>): Set<
       if (listWorkstreamPlaces(db, { batchId: batch.id, states: LANE_STATES }).length > 0) continue;
       const copy = local !== null || getPullRequestCopy(db, batch.id) !== null;
       queued.add(batch.id);
-      ctx.jobs.run(jobKey(batch, JobQueue.Ship), async (signal) => {
-        try {
-          if (copy) await retireCopy(ctx, batch.id, signal);
-          else await retireWorktree(ctx, batch.id);
-        } catch (error) {
-          ctx.logger.warn(
-            { batchId: batch.id, path: batch.worktreePath, err: messageOf(error) },
-            'batch worktree not removed',
-          );
-        }
+      countWorktreeRemoval(ctx, batch, () => {
+        ctx.jobs.run(jobKey(batch, JobQueue.Ship), async (signal) => {
+          try {
+            if (copy) await retireCopy(ctx, batch.id, signal);
+            else await retireWorktree(ctx, batch.id);
+          } catch (error) {
+            ctx.logger.warn(
+              { batchId: batch.id, path: batch.worktreePath, err: messageOf(error) },
+              'batch worktree not removed',
+            );
+          }
+        });
       });
     } catch (error) {
       ctx.logger.warn({ batchId: batch.id, err: messageOf(error) }, 'batch worktree not removed');
@@ -176,6 +180,11 @@ export function createFinishedWorkSweep(
     lastAt = now;
     const branches = await removePushedBranches(ctx, signal);
     const held = listLiveWorktrees(db).filter((b) => !abandoned.has(b.id) && !retried.has(b.id));
+    recordCleanup(
+      ctx,
+      branches.map((name) => ({ kind: CleanupKind.PushedBranch, name, bytes: null })),
+      { held: held.length },
+    );
     ctx.logger.info(
       {
         abandoned: abandoned.size,

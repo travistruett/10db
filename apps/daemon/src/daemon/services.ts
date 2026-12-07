@@ -209,6 +209,7 @@ import type { Logger } from '../log';
 import type { ApiServices, TaskLookupServices, TaskRemovalServices, TaskStarted } from '../api';
 import {
   createFailedRestarts,
+  readCleanupReport,
   runSkippedCalls,
   undoHandMadeRemoval,
   workstreamChanges,
@@ -1363,6 +1364,7 @@ export function createServices(deps: {
     agentSkill: () => deps.agentSkill.status(),
     setAgentSkill: (enabled) => deps.agentSkill.setEnabled(enabled),
     agentSkillInfo: () => ({ version: deps.agentSkill.shippedVersion() }),
+    cleanupReport: () => readCleanupReport(db),
     capacitySettings: () => ({ ...capacitySettings(db), gateSlots: deps.gateSlots.limit }),
     setCapacitySettings(input) {
       const saved = setCapacitySettings(deps.state, input);

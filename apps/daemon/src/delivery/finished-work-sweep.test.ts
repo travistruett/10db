@@ -18,6 +18,7 @@ import { PrState } from '../github';
 import { flagFailedRun } from '../inbox';
 import { raise } from './context';
 import { worktreeCards, WorktreeChoice } from './cards';
+import { readCleanupReport } from './cleanup-report';
 import { createFinishedWorkSweep } from './finished-work-sweep';
 import { retireWorktree } from './worktree-cleanup';
 
@@ -81,6 +82,13 @@ describe('the finished work sweep', () => {
     expect(existsSync(pathOf(wanted.batch))).toBe(true);
     expect(branchExists(wanted.batch)).toBe(true);
     expect(h.only(h.cards()).targets.map((t) => t.workstreamId)).toEqual([wanted.ws.id]);
+
+    // Settings › Capacity reads what was removed and the space it took.
+    const report = readCleanupReport(h.store.db);
+    expect(report.recent).toMatchObject([{ kind: 'worktree', name: pathOf(dropped.batch) }]);
+    expect(report.bytesFreed).toBeGreaterThan(0);
+    expect(report.held).toBe(1);
+    expect(report.lastSweptAt).not.toBeNull();
   });
 
   it('retries a finished batch removal every six hours, but not one the builder kept', async () => {
@@ -157,5 +165,11 @@ describe('the finished work sweep', () => {
     expect(onOrigin(h, open.batch.branch)).toBe(open.head);
     expect(onOrigin(h, theirs.batch.branch)).toBe(pushedByTeammate);
     expect(onOrigin(h, base.batch.branch)).toBe(base.head);
+    expect(
+      readCleanupReport(h.store.db)
+        .recent.filter((item) => item.kind === 'pushed_branch')
+        .map((item) => item.name)
+        .sort(),
+    ).toEqual([branchOf(merged.batch), branchOf(gone.batch)].sort());
   });
 });

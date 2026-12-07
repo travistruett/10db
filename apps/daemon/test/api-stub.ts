@@ -123,6 +123,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     agentSkill: none,
     setAgentSkill: none,
     agentSkillInfo: none,
+    cleanupReport: none,
     capacitySettings: () => ({
       machineLaneCap: 4,
       diskFloorGb: 20,
