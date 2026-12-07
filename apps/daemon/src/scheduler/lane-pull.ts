@@ -2,7 +2,6 @@ import {
   BatchState,
   Delivery,
   WorkspaceMode,
-  WorkstreamState,
   type AccountId,
   type ProjectDto,
   type ProjectId,
@@ -12,6 +11,7 @@ import {
 import {
   countLanes,
   countPulledTasks,
+  countQueuedProjectRuns,
   findUnfinishedBatch,
   getAccountRow,
   getTask,
@@ -19,12 +19,15 @@ import {
   listActiveProjects,
   listOwedTasks,
   listUnfinishedBatches,
-  listWorkstreamPlaces,
   type LaneCounts,
 } from '@10db/db';
 import { dayOf, unready, type AccountRuntime, type AutoCeiling } from '../accounts';
 import type { Clock } from '../clock';
-import { lanesInProjectCheckout } from '../delivery';
+import {
+  awaitsMergedDependency,
+  lanesInProjectCheckout,
+  START_REFUSED_OF_THESE_TASKS,
+} from '../delivery';
 import type { StateStore } from '../events';
 import { cardsResolvedByEvent, type AutoCeilingCards, type AutoStartCards } from '../inbox';
 import type { Logger } from '../log';
@@ -71,12 +74,14 @@ export function createLanePull(deps: LanePullDeps): LanePull {
 
   /**
    * Whether a start this pull made was refused and its card is still open: what refused it (a dirty
-   * checkout, no sign-in to GitHub, a wrong branch) would refuse the next task too.
+   * checkout, no sign-in to GitHub, a wrong branch) would refuse the next task too. A refusal whose
+   * cause is in its tasks alone holds nothing: `tried` keeps the pull off those tasks.
    */
   function refusedStartOpen(projectId: ProjectId): boolean {
     return cardsResolvedByEvent(db, projectId).some(
-      ({ when }) =>
+      ({ item, when }) =>
         when.event === 'tasks_started' &&
+        item.detail?.[START_REFUSED_OF_THESE_TASKS] !== true &&
         when.taskIds.some((id) => {
           if (tried.get(projectId)?.has(id)) return true;
           const run = getTask(db, id).workstreamId;
@@ -87,11 +92,13 @@ export function createLanePull(deps: LanePullDeps): LanePull {
 
   /** Whether the project has a free lane, nothing waiting for one and an account that can start. */
   function canTake(project: ProjectDto, lanes: LaneCounts): boolean {
+    // A pass's pages wait for the builder and run in the pass's lanes, so they hold nothing here.
+    if (countQueuedProjectRuns(db, project.id) > 0) return false;
     if (
-      listWorkstreamPlaces(db, { projectId: project.id, states: [WorkstreamState.Queued] }).length
+      listUnfinishedBatches(db, project.id).some(
+        (batch) => batch.state === BatchState.Cutting && batch.passId === null,
+      )
     )
-      return false;
-    if (listUnfinishedBatches(db, project.id).some((batch) => batch.state === BatchState.Cutting))
       return false;
     if ([...(tried.get(project.id) ?? [])].some((id) => deps.joiningProblem(id) !== null))
       return false;
@@ -113,13 +120,22 @@ export function createLanePull(deps: LanePullDeps): LanePull {
     );
   }
 
-  /** Whether a pull-request project's task in Your folder can't start there now. */
-  function folderTaken(project: ProjectDto, task: TaskDto): boolean {
+  /**
+   * Whether a pull-request project's task can't start now, which Start would refuse or not do: its
+   * task in Your folder while that folder is taken, or a task whose dependency's code is not on the
+   * base branch by the PR watch's last read. Neither is tried, so it is pulled once that changes.
+   */
+  function notStartable(project: ProjectDto, task: TaskDto): boolean {
     if (project.delivery !== Delivery.PullRequest) return false;
-    if (task.workspaceMode !== WorkspaceMode.Shared) return false;
-    const batch = findUnfinishedBatch(db, project.id);
+    const shared = task.workspaceMode === WorkspaceMode.Shared;
+    const batch = shared ? findUnfinishedBatch(db, project.id) : undefined;
     // An open batch takes the task; with none, a new branch can't be cut under another lane's files.
-    return batch ? batch.state !== BatchState.Open : lanesInProjectCheckout(db, project) > 0;
+    if (
+      shared &&
+      (batch ? batch.state !== BatchState.Open : lanesInProjectCheckout(db, project) > 0)
+    )
+      return true;
+    return awaitsMergedDependency(db, task, batch?.id ?? null);
   }
 
   function nextTask(project: ProjectDto): TaskDto | null {
@@ -128,7 +144,7 @@ export function createLanePull(deps: LanePullDeps): LanePull {
     const next = nextToPull(candidates, (id) => {
       if (owed.has(id) || tried.get(project.id)?.has(id)) return true;
       if (deps.joiningProblem(id) !== null) return true;
-      return folderTaken(project, getTask(db, id));
+      return notStartable(project, getTask(db, id));
     });
     return next?.task ?? null;
   }

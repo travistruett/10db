@@ -1,5 +1,27 @@
-import { InboxState, Rigor, type TaskDto } from '@10db/contracts';
-import { insertTask, listInbox, listWorkstreams, patchProject } from '@10db/db';
+import {
+  Delivery,
+  InboxState,
+  mintId,
+  PullRequestChecks,
+  PullRequestState,
+  Rigor,
+  TaskStatus,
+  type TaskDto,
+  type TaskId,
+} from '@10db/contracts';
+import {
+  insertBatch,
+  insertPass,
+  insertTask,
+  insertWorkstream,
+  listInbox,
+  listWorkstreams,
+  patchProject,
+  recordPullRequestStatus,
+  schema,
+  setTaskStatus,
+} from '@10db/db';
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEventBus } from '../events';
 import { createFolderHold } from '../folder-hold';
@@ -32,72 +54,84 @@ const finish = (name: string) => [
   ],
 ];
 
-describe('the lane pull', () => {
-  it('starts one Ready task into a free lane, up to the day’s limit, and only while on', async () => {
-    engine = await createTestEngine({ First: finish('first'), Refused: finish('refused') });
-    const db = engine.store.db;
-    const file = (title: string): TaskDto =>
+/** An engine whose scheduler runs the lane pull after each tick, and what each test turns. */
+async function pulling(
+  book: Parameters<typeof createTestEngine>[0],
+  project: Parameters<typeof createTestEngine>[1] = {},
+) {
+  engine = await createTestEngine(book, project);
+  const knobs = { held: false, refuse: true, globalCap: 4 };
+  const tried: string[] = [];
+  const caps = {
+    get global() {
+      return knobs.globalCap;
+    },
+  };
+  const lanePull = createLanePull({
+    state: engine.state,
+    clock: engine.clock,
+    caps,
+    held: () => knobs.held,
+    accounts: engine.accounts,
+    ceiling: { reached: () => null, raise: () => undefined },
+    cards: createAutoStartCards({ state: engine.state, inbox: engine.inbox }),
+    joiningProblem: () => null,
+    start: (task) => {
+      tried.push(task.title);
+      if (knobs.refuse && task.title === 'Refused') throw new Error('the checkout has changes');
+      startTaskWithPlan(engine.state, task.id, { selfStarted: true, pulled: true });
+    },
+    logger: silentLogger,
+  });
+  const scheduler = createScheduler({
+    folderHold: createFolderHold({ state: engine.state, bus: createEventBus() }),
+    state: engine.state,
+    clock: engine.clock,
+    caps,
+    instanceId: 'test-daemon',
+    leaseMs: 60_000,
+    tickMs: 2_000,
+    logger: silentLogger,
+    runner: engine.runner,
+    accounts: { ...engine.accounts, prepare: () => undefined },
+    branches: createGit(),
+    onWrongBranch: () => undefined,
+    onWorktreeMissing: () => undefined,
+    keptWork: { ready: () => true },
+    pull: () => {
+      lanePull.run();
+    },
+  });
+  const projectId = engine.project.id;
+  return {
+    knobs,
+    tried,
+    file: (title: string, dependsOn: readonly TaskId[] = []): TaskDto =>
       engine.state.write((ctx) =>
-        insertTask(ctx, engine.project.id, {
+        insertTask(ctx, projectId, {
           title,
           acceptanceCriteria: ['it works'],
           areas: ['api'],
           rigor: Rigor.Light,
+          dependsOn: [...dependsOn],
         }),
-      );
-    let held = false;
-    let refuse = true;
-    let globalCap = 4;
-    const tried: string[] = [];
-    const caps = {
-      get global() {
-        return globalCap;
-      },
-    };
-    const lanePull = createLanePull({
-      state: engine.state,
-      clock: engine.clock,
-      caps,
-      held: () => held,
-      accounts: engine.accounts,
-      ceiling: { reached: () => null, raise: () => undefined },
-      cards: createAutoStartCards({ state: engine.state, inbox: engine.inbox }),
-      joiningProblem: () => null,
-      start: (task) => {
-        tried.push(task.title);
-        if (refuse && task.title === 'Refused') throw new Error('the checkout has changes');
-        startTaskWithPlan(engine.state, task.id, { selfStarted: true, pulled: true });
-      },
-      logger: silentLogger,
-    });
-    const scheduler = createScheduler({
-      folderHold: createFolderHold({ state: engine.state, bus: createEventBus() }),
-      state: engine.state,
-      clock: engine.clock,
-      caps,
-      instanceId: 'test-daemon',
-      leaseMs: 60_000,
-      tickMs: 2_000,
-      logger: silentLogger,
-      runner: engine.runner,
-      accounts: { ...engine.accounts, prepare: () => undefined },
-      branches: createGit(),
-      onWrongBranch: () => undefined,
-      onWorktreeMissing: () => undefined,
-      keptWork: { ready: () => true },
-      pull: () => {
-        lanePull.run();
-      },
-    });
-    const tick = async (): Promise<void> => {
+      ),
+    tick: async (): Promise<void> => {
       await scheduler.tick();
       await engine.runner.idle();
-    };
-    const runs = () => listWorkstreams(db, { projectId: engine.project.id });
-    const turn = (autoStart: boolean, autoStartPerDay = 2) =>
-      engine.state.write((ctx) =>
-        patchProject(ctx, engine.project.id, { autoStart, autoStartPerDay }),
-      );
+    },
+    runs: () => listWorkstreams(engine.store.db, { projectId }),
+    turn: (autoStart: boolean, autoStartPerDay = 2) =>
+      engine.state.write((ctx) => patchProject(ctx, projectId, { autoStart, autoStartPerDay })),
+  };
+}
+
+describe('the lane pull', () => {
+  it('starts one Ready task into a free lane, up to the day’s limit, and only while on', async () => {
+    const { knobs, tried, file, tick, runs, turn } = await pulling({
+      First: finish('first'),
+      Refused: finish('refused'),
+    });
 
     file('Refused');
     file('First');
@@ -110,12 +144,12 @@ describe('the lane pull', () => {
 
     // A capacity hold and a full cap pull nothing.
     turn(true);
-    held = true;
+    knobs.held = true;
     await tick();
-    held = false;
-    globalCap = 0;
+    knobs.held = false;
+    knobs.globalCap = 0;
     await tick();
-    globalCap = 4;
+    knobs.globalCap = 4;
     expect(tried).toEqual([]);
 
     // A refused start is not tried again, and the next pass takes the task below it.
@@ -133,7 +167,7 @@ describe('the lane pull', () => {
     expect(runs()).toMatchObject([{ taskTitle: 'First', state: 'DONE' }]);
 
     // On again, up to the day's limit of two, with one card however many ticks find it reached.
-    refuse = false;
+    knobs.refuse = false;
     turn(true);
     await tick();
     expect(tried.at(-1)).toBe('Refused');
@@ -141,9 +175,109 @@ describe('the lane pull', () => {
     await tick();
     await tick();
     expect(runs()).toHaveLength(2);
-    const cards = listInbox(db, { states: [InboxState.Open] }).filter((c) =>
+    const cards = listInbox(engine.store.db, { states: [InboxState.Open] }).filter((c) =>
       c.title.startsWith('Auto-start'),
     );
     expect(cards).toHaveLength(1);
+  });
+
+  it('pulls beside a Workbench page that waits for the builder', async () => {
+    const { tried, file, tick, turn } = await pulling({});
+    const page = engine.state.write((ctx) =>
+      insertTask(ctx, engine.project.id, {
+        title: 'Page',
+        acceptanceCriteria: ['it looks right'],
+        areas: ['ui'],
+      }),
+    );
+    engine.state.write((ctx) => {
+      const { batch } = insertPass(ctx, {
+        id: mintId('Pass'),
+        projectId: engine.project.id,
+        name: 'Polish',
+        pageCap: 4,
+        returnBranch: 'main',
+        startSha: 'a'.repeat(40),
+        copyId: null,
+        copyState: 'gone',
+        teardownCommand: null,
+        teardownSha: null,
+        branch: '10db/polish-abc123',
+        baseBranch: 'main',
+        repo: null,
+        taskIds: [page.id],
+      });
+      insertWorkstream(ctx, page.id, {
+        batchId: batch.id,
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      });
+    });
+    file('Next');
+
+    turn(true);
+    await tick();
+    expect(tried).toEqual(['Next']);
+  });
+
+  it('passes over a task whose dependency’s pull request is not merged until it merges', async () => {
+    const { tried, file, tick, turn, runs } = await pulling({}, { delivery: Delivery.PullRequest });
+    const landed = file('Landed');
+    const status = (state: PullRequestState) => ({
+      state,
+      checks: PullRequestChecks.Passing,
+      failingChecks: [],
+      checkedAt: engine.clock.now().toISOString(),
+      unknownReason: null,
+    });
+    const batchId = engine.state.write((ctx) => {
+      const batch = insertBatch(ctx, {
+        projectId: engine.project.id,
+        title: 'Landed',
+        baseBranch: 'main',
+      });
+      ctx.tx
+        .update(schema.batches)
+        .set({ state: 'SHIPPED', repo: 'o/r', prUrl: 'https://github.com/o/r/pull/1' })
+        .where(eq(schema.batches.id, batch.id))
+        .run();
+      const run = insertWorkstream(ctx, landed.id, {
+        batchId: batch.id,
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      });
+      ctx.tx
+        .update(schema.workstreams)
+        .set({ state: 'DONE' })
+        .where(eq(schema.workstreams.id, run.id))
+        .run();
+      setTaskStatus(ctx, landed.id, TaskStatus.Done);
+      recordPullRequestStatus(ctx, batch.id, status(PullRequestState.Open));
+      return batch.id;
+    });
+    file('Dependent', [landed.id]);
+    file('Other');
+
+    // Passed over, not tried: Start would refuse it, and a refused task is not tried again.
+    turn(true, 10);
+    await tick();
+    expect(tried).toEqual(['Other']);
+
+    // Other ends; Dependent still waits while the pull request is open.
+    const other = runs().find((r) => r.taskTitle === 'Other');
+    if (!other) throw new Error('Other was not started');
+    engine.state.write((ctx) =>
+      ctx.tx
+        .update(schema.workstreams)
+        .set({ state: 'DONE' })
+        .where(eq(schema.workstreams.id, other.id))
+        .run(),
+    );
+    await tick();
+    expect(tried).toEqual(['Other']);
+
+    engine.state.write((ctx) =>
+      recordPullRequestStatus(ctx, batchId, status(PullRequestState.Merged)),
+    );
+    await tick();
+    expect(tried).toEqual(['Other', 'Dependent']);
   });
 });

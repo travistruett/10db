@@ -926,6 +926,27 @@ export function countLanes(db: DbReader): LaneCounts {
 }
 
 /**
+ * How many of the project's runs wait QUEUED for one of its own lanes. The page of a pass that still
+ * holds its tasks is left out, as `countLanes` leaves it out: it waits for the builder to write to it,
+ * and runs in one of the pass's lanes.
+ */
+export function countQueuedProjectRuns(db: DbReader, projectId: ProjectId): number {
+  return db
+    .select({ passState: schema.passes.state })
+    .from(schema.workstreams)
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
+    .leftJoin(schema.passes, eq(schema.passes.id, schema.tasks.passId))
+    .where(
+      and(
+        eq(schema.workstreams.projectId, projectId),
+        eq(schema.workstreams.state, WorkstreamState.Queued),
+      ),
+    )
+    .all()
+    .filter((r) => r.passState === null || !passHoldsTasks(r.passState)).length;
+}
+
+/**
  * How many lanes run on each account now. A lane holds a lane exactly as `countLanes` counts it, and
  * runs on the account of its live session, which stays the account it started on when its project is
  * moved; a lane with no live session yet (a start in progress) runs on its project's account.

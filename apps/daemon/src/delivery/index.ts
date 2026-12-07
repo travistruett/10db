@@ -1,4 +1,4 @@
-export { finished as taskFinished, unfinishedDependencies } from './deps';
+export { awaitsMergedDependency, finished as taskFinished, unfinishedDependencies } from './deps';
 export { batchBranchName, LANE_BRANCH_PREFIX } from './branch-name';
 export {
   KEPT_LANE_REF_PREFIXES,
@@ -159,7 +159,7 @@ export { createGuardrailHoldAnswers } from './guardrail-hold-card';
 export { createGhCardAnswers } from './gh-card';
 export { batchCardFields, createBatchCardAnswers } from './batch-card';
 export { createBranchCardAnswers } from './branch-card';
-export { baseRedKey, StartChoice } from './cards';
+export { baseRedKey, START_REFUSED_OF_THESE_TASKS, StartChoice } from './cards';
 export {
   afterTurnHeldAgain,
   afterTurnPassed,

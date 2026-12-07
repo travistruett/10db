@@ -24,11 +24,18 @@
   and the account's lane cap); the account paused, not ready or signing in (read through the quiet checks, never
   `AccountRuntime.blocked`, which raises cards); and an open refused-start card (`closesWhen` `tasks_started`) naming
   a task the pull started, since what refused it (a dirty checkout, no GitHub sign-in) would refuse the next task
-  too.
+  too. A Workbench pass's pages are not counted as queued, and its copy's cut is not counted as a cutting batch: a
+  page waits for the builder to write to it, and runs in the pass's own lanes, as `countLanes` counts it. A refusal
+  whose cause is in its task alone (a dependency's code not on the base branch, a landing branch missing on
+  origin, dependencies in another placement) holds nothing; the task stays tried and the next one is pulled.
 - **Starting** goes the way the Board's Start does: `startBatch` in a pull-request project, so the task joins the
   open or cutting batch exactly as a pressed Start would, and `startTask` in a local one. There is no separate
-  "related task" rule. A task in Your Folder of a pull-request project is skipped, without counting as tried, while
-  the unfinished batch is not open, or while there is none and another lane works in the checkout.
+  "related task" rule. In a pull-request project two tasks are skipped without counting as tried, so each is pulled
+  once its cause clears: a task in Your Folder while the unfinished batch is not open, or while there is none and
+  another lane works in the checkout; and a task with a dependency whose code is not on the base branch by the rows
+  (`awaitsMergedDependency`: its batch abandoned or unshipped, or its pull request not read as merged by the PR
+  watch, which counts one it has not read yet as not merged). Start would refuse the second with a card; the pull
+  passes it over and starts it after the PR watch reads the merge.
 - **Tried tasks** are kept in memory per project, so a start that was refused, or a join that wrote no run, is not
   retried every tick. The set is cleared while the switch is off.
 - **Daily limit**: runs with `pulled_at` in today's day (`dayOf`) count. At Tasks a Day the pull stops and raises
@@ -58,4 +65,8 @@ again unattended would repeat whatever did. The builder restarts it from its car
 
 Turned down: following the picker's resumed-first and unblocks order, which is for a sheet the builder reads, not
 the Board order the builder sets; retrying a refused start, which burns through Ready on a dirty checkout; and
-reusing `selfStarted` as the mark, which would label gate and CI fixes as auto-started.
+reusing `selfStarted` as the mark, which would label gate and CI fixes as auto-started. For a task waiting on its
+dependency's merge, also turned down: asking GitHub from the pull, which must stay synchronous and off the network;
+predicting Start's landing and goal joins for a task in a separate copy, which would copy `start.ts`'s preparation
+(so such a task waits for its dependency to merge, and the builder can still press Start); and closing the refusal
+card when the dependency merges, which a card's one `closesWhen` can't say and would leave the task tried.
