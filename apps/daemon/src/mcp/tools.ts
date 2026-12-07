@@ -42,7 +42,6 @@ import {
   ToolAccess,
   JudgeKind,
   HandoffCause,
-  Provider,
   JudgeOutcome,
   isJudgeDoubt,
   SkipKind,
@@ -173,6 +172,7 @@ import {
 import type { InboxService, ReadRequest, WaitObserver } from '../inbox';
 import { principleHit, proposePrinciple } from '../knowledge';
 import { proposeWatchpointChange } from '../watchpoints';
+import { HARNESS_TRAITS } from '../environment';
 import type { Logger } from '../log';
 import { askShared, grantSharedHold, keepCommitToolPaths } from '../pass';
 import { keptRoute, pageAreaRoutes, taskInLocalCopy } from '../pictures';
@@ -2318,12 +2318,14 @@ export function createToolHandlers(
     write_handoff: async ({ opId, ...content }) => {
       const done = prior(opId, McpToolName.WriteHandoff);
       if (done !== undefined) return McpToolOutputs.write_handoff.parse(done);
-      // A Codex model hands off to checkpoint, to report progress or when a command fails, and each fresh
-      // session starts again from less. Its live session that 10db has not asked is told to go on, and
-      // nothing is kept under the opId, so the call 10db later asks for is recorded. A session the runner
-      // no longer holds has nobody to ask it, and its handoff is still written.
+      // Where the harness's model hands off unasked (`handoffOnlyWhenAsked`), its live session that 10db has
+      // not asked is told to go on, and nothing is kept under the opId, so the call 10db later asks for is
+      // recorded. A session the runner no longer holds has nobody to ask it, and its handoff is still written.
       const asked = deps.handoffCauseOf?.(sessionId) ?? null;
-      if (asked === HandoffCause.Unasked && getSession(db, sessionId).provider === Provider.Codex)
+      if (
+        asked === HandoffCause.Unasked &&
+        HARNESS_TRAITS[getSession(db, sessionId).provider].handoffOnlyWhenAsked
+      )
         return { handoffId: null, instruction: HANDOFF_NOT_ASKED };
       const row = getWorkstreamRow(db, workstreamId);
       const checkout = checkoutOf(db, row);

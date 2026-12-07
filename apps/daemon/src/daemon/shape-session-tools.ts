@@ -43,13 +43,17 @@ import type { TakeoverServers } from '../takeover';
 import { privateHostProblem, type ShapePrepareInput, type ShapePrepared } from '../shape';
 import { isLinearServer, type ReporterPrepared } from '../linear';
 
-/** What a Plan conversation's session is told when one of the project's servers is left out. */
-/** What a session that needs the sandbox is called when it can't have one: Codex runs on a ChatGPT plan, so its builders know it by that. */
+/**
+ * What a session that needs the sandbox is called when it can't have one: the harness's label, except Codex,
+ * which its builders know by their ChatGPT plan (it runs on OpenRouter too, so this is the plan's name, not
+ * the harness's).
+ */
 const SESSION_NAME: Readonly<Record<Provider, string>> = {
   [Provider.Claude]: HARNESS_LABEL[Provider.Claude],
   [Provider.Codex]: 'ChatGPT',
 };
 
+/** What a Plan conversation's session is told when one of the project's servers is left out. */
 const INSTEAD = 'Work without them, and tell the builder when the plan needs one.';
 
 const NO_MCP: ProjectMcp = {

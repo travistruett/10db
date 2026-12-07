@@ -47,7 +47,7 @@
 - `harness-traits.ts` is the one table of how a harness behaves (`HARNESS_TRAITS`, keyed by `Provider`): the CLI tool, the
   config-dir variable and folders, the login variables a terminal drops, and the capability flags the lane, chat and
   sign-in code read. Data that differs between harnesses is a trait; code that differs is an exhaustive `switch` over
-  `Provider` or a method on the adapter. The rule, enforced by lint once the harness-choice plan's task 5 lands: outside the
+  `Provider` or a method on the adapter. The rule, which `eslint.config.js` enforces: outside the
   single-harness adapter files (`sessions/claude-*.ts`, `sessions/codex-*.ts`, `sessions/full-access.ts`) a harness is
   never compared with `Provider.Claude` or `Provider.Codex`. A trait whose comment says what a new harness must decide
   keeps today's two behaviours until one does. The table imports no value from `launch.ts` or `sessions/`.

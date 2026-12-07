@@ -1,7 +1,7 @@
 import {
   CONNECTABLE_SERVICE_LABELS,
   ConnectNext,
-  harnessOf,
+  McpSignInOpens,
   McpSignInState,
   type ConnectableService,
   type ProjectId,
@@ -11,7 +11,6 @@ import {
 import { Button, CopyButton, Group, Stack, Text } from '@mantine/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
-import { useAccounts } from '../../../daemon/account-queries';
 import { useConnectService } from '../../../daemon/sign-in-queries';
 import { useRemoteHost } from '../../../hosts/remote-host';
 import { SettingsSectionKey } from '../sections';
@@ -57,12 +56,11 @@ export function ConnectServiceButton({
   const navigate = useNavigate();
   const row = signIns.data?.rows.find((r) => r.accountId === accountId && r.key === serverKey);
   const host = useRemoteHost();
-  const account = useAccounts().data?.find((a) => a.id === accountId);
-  // A Codex account's page opens on the host; a Claude Code account's sign-in is a terminal's.
-  const opensOn =
-    host !== null && account !== undefined && harnessOf(account) === 'codex' ? host : null;
-  // A remote window says where a sign-in opens before it starts, so it waits to know the account's harness.
-  const kindUnknown = host !== null && account === undefined;
+  const opens = signIns.data?.accounts.find((a) => a.accountId === accountId)?.signInOpens;
+  // A page the app opens is on the host; a terminal sign-in is that Mac's terminal.
+  const opensOn = host !== null && opens === McpSignInOpens.App ? host : null;
+  // A remote window says where a sign-in opens before it starts, so it waits to know how the account signs in.
+  const opensUnknown = host !== null && opens === undefined;
 
   // A Codex account is done once its sign-in is; the daemon has run the service's follow-on by then.
   const done =
@@ -180,7 +178,7 @@ export function ConnectServiceButton({
         <Button
           size="compact-sm"
           loading={connect.isPending}
-          disabled={kindUnknown}
+          disabled={opensUnknown}
           onClick={press}
         >
           {connect.isError ? 'Try Again' : `Connect ${label}`}

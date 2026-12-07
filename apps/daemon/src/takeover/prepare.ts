@@ -104,7 +104,6 @@ export async function prepareTakeover(
       written.push(path);
       return path;
     };
-    const codex = source.harness === Provider.Codex;
     const notes = [
       ...deps.adapter.takeoverNotes({ kind: source.kind, harness: source.harness }),
       ...servers.notes,
@@ -112,31 +111,44 @@ export async function prepareTakeover(
     let mcpConfigFile: string | null = null;
     let sealedEnvFile: string | null = null;
     let codexServers: ReturnType<typeof codexTakeoverServers>['servers'] = [];
-    if (codex) {
-      const mapped = codexTakeoverServers(servers);
-      codexServers = mapped.servers;
-      if (mapped.sealed.length > 0)
-        sealedEnvFile = write('sealed', 'sh', `${mapped.sealed.join('\n')}\n`, 0o600);
-      if (mapped.leftOut.length > 0) notes.push(leftOutLine(mapped.leftOut));
-    } else {
-      const mapped = claudeTakeoverMcp(servers);
-      if (Object.keys(mapped.servers).length > 0)
-        mcpConfigFile = write('mcp', 'json', JSON.stringify({ mcpServers: mapped.servers }), 0o600);
-      if (mapped.leftOut.length > 0) notes.push(leftOutLine(mapped.leftOut));
-    }
-    // Claude's setup adds its skill-name line when plugins come along; Codex gets the instructions alone.
-    const text = codex
-      ? servers.instructions
-      : setupPromptText(servers.instructions, servers.pluginDirs);
-    const instructionsFile =
-      text === null || text === ''
-        ? null
-        : write(
-            'instructions',
-            codex ? 'toml' : 'txt',
-            codex ? `${tomlString(text)}\n` : text,
+    let instructions: { readonly extension: string; readonly content: string } | null;
+    let pluginDirs: readonly string[];
+    switch (source.harness) {
+      case Provider.Codex: {
+        const mapped = codexTakeoverServers(servers);
+        codexServers = mapped.servers;
+        if (mapped.sealed.length > 0)
+          sealedEnvFile = write('sealed', 'sh', `${mapped.sealed.join('\n')}\n`, 0o600);
+        if (mapped.leftOut.length > 0) notes.push(leftOutLine(mapped.leftOut));
+        // Codex gets the instructions alone, as a TOML string.
+        instructions =
+          servers.instructions === null || servers.instructions === ''
+            ? null
+            : { extension: 'toml', content: `${tomlString(servers.instructions)}\n` };
+        pluginDirs = [];
+        break;
+      }
+      case Provider.Claude: {
+        const mapped = claudeTakeoverMcp(servers);
+        if (Object.keys(mapped.servers).length > 0)
+          mcpConfigFile = write(
+            'mcp',
+            'json',
+            JSON.stringify({ mcpServers: mapped.servers }),
             0o600,
           );
+        if (mapped.leftOut.length > 0) notes.push(leftOutLine(mapped.leftOut));
+        // Claude's setup adds its skill-name line when plugins come along.
+        const text = setupPromptText(servers.instructions, servers.pluginDirs);
+        instructions = text === null || text === '' ? null : { extension: 'txt', content: text };
+        pluginDirs = servers.pluginDirs;
+        break;
+      }
+    }
+    const instructionsFile =
+      instructions === null
+        ? null
+        : write('instructions', instructions.extension, instructions.content, 0o600);
     const command = deps.adapter.takeoverCommand({
       kind: source.kind,
       harness: source.harness,
@@ -145,7 +157,7 @@ export async function prepareTakeover(
       model: source.model,
       effort: source.effort,
       launch: source.launch,
-      pluginDirs: codex ? [] : servers.pluginDirs,
+      pluginDirs,
       instructionsFile,
       mcpConfigFile,
       codexServers,
