@@ -7,7 +7,8 @@ import {
   type ConversationItemDto,
   type ProjectId,
 } from '@10db/contracts';
-import { Anchor, Box, Group, Splitter, Text } from '@mantine/core';
+import { ActionIcon, Anchor, Box, Group, Splitter, Text, Tooltip } from '@mantine/core';
+import { IconX } from '@tabler/icons-react';
 import { useRef, useState, type ReactNode } from 'react';
 import {
   DockedAsk,
@@ -40,6 +41,7 @@ import { px, storedWidth } from '../../shell/stored-width';
 import type { HiddenEdges } from '../../shell/use-hidden-edges';
 import { useOpenSessionNotice } from '../sessions/open-session';
 import { DockedModel } from './topic-conversation';
+import { useDiscussionHidden } from './discussion-hidden';
 import { DockedWorkChoice } from './docked-work-choice';
 import { RadarModelChip } from './radar-model-chip';
 import { visibleText, withSetup, type DiscussionAbout } from './discussion-setup';
@@ -107,6 +109,7 @@ export function DiscussionThread({
   readonly column?: boolean;
 }) {
   const conversation = useConversation(chat.conversationId).data ?? chat.conversation;
+  const [, setHidden] = useDiscussionHidden(chat.id);
   const { items } = useConversationItemsState(chat.conversationId);
   const live = useConversationLive(chat.conversationId);
   const open = useConversationCards(chat.conversationId);
@@ -149,16 +152,31 @@ export function DiscussionThread({
         <Text size="xs" c="dimmed">
           Discussion
         </Text>
-        <Anchor
-          component="button"
-          type="button"
-          fz={12}
-          onClick={() => {
-            openSession(chat.id);
-          }}
-        >
-          Open in Sessions
-        </Anchor>
+        <Group gap="xs" wrap="nowrap">
+          <Anchor
+            component="button"
+            type="button"
+            fz={12}
+            onClick={() => {
+              openSession(chat.id);
+            }}
+          >
+            Open in Sessions
+          </Anchor>
+          <Tooltip label="Hide discussion" openDelay={300}>
+            <ActionIcon
+              variant="subtle"
+              color="gray"
+              size="sm"
+              aria-label="Hide discussion"
+              onClick={() => {
+                setHidden(true);
+              }}
+            >
+              <IconX size={14} />
+            </ActionIcon>
+          </Tooltip>
+        </Group>
       </Group>
       {notice}
       <Box
@@ -210,6 +228,7 @@ export function DiscussionAsk({
   readonly start: (project: ProjectId | null) => Promise<ChatId>;
 }) {
   const readChat = useReadChat();
+  const [hidden, setHidden] = useDiscussionHidden(chat?.id ?? null);
   const send = useSendConversationMessage();
   const stop = useStopConversation();
   const conversation =
@@ -232,6 +251,8 @@ export function DiscussionAsk({
   const working = conversation !== null && WORKING.has(conversation.state);
   const noun = about.kind;
   const asked = chat !== null && items.some((item) => item.kind === 'message');
+  // A hidden thread leaves the box as it was before the first question.
+  const replying = asked && !hidden;
   const phase = composerPhase({
     state: conversation?.state ?? ConversationState.IdleCold,
     hasText: hasContent(draft),
@@ -242,6 +263,7 @@ export function DiscussionAsk({
   });
   const onSend = async (sent: Draft): Promise<void> => {
     try {
+      setHidden(false);
       const target = chat ?? (await readChat(await start(null)));
       // The pick stays until it has been applied, so a refused patch is tried again with the next send.
       if (pick !== null) {
@@ -261,6 +283,20 @@ export function DiscussionAsk({
   };
   return (
     <Box className={classes['ask']}>
+      {hidden ? (
+        <Group justify="flex-end" px="md" pb={4}>
+          <Anchor
+            component="button"
+            type="button"
+            fz={12}
+            onClick={() => {
+              setHidden(false);
+            }}
+          >
+            Show discussion
+          </Anchor>
+        </Group>
+      ) : null}
       <PermissionRequest items={open} />
       {chat === null ? null : (
         <DockedWorkChoice
@@ -283,13 +319,14 @@ export function DiscussionAsk({
           draft={draft}
           onDraft={(change: DraftChange) => {
             setError(null);
+            if (hidden) setHidden(false);
             setDraft((now) => applyDraftChange(now, change));
           }}
           capabilities={{ images: [] }}
           phase={
             working
               ? phase
-              : { ...phase, placeholder: asked ? 'Reply…' : `Ask about this ${noun}…` }
+              : { ...phase, placeholder: replying ? 'Reply…' : `Ask about this ${noun}…` }
           }
           disabledReason={null}
           error={error}

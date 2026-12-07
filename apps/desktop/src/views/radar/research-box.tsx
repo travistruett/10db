@@ -190,11 +190,8 @@ export function ResearchBox({
               {secondary}
               <Tooltip label="⌘↵" openDelay={500}>
                 <Button
-                  variant="light"
+                  variant="filled"
                   size="sm"
-                  style={{
-                    border: `1px solid ${canStart ? 'var(--mantine-primary-color-filled)' : 'var(--mantine-color-default-border)'}`,
-                  }}
                   disabled={!canStart}
                   loading={start.isPending || startWatch.isPending}
                   onClick={() => {
