@@ -6,7 +6,8 @@ import { TIMEOUT_LINE, type InfraLine } from './gate-infra-lines';
 /** What is read from git and the database to resolve a failed gate's `GateFacts`. */
 export interface GateFactsInput {
   /** The run whose gate failed; at ship, a member of the batch. Its task is never an owner. */
-  readonly row: Pick<WorkstreamRow, 'projectId' | 'taskId'>;
+  readonly row: Pick<WorkstreamRow, 'projectId' | 'taskId'> &
+    Partial<Pick<WorkstreamRow, 'batchId'>>;
   /** Every task whose work the gate ran with, so none of them is "another task". */
   readonly ownTaskIds: readonly TaskId[];
   readonly checkout: string;
@@ -111,7 +112,7 @@ function own(why: string): GateBlame {
  * 3. every named file's last writer passed its gate after writing it and no one wrote since: the run
  *    broke them (through a type or an import), its own;
  * 4. every named file has no owner and no passing gate behind it, in the project's own folder: unowned,
- *    unless the fix task would need a claim the run or a gate-held run keeps, where the two could wait on
+ *    unless no fix task could start for this run, or it would need a claim the run or a gate-held run keeps, where the two could wait on
  *    each other: then the run's own;
  * 5. every named file is one the base changed, in a copy: the base's;
  * 8. anything else, or output that can't be read: its own.
@@ -145,7 +146,7 @@ export function gateBlame(facts: GateFacts): GateBlame {
     }
     if (facts.scope === 'folder' && files.every((f) => f.owner === null && !f.writerPassed)) {
       if (facts.fixBlocked) {
-        return own('a fix task for the files would need a claim this run or a held run keeps');
+        return own('no fix task for the files could run while this run waits');
       }
       return { kind: 'unowned', paths, signature: facts.signature ?? paths.join('\n') };
     }

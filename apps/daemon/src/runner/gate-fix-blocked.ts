@@ -1,8 +1,9 @@
-import { ClaimKind, type ProjectId, type TaskId } from '@10db/contracts';
+import { ClaimKind, Delivery, type BatchId, type ProjectId, type TaskId } from '@10db/contracts';
 import {
   claimHolder,
   claimRequestsForTask,
   copyHazardNames,
+  getBatch,
   getProject,
   getTask,
   getWorkstreamRow,
@@ -19,9 +20,10 @@ import type { GateHoldOf } from './gate-foreign-owner';
  * Whether a run that waited for the project's fix task for a failure could wait for ever: the task needs
  * a claim the asking run keeps, or one a gate-held run keeps, which may itself wait on the asking run. The
  * task needs the claims for its areas, the hazards over the failing files, and any claim its run has
- * asked for and left to wait on. A run that keeps no claim (as at ship) is never waited on that way, so it
- * may wait. The blame, the start of a hold and the wait all ask this, so none of them holds where another
- * would not.
+ * asked for and left to wait on. In pull-request delivery the task joins the asking run's batch, so a run
+ * with none, or in a pass's batch, which takes only its pages, has no fix task that could start. A run that
+ * keeps no claim (as at ship) is never waited on, so it may wait. The blame, the start of a hold and the
+ * wait all ask this, so none of them holds where another would not.
  */
 export function unownedFixBlocked(
   db: DbReader,
@@ -29,12 +31,18 @@ export function unownedFixBlocked(
   asker: {
     readonly projectId: ProjectId;
     readonly taskId: TaskId;
+    readonly batchId?: BatchId | null;
     readonly claims: readonly ClaimRequest[];
   },
   failure: { readonly signature: string; readonly paths: readonly string[] },
 ): boolean {
   if (asker.claims.length === 0) return false;
   const project = getProject(db, asker.projectId);
+  if (
+    project.delivery === Delivery.PullRequest &&
+    (asker.batchId == null || getBatch(db, asker.batchId).passId != null)
+  )
+    return true;
   // The task already filed for this failure is the one a run would wait on, whatever its areas.
   const filed = readUnownedFix(db, asker.projectId, failure.signature);
   const reused =

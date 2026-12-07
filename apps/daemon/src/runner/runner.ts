@@ -8495,6 +8495,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           const fix = opts.state.write((ctx) =>
             fileUnownedFix(ctx, {
               projectId: row.projectId,
+              batchId: row.batchId,
               signature: blame.signature,
               paths: blame.paths,
               lines,

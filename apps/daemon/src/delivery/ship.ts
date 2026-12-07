@@ -2003,6 +2003,8 @@ export function createShipper(deps: ShipperDeps): Shipper {
             const fix = deps.state.write((w) =>
               fileUnownedFix(w, {
                 projectId: batch.projectId,
+                // A shipping batch takes no new run.
+                batchId: null,
                 signature: blame.signature,
                 paths: blame.paths,
                 lines,
