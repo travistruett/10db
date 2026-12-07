@@ -179,12 +179,7 @@ export {
   resolveOverBatchCards,
   resolveShippedReviewCards,
 } from './stale-cards';
-export {
-  runSecondReviews,
-  SECOND_REVIEW_SETTING_PREFIX,
-  secondReviewRequested,
-  shipAnywayOffered,
-} from './second-review';
+export { runSecondReviews, secondReviewRequested, shipAnywayOffered } from './second-review';
 export { settleLeftOutByReviewCards } from './left-out-by-review';
 export { createStartCardAnswers } from './start-card';
 export { createLostMigrationsAnswers } from './lost-migrations';

@@ -6,6 +6,7 @@ import type { Clock } from '../clock';
 import type { Logger } from '../log';
 import { computeNightReport } from './compute';
 import { localStamp, renderMarkdown } from './markdown';
+import { readReviewRoundsReport } from './review-rounds';
 import { lastNightEnd, NIGHT_STARTS_HOUR, resolveWindow } from './window';
 
 export interface NightReportService {
@@ -54,7 +55,8 @@ export function createNightReportService(deps: NightReportDeps): NightReportServ
         until: window.until.toISOString(),
       });
       const computed = computeNightReport(inputs, window, deps.machineLaneCap());
-      const markdown = renderMarkdown(computed, window);
+      const reviewRounds = readReviewRoundsReport(deps.db);
+      const markdown = renderMarkdown({ ...computed, reviewRounds }, window);
       let path: string | null = null;
       if (query.save === 'true') {
         path = fileFor(window);
@@ -77,6 +79,7 @@ export function createNightReportService(deps: NightReportDeps): NightReportServ
         setupHealth: computed.setupHealth,
         skipped: computed.skipped,
         accounts: computed.accounts,
+        reviewRounds,
         constraint: computed.constraint,
         notes: [...computed.notes],
         markdown,
