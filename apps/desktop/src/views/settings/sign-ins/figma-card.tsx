@@ -15,7 +15,8 @@ export function FigmaCard() {
   const projects = useProjects();
   const host = useRemoteHost();
   const browser = host === null ? 'your browser' : `a browser on ${host.name}`;
-  if (figma.isPending) return <Skeleton height={90} radius="md" />;
+  if (figma.isPending)
+    return <Skeleton height={90} radius="md" role="status" aria-label="Loading Figma" />;
   const rows = figma.data?.rows ?? [];
   const list = projects.data ?? [];
   return (

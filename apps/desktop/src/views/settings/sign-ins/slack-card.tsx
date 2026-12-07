@@ -383,7 +383,8 @@ export function SlackCard() {
   const off = data?.off === true;
 
   // The card appears once its state is read, so a link's focus lands on its controls.
-  if (!data && !status.isError) return <Skeleton height={90} radius="md" />;
+  if (!data && !status.isError)
+    return <Skeleton height={90} radius="md" role="status" aria-label="Loading Slack" />;
   return (
     <IntegrationCard
       mark={<IconBrandSlack size={20} stroke={1.5} aria-hidden />}
