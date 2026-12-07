@@ -47,7 +47,7 @@
   aborts). Start-up removes half-written picture files, asks befores for open pages with none and afters for
   Your-folder tasks done in the last hour with none, and for the tasks of a local copy whose batch shipped in the
   last hour (`taskInLocalCopy`, `copy-task.ts`). Which tasks and routes: `picture-routes.ts` (a pass page,
-  or a Your-folder task or a task of a local copy naming a page area whose route loads, no `[`/`:` segment; every route × the project's
+  or a Your-folder or `taskInPicturedCopy` task naming a page area whose route loads, no `[`/`:` segment; every route × the project's
   matrix). The before rule (`before-rule.ts`): a before is asked only while the task has no pass turn (a pass
   page) or no session (any other task) and no kept work, and dropped when a session of the task reported a
   Write, Edit, MultiEdit, NotebookEdit or any Bash call (Codex's `command` and `apply_patch`) at or before the shot's end, or when a Codex session of the task started by then (Codex reports a call only once it ran); the write check runs when the before is asked too, so none that could never be kept is asked or waited on. A task's first launch
@@ -149,8 +149,8 @@
   or another project's copy is never in it.
 - A separate copy's own app (`decisions/2026-11-25-a-copys-pictures-come-from-its-own-app.md`): a project whose
   copies serve an app sets `copyAppCommand`. `resolveSite` (`pictures.ts`) gives every picture but a before of a
-  task whose copy stands (`copyOfTask`, `copy-task.ts`: not Landed, Retiring or Retired, with a worktree) the
-  copy's site: `runCopyApp` (`copy-app.ts`) runs the command in the copy's folder through the gate runner with
+  task whose copy stands (`copyOfTask`, `copy-task.ts`: local or pull-request, not landed or retired, with a
+  worktree) the copy's site: `runCopyApp` (`copy-app.ts`) runs the command in the copy's folder through the gate runner with
   the copy's id, for at most 300 s, its log `copy-app-<ms>.log` kept as the dev login's is, and `copyAppAddress`
   takes its last line as a loopback origin off the daemon's port and not the shared address. The dev login then
   runs in the copy's folder with `TENDB_COPY_ID`, `TENDB_COPY_NAME` and `TENDB_APP_URL` (`signIn`'s `PictureSite`; every dev login
@@ -158,8 +158,9 @@
   `browser/<project id>/copy-<copy id>.json`; `forgetStorageState` drops every copy's state with the project's,
   since a localhost cookie is shared by every port, and a changed copy app command forgets them too. A pass's copy runs the same command with the port 10db picked (`runCopyApp`'s `app`: `PORT`, and its tracked env files open); `createSignedInLoad` (`copy-signed-in-load.ts`) signs in at its site and loads the first page route, which a pass app's health check reads, and `forgetCopyStorageState` drops one copy's state. With the
   command set, `workstream.changed` to DONE asks a copy task's after and start-up's catch-up counts copy tasks;
-  a command that fails logs a warning and the after comes at SHIPPED, in the shared app. A copy task keeps one
-  after: a capture of one that has an after does nothing. `shootNow` takes the task's id (`check_design` passes
+  a command that fails logs a warning and a local copy's after comes at SHIPPED, in the shared app. A
+  pull-request copy never does (`holdCopy`;
+  `decisions/2026-12-07-a-pull-request-copys-pictures-come-from-its-own-app.md`). A copy task keeps one after: a capture of one that has an after does nothing. `shootNow` takes the task's id (`check_design` passes
   it), shoots a copy task in its copy's app, and holds no preview for it. Befores stay on the shared app. Given
   `appUrl` (a worktree's own preview, from `check_design`), it shoots there with the project's shared sign-in and
   holds, starts and copies nothing; it refuses the daemon's own port.

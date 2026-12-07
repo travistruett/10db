@@ -65,6 +65,8 @@ export type CaptureEvent =
   | { readonly kind: 'turn_started'; readonly taskId: TaskId }
   | { readonly kind: 'signing_off'; readonly taskId: TaskId }
   | { readonly kind: 'taken_out'; readonly taskId: TaskId }
+  /** The task's pull-request copy is being torn down: nothing of it waits or loads any more. */
+  | { readonly kind: 'copy_dropped'; readonly taskId: TaskId }
   /** The pass entered ABANDONING. */
   | { readonly kind: 'pass_holding'; readonly passId: PassId }
   /** The pass's copy is being taken away: nothing of it waits or loads any more. */
@@ -209,6 +211,7 @@ export function captureStep(queue: CaptureQueue, event: CaptureEvent): CaptureSt
         (r) => isRehearsal(r) && r.taskId === event.taskId,
       );
     case 'taken_out':
+    case 'copy_dropped':
       return removing(queue, (r) => r.taskId === event.taskId, undefined, {
         deferred: queue.deferred.filter((r) => r.taskId !== event.taskId),
       });

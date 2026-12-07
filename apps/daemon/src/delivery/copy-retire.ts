@@ -24,6 +24,7 @@ import { worktreeOffer, type Card } from './cards';
 import { projectAtCheckout } from './checkout';
 import { withdraw, raise, type DeliveryContext } from './context';
 import { teardownRef } from './copy-refs';
+import { stopCopyStack, wakeCopyStack } from './copy-stack-park';
 import { clearShipCheck } from './gate-fix';
 import { writeCopy as writePassCopy } from './pass-copy-write';
 import { removeScratch, SCRATCH_PREFIX } from './scratch-gate';
@@ -145,12 +146,31 @@ async function retirePullRequest(
 ): Promise<'retired' | 'failed'> {
   // Its lanes may still run in a copy whose batch has not finished.
   if (!FINISHED.includes(batch.state)) return 'failed';
-  if (copy.retiredAt === null && !(await runPinnedTeardown(ctx, batch, copy, signal)))
-    return 'failed';
-  const outcome = await retireWorktree(ctx, batch.id);
-  if (outcome.kind === 'kept' || outcome.kind === 'untrusted') return 'failed';
-  await finishPullRequestRetirement(ctx, batch.id);
-  return 'retired';
+  const release = await holdCaptures(ctx, batch.id, copy, signal);
+  try {
+    if (copy.retiredAt === null && !(await runPinnedTeardown(ctx, batch, copy, signal)))
+      return 'failed';
+    const outcome = await retireWorktree(ctx, batch.id);
+    if (outcome.kind === 'kept' || outcome.kind === 'untrusted') return 'failed';
+    await finishPullRequestRetirement(ctx, batch.id);
+    return 'retired';
+  } finally {
+    release();
+  }
+}
+
+/**
+ * Holds a live pull-request copy's pictures so its teardown comes after them and nothing starts its
+ * app again until the release. A retired copy has no app to hold.
+ */
+async function holdCaptures(
+  ctx: DeliveryContext,
+  batchId: BatchId,
+  copy: PullRequestCopy,
+  signal: AbortSignal,
+): Promise<() => void> {
+  const held = copy.retiredAt === null ? ctx.holdCopyCaptures?.(batchId, signal) : undefined;
+  return (await held) ?? (() => undefined);
 }
 
 /** The teardown ref goes on a best effort, and the copy is retired; its branch is the pull request's. */
@@ -183,8 +203,14 @@ export async function finishCopyRetirement(
     const prCopy = getPullRequestCopy(ctx.state.db, batchId);
     if (prCopy === null) return;
     const batch = getBatch(ctx.state.db, batchId);
-    if (prCopy.retiredAt === null && !(await runPinnedTeardown(ctx, batch, prCopy, signal))) return;
-    await finishPullRequestRetirement(ctx, batchId);
+    const release = await holdCaptures(ctx, batchId, prCopy, signal);
+    try {
+      if (prCopy.retiredAt === null && !(await runPinnedTeardown(ctx, batch, prCopy, signal)))
+        return;
+      await finishPullRequestRetirement(ctx, batchId);
+    } finally {
+      release();
+    }
     return;
   }
   await dropBranchAndRef(ctx, batchId);
@@ -266,6 +292,7 @@ async function runTeardown(
   const main = project.repoPath;
   const branch = `${SCRATCH_PREFIX}teardown-${batch.id.slice(-6)}`;
   const path = worktreePathFor(madeWorktreeRoot(ctx.worktreeRoot), project, branch);
+  let woke = false;
   try {
     await removeScratch(ctx, main, branch, path);
     await ctx.git.addWorktree({
@@ -275,6 +302,8 @@ async function runTeardown(
       startPoint: copy.teardownSha,
       lockReason: worktreeLockReason(batch.id),
     });
+    // A teardown may run a command inside the copy's containers, which a failed check stopped.
+    woke = await wakeCopyStack(ctx, batch.id, signal);
     const result = await ctx.copyTeardown.run({
       project: projectAtCheckout(project, path),
       batchId: batch.id,
@@ -307,5 +336,7 @@ async function runTeardown(
         'copy teardown worktree not removed',
       );
     });
+    // What was started only for the teardown, and it left up, is stopped again.
+    if (woke && batch.worktreePath !== null) await stopCopyStack(ctx, batch.id, batch.worktreePath);
   }
 }

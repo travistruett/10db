@@ -46,6 +46,7 @@ import {
 } from './cards';
 import { copyLandingCards, migrateAfterLanding } from './copy-landing-cards';
 import { finishCopyRetirement, retireCopy, tearsDown } from './copy-retire';
+import { parkFailedCopy } from './copy-stack-park';
 import { cuttingTasks, forgetCuttingTasks } from './cutting-tasks';
 import { forgetStartSiblings } from './start-siblings';
 import type { FolderHold } from '../folder-hold';
@@ -415,6 +416,12 @@ export async function recoverBatches(deps: {
           );
         await retireCopy(ctx, batch.id, signal);
       });
+    // A FAILED copy whose containers are still up: the daemon stopped before it stopped them, or this
+    // recovery failed the batch.
+    for (const batch of listBatches(db, { states: [BatchState.Failed] })) {
+      if (batch.passId != null || batch.worktreePath === null) continue;
+      deps.jobs.run(jobKey(batch, JobQueue.Ship), () => parkFailedCopy(ctx, batch.id));
+    }
   }
 
   // 7. OPEN batches whose work all settled ship.
