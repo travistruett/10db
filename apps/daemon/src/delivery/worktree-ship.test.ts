@@ -15,6 +15,8 @@ import { BuilderOwns, type BatchDto, type WorkstreamDto } from '@10db/contracts'
 import {
   getAppSetting,
   getBatch,
+  getCopyName,
+  getPullRequestCopy,
   getTask,
   getWorkstream,
   listInbox,
@@ -36,6 +38,7 @@ import { recordedStacks, recordStacks } from '../sandbox';
 import { retryWorkstream } from '../team';
 import {
   batchCardFields,
+  copyIdForBatch,
   createBaseUpdates,
   createBatchCardAnswers,
   ensureWorktreeWhole,
@@ -174,6 +177,31 @@ describe('shipping a worktree batch', () => {
     expect(getAppSetting(h.store.db, `worktree_lockfile.${batch.id}`)).toBeUndefined();
     expect(h.git$('branch', '--list', batch.branch ?? '')).toContain(batch.branch ?? '');
     expect(mainCheckout()).toEqual(before);
+    expect(h.cards()).toEqual([]);
+  });
+
+  it("runs a pull-request batch's gate under its own copy id and tears the copy down once when it ships", async () => {
+    const gateSaw = join(h.dataDir, 'gate-copy-id');
+    const tornDown = join(h.dataDir, 'teardowns');
+    h.state.write((c) =>
+      patchProject(c, h.project.id, {
+        gateCommand: `printf '%s' "$TENDB_COPY_ID" > '${gateSaw}'`,
+        copyTeardownCommand: `echo ran >> '${tornDown}'`,
+      }),
+    );
+    const { batch, ws } = await opened(h);
+    const copyId = copyIdForBatch(h.store.db, batch.id);
+    if (copyId === null) throw new Error('a pull-request batch started with no copy id');
+    expect(getCopyName(h.store.db, copyId)).toMatch(/-10db-alpha-/);
+    await commitIn(h, batch, 'src/api/alpha.txt');
+    h.settle(ws.id, 'DONE');
+    h.shipper.checkBatch(batch.id);
+    await h.jobs.idle();
+
+    expect(getBatch(h.store.db, batch.id)).toMatchObject({ state: 'SHIPPED', worktreePath: null });
+    expect(readFileSync(gateSaw, 'utf8')).toBe(copyId);
+    expect(readFileSync(tornDown, 'utf8')).toBe('ran\n');
+    expect(getPullRequestCopy(h.store.db, batch.id)?.retiredAt).not.toBeNull();
     expect(h.cards()).toEqual([]);
   });
 

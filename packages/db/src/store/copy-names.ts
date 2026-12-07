@@ -12,12 +12,13 @@ import { getProject } from './projects';
 import type { DbReader, WriteContext } from './store';
 
 /**
- * A separate copy's readable name, stored on its journal row or its pass. It stays the copy's own for
+ * A separate copy's readable name, stored on its journal row, its pass or its pull-request copy row. It stays the copy's own for
  * as long as the copy does, however its title or project is renamed.
  */
 
 const liveJournal = ne(schema.localCopies.step, CopyStep.Retired);
 const livePassCopy = ne(schema.passes.copyState, PassCopyState.Gone);
+const livePullRequestCopy = isNull(schema.pullRequestCopies.retiredAt);
 
 /** The names the live copies of every project hold: no two may start what they start under one name. */
 function liveCopyNames(db: DbReader): Set<string> {
@@ -28,6 +29,11 @@ function liveCopyNames(db: DbReader): Set<string> {
       .where(liveJournal)
       .all(),
     ...db.select({ name: schema.passes.copyName }).from(schema.passes).where(livePassCopy).all(),
+    ...db
+      .select({ name: schema.pullRequestCopies.copyName })
+      .from(schema.pullRequestCopies)
+      .where(livePullRequestCopy)
+      .all(),
   ];
   return new Set(rows.flatMap((row) => (row.name === null ? [] : [row.name])));
 }
@@ -55,6 +61,11 @@ export function getCopyName(db: DbReader, copyId: CopyId): CopyName | null {
       .select({ name: schema.passes.copyName })
       .from(schema.passes)
       .where(eq(schema.passes.copyId, copyId))
+      .get() ??
+    db
+      .select({ name: schema.pullRequestCopies.copyName })
+      .from(schema.pullRequestCopies)
+      .where(eq(schema.pullRequestCopies.copyId, copyId))
       .get();
   return row === undefined || row.name === null ? null : CopyName.parse(row.name);
 }

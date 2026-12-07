@@ -207,7 +207,8 @@ export function ProjectGeneralForm({
             }}
           />
         </SettingRow>
-        {showCopyFields && values.localCopies ? (
+        {/* A pull-request worktree is a separate copy too, torn down when its batch finishes. */}
+        {pullRequests || (showCopyFields && values.localCopies) ? (
           <SettingRow
             label="Teardown Command"
             description="Runs when a copy is retired; it drops the copy's databases."
