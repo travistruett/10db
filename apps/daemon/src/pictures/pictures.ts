@@ -26,6 +26,7 @@ import {
   TaskId,
   TaskMessageAuthor,
   TaskStatus,
+  UNFINISHED_BATCH_STATES,
   WorkstreamId,
   WorkstreamState,
   type AppUrl,
@@ -120,7 +121,14 @@ import { runCopyApp } from './copy-app';
 import { createCopyPreview } from './copy-preview';
 import { devUiOrigins } from '../screens';
 import { scanOutbound } from '../stakeholders';
-import { copyOfPass, copyOfTask, passOfTask, taskInLocalCopy } from './copy-task';
+import {
+  copyOfPass,
+  copyOfTask,
+  passOfTask,
+  taskInLocalCopy,
+  taskInPicturedCopy,
+  taskInPrCopy,
+} from './copy-task';
 import { keptRoute, pageAreaRoutes } from './kept-route';
 import {
   pageRoute,
@@ -403,12 +411,33 @@ export interface Pictures {
    * most `DROP_WAIT_MS`), so a pass copy's retire never removes the copy from under a picture.
    */
   dropPass(passId: PassId): Promise<void>;
+  /**
+   * Called before a pull-request copy is torn down. A shipped batch's pictures are waited for (at most
+   * `COPY_AFTER_WAIT_MS`); what is left is dropped, and until the returned release nothing starts the
+   * copy's app again.
+   */
+  holdCopy(batchId: BatchId, signal: AbortSignal): Promise<() => void>;
   /** Drops what waits, aborts the load in flight and waits for it; nothing is asked again. */
   stop(): Promise<void>;
 }
 
-/** How long a pass copy's retire waits for an aborted capture to end. */
+/** How long a copy's retire waits for an aborted capture to end. */
 const DROP_WAIT_MS = 15_000;
+
+/** How long a shipped pull-request copy's teardown waits for its tasks' pictures. */
+const COPY_AFTER_WAIT_MS = 6 * 60_000;
+
+/** Waits for aborted work to end, at most `DROP_WAIT_MS`. */
+async function untilDropped(work: Promise<unknown>): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([
+    work,
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, DROP_WAIT_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+}
 
 /**
  * Passes in these states hold back their afters and take no turn or before. A closing pass is not one:
@@ -456,6 +485,14 @@ export function startPictures(deps: PicturesDeps): Pictures {
    */
   const composing = new Map<TaskId, Promise<void>>();
   // Declared before start-up's catch-up, which composes and announces synchronously.
+  /** Pull-request copies held for teardown, by batch, with how many retirements hold each. */
+  const heldCopies = new Map<BatchId, number>();
+  /** Teardowns waiting on a copy's pictures, woken to look again when anything they wait on moves. */
+  const copyWaiters = new Set<() => void>();
+  function wakeCopyWaiters(): void {
+    for (const wake of copyWaiters) wake();
+    copyWaiters.clear();
+  }
   /** Mock-ups drawn since start, by what was drawn (HTML, viewport, theme): the PNG's hash. */
   const drawnMockups = new Map<string, string>();
   /** On-demand draws and shots under way, aborted by `stop`. */
@@ -541,6 +578,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     for (const r of s.dropped) settleDropped(r, droppedWhy(event, r), droppedKey(event, r));
     if (s.abort) current?.abort.abort();
     releaseBeforeWaiters();
+    wakeCopyWaiters();
   }
 
   const notRehearsed = (route: string, why: string): StoryAnswer => ({
@@ -577,6 +615,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
         return 'the page was signed off';
       case 'taken_out':
         return 'the task left the page';
+      case 'copy_dropped':
+        return "the task's copy is being removed";
       case 'app_changed':
         return "the app's address changed";
       case 'pass_holding':
@@ -1151,8 +1191,14 @@ export function startPictures(deps: PicturesDeps): Pictures {
     db,
     signIn: { ...deps.signIn, camera: deps.camera },
     daemonPort: () => deps.daemonPort,
+    held: heldForTeardown,
     ...(deps.appAnswers === undefined ? {} : { answers: deps.appAnswers }),
   });
+
+  function heldForTeardown(taskId: TaskId): boolean {
+    const batchId = latestWorkstreamOf(db, taskId)?.batchId ?? null;
+    return batchId !== null && heldCopies.has(batchId);
+  }
 
   /** An app address on the daemon's own port: a page there would reach 10db's API, so none is shot. */
   const onDaemon = (appUrl: AppUrl, port: number): boolean => isDaemonAddress(appUrl, port);
@@ -1180,6 +1226,17 @@ export function startPictures(deps: PicturesDeps): Pictures {
   });
 
   const inLocalCopy = (task: TaskDto): boolean => taskInLocalCopy(db, task.id);
+  const inPicturedCopy = (task: TaskDto): boolean => taskInPicturedCopy(db, task.id);
+
+  /** A finished batch's pull-request copy is being retired: starting its app would race the teardown. */
+  function copyRetiring(taskId: TaskId): boolean {
+    const batchId = latestWorkstreamOf(db, taskId)?.batchId ?? null;
+    return (
+      batchId !== null &&
+      taskInPrCopy(db, taskId) &&
+      !UNFINISHED_BATCH_STATES.includes(getBatch(db, batchId).state)
+    );
+  }
 
   /** Asks the afters of the last hour that have none: tasks done outside a pass, and shipped local copies'. */
   function askMissedAfters(): void {
@@ -1192,6 +1249,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
           task.passId == null &&
           (!inLocalCopy(task) || project.copyAppCommand !== null) &&
           Date.parse(task.updatedAt) >= since &&
+          !copyRetiring(task.id) &&
           afterOwed(task.id)
         )
           askAfter(task, null);
@@ -1262,7 +1320,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
   /** Asks a before for the task when it takes pictures, has none, and has started nothing. */
   function askBefore(task: TaskDto, passId: PassId | null): void {
     const project = getProject(db, task.projectId);
-    if (project.appUrl === null || !takesPictures(project, task, [], inLocalCopy(task))) return;
+    if (project.appUrl === null || !takesPictures(project, task, [], inPicturedCopy(task))) return;
     if (pictureRoutes(project, task).length === 0) return;
     if (hasTaskScreen(db, task.id, ScreenKind.Before)) return;
     if (!beforeAllowed({ inPass: passId !== null, ...taskStartFacts(db, task.id) })) return;
@@ -1324,7 +1382,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
   function askAfter(task: TaskDto, passId: PassId | null): void {
     const project = getProject(db, task.projectId);
     const reported = reportedFor(ScreenKind.After, task, null, passId !== null);
-    if (project.appUrl === null || !takesPictures(project, task, reported, inLocalCopy(task)))
+    if (project.appUrl === null || !takesPictures(project, task, reported, inPicturedCopy(task)))
       return;
     if (pictureRoutes(project, task, reported).length === 0) return;
     ask({ kind: ScreenKind.After, projectId: project.id, passId, taskId: task.id, turnId: null });
@@ -1501,7 +1559,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
    * Where a task's pictures other than its before are taken: a separate copy's own app when the task
    * works in one and the project's copy app command prints its address, else the shared app. A before
    * shows the page before the change, so it is always the shared app's. Null when there is nowhere to
-   * shoot: no shared address, or a copy whose app did not come up (its after comes once it lands).
+   * shoot: no shared address; a copy whose app did not come up (a local copy's after comes once it
+   * lands, a pull-request copy gets none); or a pull-request copy that is held for teardown or gone,
+   * whose work the shared app does not run.
    */
   async function resolveSite(
     kind: ScreenKind,
@@ -1521,8 +1581,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const sharedSite = shared === null ? null : { appUrl: shared, copy: null };
     if (kind === ScreenKind.Before || taskId === null || project.copyAppCommand === null)
       return sharedSite;
+    if (heldForTeardown(taskId)) return null;
     const copy = copyOfTask(db, taskId);
-    if (copy === null) return sharedSite;
+    if (copy === null) return taskInPrCopy(db, taskId) ? null : sharedSite;
     const app = await runCopyApp(
       { ...deps.signIn, camera: deps.camera },
       project,
@@ -1542,7 +1603,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (!signal.aborted)
       log.warn(
         { taskId, projectId: project.id, problem: app.problem, output: app.output },
-        "could not reach the copy's own app: its after is taken once the copy lands",
+        taskInPrCopy(db, taskId)
+          ? "could not reach the copy's own app: a pull-request copy gets no picture without it"
+          : "could not reach the copy's own app: its after is taken once the copy lands",
       );
     return null;
   }
@@ -1870,6 +1933,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
         } catch (error) {
           log.warn({ taskId, err: errorText(error) }, 'the after was not asked again');
         }
+        wakeCopyWaiters();
       }, wait),
     );
   }
@@ -1937,6 +2001,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       () => {
         // Only this compose's own entry: a newer one for the task stays.
         if (composing.get(taskId) === done) composing.delete(taskId);
+        wakeCopyWaiters();
       },
     );
     composing.set(taskId, done);
@@ -2698,7 +2763,67 @@ export function startPictures(deps: PicturesDeps): Pictures {
       return await copyPreview.open(taskId, abort.signal);
     } finally {
       nowRuns.delete(abort);
+      wakeCopyWaiters();
     }
+  }
+
+  /** Whether anything that would load the task's copy app still waits, runs or is due again. */
+  function copyAppWanted(taskId: TaskId): boolean {
+    const mine = (r: CaptureRequest | null): boolean => r?.taskId === taskId;
+    return (
+      queue.waiting.some(mine) ||
+      mine(queue.loading) ||
+      composing.has(taskId) ||
+      notReadyTimers.has(taskId) ||
+      copyPreview.openingOf(taskId) !== undefined
+    );
+  }
+
+  /** Resolves once no task wants its copy's app, or on the signal, a stop or the wait's end. */
+  async function untilCopyIdle(tasks: readonly TaskId[], signal: AbortSignal): Promise<void> {
+    let late = false;
+    const timer = deps.clock.setTimeout(() => {
+      late = true;
+      wakeCopyWaiters();
+    }, COPY_AFTER_WAIT_MS);
+    signal.addEventListener('abort', wakeCopyWaiters);
+    // Read as a call: each may change while this waits.
+    const ended = (): boolean => late || signal.aborted || stopping;
+    try {
+      while (!ended() && tasks.some(copyAppWanted))
+        await new Promise<void>((resolve) => {
+          copyWaiters.add(resolve);
+        });
+    } finally {
+      timer.cancel();
+      signal.removeEventListener('abort', wakeCopyWaiters);
+    }
+  }
+
+  async function holdCopy(batchId: BatchId, signal: AbortSignal): Promise<() => void> {
+    const batch = getBatch(db, batchId);
+    if (getProject(db, batch.projectId).copyAppCommand === null) return () => undefined;
+    const tasks = [...new Set(listWorkstreams(db, { batchId }).map((run) => run.taskId))].filter(
+      (taskId) => latestWorkstreamOf(db, taskId)?.batchId === batchId,
+    );
+    // A shipped batch's pictures show its work; a closed or abandoned one has none to wait for.
+    if (batch.state === BatchState.Shipped) await untilCopyIdle(tasks, signal);
+    heldCopies.set(batchId, (heldCopies.get(batchId) ?? 0) + 1);
+    const running: Promise<unknown>[] = [];
+    for (const taskId of tasks) {
+      clearNotReadyRetry(taskId);
+      if (current?.request.taskId === taskId) running.push(current.done);
+      const opening = copyPreview.openingOf(taskId);
+      // Its failure is its caller's to hear; here only its end matters.
+      if (opening !== undefined) running.push(opening.catch(() => undefined));
+      apply({ kind: 'copy_dropped', taskId });
+    }
+    if (running.length > 0) await untilDropped(Promise.all(running));
+    return () => {
+      const others = (heldCopies.get(batchId) ?? 1) - 1;
+      if (others === 0) heldCopies.delete(batchId);
+      else heldCopies.set(batchId, others);
+    };
   }
 
   async function signInForPreview(projectId: ProjectId): Promise<PreviewSignInDto> {
@@ -2904,15 +3029,14 @@ export function startPictures(deps: PicturesDeps): Pictures {
       // An after whose verdict is not made yet is still owed to every destination.
       if (verdictPending(taskId)) return { kind: 'wait' };
       if (hasTaskScreen(db, taskId, ScreenKind.After)) return { kind: 'none' };
-      const localCopy = inLocalCopy(task);
-      if (!takesPictures(project, task, reported, localCopy))
+      if (!takesPictures(project, task, reported, inPicturedCopy(task)))
         return {
           kind: 'skipped',
           reason:
-            'The task ran in a separate copy of the project, and 10db takes pictures only of tasks in Your folder, in a local copy or on a page of a pass',
+            'The task ran in a separate copy of the project, and 10db takes pictures only of tasks in Your folder, in a local copy, in a copy with its own app or on a page of a pass',
         };
       // A local copy's after is taken once its change is in the project.
-      const batchId = localCopy ? (latestWorkstreamOf(db, taskId)?.batchId ?? null) : null;
+      const batchId = inLocalCopy(task) ? (latestWorkstreamOf(db, taskId)?.batchId ?? null) : null;
       if (batchId !== null && getBatch(db, batchId).state !== BatchState.Shipped)
         return { kind: 'later' };
       // The capture's own reason comes first: the project's last sign-in failure may be of another capture.
@@ -2985,16 +3109,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
     async dropPass(passId) {
       const running = current !== null && current.request.passId === passId ? current.done : null;
       apply({ kind: 'pass_dropped', passId });
-      if (running === null) return;
-      let timer: NodeJS.Timeout | undefined;
-      await Promise.race([
-        running,
-        new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, DROP_WAIT_MS);
-        }),
-      ]);
-      clearTimeout(timer);
+      if (running !== null) await untilDropped(running);
     },
+    holdCopy,
     async stop() {
       stopping = true;
       for (const taskId of [...notReadyTimers.keys()]) clearNotReadyRetry(taskId);

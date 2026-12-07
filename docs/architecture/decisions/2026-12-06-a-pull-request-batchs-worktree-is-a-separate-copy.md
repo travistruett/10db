@@ -24,8 +24,8 @@ alike, for Claude and Codex lanes, on every account kind: the env builders are s
 - **A CI fix or resolve batch** cut from the pull request's branch is a copy of its own, with its own id.
 - **Your folder** (a shared batch) and a pass's batch get no row; a pass keeps its own copy facts.
 - **Settings** show the Teardown Command under Pull Request delivery too.
-- **Pictures** of a pull-request copy's work are still taken in the shared app: `copyOfTask` reads only the local
-  journal, so the Copy App Command does not start a pull-request copy's app yet.
+- **Pictures** of a pull-request copy's work come from its own app when the project has a Copy App Command
+  (`decisions/2026-12-07-a-pull-request-copys-pictures-come-from-its-own-app.md`).
 
 The row is not a `local_copies` journal: a batch is a local copy, landed into the builder's folder, exactly
 when it has a journal row, and the landing, queue and pictures paths route on that.
