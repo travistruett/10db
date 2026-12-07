@@ -52,7 +52,8 @@
   (`decisions/2026-12-02-a-lane-waits-on-the-owner-of-unlanded-work-instead-of-filing-a-task-to-land-it.md`). One write adds the
   task's dependency, takes the prerequisite out of a parked column, raises one `waits-on:<task>:<prerequisite>` status card
   (`inbox/prerequisite-card.ts`, no workstream target, withdrawn when the run starts again or is cancelled)
-  and records the opId; then `McpDeps.startPrerequisite` starts it. A prerequisite whose latest run failed, or that
+  and records the opId; then `McpDeps.startPrerequisite` starts it. An answer of `waiting: true`, a replayed one too, calls
+  `askedToHandOff`, since it asks for the handoff: that handoff's cause is `park`, not `unasked`. A prerequisite whose latest run failed, or that
   was cancelled (`dependencyWaits` `ended`), is still added, so the task starts again once the builder gets it
   landed, but raises no waits-on card and starts nothing: the queued run's Stuck stall attaches to the owner's open
   failure card (`stalls/sweep.ts`, `planAttach`), or with none open is the one card for that wait. Refusals are results (`waiting: false`,
@@ -101,9 +102,14 @@
   Only a Read card is matched: another kind of open card does not hold a prerequisite.
 - `propose` of a prerequisite compares open tasks and landed tasks of the lane's goal or issue (never waiting
   proposals: it needs a task to wait on), and a match answers that task's id with a note to call `wait_on_prerequisite`;
-  a prerequisite naming a `10db/lane/<id>` resolves to that branch's owner with no judge (`ownerNamedIn`). A task 10db
-  filed as a prerequisite (`autoFiledPrerequisiteOf` reads its first line) files no further prerequisite: its proposals
-  share one card on the chain's root, fold key `prerequisite-chain:<root>` (`prerequisiteRoot`, `joinProposalCard`).
+  a prerequisite naming a `10db/lane/<id>` resolves to that branch's owner with no judge (`ownerNamedIn`). Otherwise it
+  is filed with no card, whatever its size, kinds, batch ask, step count or `ProposalFiled` setting; only `needsFiles`
+  cards it, and an ask answered Not Now stays held
+  (`decisions/2026-12-06-a-lanes-prerequisite-is-filed-whatever-its-kinds.md`).
+- After the judge, every `new_task` asks `findTitleRepeat` (`title-repeat.ts`, no model call): the task's own waiting
+  proposals and the open tasks filed for it match at 0.65 title overlap, other open tasks and other lanes' waiting
+  proposals at 0.9, the last never for a prerequisite. A prerequisite that matches its own waiting card is filed and
+  the card closes as accepted (`closeCardAsFiled`).
 - `capabilityRefusalFor` (`tools.ts`) refuses a prerequisite `propose` (title and body), a `wait_on_prerequisite`
   (`why`) and a `report_blocked` (`reason`) whose own text asks for a review by another model, the full gate or the
   builder (`capability-gaps.ts` table, confirmed by `capability-judge.ts`; `report_blocked` only on the judge's
@@ -136,4 +142,8 @@
   `decisions/2026-12-06-a-run-never-waits-on-the-builder-for-the-judges-doubt.md`) or a question it assumed nothing for
   (`unassumedQuestionOf`) and refuses any other; the turn then ends with the run HELD on its branch
   (`runner/branch-hold.ts`).
+- A lane's choices do what they say (`laneChoices` in `tools.ts`). Outside a Workbench pass its own "Park this task"
+  becomes `PARK_TASK_OPTION`. A label saying it creates a prerequisite is refused unless the `prerequisite` field names
+  that option; a page can't use the field. The card keeps the field (`inbox/lane-prerequisite.ts`). Assumed, the task
+  is filed in the ask's write and the answer says to wait on it; picked by the builder, `assumptions/` files it.
 - `complete_step` findings (`decisions/2026-12-05-a-review-finding-is-blocking-or-not-and-later-blockers-name-their-cause.md`): a review role sends `findings` (`StepFinding`), and `findingsRefusal` (`packages/contracts/src/review-rounds.ts`) refuses a rejection with no blocker, an approval with one, and from round 2 a blocker naming none of `earlier`, `fromFix` and `newRisk`. Its `followUps` are stored as non-blocking findings; no task is filed, so there is no filing cap or reworded-follow-up matching (`word-overlap.ts` is what proposal and not-now matching still read).

@@ -1,6 +1,7 @@
 import {
   Answerer,
   AssumptionOutcome,
+  InvalidError,
   isParkChoice,
   isTerminal,
   RigorSource,
@@ -10,9 +11,12 @@ import {
   type InboxAnswer,
   type InboxItemDto,
   type RecordedAnswer,
+  type TaskDto,
+  type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
 import {
+  addPrerequisite,
   assumptionOfCard,
   getInboxItem,
   getTask,
@@ -27,6 +31,12 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
+import {
+  createLanePrerequisite,
+  lanePrerequisiteOf,
+  raisePrerequisiteCard,
+  type LanePrerequisite,
+} from '../inbox';
 import { quotedWords } from '../knowledge';
 
 // How an answer to a lane's question settles what the lane assumed: the assumed option kept, another
@@ -76,11 +86,70 @@ export function wordsLine(answer: AnswerWords): string | null {
   return `${who} words: ${quotedWords(text)}`;
 }
 
+/** The task the chosen option of `card` files, or null when it is not the option that files one. */
+function prerequisiteChosen(card: InboxItemDto, chosen: string): LanePrerequisite | null {
+  const spec = lanePrerequisiteOf(card.detail);
+  return spec !== null && norm(spec.option) === norm(chosen) ? spec : null;
+}
+
+function filePrerequisite(ctx: WriteContext, row: AssumptionDto, spec: LanePrerequisite): TaskDto {
+  return createLanePrerequisite(ctx, {
+    projectId: row.projectId,
+    laneTaskId: row.taskId,
+    workstreamId: row.workstreamId,
+    sessionId: null,
+    spec,
+  });
+}
+
+/**
+ * Does what an option that files a prerequisite says: files it and, while the asking task's run is open,
+ * makes it a dependency, so the run the answer requeues waits for it. Returns the task.
+ */
+function takePrerequisite(
+  ctx: WriteContext,
+  row: AssumptionDto,
+  spec: LanePrerequisite,
+  chosen: string,
+): TaskDto {
+  const task = filePrerequisite(ctx, row, spec);
+  const current = latestWorkstreamOf(ctx.tx, row.taskId);
+  const open = current !== undefined && !isTerminal(current.state);
+  if (open) {
+    try {
+      const { prerequisite, waits } = addPrerequisite(ctx, row.taskId, task.id);
+      if (waits)
+        raisePrerequisiteCard(ctx, {
+          projectId: row.projectId,
+          taskId: row.taskId,
+          prerequisiteId: prerequisite.id,
+          why: `you chose ${quotedWords(chosen, 300)}`,
+        });
+    } catch (error) {
+      if (!(error instanceof InvalidError)) throw error;
+      // The answer still stands: the task exists, and its thread says why nothing waits on it.
+      insertSystemNotice(
+        ctx,
+        row.taskId,
+        `This task does not wait for "${task.title}": ${error.message}.`,
+      );
+    }
+  }
+  // An override of an open run stays untold, so its next session redoes what depended on its choice.
+  const overrides = row.assumed !== null;
+  settleAssumption(ctx, row.id, {
+    outcome: overrides ? AssumptionOutcome.Overridden : AssumptionOutcome.Answered,
+    answer: chosen,
+    changeTaskId: overrides && open ? null : task.id,
+  });
+  return task;
+}
+
 /**
  * Files the task that changes a lane's work to match an answer that differs from what it assumed (or
  * answers a question nothing was assumed for), and settles the row with it. A source that failed gets
  * the task as a dependent, so the prerequisite card owns the wait; every other source lets the task
- * start through `startPendingChangeTasks`.
+ * start through `startPendingChangeTasks`. An answer that filed a prerequisite is already that task.
  */
 function fileChange(
   ctx: WriteContext,
@@ -89,6 +158,12 @@ function fileChange(
   chosen: string,
   wordsLine: string | null,
 ): void {
+  const spec = prerequisiteChosen(getInboxItem(ctx.tx, row.inboxId), chosen);
+  if (spec !== null) {
+    const { id } = filePrerequisite(ctx, row, spec);
+    settleAssumption(ctx, row.id, { outcome, answer: chosen, changeTaskId: id });
+    return;
+  }
   const run = latestWorkstreamOf(ctx.tx, row.taskId) ?? getWorkstreamRow(ctx.tx, row.workstreamId);
   const source = getTask(ctx.tx, row.taskId);
   // Everything the lane wrote (question, options, the undo) is quoted data: a task another lane runs
@@ -125,14 +200,16 @@ function fileChange(
 
 /**
  * Settles the assumption of the card `item` was just answered on, in the write that recorded the answer.
- * Returns `afterFiled` to run after commit when a change task was filed, so it can be started; null
- * otherwise, and for a card with no assumption (raised before assumptions existed).
+ * Returns what to run after commit: `afterFiled` when a change task was filed, so it can be started, or
+ * `startPrerequisite` of the task a chosen option filed; null otherwise, and for a card with no
+ * assumption (raised before assumptions existed).
  */
 export function applyAssumptionAnswer(
   ctx: WriteContext,
   item: InboxItemDto,
   answer: InboxAnswer,
   afterFiled: () => void = () => undefined,
+  startPrerequisite: (taskId: TaskId) => void = () => undefined,
 ): (() => void) | null {
   const row = assumptionOfCard(ctx.tx, item.id);
   if (row?.outcome !== AssumptionOutcome.Open) return null;
@@ -163,6 +240,14 @@ export function applyAssumptionAnswer(
       )}. Nothing was changed.`,
     );
     return null;
+  }
+  const spec = prerequisiteChosen(item, chosen);
+  // Assumed, the task was filed when the lane asked.
+  if (spec !== null && (row.assumed === null || norm(row.assumed) !== norm(chosen))) {
+    const { id } = takePrerequisite(ctx, row, spec, chosen);
+    return () => {
+      startPrerequisite(id);
+    };
   }
   if (row.assumed === null) {
     // Nothing was assumed: the answer reaches a held run through its card, and one that ended without
