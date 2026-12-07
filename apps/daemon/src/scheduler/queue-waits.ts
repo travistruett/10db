@@ -381,7 +381,7 @@ export const queueWait = {
     const line =
       dep.ended === null
         ? dep.landing
-          ? dep.landingBatchId === ownBatch
+          ? dep.landingBatchId === ownBatch || dep.waitsForThis
             ? `for ${dep.title}'s copy to land, which waits for this task`
             : `for ${dep.title}'s copy to land`
           : dep.merge === 'ship'

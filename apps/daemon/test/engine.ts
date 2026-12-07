@@ -120,7 +120,7 @@ import {
 } from '../src/stakeholders';
 import type { SlackClient } from '../src/slack';
 import { createInboxService, createParkAnswers, type InboxService } from '../src/inbox';
-import { droppingWrite } from '../src/daemon/release-dependents';
+import { droppingEdgeWrite, droppingWrite } from '../src/daemon/release-dependents';
 import { createStallCardAnswers } from '../src/stalls';
 import { silentLogger } from '../src/log';
 import { protectedPaths } from '../src/guard';
@@ -438,6 +438,11 @@ export async function createTestEngine(
     dropPrerequisite: (id) => {
       state.write((ctx) => {
         droppingWrite(ctx, id);
+      });
+    },
+    dropDependency: (taskId, dependsOnId) => {
+      state.write((ctx) => {
+        droppingEdgeWrite(ctx, taskId, dependsOnId);
       });
     },
     startPrerequisite: () => undefined,

@@ -973,6 +973,15 @@ export function dependenciesDone(db: DbReader, taskId: TaskId): boolean {
  */
 export type PrerequisiteEnd = 'failed' | 'cancelled' | 'unmerged';
 
+/** The step of a wait cycle that can be taken out: `taskId`, whose run is `runId`, depends on `dependsOnId`. */
+export interface WaitCycle {
+  readonly taskId: TaskId;
+  readonly taskTitle: string;
+  readonly dependsOnId: TaskId;
+  readonly dependsOnTitle: string;
+  readonly runId: WorkstreamId;
+}
+
 /** A dependency that is not done yet, and why: the shape `dependencyWaits` answers. */
 export interface DependencyWait {
   readonly taskId: TaskId;
@@ -987,10 +996,15 @@ export interface DependencyWait {
    */
   readonly merge: 'ship' | 'merge' | null;
   /**
-   * The batch it waits to ship can't ship until this task is done: one of that batch's unfinished members
-   * waits on this task, directly or through other tasks. The wait never ends by itself.
+   * The batch it waits to ship or land can't until this task is done, so the wait never ends by itself:
+   * `cycle` is set.
    */
   readonly waitsForThis: boolean;
+  /**
+   * The way back from that batch to this task (`batchCycle`). Set on one queued task of each knot of
+   * tasks that wait for each other, so the knot is reported once.
+   */
+  readonly cycle: WaitCycle | null;
   /** The dependency can't finish by itself, and why (`PrerequisiteEnd`). */
   readonly ended: PrerequisiteEnd | null;
   /** Its latest run, when that run failed. */
@@ -1011,14 +1025,11 @@ export function dependencyWaits(db: DbReader, taskId: TaskId): DependencyWait[] 
     .where(eq(schema.taskDeps.taskId, taskId))
     .all();
   if (deps.length === 0) return [];
-  const ownBatchId =
-    db
-      .select({ batchId: schema.workstreams.batchId })
-      .from(schema.workstreams)
-      .where(eq(schema.workstreams.taskId, taskId))
-      .orderBy(desc(schema.workstreams.createdAt), desc(schema.workstreams.id))
-      .limit(1)
-      .get()?.batchId ?? null;
+  const ownBatchId = latestRun(db, taskId)?.batchId ?? null;
+  const behind = (batchId: BatchId) => {
+    const cycle = batchCycle(db, batchId, taskId);
+    return { cycle, waitsForThis: cycle !== null };
+  };
   return deps.flatMap(({ id, status, title }): DependencyWait[] => {
     const base = {
       taskId: id,
@@ -1027,6 +1038,7 @@ export function dependencyWaits(db: DbReader, taskId: TaskId): DependencyWait[] 
       landingBatchId: null,
       merge: null,
       waitsForThis: false,
+      cycle: null,
       failedRunId: null,
       heldOn: null,
       heldRunId: null,
@@ -1038,16 +1050,17 @@ export function dependencyWaits(db: DbReader, taskId: TaskId): DependencyWait[] 
         case 'landed':
           return [];
         case 'landing':
-          return [{ ...base, landing: true, landingBatchId: left.batchId, ended: null }];
-        case 'ship':
           return [
             {
               ...base,
-              merge: 'ship',
-              waitsForThis: batchWaitsOn(db, left.batchId, taskId),
+              ...behind(left.batchId),
+              landing: true,
+              landingBatchId: left.batchId,
               ended: null,
             },
           ];
+        case 'ship':
+          return [{ ...base, ...behind(left.batchId), merge: 'ship', ended: null }];
         case 'merge':
           return [{ ...base, merge: 'merge', ended: null }];
         case 'unmerged':
@@ -1148,12 +1161,27 @@ function doneWorkLeft(
   return doneWorkLeftOf(latest, dependentBatchId);
 }
 
+/** One task waiting for another to finish, in the graph `batchCycle` walks. */
+interface WaitStep {
+  readonly to: TaskId;
+  /** The dependency of the waiting task that makes it wait for `to`. */
+  readonly dependsOnId: TaskId;
+  /** `to` is an unfinished member of the batch that holds that dependency's finished work. */
+  readonly throughBatch: boolean;
+}
+
 /**
- * Whether an unfinished member of the batch waits on the task, directly or through other tasks. A batch
- * ships only once every member has settled, so a task that waits for that batch to ship while such a
- * member waits on it waits for itself.
+ * The run states that stay put while a dependency is not done. A run in any other state is moving, or
+ * over, and what its task depends on holds nothing up.
  */
-function batchWaitsOn(db: DbReader, batchId: BatchId, taskId: TaskId): boolean {
+const STANDS_ON_DEPENDENCIES: ReadonlySet<WorkstreamState> = new Set([
+  WorkstreamState.Queued,
+  WorkstreamState.Held,
+  WorkstreamState.PausedLimit,
+]);
+
+/** The tasks whose latest run in the batch is not over, in task id order. */
+function unfinishedMembers(db: DbReader, batchId: BatchId): TaskId[] {
   const members = new Map<TaskId, WorkstreamState>();
   for (const run of db
     .select({ taskId: schema.workstreams.taskId, state: schema.workstreams.state })
@@ -1162,20 +1190,114 @@ function batchWaitsOn(db: DbReader, batchId: BatchId, taskId: TaskId): boolean {
     .orderBy(asc(schema.workstreams.createdAt), asc(schema.workstreams.id))
     .all())
     members.set(run.taskId, run.state);
-  const waiting = [...members].filter(([, state]) => !isTerminal(state)).map(([id]) => id);
-  if (waiting.length === 0) return false;
-  const reached = db.all(sql`
-    WITH RECURSIVE reach(id) AS (
-      SELECT depends_on_id FROM task_deps WHERE task_id IN (${sql.join(
-        waiting.map((id) => sql`${id}`),
-        sql`, `,
-      )})
-      UNION
-      SELECT task_deps.depends_on_id FROM task_deps JOIN reach ON task_deps.task_id = reach.id
-    )
-    SELECT id FROM reach WHERE id = ${taskId} LIMIT 1
-  `);
-  return reached.length > 0;
+  return [...members]
+    .filter(([, state]) => !isTerminal(state))
+    .map(([id]) => id)
+    .sort();
+}
+
+/**
+ * What the task waits for before it can finish: each open dependency, and for a finished one whose work
+ * still sits in a batch that has not shipped or landed, the members that batch waits for.
+ */
+function waitSteps(db: DbReader, taskId: TaskId): WaitStep[] {
+  const task = db
+    .select({ status: schema.tasks.status })
+    .from(schema.tasks)
+    .where(eq(schema.tasks.id, taskId))
+    .get();
+  if (task?.status !== TaskStatus.Open) return [];
+  const run = latestRun(db, taskId);
+  if (run !== undefined && !STANDS_ON_DEPENDENCIES.has(run.state)) return [];
+  return db
+    .select({ id: schema.tasks.id, status: schema.tasks.status })
+    .from(schema.taskDeps)
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.taskDeps.dependsOnId))
+    .where(eq(schema.taskDeps.taskId, taskId))
+    .orderBy(asc(schema.tasks.id))
+    .all()
+    .flatMap(({ id, status }): WaitStep[] => {
+      if (status === TaskStatus.Open) return [{ to: id, dependsOnId: id, throughBatch: false }];
+      if (status !== TaskStatus.Done) return [];
+      const left = doneWorkLeft(db, id, run?.batchId ?? null);
+      if (left.kind !== 'ship' && left.kind !== 'landing') return [];
+      return unfinishedMembers(db, left.batchId).map((to) => ({
+        to,
+        dependsOnId: id,
+        throughBatch: true,
+      }));
+    });
+}
+
+/**
+ * The way back to a queued task from a batch it waits to ship or land. A batch does so only once every
+ * member has settled, so when one of its unfinished members waits for the task, directly or through
+ * other tasks and batches, the task waits for itself. The answer is the member nearest the task and the
+ * dependency of it that leads there. Null when there is no way back, and also when another queued task
+ * of the same knot (the tasks that wait for each other) has the lower id and waits through a batch: that
+ * one answers for the knot.
+ */
+function batchCycle(db: DbReader, batchId: BatchId, taskId: TaskId): WaitCycle | null {
+  if (latestRun(db, taskId)?.state !== WorkstreamState.Queued) return null;
+  const members = unfinishedMembers(db, batchId);
+  if (members.length === 0) return null;
+
+  const steps = new Map<TaskId, WaitStep[]>();
+  const found = [taskId];
+  for (let id = found.pop(); id !== undefined; id = found.pop()) {
+    if (steps.has(id)) continue;
+    const next = waitSteps(db, id);
+    steps.set(id, next);
+    found.push(...next.map((step) => step.to));
+  }
+
+  // How many steps each task is from `taskId`. Those with a number are its knot: all were reached from it.
+  const distance = new Map<TaskId, number>([[taskId, 0]]);
+  for (let reached = 1, grew = true; grew; reached++) {
+    grew = false;
+    for (const [id, next] of steps)
+      if (!distance.has(id) && next.some((step) => distance.get(step.to) === reached - 1)) {
+        distance.set(id, reached);
+        grew = true;
+      }
+  }
+
+  const [nearest] = members
+    .flatMap((id) => {
+      const away = distance.get(id);
+      return away === undefined ? [] : [{ id, away }];
+    })
+    .sort((a, b) => a.away - b.away);
+  if (nearest === undefined) return null;
+  const answersEarlier = [...distance.keys()].some(
+    (id) =>
+      id < taskId &&
+      latestRun(db, id)?.state === WorkstreamState.Queued &&
+      steps.get(id)?.some((step) => step.throughBatch && distance.has(step.to)),
+  );
+  if (answersEarlier) return null;
+
+  const step = steps.get(nearest.id)?.find((s) => distance.get(s.to) === nearest.away - 1);
+  const run = latestRun(db, nearest.id);
+  if (step === undefined || run === undefined) return null;
+  return {
+    taskId: nearest.id,
+    taskTitle: titleOf(db, nearest.id),
+    dependsOnId: step.dependsOnId,
+    dependsOnTitle: titleOf(db, step.dependsOnId),
+    runId: run.id,
+  };
+}
+
+/** The title alone: `getTask` reads the task's dependency waits, which would walk the graph again. */
+function titleOf(db: DbReader, taskId: TaskId): string {
+  const row = db
+    .select({ title: schema.tasks.title })
+    .from(schema.tasks)
+    .where(eq(schema.tasks.id, taskId))
+    .get();
+  if (row === undefined) throw new NotFoundError('task', taskId);
+  return row.title;
 }
 
 /** Whether the task's latest run failed but shipped anyway, and its pull request has merged. */
@@ -2005,6 +2127,7 @@ function latestRun(db: DbReader, taskId: TaskId) {
       state: schema.workstreams.state,
       nextAction: schema.workstreams.nextAction,
       laneBranch: schema.workstreams.laneBranch,
+      batchId: schema.workstreams.batchId,
     })
     .from(schema.workstreams)
     .where(eq(schema.workstreams.taskId, taskId))

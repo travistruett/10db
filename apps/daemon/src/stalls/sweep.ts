@@ -1,6 +1,7 @@
 import {
   BatchState,
   DecisionRule,
+  QueueWaitKind,
   WorkstreamState,
   type BatchId,
   type InboxItemId,
@@ -248,7 +249,11 @@ export function createStallSweep(deps: {
         if (run.batchId !== null) unknown.add(batchStallKey(run.batchId));
         continue;
       }
-      queued.push({ run, title: run.taskTitle, wait });
+      const cycle =
+        wait.kind === QueueWaitKind.Dependency && wait.endless
+          ? (dependencyWaits(db, run.taskId).find((w) => w.cycle !== null)?.cycle ?? null)
+          : null;
+      queued.push({ run, title: run.taskTitle, wait, cycle });
     }
     // A run waiting on a failed task whose failure card is open is listed on that card, and raises no
     // Stuck card of its own, nor feeds a batch's. What waits is read from the store: a restart, or a wait
