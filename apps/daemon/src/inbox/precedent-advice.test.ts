@@ -49,6 +49,17 @@ describe('the advice on a kind of command offered as a standing approval', () =>
     expect(precedentAdvice(candidate({ programKey, scope })).advice.choice).toBe(choice);
   });
 
+  it('keeps skipping a kind stopped at a limit, and says so first', () => {
+    expect(
+      precedentAdvice(candidate({ stoppedAtLimit: ['Reading Secrets', 'Sending Data Out'] }))
+        .advice,
+    ).toEqual({
+      choice: PrecedentChoice.KeepSkipping,
+      reason:
+        "10db stopped a call like this at Reading Secrets, Sending Data Out in the last 30 days. It runs only in the task's own copy, so what it changes stays out of your folder. The judge skipped it 2 times in 7 runs.",
+    });
+  });
+
   it('gives where it runs, the skips and the top worry as the reason', () => {
     expect(
       precedentAdvice(candidate({ topWorry: { limit: LimitName.ReadsSecrets, p: 0.462 } })).advice

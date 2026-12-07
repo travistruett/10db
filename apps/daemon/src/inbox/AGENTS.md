@@ -110,7 +110,7 @@
   before it writes, so a slow refresh never re-offers an answered kind. Run and Make Routine
   (`delivery/skipped-card.ts`) is offered only when every skip is a keyed doubt. Nothing here writes a trust grant
   (`trust/AGENTS.md`). `precedent-advice.ts` recommends by fixed rules, no model call: Approve only a kind whose calls
-  all ran in copies and whose program is not Docker or Podman; its reason says where it runs, the skips and the
+  all ran in copies, whose program is not Docker or Podman and with no limit stop; its reason says the stop, where it runs, the skips and the
   judge's top worry. It never reads what a target runs.
 - Uses and conflicts (`hook-judge.ts`) count only a fresh verdict, never a cached one. An allow by precedent adds
   a use; a limit with `precedentConflict` adds a conflict, and at `PRECEDENT_CONFLICTS_MAX` (3) the row is paused

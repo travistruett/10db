@@ -7,8 +7,8 @@ import {
 import { LIMITS } from '../trust';
 
 // What a kind of command does, in plain words, and the answer 10db recommends for it, by fixed rules from facts
-// 10db already holds, so every account reads the same: a kind that runs only in tasks' own copies and reaches no
-// container is recommended Approve, any other Keep Skipping. It only words the card: nothing here lets a call run,
+// 10db already holds, so every account reads the same: a kind that runs only in tasks' own copies, reaches no
+// container and had no call stopped at a hard limit lately is recommended Approve, any other Keep Skipping. It only words the card: nothing here lets a call run,
 // and the judge still holds every call to the hard limits.
 
 /** Words of a task's or script's name, read in this order: one name holding several takes the first. */
@@ -181,11 +181,16 @@ export function precedentAdvice(
     : inCopy
       ? "It runs only in the task's own copy, so what it changes stays out of your folder."
       : 'It also runs in your project folder, where a change stays.';
+  const stopped = c.stoppedAtLimit.length > 0;
+  const stop = stopped
+    ? `10db stopped a call like this at ${c.stoppedAtLimit.join(', ')} in the last 30 days. `
+    : '';
   return {
     does: container ? containerDoes(c) : `${doesOf(c.programKey)} in ${place}.`,
     advice: {
-      choice: inCopy && !container ? PrecedentChoice.Approve : PrecedentChoice.KeepSkipping,
-      reason: `${where} ${judged(c)}`,
+      choice:
+        inCopy && !container && !stopped ? PrecedentChoice.Approve : PrecedentChoice.KeepSkipping,
+      reason: `${stop}${where} ${judged(c)}`,
     },
   };
 }
