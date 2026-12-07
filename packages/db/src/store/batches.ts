@@ -419,16 +419,19 @@ export function insertBatch(
     updatedAt: ctx.now,
   };
   ctx.tx.insert(schema.batches).values(row).run();
-  // A pull-request worktree is a separate copy too: its commands run under its own copy id and name.
-  // A local copy's journal and a pass carry their own.
+  // A pull-request worktree is a separate copy only in a project that set a Teardown Command: one
+  // whose commands make a copy's own databases and drop them. Elsewhere its commands act on the
+  // builder's stack, so it has no copy id and the judge is told nothing of a copy. A local copy's
+  // journal and a pass carry their own.
   if (input.worktreePath !== undefined && input.pass === undefined) {
     const project = getProject(ctx.tx, input.projectId);
-    if (project.delivery === Delivery.PullRequest)
+    const teardown = project.copyTeardownCommand?.trim() ?? '';
+    if (project.delivery === Delivery.PullRequest && teardown !== '')
       insertPullRequestCopy(ctx, {
         batchId: row.id,
         projectId: row.projectId,
         title: row.title,
-        teardownCommand: project.copyTeardownCommand ?? '',
+        teardownCommand: teardown,
       });
   }
   emitBatch(ctx, row.id, { from: null, to: row.state, reason: null });

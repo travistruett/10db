@@ -348,7 +348,7 @@ export async function cutWorktree(
       ownsBranch: fix === null,
       // Keeps the commit the copy's databases are made by reachable until the copy is retired; a
       // cut made again overwrites it.
-      keepTeardownRef: local,
+      keepTeardownRef: local || prCopy,
       signal,
       made,
       afterAdd: () => {

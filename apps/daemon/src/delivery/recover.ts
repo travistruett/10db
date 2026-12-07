@@ -329,13 +329,19 @@ export async function recoverBatches(deps: {
       }
       if (getBatch(db, batch.id).worktreePath !== null) continue;
       report.retired.push(batch.id);
-      if (getPullRequestCopy(db, batch.id)?.retiredAt === null)
-        await finishCopyRetirement(deps.worktrees.ctx, batch.id);
+      // One copy that can't be marked retired is tried again at the next start; the rest go on.
+      try {
+        if (getPullRequestCopy(db, batch.id)?.retiredAt === null)
+          await finishCopyRetirement(deps.worktrees.ctx, batch.id, new AbortController().signal);
+      } catch (error) {
+        deps.logger.warn({ batchId: batch.id, err: message(error) }, 'copy not retired');
+      }
     }
 
     // 5a. Finished copies not yet retired, local and pull-request ones: the retirement (a landed copy's
-    // migrate command, then its teardown, both of which may run long) is queued after the sweeps below, so startup never waits on
-    // it, shutdown stops it, and no sweep takes its scratch worktree for an orphan.
+    // migrate command, then its teardown, both of which may run long) is queued after the sweeps
+    // below, so startup never waits on it, shutdown stops it, and no sweep takes its scratch worktree
+    // for an orphan.
     try {
       for (const copy of listOpenLocalCopies(db)) {
         const batch = getBatch(db, copy.batchId);

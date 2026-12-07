@@ -134,12 +134,12 @@ export function createWorktreeCardAnswers(
         const path = getBatch(ctx.state.db, offer.batchId).worktreePath;
         if (path === null) return;
         const batch = getBatch(ctx.state.db, offer.batchId);
-        ctx.jobs.run(jobKey(batch, JobQueue.Ship), async () => {
+        ctx.jobs.run(jobKey(batch, JobQueue.Ship), async (signal) => {
           try {
             await retireWorktree(ctx, offer.batchId, true);
-            // A copy's retirement ends with its ref and its row, which only `retireCopy` writes; its
-            // teardown ran before its worktree was kept.
-            await finishCopyRetirement(ctx, offer.batchId);
+            // A copy's retirement ends with its ref and its row, which only `retireCopy` writes; a
+            // pull-request copy's teardown runs again first, as a catch-up may have made its databases.
+            await finishCopyRetirement(ctx, offer.batchId, signal);
             const pass = passOfBatch(ctx.state.db, offer.batchId);
             if (pass !== undefined) await finishPassRetirement(ctx, pass.id);
           } catch (error) {
