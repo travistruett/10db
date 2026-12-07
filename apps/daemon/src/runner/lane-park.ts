@@ -33,6 +33,7 @@ import {
   settleOffBaseCard,
 } from '../inbox';
 import { recordTaken } from '../mcp';
+import { pinKeptRef } from '../pass';
 import { withoutStartDirt } from './start-dirt';
 
 export type ParkContext = Pick<DeliveryContext, 'state' | 'folderHold' | 'git' | 'jobs' | 'logger'>;
@@ -411,6 +412,9 @@ export async function recordKeptWork(
     await git.keepRef(checkout, ref, existing.keptSha);
     extra.push(`Earlier kept work that the new work does not contain is at ${ref}.`);
   }
+  // The record's commit is at the task's saved-work ref, as a take-out's is: a put-back narrows it there
+  // and a later take-out makes its commit on it.
+  await pinKeptRef(git, checkout, row.taskId, keptSha);
   const claims = new Map<string, { kind: ClaimKind; name: string }>();
   for (const c of [...(existing?.claims ?? []), ...owningClaimsOf(db, row, paths)])
     claims.set(`${c.kind}:${c.name}`, { kind: c.kind, name: c.name });
