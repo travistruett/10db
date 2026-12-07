@@ -57,7 +57,7 @@ const OFF_OWN_ROW = 'Remove a watchpoint of this project to stop watching it.';
 export function WatchpointsSection({ project }: { readonly project: ProjectDto }) {
   const yours = useYourWatchpoints();
   const here = useProjectWatchpoints(project.id);
-  const costs = useWatchpointCost().data;
+  const costs = useWatchpointCost(project.id).data;
   const countFor = coverageLookup(useWatchpointCoverage(project.id));
   const added = useJustAdded();
   const set = useSetProjectWatchpoints(project.id);
@@ -199,7 +199,7 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
             addedKey={added.key}
             pending={set.isPending}
             offWhere={project.name}
-            cardsTitle="Cards, 14 Days (all projects)"
+            cardsTitle="Cards, 14 Days"
             onOpen={(key) => {
               const row = rows.find((r) => r.key === key);
               if (row !== undefined) edit.request(row);
@@ -220,7 +220,7 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
           coverage={opened === null ? undefined : countFor(opened.key)}
           takenKeys={taken}
           saving={set.isPending}
-          problem={edit.problem}
+          problem={removing === null ? edit.problem : null}
           onDirty={edit.setDirty}
           onSave={saveFromDrawer}
           offUnavailable={

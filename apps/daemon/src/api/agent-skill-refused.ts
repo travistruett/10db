@@ -112,7 +112,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /projects/:projectId/watchpoints',
   'PUT /projects/:projectId/watchpoints',
   'GET /projects/:projectId/watchpoints/coverage',
-  'GET /projects/:projectId/watchpoints/stats',
+  'GET /projects/:projectId/watchpoints/cost',
   'GET /settings/watchpoints',
   'PUT /settings/watchpoints',
   'GET /settings/watchpoints/coverage',

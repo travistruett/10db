@@ -3365,8 +3365,8 @@ export function createApp(deps: ApiDeps) {
     .get('/projects/:projectId/watchpoints/coverage', async (c) =>
       c.json(await deps.services.watchpointCoverage(ProjectId.parse(c.req.param('projectId')))),
     )
-    .get('/projects/:projectId/watchpoints/stats', (c) =>
-      c.json(deps.services.watchpointStats(ProjectId.parse(c.req.param('projectId')))),
+    .get('/projects/:projectId/watchpoints/cost', (c) =>
+      c.json(deps.services.watchpointCost(ProjectId.parse(c.req.param('projectId')))),
     )
     .get('/workstreams/:id/watchpoint-hits', (c) =>
       c.json(deps.services.watchpointHits(WorkstreamId.parse(c.req.param('id')))),
@@ -3527,7 +3527,7 @@ export function createApp(deps: ApiDeps) {
       (c) => c.json(deps.services.setOffsiteBackup(c.req.valid('json').folder)),
     )
     .get('/settings/watchpoints', (c) => c.json(deps.services.yourWatchpoints()))
-    .get('/settings/watchpoints/cost', (c) => c.json(deps.services.watchpointCost()))
+    .get('/settings/watchpoints/cost', (c) => c.json(deps.services.watchpointCost(null)))
     .get('/settings/watchpoints/coverage', async (c) =>
       c.json(await deps.services.yourWatchpointCoverage()),
     )
