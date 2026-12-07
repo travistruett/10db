@@ -26,6 +26,7 @@ import {
 } from 'drizzle-orm';
 import { z } from 'zod';
 import * as schema from '../schema';
+import { runInCopy } from './batch-copies';
 import type { DbReader, WriteContext } from './store';
 
 export interface JudgeCallInput {
@@ -189,12 +190,11 @@ export function listUnclearLimitCalls(
       probabilities: schema.judgeCalls.probabilities,
       workstreamId: schema.workstreams.id,
       taskId: schema.workstreams.taskId,
-      copy: schema.localCopies.batchId,
+      inCopy: runInCopy(db),
       createdAt: schema.judgeCalls.createdAt,
     })
     .from(schema.judgeCalls)
     .innerJoin(schema.workstreams, eq(schema.workstreams.id, schema.judgeCalls.workstreamId))
-    .leftJoin(schema.localCopies, eq(schema.localCopies.batchId, schema.workstreams.batchId))
     .where(
       and(
         eq(schema.workstreams.projectId, projectId),
@@ -217,7 +217,7 @@ export function listUnclearLimitCalls(
               probabilities: row.probabilities,
               workstreamId: row.workstreamId,
               taskId: row.taskId,
-              inCopy: row.copy !== null,
+              inCopy: row.inCopy,
               createdAt: row.createdAt,
             },
           ],
