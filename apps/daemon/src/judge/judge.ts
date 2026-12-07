@@ -463,16 +463,17 @@ export function createJudge(deps: JudgeDeps): JudgeService {
   }
 
   /**
-   * How long to wait before another try of a failed one, the `tries`th: none after a timeout, the provider's
-   * Retry-After or a doubling backoff after a transient error; null when another try would fail the same way or
-   * the provider asked for longer than `RETRY_AFTER_MAX_MS`.
+   * How long to wait before another try of a failed one, the `tries`th: none after a timeout; after a transient
+   * error, for a call with its own `retry` only, the provider's Retry-After or a doubling backoff. Null when
+   * another try would fail the same way or the provider asked for longer than `RETRY_AFTER_MAX_MS`.
    */
   function retryWait(
     failed: { readonly reason: string; readonly transient?: Transient },
     tries: number,
+    retries: boolean,
   ): number | null {
     if (failed.reason === 'timeout') return 0;
-    if (failed.reason !== 'error' || failed.transient === undefined) return null;
+    if (!retries || failed.reason !== 'error' || failed.transient === undefined) return null;
     const asked = failed.transient.retryAfterMs;
     if (asked === null) return RETRY_BACKOFF_MS * 2 ** (tries - 1);
     return asked > RETRY_AFTER_MAX_MS ? null : asked;
@@ -747,9 +748,10 @@ export function createJudge(deps: JudgeDeps): JudgeService {
       const leftMs = (): number =>
         deadline === null ? tryMs : Math.min(tryMs, deadline - deps.clock.now().getTime());
       let result = await attempt(model, config.accountId, req, leftMs(), send);
-      // A slow answer and an error that may clear are tried again; any other would fail the same way.
+      // A slow answer is tried again, and an error that may clear when the call has its own `retry`; any other
+      // would fail the same way.
       while (result.kind === 'fallback' && attempts < maxAttempts && req.signal?.aborted !== true) {
-        const waitMs = retryWait(result, attempts);
+        const waitMs = retryWait(result, attempts, req.retry !== undefined);
         if (waitMs === null) break;
         if (deadline !== null && deadline - deps.clock.now().getTime() - waitMs < RETRY_MIN_TRY_MS)
           break;

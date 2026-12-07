@@ -1,4 +1,4 @@
-# The judge tries a rate limit, a server error or a dropped connection again, and the second opinion makes three tries
+# The second opinion tries a rate limit, a server error or a dropped connection again, up to three tries
 
 - **Date:** 2026-12-06
 - **Amends:** `decisions/2026-11-25-an-unattended-judge-call-waits-longer-and-retries-once.md`
@@ -8,8 +8,7 @@
 - An error that may clear on its own is transient (`JudgeTransientError`, `judge/transient.ts`): HTTP 408, 429 or
   5xx from OpenRouter, Anthropic's API or Bedrock, or a connection that dropped before an answer. Any other error,
   a missing key and a stopped call are tried again by nothing, as before.
-- A call that may be tried again (an unattended one, and the second opinion) tries a transient error again as it
-  tries a timeout. It waits first: the provider's Retry-After when it sends one, up to 10 s (a longer one ends the
+- The second opinion tries a transient error again as it tries a timeout. It waits first: the provider's Retry-After when it sends one, up to 10 s (a longer one ends the
   tries), else 1 s, doubled each try. The wait is on the injected clock, and a cancel or a shutdown ends it.
 - The second opinion on limits makes up to 3 tries (`SECOND_OPINION_ATTEMPTS`), all within the 20 s it had for its
   one try (`SECOND_OPINION_TIMEOUT_MS`, now a deadline the tries share; a try is not started with under 1 s left).
@@ -20,6 +19,10 @@
 - The same on every account decisions run on: OpenRouter, an Anthropic API key and Bedrock raise the same transient
   error, and the tries depend on who waits, never on the provider. A lane on Claude through 10db's judge and a
   Codex lane meet the same second opinion; a Claude lane on auto mode has none.
+
+- A lane's first judge call keeps its tries as they were: a timeout once more, an error not at all. A first judge
+  that fails falls to the rules at once, as the lane's tests and the outage watch expect; only the second opinion,
+  which nothing else backs, waits out a rate limit.
 
 ## Why
 
