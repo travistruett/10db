@@ -65,13 +65,15 @@ export function RadarHome({
     field.current?.focus();
     dropIdeaBox();
   }, []);
-  // New Topic and Ideas follow this page's project picker: one project picked is that project, All projects is all
-  // of them, and several picked fall back to the rail's.
+  // New Topic and Ideas follow this page's project picker: All projects is all of them, else the rail's project when
+  // it is among the picks, else the first pick.
   const picks = checked.filter((value) => value !== ALL_PROJECTS);
-  const onlyPick = picks.length === 1 ? projects.find((p) => p.id === picks[0]) : undefined;
+  const pickedProjects = projects.filter((p) => picks.includes(p.id));
   const newTopicProject: ProjectId | null = checked.includes(ALL_PROJECTS)
     ? null
-    : (onlyPick?.id ?? railProject);
+    : (pickedProjects.find((p) => p.id === railProject)?.id ??
+      pickedProjects[0]?.id ??
+      railProject);
   const all = runs.data ?? [];
   const loaded = runs.data !== undefined && topics !== undefined;
   return (
@@ -133,7 +135,8 @@ export function RadarHome({
           const project = picked.project ?? (checked.length === 1 ? checked[0] : undefined);
           const name = projects.find((p) => p.id === project)?.name ?? 'your project';
           setText(ideaQuestion(picked, name));
-          if (picked.project !== null) setChecked([picked.project]);
+          if (picked.project !== null && !checked.includes(picked.project))
+            setChecked([picked.project]);
           field.current?.focus();
         }}
         opened={creating}
