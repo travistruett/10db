@@ -905,7 +905,7 @@ describe('Ship anyway, Retry and Abandon', () => {
     expect(getBatch(h.store.db, batch.id).state).toBe('SHIPPED');
   });
 
-  it('refuses to abandon while a lane runs, then cancels the waiting work, releases its claims and keeps the branch', async () => {
+  it('refuses to abandon while a lane runs, then cancels the waiting work, releases its claims and keeps the branch tip at its abandoned ref', async () => {
     h = createDeliveryHarness();
     const { batch, workstreams } = await openBatch('Greetings', 'Alpha', 'Beta');
     const [alpha, beta] = workstreams;
@@ -929,10 +929,13 @@ describe('Ship anyway, Retry and Abandon', () => {
     expect(getWorkstream(h.store.db, alpha.id).state).toBe('DONE');
     expect(activeClaims(h.store.db, beta.id)).toEqual([]);
     expect(h.git$('branch', '--list', batch.branch ?? '')).toContain(batch.branch ?? '');
-    // The builder just asked for this: no "abandoned" card, only the offer to delete the branch.
+    // The builder just asked for this: no card, and the branch goes only once its tip is kept.
     expect(h.cards()).toEqual([]);
+    const tip = h.git$('rev-parse', batch.branch ?? '');
     await h.jobs.idle();
-    expect(h.only(h.cards()).title).toContain(`Delete ${batch.branch ?? ''}?`);
+    expect(h.cards()).toEqual([]);
+    expect(h.git$('branch', '--list', batch.branch ?? '')).toBe('');
+    expect(h.git$('rev-parse', `refs/10db/abandoned/${batch.id}`)).toBe(tip);
     expect(getBatch(h.store.db, batch.id).state).toBe('ABANDONED');
   });
 
