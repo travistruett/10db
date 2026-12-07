@@ -10,10 +10,11 @@ import { laneBranchName } from './branch-name';
 export const LANDED_LANE_REF_PREFIX = 'refs/10db/landed/';
 
 /**
- * Where the tip of a branch whose work ended without landing is kept before the branch goes: a
- * cancelled run's lane branch, or a failed one's once its task is closed, by run id, and an abandoned
- * batch's branch, by batch id. It keeps the commits from git's gc, and `git branch kept/<name>
- * <ref>` brings the branch back under a name no sweep deletes.
+ * Where the tip of a branch holding work that did not land is kept before the branch goes: a
+ * cancelled run's lane branch, or a failed one's once its task is closed, by run id, and, by batch
+ * id, an abandoned batch's branch or a merged one's holding commits its pull request did not carry.
+ * It keeps the commits from git's gc, and `git branch kept/<name> <ref>` brings the branch back under
+ * a name no sweep deletes.
  */
 export const ABANDONED_REF_PREFIX = 'refs/10db/abandoned/';
 
