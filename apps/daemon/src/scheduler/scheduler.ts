@@ -230,6 +230,8 @@ export interface SchedulerOptions {
    */
   readonly ceiling?: Pick<AutoCeiling, 'reached'> &
     Pick<AutoCeilingCards, 'raise' | 'closeEarlierDays'>;
+  /** Runs after each tick's launches, so a lane it finds free has nothing queued for it. */
+  readonly pull?: () => void;
 }
 
 export interface Scheduler {
@@ -1362,7 +1364,13 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       if (halted) return 0;
       return measureWork(WorkKind.Timer, TICK_UNIT, () => {
         reportRestored(snapshot);
-        return launchQueued(snapshot);
+        const launched = launchQueued(snapshot);
+        try {
+          opts.pull?.();
+        } catch (error) {
+          logTickError(error);
+        }
+        return launched;
       });
     });
     chain = run.catch(() => undefined);

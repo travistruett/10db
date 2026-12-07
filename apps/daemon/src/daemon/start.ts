@@ -410,6 +410,7 @@ import {
   clearPictureSignInCard,
   createAutoCeilingAnswers,
   createAutoCeilingCards,
+  createAutoStartCards,
   createGuardrailAnswers,
   createInboxService,
   createCreditsCard,
@@ -636,7 +637,14 @@ import { createFolderHold } from '../folder-hold';
 import { createNightReportService, NIGHT_ENDS_HOUR } from '../night-report';
 import { createReportService } from '../report';
 import { createStatusService } from '../status';
-import { createAdmission, createQueueWaits, createScheduler, type Scheduler } from '../scheduler';
+import {
+  createAdmission,
+  createLanePull,
+  createQueueWaits,
+  createScheduler,
+  type LanePull,
+  type Scheduler,
+} from '../scheduler';
 import {
   createStallCardAnswers,
   createStallSweep,
@@ -3080,6 +3088,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   }
   // One gate for the scheduler and the parks of a lane run's work, which hold the task's next start.
   const keptWork = createKeptWorkGate(delivery);
+  // Made once the services it starts tasks through exist; the scheduler starts after that.
+  let lanePull: LanePull | null = null;
   const createdScheduler = createScheduler({
     state,
     folderHold,
@@ -3159,6 +3169,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       closeEarlierDays: () => {
         autoCeilingCards.closeEarlierDays();
       },
+    },
+    pull: () => {
+      lanePull?.run();
     },
   });
   scheduler = createdScheduler;
@@ -4528,6 +4541,30 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       );
     }
   };
+  lanePull = createLanePull({
+    state,
+    clock,
+    caps: laneCaps,
+    held: () => admission.held(),
+    accounts,
+    connecting: () => accountService.connecting(),
+    ceiling: {
+      reached: (projectId) => autoCeiling.reached(projectId),
+      raise: (projectId, waiting) => {
+        autoCeilingCards.raise(projectId, waiting);
+      },
+    },
+    cards: createAutoStartCards({ state, inbox }),
+    joiningProblem: (taskId) => starter.joiningProblem(taskId),
+    // As the Board's Start does, so a refused start raises its card and a batch is joined as Start joins it.
+    start: (task) => {
+      const own = { selfStarted: true, pulled: true };
+      if (getProject(db, task.projectId).delivery === Delivery.PullRequest)
+        services.startBatch(task.projectId, { title: task.title, taskIds: [task.id] }, own);
+      else services.startTask(task.id, undefined, own);
+    },
+    logger: logger.child({ component: 'lane-pull' }),
+  });
   startSignInSetup = (taskId) => {
     startOnItsOwn(taskId, 'sign-in setup task');
   };

@@ -215,6 +215,7 @@ export {
   checkoutOf,
   claimScopeOf,
   claimScopeOfBatch,
+  lanesInProjectCheckout,
   projectAtCheckout,
 } from './checkout';
 export { createWorktreeDependencies } from './worktree-dependencies';

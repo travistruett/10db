@@ -39,6 +39,7 @@ import {
   and,
   asc,
   count,
+  countDistinct,
   desc,
   eq,
   gt,
@@ -47,6 +48,7 @@ import {
   isNotNull,
   isNull,
   like,
+  lt,
   notExists,
   or,
   sql,
@@ -354,6 +356,31 @@ export function countWorkstreams(db: DbReader, states: readonly WorkstreamState[
       .select({ n: count() })
       .from(schema.workstreams)
       .where(inArray(schema.workstreams.state, [...states]))
+      .get()?.n ?? 0
+  );
+}
+
+/**
+ * How many of the project's tasks Auto-start's lane pull started in `[sinceIso, untilIso)`. Tasks, not
+ * runs: a pulled run that is replaced by another (a copy diverted to Your folder) is one start.
+ */
+export function countPulledTasks(
+  db: DbReader,
+  projectId: ProjectId,
+  sinceIso: string,
+  untilIso: string,
+): number {
+  return (
+    db
+      .select({ n: countDistinct(schema.workstreams.taskId) })
+      .from(schema.workstreams)
+      .where(
+        and(
+          eq(schema.workstreams.projectId, projectId),
+          gte(schema.workstreams.pulledAt, sinceIso),
+          lt(schema.workstreams.pulledAt, untilIso),
+        ),
+      )
       .get()?.n ?? 0
   );
 }
