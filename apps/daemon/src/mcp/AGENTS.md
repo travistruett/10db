@@ -54,7 +54,8 @@
   (`decisions/2026-12-02-a-lane-waits-on-the-owner-of-unlanded-work-instead-of-filing-a-task-to-land-it.md`). One write adds the
   task's dependency, takes the prerequisite out of a parked column, raises one `waits-on:<task>:<prerequisite>` status card
   (`inbox/prerequisite-card.ts`, no workstream target, withdrawn when the run starts again or is cancelled)
-  and records the opId; then `McpDeps.startPrerequisite` starts it. A prerequisite whose latest run failed, or that
+  and records the opId; then `McpDeps.startPrerequisite` starts it. An answer of `waiting: true`, a replayed one too, calls
+  `askedToHandOff`, since it asks for the handoff: that handoff's cause is `park`, not `unasked`. A prerequisite whose latest run failed, or that
   was cancelled (`dependencyWaits` `ended`), is still added, so the task starts again once the builder gets it
   landed, but raises no waits-on card and starts nothing: the queued run's Stuck stall attaches to the owner's open
   failure card (`stalls/sweep.ts`, `planAttach`), or with none open is the one card for that wait. Refusals are results (`waiting: false`,
@@ -138,9 +139,11 @@
   write raises the card (`InboxService.raiseQuestion`, the insert `ask` also makes, with `foldPerLane` and `noPark`; its `afterCommit` starts triage and the Slack send), records the assumption
   (`assumptions/`) and stores the result by `opId`, so a replay returns it and raises nothing. An unassumable one
   (`oneWayDoor` or category `access`) writes the same card with no assumed option, keeps "Park the task" and answers
-  `HOLD_NOTE`. `report_blocked` accepts a run with a skipped call (not a question) that is not only 10db's judge's doubt
-  (`isJudgeDoubt`; a run whose skips are all doubts gets `DOUBT_ONLY_BLOCK`,
-  `decisions/2026-12-06-a-run-never-waits-on-the-builder-for-the-judges-doubt.md`) or a question it assumed nothing for
+  `HOLD_NOTE`. `report_blocked` accepts a session with a skipped call of its own (not a question, made since the session
+  started, not already approved) that is not only 10db's judge's doubt (`isJudgeDoubt`; a session whose skips are
+  all doubts gets `DOUBT_ONLY_BLOCK` and `recordDoubtBlocked` notes it on the run,
+  `decisions/2026-12-06-a-run-never-waits-on-the-builder-for-the-judges-doubt.md`,
+  `decisions/2026-12-06-a-doubt-a-lane-needed-still-raises-its-card.md`) or a question it assumed nothing for
   (`unassumedQuestionOf`) and refuses any other; the turn then ends with the run HELD on its branch
   (`runner/branch-hold.ts`).
 - A lane's choices do what they say (`laneChoices` in `tools.ts`). Outside a Workbench pass its own "Park this task"

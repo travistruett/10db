@@ -108,6 +108,8 @@ import {
   setTaskPageStory,
   patchWorkstream,
   listSkipsForWorkstream,
+  approvedSkipIds,
+  recordDoubtBlocked,
   releaseClaim,
   resolveProposal,
   setAgentRigor,
@@ -349,11 +351,12 @@ export const KEEP_NOT_OFFERED: KeepAnswer = {
 const HANDED_LISTED = 20;
 
 /**
- * What `report_blocked` answers a run whose only skips are 10db's judge's doubts: a doubt crosses no limit the
- * judge could name, so the run finishes what it can and the run-end card offers the calls to the builder.
+ * What `report_blocked` answers a session whose only skips are 10db's judge's doubts: a doubt crosses no limit the
+ * judge could name, so the run finishes what it can, and the refusal is recorded so its end raises the card that
+ * offers the calls to the builder.
  */
 const DOUBT_ONLY_BLOCK =
-  "Every call skipped in this run was one 10db's judge wasn't sure of, not one it found crossing a limit, so the run doesn't wait on the builder for it. Finish the change without it: attach a refused check with record_evidence (its command and what stopped it), name the skipped calls in your handoff, and end your turn. The builder gets one card listing them, and can run them from there.";
+  "Every call skipped in this session was one 10db's judge wasn't sure of, not one it found crossing a limit, so the run doesn't wait on the builder for it. Finish the step without it: attach a refused check with record_evidence (its command and what stopped it) and end your turn as when the step is done; don't hand off for it. When the run ends, the builder gets one card listing the calls, and can run them from there.";
 
 /**
  * What a grant tells the agent about the edits the claim's last holder left uncommitted there: they
@@ -1964,8 +1967,14 @@ export function createToolHandlers(
     },
 
     wait_on_prerequisite: async (input) => {
+      // A wait asks for the handoff its answer names, so that handoff parks the run rather than counting
+      // toward a run of handoffs nobody asked for.
+      const answered = (reply: { readonly waiting: boolean; readonly message: string }) => {
+        if (reply.waiting) deps.askedToHandOff(sessionId);
+        return reply;
+      };
       const done = prior(input.opId, McpToolName.WaitOnPrerequisite);
-      if (done !== undefined) return McpToolOutputs.wait_on_prerequisite.parse(done);
+      if (done !== undefined) return answered(McpToolOutputs.wait_on_prerequisite.parse(done));
       const refused = (message: string) => ({ waiting: false, message });
       const { task } = context();
       if (passHoldingTask(db, task) !== undefined)
@@ -2053,7 +2062,7 @@ export function createToolHandlers(
       }
       // After the write, so a refused start leaves the dependency and the notice in place.
       if (written.start !== null) deps.startPrerequisite?.(written.start);
-      return written.reply;
+      return answered(written.reply);
     },
 
     complete_step: (input) => {
@@ -2204,22 +2213,30 @@ export function createToolHandlers(
           ok: false,
           message: 'report_blocked is for tasks nobody is watching.',
         };
-      const skips = listSkipsForWorkstream(db, workstreamId).filter(
-        (skip) => skip.kind !== SkipKind.Question,
+      const startedAt = getSession(db, sessionId).startedAt;
+      // Only this session's skips the builder hasn't already approved: an earlier step's are not this step's block.
+      const ofSession = listSkipsForWorkstream(db, workstreamId).filter(
+        (skip) => skip.kind !== SkipKind.Question && skip.createdAt >= startedAt,
       );
+      const approved = approvedSkipIds(
+        db,
+        ofSession.map((skip) => skip.id),
+      );
+      const skips = ofSession.filter((skip) => !approved.has(skip.id));
       // Only a skip at a limit, or one a judge refused outright, can hold the run: 10db's judge's doubt never does.
       const skipped = skips.some((skip) => !isJudgeDoubt(skip));
-      if (
-        !skipped &&
-        unassumedQuestionOf(db, workstreamId, getSession(db, sessionId).startedAt) === undefined
-      )
-        return {
-          ok: false,
-          message:
-            skips.length === 0
-              ? 'Nothing was skipped and no question is open without an option to go ahead with; finish the step or hand off.'
-              : DOUBT_ONLY_BLOCK,
-        };
+      if (!skipped && unassumedQuestionOf(db, workstreamId, startedAt) === undefined) {
+        if (skips.length === 0)
+          return {
+            ok: false,
+            message:
+              'Nothing was skipped and no question is open without an option to go ahead with; finish the step or hand off.',
+          };
+        deps.state.write((ctx) => {
+          recordDoubtBlocked(ctx, { workstreamId, sessionId, reason: input.reason });
+        });
+        return { ok: false, message: DOUBT_ONLY_BLOCK };
+      }
       // Refused only when a judge confirms the gap: with none, a step that is really blocked still stops.
       const gapRefusal = await capabilityRefusalFor(input.reason, 'report_blocked', 'recorded');
       if (gapRefusal !== null) return { ok: false, message: gapRefusal };
