@@ -40,6 +40,7 @@ import {
   JudgeKind,
   HandoffCause,
   JudgeOutcome,
+  isJudgeDoubt,
   SkipKind,
   Urgency,
   WorkspaceMode,
@@ -331,6 +332,13 @@ export const KEEP_NOT_OFFERED: KeepAnswer = {
 const HANDED_LISTED = 20;
 
 /**
+ * What `report_blocked` answers a run whose only skips are 10db's judge's doubts: a doubt crosses no limit the
+ * judge could name, so the run finishes what it can and the run-end card offers the calls to the builder.
+ */
+const DOUBT_ONLY_BLOCK =
+  "Every call skipped in this run was one 10db's judge wasn't sure of, not one it found crossing a limit, so the run doesn't wait on the builder for it. Finish the change without it: attach a refused check with record_evidence (its command and what stopped it), name the skipped calls in your handoff, and end your turn. The builder gets one card listing them, and can run them from there.";
+
+/**
  * What a grant tells the agent about the edits the claim's last holder left uncommitted there: they
  * stay that task's, so the agent leaves them; null when there are none.
  */
@@ -433,7 +441,7 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
   keep_context:
     "Only after 10db's firm handoff nudge: say once why the context you hold is worth more than a fresh session's, and go on. At the band's stop you hand off regardless.",
   report_blocked:
-    "Only in a task nobody is watching: say the step can't do its job without a call 10db or auto mode skipped, or without the answer to a one-way-door question you raised with ask_human. The run ends holding only its branch when your turn ends, naming your reason, and the builder can run the skipped calls or answer the question. Use it only when carrying on without the call or the answer can't do the step's job.",
+    "Only in a task nobody is watching: say the step can't do its job without a call 10db or auto mode skipped, or without the answer to a one-way-door question you raised with ask_human. The run ends holding only its branch when your turn ends, naming your reason, and the builder can run the skipped calls or answer the question. Use it only when carrying on without the call or the answer can't do the step's job. A call 10db's judge skipped only because it wasn't sure, naming no limit, never holds the run: it is refused, and you finish without the call.",
   resize_task:
     "Change the rigor your own task runs at, when its size is not what it was filed as: a plan or build session only. The steps still to come follow the new rigor, and the builder is told why. You can't go below what the task's kinds ask for, can't change a rigor the builder set, and a Workbench page has none to change. A refusal comes back as the result, with what to do.",
   wait_on_prerequisite:
@@ -2039,9 +2047,11 @@ export function createToolHandlers(
           ok: false,
           message: 'report_blocked is for tasks nobody is watching.',
         };
-      const skipped = listSkipsForWorkstream(db, workstreamId).some(
+      const skips = listSkipsForWorkstream(db, workstreamId).filter(
         (skip) => skip.kind !== SkipKind.Question,
       );
+      // Only a skip at a limit, or one a judge refused outright, can hold the run: 10db's judge's doubt never does.
+      const skipped = skips.some((skip) => !isJudgeDoubt(skip));
       if (
         !skipped &&
         unassumedQuestionOf(db, workstreamId, getSession(db, sessionId).startedAt) === undefined
@@ -2049,7 +2059,9 @@ export function createToolHandlers(
         return {
           ok: false,
           message:
-            'Nothing was skipped and no question is open without an option to go ahead with; finish the step or hand off.',
+            skips.length === 0
+              ? 'Nothing was skipped and no question is open without an option to go ahead with; finish the step or hand off.'
+              : DOUBT_ONLY_BLOCK,
         };
       // Refused only when a judge confirms the gap: with none, a step that is really blocked still stops.
       const gapRefusal = await capabilityRefusalFor(input.reason, 'report_blocked', 'recorded');

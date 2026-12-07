@@ -68,7 +68,7 @@ MAKEFLAGS=…; make x`), and so could a substitution or a here-document on the c
   never does, so 10db's judge gets no policy line. `precedent-candidates.ts` (`precedentCandidates`) counts only
   10db's judge's rows, doubt skips with no limit and `crosses_limit` calls answered `unsure`, never an auto mode
   denial: a key is offered at 3 calls in 2 runs within 14 days, after a blocked run, or after Run these now, with
-  scope `copy` when every call ran in a copy. A candidate whose key and scope already have a row is dropped by the card's write, not here.
+  scope `copy` when every call ran in a copy, local or pull-request (`batchInCopy` in `@10db/db`, the test `copyIdForBatch`, the runner and the skipped card's Make Routine share). A candidate whose key and scope already have a row is dropped by the card's write, not here.
 - `propose-production.ts` (`proposeProduction`, behind `GET /projects/:id/live-systems/proposals`) reads a capped set of
   files from `origin/<base>`'s commit, else HEAD, in git's object store and proposes live-system entries (vercel.json
   aliases, `*PROD*` names and production URLs in `.env*.example`, prod compose images, production workflow urls, prod
