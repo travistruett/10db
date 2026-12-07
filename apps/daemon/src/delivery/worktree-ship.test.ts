@@ -28,7 +28,7 @@ import {
   setTaskStatus,
   transitionBatch,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { commitIn, onOrigin, opened, pathOf } from '../../test/delivery-worlds';
 import { isolatedGitEnv } from '../../test/fixtures';
@@ -46,6 +46,7 @@ import {
   type DeliveryContext,
 } from './index';
 import { baseConflictKey } from './cards';
+import { retireCopy } from './copy-retire';
 import { baseNotices } from './notices';
 import { raise } from './context';
 import { INSTALL_SUMMARY } from './worktree-dependencies';
@@ -205,6 +206,33 @@ describe('shipping a worktree batch', () => {
     expect(readFileSync(gateSaw, 'utf8')).toBe(copyId);
     expect(readFileSync(tornDown, 'utf8')).toBe('ran\n');
     expect(getPullRequestCopy(h.store.db, batch.id)?.retiredAt).not.toBeNull();
+    expect(h.cards()).toEqual([]);
+  });
+
+  it('runs one teardown of a copy at a time, and none for a caller stopped while it waited', async () => {
+    h.state.write((c) => patchProject(c, h.project.id, { copyTeardownCommand: 'true' }));
+    const { batch } = await opened(h);
+    h.state.write((c) => {
+      transitionBatch(c, batch.id, { to: 'SHIPPING' });
+      transitionBatch(c, batch.id, { to: 'CLOSED' });
+    });
+    const run = h.ctx.copyTeardown.run.bind(h.ctx.copyTeardown);
+    const entered = Promise.withResolvers<undefined>();
+    const gate = Promise.withResolvers<undefined>();
+    const spy = vi.spyOn(h.ctx.copyTeardown, 'run').mockImplementation(async (input) => {
+      entered.resolve(undefined);
+      await gate.promise;
+      return run(input);
+    });
+    const first = retireCopy(h.ctx, batch.id, new AbortController().signal);
+    await entered.promise;
+    const stop = new AbortController();
+    const second = retireCopy(h.ctx, batch.id, stop.signal);
+    stop.abort();
+    gate.resolve(undefined);
+
+    expect(await Promise.all([first, second])).toEqual(['retired', 'failed']);
+    expect(spy).toHaveBeenCalledTimes(1);
     expect(h.cards()).toEqual([]);
   });
 

@@ -26,6 +26,7 @@ import { clearShipCheck } from './gate-fix';
 import { removeScratch, SCRATCH_PREFIX } from './scratch-gate';
 import { FINISHED, retireWorktree } from './worktree-cleanup';
 import { worktreeLockReason } from './worktree-cut';
+import { withTeardownLock } from './worktree-lock';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 
 /** The ref that keeps a copy's teardown commit reachable (see `copy-refs.ts`). */
@@ -211,7 +212,8 @@ async function tearDown(
 
 /**
  * Runs the pinned teardown in a scratch worktree of its commit; true when it exited 0 or there is nothing
- * to run. A failure raises the teardown card with its Retry. Throws what stopped it.
+ * to run. A failure raises the teardown card with its Retry. Throws what stopped it. One runs at a time
+ * per batch, whoever asks; a caller stopped while it waited runs nothing.
  */
 export async function runPinnedTeardown(
   ctx: DeliveryContext,
@@ -220,6 +222,17 @@ export async function runPinnedTeardown(
   signal: AbortSignal,
 ): Promise<boolean> {
   if (!tearsDown(copy)) return true;
+  return withTeardownLock(batch.id, () =>
+    stopped(signal) ? Promise.resolve(false) : runTeardown(ctx, batch, copy, signal),
+  );
+}
+
+async function runTeardown(
+  ctx: DeliveryContext,
+  batch: BatchDto,
+  copy: PinnedTeardown,
+  signal: AbortSignal,
+): Promise<boolean> {
   const project = getProject(ctx.state.db, batch.projectId);
   const main = project.repoPath;
   const branch = `${SCRATCH_PREFIX}teardown-${batch.id.slice(-6)}`;
