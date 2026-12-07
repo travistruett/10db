@@ -31,6 +31,7 @@ import {
   withdrawWaitCards,
 } from './copy-landing-cards';
 import { retireCopy } from './copy-retire';
+import { setAsideCopyEdits } from './copy-edits';
 import { attributeFolderEdits } from './folder-edits';
 import { readShipCheck } from './gate-fix';
 import { copyLandingDetails, recordLanding } from './landing-record';
@@ -177,7 +178,7 @@ export function createCopyLanding(deps: CopyLandingDeps): CopyLanding {
       return 'done';
     withdrawWaitCards(ctx, batch.projectId, batch.id);
     const dirty = await ctx.git.changedPaths(worktreePath);
-    if (dirty.length > 0) {
+    if (dirty.length > 0 && !(await setAsideCopyEdits(ctx, batch, worktreePath, dirty))) {
       deps.fail(batch, shipCards.dirtyCheckout(batch, dirty, worktreePath));
       return 'done';
     }

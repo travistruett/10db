@@ -23,9 +23,9 @@ import {
 } from './index';
 import { copyFolderOf, openPassInCopy as openPass } from '../../test/open-pass-in-copy';
 
-// Workbench spec §5.4: a later pass that takes a taken-out task puts its kept work back file by file:
-// a file still as the take-out left it takes the kept version, any other merges three ways, and one
-// that does not merge is left and named on the thread.
+// Workbench spec §5.4: a later pass that takes a taken-out task puts its kept work back, all of it or
+// none: a file still as the take-out left it takes the kept version, any other merges three ways, and
+// when one does not merge nothing is written and the thread names it.
 
 let w: PassWorld;
 afterEach(() => {
@@ -117,24 +117,32 @@ describe('putBackKeptWork', () => {
     expect(getTaskKeptWork(w.h.store.db, w.settings.id)).toBeNull();
   });
 
-  it('merges a file changed since three ways, and names one that does not merge', async () => {
+  it('writes nothing while one file does not merge, and merges a file changed since three ways once all do', async () => {
     await takenOut();
+    const saved = getTaskKeptWork(w.h.store.db, w.settings.id);
     w.write('src/settings/long.tsx', 'one\ntwo\nthree\nfour\nfive\nsix, edited since\n');
     w.write('src/settings/new.tsx', 'the builder made this file too\n');
 
+    expect(await putBack()).toEqual({ applied: [], left: ['src/settings/new.tsx'] });
+    expect(read('src/settings/long.tsx')).toBe('one\ntwo\nthree\nfour\nfive\nsix, edited since\n');
+    expect(read('src/settings/new.tsx')).toBe('the builder made this file too\n');
+    expect(existsSync(join(w.copy, 'src/settings/old.tsx'))).toBe(true);
+    expect(getTaskKeptWork(w.h.store.db, w.settings.id)).toEqual(saved);
+    expect(lastNotice()).toBe(
+      `Its saved work (${(saved?.keptSha ?? '').slice(0, 8)}) was not put back: it no longer applies cleanly here, so no file was written and it stays saved at ${keptRef(w.settings.id)}.\n` +
+        'The saved work does not merge with:\n' +
+        '- src/settings/new.tsx',
+    );
+
+    unlinkSync(join(w.copy, 'src/settings/new.tsx'));
     expect(await putBack()).toEqual({
-      applied: ['src/settings/long.tsx', 'src/settings/old.tsx'],
-      left: ['src/settings/new.tsx'],
+      applied: ['src/settings/long.tsx', 'src/settings/new.tsx', 'src/settings/old.tsx'],
+      left: [],
     });
     expect(read('src/settings/long.tsx')).toBe(
       'one\ntwo, by the task\nthree\nfour\nfive\nsix, edited since\n',
     );
-    expect(read('src/settings/new.tsx')).toBe('the builder made this file too\n');
-    expect(lastNotice()).toBe(
-      'Put back its saved UI Workbench work: 2 files.\n' +
-        'Left as they are, because the saved work does not merge with them:\n' +
-        '- src/settings/new.tsx',
-    );
+    expect(getTaskKeptWork(w.h.store.db, w.settings.id)).toBeNull();
   });
 
   it('runs when a later pass takes the task', async () => {
@@ -151,24 +159,21 @@ describe('putBackKeptWork', () => {
     });
   });
 
-  it('keeps what did not go back saved with the task, and a second take-out keeps it on its own', async () => {
+  it('keeps the work saved whole when a file does not go back, and a second take-out keeps it on its own', async () => {
     await takenOut();
     const first = getTaskKeptWork(w.h.store.db, w.settings.id);
     // The builder's file reaches the base the later pass's copy is cut from.
     w.commit('src/settings/new.tsx', 'the builder made this file too\n');
     const later = await inLaterPass((input) => putBackKeptWork(w.deps, input));
 
-    // Only the file that did not merge is still saved, on the commit the work was kept on.
-    const saved = getTaskKeptWork(w.h.store.db, w.settings.id);
-    expect(saved?.keptBaseSha).toBe(first?.keptBaseSha);
-    const narrowed = saved?.keptSha ?? 'none';
-    expect(w.git$('rev-parse', keptRef(w.settings.id))).toBe(narrowed);
-    expect(w.git$('diff', '--name-only', first?.keptBaseSha ?? 'none', narrowed)).toBe(
-      'src/settings/new.tsx',
+    // Nothing went back, so the work is still saved as it was, at its ref.
+    expect(getTaskKeptWork(w.h.store.db, w.settings.id)).toEqual(first);
+    expect(w.git$('rev-parse', keptRef(w.settings.id))).toBe(first?.keptSha);
+    expect(readFileSync(join(later, 'src/settings/long.tsx'), 'utf8')).toBe(
+      'one\ntwo\nthree\nfour\nfive\nsix\n',
     );
-    expect(w.git$('show', `${narrowed}:src/settings/new.tsx`)).toBe('added by the task');
 
-    // The page works in the new pass and is taken out again: the saved file is not written over.
+    // The page works in the new pass and is taken out again: the saved work is not written over.
     writeFileSync(
       join(later, 'src/settings/long.tsx'),
       'one\ntwo, by the task\nthree, again\nfour\nfive\nsix\n',
@@ -180,7 +185,7 @@ describe('putBackKeptWork', () => {
     const second = getTaskKeptWork(w.h.store.db, w.settings.id);
     const ref = keptRef(w.settings.id);
     expect(second?.keptSha).toBe(w.git$('rev-parse', ref));
-    expect(w.git$('rev-parse', `${ref}^2`)).toBe(narrowed);
+    expect(w.git$('rev-parse', `${ref}^2`)).toBe(first?.keptSha);
     expect(w.git$('show', `${ref}:src/settings/long.tsx`)).toBe(
       'one\ntwo, by the task\nthree, again\nfour\nfive\nsix',
     );

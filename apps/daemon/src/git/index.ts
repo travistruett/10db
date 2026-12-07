@@ -46,6 +46,7 @@ export {
   type SurveyTexts,
   type KeepReviewInput,
   type KeptCommit,
+  type PutBackFilesResult,
   type LandedPaths,
   type ResolvedConflict,
   type SwitchBack,
