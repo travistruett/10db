@@ -1,7 +1,14 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { BlockList, isIPv6 } from 'node:net';
 import { homedir } from 'node:os';
-import { DeniedBy, InvalidError, Provider, type ProjectDto, type ProjectId } from '@10db/contracts';
+import {
+  DeniedBy,
+  HARNESS_LABEL,
+  InvalidError,
+  Provider,
+  type ProjectDto,
+  type ProjectId,
+} from '@10db/contracts';
 import { getProject, listPermissionRules, listProjects } from '@10db/db';
 import { allCheckouts, projectAtCheckout } from '../delivery';
 import { trustSwitchesFor, warnInvalidTrust } from '../permissions';
@@ -37,6 +44,12 @@ import { privateHostProblem, type ShapePrepareInput, type ShapePrepared } from '
 import { isLinearServer, type ReporterPrepared } from '../linear';
 
 /** What a Plan conversation's session is told when one of the project's servers is left out. */
+/** What a session that needs the sandbox is called when it can't have one: Codex runs on a ChatGPT plan, so its builders know it by that. */
+const SESSION_NAME: Readonly<Record<Provider, string>> = {
+  [Provider.Claude]: HARNESS_LABEL[Provider.Claude],
+  [Provider.Codex]: 'ChatGPT',
+};
+
 const INSTEAD = 'Work without them, and tell the builder when the plan needs one.';
 
 const NO_MCP: ProjectMcp = {
@@ -636,7 +649,9 @@ export function createReporterPreparer(
         ...(HARNESS_TRAITS[input.harness].ownTempRoot ? { tempRoot: deps.codexLaneTempRoot } : {}),
       });
     else if (!HARNESS_TRAITS[input.harness].toollessRunsUnsandboxed)
-      throw new InvalidError('A ChatGPT session needs the sandbox, which this Mac has none of.');
+      throw new InvalidError(
+        `A ${SESSION_NAME[input.harness]} session needs the sandbox, which this Mac has none of.`,
+      );
     const sandboxed = session;
     let tracked = false;
     return {

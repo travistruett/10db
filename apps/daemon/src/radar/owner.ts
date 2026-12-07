@@ -77,6 +77,23 @@ export interface RadarHooksDeps {
 const WEB_TOOLS: ReadonlySet<string> = new Set(['WebSearch', 'WebFetch']);
 
 /**
+ * Whether a run on the harness reads and runs commands through its own shell, under 10db's guard by name, and
+ * whether 10db judges its web calls itself because auto mode doesn't. A new harness defines both here. Not
+ * `capabilities.judge`: that would also install the web judge on a Claude model auto mode doesn't judge.
+ */
+function radarWaysOf(harness: Provider): {
+  readonly ownShell: boolean;
+  readonly webJudge: boolean;
+} {
+  switch (harness) {
+    case Provider.Claude:
+      return { ownShell: false, webJudge: false };
+    case Provider.Codex:
+      return { ownShell: true, webJudge: true };
+  }
+}
+
+/**
  * 10db's judge for a Codex run's web calls, which the shape check let through: a page's address or a query can
  * carry the project's data out. Claude's runs have auto mode's classifier for this. Any other call is allowed
  * here, having passed `judgeRadarCall`; with no judge, or one that cannot answer, a web call is refused.
@@ -233,7 +250,8 @@ export function radarHooks(deps: RadarHooksDeps): ExploreOwnerHooks {
           : mode === ResearchSearchMode.FetchOnly
             ? ['WebFetch']
             : [];
-      const codexShell = launch.account.harness === Provider.Codex && commands !== undefined;
+      const ways = radarWaysOf(launch.account.harness);
+      const codexShell = ways.ownShell && commands !== undefined;
       const prompt = [
         start.first.text,
         ...(prepared?.note == null ? [] : [prepared.note]),
@@ -287,7 +305,7 @@ export function radarHooks(deps: RadarHooksDeps): ExploreOwnerHooks {
           claudeConnectors: false,
           canUseTool: () =>
             Promise.resolve({ behavior: 'deny', message: NOTHING_TO_ASK, by: DeniedBy.TenDb }),
-          ...(launch.account.harness === Provider.Codex
+          ...(ways.webJudge
             ? { judgeCall: webJudge(deps, first.id, policy, access, launch.cwd) }
             : {}),
           preToolUse: (req) =>

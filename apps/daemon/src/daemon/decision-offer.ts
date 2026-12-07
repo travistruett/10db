@@ -6,8 +6,8 @@ import {
   ModelTier,
   OPENROUTER_ACCEPTANCE_SECOND_MODEL,
   OPENROUTER_SECOND_OPINION_MODEL,
-  Provider,
   StepRole,
+  type SupportedAccountKind,
   type AccountModelDto,
   type DecisionModelDto,
 } from '@10db/contracts';
@@ -20,6 +20,7 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { chooseModel } from '../routing';
+import { accountAgentOf } from '../environment';
 import { routingInputs } from '../team';
 
 /** The model every decision starts on for an OpenRouter account. */
@@ -37,7 +38,7 @@ function listed(db: DbReader, account: Pick<AccountRow, 'id'>): AccountModelDto[
  */
 export function defaultDecisionModel(
   db: DbReader,
-  account: Pick<AccountRow, 'id' | 'kind'>,
+  account: Pick<AccountRow, 'id' | 'kind' | 'label' | 'settings'>,
 ): string | null {
   if (account.kind === AccountKind.OpenRouter) return OPENROUTER_DEFAULT_MODEL;
   return tierModel(db, account, ModelTier.Efficient);
@@ -66,7 +67,7 @@ function isSecondOpinion(decision: string): decision is SecondOpinionDecision {
  */
 export function defaultSecondOpinionModel(
   db: DbReader,
-  account: Pick<AccountRow, 'id' | 'kind'>,
+  account: Pick<AccountRow, 'id' | 'kind' | 'label' | 'settings'>,
   decision: SecondOpinionDecision,
 ): string | null {
   if (account.kind === AccountKind.OpenRouter)
@@ -79,7 +80,7 @@ export function defaultSecondOpinionModel(
 /** The model each decision starts on when Decisions move to the account. */
 export function defaultModelFor(
   db: DbReader,
-  account: Pick<AccountRow, 'id' | 'kind'>,
+  account: Pick<AccountRow, 'id' | 'kind' | 'label' | 'settings'>,
   decision: string,
 ): string | null {
   return isSecondOpinion(decision)
@@ -127,13 +128,13 @@ export function settleSecondOpinionModel(ctx: WriteContext, account: AccountRow 
 /** The launch id of the account's model for `tier`, as routing resolves tiers; null when it lists none. */
 function tierModel(
   db: DbReader,
-  account: Pick<AccountRow, 'id' | 'kind'>,
+  account: Pick<AccountRow, 'id' | 'kind' | 'label' | 'settings'>,
   tier: ModelTier,
 ): string | null {
   const models = listed(db, account);
   if (models.length === 0) return null;
   const choice = chooseModel({
-    ...routingInputs(db, { accountId: account.id, provider: Provider.Claude }),
+    ...routingInputs(db, { accountId: account.id, provider: accountAgentOf(account).harness }),
     def: { role: StepRole.Plan, need: 0 },
     requirements: [{ kind: 'automatic' }],
     effort: null,
@@ -159,17 +160,26 @@ export function offeredDecisionModels(
   return new Set(listed(db, account).map((m) => m.launchId));
 }
 
+/** Who makes the models an account of this kind lists. */
+function makerOf(kind: SupportedAccountKind): string {
+  switch (kind) {
+    case AccountKind.Bedrock:
+      return 'Bedrock';
+    case AccountKind.CodexSignin:
+      return 'OpenAI';
+    case AccountKind.ClaudeSubscription:
+    case AccountKind.AnthropicApiKey:
+    case AccountKind.OpenRouter:
+      return 'Anthropic';
+  }
+}
+
 /** The account's own list as the Decisions picker shows it: no numbers yet, which the caller adds. */
 export function accountDecisionModelList(
   db: DbReader,
   account: Pick<AccountRow, 'id' | 'kind'>,
 ): DecisionModelDto[] {
-  const maker =
-    account.kind === AccountKind.Bedrock
-      ? 'Bedrock'
-      : account.kind === AccountKind.CodexSignin
-        ? 'OpenAI'
-        : 'Anthropic';
+  const maker = makerOf(account.kind);
   return listed(db, account).map((m) => ({
     id: m.launchId,
     name: m.model,
