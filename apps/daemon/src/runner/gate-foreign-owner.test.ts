@@ -39,7 +39,7 @@ function seedRuns() {
   handle = createTestStore();
   const { store } = handle;
   const projectId = seedProject(store, {
-    areas: ['api', 'ui', 'web', 'docs', 'ops', 'cli'].map((name) => ({
+    areas: ['api', 'ui', 'web', 'docs', 'ops', 'cli', 'jobs', 'e2e'].map((name) => ({
       name,
       globs: [`src/${name}/**`],
     })),
@@ -95,6 +95,9 @@ describe('foreignOwner', () => {
     run('Sent', ['ops'], sentBack, { next: uncommitted });
     // Its next start needs Alpha's area as well as its own.
     run('Blocked', ['cli', 'ui'], sentBack, { claimed: ['cli'], next: uncommitted });
+    // Restarted while it verified, so it is queued to run its gate again.
+    run('Again', ['jobs'], sentBack, { next: { kind: 'verify' } });
+    run('Stuck', ['e2e', 'ui'], sentBack, { claimed: ['e2e'], next: { kind: 'verify' } });
 
     type Held = Readonly<Record<string, readonly string[]>>;
     const rows: [string, WorkstreamRow, string, Held, string | null][] = [
@@ -104,6 +107,8 @@ describe('foreignOwner', () => {
       ['dirt in a sent-back run’s claim', alpha, 'src/ops/a.py', {}, 'Sent'],
       ['a sent-back run that needs the held run’s claim', alpha, 'src/cli/a.py', {}, null],
       ['the same run, held by another', gamma, 'src/cli/a.py', {}, 'Blocked'],
+      ['dirt in the claim of a run queued to check again', alpha, 'src/jobs/a.py', {}, 'Again'],
+      ['such a run that needs the held run’s claim', alpha, 'src/e2e/a.py', {}, null],
       ['dirt in a running run’s claim', alpha, 'src/web/y.py', {}, 'Beta'],
       ['the held run’s own claim', beta, 'src/web/y.py', {}, null],
       ['a held run that waits on a fix task', gamma, 'src/ui/x.py', { [alpha.id]: [] }, null],
