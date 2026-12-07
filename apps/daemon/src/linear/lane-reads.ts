@@ -61,6 +61,16 @@ const LANE_LINEAR_READS: ReadonlySet<string> = new Set([
 /** A read whose input JSON is longer than this carries more than ids and filters, so it is judged. */
 const LINEAR_READ_INPUT_MAX_CHARS = 2_000;
 
+/** The name a harness registers a server under: Claude Code uses a plugin server's own name. */
+function registeredName(harness: Provider, name: string, claudeName: string | null): string {
+  switch (harness) {
+    case Provider.Claude:
+      return claudeName ?? name;
+    case Provider.Codex:
+      return name;
+  }
+}
+
 /**
  * The tool-name prefixes of the Linear servers a lane's session registers: the claude.ai connector on
  * Claude, and each of the builder's remote servers on `mcp.linear.app`, by the name the harness registers
@@ -80,7 +90,7 @@ export function laneLinearPrefixes(session: {
   readonly otherServers?: readonly string[];
 }): string[] {
   const registered = Object.entries(session.remote).map(([name, server]) => ({
-    name: session.harness === Provider.Claude ? (server.claudeName ?? name) : name,
+    name: registeredName(session.harness, name, server.claudeName),
     linear: isLinearServer(server.url),
   }));
   const taken = new Set(

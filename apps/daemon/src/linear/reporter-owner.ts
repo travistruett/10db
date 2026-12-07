@@ -16,7 +16,7 @@ import {
 } from '@10db/contracts';
 import { getProject, listPrecedents, type ConversationRow } from '@10db/db';
 import { pictureLimitsFor, type ExploreOwnerHooks, type ExploreStart } from '../conversation';
-import type { AccountExpectation } from '../environment';
+import { HARNESS_TRAITS, type AccountExpectation } from '../environment';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import { trustSwitchesFor, warnInvalidTrust } from '../permissions';
@@ -134,6 +134,7 @@ export function reporterHooks(deps: ReporterHooksDeps): ExploreOwnerHooks {
         (r) => r.accountId === launch.account.accountId,
       );
       const connector =
+        HARNESS_TRAITS[harness].claudeAiConnectors &&
         launch.account.kind === AccountKind.ClaudeSubscription &&
         row !== undefined &&
         (row.via === LinearVia.Connector || (row.via === LinearVia.None && row.unchecked));
