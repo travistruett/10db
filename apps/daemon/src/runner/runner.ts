@@ -813,6 +813,7 @@ export interface RunnerOptions {
    * to the queue, where the scheduler holds it. Absent, nothing is held.
    */
   readonly ceiling?: Pick<AutoCeiling, 'reached'>;
+  /** Asks the scheduler to look again: a lane or its claims came free, or the runner queued a run. */
   onLaneFreed(): void;
   /** Runs after every session ends (the watcher's step-end diff). Errors are logged, never thrown. */
   readonly afterSession?: (workstreamId: WorkstreamId) => Promise<void>;
@@ -8459,6 +8460,8 @@ export function createRunner(opts: RunnerOptions): Runner {
               command: stepCheck(getProject(ctx.tx, row.projectId))?.command ?? 'the check',
             }),
           );
+          // This run keeps its lane while it waits, so nothing else asks for the fix task to start.
+          if (fix.filed) opts.onLaneFreed();
           const fixTitle = getTask(db, fix.taskId).title;
           opts.gateWaits?.gateFix(id, { title: fixTitle, paths: blame.paths, taskId: fix.taskId });
           notice(

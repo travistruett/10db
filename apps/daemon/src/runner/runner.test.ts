@@ -8780,7 +8780,12 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     ],
   ];
 
-  async function startBothLanes(alphaFile: string, betaSessions = settlesInSession, git?: Git) {
+  async function startBothLanes(
+    alphaFile: string,
+    betaSessions = settlesInSession,
+    git?: Git,
+    onLaneFreed?: () => void,
+  ) {
     // The engine's state store is made with the engine, and the runner reads the waits through this.
     const held: { waits?: ReturnType<typeof createQueueWaits> } = {};
     engine = await createTestEngine(
@@ -8791,6 +8796,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
       { delivery: 'local', gateCommand: 'true', changedCheckCommand: folderCheck },
       {
         ...(git ? { git } : {}),
+        ...(onLaneFreed ? { onLaneFreed } : {}),
         gateWaits: {
           gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
           gateTurn: (id) => held.waits?.gateTurn(id),
@@ -8941,8 +8947,18 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     expect(ws(alpha.id).attempt).toBe(1);
   });
 
-  it('ends the hold when its owner is cancelled, and reads the gate afresh', async () => {
-    const { alpha, beta, waits } = await startBothLanes('src/api/a.txt');
+  // Value: protects=a fix task a lane gate files starts without waiting for the periodic tick;
+  // fails_when=the hold files it and asks the scheduler for nothing; why_new=escaped bug (unowned
+  // fix left queued); no_claim=that the scheduler then launches it.
+  it('ends the hold when its owner is cancelled, reads the gate afresh and asks for the fix task to be scheduled', async () => {
+    // The number of runs there were at each request for a scheduler tick.
+    const ticks: number[] = [];
+    const { alpha, beta, waits } = await startBothLanes(
+      'src/api/a.txt',
+      settlesInSession,
+      undefined,
+      () => ticks.push(listWorkstreams(engine.store.db, {}).length),
+    );
     await waitFor(() => waits.get(alpha.id)?.kind === 'gate' || undefined);
     expect(ws(alpha.id)).toMatchObject({ state: 'VERIFYING', attempt: 0 });
 
@@ -8956,6 +8972,8 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     });
     expect(ws(alpha.id)).toMatchObject({ state: 'VERIFYING', attempt: 0 });
     expect(gateEvidence(alpha.id)).toEqual([]);
+    // Alpha, Beta and the fix task's run: a request made once all three were there.
+    expect(ticks).toContain(3);
   });
 });
 
