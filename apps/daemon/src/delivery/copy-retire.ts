@@ -8,7 +8,15 @@ import {
   type BatchDto,
   type LocalCopyDto,
 } from '@10db/contracts';
-import { getBatch, getLocalCopy, getProject, patchLocalCopy } from '@10db/db';
+import {
+  getBatch,
+  getLocalCopy,
+  getProject,
+  getPullRequestCopy,
+  patchLocalCopy,
+  retirePullRequestCopy,
+  type PullRequestCopy,
+} from '@10db/db';
 import { BY_ANSWER, CardTier, decidedByBuilder } from '../inbox';
 import { worktreeOffer, type Card } from './cards';
 import { projectAtCheckout } from './checkout';
@@ -16,7 +24,7 @@ import { withdraw, raise, type DeliveryContext } from './context';
 import { teardownRef } from './copy-refs';
 import { clearShipCheck } from './gate-fix';
 import { removeScratch, SCRATCH_PREFIX } from './scratch-gate';
-import { retireWorktree } from './worktree-cleanup';
+import { FINISHED, retireWorktree } from './worktree-cleanup';
 import { worktreeLockReason } from './worktree-cut';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 
@@ -46,7 +54,8 @@ function teardownFailed(batch: BatchDto, what: string): Card {
 /**
  * Retires a finished local copy: its pinned teardown command runs in a scratch worktree of the commit
  * it was pinned at (never in the copy), and only when it exits 0 do the copy's worktree, branch and
- * teardown ref go and the journal reach `retired`. A copy that never reached OPEN has no `teardown_sha`:
+ * teardown ref go and the journal reach `retired`. A pull-request copy is retired the same way, its
+ * branch left to the worktree's retirement (`settleBranch`) and the pull request. A copy that never reached OPEN has no `teardown_sha`:
  * no lane ran, so no database exists and nothing is torn down. Any failure but a stop raises one card
  * with what went wrong and a Retry that calls `retireCopy` again, and the step stays `retiring`. Safe
  * to repeat; the command must be idempotent.
@@ -75,6 +84,10 @@ async function retire(
 ): Promise<'retired' | 'failed'> {
   const batchId = batch.id;
   const copy = getLocalCopy(ctx.state.db, batchId);
+  if (copy === null) {
+    const prCopy = getPullRequestCopy(ctx.state.db, batchId);
+    if (prCopy !== null) return retirePullRequest(ctx, batch, prCopy, signal);
+  }
   if (copy !== null && copy.step !== CopyStep.Retired) {
     if (copy.step !== CopyStep.Retiring)
       ctx.state.write((w) => patchLocalCopy(w, batchId, { step: CopyStep.Retiring }));
@@ -90,12 +103,44 @@ async function retire(
   return 'retired';
 }
 
+async function retirePullRequest(
+  ctx: DeliveryContext,
+  batch: BatchDto,
+  copy: PullRequestCopy,
+  signal: AbortSignal,
+): Promise<'retired' | 'failed'> {
+  // Its lanes may still run in a copy whose batch has not finished.
+  if (!FINISHED.includes(batch.state)) return 'failed';
+  if (copy.retiredAt === null && !(await runPinnedTeardown(ctx, batch, copy, signal)))
+    return 'failed';
+  const outcome = await retireWorktree(ctx, batch.id);
+  if (outcome.kind === 'kept' || outcome.kind === 'untrusted') return 'failed';
+  finishPullRequestRetirement(ctx, batch.id);
+  return 'retired';
+}
+
+/**
+ * Keeps no ref: its teardown commit is the base it was cut from, which origin's base holds, or the
+ * pull request's head a fix was cut at.
+ */
+function finishPullRequestRetirement(ctx: DeliveryContext, batchId: BatchId): void {
+  ctx.state.write((w) => {
+    retirePullRequestCopy(w, batchId);
+  });
+}
+
 /**
  * The teardown ref goes, and a landed copy's branch with it when it lies inside the base (a closed or
  * abandoned batch's branch is settled by `retireWorktree`). Both are dropped on a best effort: a
- * leftover is logged and the retirement still counts.
+ * leftover is logged and the retirement still counts. A pull-request copy is only marked retired; a
+ * batch with no copy has nothing to finish.
  */
 export async function finishCopyRetirement(ctx: DeliveryContext, batchId: BatchId): Promise<void> {
+  if (getLocalCopy(ctx.state.db, batchId) === null) {
+    if (getPullRequestCopy(ctx.state.db, batchId) !== null)
+      finishPullRequestRetirement(ctx, batchId);
+    return;
+  }
   await dropBranchAndRef(ctx, batchId);
   ctx.state.write((w) => {
     patchLocalCopy(w, batchId, { step: CopyStep.Retired });
@@ -123,6 +168,11 @@ async function dropBranchAndRef(ctx: DeliveryContext, batchId: BatchId): Promise
       'copy branch or teardown ref not dropped',
     );
   }
+}
+
+/** Whether a copy's retirement has a teardown to run: a command, and the commit it was pinned at. */
+export function tearsDown(copy: Pick<PinnedTeardown, 'teardownSha' | 'teardownCommand'>): boolean {
+  return copy.teardownSha !== null && copy.teardownCommand.trim() !== '';
 }
 
 /** The teardown a copy pinned when it was cut, and the id its databases carry. */
@@ -153,7 +203,7 @@ export async function runPinnedTeardown(
   copy: PinnedTeardown,
   signal: AbortSignal,
 ): Promise<boolean> {
-  if (copy.teardownSha === null || copy.teardownCommand.trim() === '') return true;
+  if (!tearsDown(copy)) return true;
   const project = getProject(ctx.state.db, batch.projectId);
   const main = project.repoPath;
   const branch = `${SCRATCH_PREFIX}teardown-${batch.id.slice(-6)}`;

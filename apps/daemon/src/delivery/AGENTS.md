@@ -42,3 +42,4 @@
 - `conflict-resolve.ts`: `decisions/2026-12-04-a-lane-resolves-a-pull-requests-conflict-before-any-card.md`.
 - `landing-record.ts`: the `landing` evidence row, `decisions/2026-12-05-a-landing-records-its-commit-and-whether-its-own-check-was-green.md`.
 - `pr-landing.ts`: a merged PR's landing row, read until each run has one.
+- A pull-request batch's worktree is a separate copy (`pull_request_copies`, written by `insertBatch`): its commands carry its own `TENDB_COPY_ID` and `TENDB_COPY_NAME` (`copyIdForBatch`), and every finished one is retired through `retireCopy`, which runs its pinned teardown before the worktree goes (`ship.ts` `retire`, `conflict-resolve-end.ts`, recovery's step 5a; one with no teardown to run is retired in recovery's step 5); a catch-up that makes its worktree again sets it live again (`decisions/2026-12-06-a-pull-request-batchs-worktree-is-a-separate-copy.md`).

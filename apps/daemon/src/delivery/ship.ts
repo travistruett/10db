@@ -36,6 +36,7 @@ import {
 } from '@10db/contracts';
 import {
   getLocalCopy,
+  getPullRequestCopy,
   isLivePromoting,
   isLocalCopy,
   listOpenLocalCopies,
@@ -57,6 +58,7 @@ import {
   patchBatch,
   patchWorkstream,
   releaseClaims,
+  reopenPullRequestCopy,
   setBatchNotice,
   setTaskStatus,
   setWorkstreamNotice,
@@ -934,8 +936,13 @@ export function createShipper(deps: ShipperDeps): Shipper {
   /**
    * A shipped or closed batch's worktree goes, in the ship queue, after the state is recorded, so a
    * crash between the two leaves recovery a finished batch to clean up rather than a half-shipped one.
+   * A pull-request copy's teardown runs first (`retireCopy`), which raises its own card.
    */
-  async function retire(batchId: BatchId): Promise<void> {
+  async function retire(batchId: BatchId, signal: AbortSignal): Promise<void> {
+    if (getPullRequestCopy(deps.state.db, batchId) !== null) {
+      await retireCopy(deps, batchId, signal);
+      return;
+    }
     await retireWorktree(deps, batchId).catch((error: unknown) => {
       deps.logger.warn(
         { batchId, err: error instanceof Error ? error.message : String(error) },
@@ -958,7 +965,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
       clearShipCheck(w, batchId);
     });
     if (worktreePath !== null) {
-      await retire(batchId);
+      await retire(batchId, signal);
       return;
     }
     // A shared batch has no worktree to retire, but its lanes' compose projects are as finished.
@@ -3331,7 +3338,11 @@ export function createShipper(deps: ShipperDeps): Shipper {
       let path = batch.worktreePath ?? '';
       if (!kept) {
         path = worktreePathFor(madeWorktreeRoot(deps.worktreeRoot), project, branch);
-        deps.state.write((w) => patchBatch(w, batchId, { worktreePath: path }));
+        // The catch-up's install, generators and gate run in the copy again, so it is torn down again.
+        deps.state.write((w) => {
+          patchBatch(w, batchId, { worktreePath: path });
+          reopenPullRequestCopy(w, batchId);
+        });
         made = true;
       }
       // Its own card says why when it refuses.
@@ -3494,7 +3505,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
         why: `10db hit an error while it merged ${batch.baseBranch} into the pull request: ${detailOf(error)}`,
       });
     } finally {
-      if (made) await retire(batchId);
+      if (made) await retire(batchId, signal);
       // A merge that was not pushed is not kept: the next catch-up would find the branch ahead of
       // GitHub's, and, once the builder updates the pull request there, apart from it.
       if (pushed) unpushedHead.delete(batchId);

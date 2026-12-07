@@ -579,6 +579,26 @@ export const localCopies = sqliteTable('local_copies', {
   updatedAt: updatedAt(),
 });
 
+/**
+ * The separate copy of a pull-request batch's worktree: its id, readable name and pinned teardown,
+ * written with the batch. It has no landing journal, so `local_copies` stays the local landings alone.
+ */
+export const pullRequestCopies = sqliteTable('pull_request_copies', {
+  batchId: text('batch_id')
+    .$type<BatchId>()
+    .primaryKey()
+    .references(() => batches.id, { onDelete: 'cascade' }),
+  copyId: text('copy_id').$type<CopyId>().notNull(),
+  copyName: text('copy_name').$type<CopyName>().notNull(),
+  /** The teardown command, pinned at the start; empty when the project had none. */
+  teardownCommand: text('teardown_command').notNull(),
+  /** The commit the teardown runs from, set when the batch opens. */
+  teardownSha: text('teardown_sha'),
+  /** When the teardown ran and the worktree went; null while the copy is live. */
+  retiredAt: text('retired_at'),
+  updatedAt: updatedAt(),
+});
+
 /** Columns the builder names and orders; a task in one is parked: never picked, never launched. */
 export const boardColumns = sqliteTable(
   'board_columns',

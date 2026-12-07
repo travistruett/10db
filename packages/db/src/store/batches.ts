@@ -4,6 +4,7 @@ import {
   BatchState,
   canBatchTransition,
   ConflictError,
+  Delivery,
   EventType,
   isTerminal,
   mintId,
@@ -41,7 +42,8 @@ import {
 } from 'drizzle-orm';
 import type { Json } from '../json';
 import * as schema from '../schema';
-import { ofActiveProject } from './projects';
+import { getProject, ofActiveProject } from './projects';
+import { insertPullRequestCopy } from './pull-request-copies';
 import type { DbReader, WriteContext } from './store';
 import { detachFromBatch, listWorkstreams, transitionWorkstream } from './workstreams';
 
@@ -417,6 +419,18 @@ export function insertBatch(
     updatedAt: ctx.now,
   };
   ctx.tx.insert(schema.batches).values(row).run();
+  // A pull-request worktree is a separate copy too: its commands run under its own copy id and name.
+  // A local copy's journal and a pass carry their own.
+  if (input.worktreePath !== undefined && input.pass === undefined) {
+    const project = getProject(ctx.tx, input.projectId);
+    if (project.delivery === Delivery.PullRequest)
+      insertPullRequestCopy(ctx, {
+        batchId: row.id,
+        projectId: row.projectId,
+        title: row.title,
+        teardownCommand: project.copyTeardownCommand ?? '',
+      });
+  }
   emitBatch(ctx, row.id, { from: null, to: row.state, reason: null });
   return toBatchDto(row);
 }

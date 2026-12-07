@@ -13,10 +13,12 @@ import {
   deleteCuttingBatch,
   getBatch,
   getProject,
+  getPullRequestCopy,
   getTask,
   isLocalCopy,
   patchBatch,
   patchLocalCopy,
+  pinPullRequestCopyTeardown,
   transitionBatch,
 } from '@10db/db';
 import { existsAsEntry, WORKTREE_LOCK_PREFIX } from '../git';
@@ -189,6 +191,8 @@ export async function cutWorktree(
     throw new InvalidError(`Fix batch "${batch.title}" has no branch or failing head to cut on`);
   const branch = fix?.branch ?? batchBranchName(batch.title, batch.id);
   const local = isLocalCopy(db, batchId);
+  // A pull-request worktree's copy is torn down at its retirement from the commit it was cut at.
+  const prCopy = getPullRequestCopy(db, batchId) !== null;
   const made: { worktree: boolean; branch: boolean; teardownRef: boolean; base: string | null } = {
     worktree: false,
     branch: false,
@@ -402,6 +406,7 @@ export async function cutWorktree(
     ctx.state.write((w) => {
       patchBatch(w, batchId, { branch, baseSha, ...(repo === null ? {} : { repo }) });
       if (local) patchLocalCopy(w, batchId, { teardownSha: baseSha });
+      if (prCopy) pinPullRequestCopyTeardown(w, batchId, baseSha);
       transitionBatch(w, batchId, { to: BatchState.Open, reason: 'worktree cut' });
       forgetStartSiblings(w, batchId);
     });

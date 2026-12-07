@@ -1,6 +1,12 @@
 import { basename } from 'node:path';
 import { BatchState, isTerminal, type BatchDto, type BatchId } from '@10db/contracts';
-import { getBatch, getProject, listWorkstreamPlaces, transitionBatch } from '@10db/db';
+import {
+  getBatch,
+  getProject,
+  getPullRequestCopy,
+  listWorkstreamPlaces,
+  transitionBatch,
+} from '@10db/db';
 import { resolvesOf } from './ci-stop';
 import {
   readConflictResolve,
@@ -9,6 +15,7 @@ import {
   writeConflictResolve,
 } from './conflict-resolve-state';
 import { networkCall, type DeliveryContext } from './context';
+import { retireCopy } from './copy-retire';
 import { clearGateFix } from './gate-fix';
 import { settleLeftOutCards } from './left-out-settle';
 import { retireWorktree } from './worktree-cleanup';
@@ -23,7 +30,7 @@ const supersededRef = (worktreeRoot: string, id: BatchId): string =>
  * over: a run of it that has not ended, or a batch being cut or shipped, is left to its own step.
  * Safe to repeat, so a stop part-way is finished by the next call.
  */
-async function end(ctx: DeliveryContext, id: BatchId): Promise<boolean> {
+async function end(ctx: DeliveryContext, id: BatchId, signal: AbortSignal): Promise<boolean> {
   const db = ctx.state.db;
   const { state, worktreePath } = getBatch(db, id);
   if (state === BatchState.Cutting || state === BatchState.Shipping) return false;
@@ -40,7 +47,11 @@ async function end(ctx: DeliveryContext, id: BatchId): Promise<boolean> {
     });
   }
   for (const ws of members) ctx.inbox.cancelForWorkstream(ws.id);
-  if (worktreePath !== null) await retireWorktree(ctx, id);
+  // Its copy's teardown runs before the worktree goes, as for any pull-request copy.
+  if (worktreePath !== null)
+    await (getPullRequestCopy(db, id) === null
+      ? retireWorktree(ctx, id)
+      : retireCopy(ctx, id, signal));
   return true;
 }
 
@@ -100,7 +111,7 @@ export async function endSupersededResolves(
       if (resolveStanding(ctx.state.db, fix) !== ResolveStanding.Failed) continue;
       if (fix.worktreePath !== null) onCopy?.();
       try {
-        if (await end(ctx, fix.id))
+        if (await end(ctx, fix.id, signal))
           await putBranchBack(ctx, getBatch(ctx.state.db, fix.id), head, signal);
       } catch (error) {
         ctx.logger.warn(
