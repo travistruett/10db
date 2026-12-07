@@ -567,6 +567,8 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     exact: true,
   });
   await expect(reportSwitch).toBeChecked();
+  // A card still loading above is shorter than the card it becomes, and moves the switch from under the click.
+  await expect(page.getByRole('status', { name: /^Loading / })).toHaveCount(0);
   // A switch with no visible label has its track over the input: click the label that holds both, as a person does.
   await reportSwitch.locator('xpath=..').click();
   await expect(reportSwitch).not.toBeChecked();

@@ -96,7 +96,10 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
 - **A spec acts only on what has settled.** A key or click the app ignores in its current state is lost, not
   queued: Enter in a composer whose Send is off sends nothing, and a click on a page whose rows are still
   loading can land where a row has pushed the button from. The spec waits for the state the builder would
-  (Send enabled, no `Loading …` status) before acting.
+  (Send enabled, no `Loading …` status) before acting. `sendLine` waits for Send itself: a session's Send is off
+  while the window looks for the daemon again, which a health check answered late on a busy runner starts. A
+  switch drawn from a setting is off and disabled until the setting is read, and a forced click skips that
+  check, so the spec waits for the state it expects to change before it clicks.
 - **Escape closes a menu only once the menu holds focus.** Mantine moves focus into a menu on a timer after it
   opens and closes it on Escape only from inside (or from a key pressed outside both the menu and its trigger).
   WebKit on Linux focuses a clicked button, macOS does not: there an Escape sent before the timer lands on the
