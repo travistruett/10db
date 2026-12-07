@@ -1,8 +1,9 @@
-import { PrecedentChoice, type PrecedentCandidateDto } from '@10db/contracts';
+import { PrecedentChoice } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
+import { UNREAD, type PrecedentCandidate, type PrecedentReading } from '../trust';
 import { precedentAdvice } from './precedent-advice';
 
-const candidate = (over: Partial<PrecedentCandidateDto>): PrecedentCandidateDto => ({
+const candidate = (over: Partial<PrecedentCandidate>): PrecedentCandidate => ({
   programKey: 'make test',
   scope: 'copy',
   kind: 'A kind',
@@ -14,15 +15,19 @@ const candidate = (over: Partial<PrecedentCandidateDto>): PrecedentCandidateDto 
   taskCount: 7,
   topWorry: null,
   stoppedAtLimit: [],
+  reading: UNREAD,
   ...over,
 });
 
-const choiceFor = (over: Partial<PrecedentCandidateDto>) =>
+const choiceFor = (over: Partial<PrecedentCandidate>) =>
   precedentAdvice(candidate(over)).advice.choice;
 
+const read = (text: string, complete = true): PrecedentReading => ({ text, complete });
+
 // Value: protects=which answer 10db recommends for a standing approval, and the sentence saying what the command
-// does; fails_when=a command reaching past the task's copy, or one 10db can't place, is recommended Approve;
-// why_new=core: permissions, a pure rule table; no_claim=that a script does only what its name says.
+// does; fails_when=a command reaching past the task's copy, one 10db can't place, or one whose reading missed part
+// of what it runs is recommended Approve; why_new=core: permissions, a pure rule table; no_claim=that a script does
+// only what its name says.
 describe('the advice on a kind of command offered as a standing approval', () => {
   it('says what a command does and where', () => {
     expect(precedentAdvice(candidate({ programKey: 'make test-frontend-e2e' })).does).toBe(
@@ -48,9 +53,18 @@ describe('the advice on a kind of command offered as a standing approval', () =>
     'pytest tests/test_deploy.py',
     'scripts/format.sh',
   ])('recommends Approve for the everyday check %s', (programKey) => {
-    expect(choiceFor({ programKey, runs: 'web/Makefile: x\n\trm -rf dist && tsc' })).toBe(
+    expect(choiceFor({ programKey, reading: read('web/Makefile: x\nrm -rf dist && tsc') })).toBe(
       PrecedentChoice.Approve,
     );
+  });
+
+  it('says a clean reading is clean only when 10db read all of it', () => {
+    expect(precedentAdvice(candidate({ reading: read('Makefile: test\nvitest') })).advice).toEqual({
+      choice: PrecedentChoice.Approve,
+      reason:
+        'An everyday check: 10db read all it runs, and nothing there reaches outside the project.',
+    });
+    expect(precedentAdvice(candidate({})).advice.reason).toContain("couldn't read what it runs");
   });
 
   it.each([
@@ -71,10 +85,15 @@ describe('the advice on a kind of command offered as a standing approval', () =>
     expect(choiceFor({ programKey })).toBe(PrecedentChoice.KeepSkipping);
   });
 
-  it.each<Partial<PrecedentCandidateDto>>([
+  it.each<Partial<PrecedentCandidate>>([
     { stoppedAtLimit: ['Reading Secrets'] },
-    { runs: 'Makefile: test\n\tdocker compose exec api pytest' },
-    { runs: 'Makefile: test\n\trm -rf ~/cache && vitest' },
+    { reading: read('Makefile: test\ndocker compose exec api pytest') },
+    { reading: read('Makefile: test\nrm -rf ~/cache && vitest') },
+    { reading: read('Makefile: test\nRUN = docker compose exec api\n$(RUN) pytest') },
+    { reading: read('package.json script test: docker compose run web vitest') },
+    { reading: read('Makefile: test\nvitest', false) },
+    { reading: { text: null, complete: false } },
+    { runs: 'Makefile: test\nvitest', reading: read('Makefile: test\nvitest\nssh box', false) },
     { examples: ['make test TARGET=production'] },
     { examples: ['make test BASE_URL=https://app.example.com'] },
   ])('recommends Keep Skipping for a test run with %o', (over) => {

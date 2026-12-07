@@ -2,7 +2,6 @@ import {
   NotFoundError,
   PrecedentState,
   type PrecedentAnswer,
-  type PrecedentCandidateDto,
   type PrecedentPatch,
   type PrecedentScope,
   type ProjectDto,
@@ -24,7 +23,12 @@ import type { Clock, Timer } from '../clock';
 import type { StateStore } from '../events';
 import type { CommittedReader } from '../folders';
 import type { Logger } from '../log';
-import { PRECEDENT_REFRESH_MS, precedentCandidates, type PrecedentEvents } from '../trust';
+import {
+  PRECEDENT_REFRESH_MS,
+  precedentCandidates,
+  type PrecedentCandidate,
+  type PrecedentEvents,
+} from '../trust';
 import { precedentAdvice } from './precedent-advice';
 import {
   applyPrecedentAnswer,
@@ -76,14 +80,14 @@ export function createPrecedentService(deps: {
   readonly readerFor: (project: ProjectDto) => CommittedReader | null;
 }): PrecedentService {
   const db = deps.state.db;
-  const candidatesOf = (projectId: ProjectId): Promise<PrecedentCandidateDto[]> => {
+  const candidatesOf = (projectId: ProjectId): Promise<PrecedentCandidate[]> => {
     const project = getProject(db, projectId);
     return precedentCandidates(db, projectId, deps.clock.now(), deps.readerFor(project));
   };
 
   const viewOf = (
     projectId: ProjectId,
-    candidates: readonly PrecedentCandidateDto[],
+    candidates: readonly PrecedentCandidate[],
   ): ProjectPrecedentsDto => {
     const rows = listPrecedents(db, projectId);
     return {
@@ -93,7 +97,8 @@ export function createPrecedentService(deps: {
       })),
       candidates: candidates
         .filter((c) => !rows.some((r) => r.programKey === c.programKey && r.scope === c.scope))
-        .map((c) => ({ ...c, ...precedentAdvice(c) })),
+        // The reading is the daemon's own: the API carries the excerpt in `runs`, never the whole text.
+        .map(({ reading, ...c }) => ({ ...c, ...precedentAdvice({ ...c, reading }) })),
     };
   };
 

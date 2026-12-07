@@ -1,13 +1,10 @@
-import {
-  PrecedentChoice,
-  PrecedentScope,
-  type PrecedentCandidateDto,
-  type PrecedentOfferDto,
-} from '@10db/contracts';
+import { PrecedentChoice, PrecedentScope, type PrecedentOfferDto } from '@10db/contracts';
+import type { PrecedentCandidate } from '../trust';
 
 // What a kind of command does, in plain words, and the answer 10db recommends for it. Read from the command's
-// name, its committed script where readable and the calls seen, by fixed rules, so every account reads the same.
-// It only words the card: nothing here lets a call run. A command it can't place is never recommended.
+// name, the whole of what 10db read of what it runs and the calls seen, by fixed rules, so every account reads
+// the same. It only words the card: nothing here lets a call run. A command it can't place, or one whose reading
+// left something unread, is never recommended.
 
 /** What a command is for. */
 interface Deed {
@@ -145,7 +142,7 @@ const CONTAINER_COPY = /\b(?:docker|podman)(?:-| )(?:compose )?cp\b/;
 /** A copy whose source is a path here and whose destination names a container. */
 const INTO_CONTAINER = /\bcp(?:\s+-\S+)*\s+[^\s:]+\s+[^\s:-][^\s:]*:/;
 
-function containerDeed(c: PrecedentCandidateDto): string {
+function containerDeed(c: PrecedentCandidate): string {
   const copies =
     c.programKey.endsWith(' cp') ||
     (c.examples.length > 0 && c.examples.every((call) => CONTAINER_COPY.test(call)));
@@ -214,21 +211,24 @@ function deedOf(key: string): Deed {
   return unknown(key);
 }
 
-/** Why an everyday check still reaches past the project; null when nothing seen says it does. */
-function reachOf(c: PrecedentCandidateDto): string | null {
-  const script = c.runs;
+/**
+ * Why an everyday check still reaches past the project; null when nothing seen says it does. A reading that left
+ * something unread is a reason too: what it missed could reach anywhere.
+ */
+function reachOf(c: PrecedentCandidate): string | null {
+  const text = c.reading.text;
   const found =
-    script === null ? undefined : SCRIPT_REACHES.find((reach) => reach.pattern.test(script));
+    text === null ? undefined : SCRIPT_REACHES.find((reach) => reach.pattern.test(text));
   if (found !== undefined) return found.keep;
-  return c.examples.some((call) => LIVE_CALL.test(call))
-    ? 'One of its calls names a live system or a web address.'
-    : null;
+  if (c.examples.some((call) => LIVE_CALL.test(call)))
+    return 'One of its calls names a live system or a web address.';
+  return c.reading.complete
+    ? null
+    : "10db could read only part of what it runs, so it can't tell what the rest does.";
 }
 
 /** The sentence and the recommendation the card shows for one candidate. */
-export function precedentAdvice(
-  c: PrecedentCandidateDto,
-): Pick<PrecedentOfferDto, 'does' | 'advice'> {
+export function precedentAdvice(c: PrecedentCandidate): Pick<PrecedentOfferDto, 'does' | 'advice'> {
   const container = CONTAINERS.has(c.programKey.split(' ')[0] ?? '');
   const deed: Deed = container
     ? {
@@ -249,9 +249,9 @@ export function precedentAdvice(
         : {
             choice: PrecedentChoice.Approve,
             reason:
-              c.runs === null
+              c.reading.text === null
                 ? "An everyday check, going by its name: 10db couldn't read what it runs."
-                : 'An everyday check, and nothing in its script reaches outside the project.',
+                : 'An everyday check: 10db read all it runs, and nothing there reaches outside the project.',
           },
   };
 }

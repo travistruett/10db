@@ -22,7 +22,6 @@ import {
   type InboxItemDto,
   type InboxOption,
   type PrecedentAnswer,
-  type PrecedentCandidateDto,
   type ProjectId,
   type TrustPrecedentDto,
 } from '@10db/contracts';
@@ -38,7 +37,7 @@ import {
   updateInboxItem,
   type WriteContext,
 } from '@10db/db';
-import { LIMITS } from '../trust';
+import { LIMITS, type PrecedentCandidate } from '../trust';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 import { postNotice } from './notice';
 import { precedentAdvice } from './precedent-advice';
@@ -78,7 +77,7 @@ const plural = (n: number, one: string, many: string): string => (n === 1 ? one 
 const sameKind = (a: { programKey: string; scope: string }, b: typeof a): boolean =>
   a.programKey === b.programKey && a.scope === b.scope;
 
-function candidateLines(c: PrecedentCandidateDto): string[] {
+function candidateLines(c: PrecedentCandidate): string[] {
   const where = c.scope === PrecedentScope.Copy ? 'in a copy' : 'in the project';
   const { does, advice } = precedentAdvice(c);
   const lines = [
@@ -117,8 +116,8 @@ function resolveInWrite(ctx: WriteContext, item: InboxItemDto, reason: string): 
 function withoutDismissed(
   ctx: WriteContext,
   projectId: ProjectId,
-  candidates: readonly PrecedentCandidateDto[],
-): readonly PrecedentCandidateDto[] {
+  candidates: readonly PrecedentCandidate[],
+): readonly PrecedentCandidate[] {
   if (candidates.length === 0) return candidates;
   const dismissed = listAnsweredByFoldKey(ctx.tx, projectId, precedentFoldKey(projectId)).find(
     (c) => DISMISS_CHOICES.includes(c.answer?.choice ?? ''),
@@ -141,7 +140,7 @@ function withoutDismissed(
 export function refreshPrecedentCard(
   ctx: WriteContext,
   projectId: ProjectId,
-  candidates: readonly PrecedentCandidateDto[],
+  candidates: readonly PrecedentCandidate[],
 ): void {
   const rows = listPrecedents(ctx.tx, projectId);
   const offered = withoutDismissed(ctx, projectId, candidates).filter(
@@ -207,7 +206,7 @@ export function applyPrecedentAnswer(
   ctx: WriteContext,
   projectId: ProjectId,
   answer: PrecedentAnswer,
-  candidates: readonly PrecedentCandidateDto[],
+  candidates: readonly PrecedentCandidate[],
 ): TrustPrecedentDto[] {
   const rows = listPrecedents(ctx.tx, projectId);
   const card = findOpenByFoldKey(ctx.tx, projectId, precedentFoldKey(projectId));

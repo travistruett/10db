@@ -41,7 +41,9 @@ export {
   isStorableProgramKey,
   PRECEDENT_REFRESH_MS,
   precedentCandidates,
+  type PrecedentCandidate,
 } from './precedent-candidates';
+export { UNREAD, type PrecedentReading } from './precedent-reading';
 export {
   parseRules,
   within,
