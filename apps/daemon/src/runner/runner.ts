@@ -539,6 +539,7 @@ import {
 } from '../team';
 import { addedStepWhy, noteStepsAdded } from './steps-added';
 import { gateFacts } from './gate-facts';
+import { unownedFixBlocked } from './gate-fix-blocked';
 import { GATE_FILES_POLL_MS, waitForForeignFiles } from './gate-foreign-hold';
 import { foreignOwner, type GateHoldOf } from './gate-foreign-owner';
 import { gateReadGitState } from './gate-git-state';
@@ -8376,13 +8377,17 @@ export function createRunner(opts: RunnerOptions): Runner {
           ownShas: gate.ownShas,
           baseChanged: [],
           rerunUsed: gate.rerunUsed,
-          // A held run keeps its claims, so a fix task needing one of its areas would wait on it.
-          heldAreas: activeClaims(db, row.id)
-            .filter((c) => c.kind === ClaimKind.Area)
-            .map((c) => c.name),
+          heldAreas: areasOf(row.id),
         },
       ),
     );
+  }
+
+  /** The areas a run claims, which it keeps while its gate is held. */
+  function areasOf(id: WorkstreamId): string[] {
+    return activeClaims(db, id)
+      .filter((c) => c.kind === ClaimKind.Area)
+      .map((c) => c.name);
   }
 
   /**
@@ -8420,12 +8425,20 @@ export function createRunner(opts: RunnerOptions): Runner {
     };
     // The builder's Run Gate Again ends a crash's wait like an abort that is not a stop: a stop still wins.
     const release = { requested: false };
+    const fixBlocked = (paths: readonly string[], signature: string): boolean =>
+      unownedFixBlocked(
+        db,
+        runner.gateHoldOf,
+        { ...row, areas: areasOf(id) },
+        { signature, paths },
+      );
     // Read and recorded with no await between: of two runs whose gates blame each other, the second sees
-    // the first held on it and reads its own gate again instead of holding. Every file needs an owner
-    // still, as for the blame itself: one whose owner now waits on this run would hold both.
+    // the first held and reads its own gate again instead of holding. A hold on files needs an owner for
+    // every one still, as for the blame itself: one whose owner now waits on this run would hold both.
     const stale =
-      blame.kind === 'foreign' &&
-      blame.paths.some((path) => foreignOwner(db, row, [path], runner.gateHoldOf) === null);
+      (blame.kind === 'foreign' &&
+        blame.paths.some((path) => foreignOwner(db, row, [path], runner.gateHoldOf) === null)) ||
+      (blame.kind === 'unowned' && fixBlocked(blame.paths, blame.signature));
     ctl.gateHold = blame.kind === 'foreign' ? blame.paths : [];
     try {
       let outcome: 'settled' | 'stopped';
@@ -8473,6 +8486,10 @@ export function createRunner(opts: RunnerOptions): Runner {
           break;
         }
         case 'unowned': {
+          if (stale) {
+            outcome = 'settled';
+            break;
+          }
           const fix = opts.state.write((ctx) =>
             fileUnownedFix(ctx, {
               projectId: row.projectId,
@@ -8494,7 +8511,14 @@ export function createRunner(opts: RunnerOptions): Runner {
           );
           outcome = await waitForUnownedFix(
             { db, git: opts.git, clock: opts.clock },
-            { taskId: fix.taskId, checkout, paths: blame.paths, signal: abort.signal },
+            {
+              taskId: fix.taskId,
+              checkout,
+              paths: blame.paths,
+              signal: abort.signal,
+              // A run that comes to be held while it keeps an area the task needs ends the wait.
+              blocked: () => fixBlocked(blame.paths, blame.signature),
+            },
           );
           break;
         }

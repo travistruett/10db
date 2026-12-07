@@ -92,8 +92,10 @@ export { failureSignature } from './gate-failure-action';
 export { withLoggedCrash } from './gate-crash-logs';
 export {
   fileUnownedFix,
+  fixOutcome,
   GATE_FILES_POLL_MS,
   INFRA_RERUN_MS,
+  readUnownedFix,
   unownedFixAreas,
   waitForUnownedFix,
 } from './unowned-fix';

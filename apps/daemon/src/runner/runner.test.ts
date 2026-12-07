@@ -8932,12 +8932,73 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     await waitFor(() => waits.get(alpha.id)?.kind === 'gate' || undefined);
 
     engine.adapter.signal('beta-ends');
-    // Beta's gate names Alpha's file, and Alpha's gate is held: Beta waits for a fix task instead.
-    await waitFor(() => waits.get(beta.id)?.kind === 'gate' || undefined);
-    expect(waits.get(beta.id)?.line).toContain('fix task');
-    expect(ws(beta.id)).toMatchObject({ state: 'VERIFYING', attempt: 0 });
+    // Beta's gate names Alpha's file, and Alpha's gate is held: a fix task for it would need the area
+    // Alpha keeps, so Beta is sent back instead of waiting for one.
+    await waitFor(() => ws(beta.id).state === 'QUEUED' || undefined);
+    expect(ws(beta.id)).toMatchObject({ attempt: 1, nextAction: { kind: 'fix' } });
+    // No fix task was filed.
+    expect(listWorkstreams(engine.store.db, {})).toHaveLength(2);
     await engine.runner.cancel(alpha.id);
-    await engine.runner.cancel(beta.id);
+  });
+
+  // Value: protects=a gate already waiting for a fix task stops waiting once a gate-held run keeps an
+  // area the task needs; fails_when=only the run's own claims are read, so two held runs wait on fix
+  // tasks that can never start; why_new=recovery (gate hold deadlock); no_claim=a ship gate's wait.
+  it('stops waiting for a fix task once a held run keeps the area it needs', async () => {
+    // The first gate (Beta's) names a file nobody claims in api, the second (Alpha's) one in docs, and
+    // every later one the api file again.
+    const check = [
+      `if mkdir .git/first 2>/dev/null; then echo 'src/api/z.txt:1:1: E501'; exit 1; fi`,
+      `if mkdir .git/second 2>/dev/null; then echo 'docs/w.txt:1:1: E501'; exit 1; fi`,
+      `echo 'src/api/z.txt:1:1: E501'`,
+      'exit 1',
+    ].join('; ');
+    const held: { waits?: ReturnType<typeof createQueueWaits> } = {};
+    engine = await createTestEngine(
+      {
+        Alpha: [[write('src/api/a.txt'), commit('op-late-alpha', ['src/api/a.txt']), turn]],
+        Beta: [[write('src/ui/x.py'), commit('op-late-beta', ['src/ui/x.py']), turn]],
+      },
+      {
+        delivery: 'local',
+        gateCommand: 'true',
+        changedCheckCommand: check,
+        areas: ['api', 'ui', 'docs'].map((name) => ({
+          name,
+          globs: [name === 'docs' ? 'docs/**' : `src/${name}/**`],
+        })),
+      },
+      {
+        gateWaits: {
+          gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
+          gateTurn: (id) => held.waits?.gateTurn(id),
+          gateFiles: (id, input) => held.waits?.gateFiles(id, input),
+          gateFix: (id, input) => held.waits?.gateFix(id, input),
+          gateCrash: (id, input) => held.waits?.gateCrash(id, input),
+          gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
+          endGate: (id) => held.waits?.endGate(id),
+        },
+      },
+    );
+    const waits = createQueueWaits({ state: engine.state, clock: engine.clock });
+    held.waits = waits;
+    for (const path of ['src/api/z.txt', 'docs/w.txt']) {
+      mkdirSync(dirname(join(engine.repoPath, path)), { recursive: true });
+      writeFileSync(join(engine.repoPath, path), 'left by hand\n');
+    }
+    const beta = engine.addTask('Beta', ['ui']).workstream;
+    const alpha = engine.addTask('Alpha', ['api']).workstream;
+    engine.launch(beta.id);
+    await waitFor(() => waits.get(beta.id)?.line.includes('fix task'));
+    // Alpha claims api, which Beta's fix task needs, and its own gate is then held.
+    engine.launch(alpha.id);
+    await waitFor(() => waits.get(alpha.id)?.line.includes('fix task'));
+    await waitFor(() => {
+      engine.clock.advance(GATE_FILES_POLL_MS);
+      return ws(beta.id).state === 'QUEUED' || undefined;
+    });
+    expect(ws(beta.id)).toMatchObject({ attempt: 1, nextAction: { kind: 'fix' } });
+    await engine.runner.cancel(alpha.id);
   });
 
   it('still sends the run back when the failure names a file it committed itself', async () => {
