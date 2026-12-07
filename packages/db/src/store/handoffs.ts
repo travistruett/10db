@@ -98,10 +98,14 @@ export function latestHandoffForStep(
   return row?.handoff ?? null;
 }
 
-/** A handoff with the cause 10db recorded for it (null on one written before causes were kept) and its session's peak context. */
+/**
+ * A handoff with the cause 10db recorded for it (null on one written before causes were kept), and its
+ * session's peak context in tokens and the last share of its window it measured.
+ */
 export type StepHandoff = HandoffDto & {
   readonly cause: HandoffCause | null;
   readonly peakContextTokens: number | null;
+  readonly contextPct: number | null;
 };
 
 /**
@@ -120,6 +124,7 @@ export function handoffsOfStep(
       handoff: schema.handoffs,
       sequence: schema.sessions.sequence,
       peak: schema.sessions.peakContextTokens,
+      pct: schema.sessions.contextPct,
     })
     .from(schema.handoffs)
     .innerJoin(schema.sessions, eq(schema.sessions.id, schema.handoffs.sessionId))
@@ -128,7 +133,7 @@ export function handoffsOfStep(
     .all()
     .map((row) => ({
       sequence: row.sequence,
-      handoff: { ...row.handoff, peakContextTokens: row.peak },
+      handoff: { ...row.handoff, peakContextTokens: row.peak, contextPct: row.pct },
     }));
   return {
     before: rows.filter((row) => row.sequence <= floor).at(-1)?.handoff ?? null,

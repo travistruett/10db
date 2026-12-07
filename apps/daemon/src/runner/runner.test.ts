@@ -2977,7 +2977,9 @@ describe('moving accounts', () => {
     expect(getProject(engine.store.db, engine.project.id).provider).toBe(engine.project.provider);
     // The implementer's own skills stay, and the kind's come after them.
     const kindSkill = readSkillBody('brainstorming') ?? 'missing';
-    expect(claude).toContain('Skills to use: test-first, handoff, brainstorming.');
+    expect(claude).toContain(
+      'Skills for this step, each used only when it says it applies: test-first, handoff, brainstorming.',
+    );
     expect(claude).not.toContain(kindSkill);
     expect(codex).toContain(kindSkill);
     // A small change by a Light task adds no review step.
