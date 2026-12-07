@@ -82,6 +82,11 @@ export function pinPullRequestCopyTeardown(w: WriteContext, batchId: BatchId, sh
   writeCopy(w, batchId, { teardownSha: sha });
 }
 
+/** The builder removed the copy without its teardown: no retirement of it runs one. */
+export function skipPullRequestCopyTeardown(w: WriteContext, batchId: BatchId): void {
+  writeCopy(w, batchId, { teardownSha: null });
+}
+
 /** Torn down and its worktree gone. */
 export function retirePullRequestCopy(w: WriteContext, batchId: BatchId): void {
   writeCopy(w, batchId, { retiredAt: w.now });

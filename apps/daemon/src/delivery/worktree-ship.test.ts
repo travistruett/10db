@@ -41,6 +41,7 @@ import {
   copyIdForBatch,
   createBaseUpdates,
   createBatchCardAnswers,
+  createWorktreeCardAnswers,
   ensureWorktreeWhole,
   retireWorktree,
   type DeliveryContext,
@@ -205,6 +206,35 @@ describe('shipping a worktree batch', () => {
     expect(getBatch(h.store.db, batch.id)).toMatchObject({ state: 'SHIPPED', worktreePath: null });
     expect(readFileSync(gateSaw, 'utf8')).toBe(copyId);
     expect(readFileSync(tornDown, 'utf8')).toBe('ran\n');
+    expect(getPullRequestCopy(h.store.db, batch.id)?.retiredAt).not.toBeNull();
+    expect(h.cards()).toEqual([]);
+  });
+
+  it('removes a pull-request copy whose pinned teardown keeps failing when the builder answers Remove anyway, freeing its branch', async () => {
+    h.state.write((c) => patchProject(c, h.project.id, { copyTeardownCommand: 'false' }));
+    const { batch, ws } = await opened(h);
+    const wt = pathOf(batch);
+    await commitIn(h, batch, 'src/api/alpha.txt');
+    h.settle(ws.id, 'DONE');
+    h.shipper.checkBatch(batch.id);
+    await h.jobs.idle();
+    const card = h.only(h.cards());
+    expect(card.options.map((o) => o.label)).toEqual(['Retry', 'Remove anyway']);
+    expect(existsSync(wt)).toBe(true);
+    const inbox = createInboxService({
+      state: h.state,
+      onParkedAnswer: () => undefined,
+      onFlagAnswer: createWorktreeCardAnswers(h.ctx, {
+        starter: h.starter,
+        abandon: (id) => h.shipper.abandon(id),
+      }),
+    });
+
+    inbox.answer(card.id, { choice: 'Remove anyway' });
+    await h.jobs.idle();
+
+    expect(getBatch(h.store.db, batch.id).worktreePath).toBeNull();
+    expect(worktreePaths()).toEqual([realpathSync(h.repo)]);
     expect(getPullRequestCopy(h.store.db, batch.id)?.retiredAt).not.toBeNull();
     expect(h.cards()).toEqual([]);
   });

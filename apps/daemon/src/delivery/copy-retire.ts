@@ -13,8 +13,10 @@ import {
   getLocalCopy,
   getProject,
   getPullRequestCopy,
+  passOfBatch,
   patchLocalCopy,
   retirePullRequestCopy,
+  skipPullRequestCopyTeardown,
   type PullRequestCopy,
 } from '@10db/db';
 import { BY_ANSWER, CardTier, decidedByBuilder } from '../inbox';
@@ -23,6 +25,7 @@ import { projectAtCheckout } from './checkout';
 import { withdraw, raise, type DeliveryContext } from './context';
 import { teardownRef } from './copy-refs';
 import { clearShipCheck } from './gate-fix';
+import { writeCopy as writePassCopy } from './pass-copy-write';
 import { removeScratch, SCRATCH_PREFIX } from './scratch-gate';
 import { FINISHED, retireWorktree } from './worktree-cleanup';
 import { worktreeLockReason } from './worktree-cut';
@@ -37,7 +40,7 @@ const teardownFoldKey = (batchId: BatchId): string => `copy-teardown:${batchId}`
 /** Read through a call so a stop that came during a run isn't narrowed away. */
 const stopped = (signal: AbortSignal): boolean => signal.aborted;
 
-/** The card for a teardown that did not succeed: what went wrong, and a Retry that runs `retireCopy` again. */
+/** The card for a teardown that did not succeed: what went wrong, a Retry, and Remove anyway. */
 function teardownFailed(batch: BatchDto, what: string): Card {
   return {
     tier: CardTier.Ask,
@@ -45,11 +48,32 @@ function teardownFailed(batch: BatchDto, what: string): Card {
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
     title: `The copy of "${batch.title}" was not cleaned up: its teardown did not finish`,
-    body: `10db kept the copy's worktree until the command that drops the copy's databases succeeds. The command must be safe to run again.\n\n${what}`,
+    body: `10db kept the copy's worktree until the command that drops the copy's databases succeeds. The command must be safe to run again. Remove anyway removes the copy without running it, and what it would drop stays.\n\n${what}`,
     foldKey: teardownFoldKey(batch.id),
     refresh: true,
     ...worktreeOffer({ kind: 'teardown', batchId: batch.id }, { batchId: batch.id }),
   };
+}
+
+/**
+ * Remove anyway: the copy forgets the commit its teardown was pinned at, so no later retirement runs
+ * it, and what the command would drop stays. It is written down rather than passed along because a
+ * worktree kept for its files is retired again from another card. Waits for a teardown that is running,
+ * and closes the card that one raised.
+ */
+export async function skipTeardown(ctx: DeliveryContext, batchId: BatchId): Promise<void> {
+  await withTeardownLock(batchId, () => {
+    const db = ctx.state.db;
+    const pass = passOfBatch(db, batchId);
+    const local = getLocalCopy(db, batchId);
+    ctx.state.write((w) => {
+      if (pass !== undefined) writePassCopy(w, pass.id, { teardownSha: null });
+      else if (local !== null) patchLocalCopy(w, batchId, { teardownSha: null });
+      else skipPullRequestCopyTeardown(w, batchId);
+    });
+    withdraw(ctx.state, ctx.inbox, getBatch(db, batchId).projectId, [teardownFoldKey(batchId)]);
+    return Promise.resolve();
+  });
 }
 
 /**
