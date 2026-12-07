@@ -1,7 +1,8 @@
 import { endedOnBranch, WorkstreamState } from '@10db/contracts';
-import { Box, UnstyledButton } from '@mantine/core';
+import { Badge, Box, Tooltip, UnstyledButton } from '@mantine/core';
 import type { ReactNode } from 'react';
 import type { RunWithSteps } from '../../daemon/run-steps';
+import { AUTO_STARTED_LABEL, AUTO_STARTED_LINE } from '../board/auto-started';
 import { heldWords } from '../board/task-state';
 import { ClippedText } from './clipped-text';
 import classes from './factory-overview.module.css';
@@ -96,7 +97,16 @@ export function TaskLine({
       <div className={classes['cols']} data-compact={compact || undefined}>
         <span className={classes['lineMark']}>{mark}</span>
         <UnstyledButton className={classes['lineOpen']} onClick={onOpen}>
-          <ClippedText text={title} className={classes['lineTitle']} />
+          <span className={classes['lineTitleCell']}>
+            <ClippedText text={title} className={undefined} />
+            {run?.pulledAt ? (
+              <Tooltip label={AUTO_STARTED_LINE} withArrow multiline maw={320} openDelay={300}>
+                <Badge size="xs" variant="light" color="gray" tt="none" fw={500} flex="none">
+                  {AUTO_STARTED_LABEL}
+                </Badge>
+              </Tooltip>
+            ) : null}
+          </span>
           {running === undefined || step === undefined ? null : (
             <span className={classes['lineProgress']}>
               <StepProgress run={running} />

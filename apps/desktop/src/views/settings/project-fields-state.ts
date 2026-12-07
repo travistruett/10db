@@ -33,6 +33,11 @@ function reseed(current: GeneralValues, seed: GeneralValues, next: GeneralValues
         ? next.regenerateCommand
         : current.regenerateCommand,
     maxLanes: current.maxLanes === seed.maxLanes ? next.maxLanes : current.maxLanes,
+    autoStart: current.autoStart === seed.autoStart ? next.autoStart : current.autoStart,
+    autoStartPerDay:
+      current.autoStartPerDay === seed.autoStartPerDay
+        ? next.autoStartPerDay
+        : current.autoStartPerDay,
     handoffPct: current.handoffPct === seed.handoffPct ? next.handoffPct : current.handoffPct,
     nudgePct: current.nudgePct === seed.nudgePct ? next.nudgePct : current.nudgePct,
     humanWaitMinutes:

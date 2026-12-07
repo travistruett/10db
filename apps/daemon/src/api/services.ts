@@ -341,7 +341,15 @@ import type {
   ProvenanceDto,
   RigorSource,
 } from '@10db/contracts';
-import type { RunOrigin } from '../team';
+
+/**
+ * Who made a start, when it was not the builder: the team module's `RunOrigin`, spelled out because
+ * the window's types read this file and an import would draw the daemon's modules into them.
+ */
+interface StartedBy {
+  readonly selfStarted?: boolean;
+  readonly pulled?: boolean;
+}
 
 /** What starting a task made: its workstream in local delivery, the batch it runs in for pull requests. */
 export type TaskStarted =
@@ -510,7 +518,7 @@ export interface ApiServices extends PlanRecordServices {
    * toward the project's daily ceiling, and `pulled` one Auto-start's lane pull made; a held or
    * retried run keeps its own marks.
    */
-  startTask(taskId: TaskId, input?: StartTaskInput, opts?: RunOrigin): TaskStarted;
+  startTask(taskId: TaskId, input?: StartTaskInput, opts?: StartedBy): TaskStarted;
   /**
    * Puts the started task's queued workstream first in line for the next free lane. Throws
    * ConflictError for a task whose latest workstream isn't waiting for one.
@@ -527,7 +535,7 @@ export interface ApiServices extends PlanRecordServices {
    * the project's open or failed batch), one per dependency group in worktree mode. `opts` marks a
    * start 10db made by itself, as `startTask`'s does.
    */
-  startBatch(projectId: ProjectId, input: BatchStartInput, opts?: RunOrigin): BatchDto[];
+  startBatch(projectId: ProjectId, input: BatchStartInput, opts?: StartedBy): BatchDto[];
   /**
    * The batches the project's list route sends, newest first: the unfinished ones and those the window's
    * tasks (`listTaskWindow`, same `reach`) ran in. A finished task's pull request can sit in an old
