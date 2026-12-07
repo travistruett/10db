@@ -268,7 +268,7 @@ function askingForCard(declared: readonly string[] | undefined, known: readonly 
 
 /**
  * Decides whether a lane's proposal is filed to the Icebox without a card. Only a new-task proposal
- * can be, and only when the project's limit is above zero, it is no longer than the limit (title and
+ * can be. A prerequisite always is; any other only when the project's limit is above zero, it is no longer than the limit (title and
  * body in characters), it declares no kind that asks for a card, its text names none, and it does not ask to join a
  * running batch. Anything else raises the card a person answers. When the proposal declares kinds that
  * ask for a card, the reason names all of them, then any other rule that also raised the card.
