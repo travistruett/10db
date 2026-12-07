@@ -42,8 +42,7 @@ export function withAgentStatus(
 ): SystemCheckDto {
   const of = (name: ToolName) => statuses.find((s) => s.tool === name);
   const tools = check.tools.map((tool) => {
-    const status =
-      tool.name === ToolName.Claude || tool.name === ToolName.Codex ? of(tool.name) : undefined;
+    const status = of(tool.name);
     return status ? { ...tool, path: status.path, version: status.version } : tool;
   });
   return {

@@ -96,18 +96,29 @@ export const PLAN_LOGIN_DECIDES_IN_SESSION =
 export function signsInWithLogin(
   kind: SupportedAccountKind,
 ): kind is typeof AccountKind.ClaudeSubscription | typeof AccountKind.CodexSignin {
-  return kind === AccountKind.ClaudeSubscription || kind === AccountKind.CodexSignin;
+  return SIGNS_IN_WITH_LOGIN[kind];
 }
 
-const METERED: readonly AccountKind[] = [
-  AccountKind.AnthropicApiKey,
-  AccountKind.Bedrock,
-  AccountKind.OpenRouter,
-];
+const SIGNS_IN_WITH_LOGIN: Readonly<Record<SupportedAccountKind, boolean>> = {
+  [AccountKind.ClaudeSubscription]: true,
+  [AccountKind.AnthropicApiKey]: false,
+  [AccountKind.Bedrock]: false,
+  [AccountKind.CodexSignin]: true,
+  [AccountKind.OpenRouter]: false,
+};
+
+const METERED: Readonly<Record<AccountKind, boolean>> = {
+  [AccountKind.ClaudeSubscription]: false,
+  [AccountKind.AnthropicApiKey]: true,
+  [AccountKind.Bedrock]: true,
+  [AccountKind.CodexSignin]: false,
+  [AccountKind.OpenaiApiKey]: false,
+  [AccountKind.OpenRouter]: true,
+};
 
 /** Billed per token: the SDK's dollars are real, and a monthly cap applies. */
 export function isMetered(kind: AccountKind): boolean {
-  return METERED.includes(kind);
+  return METERED[kind];
 }
 
 /** Why a session on an account was refused, or why the account can't start one yet. */

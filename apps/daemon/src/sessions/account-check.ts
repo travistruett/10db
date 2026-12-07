@@ -126,10 +126,28 @@ function chatgptIdentity(seen: SeenAccount): string | undefined {
 
 /** What a login account is confirmed as: a ChatGPT plan's email and workspace, a subscription's email. */
 export function loginIdentity(kind: SupportedAccountKind, seen: SeenAccount): string | undefined {
-  return kind === AccountKind.CodexSignin ? chatgptIdentity(seen) : seen.email;
+  switch (kind) {
+    case AccountKind.CodexSignin:
+      return chatgptIdentity(seen);
+    case AccountKind.ClaudeSubscription:
+    case AccountKind.AnthropicApiKey:
+    case AccountKind.Bedrock:
+    case AccountKind.OpenRouter:
+      return seen.email;
+  }
 }
 
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** The `apiProvider` a harness reports when its own first-party login is the one in use. */
+function loginProvider(harness: Provider): string {
+  switch (harness) {
+    case Provider.Codex:
+      return 'chatgpt';
+    case Provider.Claude:
+      return 'firstParty';
+  }
+}
 
 /** Before the prompt (accounts spec §5): who the agent is, and the credential it bills. */
 export function checkAccount(
@@ -141,8 +159,7 @@ export function checkAccount(
   // A third-party provider reports no email or plan either, and signing in cannot fix
   // that: only a first-party report with nothing in it is a signed-out directory.
   const tool = TOOL[expect.harness].name;
-  const codex = expect.kind === AccountKind.CodexSignin;
-  const providerOfLogin = codex ? 'chatgpt' : 'firstParty';
+  const providerOfLogin = loginProvider(expect.harness);
   const firstParty = seen.apiProvider === undefined || seen.apiProvider === providerOfLogin;
   if (
     signsInWithLogin(expect.kind) &&
@@ -165,6 +182,7 @@ export function checkAccount(
     };
   if (expect.identity === null) return null;
   const login = signsInWithLogin(expect.kind);
+  const codex = expect.kind === AccountKind.CodexSignin;
   const reported = codex ? chatgptIdentity(seen) : login ? seen.email : seen.organization;
   if (reported !== undefined && same(reported, expect.identity)) return null;
   const what = codex ? 'ChatGPT sign-in' : login ? 'email' : 'organization';
