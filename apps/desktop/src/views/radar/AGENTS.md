@@ -1,7 +1,7 @@
 # apps/desktop/src/views/radar
 
 Radar (`/radar`, `/radar/runs/$runId`, `/radar/topics/$topicId`, after Sessions in the rail). UI spec
-`docs/superpowers/specs/2026-11-30-10db-radar-ui.md`, redesigned by the mock-up and plan of 2026-12-01; routes and
+`~/Agents/notes/10db/specs/2026-11-30-10db-radar-ui.md`, redesigned by the mock-up and plan of 2026-12-01; routes and
 hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
 
 - Radar follows the rail's project picker; there is no project filter and no `?project=` on Home, a report or a

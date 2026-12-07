@@ -4,7 +4,7 @@ import { PassId, TaskId } from './ids';
 import { SharedSeq } from './pass-shared';
 import { PageRoute } from './task-screens';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §7.2, §9.2, §5.4: the
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §7.2, §9.2, §5.4: the
 // `data` of the pass events the Workbench follows, beside `pass.changed`.
 
 /** `pass.shared_changed`: a shared change kept, replaced, or dropped (a drop names its own number). */

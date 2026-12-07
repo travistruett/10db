@@ -1,7 +1,7 @@
 # A goal is an outcome 10db pursues across tasks; its brief is imported, and the engine classes one-way decisions
 
 - **Date:** 2026-11-02
-- **Amends:** the goals design (`docs/superpowers/specs/2026-10-29-10db-goals-design.md`), whose §14 records the builder's answers of 2026-10-30; `decisions/2026-11-01-adopt-a-goal-from-a-brief.md` carries the adopt route's details
+- **Amends:** the goals design (`~/Agents/notes/10db/specs/2026-10-29-10db-goals-design.md`), whose §14 records the builder's answers of 2026-10-30; `decisions/2026-11-01-adopt-a-goal-from-a-brief.md` carries the adopt route's details
 
 ## Decision
 

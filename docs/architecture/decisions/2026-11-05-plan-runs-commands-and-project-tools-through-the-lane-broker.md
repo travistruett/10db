@@ -4,7 +4,7 @@
 - **Amends:** `decisions/2026-11-02-shape-session-and-convert.md` (a Shape session runs no command and loads no
   project MCP server), `decisions/2026-11-03-plan-researches-the-web-through-a-researcher.md` (the agent holding
   the code never sends a request), `decisions/2026-11-03-plan-sees-the-app-through-screenshots-not-a-browser.md`
-  (any `mcp__` tool other than 10db's is refused); spec `docs/superpowers/specs/2026-11-02-10db-brainstorm-chat-design.md`
+  (any `mcp__` tool other than 10db's is refused); spec `~/Agents/notes/10db/specs/2026-11-02-10db-brainstorm-chat-design.md`
   §5.2
 
 ## Decision

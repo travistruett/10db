@@ -9,7 +9,8 @@
  *   pnpm --filter @10db/daemon exec tsx scripts/lane-cache.ts --since 2026-12-01T00:00:00Z [--days 14] [--write]
  */
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { laneTranscripts, linesOf } from './lane-transcripts';
@@ -18,8 +19,7 @@ class LaneCacheError extends Error {
   override readonly name = 'LaneCacheError';
 }
 
-const REPO_ROOT = resolve(import.meta.dirname, '../../..');
-const NOTE = join(REPO_ROOT, 'docs/architecture/research/2026-11-30-lane-prompt-cache-ttl.md');
+const NOTE = join(homedir(), 'Agents/notes/10db/research/2026-11-30-lane-prompt-cache-ttl.md');
 const BEGIN = '<!-- lane-cache:begin -->';
 const END = '<!-- lane-cache:end -->';
 

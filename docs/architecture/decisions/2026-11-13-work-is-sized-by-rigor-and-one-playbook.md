@@ -6,7 +6,7 @@
 
 ## Decision
 
-Design: `docs/superpowers/specs/2026-11-13-10db-right-sized-work-design.md`.
+Design: `~/Agents/notes/10db/specs/2026-11-13-10db-right-sized-work-design.md`.
 
 - A task has one **rigor**, Light, Standard, Careful or Critical, and a set of **kinds** from a global, editable
   list (seeded: security, auth, migration, dependency, schema, infra, ui, docs). A kind can raise the rigor

@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-03
 - **Amends:** `decisions/2026-11-02-shape-is-an-sdk-session-in-10dbs-own-ui.md` (its `WebFetch` and `WebSearch`
-  in `disallowedTools`); spec `docs/superpowers/specs/2026-11-02-10db-brainstorm-chat-design.md` §5.2
+  in `disallowedTools`); spec `~/Agents/notes/10db/specs/2026-11-02-10db-brainstorm-chat-design.md` §5.2
 
 ## Decision
 

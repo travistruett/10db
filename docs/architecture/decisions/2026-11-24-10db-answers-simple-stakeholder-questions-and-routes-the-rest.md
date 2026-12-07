@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-24
 - **Amends:** `decisions/2026-11-12-stakeholder-questions-run-on-the-inbox-card.md`, and spec S8 and S9 in
-  `docs/superpowers/specs/2026-11-11-10db-stakeholder-questions-design.md` (§8.8)
+  `~/Agents/notes/10db/specs/2026-11-11-10db-stakeholder-questions-design.md` (§8.8)
 
 ## Decision
 

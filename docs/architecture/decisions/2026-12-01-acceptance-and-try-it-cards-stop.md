@@ -1,7 +1,7 @@
 # Acceptance and Try it cards stop
 
 - **Date:** 2026-12-01
-- **Amends:** `docs/superpowers/specs/2026-12-01-a-linear-project-runs-to-done-design.md` (the Out of moves row: "A coordinating agent can take it")
+- **Amends:** `~/Agents/notes/10db/specs/2026-12-01-a-linear-project-runs-to-done-design.md` (the Out of moves row: "A coordinating agent can take it")
 
 ## Decision
 

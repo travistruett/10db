@@ -524,7 +524,9 @@ async function main(): Promise<void> {
       'Work dir': work.replace(homedir(), '~'),
     },
   });
-  const out = join(root, 'docs/architecture/research/m1-live-acceptance.md');
+  const notes = join(homedir(), 'Agents/notes/10db/research');
+  mkdirSync(notes, { recursive: true });
+  const out = join(notes, 'm1-live-acceptance.md');
   writeFileSync(out, report);
   for (const c of [...checks, ...manual]) say(`${c.ok ? 'PASS' : 'FAIL'} ${c.name}: ${c.detail}`);
   say(`wrote ${out}`);

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { TaskFileId, TaskId, TaskMessageId } from './ids';
 import { SHAPE_FILE_MAX_BYTES, ShapeFileKind } from './shape-files';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §4.3, §6.3, §11. A task's
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §4.3, §6.3, §11. A task's
 // thread: the builder's messages with their pasted pictures, the agent's replies and the notices.
 
 const Timestamp = z.iso.datetime();

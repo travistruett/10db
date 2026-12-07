@@ -1,6 +1,6 @@
 # apps/daemon/src/copy-setup
 
-The copy setup (`docs/superpowers/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design.md` §5.3, state-table rows D, E, F and J):
+The copy setup (`~/Agents/notes/10db/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design.md` §5.3, state-table rows D, E, F and J):
 for a stack project whose app can't start in a pass's copy from what 10db infers, one session works out the
 commands once and 10db saves them after checking them itself.
 

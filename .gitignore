@@ -11,13 +11,15 @@
 scratch/
 # Plans live outside the repository (AGENTS.md, "Plans live outside the repository").
 docs/superpowers/plans/
+docs/superpowers/specs/
+docs/architecture/research/
 
 # Local environment files. Only the committed .env.example documents the variables.
 .env
 .env.*
 !.env.example
 
-# Spike installs and raw evidence. Results are written up in docs/architecture/research/.
+# Spike installs and raw evidence. Results are written up in ~/Agents/notes/10db/research/.
 spikes/agent-sdk/node_modules/
 spikes/agent-sdk/out/
 

@@ -26,7 +26,7 @@
   checkout pinned for the project, and pushes only to the URL pinned with it (D13, **built**).
 
   Every row below says whether its enforcement is **built** or only **designed**. The research behind it is
-  `research/spike-13-sandbox.md`.
+  `~/Agents/notes/10db/research/spike-13-sandbox.md`.
 
 ## 1. Who 10db defends against
 
@@ -1126,12 +1126,12 @@ submodule recursion off, under the repo lock, with no force option and no `10db/
 request are judged, and merging is limit 4. The sandbox holds no credential helper, `gh` token or agent socket, so a
 push from the shell has nothing to sign in with. A background agent or job from a turn is stopped when the turn gives
 the folder back. Not covered: the builder's own MCP servers run outside the sandbox, so a write through one is judged,
-not held (`docs/superpowers/specs/2026-11-11-10db-sessions-design.md` §7.3). The decision is
+not held (`~/Agents/notes/10db/specs/2026-11-11-10db-sessions-design.md` §7.3). The decision is
 `decisions/2026-11-15-a-chat-writes-under-the-folder-hold-and-10dbs-writers-keep-it-alone.md`.
 
 ### 4.17 Do It: a chat's work handed to a task
 
-Do It makes the chat's work a task in a separate copy, or a pass of one in Your folder (`docs/superpowers/specs/2026-11-11-10db-sessions-design.md`
+Do It makes the chat's work a task in a separate copy, or a pass of one in Your folder (`~/Agents/notes/10db/specs/2026-11-11-10db-sessions-design.md`
 §7.3; decision `decisions/2026-11-16-do-it-hands-a-chat-to-a-task-or-a-pass-of-one.md`). The whole-project
 page of a pass of one is judged like any lane: the sandbox, the guard and the judge decide, not the page's breadth.
 The attempts it was reviewed against, with what stops each (rows continue the numbering of the chat's table in the

@@ -43,7 +43,7 @@ import { askMoveToCopy } from '../pass';
 import { ShotOutcome } from './camera';
 import { previewStep } from './preview-rule';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §8.2, §8.4, D19: what one
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §8.2, §8.4, D19: what one
 // load of a pass page's route means for the pass's preview, written in one write. A page whose turn
 // broke the preview gets a mark and a thread notice offered with Send to Agent, never sent by itself;
 // two broken turns running raise the Move to a Separate Copy card where copies are allowed; a clean

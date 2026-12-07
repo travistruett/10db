@@ -20,7 +20,7 @@ import {
 import type { TaskScreenDto } from '@10db/contracts';
 import type { StateStore } from '../events';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10, §11, §12: a picture's
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10, §11, §12: a picture's
 // file under the data directory, named by its hash. The file comes before its row, under a temporary
 // name renamed into place, so a crash leaves no half picture and no row naming a missing file.
 

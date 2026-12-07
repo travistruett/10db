@@ -9,8 +9,7 @@ root file and the ones for every directory you touch, and write a note in the ne
 ## What 10db is
 
 A local macOS control plane that runs Claude Code sessions as a software factory. The design is
-`docs/superpowers/specs/2026-10-13-10db-factory-loop-design.md`; architecture records are in
-`docs/architecture/`. Say whether something is _built_ or only _designed_.
+`docs/architecture/` (its README and `01`-`05`) and the decisions in `docs/architecture/decisions/`. Say whether something is _built_ or only _designed_.
 
 ## Layout
 
@@ -69,7 +68,7 @@ A local macOS control plane that runs Claude Code sessions as a software factory
 - **A roadmap is cut by the builder before it runs.** It opens with a "Builder's cut" table: each milestone is
   needed for the goal, later, or cut, and only the needed ones run. A plan is written once its predecessors
   have merged, so at most one milestone is planned ahead, and one plan's index stays under about 8,000 words; a
-  bigger one is split (`docs/architecture/research/2026-11-14-build-process-audit.md` §3.2).
+  bigger one is split.
 - **A plan is sized first, by what its code touches.** A Feature milestone's plan is one page (brief, sizes, the
   parts and their tests) built by one implementer end to end; a plan longer than its code is cut.
 - **A Core milestone's plan is an index plus one card per task** (security, permissions, data loss, git,
@@ -81,11 +80,13 @@ A local macOS control plane that runs Claude Code sessions as a software factory
   spec sections it implements, named by heading rather than restated. An implementer reads the
   index's brief and Global Constraints and its card, not the whole plan or spec, so a fresh one starts in
   minutes and a heavy track can run one implementer per card.
-- **Plans live outside the repository**, in the builder's notes (`~/Agents/notes/10db/plans/`), never in a commit
-  (`docs/architecture/decisions/2026-12-07-plans-live-outside-the-repository.md`):
+- **Plans, specs and research live outside the repository**, in the builder's notes (`~/Agents/notes/10db/plans/`,
+  `specs/` and `research/`), never in a commit
+  (`docs/architecture/decisions/2026-12-07-plans-live-outside-the-repository.md`,
+  `docs/architecture/decisions/2026-12-07-specs-and-research-live-outside-the-repository.md`):
   - a fresh worktree has no copy, so a brief names each plan file by its absolute path;
   - what outlives a plan goes in a decision, the module's `AGENTS.md` or the pull request;
-  - specs and decisions stay in the repository.
+  - decisions, `docs/architecture/` and module `AGENTS.md` files stay in the repository.
 - **A branch generates its migrations last**, after its final merge of `main`, and only one open pull request
   adds migrations at a time. Two branches that both number migrations renumber each other at every landing.
 - Done means the pull request's CI is green. While working, an agent or a person runs the tests that relate to

@@ -5,7 +5,7 @@
 
 ## Decision
 
-Designed, not built. The design is `docs/superpowers/specs/2026-11-28-10db-review-loop-design.md` (§4, §6, §7).
+Designed, not built. The design is `~/Agents/notes/10db/specs/2026-11-28-10db-review-loop-design.md` (§4, §6, §7).
 
 What stands from the amended record: a reviewer sends text only, it is data, it is shown as plain text and never
 logged, crops are the Mac's own pictures, the fence is one function in `@10db/contracts`, and only the builder's

@@ -4,7 +4,7 @@ import { TaskId } from './ids';
 import { PASS_PAGE_CAP_MAX, PassFileChange, PassTurnDto } from './passes';
 import { TASK_MESSAGE_MAX_CHARS } from './task-thread';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §4.2, §4.3: what the
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §4.2, §4.3: what the
 // Workbench reads before a pass opens, the pages it adds to one, and a page's turns.
 
 const Timestamp = z.iso.datetime();

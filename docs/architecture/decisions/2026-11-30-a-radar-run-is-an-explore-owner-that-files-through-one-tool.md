@@ -4,7 +4,7 @@
 
 ## Decision
 
-Spec: `docs/superpowers/specs/2026-11-30-10db-radar-design.md`, "The run".
+Spec: `~/Agents/notes/10db/specs/2026-11-30-10db-radar-design.md`, "The run".
 
 - A Radar run is a conversation of `ConversationOwnerKind.Radar` on the explore engine, as the Linear reporter
   and a Plan's reviewer are: the owner id is the `ResearchRunId`, one session per run, no resume.

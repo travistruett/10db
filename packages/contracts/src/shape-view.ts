@@ -27,7 +27,7 @@ import { ShapeTaskSizeDto } from './shape-measures';
 import { ShapePreviewDto } from './shape-preview';
 import { ShapeCeremonyDto, ShapeFindingDto, ShapeRehearsalDto } from './shape-review';
 
-// Shape spec docs/superpowers/specs/2026-11-02-10db-brainstorm-chat-design.md §4, §6 Rows, §11.
+// Shape spec ~/Agents/notes/10db/specs/2026-11-02-10db-brainstorm-chat-design.md §4, §6 Rows, §11.
 // What the Shape routes answer and accept: the view the screen renders, and the builder's actions.
 
 const Timestamp = z.iso.datetime();

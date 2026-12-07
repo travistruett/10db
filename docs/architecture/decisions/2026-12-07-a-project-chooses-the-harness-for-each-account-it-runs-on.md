@@ -36,7 +36,7 @@
   key would need two accounts, two caps and two copies of one secret.
 - **Per account within the project, not one per project.** One harness per project would remove falling back
   from a Claude plan to a ChatGPT plan, which the ChatGPT-plan spec made a goal
-  (`docs/superpowers/specs/2026-11-05-10db-chatgpt-plan-design.md`, Goals). A map also makes every kind of move
+  (`~/Agents/notes/10db/specs/2026-11-05-10db-chatgpt-plan-design.md`, Goals). A map also makes every kind of move
   land on a known harness, with no `moved_from` harness column.
 - **A table that has to be filled in.** Provider terms forbid some pairs: a Claude plan's login works only in
   Claude Code, and Google's consumer Gemini login works only in AGY unmodified. These are hard limits on

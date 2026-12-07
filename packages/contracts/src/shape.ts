@@ -17,7 +17,7 @@ import { PlanAlternative, PlanAnchor, PlanRef } from './plan-record';
 import { Effort, KnowledgeScope, PrincipleKind } from './states';
 import { SeeScreenInput } from './shape-screens';
 
-// Shape spec: docs/superpowers/specs/2026-11-02-10db-brainstorm-chat-design.md (§5.3, §5.5, §6, §13).
+// Shape spec: ~/Agents/notes/10db/specs/2026-11-02-10db-brainstorm-chat-design.md (§5.3, §5.5, §6, §13).
 // Contracts only; the daemon module that runs a conversation comes in later tasks.
 
 const Timestamp = z.iso.datetime();

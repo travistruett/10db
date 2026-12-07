@@ -4,7 +4,7 @@
 
 ## Decision
 
-Designed, not built. The design is `docs/superpowers/specs/2026-11-28-10db-review-loop-design.md` (§2.2, §3.2,
+Designed, not built. The design is `~/Agents/notes/10db/specs/2026-11-28-10db-review-loop-design.md` (§2.2, §3.2,
 §3.4).
 
 - A review link opens the **review shell**, a small static page the router serves at `<label>.<domain>`. The

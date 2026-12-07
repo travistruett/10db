@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-22
 - **Amends:** the Linear spec's "Sign-ins and bindings" and "Linear binding check"
-  (`docs/superpowers/specs/2026-11-21-10db-linear-integration-design.md`)
+  (`~/Agents/notes/10db/specs/2026-11-21-10db-linear-integration-design.md`)
 
 ## Decision
 

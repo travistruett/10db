@@ -1,10 +1,10 @@
 # A project's Slack workspace is its own, and a project sends nowhere until one is chosen
 
 - **Date:** 2026-11-23
-- **Amends:** the stakeholder questions spec (`docs/superpowers/specs/2026-11-11-10db-stakeholder-questions-design.md`)
+- **Amends:** the stakeholder questions spec (`~/Agents/notes/10db/specs/2026-11-11-10db-stakeholder-questions-design.md`)
   §5 (one Slack contact per person), §9.1 (one app in one workspace), §9.2 (one connection) and §10.1 (the Slack
   card); the sign-ins spec's "Sign-ins and bindings"
-  (`docs/superpowers/specs/2026-11-21-10db-accounts-harnesses-and-sign-ins-design.md`), whose binding fell back to
+  (`~/Agents/notes/10db/specs/2026-11-21-10db-accounts-harnesses-and-sign-ins-design.md`), whose binding fell back to
   the only workspace; and `decisions/2026-11-12-stakeholder-questions-run-on-the-inbox-card.md`, whose builder's
   name is picked "when Slack connects"
 

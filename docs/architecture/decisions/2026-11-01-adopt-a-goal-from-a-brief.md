@@ -1,7 +1,7 @@
 # A goal brief is imported, checked in full first, and kept in 10db only
 
 - **Date:** 2026-11-01
-- **Amends:** the goals design (`docs/superpowers/specs/2026-10-29-10db-goals-design.md` §11 and §14, "the brief in the repository")
+- **Amends:** the goals design (`~/Agents/notes/10db/specs/2026-10-29-10db-goals-design.md` §11 and §14, "the brief in the repository")
 
 ## Decision
 

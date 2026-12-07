@@ -4,7 +4,7 @@ import { JudgeDecision } from './judge';
 import { TaskSize } from './shape';
 import { PrincipleKind } from './states';
 
-// Shape spec docs/superpowers/specs/2026-11-02-10db-brainstorm-chat-design.md §8 (sizes, lane time and
+// Shape spec ~/Agents/notes/10db/specs/2026-11-02-10db-brainstorm-chat-design.md §8 (sizes, lane time and
 // calibration), §5.5 (find_records) and §9 (Jev's decisions, the opt-in and shadow scoring).
 
 /**

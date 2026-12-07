@@ -1,7 +1,7 @@
 # A project's hazards are read from its repository: additions apply, removals ask
 
 - **Date:** 2026-11-08
-- **Amends:** the hazard part of `docs/superpowers/specs/2026-10-29-10db-reads-your-project-design.md` §4.2–4.3
+- **Amends:** the hazard part of `~/Agents/notes/10db/specs/2026-10-29-10db-reads-your-project-design.md` §4.2–4.3
   and §7.2: "changing a project's areas or hazards without the builder's yes" was an anti-goal there. For
   hazards, only taking an entry out now asks.
 

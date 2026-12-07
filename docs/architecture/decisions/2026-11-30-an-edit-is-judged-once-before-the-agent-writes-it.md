@@ -25,7 +25,7 @@ What that race reaches, per provider:
   `apps/daemon/src/sessions/codex-guard.ts`), so the check and its window are the same. Whether Codex then
   writes the patch inside its own permission profile, which would hold a raced write to the lane's writable
   roots, is not established: the repository's research reads Codex's source as applying a patch inside the
-  sandbox (`docs/architecture/research/2026-11-12-trust-line-research.md`), and no live check of a raced link
+  sandbox (`~/Agents/notes/10db/research/2026-11-12-trust-line-research.md`), and no live check of a raced link
   has been run. Until one is, treat a Codex edit's reach as the Claude one.
 - **A chat the builder turned Full access on for** never calls the file-access judge
   (`decisions/2026-11-24-a-chat-the-builder-turns-full-access-on-for-runs-as-claude-code-does.md`), so it has no

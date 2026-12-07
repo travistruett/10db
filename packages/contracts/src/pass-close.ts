@@ -4,7 +4,7 @@ import { TaskId } from './ids';
 import { SharedSeq } from './pass-shared';
 import { PassDto, SharedChoice } from './passes';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §5.4, §7.2, §8.3, §9.2:
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §5.4, §7.2, §8.3, §9.2:
 // what the routes of a pass's sign-off, pull request, take-out and close answer and take.
 
 /** `POST /passes/:passId/tasks/:taskId/sign-off` answers 202: landing now, or waiting for a hold. */

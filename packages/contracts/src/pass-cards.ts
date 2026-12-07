@@ -3,7 +3,7 @@ import { PassId, TaskId, WorkstreamId } from './ids';
 import { SharedAskDetail } from './pass-shared';
 import { PageRoute } from './task-screens';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §5.3, §5.4, §7.2, §8.3,
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §5.3, §5.4, §7.2, §8.3,
 // §8.4: the Inbox cards a pass raises. Each card's `detail` is one of these, told apart by `kind`, so
 // the built `POST /inbox/:id/answer` dispatches on it.
 

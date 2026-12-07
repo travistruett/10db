@@ -1,6 +1,6 @@
 # Writing a project's guest mode
 
-**Status:** built in R2a and R2b of `docs/superpowers/specs/2026-11-28-10db-review-loop-design.md`: the
+**Status:** built in R2a and R2b of `~/Agents/notes/10db/specs/2026-11-28-10db-review-loop-design.md`: the
 commands, their sandbox, the adapter, and links made in a Workbench page's **Share for Review** dialog (or
 through the API, `POST /review-links`). The commands are set in **Settings › App Preview › Review Builds**; the
 project's API (below) sets the same fields. The road a link uses is `docs/review-router-setup.md`; what it

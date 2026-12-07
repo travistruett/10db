@@ -1,7 +1,7 @@
 # 10db runs the project's preview while a pass is open
 
 - **Date:** 2026-11-11
-- **Amends:** `docs/superpowers/specs/2026-11-09-10db-workbench-design.md` §8.2 ("10db does not start or restart
+- **Amends:** `~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md` §8.2 ("10db does not start or restart
   the builder's dev server. It is the builder's own process.") and §10 (the project's fields)
 
 ## Decision

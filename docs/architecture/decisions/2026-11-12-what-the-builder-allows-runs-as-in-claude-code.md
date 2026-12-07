@@ -3,7 +3,7 @@
 - **Date:** 2026-11-12
 - **Amends:** `decisions/2026-11-12-10db-trusts-the-developer-and-contains-the-agent.md` (item 6, "when in
   doubt, do what Claude Code does", applied to the guard's rules that T3 hands to a judge), and the T3 plan's
-  call 10 (`docs/superpowers/plans/2026-11-12-10db-trust-t3-policy-and-auto-mode.md`).
+  call 10 (`~/Agents/notes/10db/plans/2026-11-12-10db-trust-t3-policy-and-auto-mode.md`).
 
 ## Decision
 

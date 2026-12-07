@@ -1,7 +1,7 @@
 # A project that left an account for its usage limit moves back by itself once the limit resets
 
 - **Date:** 2026-11-08
-- **Amends:** the accounts spec (`docs/superpowers/specs/2026-10-17-10db-accounts-design.md` §3), which had 10db
+- **Amends:** the accounts spec (`~/Agents/notes/10db/specs/2026-10-17-10db-accounts-design.md` §3), which had 10db
   ask before moving a project back
 
 ## Decision

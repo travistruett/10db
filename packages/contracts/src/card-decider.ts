@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { InboxKind } from './states';
 
 /**
- * Who answers a card's question (`docs/superpowers/specs/2026-11-27-what-reaches-the-builder-design.md` §2), cheapest
+ * Who answers a card's question (`~/Agents/notes/10db/specs/2026-11-27-what-reaches-the-builder-design.md` §2), cheapest
  * first. Only a `builder` card holds the Inbox's Open list, is pushed to the phone and is never folded or expired.
  */
 export const CardDecider = {

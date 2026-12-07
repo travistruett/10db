@@ -1,7 +1,7 @@
 # Send on Its Own sends the first message too
 
 - **Date:** 2026-11-24
-- **Amends:** `docs/superpowers/specs/2026-11-11-10db-stakeholder-questions-design.md` (the `first_send` hold)
+- **Amends:** `~/Agents/notes/10db/specs/2026-11-11-10db-stakeholder-questions-design.md` (the `first_send` hold)
 
 ## Decision
 

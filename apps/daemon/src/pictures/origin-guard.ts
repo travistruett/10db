@@ -1,4 +1,4 @@
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §13: the browser that takes
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §13: the browser that takes
 // pictures reaches the app's own host and port and nothing else. The daemon's API listens on loopback
 // too, on another port, and a page that reached it would do so with the builder's dev session.
 //

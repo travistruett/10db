@@ -22,5 +22,5 @@
   the kind costs nothing now and every exception for it was code with no reader. A startup refusal naming the
   account tells anyone who still has one what to remove, where a later parse failure would not.
 
-Spec: `docs/superpowers/specs/2026-11-21-10db-accounts-harnesses-and-sign-ins-design.md`, "Accounts and
+Spec: `~/Agents/notes/10db/specs/2026-11-21-10db-accounts-harnesses-and-sign-ins-design.md`, "Accounts and
 harnesses" and "Data".

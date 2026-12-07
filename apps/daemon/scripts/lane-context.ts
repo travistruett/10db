@@ -57,7 +57,7 @@ class LaneContextError extends Error {
 }
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
-const NOTE = join(REPO_ROOT, 'docs/architecture/research/2026-11-29-lane-starting-context.md');
+const NOTE = join(homedir(), 'Agents/notes/10db/research/2026-11-29-lane-starting-context.md');
 /** Claude Code prints a sandbox list's first 50 entries, then "… and N more". */
 const PRINTED_ENTRIES = 50;
 const BEGIN = '<!-- lane-context:begin -->';

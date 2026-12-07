@@ -12,9 +12,9 @@
 - Each adapter reports `AgentCapabilities` (`AgentCapabilitiesDto` in `@10db/contracts`): harness, label,
   steer (`inject` or `queue`), receipts, read-back, picture formats, slash commands, plan, reasoning, subagents,
   model switching, takeover, dollar cost, and `judge`: who judges a call against the trust line's policy
-  (`native`, `tendb` or `rules`, `docs/superpowers/specs/2026-11-12-10db-trust-line-design.md` §4). Today's
+  (`native`, `tendb` or `rules`, `~/Agents/notes/10db/specs/2026-11-12-10db-trust-line-design.md` §4). Today's
   judge by account kind is reported; the trust line's T3 adds the model, and T5 adds 10db's judge. The tables
-  are in `sessions/capabilities.ts`, per spec §5.3 of `docs/superpowers/specs/2026-11-11-10db-sessions-design.md`.
+  are in `sessions/capabilities.ts`, per spec §5.3 of `~/Agents/notes/10db/specs/2026-11-11-10db-sessions-design.md`.
 - A capability says what the agent can do, not what 10db has wired yet. Takeover is built with Open in Terminal,
   model switching between turns with the explore engine, Codex's slash commands with streaming, and Codex's
   `plan` with the explore engine on Codex (Sessions M5b; until then `codex-adapter.ts` ends an explore session
@@ -34,7 +34,7 @@
 
 - Two start methods kept two copies of one session's shape, and Plan could not run on Codex without a third.
   One `open` with a profile is the narrowest seam both owners need (research T1 §4,
-  `docs/architecture/research/2026-11-11-sessions-research.md`).
+  `~/Agents/notes/10db/research/2026-11-11-sessions-research.md`).
 - A UI that branches on the provider has to change for every new agent. Capabilities say what the agent can do,
   which is what the UI needs, so Gemini through OpenRouter or any later agent needs no UI change.
 - Delivery counts an injected message delivered only by a receipt (spec §6.2 rule 3). An adapter that injects

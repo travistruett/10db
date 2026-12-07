@@ -13,7 +13,7 @@ import { z } from 'zod';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 
-// Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10 "Which pages": the
+// Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10 "Which pages": the
 // routes an agent names with `report_pages`, kept for the pictures of its turn or its run.
 
 type StoredReport = typeof schema.taskPageReports.$inferSelect;

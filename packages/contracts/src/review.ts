@@ -10,7 +10,7 @@ import {
 } from './ids';
 import { PagePick, PickElement, PickRect } from './page-pick';
 
-// The review loop's wire (spec docs/superpowers/specs/2026-11-28-10db-review-loop-design.md §2, §3.2, §4.5,
+// The review loop's wire (spec ~/Agents/notes/10db/specs/2026-11-28-10db-review-loop-design.md §2, §3.2, §4.5,
 // §8): the router (a Cloudflare Worker), the review shell, the door and the daemon all parse with these
 // schemas. This file imports nothing from Node, so the Worker and the shell bundle it. Every body carries
 // `v`, and a `v` other than `REVIEW_V` is refused.

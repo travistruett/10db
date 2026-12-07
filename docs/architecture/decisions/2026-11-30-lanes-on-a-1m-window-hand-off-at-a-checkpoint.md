@@ -37,7 +37,7 @@ window, which includes Codex's, keeps the percent rule.
 ## Why
 
 - A handoff costs about 170k weighted tokens of re-orientation, so one in the middle of a unit of work is the most
-  expensive place for it (`docs/superpowers/specs/2026-11-29-checkpoint-aware-handoffs-design.md`, §1).
+  expensive place for it (`~/Agents/notes/10db/specs/2026-11-29-checkpoint-aware-handoffs-design.md`, §1).
 - The firm line at 380k leaves 20k before the amended decision's 400k hard point, which still holds.
 - Only a clean commit and a recorded plan are checkpoints: a gate runs after the session ends, a plain build step
   can't call `complete_step`, and a review that handed off after recording its result would be done again.

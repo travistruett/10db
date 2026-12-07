@@ -4,7 +4,7 @@
 
 ## Decision
 
-Spec: `docs/superpowers/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design.md` §8.
+Spec: `~/Agents/notes/10db/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design.md` §8.
 
 - The pass header's ⋯ has Open in Editor. `POST /passes/:passId/open-in-editor` makes the daemon run
   `/usr/bin/open -a <app> <copy folder>`, as Open in Terminal opens its app (`apps/daemon/src/takeover/opener.ts`).

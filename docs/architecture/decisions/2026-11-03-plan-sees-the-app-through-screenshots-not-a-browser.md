@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-03
 - **Amends:** `decisions/2026-11-02-shape-is-an-sdk-session-in-10dbs-own-ui.md` (a Shape session's tool list);
-  spec `docs/superpowers/specs/2026-11-02-10db-brainstorm-chat-design.md` §5.2 and §5.5
+  spec `~/Agents/notes/10db/specs/2026-11-02-10db-brainstorm-chat-design.md` §5.2 and §5.5
 
 ## Decision
 

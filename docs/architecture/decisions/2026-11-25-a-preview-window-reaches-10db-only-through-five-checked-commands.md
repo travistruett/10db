@@ -37,4 +37,4 @@
   returns the UI token. A runtime capability on the exact origin is narrower than a loopback wildcard.
 - Picks never count toward Stop and Redo: a pick landing as the builder clicks Stop would otherwise restart the
   turn with the page's words in it.
-- The spec is `docs/superpowers/specs/2026-11-25-10db-pick-on-page-design.md` §5.
+- The spec is `~/Agents/notes/10db/specs/2026-11-25-10db-pick-on-page-design.md` §5.
