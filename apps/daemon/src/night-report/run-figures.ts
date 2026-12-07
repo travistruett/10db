@@ -1,5 +1,6 @@
 import { Provider, WorkstreamState } from '@10db/contracts';
 import type { NightReportRunRows } from '@10db/db';
+import { z } from 'zod';
 
 const TERMINAL: ReadonlySet<string> = new Set([
   WorkstreamState.Done,
@@ -25,6 +26,14 @@ export interface RunFigures {
   readonly providers: readonly string[];
   readonly claudeSharePercent: number;
   readonly codexTokens: number;
+}
+
+const StoredProvider = z.enum(Provider);
+
+/** The stored provider as a `Provider`, or null when this build doesn't know it. */
+function knownProvider(stored: string): Provider | null {
+  const parsed = StoredProvider.safeParse(stored);
+  return parsed.success ? parsed.data : null;
 }
 
 export function figuresOf(run: NightReportRunRows): RunFigures {
@@ -53,15 +62,15 @@ export function figuresOf(run: NightReportRunRows): RunFigures {
   let claudeShare = 0;
   let codexTokens = 0;
   for (const session of run.sessions) {
+    const provider = knownProvider(session.provider);
     // A stored provider this build doesn't know counts toward neither figure.
-    switch (session.provider) {
+    if (provider === null) continue;
+    switch (provider) {
       case Provider.Claude:
         claudeShare += session.limitShare;
         break;
       case Provider.Codex:
         codexTokens += session.tokens;
-        break;
-      default:
         break;
     }
   }
