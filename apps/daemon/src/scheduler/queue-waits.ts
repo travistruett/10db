@@ -367,7 +367,9 @@ export const queueWait = {
           ? dep.landingBatchId === ownBatch
             ? `for ${dep.title}'s copy to land, which waits for this task`
             : `for ${dep.title}'s copy to land`
-          : `for ${dep.title} to finish`
+          : dep.merging
+            ? `for ${dep.title}'s pull request to merge`
+            : `for ${dep.title} to finish`
         : `for ${dep.title}, which ${dep.ended === 'cancelled' ? 'was cancelled' : 'failed'}${
             onCard ? ': its card in the Inbox can retry it, drop it or cancel what waits' : ''
           }`;
