@@ -1,5 +1,9 @@
 export { awaitsMergedDependency, finished as taskFinished, unfinishedDependencies } from './deps';
-export { batchBranchName, LANE_BRANCH_PREFIX } from './branch-name';
+export { batchBranchName, LANE_BRANCH_PREFIX, TRY_PREFIX } from './branch-name';
+export { copyJournalKey, COPY_JOURNAL_PREFIX, readCopyJournal, CopyJournal } from './copy-journal';
+export { stopCopyStack, wakeCopyStack, type CopyOwner } from './copy-stack-park';
+export { removeScratch } from './scratch-gate';
+export { seedAndInstall } from './worktree-prepare';
 export {
   KEPT_LANE_REF_PREFIXES,
   keptLaneBranch,

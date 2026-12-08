@@ -31,6 +31,8 @@ import {
   SignInCheckState,
   VerifyStep,
   VerifyThrough,
+  AppTargetKind,
+  HoldFor,
   STORY_FAILURE_TEXT,
   StoryFailure,
   StoryStatus,
@@ -69,6 +71,7 @@ import {
   findOpenPass,
   findPass,
   getBatch,
+  getPullRequestCopy,
   getDesignCheck,
   latestWorkstreamOf,
   latestTaskDesignChecks,
@@ -135,7 +138,7 @@ import {
   type ScreenToKeep,
 } from './picture-files';
 import { writeProofShot, type CommandRecorder } from './command-runs';
-import { runCopyApp } from './copy-app';
+import type { AppRuntime } from '../app-runtime';
 import { createCopyPreview } from './copy-preview';
 import { devUiOrigins } from '../screens';
 import { scanOutbound } from '../stakeholders';
@@ -280,6 +283,11 @@ export interface SignInReport {
 }
 
 export interface PicturesDeps {
+  /**
+   * Runs the app of a task's copy for its pictures and its Open Preview, and stops it while the copy is torn
+   * down. None runs no copy app: a task's copy gets no picture and no preview.
+   */
+  readonly appRuntime?: Pick<AppRuntime, 'hold' | 'open' | 'appUrlOf' | 'quiesce' | 'resume'>;
   readonly state: StateStore;
   readonly bus: EventBus;
   readonly camera: PageCamera;
@@ -1274,8 +1282,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
   });
   const copyPreview = createCopyPreview({
     db,
-    signIn: { ...deps.signIn, camera: deps.camera },
-    daemonPort: () => deps.daemonPort,
+    runtime: deps.appRuntime,
     held: heldForTeardown,
     ...(deps.appAnswers === undefined ? {} : { answers: deps.appAnswers }),
   });
@@ -1688,25 +1695,29 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (heldForTeardown(taskId)) return null;
     const copy = copyOfTask(db, taskId);
     if (copy === null) return taskInPrCopy(db, taskId) ? null : sharedSite;
-    const app = await runCopyApp(
-      { ...deps.signIn, camera: deps.camera },
-      project,
-      copy,
-      port,
+    // The hold only brings the app up: the picture's own capture is what holds the copy while it is shot, and a
+    // retire waits for that capture (`holdCopy`).
+    const held = await deps.appRuntime?.hold(
+      { kind: AppTargetKind.Task, taskId },
+      { through: VerifyThrough.App, holdFor: HoldFor.Work, forRun: null },
       signal,
     );
-    if (app.ok) {
-      // The lane copy's stack start-to-ready time; a pass's is `passes.copy_ready_ms`.
+    if (held?.ok === true) {
+      held.lease.release();
       log.info(
-        { taskId, projectId: project.id, copyId: copy.copyId, readyMs: app.readyMs },
+        { taskId, projectId: project.id, copyId: copy.copyId },
         "the copy's own app is ready",
       );
-      copyPreview.remember(copy.copyId, app.appUrl);
-      return { appUrl: app.appUrl, copy };
+      return { appUrl: held.lease.appUrl, copy };
     }
     if (!signal.aborted)
       log.warn(
-        { taskId, projectId: project.id, problem: app.problem, output: app.output },
+        {
+          taskId,
+          projectId: project.id,
+          problem: held?.problem ?? 'no app runtime',
+          output: held?.output ?? '',
+        },
         taskInPrCopy(db, taskId)
           ? "could not reach the copy's own app: a pull-request copy gets no picture without it"
           : "could not reach the copy's own app: its after is taken once the copy lands",
@@ -3075,13 +3086,23 @@ export function startPictures(deps: PicturesDeps): Pictures {
     for (const taskId of tasks) {
       clearNotReadyRetry(taskId);
       if (current?.request.taskId === taskId) running.push(current.done);
-      const opening = copyPreview.openingOf(taskId);
-      // Its failure is its caller's to hear; here only its end matters.
-      if (opening !== undefined) running.push(opening.catch(() => undefined));
       apply({ kind: 'copy_dropped', taskId });
     }
-    if (running.length > 0) await untilDropped(Promise.all(running));
+    // The runtime stops the copy's app, ends a start or an open under way and refuses new ones until the release.
+    const copyId = getPullRequestCopy(db, batchId)?.copyId ?? null;
+    if (copyId !== null && deps.appRuntime !== undefined)
+      running.push(deps.appRuntime.quiesce(copyId));
+    try {
+      if (running.length > 0) await untilDropped(Promise.all(running));
+    } catch (error) {
+      if (copyId !== null) deps.appRuntime?.resume(copyId);
+      const others = (heldCopies.get(batchId) ?? 1) - 1;
+      if (others === 0) heldCopies.delete(batchId);
+      else heldCopies.set(batchId, others);
+      throw error;
+    }
     return () => {
+      if (copyId !== null) deps.appRuntime?.resume(copyId);
       const others = (heldCopies.get(batchId) ?? 1) - 1;
       if (others === 0) heldCopies.delete(batchId);
       else heldCopies.set(batchId, others);

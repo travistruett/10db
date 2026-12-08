@@ -214,7 +214,7 @@ export async function reopenWhenWhole(
   if (!opened) return false;
   ctx.logger.info({ batchId, reason }, 'batch reopened');
   // The next run works in the copy, so what a failed check had stopped there starts again first.
-  await wakeCopyStack(ctx, batchId, signal);
+  await wakeCopyStack(ctx, { kind: 'batch', batchId }, signal);
   ctx.onWorkQueued();
   return true;
 }

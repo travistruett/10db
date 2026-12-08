@@ -1,2 +1,9 @@
 export { createAppVerifier, VerifyStoppedError } from './app-verifier';
-export { failsSignIn, signInCheckStateOf, verdictSentence } from './verdict-rule';
+export {
+  AppStartWhy,
+  blocksStart,
+  failsSignIn,
+  signInCheckStateOf,
+  verdictSentence,
+  type AppStart,
+} from './verdict-rule';

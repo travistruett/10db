@@ -1,4 +1,3 @@
-import type { BatchId } from '@10db/contracts';
 import {
   deleteAppSetting,
   getAppSetting,
@@ -59,25 +58,25 @@ export type ParkedContainer = z.infer<typeof ParkedContainerSchema>;
 
 const ParkedSchema = z.array(ParkedContainerSchema);
 
-const parkedContainersKey = (batchId: BatchId): string => `parked_containers.${batchId}`;
+const parkedContainersKey = (owner: string): string => `parked_containers.${owner}`;
 
 /**
- * The containers stopped for a batch and not started since, newest first as the engine listed them;
- * what is stored and does not parse counts as none.
+ * The containers stopped for an owner (a batch's id, or `copy.<id>` for a copy the app runtime made) and not
+ * started since, newest first as the engine listed them; what is stored and does not parse counts as none.
  */
-export function parkedContainers(db: DbReader, batchId: BatchId): ParkedContainer[] {
-  const parsed = ParkedSchema.safeParse(getAppSetting(db, parkedContainersKey(batchId)));
+export function parkedContainers(db: DbReader, owner: string): ParkedContainer[] {
+  const parsed = ParkedSchema.safeParse(getAppSetting(db, parkedContainersKey(owner)));
   return parsed.success ? parsed.data : [];
 }
 
-/** Keeps only `left` in the batch's record; none left drops it. */
+/** Keeps only `left` in the owner's record; none left drops it. */
 export function keepParked(
   write: WriteContext,
-  batchId: BatchId,
+  owner: string,
   left: readonly ParkedContainer[],
 ): void {
-  if (left.length === 0) deleteAppSetting(write, parkedContainersKey(batchId));
-  else setAppSetting(write, parkedContainersKey(batchId), [...left]);
+  if (left.length === 0) deleteAppSetting(write, parkedContainersKey(owner));
+  else setAppSetting(write, parkedContainersKey(owner), [...left]);
 }
 
 export const ContainerStart = { Started: 'started', Gone: 'gone' } as const;

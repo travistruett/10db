@@ -124,19 +124,26 @@ async function retire(
     const prCopy = getPullRequestCopy(ctx.state.db, batchId);
     if (prCopy !== null) return retirePullRequest(ctx, batch, prCopy, signal);
   }
-  if (copy !== null && copy.step !== CopyStep.Retired) {
-    if (copy.step !== CopyStep.Retiring)
-      ctx.state.write((w) => patchLocalCopy(w, batchId, { step: CopyStep.Retiring }));
-    if (!(await tearDown(ctx, batch, copy, signal))) return 'failed';
+  // The copy's app stops, and none starts again, until its worktree is gone or the retirement failed.
+  const quiesced = copy !== null && copy.step !== CopyStep.Retired ? copy.copyId : null;
+  try {
+    if (quiesced !== null) await ctx.copyApps?.quiesce(quiesced);
+    if (copy !== null && copy.step !== CopyStep.Retired) {
+      if (copy.step !== CopyStep.Retiring)
+        ctx.state.write((w) => patchLocalCopy(w, batchId, { step: CopyStep.Retiring }));
+      if (!(await tearDown(ctx, batch, copy, signal))) return 'failed';
+    }
+    const outcome = await retireWorktree(ctx, batchId);
+    if (outcome.kind === 'kept' || outcome.kind === 'untrusted') return 'failed';
+    await dropBranchAndRef(ctx, batchId);
+    ctx.state.write((w) => {
+      if (copy !== null) patchLocalCopy(w, batchId, { step: CopyStep.Retired });
+      clearShipCheck(w, batchId);
+    });
+    return 'retired';
+  } finally {
+    if (quiesced !== null) ctx.copyApps?.resume(quiesced);
   }
-  const outcome = await retireWorktree(ctx, batchId);
-  if (outcome.kind === 'kept' || outcome.kind === 'untrusted') return 'failed';
-  await dropBranchAndRef(ctx, batchId);
-  ctx.state.write((w) => {
-    if (copy !== null) patchLocalCopy(w, batchId, { step: CopyStep.Retired });
-    clearShipCheck(w, batchId);
-  });
-  return 'retired';
 }
 
 async function retirePullRequest(
@@ -148,7 +155,9 @@ async function retirePullRequest(
   // Its lanes may still run in a copy whose batch has not finished.
   if (!FINISHED.includes(batch.state)) return 'failed';
   const release = await holdCaptures(ctx, batch.id, copy, signal);
+  const quiesced = copy.retiredAt === null ? copy.copyId : null;
   try {
+    if (quiesced !== null) await ctx.copyApps?.quiesce(quiesced);
     if (copy.retiredAt === null && !(await runPinnedTeardown(ctx, batch, copy, signal)))
       return 'failed';
     const outcome = await retireWorktree(ctx, batch.id);
@@ -156,6 +165,7 @@ async function retirePullRequest(
     await finishPullRequestRetirement(ctx, batch.id);
     return 'retired';
   } finally {
+    if (quiesced !== null) ctx.copyApps?.resume(quiesced);
     release();
   }
 }
@@ -205,11 +215,14 @@ export async function finishCopyRetirement(
     if (prCopy === null) return;
     const batch = getBatch(ctx.state.db, batchId);
     const release = await holdCaptures(ctx, batchId, prCopy, signal);
+    const quiesced = prCopy.retiredAt === null ? prCopy.copyId : null;
     try {
+      if (quiesced !== null) await ctx.copyApps?.quiesce(quiesced);
       if (prCopy.retiredAt === null && !(await runPinnedTeardown(ctx, batch, prCopy, signal)))
         return;
       await finishPullRequestRetirement(ctx, batchId);
     } finally {
+      if (quiesced !== null) ctx.copyApps?.resume(quiesced);
       release();
     }
     return;
@@ -307,7 +320,7 @@ async function runTeardown(
       lockReason: worktreeLockReason(batch.id),
     });
     // A teardown may run a command inside the copy's containers, which a failed check stopped.
-    woke = await wakeCopyStack(ctx, batch.id, signal);
+    woke = await wakeCopyStack(ctx, { kind: 'batch', batchId: batch.id }, signal);
     const result = await ctx.copyTeardown.run({
       project: projectAtCheckout(project, path),
       batchId: batch.id,
@@ -342,6 +355,7 @@ async function runTeardown(
       );
     });
     // What was started only for the teardown, and it left up, is stopped again.
-    if (woke && batch.worktreePath !== null) await stopCopyStack(ctx, batch.id, batch.worktreePath);
+    if (woke && batch.worktreePath !== null)
+      await stopCopyStack(ctx, { kind: 'batch', batchId: batch.id }, batch.worktreePath);
   }
 }
