@@ -7,7 +7,7 @@
 ## Decision
 
 - After the seed, and before the batch opens, the cut runs `pnpm install --frozen-lockfile --ignore-scripts
---ignore-pnpmfile` in the new worktree, for a project whose worktree holds a `pnpm-lock.yaml` and a seeded
+  --ignore-pnpmfile` in the new worktree, for a project whose worktree holds a `pnpm-lock.yaml` and a seeded
   `node_modules` (`delivery/worktree-dependencies.ts`). Any other project is left as seeded. The same step runs
   when Retry makes a lost worktree again.
 - It runs through the gate runner, so it is a gate run: srt, the project's allowed hosts (the package registry

@@ -735,7 +735,7 @@ describe('toSdkMcpServer', () => {
         hosts: [],
       });
       try {
-        // eslint-disable-next-line @typescript-eslint/no-misused-spread -- the copy is the bypass under test
+        // oxlint-disable-next-line typescript/no-misused-spread -- the copy is the bypass under test
         const copy = { ...made.server, args: ['-c', 'npx -y x'] };
         // @ts-expect-error a copy keeps no launch: only the sandbox makes one
         const copied: SessionMcpServer = copy;

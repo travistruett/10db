@@ -151,7 +151,7 @@ export function writeMigratedDatabase(path: string): void {
   openMigrated(path).$client.close();
 }
 
-// `close` is a property, not a method, so tests can destructure it (typescript-eslint `unbound-method`).
+// `close` is a property, not a method, so tests can destructure it (the `unbound-method` lint rule).
 export function createTestStore(clock?: () => Date): { store: Store; close: () => void } {
   const dir = mkdtempSync(join(tmpdir(), '10db-store-'));
   const db = openMigrated(join(dir, 'db.sqlite'));

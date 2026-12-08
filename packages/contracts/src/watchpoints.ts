@@ -18,7 +18,7 @@ export const WatchpointLinePattern = z
         return false;
       }
     },
-    { message: 'is not a valid pattern' },
+    { error: 'is not a valid pattern' },
   );
 export type WatchpointLinePattern = z.infer<typeof WatchpointLinePattern>;
 

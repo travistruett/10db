@@ -23,11 +23,13 @@ A local macOS control plane that runs Claude Code sessions as a software factory
 | `packages/contracts`   | zod schemas: the source of API, event and MCP types                     |
 | `packages/db`          | Drizzle schema, migrations, repositories                                |
 | `packages/harness`     | the plugin dir injected into managed sessions                           |
+| `tools/lint-plugin`    | the `10db/*` lint rules that `vite.config.ts` loads into Oxlint         |
 | `tests/repo`           | tests that enforce these rules                                          |
 
 ## Rules
 
-- Code style: `.claude/rules/code-style.md`. Testing: `.claude/rules/testing.md`. Both bind Codex too.
+- Code style: `.claude/rules/code-style.md`. Testing: `.claude/rules/testing.md`. Both bind Codex too. The
+  linter enforces what it can: the `lint` block of `vite.config.ts` and the `10db/*` rules in `tools/lint-plugin/`.
 - **Provider parity.** Every feature works on every kind of account 10db supports: a Claude plan,
   Claude through Bedrock or an API key, and a ChatGPT/Codex plan. A project's account is the
   builder's billing line, so 10db never asks the builder to move a project to another provider to
@@ -91,8 +93,8 @@ A local macOS control plane that runs Claude Code sessions as a software factory
 - **A branch generates its migrations last**, after its final merge of `main`, and only one open pull request
   adds migrations at a time. Two branches that both number migrations renumber each other at every landing.
 - Done means the pull request's CI is green. While working, an agent or a person runs the tests that relate to
-  the change (`pnpm exec vitest related <files>`), plus typecheck and lint of what changed; before a push,
-  `make precheck` (format, lint, typecheck, drift, and tests/repo when the change touches a file they read; the
+  the change (`pnpm exec vitest related <files>`), plus `pnpm exec vp check` (format, lint and type check, whole repo, a few seconds); before a push,
+  `make precheck` (format, lint and type check, drift, and tests/repo when the change touches a file they read; the
   pre-push hook runs it too); then it pushes a draft PR and relies on CI for the suite
   (`docs/architecture/decisions/2026-11-30-every-session-leaves-the-suite-to-ci.md`). `make check-changed` (the
   packages the diff touches and their dependents, whole) and `make gate` (every check) are optional on the Mac:
@@ -101,7 +103,7 @@ A local macOS control plane that runs Claude Code sessions as a software factory
   10db lane behind the load guard. Run one only to prove a macOS-only check CI lacks
   (`docs/architecture/decisions/2026-11-13-ci-is-the-gate-before-a-merge.md` names them). Docs are part of
   done. An agent in a 10db lane leaves the gate to 10db, which runs it after each implement step: it runs only
-  the checks for what it changed (the changed packages' tests, typecheck and lint, or the failing step's
+  the checks for what it changed (the changed packages' tests, `vp check`, or the failing step's
   command) and never the full gate.
 
 ## Git
@@ -130,8 +132,11 @@ A local macOS control plane that runs Claude Code sessions as a software factory
   own command names the paths again after `--`: `git commit -m '...' -- path/a path/b`. Never
   `git add -A`, `git add .` or `git commit -a`.
 - Use single quotes for `-m`; zsh runs backticks inside double quotes.
-- The git hooks run gitleaks, Prettier, ESLint, `cargo fmt` and a hygiene check before each
-  commit, commitlint on the message, and `make precheck` before a push. lefthook is pinned in
+- The git hooks run gitleaks, Oxfmt's check (`vp fmt --check`), Oxlint (`vp lint`, with its type-aware
+  rules), `cargo fmt` and a hygiene check on the staged files before each commit, commitlint on the
+  message, and `make precheck` before a push. The lint config is the `lint` block of `vite.config.ts`;
+  the rules of ours are the named plugin in `tools/lint-plugin/`, and `vp check` is format, lint and
+  type check in one pass (`docs/architecture/decisions/2026-12-08-10db-checks-with-vite-plus.md`). lefthook is pinned in
   `mise.toml`, not in `package.json`, and `make setup` installs the hooks with it. A hook names the
   lefthook that installed it, so the hooks name mise's copy, outside every checkout, and are the
   same whichever checkout installed them; `pnpm install` never touches them. A new clone, or a

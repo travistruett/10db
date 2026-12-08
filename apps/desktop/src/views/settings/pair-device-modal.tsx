@@ -97,7 +97,7 @@ function PairBody({ onClose }: { readonly onClose: () => void }) {
     if (started.current) return;
     started.current = true;
     make();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, []);
 
   const newest = devices.data?.at(-1);

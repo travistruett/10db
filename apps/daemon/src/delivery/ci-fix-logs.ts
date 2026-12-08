@@ -44,7 +44,7 @@ export function stagedCiLogsDir(worktreeRoot: string, batchId: BatchId): string 
  */
 export function removeStagedCiLogs(worktreeRoot: string, batchId: BatchId, logger: Logger): void {
   try {
-    // eslint-disable-next-line no-restricted-syntax -- only 10db fills this tree, with a few logs
+    // oxlint-disable-next-line 10db/no-sync-tree-removal -- only 10db fills this tree, with a few logs
     rmSync(stagedCiLogsDir(worktreeRoot, batchId), { recursive: true, force: true });
   } catch (error) {
     logger.warn(

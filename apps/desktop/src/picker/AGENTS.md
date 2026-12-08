@@ -27,7 +27,7 @@ The picker that runs inside a project's Preview window (Pick on Page spec
 - The note is moved by its header, never faded: a ⇧ held to type a capital must not hide it. Reopening the
   pick whose note is already open (a ⇧-click growing the group) keeps what is typed and where it was dragged.
 - Its calls into the shell are `channel.ts`. The shell's calls into it are `window.__tendbPicker.drop(ids,
-notice)` and `.flash(id)`, through `eval`.
+  notice)` and `.flash(id)`, through `eval`.
 - **The reviewer's build** is a second bundle of `browser-main.ts`, emitted by `vite.app.config.ts` through
   `reviewPickerAsset` (in `picker-source.ts`) as `dist-app/review-picker.js`, which the review door serves as
   `/__10db/picker.js` after a prefix declaring `__tendbReview` (the contract's `v` and the shell's origin).

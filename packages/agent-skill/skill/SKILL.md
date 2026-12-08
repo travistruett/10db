@@ -326,7 +326,7 @@ replaces the one 10db recorded, and 10db's own scheduled assessment never replac
 3. **Never run a live eval.** Designing an eval doesn't grant paid calls. Read results; run nothing. The builder
    runs a suite's live arm with Run in 10db, only for a suite whose manifest entry has `live` (step 4).
 4. **Write the manifest JSON** in the scratchpad: `{ "suites": [{ key, label?, bar?, definitionPaths, coveredPaths,
-freeCommand?, liveCommand?, live? }], "gaps": [{ label, where, why }], "callPatterns": [{ label, regex, globs }] }`. A
+   freeCommand?, liveCommand?, live? }], "gaps": [{ label, where, why }], "callPatterns": [{ label, regex, globs }] }`. A
    suite `key` is a result file's task (as `evals <projectId>` shows it) or a new key for a suite with no results
    yet. A `regex` is what `git grep -E` reads (POSIX extended: `[0-9]`, `[[:space:]]`, no `\d`, `\b` or `(?:`);
    `globs` are git pathspec globs, one per extension (`**/*.py`; no `{a,b}`). At most 20 patterns. With none,

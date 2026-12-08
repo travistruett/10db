@@ -64,7 +64,7 @@ part of the review loop that runs off the Mac. Spec: `~/Agents/notes/10db/specs/
   API token: the login Keychain's `cloudflare-review`/`api-token`, passed only in the environment of the
   `wrangler` child and in its own API calls. It makes the proxied `AAAA 100::` records `*` and `control` when
   missing, deploys with the one route, sets each of the three keys only when the Worker has none (`--rotate
-<name>` replaces one) and sets `CF_API_TOKEN` every run: `router-token` when stored, else the deploy token,
+  <name>` replaces one) and sets `CF_API_TOKEN` every run: `router-token` when stored, else the deploy token,
   with a warning. It prints the setup key only when it makes one.
 - `wrangler`, `miniflare` and `workerd` are pinned together: `miniflare` at the version this `wrangler`
   depends on, so one `workerd` runs in `wrangler dev` and in the tests. `workerd`'s install script is allowed

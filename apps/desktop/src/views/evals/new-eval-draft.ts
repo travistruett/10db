@@ -72,7 +72,7 @@ export const asGoal = (text: string): string =>
 
 /** A model id typed or pasted as free text: one line, no backtick, which a brief can't carry. */
 export const cleanModelId = (text: string): string =>
-  // eslint-disable-next-line no-control-regex -- the point is to drop control characters
+  // oxlint-disable-next-line no-control-regex -- the point is to drop control characters
   text.replaceAll(/[\u0000-\u001f\u007f`]/gu, '').trim();
 
 export function initialDraft(prefill: NewEvalPrefill): EvalDraft {

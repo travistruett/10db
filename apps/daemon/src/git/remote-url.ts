@@ -1,6 +1,7 @@
 /** A remote URL the daemon will fetch from or push to, in the one form it pins and uses. */
 export type RemoteUrl =
-  { readonly ok: true; readonly url: string } | { readonly ok: false; readonly why: string };
+  | { readonly ok: true; readonly url: string }
+  | { readonly ok: false; readonly why: string };
 
 /** Characters no remote URL the daemon accepts holds: whitespace, controls and a backslash. */
 const UNSAFE = /[\s\\\p{Cc}]/u;

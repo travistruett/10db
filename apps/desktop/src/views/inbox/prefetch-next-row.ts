@@ -38,6 +38,6 @@ export function usePrefetchNextRow(next: OpenRow | undefined): void {
         .catch(noop);
     }
     // Only the next row changing asks again.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [id, queryClient, client]);
 }

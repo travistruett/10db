@@ -9,10 +9,10 @@
     "node": "26.13.0"
   },
   "scripts": {
-    "format": "prettier --write .",
-    "format:check": "prettier --check --cache --cache-strategy content .",
-    "lint": "node scripts/lint-workspaces.mjs",
-    "typecheck": "tsc --noEmit -p tsconfig.json && pnpm -r --parallel run typecheck",
+    "format": "vp fmt",
+    "format:check": "vp fmt --check",
+    "lint": "vp check --no-fmt --deny-warnings",
+    "typecheck": "tsc --noEmit --checkers 2 -p tsconfig.json && pnpm -r --workspace-concurrency=1 run typecheck",
     "test": "vitest run",
     "build": "pnpm -r --if-present run build",
     "drift": "pnpm -r --if-present run drift",
@@ -29,20 +29,12 @@
   "devDependencies": {
     "@commitlint/cli": "21.2.4",
     "@commitlint/config-conventional": "21.2.4",
-    "@eslint/compat": "2.1.1",
-    "@eslint/js": "10.0.1",
     "@types/node": "26.6.6",
     "@typescript/native": "npm:typescript@7.0.2",
-    "eslint": "10.14.0",
-    "eslint-config-prettier": "10.1.8",
-    "eslint-plugin-jsx-a11y": "6.10.2",
-    "eslint-plugin-react-hooks": "7.1.1",
-    "globals": "17.14.0",
     "knip": "6.44.1",
-    "prettier": "3.9.10",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "typescript-eslint": "8.72.1",
     "vite": "8.3.5",
+    "vite-plus": "1.9.0",
     "vitest": "5.0.5"
   }
 }

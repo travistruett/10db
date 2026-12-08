@@ -5,7 +5,7 @@
 ## Decision
 
 - A lane declares that its task can't go on until another task lands with `wait_on_prerequisite { taskId, why,
-opId }`, on every provider (the tool is one of the lane's MCP tools, which Claude and Codex sessions both get).
+  opId }`, on every provider (the tool is one of the lane's MCP tools, which Claude and Codex sessions both get).
   The task is the one it filed with `propose` (`prerequisite: true`, whose answer carries the `taskId`) or an
   existing task of the same project.
 - The call is one write: `addPrerequisite` adds the dependency (refused for itself, another project, a removed

@@ -280,7 +280,7 @@ export const AccountPatch = z
     settings: z.record(z.string(), z.json()),
   })
   .partial()
-  .refine((p) => Object.keys(p).length > 0, { message: 'Change at least one field' });
+  .refine((p) => Object.keys(p).length > 0, { error: 'Change at least one field' });
 export type AccountPatch = z.infer<typeof AccountPatch>;
 
 /** What an account's sign-in calls the group its login belongs to. */
@@ -370,7 +370,7 @@ export const AccountConnectDto = z.object({
   accountId: AccountId,
   authUrl: z
     .string()
-    .refine(isSignInUrl, { message: 'not an https page on a sign-in host' })
+    .refine(isSignInUrl, { error: 'not an https page on a sign-in host' })
     .nullable(),
 });
 export type AccountConnectDto = z.infer<typeof AccountConnectDto>;

@@ -93,7 +93,7 @@ export const BatchStartInput = z
     batchId: BatchId.optional(),
   })
   .refine((i) => new Set(i.taskIds).size === i.taskIds.length, {
-    message: 'Name each task once',
+    error: 'Name each task once',
     path: ['taskIds'],
   });
 export type BatchStartInput = z.infer<typeof BatchStartInput>;

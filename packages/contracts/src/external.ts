@@ -16,6 +16,6 @@ const TRACKER_HOST: Readonly<Record<ExternalKind, string>> = { linear: 'linear.a
 
 export const ExternalLink = ExternalLinkFields.refine(
   (link) => URL.canParse(link.url) && new URL(link.url).hostname === TRACKER_HOST[link.kind],
-  { message: 'The url must be on the tracker named by kind', path: ['url'] },
+  { error: 'The url must be on the tracker named by kind', path: ['url'] },
 );
 export type ExternalLink = z.infer<typeof ExternalLinkFields>;

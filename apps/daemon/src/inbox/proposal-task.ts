@@ -165,7 +165,8 @@ export function fileProposalByItself(
  * the builder's words, saying what makes the proposal theirs to decide (`proposalCardBody`).
  */
 export type ProposalFiling =
-  { readonly file: true } | { readonly file: false; readonly reason: string };
+  | { readonly file: true }
+  | { readonly file: false; readonly reason: string };
 
 /** The line on a card saying why it reached the Inbox. */
 export function raisedAsCardLine(reason: string): string {

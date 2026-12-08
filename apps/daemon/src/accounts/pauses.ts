@@ -246,7 +246,13 @@ export function createAccountPauses(opts: {
       projects.add(projectId);
       return true;
     },
-    resume(id, { only = null, answering } = {}) {
+    resume(
+      id,
+      {
+        only = null,
+        answering,
+      }: { only?: AccountPauseReason | null; answering?: InboxItemId } = {},
+    ) {
       const held = paused.get(id);
       if (!held || (only !== null && held.reason !== only)) return;
       resume(id, answering ?? null);

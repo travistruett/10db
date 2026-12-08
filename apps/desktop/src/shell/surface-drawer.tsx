@@ -135,7 +135,7 @@ export function SurfaceDrawer({
   const layer = (
     <div ref={layerRef} className={classes['layer']}>
       {/* A dialog's own key handling: Esc closes it, while focus is inside. */}
-      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
       <aside
         ref={drawer}
         className={classes['drawer']}

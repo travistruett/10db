@@ -43,7 +43,7 @@ export const SeeScreenInput = z
     height: Height.default(SCREEN_HEIGHT.default),
   })
   .refine((input) => (input.screen === ScreenName.Task) === (input.taskId !== undefined), {
-    message: 'The task screen takes a taskId, and no other screen does',
+    error: 'The task screen takes a taskId, and no other screen does',
     path: ['taskId'],
   });
 export type SeeScreenInput = z.infer<typeof SeeScreenInput>;

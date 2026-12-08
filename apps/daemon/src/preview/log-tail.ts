@@ -3,7 +3,7 @@ import { loginOutputTail } from '../pictures';
 
 /** The terminal's escape codes: an OSC string, a CSI sequence, then any other two-byte escape. */
 const TERMINAL_CODE =
-  // eslint-disable-next-line no-control-regex -- the escape character is what this matches.
+  // oxlint-disable-next-line no-control-regex -- the escape character is what this matches.
   /\u001b\][^\u0007\u001b\n]*(?:\u0007|\u001b\\)?|\u001b\[[0-?]*[ -/]*[@-~]|\u001b[ -/]*[0-~]/g;
 
 /** How many of a log's last lines are shown. */

@@ -116,7 +116,7 @@ export const GoalAdoptInput = z
     dryRun: z.boolean().default(false),
   })
   .refine((i) => (i.path === undefined) !== (i.text === undefined), {
-    message: 'Send either path or text',
+    error: 'Send either path or text',
   });
 export type GoalAdoptInput = z.infer<typeof GoalAdoptInput>;
 
@@ -196,7 +196,7 @@ export const GoalPatch = z
   })
   .partial()
   .refine((p) => Object.values(p).some((v) => v !== undefined), {
-    message: 'Send at least one field to change',
+    error: 'Send at least one field to change',
   });
 export type GoalPatch = z.infer<typeof GoalPatch>;
 

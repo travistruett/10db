@@ -53,5 +53,5 @@ export const ModelProfilePatch = z
     source: z.enum(ProfileSource),
   })
   .partial()
-  .refine((p) => Object.keys(p).length > 0, { message: 'Change at least one field' });
+  .refine((p) => Object.keys(p).length > 0, { error: 'Change at least one field' });
 export type ModelProfilePatch = z.infer<typeof ModelProfilePatch>;

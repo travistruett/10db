@@ -72,7 +72,7 @@
   `proofNeedsHands` (builder, QA checklist). Null leaves the criterion to the judge.
 - `markByJudge` reads the three answers the sizing service asks before any change exists (`judgeable_<n>`,
   `desk_<n>`, `product_<n>`; `criteria_kind` decision): `product >= floor` is the builder during the run; `desk >=
-floor` with `judgeable < floor` is the builder after landing; anything else, a missing answer included, is the
+  floor` with `judgeable < floor` is the builder after landing; anything else, a missing answer included, is the
   judge during the run. A mark is advice: nothing waits on it.
 
 ## Verified (`verified.ts`, the rule for Linear Done)

@@ -327,7 +327,8 @@ export interface ShapeToolResult extends ShapeToolRequest {
  * of what the model wrote: how 10db stamps a reviewer's report with the subagent's type.
  */
 export type ShapeVerdict =
-  GuardVerdict | { readonly decision: 'allow'; readonly updatedInput: Record<string, unknown> };
+  | GuardVerdict
+  | { readonly decision: 'allow'; readonly updatedInput: Record<string, unknown> };
 
 /**
  * A subagent, passed to Claude Code as a programmatic agent. With no `model` it runs on the session's
@@ -621,7 +622,8 @@ export class McpSignInUnsupportedError extends Error {
 
 /** How a browser sign-in ended. The message never holds what the agent printed. */
 export type AccountLoginOutcome =
-  { readonly ok: true } | { readonly ok: false; readonly message: string };
+  | { readonly ok: true }
+  | { readonly ok: false; readonly message: string };
 
 /** How long the builder has to finish a browser sign-in before the agent is stopped. */
 export const LOGIN_MS = 10 * 60_000;

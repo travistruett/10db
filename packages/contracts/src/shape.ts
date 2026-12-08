@@ -278,7 +278,7 @@ export const PlanChange = z
       [c.title, c.description, c.acceptanceCriteria, c.areas, c.dependsOn, c.planRef, c.cites].some(
         (f) => f !== undefined,
       ),
-    { message: 'A change sets at least one field' },
+    { error: 'A change sets at least one field' },
   );
 export type PlanChange = z.infer<typeof PlanChange>;
 
@@ -394,7 +394,7 @@ function hasUrlKey(value: unknown): boolean {
 /** A Vega-Lite spec whose data is `data.values` and which names no URL anywhere. */
 export const ChartSpec = z
   .record(z.string(), z.json())
-  .refine((spec) => !hasUrlKey(spec), { message: 'A chart loads nothing: no url or href' })
+  .refine((spec) => !hasUrlKey(spec), { error: 'A chart loads nothing: no url or href' })
   .refine(
     (spec) => {
       const data = spec['data'];
@@ -405,7 +405,7 @@ export const ChartSpec = z
         Array.isArray(data['values'])
       );
     },
-    { message: 'A chart carries its data inline in data.values' },
+    { error: 'A chart carries its data inline in data.values' },
   );
 
 export const ShapeAttachment = z.discriminatedUnion('kind', [

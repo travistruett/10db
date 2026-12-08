@@ -99,7 +99,8 @@ export function sharedAskNeeded(input: Parameters<typeof sharedAskOthers>[0]): b
 
 /** How the builder answered: the claim goes on, or the agent is told what to do instead. */
 export type SharedAnswer =
-  { readonly allowed: true } | { readonly allowed: false; readonly instruction: string };
+  | { readonly allowed: true }
+  | { readonly allowed: false; readonly instruction: string };
 
 const quoted = (paths: readonly string[]): string => paths.map((p) => `\`${p}\``).join(', ');
 

@@ -3,7 +3,8 @@ import { secretFingerprint } from './keychain';
 
 /** What an account's Keychain secret is: usable, absent, or different from what 10db recorded. */
 export type AccountSecret =
-  { readonly state: 'set'; readonly secret: string } | { readonly state: 'missing' | 'changed' };
+  | { readonly state: 'set'; readonly secret: string }
+  | { readonly state: 'missing' | 'changed' };
 
 interface SecretHolder {
   readonly secretRef: string | null;

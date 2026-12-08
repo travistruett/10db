@@ -9,7 +9,8 @@ import {
 
 /** What a started task's menu and drawer offer for Hold: the action, or why it is held back. */
 export type HoldOption =
-  { readonly kind: 'hold' } | { readonly kind: 'refused'; readonly reason: string };
+  | { readonly kind: 'hold' }
+  | { readonly kind: 'refused'; readonly reason: string };
 
 /**
  * A run set aside before it ran: it keeps its batch and worktree and takes no lane. A run that ended

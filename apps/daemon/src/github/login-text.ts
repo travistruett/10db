@@ -1,7 +1,7 @@
 import { GITHUB_LOGIN_MESSAGE_MAX, isSignInUrl } from '@10db/contracts';
 
 // CSI sequences (colours, cursor moves, erase) are all gh prints.
-// eslint-disable-next-line no-control-regex
+// oxlint-disable-next-line no-control-regex
 const ANSI = /\u001b\[[0-9;?]*[A-Za-z]/g;
 
 export function stripAnsi(text: string): string {
