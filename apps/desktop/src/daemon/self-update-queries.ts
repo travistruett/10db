@@ -61,23 +61,6 @@ export function useSetSelfUpdateWait() {
   });
 }
 
-/** The builder has read that 10db updated, so the app stops saying it. */
-export function useDismissUpdated() {
-  const { client } = useDaemon();
-  const queryClient = useQueryClient();
-  return useMutation({
-    meta: { quiet: true },
-    mutationFn: async () =>
-      readJson(
-        await client.settings['self-update']['dismiss-updated'].$post(),
-        SelfUpdateStatusDto,
-      ),
-    onSuccess: (status) => {
-      queryClient.setQueryData(selfUpdateKey, status);
-    },
-  });
-}
-
 /**
  * Update and Install Now: lanes pause at once, and the app installs when the running steps are done.
  * While lanes are already paused it installs over the running steps, once any running check finishes.
