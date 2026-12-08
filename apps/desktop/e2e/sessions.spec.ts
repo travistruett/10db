@@ -1264,6 +1264,12 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(page.getByText('A second opinion came back').first()).toBeVisible({
     timeout: 60_000,
   });
+  // The reviewer ran two sentences together; the full reply draws each as its own paragraph.
+  await opinionCard.getByRole('button', { name: 'Read Full Reply' }).click();
+  await expect(opinion.getByText('The order holds.', { exact: true })).toBeVisible();
+  await expect(opinion.getByText('Nothing else moves.', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(opinion).toHaveCount(0);
 
   // The builder switched Planning off: the panel hides and the menu offers Show Plan Tasks.
   await page.getByRole('button', { name: 'More session actions' }).click();

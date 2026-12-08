@@ -11,7 +11,8 @@
   archived account, an account that runs no agent, a model it doesn't offer, an empty brief, and a chat that is
   archived or sealed. `runs.ts` is the port to the reviewer run.
 - The reviewer sends `reply` as one string and can run two sentences together, so both writers store it through
-  `reply-breaks.ts`. It breaks only before a word that plainly opens a sentence, never inside code.
+  `reply-breaks.ts`. It parts run-on sentences and single-newline blocks, never inside code, so a name written bare
+  as `word.Word` is parted too.
 - Every route is builder-only (`api/builder-only-settings.ts`) and refused to the skill's token. The default account
   of a new Draft is the first one whose harness differs from the chat's, else the chat's own; the effort is high and
   the launch snaps it to what the model offers.
