@@ -235,6 +235,7 @@ import {
   type AgentTools,
 } from '../environment';
 import type { EventBus, LiveFrames, StateStore } from '../events';
+import { setupSessionSteps } from '../copy-setup';
 import { inspectFolder, proposeAreas, proposeSetupAreas, type AreaNamer } from '../folders';
 import { dropPendingPageLabels } from './page-label-guess';
 import { adoptGoal } from '../goals';
@@ -1122,7 +1123,10 @@ export function createServices(deps: {
     passCopyLog: async (passId) => {
       const { state } = getPass(db, passId).copy;
       const running = state === PassCopyState.Starting || state === PassCopyState.SettingUp;
-      return { tail: running ? await deps.passApps.copyLog(passId) : '' };
+      if (!running) return { tail: '' };
+      // The command's own output while one runs; the setup agent's steps while it works and none does.
+      const printed = await deps.passApps.copyLog(passId);
+      return { tail: printed.trim() === '' ? setupSessionSteps(db, passId) : printed };
     },
     openedTurn: (taskId, turnId) => {
       openTurn(deps.state, taskId, turnId);

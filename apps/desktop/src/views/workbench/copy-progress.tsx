@@ -235,8 +235,8 @@ export function CopyProgress(props: CopyProgressProps) {
 }
 
 /**
- * What the copy's setup action or app command prints while the copy starts, masked by the daemon; read
- * only while it is open.
+ * What the copy's setup action or app command prints while the copy starts, or the setup agent's steps while
+ * it works and nothing prints, masked by the daemon; read only while it is open.
  */
 function LiveLog({ pass }: { readonly pass: PassDto }) {
   const [open, setOpen] = useState(false);
