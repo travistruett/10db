@@ -8,12 +8,39 @@ import { noisePng, pngImage } from '../../test/png';
 import { ManualClock } from '../clock';
 import { silentLogger } from '../log';
 import { createGateRunner } from '../verify';
-import { createSignInReporter, startPictures, writePicture } from './index';
+import { createSignInReporter, startPictures, writePicture, type Pictures } from './index';
+import type { PicturesDeps } from './pictures';
 
 let h: DeliveryHarness;
 afterEach(() => {
   h.close();
 });
+
+/** The service on the harness, its start-up catch-up included. */
+function start(camera: FakeCamera, changedFiles?: PicturesDeps['changedFiles']): Pictures {
+  return startPictures({
+    state: h.ctx.state,
+    bus: h.bus,
+    camera,
+    daemonPort: Promise.resolve(8800),
+    prepareBrowser: () => undefined,
+    git: h.git,
+    signIn: {
+      gate: createGateRunner({ sandbox: null, logger: silentLogger }),
+      dataDir: h.dataDir,
+      now: () => Date.now(),
+      sessionEnv: () => ({}),
+      rules: () => [],
+      checkouts: () => [],
+    },
+    signInReporter: createSignInReporter({ state: h.ctx.state }),
+    dataDir: h.dataDir,
+    clock: new ManualClock(),
+    logger: silentLogger,
+    devUi: null,
+    ...(changedFiles === undefined ? {} : { changedFiles }),
+  });
+}
 
 // Value: protects=start-up's catch-up composes a pending verdict and keeps it instead of crashing the
 // daemon; fails_when=the catch-up reads state the service declares after it runs;
@@ -52,29 +79,42 @@ it('keeps the pending verdict of a done task with a changed page when the servic
     setTaskStatus(w, task.id, 'done');
   });
 
-  const pictures = startPictures({
-    state: h.ctx.state,
-    bus: h.bus,
-    camera: new FakeCamera(),
-    daemonPort: Promise.resolve(8800),
-    prepareBrowser: () => undefined,
-    git: h.git,
-    signIn: {
-      gate: createGateRunner({ sandbox: null, logger: silentLogger }),
-      dataDir: h.dataDir,
-      now: () => Date.now(),
-      sessionEnv: () => ({}),
-      rules: () => [],
-      checkouts: () => [],
-    },
-    signInReporter: createSignInReporter({ state: h.ctx.state }),
-    dataDir: h.dataDir,
-    clock: new ManualClock(),
-    logger: silentLogger,
-    devUi: null,
-  });
+  const pictures = start(new FakeCamera());
   const verdict = await waitFor(() => getPictureVerdict(h.store.db, task.id) ?? undefined);
   await pictures.stop();
 
   expect(verdict.routes.map((r) => [r.route, r.verdict])).toEqual([['/people', 'changed']]);
+});
+
+// Value: protects=a done task that names no page is asked for its after, and the capture follows its
+// changed files to the page they fall in; fails_when=an after is asked only of a task naming a page, or
+// the capture is not handed the changed files; why_new=escaped bug: tasks that edited a page's files but
+// named none got no after; no_claim=the route rule itself (picture-routes.test.ts) or a copy's app.
+it('takes the after of a done task that names no page, of the page its change fell in', async () => {
+  h = createDeliveryHarness({});
+  h.state.write((w) =>
+    patchProject(w, h.project.id, {
+      appUrl: AppUrl.parse('http://127.0.0.1:8801'),
+      areas: [
+        { name: 'api', globs: ['src/api/**'] },
+        { name: 'people', role: 'page', route: '/people', globs: ['src/people/**'] },
+      ],
+    }),
+  );
+  const task = h.addTask('People list', { areas: ['api'], workspaceMode: 'shared' });
+  h.state.write((w) => {
+    setTaskStatus(w, task.id, 'done');
+  });
+  const camera = new FakeCamera();
+  const asked: string[] = [];
+
+  const pictures = start(camera, (taskId) => {
+    asked.push(taskId);
+    return Promise.resolve(['src/people/page.tsx']);
+  });
+  const shot = await waitFor(() => camera.shots[0]);
+  await pictures.stop();
+
+  expect(asked).toEqual([task.id]);
+  expect(shot.route).toBe('/people');
 });

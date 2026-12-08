@@ -3046,7 +3046,16 @@ export function startPictures(deps: PicturesDeps): Pictures {
       // An after whose verdict is not made yet is still owed to every destination.
       if (verdictPending(taskId)) return { kind: 'wait' };
       if (hasTaskScreen(db, taskId, ScreenKind.After)) return { kind: 'none' };
-      if (!namesPage) return { kind: 'none', why: 'The task names no page to take a picture of' };
+      if (!namesPage) {
+        // An after that followed its change to a page and failed says why, as any other's does.
+        const failedWhy = afterFailedWhy.get(taskId);
+        return failedWhy === undefined
+          ? { kind: 'none', why: 'The task names no page to take a picture of' }
+          : {
+              kind: 'skipped',
+              reason: `${failedWhy.charAt(0).toUpperCase()}${failedWhy.slice(1)}`,
+            };
+      }
       if (!takesPictures(project, task, reported, inPicturedCopy(task)))
         return {
           kind: 'skipped',

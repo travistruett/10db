@@ -11,6 +11,7 @@ import {
   type TaskDto,
 } from '@10db/contracts';
 import { areaMatches } from '../guard';
+import { isUnshownFile } from './unshown-file';
 
 // Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10 "Which pages", "When"
 // and "How": which tasks take pictures, of which routes, and which turns are worth one.
@@ -44,15 +45,23 @@ export type ChangedFiles = readonly string[] | null;
 const NAMED_FALLBACK_MAX = 4;
 
 /**
+ * The most routes one after takes: a copy's app must answer for each before its teardown, which waits
+ * six minutes at most, and a codemod can touch every page area.
+ */
+export const AFTER_ROUTES_MAX = 8;
+
+/**
  * The routes to picture, each once, in every viewport and theme: page area routes that load, then the
  * routes the task's agent reported (`report_pages`).
  *
  * With `changed` left out (a before, taken before anything changed), the page areas are the ones the
- * task names. With `changed` given (an after), they follow the change: every page area of the project a
- * changed file falls in, whether the task names it or not. A change that points at no page that way and
- * reported none (shared code, or a backend that feeds the page) is pictured on the page areas the task
- * names, at most `NAMED_FALLBACK_MAX`, so the pages its before showed get their after. A task that
- * changed nothing, or whose files could not be read (`null`), takes only the reported routes.
+ * task names, in the order it names them. With `changed` given (an after), they follow the change:
+ * every page area of the project a changed file falls in, whether the task names it or not, the named
+ * ones first. A change that points at no page that way but touches a file a page could show (not only
+ * tests, specs, Markdown or CI files: `isUnshownFile`) is pictured on the page areas the task names, at
+ * most `NAMED_FALLBACK_MAX`, so the pages its before showed get their after. The reported routes are
+ * added to either. An after takes at most `AFTER_ROUTES_MAX` routes, the reported ones kept first. A
+ * task that changed nothing, or whose files could not be read (`null`), takes only the reported routes.
  */
 export function pictureRoutes(
   project: RoutedProject,
@@ -64,17 +73,27 @@ export function pictureRoutes(
   const pages = project.areas.filter((a) => a.role === AreaRole.Page);
   const routesOf = (areas: typeof pages): string[] =>
     areas.flatMap((a) => (a.route !== undefined && pageRouteLoads(a.route) ? [a.route] : []));
-  const named = routesOf(pages.filter((a) => task.areas.includes(a.name)));
-  const kept = reported.filter(pageRouteLoads);
+  const named = routesOf(task.areas.flatMap((name) => pages.find((a) => a.name === name) ?? []));
+  const kept = [...new Set(reported.filter(pageRouteLoads))];
   let routes = named;
   if (changed !== undefined) {
-    routes = routesOf(
-      pages.filter((a) =>
-        (changed ?? []).some((file) => a.globs.some((glob) => areaMatches(file, glob))),
-      ),
+    const files = changed ?? [];
+    const matched = routesOf(
+      pages.filter((a) => files.some((file) => a.globs.some((glob) => areaMatches(file, glob)))),
     );
-    if (routes.length === 0 && kept.length === 0 && changed !== null && changed.length > 0)
-      routes = named.slice(0, NAMED_FALLBACK_MAX);
+    const shown = files.some((file) => !isUnshownFile(file));
+    const followed =
+      matched.length > 0
+        ? [
+            ...named.filter((r) => matched.includes(r)),
+            ...matched.filter((r) => !named.includes(r)),
+          ]
+        : shown
+          ? named.slice(0, NAMED_FALLBACK_MAX)
+          : [];
+    routes = followed
+      .filter((r) => !kept.includes(r))
+      .slice(0, Math.max(0, AFTER_ROUTES_MAX - kept.length));
   }
   return [...new Set([...routes, ...kept])].flatMap((route) =>
     project.screens.viewports.flatMap((viewport) =>

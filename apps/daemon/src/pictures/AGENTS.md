@@ -185,12 +185,16 @@ changing`, or the three above); `shootNow`, the sign-in check and design checks 
   of a task outside a pass is taken of every page area of the project a file the task's run changed falls in
   (`PicturesDeps.changedFiles`, `delivery/task-changed-files.ts` over `run-commits.ts`, handed in because pictures
   imports nothing of delivery; `areaMatches` over the area's globs), whether the task names the area or not, plus
-  the routes its agent reported. A change that finds no page that way and reported none (shared code, a backend
-  that feeds the page) takes the page areas the task names, at most four; a task that changed nothing, or whose
+  the routes its agent reported, named pages first. A change that finds no page that way but touches a file a page
+  could show (`unshown-file.ts` `isUnshownFile`: not only tests, specs, Markdown or `.github`; the runner's forced QA
+  reads the same rule) takes the page areas the task names, in the task's order, at most four; reported routes add
+  to either. One after takes at most `AFTER_ROUTES_MAX` (8) routes, reported ones kept first, so a copy's app
+  answers for all of them inside its teardown's wait. A task that changed nothing, or whose
   files git could not list, takes only the reported routes. So `askAfter` asks every task outside a pass that
   `afterMayFollowChange` (Your folder or a pictured copy, a project with a routed page area) and the capture
   decides; `outlook` answers `wait` for a queued after only when the task names a page, so nothing waits on a
-  backend task's capture. Such a task's brief carries the pictures rule too. Befores, turn pictures and a pass
+  backend task's capture, and answers a failed change-followed after's own reason (`afterFailedWhy`) as `skipped`.
+  Such a task's brief carries the pictures rule too. Befores, turn pictures and a pass
   page's after still take every page area the task names. A local copy's late
   before (asked at Done, from the shared app that still runs the old code) also takes the run's reported routes,
   a QA step's flows included, and is asked while any of its routes has no settled before. `report_pages` is

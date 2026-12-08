@@ -8,9 +8,13 @@
 An After of a task outside a pass is taken of:
 
 - every page area of the project that a file the task's run changed falls in, whether or not the task names that
-  area;
-- the routes its agent reported with `report_pages`;
-- when neither finds a page and the run changed at least one file, the page areas the task names, at most four.
+  area, the ones it names first;
+- when no changed file falls in a page area and the run changed a file a page could show (anything but tests,
+  end-to-end specs, Markdown and `.github`), the page areas the task names, in the order it names them, at most
+  four;
+- the routes its agent reported with `report_pages`, added to either.
+
+One after takes at most eight routes; the reported ones are kept first, then the page areas in the order above.
 
 A run that changed no file, or whose files git could not list, takes only the reported routes. Every task outside a
 pass, in Your folder or a pictured copy, of a project with a routed page area is asked for its after when it is
@@ -31,8 +35,10 @@ work fall through it:
 - A task names only shared or backend areas and edits a page's own file. It names no page, so no after is asked.
 
 The verdict already names a page that looks the same in one line, so a fallback picture of an unchanged page costs
-a line, not a wrong post. The fallback is capped because a broad task can name every page, and a copy's app must
-answer for each route before its teardown.
+a line, not a wrong post. Both caps are there because a broad task can name every page and a codemod can touch every one, and a copy's app
+must answer for each route before its teardown, which waits six minutes at most. Reported routes add to the
+fallback instead of replacing it: a QA step reports the page it drove (`/accounts/17`), which is not the page the
+before showed (`/accounts`).
 
 Mapping shared files to routes by the import graph was turned down: it is per-framework work. A project can still
 add a shared file's glob to a page area, and an agent can report the route.
