@@ -506,6 +506,7 @@ import {
 import {
   fileAccessJudge,
   laneWritableRoots,
+  copyAppPort,
   SandboxProfileError,
   SandboxTempDirError,
   withAppEnv,
@@ -4539,7 +4540,6 @@ export function createRunner(opts: RunnerOptions): Runner {
     const configDir = sessionConfigDir(agent.harness, launch.env, homedir());
     let laneSession: LaneSession | null = null;
     let sessionCopyId: CopyId | null;
-    const sessionAppPort = setupPass === null ? null : passCopyFacts(db, setupPass).appPort;
     try {
       sessionCopyId = copyIdForBatch(db, row.batchId);
     } catch (error) {
@@ -4557,6 +4557,14 @@ export function createRunner(opts: RunnerOptions): Runner {
       projectId: row.projectId,
       batchId: row.batchId,
     });
+    // The copy app command reads its port and address: a pass's setup session gets the port 10db picked,
+    // and a QA step the one its copy's pictures use, so the app it starts is the one they find.
+    const sessionAppPort =
+      setupPass !== null
+        ? passCopyFacts(db, setupPass).appPort
+        : qaAppCommand !== null && sessionCopyId !== null
+          ? copyAppPort(sessionCopyId)
+          : null;
     // A QA step in the builder's own folder drives their running app instead, which the lane browser
     // reaches too and is signed in to. Read once: the app is fixed for the session.
     const stored = getProject(db, row.projectId);
