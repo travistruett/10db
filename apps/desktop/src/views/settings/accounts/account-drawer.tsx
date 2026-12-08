@@ -1,7 +1,7 @@
 import {
   accountDisplayName,
   needsSecret,
-  harnessOf,
+  harnessesOf,
   signsInWithLogin,
   type AccountDto,
   type AccountId,
@@ -60,7 +60,7 @@ function AccountDrawerBody({
   }, []);
   const projects = useProjects();
   const judge = useJudgeStatus();
-  const agents = harnessOf(account) !== null;
+  const agents = harnessesOf(account.kind).length > 0;
   // The sign-in steps carry the check's button on Connect's line.
   const signInSteps = signsInWithLogin(account.kind) && !account.archived;
   return (

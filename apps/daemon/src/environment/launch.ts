@@ -11,6 +11,7 @@ import {
   type AccountId,
   type AccountModelDto,
   type SupportedAccountKind,
+  harnessesOf,
   signInHarnessOf,
 } from '@10db/contracts';
 import { isAbsolute, join } from 'node:path';
@@ -490,7 +491,13 @@ export function createLauncher(opts: {
       };
     },
     probe(account) {
-      const harness = signInHarnessOf(account.kind);
+      const harness = harnessesOf(account.kind)[0];
+      if (harness === undefined)
+        throw new AccountLaunchError(
+          account.id,
+          AccountProblem.CannotBill,
+          `no harness runs ${account.label} yet`,
+        );
       return { env: build(account, harness), expect: expectation(account, harness) };
     },
     read(account, harness) {

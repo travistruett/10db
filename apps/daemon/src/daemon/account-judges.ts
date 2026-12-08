@@ -2,7 +2,7 @@ import {
   isModelTier,
   JudgeKind,
   Rigor,
-  harnessOf,
+  harnessesOf,
   StepRole,
   type AccountJudgeDto,
   signInHarnessOf,
@@ -24,8 +24,8 @@ export function accountJudges(
 ): AccountJudgeDto[] {
   // An account no harness runs never runs a session, so it has no judge.
   return listAccounts(db).flatMap((account) => {
-    const harness = harnessOf(account);
-    if (harness === null) return [];
+    const harness = harnessesOf(account.kind)[0];
+    if (harness === undefined) return [];
     const agent = { kind: account.kind, harness };
     const build = resolveSteps({
       rigor: Rigor.Standard,

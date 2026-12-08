@@ -1,6 +1,6 @@
 import {
   AccountKind,
-  harnessOf,
+  harnessesOf,
   runsDecisions,
   type AccountDto,
   type AccountId,
@@ -130,7 +130,7 @@ function AccountRow({
               </Badge>
             ) : null}
           </Group>
-          {harnessOf(account) !== null && account.kind !== AccountKind.OpenRouter ? (
+          {harnessesOf(account.kind).length > 0 && account.kind !== AccountKind.OpenRouter ? (
             <Text
               size="xs"
               c="dimmed"
@@ -142,7 +142,7 @@ function AccountRow({
                 : shownIdentity(account.expectedIdentity)}
             </Text>
           ) : null}
-          {account.archived || harnessOf(account) === null ? null : (
+          {account.archived || harnessesOf(account.kind).length === 0 ? null : (
             <AccountPause account={account} />
           )}
         </Stack>
@@ -152,7 +152,7 @@ function AccountRow({
           {ACCOUNT_KIND_LABEL[account.kind]}
         </Text>
         <Text size="xs" c="dimmed" style={NO_WRAP}>
-          {harnessOf(account) === null ? 'No harness yet' : harnessLine(account)}
+          {harnessesOf(account.kind).length === 0 ? 'No harness yet' : harnessLine(account)}
         </Text>
       </Table.Td>
       <Table.Td>

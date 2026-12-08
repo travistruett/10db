@@ -96,21 +96,6 @@ export function signInHarnessOf(kind: SupportedAccountKind): Provider {
   return first;
 }
 
-/** The kind's first harness; null when the kind has none, which the table does not allow today. */
-export function harnessOf(account: { readonly kind: SupportedAccountKind }): Provider | null {
-  return harnessesOf(account.kind)[0] ?? null;
-}
-
-/** The harness, or InvalidError `no harness runs ${label} yet` (the store's and the launcher's refusal). */
-export function requireHarness(account: {
-  readonly kind: SupportedAccountKind;
-  readonly label: string;
-}): Provider {
-  const harness = harnessOf(account);
-  if (harness === null) throw new InvalidError(`no harness runs ${account.label} yet`);
-  return harness;
-}
-
 /** The harness a project chose for each account it runs on; an account with no entry runs its kind's first. */
 export const ProjectHarnesses = z.record(AccountId, z.enum(Provider));
 export type ProjectHarnesses = z.infer<typeof ProjectHarnesses>;

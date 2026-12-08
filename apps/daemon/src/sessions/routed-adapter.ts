@@ -26,7 +26,7 @@ function refusedWithoutSandbox(spec: AgentSessionSpec): boolean {
 
 /**
  * One adapter for the daemon over every agent: each call goes to the adapter of the harness the account
- * runs (`harnessOf`). A new agent is one `Provider` value, a rule for each account kind (`HARNESS_RULES`) and one adapter here.
+ * runs (`signInHarnessOf`, or `projectHarness` for project work). A new agent is one `Provider` value, a rule for each account kind (`HARNESS_RULES`) and one adapter here.
  */
 export function createRoutedAdapter(
   adapters: Readonly<Record<Provider, AgentAdapter>>,

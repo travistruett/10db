@@ -2992,6 +2992,32 @@ describe('moving accounts', () => {
   });
 });
 
+describe('resuming a session', () => {
+  // Value: protects=a lane never resumes a session on another harness; fails_when=the resume check compares the
+  // account but not the harness; why_new=recovery (core); no_claim=the warm-chat and admission-write checks,
+  // covered by review.
+  it('starts fresh, not a resume, when the session it would resume ran on another harness of the same account', async () => {
+    engine = await createTestEngine({
+      Alpha: [
+        [{ do: 'crash', message: 'boom' }],
+        [write('src/api/b.txt'), commit('op-pair-0001', ['src/api/b.txt']), turn],
+      ],
+    });
+    const { workstream } = engine.addTask('Alpha', ['api']);
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(ws(workstream.id).nextAction.kind).toBe('resume');
+    // The row of a session the project ran on the account's other harness: no account kind produces it today.
+    engine.store.db.update(schema.sessions).set({ provider: 'codex' }).run();
+
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(ws(workstream.id).state).toBe('DONE');
+    expect(engine.adapter.prompts).toHaveLength(2);
+    expect(engine.adapter.prompts[1]?.resume).toBeNull();
+  });
+});
+
 describe('usage thresholds', () => {
   it('asks a lane on the account to hand off once, in the account words, and runs its next session on the fallback', async () => {
     const nearLimit = (utilization: number) => ({

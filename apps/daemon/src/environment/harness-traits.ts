@@ -130,6 +130,15 @@ export const HARNESS_TRAITS: Readonly<Record<Provider, HarnessTraits>> = {
   },
 };
 
+/**
+ * The traits of the harness a stored row names, or null for a value this build doesn't know (a downgrade
+ * leaves one behind). A row's provider column is typed, not parsed, so a read of stored rows goes through here.
+ */
+export function storedHarnessTraits(stored: string): HarnessTraits | null {
+  const known = Object.values(Provider).find((harness) => harness === stored);
+  return known === undefined ? null : HARNESS_TRAITS[known];
+}
+
 /** Whether 10db starts and finishes the harness's MCP sign-ins itself, rather than the agent's own terminal. */
 export function drivenBy10db(harness: Provider): boolean {
   return HARNESS_TRAITS[harness].mcpSignIn === 'driven_by_10db';

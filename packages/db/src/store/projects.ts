@@ -90,17 +90,18 @@ function checkFallback(
 /**
  * The project's harness map with each named pair set. A pair the table refuses is refused with its rule's
  * reason, and one account named twice with different harnesses is ambiguous. An omitted harness leaves the
- * map alone, so the kind's first still applies.
+ * map alone, so the kind's first still applies. `current` is the stored map as it is, so an entry this
+ * release can't read (a downgrade left it) stays through the save.
  */
 function withHarnesses(
   ctx: WriteContext,
-  current: ProjectHarnesses,
+  current: Readonly<Record<string, unknown>>,
   pairs: readonly {
     readonly accountId: AccountId | null;
     readonly harness: Provider | undefined;
   }[],
 ): ProjectHarnesses {
-  const next = { ...current };
+  const next: Record<string, unknown> = { ...current };
   const set = new Map<AccountId, Provider>();
   for (const { accountId, harness } of pairs) {
     if (accountId === null || harness === undefined) continue;
@@ -113,7 +114,8 @@ function withHarnesses(
     if (!rule.allowed) throw new InvalidError(rule.why);
     next[accountId] = harness;
   }
-  return next;
+  // The column holds JSON; entries this release can't read are carried through as stored, not validated.
+  return next as ProjectHarnesses;
 }
 
 export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDto {
@@ -198,6 +200,9 @@ const StoredHarnesses = z
     }
     return kept;
   });
+
+/** The stored map's entries as they are, readable or not. */
+const StoredHarnessEntries = z.record(z.string(), z.unknown()).catch({});
 
 /** A project that declared no guest adapter reads with the defaults. */
 export function toProjectDto(row: typeof schema.projects.$inferSelect): ProjectDto {
@@ -527,7 +532,12 @@ export function patchProject(ctx: WriteContext, id: ProjectId, patch: ProjectPat
       throw new InvalidError(LOCAL_COPY_DEFAULT_NEEDS);
     changes.workspaceMode = WorkspaceMode.Shared;
   }
-  const harnesses = withHarnesses(ctx, current.harnesses, [
+  const stored = ctx.tx
+    .select({ harnesses: schema.projects.harnesses })
+    .from(schema.projects)
+    .where(eq(schema.projects.id, id))
+    .get();
+  const harnesses = withHarnesses(ctx, StoredHarnessEntries.parse(stored?.harnesses), [
     { accountId: changes.accountId ?? null, harness },
     { accountId: changes.fallbackAccountId ?? null, harness: fallbackHarness },
   ]);

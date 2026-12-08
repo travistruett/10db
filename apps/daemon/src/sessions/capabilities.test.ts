@@ -1,4 +1,9 @@
-import { AccountKind, JudgeKind, requireHarness, type SupportedAccountKind } from '@10db/contracts';
+import {
+  AccountKind,
+  JudgeKind,
+  signInHarnessOf,
+  type SupportedAccountKind,
+} from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { capabilitiesOf } from './capabilities';
 
@@ -32,10 +37,7 @@ describe('capabilitiesOf judge', () => {
     ];
     for (const [name, kind, model, judge] of rows) {
       expect
-        .soft(
-          capabilitiesOf({ kind, harness: requireHarness({ kind, label: name }) }, model).judge,
-          name,
-        )
+        .soft(capabilitiesOf({ kind, harness: signInHarnessOf(kind) }, model).judge, name)
         .toBe(judge);
     }
   });

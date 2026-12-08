@@ -75,6 +75,7 @@ import {
   NewEvalOrigin,
   type NewEvalBody,
   requireProjectHarness,
+  harnessesOf,
   signInHarnessOf,
 } from '@10db/contracts';
 import {
@@ -1642,10 +1643,13 @@ export function createServices(deps: {
       return saved;
     },
     listAccounts: () =>
-      deps.accounts.list().map((account) => ({
-        ...account,
-        signInOpens: signInOpensFor(HARNESS_TRAITS[signInHarnessOf(account.kind)].mcpSignIn),
-      })),
+      deps.accounts.list().map((account) => {
+        // A kind no harness runs has no sign-in to open, so its card carries none.
+        const harness = harnessesOf(account.kind)[0];
+        return harness === undefined
+          ? account
+          : { ...account, signInOpens: signInOpensFor(HARNESS_TRAITS[harness].mcpSignIn) };
+      }),
     createAccount: (input) => deps.accounts.create(input),
     patchAccount: (id, patch) => deps.accounts.patch(id, patch),
     archiveAccount: (id) => deps.accounts.archive(id),

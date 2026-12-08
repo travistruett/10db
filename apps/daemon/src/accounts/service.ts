@@ -6,7 +6,7 @@ import {
   AccountProblem,
   AccountSecretInput,
   EventType,
-  harnessOf,
+  harnessesOf,
   signInHarnessOf,
   signsInWithLogin,
   ConflictError,
@@ -289,8 +289,8 @@ export function createAccountService(deps: {
     async identity(id) {
       const row = getAccountRow(db, id);
       // Nothing to probe: no harness runs the account, so it has no login or organization to report.
-      const harness = harnessOf(row);
-      if (harness === null)
+      const harness = harnessesOf(row.kind)[0];
+      if (harness === undefined)
         throw new InvalidError(`${row.label} runs no harness, so it has no identity to check`);
       let launch;
       try {

@@ -3,7 +3,7 @@ import {
   Effort,
   knownEfforts,
   ModelStatus,
-  harnessOf,
+  harnessesOf,
   type Provider,
 } from '@10db/contracts';
 import {
@@ -57,8 +57,8 @@ function assumedOffers(provider: Provider, catalogue: Catalogue, ranked: boolean
 function collectOffers(ctx: WriteContext, catalogue: Catalogue): Offer[] {
   // An account no harness runs offers no model a session could run.
   const accounts = listAccounts(ctx.tx).flatMap((account) => {
-    const provider = harnessOf(account);
-    return provider === null ? [] : [{ account, provider }];
+    const provider = harnessesOf(account.kind)[0];
+    return provider === undefined ? [] : [{ account, provider }];
   });
   const lists = new Map(
     accounts.map((a) => [a.account.id, listAccountModels(ctx.tx, a.account.id)]),

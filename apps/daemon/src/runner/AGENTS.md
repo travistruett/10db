@@ -60,3 +60,4 @@
   is open and has not left it out, else `startTask({ carry })` carries it into a new batch. Answers:
   `applyHeldAnswer`, `releaseHeld`, `deliverParkedAnswer`.
 - No unattended run enters WAITING_HUMAN: a lane that cannot go on is held on its branch with one card (`holdOnBranch`).
+- A lane runs a session on one pair, `(ctl.accountId, ctl.harness)`, read from the project before each session. `actionOnAnotherAccount` starts a lane fresh from its latest handoff when the session it would resume ran on another account or another harness; `pairMoved` compares the pair again after each await before the admission write, and a mismatch returns `moved`. The hand edits a start folded are kept on `ctl.foldedNote` until a session carries them, since folding again after a restart returns nothing.

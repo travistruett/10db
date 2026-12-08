@@ -108,6 +108,7 @@ import {
   CheckpointKind,
   learnsBand,
   type KeepAnswer,
+  projectHarness,
   requireProjectHarness,
   signInHarnessOf,
 } from '@10db/contracts';
@@ -312,6 +313,7 @@ import {
   createPlanMeter,
   isChecked,
   limitShare,
+  reconcileRefusedPairs,
   unready,
   weightedTokens,
   type AccountLimits,
@@ -1376,6 +1378,13 @@ interface Control {
   readonly projectId: ProjectId;
   /** The account of the lane's current session, or of its next one: read from the project before each session, so a move applies at the lane's next session. */
   accountId: AccountId;
+  /** The harness the project runs on `accountId`, read with it; null when no harness runs the account's kind. A session resumes only on this pair. */
+  harness: Provider | null;
+  /**
+   * The note of the builder's hand edits a session's start folded, kept until a session carries it: a start
+   * that restarts after the fold (the project moved) would otherwise find nothing left to fold.
+   */
+  foldedNote: string | null;
   stopReason: StopReason | null;
   handle: SessionHandle | null;
   /** Set while a session runs: asks it to hand off once. */
@@ -1612,6 +1621,17 @@ const NO_VERDICT_ENDINGS_ALLOWED = 2;
 const MAX_FIX_FILES = 200;
 
 /** Reads the stop reason afresh: a stop can land at any await, which narrowing cannot see. */
+/** The pair a lane's next session runs on: the project's account and the harness the project runs on it. */
+function lanePairOf(
+  db: DbReader,
+  project: ProjectDto,
+): { accountId: AccountId; harness: Provider | null } {
+  return {
+    accountId: project.accountId,
+    harness: projectHarness(project, getAccountRow(db, project.accountId)),
+  };
+}
+
 function stopRequested(ctl: { readonly stopReason: StopReason | null }): StopReason | null {
   return ctl.stopReason;
 }
@@ -1824,11 +1844,17 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
-   * A conversation lives in the config directory of the account its session ran on, so once the
-   * project has moved the lane can't resume it: its next action becomes a fresh start on the
-   * project's account (accounts spec §6). The new action is saved with the session row, so a lane
+   * A conversation lives in the config directory of the account its session ran on, under the harness that
+   * ran it, so once the project has moved to another account or harness the lane can't resume it: its next
+   * action becomes a fresh start on the project's pair (accounts spec §6). The new action is saved with the session row, so a lane
    * that never launches there still resumes if the project moves back.
    */
+  /** Whether the project's pair is no longer the one the lane read for its session. */
+  function pairMoved(ctl: Control, projectId: ProjectId): boolean {
+    const now = lanePairOf(db, getProject(db, projectId));
+    return now.accountId !== ctl.accountId || now.harness !== ctl.harness;
+  }
+
   function actionOnAnotherAccount(
     id: WorkstreamId,
     ctl: Control,
@@ -1837,8 +1863,10 @@ export function createRunner(opts: RunnerOptions): Runner {
     const action = row.nextAction;
     const resumeId = resumedSessionOf(action);
     if (resumeId === null) return null;
-    const ranOn = getSessionByProviderId(db, id, resumeId)?.accountId;
-    if (ranOn === undefined || ranOn === ctl.accountId) return null;
+    const ran = getSessionByProviderId(db, id, resumeId);
+    // A conversation is the harness's own, kept in the account's config directory: another pair can't resume it.
+    if (ran === undefined || (ran.accountId === ctl.accountId && ran.provider === ctl.harness))
+      return null;
     return nextActionOnAnotherAccount(
       action,
       latestHandoffForStep(db, row),
@@ -4246,7 +4274,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     if (ctl.stopReason)
       return { kind: 'stopped', reason: ctl.stopReason, providerSessionId: savedResumeId };
     // So does a move: the account the lane read before the await may not be the project's now.
-    if (getProject(db, row.projectId).accountId !== ctl.accountId) return { kind: 'moved' };
+    if (pairMoved(ctl, row.projectId)) return { kind: 'moved' };
     // An overloaded Mac starts no session: wait for it, unless a stop ends the wait first.
     if (startHold) {
       const holding = new AbortController();
@@ -4264,7 +4292,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       const stoppedWhileHeld = stopRequested(ctl);
       if (stoppedWhileHeld)
         return { kind: 'stopped', reason: stoppedWhileHeld, providerSessionId: savedResumeId };
-      if (getProject(db, row.projectId).accountId !== ctl.accountId) return { kind: 'moved' };
+      if (pairMoved(ctl, row.projectId)) return { kind: 'moved' };
     }
     // The page's before picture is taken before the session can edit it, unless a stop ends the wait.
     if (opts.awaitBeforePicture) {
@@ -4278,7 +4306,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       const stoppedWhileWaiting = stopRequested(ctl);
       if (stoppedWhileWaiting)
         return { kind: 'stopped', reason: stoppedWhileWaiting, providerSessionId: savedResumeId };
-      if (getProject(db, row.projectId).accountId !== ctl.accountId) return { kind: 'moved' };
+      if (pairMoved(ctl, row.projectId)) return { kind: 'moved' };
     }
     // Each fresh build attempt reads its Linear issue again, since comments and blockers move between attempts.
     // It is read before the start gate, so the wait holds no slot, and a stop ends it at once.
@@ -4301,7 +4329,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       const stoppedWhileReading = stopRequested(ctl);
       if (stoppedWhileReading)
         return { kind: 'stopped', reason: stoppedWhileReading, providerSessionId: savedResumeId };
-      if (getProject(db, row.projectId).accountId !== ctl.accountId) return { kind: 'moved' };
+      if (pairMoved(ctl, row.projectId)) return { kind: 'moved' };
     }
     const answeredItem = action.kind === 'answer' ? getInboxItem(db, action.inboxId) : null;
     const resumeId = resumedSessionOf(action);
@@ -4810,7 +4838,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     }
     // The project moved while this lane waited for its start: give the slot back and start over there.
     // So does a hold that came on meanwhile: starting over is what waits for it, with the slot free.
-    if (getProject(db, row.projectId).accountId !== ctl.accountId || startHold?.holding()) {
+    if (pairMoved(ctl, row.projectId) || startHold?.holding()) {
       await dispose();
       releaseStart();
       return { kind: 'moved' };
@@ -4819,7 +4847,12 @@ export function createRunner(opts: RunnerOptions): Runner {
     // session does; a turn already open folds nothing, since an edit then is kept with the turn.
     // It runs after every refusal of the launch, so the fold's note goes with the session it was
     // made for: a later launch would find nothing left to fold.
-    const handNote = pass && !openPassTurn(db, task.id) ? await foldForTurn(id) : null;
+    const folded = pass && !openPassTurn(db, task.id) ? await foldForTurn(id) : null;
+    const handNote =
+      ctl.foldedNote === null || folded === null
+        ? (folded ?? ctl.foldedNote)
+        : `${ctl.foldedNote}\n\n${folded}`;
+    ctl.foldedNote = handNote;
     const stoppedFolding = stopRequested(ctl);
     if (stoppedFolding) {
       await dispose();
@@ -5069,6 +5102,13 @@ export function createRunner(opts: RunnerOptions): Runner {
             },
           }),
     });
+    // Folding, the picture waits and the review's preparation all awaited since the last check: a move made
+    // meanwhile starts the lane over on the new pair, and the fold's note goes with the session that follows.
+    if (pairMoved(ctl, row.projectId)) {
+      await dispose();
+      releaseStart();
+      return { kind: 'moved' };
+    }
     let session: ReturnType<typeof insertSession>;
     try {
       session = opts.state.write((ctx) => {
@@ -5115,6 +5155,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         );
         return s;
       });
+      ctl.foldedNote = null;
       if (fresh) {
         opts.logger.info(
           { workstreamId: id, to: ctl.accountId },
@@ -8800,7 +8841,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           return;
         }
         // A running session finished on the account it started on; the next one runs where the project is now.
-        ctl.accountId = lane.accountId;
+        Object.assign(ctl, lanePairOf(db, lane));
         // The scheduler checked before the launch; a lane checks again before each further session (accounts spec §6).
         const block = opts.accounts.blocked(getAccountRow(db, ctl.accountId), lane.id);
         if (block) {
@@ -9082,10 +9123,13 @@ export function createRunner(opts: RunnerOptions): Runner {
     launch(id, fence) {
       if (active.has(id)) return;
       const workstream = getWorkstreamRow(db, id);
+      // A stored harness choice a later release refuses runs on the account's default; the card says so.
+      reconcileRefusedPairs(opts.state, getProject(db, workstream.projectId));
       const ctl: Control = {
         fence,
         projectId: workstream.projectId,
-        accountId: getProject(db, workstream.projectId).accountId,
+        ...lanePairOf(db, getProject(db, workstream.projectId)),
+        foldedNote: null,
         stopReason: null,
         handle: null,
         requestHandoff: null,

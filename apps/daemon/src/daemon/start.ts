@@ -57,7 +57,7 @@ import {
   type CodexFeaturesDto,
   TaskId,
   type CopyId,
-  signInHarnessOf,
+  harnessesOf,
 } from '@10db/contracts';
 import {
   addStockHazardCommands,
@@ -117,6 +117,7 @@ import {
   createAccountPreparer,
   createAccountRuntime,
   createAccountService,
+  reconcileAllRefusedPairs,
   createAutoCeiling,
   createModelListWait,
   createListRefresh,
@@ -1688,7 +1689,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       reconcileProfiles(ctx, from);
     });
     modelWait.release((id) => {
-      return hasModelProfiles(db, signInHarnessOf(getAccountRow(db, id).kind));
+      // An account no harness runs lists no models, so there is nothing to wait for.
+      const harness = harnessesOf(getAccountRow(db, id).kind)[0];
+      return harness === undefined || hasModelProfiles(db, harness);
     });
   }
   // Sustained overload holds new lane sessions and gates and shows a status line naming what is busy.
@@ -3316,6 +3319,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     cleanShutdown,
     frozenKill: frozenKill !== null,
   });
+  // A stored harness choice a later release refuses runs on the account's default; each project's card says
+  // so, whether it runs lanes or only chats, runs Radar or reports.
+  reconcileAllRefusedPairs(state);
   // An ended unattended run lists what it skipped while nobody watched, once; the sweep raises the
   // item of a run that ended before a crash, or that recovery just failed.
   const skippedDeps = { state, git, log: logger.child({ component: 'skipped' }) };

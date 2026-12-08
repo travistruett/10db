@@ -1,5 +1,5 @@
 import {
-  harnessOf,
+  harnessesOf,
   HARNESS_LABEL,
   ConflictError,
   EventType,
@@ -13,6 +13,7 @@ import {
   type McpSignInsDto,
   type StartMcpSignIn,
   type YourMcpServerKey,
+  type SupportedAccountKind,
 } from '@10db/contracts';
 import { findAccountRow, listAccounts } from '@10db/db';
 import type { Clock } from '../clock';
@@ -95,9 +96,9 @@ function signInCandidates(plan: Pick<YourMcpPlan, 'remote'>): SignInCandidate[] 
 }
 
 /** A claude.ai connector account of the stored rows. */
-function onClaudeAiConnectors(account: Parameters<typeof harnessOf>[0]): boolean {
-  const harness = harnessOf(account);
-  return harness !== null && usesClaudeAiConnectors(harness, account.kind);
+function onClaudeAiConnectors(account: { readonly kind: SupportedAccountKind }): boolean {
+  const harness = harnessesOf(account.kind)[0];
+  return harness !== undefined && usesClaudeAiConnectors(harness, account.kind);
 }
 
 export interface McpSignIns {
@@ -163,8 +164,8 @@ export function createMcpSignIns(deps: {
   ): Promise<Read> => {
     const row = findAccountRow(db, accountId);
     if (row === undefined) return { kind: 'unreadable', message: UNREADABLE };
-    const harness = harnessOf(row);
-    if (harness === null) return { kind: 'unreadable', message: UNREADABLE };
+    const harness = harnessesOf(row.kind)[0];
+    if (harness === undefined) return { kind: 'unreadable', message: UNREADABLE };
     let env: Readonly<Record<string, string>>;
     try {
       env = deps.launcher.probe(row).env;
@@ -267,8 +268,8 @@ export function createMcpSignIns(deps: {
       configDir === null || configDir === deps.launcher.loginConfigDir();
     // Accounts whose harness 10db signs in for, each with the candidates that harness can see.
     const driven = accounts.flatMap((account) => {
-      const harness = harnessOf(account);
-      if (harness === null || !drivenBy10db(harness)) return [];
+      const harness = harnessesOf(account.kind)[0];
+      if (harness === undefined || !drivenBy10db(harness)) return [];
       return [
         { account, candidates: candidates.filter((c) => harnessReadsServer(harness, c.key)) },
       ];
@@ -329,10 +330,10 @@ export function createMcpSignIns(deps: {
     const account = findAccountRow(db, input.accountId);
     if (account === undefined || account.archived)
       throw new NotFoundError('account', input.accountId);
-    const harness = harnessOf(account);
+    const harness = harnessesOf(account.kind)[0];
     const candidate = signInCandidates(deps.plan()).find((c) => c.key === input.key);
     if (candidate === undefined) throw new NotFoundError('mcp server', input.key);
-    if (harness === null || !drivenBy10db(harness))
+    if (harness === undefined || !drivenBy10db(harness))
       throw new ConflictError(
         'Only a Codex account signs in to a server here. Sign a Claude account in with its own Claude Code.',
       );
