@@ -370,7 +370,8 @@ export interface Shipper {
    * it covers are not reverted again, and the notices name it.
    */
   shipWithout(batchId: BatchId, workstreamId: WorkstreamId, kept?: KeptRevert): BatchDto;
-  abandon(batchId: BatchId): BatchDto;
+  /** Gives up an open or failed batch; `reason` is what its transition records. */
+  abandon(batchId: BatchId, reason?: string): BatchDto;
   /**
    * The gate's out-of-moves card, Spend More Attempts: allows `more` fix tasks for the failed batch's gate
    * (`forceInside` files them even for a failure outside the batch), then ships it again as Retry does.
@@ -3927,7 +3928,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
       });
       deps.onWorkQueued();
     },
-    abandon(batchId) {
+    abandon(batchId, reason = 'abandoned by the builder') {
       const batch = getBatch(db, batchId);
       refusePassBatch(batch);
       const copy = getLocalCopy(db, batchId);
@@ -3971,7 +3972,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
         }
         const moved = transitionBatch(w, batchId, {
           to: BatchState.Abandoned,
-          reason: 'abandoned by the builder',
+          reason,
         });
         settleLeftOutCards(w, moved);
         clearGateFix(w, batchId);

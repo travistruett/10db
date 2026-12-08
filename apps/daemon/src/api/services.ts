@@ -10,6 +10,7 @@ import type {
   StatusDto,
   AgentSkillInfo,
   AgentSkillStatus,
+  CleanupReport,
   CapacitySettingsDto,
   CapacitySettingsInput,
   MachineFactsDto,
@@ -1061,6 +1062,8 @@ export interface ApiServices extends PlanRecordServices {
   setAgentSkill(enabled: boolean): AgentSkillStatus;
   /** The skill version this daemon ships; the route adds the build commit. */
   agentSkillInfo(): Pick<AgentSkillInfo, 'version'>;
+  /** Settings › Capacity › Cleanup: what the cleanup of finished work removed and the space freed. */
+  cleanupReport(): CleanupReport;
   /**
    * Settings › This Mac › Capacity: the lane cap across all projects, the free-disk floor and the
    * gates at once, as in effect now (`TENDB_GATE_SLOTS` sets the gates until one is saved).

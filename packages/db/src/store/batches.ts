@@ -280,6 +280,37 @@ export function findBatchByWorktreePath(db: DbReader, path: string): BatchDto | 
   return row ? toBatchDto(row) : undefined;
 }
 
+/** A batch's branches and pull request, as the sweep of pushed branches reads them. */
+export interface BatchBranchRow {
+  readonly id: BatchId;
+  readonly state: BatchState;
+  readonly branch: string | null;
+  readonly baseBranch: string;
+  readonly repo: string | null;
+  readonly prUrl: string | null;
+  readonly prState: PullRequestState | null;
+  readonly passId: PassId | null;
+}
+
+/** The branches and pull request of each of a project's batches, oldest first: no DTO built. */
+export function listBatchBranches(db: DbReader, projectId: ProjectId): BatchBranchRow[] {
+  return db
+    .select({
+      id: schema.batches.id,
+      state: schema.batches.state,
+      branch: schema.batches.branch,
+      baseBranch: schema.batches.baseBranch,
+      repo: schema.batches.repo,
+      prUrl: schema.batches.prUrl,
+      prState: schema.batches.prState,
+      passId: schema.batches.passId,
+    })
+    .from(schema.batches)
+    .where(eq(schema.batches.projectId, projectId))
+    .orderBy(asc(schema.batches.createdAt), asc(schema.batches.id))
+    .all();
+}
+
 /** The ids of the batches in any of `states`, oldest first: one indexed read, no DTO built. */
 export function listBatchIds(db: DbReader, states: readonly BatchState[]): BatchId[] {
   return db

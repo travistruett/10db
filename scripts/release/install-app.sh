@@ -12,7 +12,7 @@
 # the fallback (another ref, or builds that failed). Then it checks the DMG against SHA256SUMS, backs up the database, zips the current app to
 # 10db-previous/10db-<stamp>.zip beside the data directory, copies the new app in, clears its
 # quarantine and registers it with Launch Services. Only then does it delete older zips and all
-# but the newest 5 database backups. It refuses while 10db runs and never quits it.
+# but the newest 3 database backups and those from the last 7 days. It refuses while 10db runs and never quits it.
 # Exit 0: installed. Exit 1: refused or failed; the previous app is put back, and when it can't be,
 # the last message says where it is. Exit 2: bad argument.
 #
@@ -145,7 +145,8 @@ zip_done=0
 removing=0
 copying=0
 installed=0
-backups_kept=5
+backups_kept=3
+backups_kept_days=7
 head=""
 run_id=""
 sha=""
@@ -565,22 +566,44 @@ clear_quarantine || fail "com.apple.quarantine is still set inside $app_path"
 installed=1
 register_app
 
+# The UTC stamp $2 days before the stamp $1, through BSD date on a Mac and GNU date elsewhere.
+stamp_days_before() {
+  local s="$1" epoch
+  epoch="$(date -u -j -f %Y%m%dT%H%M%SZ "$s" +%s 2> /dev/null)" \
+    || epoch="$(date -u -d "${s:0:8} ${s:9:2}:${s:11:2}:${s:13:2}" +%s)" || return 1
+  epoch=$((epoch - $2 * 86400))
+  date -u -r "$epoch" +%Y%m%dT%H%M%SZ 2> /dev/null || date -u -d "@$epoch" +%Y%m%dT%H%M%SZ
+}
+
 # Only backups these scripts made, 10db-backup-<UTC stamp>, newest first by that stamp; backups
-# named by hand are never removed and don't count. This install's own backup always stays.
+# named by hand are never removed and don't count. It keeps the newest $backups_kept and any from
+# the last $backups_kept_days days, counted from this install's stamp; this install's own backup
+# always stays. When the cutoff can't be worked out, it keeps the recent ones by count alone.
+# Each one removed is added to <data dir>/self-update/pruned-backups as "<KiB><tab><path>", the size
+# empty when du can't say; 10db counts the list in Settings › Capacity › Cleanup at its next start
+# and removes it (PRUNED_BACKUPS_FILE in apps/daemon/src/delivery/cleanup-report.ts).
 prune_backups() {
-  local prefix path newest_first="" count=0 removed=""
+  local prefix path name kib cutoff="" newest_first="" count=0 removed=""
+  local pruned_list="$data_dir/self-update/pruned-backups"
   prefix="$(dirname "$data_dir")/$(basename "$data_dir")-backup-"
+  cutoff="$(stamp_days_before "$stamp" "$backups_kept_days")" && is_stamp "$cutoff" || cutoff="$stamp"
   for path in "$prefix"*; do
     [ -d "$path" ] && is_stamp "${path#"$prefix"}" || continue
     newest_first="$path"$'\n'"$newest_first"
   done
   while IFS= read -r path; do
     [ -n "$path" ] || continue
+    name="${path#"$prefix"}"
     count=$((count + 1))
-    [ "$count" -gt "$backups_kept" ] && [ "$path" != "$backup_dir" ] || continue
-    rm -rf "$path" && removed="$removed $(basename "$path")"
+    [ "$count" -gt "$backups_kept" ] && [ "$path" != "$backup_dir" ] && [[ ! "$name" > "$cutoff" ]] || continue
+    kib="$(du -sk "$path" 2> /dev/null | cut -f1)" && [[ "$kib" =~ ^[0-9]+$ ]] || kib=""
+    rm -rf "$path" || continue
+    removed="$removed $(basename "$path")"
+    # The list is only for the count: an install never fails for it.
+    mkdir -p "$(dirname "$pruned_list")" 2> /dev/null \
+      && printf '%s\t%s\n' "$kib" "$path" >> "$pruned_list" 2> /dev/null || true
   done <<< "$newest_first"
-  [ -z "$removed" ] || echo "  Removed older database backups, keeping the newest $backups_kept:$removed"
+  [ -z "$removed" ] || echo "  Removed older database backups, keeping the newest $backups_kept and any from the last $backups_kept_days days:$removed"
 }
 
 step=done

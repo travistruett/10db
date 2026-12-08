@@ -76,6 +76,8 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'PUT /settings/lane-permissions',
   'GET /settings/agent-skill',
   'PUT /settings/agent-skill',
+  // What cleanup of finished work removed: folder paths and branch names of this Mac.
+  'GET /settings/cleanup',
   'GET /settings/inbox-delegation',
   'PUT /settings/inbox-delegation',
   // Which model judges what agents ask to do, and what it decided.

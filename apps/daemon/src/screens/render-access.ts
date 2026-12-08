@@ -231,6 +231,7 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/settings/watchpoints/cost': 'No screen draws a setting.',
   '/workstreams/:id/watchpoint-hits':
     "A run's hunks and the agent's notes are lane-written text, which no screen draws.",
+  '/settings/cleanup': 'No screen draws a setting.',
   '/settings/agent-skill': 'No screen draws a setting.',
   '/agent-skill': 'No screen draws a setting.',
   '/settings/lane-permissions': 'No screen draws a setting.',

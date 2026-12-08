@@ -1282,6 +1282,10 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     .click();
   await expect(page.getByText(/^\d+ cores · \d+ GB$/)).toBeVisible();
   await expect(page.getByText(/^Suggested for this Mac: \d+$/)).toHaveCount(2);
+  // Cleanup, on the same page: what the cleanup of finished work has removed, and that the daemon has
+  // looked for more since it started.
+  await expect(page.getByText(/^\d+(\.\d)? (MB|GB) freed · \d+ items? removed$/)).toBeVisible();
+  await expect(page.getByText(/^Looked .+ · \d+ folders? still in use$/)).toBeVisible();
   const gatesAtOnce = page.getByRole('textbox', { name: 'Gates at Once' });
   await expect(gatesAtOnce).toHaveValue('2');
   const savedGates = async (): Promise<number> =>

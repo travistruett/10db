@@ -2,6 +2,7 @@ import {
   BatchFailure,
   BatchState,
   CiStopped,
+  CleanupKind,
   CopyStep,
   type BatchDto,
   type BatchId,
@@ -34,6 +35,7 @@ import type { Logger } from '../log';
 import { batchBranchName } from './branch-name';
 import { listStrayBranches, queueLaneBranchSweep, settleAbandonedBranches } from './branch-sweep';
 import { batchCheckout } from './checkout';
+import { countWorktreeRemoval, inFirstSweep, recordCleanup } from './cleanup-report';
 import { stopCiFixing } from './ci-stop';
 import { refuseResolve } from './conflict-resolve-state';
 import {
@@ -308,6 +310,7 @@ export async function recoverBatches(deps: {
     // 5. Finished batches whose path is still set: the removal and clear a crash cut short. A dirty
     // ABANDONED worktree, or a finished one holding git-ignored files 10db didn't seed, is kept, with
     // its card.
+    const removedPaths: string[] = [];
     for (const batch of listLiveWorktrees(db)) {
       try {
         // A copy with a teardown to run is retired in 5a.
@@ -330,6 +333,7 @@ export async function recoverBatches(deps: {
       }
       if (getBatch(db, batch.id).worktreePath !== null) continue;
       report.retired.push(batch.id);
+      if (batch.worktreePath !== null) removedPaths.push(batch.worktreePath);
       // One copy that can't be marked retired is tried again at the next start; the rest go on.
       try {
         if (getPullRequestCopy(db, batch.id)?.retiredAt === null)
@@ -388,6 +392,17 @@ export async function recoverBatches(deps: {
         merged: chatBranchMerged(deps.worktrees.ctx, new AbortController().signal),
       })),
     );
+
+    // Settings counts what steps 5 and 6 removed, without the space: measuring each folder first
+    // would hold every start.
+    recordCleanup(
+      deps.worktrees.ctx,
+      [...removedPaths, ...report.swept].map((name) => ({
+        kind: CleanupKind.Worktree,
+        name,
+        bytes: null,
+      })),
+    );
   }
 
   // 6a. The scratch gate branches of passes, whose worktrees the sweep just removed.
@@ -403,18 +418,21 @@ export async function recoverBatches(deps: {
     await listStrayBranches(deps.worktrees.ctx);
     const ctx = deps.worktrees.ctx;
     for (const project of listActiveProjects(db)) queueLaneBranchSweep(ctx, project.id);
+    const first = inFirstSweep(db);
     for (const { batch, landing } of copiesToRetire)
-      deps.jobs.run(jobKey(batch, JobQueue.Ship), async (signal) => {
-        if (landing !== null)
-          await migrateAfterLanding(
-            ctx,
-            batch,
-            getProject(db, batch.projectId),
-            landing.expected,
-            landing.candidate,
-            signal,
-          );
-        await retireCopy(ctx, batch.id, signal);
+      countWorktreeRemoval(ctx, batch, first, () => {
+        deps.jobs.run(jobKey(batch, JobQueue.Ship), async (signal) => {
+          if (landing !== null)
+            await migrateAfterLanding(
+              ctx,
+              batch,
+              getProject(db, batch.projectId),
+              landing.expected,
+              landing.candidate,
+              signal,
+            );
+          await retireCopy(ctx, batch.id, signal);
+        });
       });
     // A FAILED copy whose containers are still up: the daemon stopped before it stopped them, or this
     // recovery failed the batch.

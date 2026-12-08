@@ -26,7 +26,13 @@ import {
 import type { TempDir } from '../../test/fixtures';
 import { alive } from '../../test/orphan-gate';
 import { HANGING_SSH_URL, hangingSsh } from '../../test/hanging-ssh';
-import { createGit, GitNetworkError, SecretHandling, type SwitchBack } from './index';
+import {
+  createGit,
+  GitNetworkError,
+  PushedBranchDeletion,
+  SecretHandling,
+  type SwitchBack,
+} from './index';
 
 const git = createGit();
 let repo: TempDir;
@@ -1292,6 +1298,49 @@ describe('network calls', () => {
     expect(local('rev-parse', '--abbrev-ref', '@{u}')).toBe('origin/10db/x-0a1b2c3d');
     await git.push(remote.repo.path, '10db/x-0a1b2c3d', net);
     expect(origin('rev-parse', 'refs/heads/10db/x-0a1b2c3d')).toBe(sha);
+  });
+
+  it('deletes a pushed branch from origin only while origin still has what 10db pushed, and forgets its tracking ref either way', async () => {
+    const push = async (branch: string): Promise<string> => {
+      await git.switchNewBranch(remote.repo.path, branch, 'main');
+      writeFileSync(join(remote.repo.path, `${branch.replace('/', '-')}.txt`), branch);
+      local('add', '-A');
+      local('commit', '-q', '-m', `Add ${branch}`);
+      await git.push(remote.repo.path, branch, net);
+      local('switch', '-q', 'main');
+      return local('rev-parse', branch);
+    };
+    const onOrigin = (branch: string) =>
+      origin('for-each-ref', '--format=%(objectname)', `refs/heads/${branch}`);
+    const tracking = (branch: string) =>
+      local('for-each-ref', '--format=%(objectname)', `refs/remotes/origin/${branch}`);
+
+    const done = await push('10db/done-0a1b2c3d');
+    pushFromElsewhere('feature/10db/other', 'other.txt');
+    expect(await git.originBranchTips(remote.repo.path, '10db/', net)).toEqual(
+      new Map([['10db/done-0a1b2c3d', done]]),
+    );
+    await expect(
+      git.deletePushedBranch(remote.repo.path, '10db/done-0a1b2c3d', done, net),
+    ).resolves.toBe(PushedBranchDeletion.Deleted);
+    expect(onOrigin('10db/done-0a1b2c3d')).toBe('');
+    expect(tracking('10db/done-0a1b2c3d')).toBe('');
+
+    const moved = await push('10db/moved-0a1b2c3d');
+    const main = origin('rev-parse', 'refs/heads/main');
+    origin('update-ref', 'refs/heads/10db/moved-0a1b2c3d', main);
+    await expect(
+      git.deletePushedBranch(remote.repo.path, '10db/moved-0a1b2c3d', moved, net),
+    ).resolves.toBe(PushedBranchDeletion.Moved);
+    expect(onOrigin('10db/moved-0a1b2c3d')).toBe(main);
+    expect(tracking('10db/moved-0a1b2c3d')).toBe('');
+
+    const gone = await push('10db/gone-0a1b2c3d');
+    origin('update-ref', '-d', 'refs/heads/10db/gone-0a1b2c3d');
+    await expect(
+      git.deletePushedBranch(remote.repo.path, '10db/gone-0a1b2c3d', gone, net),
+    ).resolves.toBe(PushedBranchDeletion.Gone);
+    expect(tracking('10db/gone-0a1b2c3d')).toBe('');
   });
 
   it('reports a rejected push with its duration and what git printed, and never forces it', async () => {

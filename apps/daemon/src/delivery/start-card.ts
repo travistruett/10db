@@ -15,6 +15,15 @@ import type { BatchStarter } from './start';
 const Refused = z.object({ title: z.string().optional(), batchId: BatchId.optional() });
 
 /**
+ * The batch a refused start's Retry start joins, as its card keeps it. Null for a card of anything
+ * else, and for a refused start that joins no batch.
+ */
+export function batchOfRefusedStart(item: InboxItemDto): BatchId | null {
+  // The detail is JSON read back from the database: a boundary, so parse it.
+  return Refused.safeParse(item.detail?.[START_REFUSED_DETAIL]).data?.batchId ?? null;
+}
+
+/**
  * Acts on a refused start's answer before the inbox records it. Retry start asks the starter to
  * start the same tasks again, as the first request did; a start that is refused in the request
  * itself (a task already running, an unfinished dependency) throws, which keeps the card open and

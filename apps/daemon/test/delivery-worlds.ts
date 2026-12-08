@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { BatchDto, WorkstreamDto } from '@10db/contracts';
+import type { BatchDto, TaskId, WorkstreamDto } from '@10db/contracts';
 import { getBatch, listWorkstreams, patchWorkstream } from '@10db/db';
 import type { DeliveryHarness } from './delivery-harness';
 
@@ -127,9 +127,15 @@ export async function opened(
   opts: Titled & {
     /** The runner's first session has begun and recorded the workstream's base head. */
     readonly sessionStarted?: boolean;
+    /** The tasks this one depends on, each finished already or the start is refused. */
+    readonly dependsOn?: TaskId[];
   } = {},
 ): Promise<Opened> {
-  const started = h.starter.startTask(h.addTask(opts.title ?? 'Alpha').id);
+  const task = h.addTask(
+    opts.title ?? 'Alpha',
+    opts.dependsOn === undefined ? {} : { dependsOn: opts.dependsOn },
+  );
+  const started = h.starter.startTask(task.id);
   await h.jobs.idle();
   const batch = getBatch(h.store.db, started.id);
   if (batch.state !== 'OPEN')

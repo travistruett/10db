@@ -140,7 +140,7 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
     expect(read(h.repo, 'src/api/a.ts')).toBe('kept\n');
     expect(read(h.repo, 'src/api/new.ts')).toBe('new\n');
     expect(getTaskKeptWork(h.store.db, task.id)).toBeNull();
-    expect(notices(task)).toEqual(['Put back its saved UI Workbench work: 2 files.']);
+    expect(notices(task)).toEqual(['Put back its saved work: 2 files.']);
   });
 
   it('waits for a chat’s turn before it writes in Your folder, and goes back at the next start', async () => {
@@ -234,7 +234,7 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
     expect(existsSync(join(h.repo, 'src/ui/b.ts'))).toBe(false);
     expect(getTaskKeptWork(h.store.db, task.id)).not.toBeNull();
     expect(notices(task)).toEqual([
-      'Put back its saved UI Workbench work: 2 files.\nStill saved, because this run does not hold the claim that owns them:\n- src/ui/b.ts (held by area ui)',
+      'Put back its saved work: 2 files.\nStill saved, because this run does not hold the claim that owns them:\n- src/ui/b.ts (held by area ui)',
     ]);
   });
 
@@ -246,11 +246,11 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
 
     await putBack(task);
     expect(read(h.repo, 'src/api/a.ts')).toBe('kept\n');
-    expect(notices(task)).toEqual(['Put back its saved UI Workbench work: 2 files.']);
+    expect(notices(task)).toEqual(['Put back its saved work: 2 files.']);
 
     // The run starts again after a restart: the saved work is gone from the record, so nothing more is written.
     await putBackAtStart(h.ctx, runOf(task).id, new AbortController().signal);
-    expect(notices(task)).toEqual(['Put back its saved UI Workbench work: 2 files.']);
+    expect(notices(task)).toEqual(['Put back its saved work: 2 files.']);
   });
 
   it.each([

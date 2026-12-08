@@ -204,6 +204,8 @@ export {
   subscribeLaneBranchSweep,
   sweepEndedLaneBranches,
 } from './branch-sweep';
+export { createFinishedWorkSweep } from './finished-work-sweep';
+export { countPrunedBackups, readCleanupReport } from './cleanup-report';
 export { closeGoneMergedWorktreeCards, createHandMadeFolderLook } from './hand-made-worktrees';
 export { undoHandMadeRemoval } from './hand-made-undo';
 export {
