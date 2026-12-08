@@ -9,7 +9,7 @@ import {
 } from '@10db/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
-import { DaemonRequestError, readJson, refuse } from './client';
+import { readJson, refuse } from './client';
 import { dataUrlOf } from './data-url';
 import { useDaemon } from './provider';
 
@@ -102,11 +102,6 @@ export function useOnboardingPicture(projectId: ProjectId, stamp: string | null)
     staleTime: Infinity,
     gcTime: 5 * 60_000,
   });
-}
-
-/** A project with no run is the normal case, not a failure. */
-export function isNoRun(error: unknown): boolean {
-  return error instanceof DaemonRequestError && error.status === 404;
 }
 
 /** What the checklist's buttons post; each refetches the run, so the checklist shows the change at once. */

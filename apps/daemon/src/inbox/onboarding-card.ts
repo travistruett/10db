@@ -61,6 +61,24 @@ export function onboardingCardInput(run: OnboardingRunDto, projectName: string):
     body: proved
       ? `Proved in a copy${run.proof === null ? '' : ` at ${run.proof.sha.slice(0, 7)}`}. See the proof: a picture of the signed-in first page and what 10db worked out.`
       : flat(run.failure?.sentence ?? '', MAX_SENTENCE_CHARS),
+    brief: {
+      happened: proved
+        ? `${projectName}'s app started in a copy and its first page loaded.`.slice(0, 200)
+        : `${projectName}'s app could not be started and checked in a copy.`.slice(0, 200),
+      yours: proved
+        ? 'Whether to keep what 10db worked out is yours: it is the setup every copy of your app will use.'
+        : "Your app's setup is yours: 10db drafted one from your repository and it did not work.",
+      did: proved
+        ? [
+            'Read the repository.',
+            'Started the app in a throwaway copy and took a picture.',
+            'Tore the copy down.',
+          ]
+        : ['Read the repository.', 'Tried the draft in a throwaway copy.'],
+      ifLeft: proved
+        ? 'Nothing changes; pictures use the draft once a pass needs them.'
+        : 'Pictures stay off for this project until it is worked out.',
+    },
     detail: {
       [CARD_OPENS]: {
         to: 'onboarding',
