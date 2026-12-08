@@ -599,6 +599,7 @@ import { createPlanRecordServices } from './plan-record-services';
 import { createShapeServices } from './shape-services';
 import { createConversationServices } from './conversation-services';
 import { createChatApiServices } from './chat-services';
+import { createSecondOpinions } from '../second-opinion';
 import { createChatChanges } from './chat-changes';
 import { createChatMove } from './chat-move';
 import { createChatWorktrees } from './chat-worktrees';
@@ -2883,6 +2884,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       shape.heard(conversationId, itemId);
     },
   });
+  // The reviewer runs of a second opinion take this place when they are built; until then Ask leaves it Running.
+  const secondOpinions = createSecondOpinions({
+    state,
+    chat,
+    runs: { start: () => undefined, stop: () => Promise.resolve() },
+    now: () => clock.now(),
+  });
   // What the chat's session ran with, for the builder's terminal: a launch that names no secret. The terminal
   // resumes the conversation's saved thread, so it runs on the account and harness of the newest session row that
   // ran that thread, never the project's current pair; the model and effort are the conversation's current ones.
@@ -4567,6 +4575,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     chat: createChatApiServices({
       state,
       chat,
+      secondOpinions,
       work: chatWork,
       takeover,
       folderHold,
@@ -5344,6 +5353,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       radar: radar.tools,
       reviewer: shape.reviewerRuns,
       chatTools: createChatTools({
+        secondOpinions,
         state,
         bus,
         inbox,

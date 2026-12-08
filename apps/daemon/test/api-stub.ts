@@ -91,6 +91,12 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     stopChatWaiting: none,
     projectFolder: none,
     chatModels: none,
+    openSecondOpinion: none,
+    getSecondOpinion: none,
+    patchSecondOpinion: none,
+    askSecondOpinion: none,
+    cancelSecondOpinion: none,
+    againSecondOpinion: none,
     fullAccessPreview: none,
     sessionsSettings: () => ({
       notifyReplies: true,

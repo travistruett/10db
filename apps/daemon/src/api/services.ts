@@ -26,6 +26,9 @@ import type {
   ChatWorkStateDto,
   ChatId,
   ChatModelsDto,
+  SecondOpinionBody,
+  SecondOpinionId,
+  SecondOpinionPatch,
   FullAccessPreviewDto,
   ChatPatchInput,
   ProjectFileMatchDto,
@@ -1009,6 +1012,15 @@ export interface ApiServices extends PlanRecordServices {
   /** Who holds the project's checkout now, and the branch it is on. */
   projectFolder(projectId: ProjectId): Promise<FolderDto>;
   chatModels(projectId: ProjectId, accountId?: AccountId): ChatModelsDto;
+  /** The chat's second-opinion Draft, made when none, and a turn that asks the agent to fill its brief. */
+  openSecondOpinion(chatId: ChatId): SecondOpinionBody;
+  getSecondOpinion(id: SecondOpinionId): SecondOpinionBody;
+  /** Draft only. */
+  patchSecondOpinion(id: SecondOpinionId, patch: SecondOpinionPatch): SecondOpinionBody;
+  /** Sends the brief to the reviewer on the account picked: the only way anything leaves. */
+  askSecondOpinion(id: SecondOpinionId): SecondOpinionBody;
+  cancelSecondOpinion(id: SecondOpinionId): Promise<SecondOpinionBody>;
+  againSecondOpinion(id: SecondOpinionId, question: string | null): SecondOpinionBody;
   /** What the Full access confirmation says of where the chat's setup comes from. */
   fullAccessPreview(id: ChatId): FullAccessPreviewDto;
   sessionsSettings(): SessionsSettingsDto;

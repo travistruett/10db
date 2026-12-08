@@ -13,6 +13,7 @@ import {
   type TitleRowGit,
 } from '../chat';
 import type { StateStore } from '../events';
+import type { SecondOpinions } from '../second-opinion';
 import { startGoalDiscussion } from '../goals';
 import { folderView, type FolderHold } from '../folder-hold';
 import type { Logger } from '../log';
@@ -41,6 +42,12 @@ export type ChatApiServices = Pick<
   | 'stopChatWaiting'
   | 'projectFolder'
   | 'chatModels'
+  | 'openSecondOpinion'
+  | 'getSecondOpinion'
+  | 'patchSecondOpinion'
+  | 'askSecondOpinion'
+  | 'cancelSecondOpinion'
+  | 'againSecondOpinion'
   | 'fullAccessPreview'
   | 'sessionsSettings'
   | 'setSessionsSettings'
@@ -55,6 +62,7 @@ export type ChatApiServices = Pick<
 export function createChatApiServices(deps: {
   readonly state: StateStore;
   readonly chat: ChatService;
+  readonly secondOpinions: SecondOpinions;
   readonly work: ChatWorkService;
   readonly takeover: TakeoverService;
   readonly folderHold: FolderHold;
@@ -124,6 +132,12 @@ export function createChatApiServices(deps: {
       );
     },
     chatModels: (projectId, accountId) => chat.models(projectId, accountId),
+    openSecondOpinion: (chatId) => deps.secondOpinions.openDraft(chatId),
+    getSecondOpinion: (id) => deps.secondOpinions.get(id),
+    patchSecondOpinion: (id, patch) => deps.secondOpinions.edit(id, patch),
+    askSecondOpinion: (id) => deps.secondOpinions.ask(id),
+    cancelSecondOpinion: (id) => deps.secondOpinions.cancel(id),
+    againSecondOpinion: (id, question) => deps.secondOpinions.again(id, question),
     fullAccessPreview: (id) => chat.fullAccessPreview(id),
     sessionsSettings: () => sessionsSettings(state.db),
     setSessionsSettings: (input) => setSessionsSettings(state, input),

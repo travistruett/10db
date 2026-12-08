@@ -182,6 +182,20 @@ export function hasItemOfKind(
   );
 }
 
+/** The conversation's items of `kind`, oldest first. */
+export function listItemsOfKind(
+  db: DbReader,
+  conversationId: ConversationId,
+  kind: ConversationItemKind,
+): ConversationItemRow[] {
+  return db
+    .select()
+    .from(schema.conversationItems)
+    .where(and(ofConversation(conversationId), eq(schema.conversationItems.kind, kind)))
+    .orderBy(bySeq)
+    .all();
+}
+
 /** The conversation's open "Send now" line, if one waits. */
 export function openTurnMarker(
   db: DbReader,

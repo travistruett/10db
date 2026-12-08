@@ -68,7 +68,7 @@ const ID_SCHEMAS = {
   PassPreviewMark: idSchema(['ppm'], 'PassPreviewMarkId'),
   TaskPageReport: idSchema(['tpr'], 'TaskPageReportId'),
   Conversation: idSchema(['cnv'], 'ConversationId'),
-  ConversationItem: idSchema(['cvi', 'shm', 'tmg'], 'ConversationItemId'),
+  ConversationItem: idSchema(['cvi', 'shm', 'tmg', 'sop'], 'ConversationItemId'),
   ConversationFile: idSchema(['cvf', 'sfl', 'tfl'], 'ConversationFileId'),
   Chat: idSchema(['cht'], 'ChatId'),
   SkippedAction: idSchema(['skp'], 'SkippedActionId'),
