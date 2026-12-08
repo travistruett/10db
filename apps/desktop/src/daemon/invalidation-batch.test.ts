@@ -54,6 +54,33 @@ describe('createInvalidationBatch', () => {
     stop();
   });
 
+  it('reads a list again when an event arrives during its first read', async () => {
+    let finish: (value: string) => void = () => undefined;
+    const reads: string[] = [];
+    const observer = new QueryObserver(client, {
+      queryKey: ['work'],
+      queryFn: () => {
+        reads.push('started');
+        // The first read is slow and answers with what was true before the event.
+        if (reads.length > 1) return Promise.resolve('after the event');
+        return new Promise<string>((resolve) => {
+          finish = resolve;
+        });
+      },
+      staleTime: Infinity,
+    });
+    const stop = observer.subscribe(() => undefined);
+    const batch = createInvalidationBatch(client, WINDOW_MS);
+    batch.add([['work']]);
+    await vi.advanceTimersByTimeAsync(WINDOW_MS);
+    expect(reads).toHaveLength(1);
+    finish('before the event');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads).toHaveLength(2);
+    expect(observer.getCurrentResult().data).toBe('after the event');
+    stop();
+  });
+
   it('drops what it holds when cancelled', async () => {
     const stop = watch(['inbox']);
     await vi.advanceTimersByTimeAsync(0);
