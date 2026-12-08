@@ -5,9 +5,10 @@ import {
   type ProjectViewDto,
   type QueueWait,
 } from '@10db/contracts';
-import { Button, Group, Paper, Stack, Text } from '@mantine/core';
+import { Button, Code, Collapse, Group, Paper, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { withoutTerminalCodes } from '../../conversation';
+import { usePassCopyLog } from '../../daemon/pass-queries';
 import { useNow } from '../../shell/relative';
 import { COPY_STEPS, copyWaitWords, elapsedWords, stepIndexOf, usualWords } from './copy-state';
 import { StepState, StepsBar, type Step } from './steps-bar';
@@ -186,9 +187,45 @@ export function CopyProgress(props: CopyProgressProps) {
             {usual}
           </Text>
         )}
+        {copy.state === PassCopyState.Starting || copy.state === PassCopyState.SettingUp ? (
+          <LiveLog pass={pass} />
+        ) : null}
         <Group gap="sm">{discard}</Group>
       </Stack>
     </Paper>
+  );
+}
+
+/** What the app command prints while the copy starts, masked by the daemon; read only while it is open. */
+function LiveLog({ pass }: { readonly pass: PassDto }) {
+  const [open, setOpen] = useState(false);
+  const log = usePassCopyLog(pass.id, open);
+  const tail = log.data?.tail ?? '';
+  return (
+    <Stack gap={4}>
+      <Group>
+        <Button
+          variant="subtle"
+          size="xs"
+          aria-expanded={open}
+          onClick={() => {
+            setOpen((was) => !was);
+          }}
+        >
+          {open ? "Hide what it's doing" : "Show what it's doing"}
+        </Button>
+      </Group>
+      <Collapse expanded={open}>
+        <Code
+          block
+          tabIndex={0}
+          aria-label="What the copy's app command has printed"
+          style={{ whiteSpace: 'pre-wrap', maxHeight: 240, overflow: 'auto' }}
+        >
+          {tail.trim() === '' ? 'Nothing printed yet.' : withoutTerminalCodes(tail)}
+        </Code>
+      </Collapse>
+    </Stack>
   );
 }
 

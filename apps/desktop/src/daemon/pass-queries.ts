@@ -2,6 +2,7 @@ import {
   GoalPassPagesDto,
   PASS_RETRY_TURN_CHOICE,
   PassAbandonedDto,
+  PassCopyLogDto,
   passHoldsTasks,
   PassOpenedDto,
   PassStartDto,
@@ -52,6 +53,8 @@ export const passKeys = {
   turns: (taskId: TaskId) => ['passes', 'turns', taskId] as const,
   /** `GET /pass-turns/:turnId/activity`: a turn's log. */
   activity: (turnId: PassTurnId) => ['passes', 'activity', turnId] as const,
+  /** `GET /passes/:passId/copy-log`: what the copy's app command has printed so far. */
+  copyLog: (passId: PassId) => ['passes', 'copy-log', passId] as const,
   /** `GET /projects/:projectId/pass-start`: under `all`, so a pass opening or a page leaving reads it again. */
   start: (projectId: ProjectId) => ['passes', 'start', projectId] as const,
   /** `GET /goals/:goalId/pass-pages`. */
@@ -208,6 +211,24 @@ export function useTurnActivity(turnId: PassTurnId, enabled: boolean) {
       readJson(
         await client['pass-turns'][':turnId'].activity.$get({ param: { turnId } }),
         ActivityList,
+      ),
+  });
+}
+
+/** How often an open copy log is read again. */
+const COPY_LOG_REFETCH_MS = 2_000;
+
+/** The last lines the pass's copy app command has printed, read every 2 s while `enabled`. */
+export function usePassCopyLog(passId: PassId, enabled: boolean) {
+  const { client } = useDaemon();
+  return useQuery({
+    enabled,
+    queryKey: passKeys.copyLog(passId),
+    refetchInterval: COPY_LOG_REFETCH_MS,
+    queryFn: async () =>
+      readJson(
+        await client.passes[':passId']['copy-log'].$get({ param: { passId } }),
+        PassCopyLogDto,
       ),
   });
 }
