@@ -1,5 +1,5 @@
 import { Group, Loader, Text, Tooltip, UnstyledButton } from '@mantine/core';
-import { IconLayoutSidebarRight } from '@tabler/icons-react';
+import { IconLayoutSidebarRight, IconMessages } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 import { PLAN_PANEL_NAME, planToggleLabel } from './plan/plan-words';
 import classes from './session-strip.module.css';
@@ -22,6 +22,11 @@ export interface StripPlan {
   readonly pending?: boolean;
 }
 
+export interface StripSecondOpinion {
+  readonly onOpen: () => void;
+  readonly pending: boolean;
+}
+
 const plural = (n: number, one: string, many: string): string =>
   `${String(n)} ${n === 1 ? one : many}`;
 
@@ -35,6 +40,7 @@ export function SessionStrip({
   context,
   changes,
   plan,
+  secondOpinion,
 }: {
   /** The project and its git state, in git's words (`sessionMeta`). */
   readonly place: string;
@@ -45,6 +51,8 @@ export function SessionStrip({
   readonly changes: StripChanges | null;
   /** The Plan panel's toggle; absent where the session can't have a plan. */
   readonly plan?: StripPlan;
+  /** Asks another model; absent where the session can't (sealed, project removed). */
+  readonly secondOpinion?: StripSecondOpinion;
 }) {
   const { totals } = changes ?? { totals: null };
   return (
@@ -73,6 +81,18 @@ export function SessionStrip({
               <IconLayoutSidebarRight size={12} stroke={1.5} />
             )}
             {PLAN_PANEL_NAME}
+          </UnstyledButton>
+        </Tooltip>
+      )}
+      {secondOpinion === undefined ? null : (
+        <Tooltip label="Ask another model to review this session">
+          <UnstyledButton
+            className={classes['toggle']}
+            disabled={secondOpinion.pending}
+            onClick={secondOpinion.onOpen}
+          >
+            {secondOpinion.pending ? <Loader size={10} /> : <IconMessages size={12} stroke={1.5} />}
+            Second Opinion
           </UnstyledButton>
         </Tooltip>
       )}

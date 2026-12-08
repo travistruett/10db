@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { InvalidError } from './errors';
 import { InboxItemId, TaskId } from './ids';
+import { SecondOpinionBody } from './second-opinion';
 import { ToolCallView } from './tool-call-view';
 
 // Sessions spec ~/Agents/notes/10db/specs/2026-11-11-10db-sessions-design.md §6.2, §6.7, §9.1: a
@@ -23,6 +24,8 @@ export const ConversationOwnerKind = {
   Reviewer: 'reviewer',
   /** A Radar run: 10db's own research errand, not a chat. `ownerId` is the ResearchRunId. */
   Radar: 'radar',
+  /** A second opinion's reviewer: 10db's own errand on the account the builder picked. `ownerId` is the SecondOpinionId. */
+  SecondOpinion: 'second_opinion',
 } as const;
 export type ConversationOwnerKind = ValueOf<typeof ConversationOwnerKind>;
 
@@ -65,6 +68,8 @@ export const ConversationItemKind = {
   /** A Plan row with no other kind: a proposal, a rehearsal, an edit, an engine event or a screen. */
   ShapeEvent: 'shape_event',
   TurnMarker: 'turn_marker',
+  /** A second opinion asked of another model; the item's id is the SecondOpinionId. */
+  SecondOpinion: 'second_opinion',
 } as const;
 export type ConversationItemKind = ValueOf<typeof ConversationItemKind>;
 
@@ -151,6 +156,7 @@ export const ConversationItemBody = {
     rehearsing: z.array(z.object({ taskKey: z.string(), hash: z.string() })).optional(),
   }),
   turn_marker: z.object({ marker: z.enum(TurnMarker), resolvedAt: Timestamp.nullable() }),
+  second_opinion: SecondOpinionBody,
 } as const satisfies Record<ConversationItemKind, z.ZodType>;
 export type ConversationItemBody = {
   [K in ConversationItemKind]: z.infer<(typeof ConversationItemBody)[K]>;

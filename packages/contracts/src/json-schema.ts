@@ -414,6 +414,13 @@ import {
 } from './your-mcp';
 import { SkippedActionDto } from './skipped-actions';
 import { ToolCallView } from './tool-call-view';
+import {
+  DraftSecondOpinionInput,
+  FinishSecondOpinionInput,
+  SecondOpinionAgainInput,
+  SecondOpinionBody,
+  SecondOpinionPatch,
+} from './second-opinion';
 import { BrowserAnswer, BrowserToolInputs, BrowserToolName } from './lane-browser';
 
 const shapeMcpSchemas: Record<string, z.ZodType> = Object.fromEntries(
@@ -733,6 +740,11 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'rigor-figures-dto': RigorFiguresDto,
   'rigor-figures-row-dto': RigorFiguresRowDto,
   'plan-draft': PlanDraft,
+  'second-opinion-body': SecondOpinionBody,
+  'second-opinion-patch': SecondOpinionPatch,
+  'second-opinion-again-input': SecondOpinionAgainInput,
+  'second-opinion-draft-input': DraftSecondOpinionInput,
+  'second-opinion-finish-input': FinishSecondOpinionInput,
   'shape-dto': ShapeDto,
   'shape-message-dto': ShapeMessageDto,
   'shape-view-dto': ShapeViewDto,

@@ -185,6 +185,7 @@ export function capItemBody(
     case 'card':
     case 'shape_event':
     case 'turn_marker':
+    case 'second_opinion':
       return { body, full: null };
   }
 }

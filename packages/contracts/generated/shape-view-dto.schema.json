@@ -207,7 +207,7 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                 }
               },
               "converted": {
@@ -590,7 +590,7 @@
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                            "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                           }
                         }
                       },
@@ -703,7 +703,7 @@
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                      "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                     }
                   }
                 },
@@ -780,7 +780,7 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                 }
               },
               "converted": {
@@ -1035,7 +1035,7 @@
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                      "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                     }
                   },
                   "goalId": {
@@ -1115,7 +1115,7 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                 }
               },
               "converted": {
@@ -1297,7 +1297,7 @@
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                      "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                     }
                   }
                 },
@@ -1370,7 +1370,7 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                 }
               },
               "converted": {
@@ -1483,7 +1483,7 @@
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                      "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                     }
                   }
                 },
@@ -1557,7 +1557,7 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                 }
               },
               "converted": {
@@ -1682,7 +1682,7 @@
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                      "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                     }
                   },
                   "kind": {
@@ -1876,7 +1876,7 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                 }
               },
               "converted": {
@@ -2001,7 +2001,7 @@
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                      "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                     }
                   },
                   "kind": {
@@ -2103,7 +2103,7 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                 }
               },
               "converted": {
@@ -2228,7 +2228,7 @@
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                      "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                     }
                   }
                 },
@@ -2303,7 +2303,7 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                 }
               },
               "converted": {
@@ -2425,7 +2425,7 @@
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                      "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                     }
                   }
                 },
@@ -2688,7 +2688,8 @@
               "engineering",
               "rehearsal",
               "design",
-              "imported"
+              "imported",
+              "second_opinion"
             ]
           },
           "reviewerName": {

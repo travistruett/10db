@@ -10,6 +10,7 @@ import {
 } from '../acceptance';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { availableParallelism, homedir, loadavg, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -58,6 +59,7 @@ import {
   TaskId,
   type CopyId,
   harnessesOf,
+  SecondOpinionState,
 } from '@10db/contracts';
 import {
   addStockHazardCommands,
@@ -605,6 +607,14 @@ import { createPlanRecordServices } from './plan-record-services';
 import { createShapeServices } from './shape-services';
 import { createConversationServices } from './conversation-services';
 import { createChatApiServices } from './chat-services';
+import {
+  contextDirOf,
+  createSecondOpinionReturn,
+  createSecondOpinionRuns,
+  createSecondOpinions,
+  opinionsOf,
+  secondOpinionHooks,
+} from '../second-opinion';
 import { createChatChanges } from './chat-changes';
 import { createChatMove } from './chat-move';
 import { createChatWorktrees } from './chat-worktrees';
@@ -2900,10 +2910,38 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         adapter.capabilities(projectAgentOf(project, getAccountRow(db, project.accountId)), null),
       );
     },
+    dropContexts: async (row) => {
+      // A Running opinion's reviewer still reads its folder.
+      for (const opinion of opinionsOf(db, row.conversationId).filter(
+        (o) => o.state !== SecondOpinionState.Running,
+      ))
+        await rm(contextDirOf(opts.dataDir, opinion.id), { recursive: true, force: true });
+    },
     takeover: () => takeoverService,
     planHeard: (conversationId, itemId) => {
       shape.heard(conversationId, itemId);
     },
+  });
+  const secondOpinionRuns = createSecondOpinionRuns({
+    state,
+    clock,
+    log: logger.child({ component: 'second-opinion' }),
+    engine: exploreEngine,
+    ret: createSecondOpinionReturn({ state, clock, chat }),
+    contextDir: (id) => contextDirOf(opts.dataDir, id),
+    context: {
+      db,
+      shapesDir,
+      secretFiles: (root) => secretFilesIn(root),
+      protectedReads: guarded.map((p) => p.path),
+      changesOf: (row, only) => createChatChanges({ state, git })(row.id, only),
+    },
+  });
+  const secondOpinions = createSecondOpinions({
+    state,
+    chat,
+    runs: secondOpinionRuns,
+    now: () => clock.now(),
   });
   // What the chat's session ran with, for the builder's terminal: a launch that names no secret. The terminal
   // resumes the conversation's saved thread, so it runs on the account and harness of the newest session row that
@@ -4447,6 +4485,32 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     }),
   );
   exploreEngine.register(
+    ConversationOwnerKind.SecondOpinion,
+    secondOpinionHooks({
+      state,
+      log: logger.child({ component: 'second-opinion' }),
+      mcp: {
+        get url() {
+          return mcpUrl;
+        },
+      },
+      runs: secondOpinionRuns,
+      contextDir: (id) => contextDirOf(opts.dataDir, id),
+      secretFiles: (root) => secretFilesIn(root),
+      launch: createRadarLaunch({
+        db,
+        launcher,
+        access: (projectId) => ({
+          checkout: getProject(db, projectId).repoPath,
+          home: homedir(),
+          protectedReads: guarded.map((p) => p.path),
+          sandboxRoots: allSandboxRootsOf(sandboxRoots ?? namedSandboxRoots({}, homedir())),
+        }),
+      }),
+      ...(conversationPrepare === undefined ? {} : { prepare: conversationPrepare }),
+    }),
+  );
+  exploreEngine.register(
     ConversationOwnerKind.Reporter,
     reporterHooks({
       state,
@@ -4626,6 +4690,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     chat: createChatApiServices({
       state,
       chat,
+      secondOpinions,
       work: chatWork,
       takeover,
       folderHold,
@@ -5422,7 +5487,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       reporter: linearReporter,
       radar: radar.tools,
       reviewer: shape.reviewerRuns,
+      secondOpinion: secondOpinionRuns,
       chatTools: createChatTools({
+        secondOpinions,
         state,
         bus,
         inbox,
@@ -5465,6 +5532,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   linearReconciler.start();
   // A run the daemon lost mid-session never files: it fails with a reason.
   radarRuns.recover();
+  await secondOpinionRuns.recover();
   // After recovery, so a topic missed while the daemon was down runs once; each next time moves on from now.
   radarSchedule.start();
   // A takeover the daemon lost while it was opening left files for a chat that is not in the terminal.
@@ -5769,6 +5837,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       await linearReporter.stop();
       radarSchedule.stop();
       radarRuns.stop();
+      secondOpinionRuns.close();
       await exploreEngine.close();
       await createdRunner.stopAll('shutdown');
       // After the runner: a lane or gate held for load ends on its own stop, and nothing samples again.

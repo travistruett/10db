@@ -88,7 +88,7 @@ export function shapeAllowedTools(judge: JudgeKind | undefined): readonly string
  * What a session with no plan is told of planning: when to start one, and that 10db then gives it the rules.
  * It holds no standing-rules trigger, which belongs to a session that has a plan.
  */
-export const PLANNING_STUB = `Planning: the builder can plan in this session. When the conversation turns to deciding work for the Board (goals, tasks, decisions to record), start a Plan with propose_plan, citing the builder's messages by their [m:ID], or suggest the builder press Show Plan Tasks; 10db then gives you the planning rules. A question, a change you make to the code yourself, or a talk that decides no work needs no plan. When the builder asks you to file one task, use create_task.`;
+export const PLANNING_STUB = `Planning: the builder can plan in this session. When the conversation turns to deciding work for the Board (goals, tasks, decisions to record), start a Plan with propose_plan, citing the builder's messages by their [m:ID], or suggest the builder press Show Plan Tasks; 10db then gives you the planning rules. A question, a change you make to the code yourself, or a talk that decides no work needs no plan. When the builder asks you to file one task, use create_task. When a plan touches a hazard, a migration or git, you may offer a second opinion from another model in one sentence; call draft_second_opinion only when the builder asks for one.`;
 
 /** The planning rules a session that started without a plan is owed once its plan exists. */
 export function owedPlanningRules(rules: string): string {

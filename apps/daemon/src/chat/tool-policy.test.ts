@@ -35,6 +35,7 @@ describe('the chat tool policy', () => {
         'get_radar_report',
         'get_topic_draft',
         'update_topic_draft',
+        'draft_second_opinion',
         ...Object.values(ChatGitToolName),
       ]),
     );

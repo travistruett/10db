@@ -202,6 +202,9 @@ import {
   type FolderWhileHeld,
   ChatCreateInput,
   ChatId,
+  SecondOpinionAgainInput,
+  SecondOpinionId,
+  SecondOpinionPatch,
   ArchiveRequest,
   ChatCommitRequest,
   ChatSearchQuery,
@@ -1450,6 +1453,40 @@ export function createApp(deps: ApiDeps) {
     )
     .post('/chats/:chatId/plan', (c) =>
       c.json(deps.services.showChatPlan(ChatId.parse(c.req.param('chatId')))),
+    )
+    .post('/chats/:chatId/second-opinions/draft', (c) =>
+      c.json(deps.services.openSecondOpinion(ChatId.parse(c.req.param('chatId')))),
+    )
+    .get('/second-opinions/:id', (c) =>
+      c.json(deps.services.getSecondOpinion(SecondOpinionId.parse(c.req.param('id')))),
+    )
+    .patch(
+      '/second-opinions/:id',
+      validator('json', (value): SecondOpinionPatch => SecondOpinionPatch.parse(value)),
+      (c) =>
+        c.json(
+          deps.services.patchSecondOpinion(
+            SecondOpinionId.parse(c.req.param('id')),
+            c.req.valid('json'),
+          ),
+        ),
+    )
+    .post('/second-opinions/:id/ask', (c) =>
+      c.json(deps.services.askSecondOpinion(SecondOpinionId.parse(c.req.param('id')))),
+    )
+    .post('/second-opinions/:id/cancel', async (c) =>
+      c.json(await deps.services.cancelSecondOpinion(SecondOpinionId.parse(c.req.param('id')))),
+    )
+    .post(
+      '/second-opinions/:id/again',
+      validator('json', (value): SecondOpinionAgainInput => SecondOpinionAgainInput.parse(value)),
+      (c) =>
+        c.json(
+          deps.services.againSecondOpinion(
+            SecondOpinionId.parse(c.req.param('id')),
+            c.req.valid('json').question ?? null,
+          ),
+        ),
     )
     .get('/chats/:chatId/full-access/preview', (c) =>
       c.json(deps.services.fullAccessPreview(ChatId.parse(c.req.param('chatId')))),

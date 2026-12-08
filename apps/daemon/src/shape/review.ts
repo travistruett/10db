@@ -1,7 +1,9 @@
+import type { ShapeFindingSeverity } from '@10db/contracts';
 import {
   InvalidError,
   NotFoundError,
   ShapeFindingKind,
+  ShapeFindingReviewer,
   ShapeFindingState,
   ShapeMessageAuthor,
   ShapeMessageKind,
@@ -198,6 +200,38 @@ export function editedTaskKeys(
   if (names.includes('tasks')) return keys;
   const touched = names.flatMap((f) => /^tasks\.([^.]+)\./.exec(f)?.[1] ?? []);
   return keys.filter((k) => touched.includes(k));
+}
+
+/**
+ * A second opinion's finding on a plan row, stored as a shape finding of the reviewer `second_opinion`. The row
+ * key is a pending effort's key or one of its tasks'; any other row (converted, dropped, unknown) stores nothing
+ * and answers null.
+ */
+export function recordOpinionFinding(
+  ctx: WriteContext,
+  shapeId: ShapeId,
+  input: {
+    readonly rowKey: string;
+    readonly severity: ShapeFindingSeverity;
+    readonly text: string;
+  },
+): ShapeFindingId | null {
+  const pending = efforts(ctx.tx, shapeId);
+  const own = pending.find((row) => row.key === input.rowKey);
+  const holder = own ?? pending.find((row) => taskKeysOf(row).includes(input.rowKey));
+  if (holder === undefined) return null;
+  const taskKey = own === undefined ? input.rowKey : null;
+  return insertShapeFinding(ctx, {
+    shapeId,
+    effortKey: holder.key,
+    taskKey,
+    reviewer: ShapeFindingReviewer.SecondOpinion,
+    kind: ShapeFindingKind.Finding,
+    severity: input.severity,
+    text: input.text,
+    round: getShape(ctx.tx, shapeId).round,
+    taskHash: taskKey === null ? null : (holder.taskHashes[taskKey]?.hash ?? null),
+  }).id;
 }
 
 export type ReportFindingInput = z.output<(typeof ShapeToolInputs)['report_finding']>;

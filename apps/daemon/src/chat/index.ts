@@ -13,8 +13,10 @@ export { createConversationFiles } from './conversation-files';
 export { chatFolder, chatHooks, type ChatHooksDeps } from './hooks';
 export { createChatLiveSessions } from './live-sessions';
 export {
+  CHAT_ARCHIVED,
   ChatArchiveWarning,
   createChatService,
+  HANDING_OFF,
   type ChatService,
   type ChatWorktrees,
 } from './service';
