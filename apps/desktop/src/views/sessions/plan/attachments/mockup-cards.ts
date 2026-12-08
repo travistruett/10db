@@ -36,11 +36,14 @@ export function mockupCards(view: ShapeViewDto): MockupCard[] {
   const add = (key: string, title: string, found: readonly ShapeAttachmentDto[]): void => {
     const versions = found.filter((a) => isMockup(a) && !seen.has(a.id));
     for (const a of versions) seen.add(a.id);
-    const newest = versions.at(-1);
+    // The card shows the design target when there is one, else the newest version.
+    const newest = versions.findLast((a) => a.approved) ?? versions.at(-1);
     if (newest === undefined) return;
     const source = sourceOf(view.shape.id, newest);
     if (source === null) return;
-    const drawn = versions.filter((a) => a.attachment.kind === 'mockup').length;
+    const drawn = versions
+      .slice(0, versions.indexOf(newest) + 1)
+      .filter((a) => a.attachment.kind === 'mockup').length;
     const picture = newest.attachment;
     const fileName =
       picture.kind === 'image' ? view.files.find((f) => f.id === picture.fileId)?.name : undefined;
@@ -49,7 +52,7 @@ export function mockupCards(view: ShapeViewDto): MockupCard[] {
       key,
       title,
       source,
-      approved: versions.some((a) => a.approved),
+      approved: newest.approved,
       sourceLine:
         picture.kind === 'image'
           ? `from ${fileName ?? 'a dropped file'}`

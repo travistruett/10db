@@ -302,7 +302,7 @@ export function upsertShapeAttachment(
 }
 
 /** The attachment kinds that are mock-ups: HTML the agent drew, and a picture the builder dropped. */
-export const MOCKUP_KINDS: ('mockup' | 'image')[] = ['mockup', 'image'];
+export const MOCKUP_KINDS = ['mockup', 'image'] as const;
 
 /**
  * Keeps a diagram, chart, mockup or mock-up picture (§10.3); each call adds one. A goal or task the

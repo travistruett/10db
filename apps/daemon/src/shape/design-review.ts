@@ -61,14 +61,21 @@ export function designTargets(
   areas: readonly Pick<AreaDef, 'name' | 'role' | 'route'>[],
   proposalIds?: readonly ShapeProposalId[],
 ): DesignTarget[] {
-  const mockups = listShapeAttachments(db, shapeId).filter((a) => a.kind === 'mockup');
+  const allMockups = listShapeAttachments(db, shapeId);
+  const mockups = allMockups.filter((a) => a.kind === 'mockup');
   return rehearsalTasks(db, shapeId)
     .filter((t) => proposalIds === undefined || proposalIds.includes(t.proposalId))
     .flatMap((task) => {
       const routes = pageRoutesOf(areas, task.areas);
       const mine = mockups.filter((a) => a.key === task.taskKey);
       const mockup = mine.findLast((a) => a.approvedAt !== null) ?? mine.at(-1);
-      return routes.length === 0 || mockup === undefined ? [] : [{ task, mockup, routes }];
+      // A key whose approved mock-up is a picture is not drawn here: the picture is the target.
+      const approvedPicture = allMockups.some(
+        (a) => a.key === task.taskKey && a.kind === 'image' && a.approvedAt !== null,
+      );
+      return routes.length === 0 || mockup === undefined || approvedPicture
+        ? []
+        : [{ task, mockup, routes }];
     });
 }
 

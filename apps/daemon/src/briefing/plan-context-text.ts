@@ -95,7 +95,7 @@ export function renderMockups(all: readonly ApprovedMockup[]): string[] {
           `Approved mock-up picture${pictures.length === 1 ? '' : 's'} (the design target: match ${pictures.length === 1 ? 'it' : 'them'}). Read ${pictures.length === 1 ? 'it' : 'each'} with your Read tool, say in your handoff where you could not match ${pictures.length === 1 ? 'it' : 'them'}:`,
           ...pictures.map((m) =>
             m.image?.lanePath == null
-              ? `Mock-up ${m.key}: ${m.image?.name ?? ''} (it could not be placed in your copy; ask the builder for it)`
+              ? `Mock-up ${m.key}: ${m.image?.name ?? ''} (it could not be placed in your copy: go on without it and name it in your handoff)`
               : `Mock-up ${m.key}: ${m.image.lanePath} (${m.image.name})`,
           ),
         ];

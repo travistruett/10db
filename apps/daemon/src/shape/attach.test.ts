@@ -84,9 +84,10 @@ describe('attach an image', () => {
     const [first, second] = attachmentsOf(store.db, mine);
     expect(first?.attachment).toEqual({ kind: 'image', fileId: picture.id });
     // Versions share the key; approving the newer takes the approval from the older.
+    if (first === undefined || second === undefined) throw new Error('two versions expected');
     store.write((ctx) => {
-      setShapeAttachmentApproved(ctx, mine, first?.id ?? ('' as never), true);
-      setShapeAttachmentApproved(ctx, mine, second?.id ?? ('' as never), true);
+      setShapeAttachmentApproved(ctx, mine, first.id, true);
+      setShapeAttachmentApproved(ctx, mine, second.id, true);
     });
     expect(attachmentsOf(store.db, mine).map((a) => a.approved)).toEqual([false, true]);
   });

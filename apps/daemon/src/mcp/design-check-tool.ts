@@ -63,7 +63,9 @@ function worktreeOf(db: DbReader, workstreamId: WorkstreamId): string | null {
 
 /** Whether the lane's task has an approved mock-up, so `check_design` is offered to it. */
 export function offersDesignCheck(db: DbReader, workstreamId: WorkstreamId): boolean {
-  return approvedMockupsOf(db, getWorkstream(db, workstreamId).taskId).length > 0;
+  return approvedMockupsOf(db, getWorkstream(db, workstreamId).taskId).some(
+    (m) => m.image === null,
+  );
 }
 
 /** What the tool says to a task that runs in a separate copy, where 10db serves no app. */

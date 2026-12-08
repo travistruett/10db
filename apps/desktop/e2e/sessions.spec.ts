@@ -875,6 +875,9 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(page.getByText('Pinned the picture.', { exact: true })).toBeVisible();
   await expect(panel.getByText('from density.png')).toBeVisible();
   await expect(panel.locator('img[alt^="Mockup"]')).toHaveCount(1);
+  // Approving the picture moves the design target to it (one approved per key), and the grid shows it.
+  await panel.getByRole('button', { name: /^Approve mock-up/ }).click();
+  await expect(panel.getByRole('button', { name: /^Remove approval of mock-up/ })).toBeVisible();
   await panel.getByText(/^Mock-ups · \d/).click();
   const cards = panel.getByRole('button', { name: /^Open mock-up full size/ });
   await expect(cards).toHaveCount(1);
@@ -884,6 +887,10 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(page.getByRole('dialog').locator('img[alt^="Mockup"]')).toBeVisible();
   await page.keyboard.press('Escape');
   await panel.getByText('List', { exact: true }).click();
+  // Approving the drawn mock-up again moves the design target back to it (Design Review and the task's lane
+  // read the drawn one), and the picture keeps only its Approve.
+  await panel.getByRole('button', { name: /^Approve mock-up/ }).click();
+  await expect(panel.getByRole('button', { name: /^Remove approval of mock-up/ })).toBeVisible();
 
   // Design Review reads each task that has a mock-up and a page area; with no browser in this daemon the
   // pictures are missing, the review still runs, and its finding lands on the row.
