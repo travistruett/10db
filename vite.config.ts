@@ -525,6 +525,7 @@ export default defineConfig({
   fmt: {
     printWidth: 100,
     singleQuote: true,
+    sortPackageJson: false,
     // Generated files, files other tools write byte for byte, and checkouts and scratch that are not this
     // branch's code.
     ignorePatterns: [
