@@ -27,6 +27,7 @@ const ledger = (over: Partial<SignInRepairLedger> = {}): SignInRepairLedger => (
   lastStartAt: '2026-12-01T10:00:00.000Z',
   pending: null,
   notNowFor: null,
+  sentUpFor: null,
   ...over,
 });
 
@@ -60,7 +61,26 @@ it('starts a repair only when every condition holds', () => {
       { record: record({ problem: 'The dev login command did not finish in 60 seconds' }) },
       V.TimedOut,
     ],
+    [
+      'Docker is not allowed in Settings',
+      {
+        record: record({
+          problem: 'The dev login needs Docker: turn on Allow Docker in Settings › Sandbox',
+        }),
+      },
+      V.TimedOut,
+    ],
+    [
+      'the login was stopped',
+      { record: record({ problem: 'The dev login was stopped' }) },
+      V.TimedOut,
+    ],
     ['the app is down', { appAnswers: false }, V.StackDown],
+    [
+      'the app is down on the first failure',
+      { appAnswers: false, record: record({ repeats: 1 }) },
+      V.StackDown,
+    ],
     ['Docker is down', { dockerAnswers: false }, V.StackDown],
     [
       'repaired for this fingerprint',
@@ -95,6 +115,18 @@ it('fingerprints the same failure alike and another failure apart', () => {
   expect(
     signInFingerprint({ ...base, exitCode: 2, tail: tail('2026-12-08T09:15:02Z', 'a3f9c2d41b7e') }),
   ).not.toBe(a);
+  const sha = (id: string): string =>
+    signInFingerprint({
+      ...base,
+      tail: `worker pid ${id.slice(0, 5)} ${id} 4be1c9f0-aaaa-4bbb-8ccc-d1e2f3a4b5c6`,
+    });
+  expect(sha('48213a91c2e')).toBe(sha('77102b4d8f1'));
+  // Process ids, UUIDs and short commit ids differ between runs of one fault too.
+  const noisy = (pid: string, sha: string, uuid: string): string =>
+    signInFingerprint({ ...base, tail: `worker pid ${pid} at ${sha}\nrequest ${uuid} failed` });
+  expect(noisy('48213', 'a91c2e7', '4be1c9f0-aaaa-4bbb-8ccc-d1e2f3a4b5c6')).toBe(
+    noisy('77102', '0d4f81b', '9a0b1c2d-1111-4222-8333-a4b5c6d7e8f9'),
+  );
   expect(
     signInFingerprint({
       ...base,

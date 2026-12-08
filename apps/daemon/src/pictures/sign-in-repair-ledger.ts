@@ -14,6 +14,8 @@ export const SignInRepairLedger = z.object({
   pending: z.object({ taskId: TaskId, fingerprint: z.string() }).nullable(),
   /** The dev login command text the builder answered Not Now for. */
   notNowFor: z.string().nullable(),
+  /** The fingerprint a repair was last held back for because the builder asked to be asked. */
+  sentUpFor: z.string().nullable().default(null),
 });
 export type SignInRepairLedger = z.infer<typeof SignInRepairLedger>;
 
@@ -23,6 +25,7 @@ const EMPTY: SignInRepairLedger = {
   lastStartAt: new Date(0).toISOString(),
   pending: null,
   notNowFor: null,
+  sentUpFor: null,
 };
 
 const ledgerKey = (projectId: ProjectId): string => `sign-in-repair:${projectId}`;
@@ -74,4 +77,12 @@ export function clearRepairPending(ctx: WriteContext, projectId: ProjectId): voi
 export function markNotNow(ctx: WriteContext, projectId: ProjectId, command: string): void {
   const ledger = signInRepairLedgerOf(ctx.tx, projectId) ?? EMPTY;
   writeSignInRepairLedger(ctx, projectId, { ...ledger, notNowFor: command });
+}
+
+/** Notes that a repair was left to the builder for this fingerprint; false when it already was. */
+export function markSentUp(ctx: WriteContext, projectId: ProjectId, fingerprint: string): boolean {
+  const ledger = signInRepairLedgerOf(ctx.tx, projectId) ?? EMPTY;
+  if (ledger.sentUpFor === fingerprint) return false;
+  writeSignInRepairLedger(ctx, projectId, { ...ledger, sentUpFor: fingerprint });
+  return true;
 }

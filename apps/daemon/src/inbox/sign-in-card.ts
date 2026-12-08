@@ -52,6 +52,10 @@ export interface PictureSignInFailure {
   readonly problem: string;
   readonly exitCode: number | null;
   readonly output: string;
+  /** What 10db says of its own repair of this failure; absent keeps the card's last line. */
+  readonly repairLine?: string | null;
+  /** Why 10db could not start the repair it tried; absent keeps the card's last reason. */
+  readonly refused?: string;
 }
 
 interface CardDeps {
@@ -182,6 +186,18 @@ export function raisePictureSignInCard(deps: CardDeps, failure: PictureSignInFai
     cannot === null
       ? []
       : ['10db tried to set the sign-in up and could not.', ...cannotLines(cannot)];
+  const standing = findOpenByFoldKey(
+    deps.state.db,
+    failure.projectId,
+    pictureSignInFoldKey(failure.projectId),
+  )?.detail;
+  // A line or a refusal the card already carries stays until a newer one replaces it.
+  const repairLine =
+    failure.repairLine === undefined
+      ? z.string().nullable().catch(null).parse(standing?.[SIGN_IN_REPAIR_LINE])
+      : failure.repairLine;
+  const refused =
+    failure.refused ?? z.string().nullable().catch(null).parse(standing?.[SIGN_IN_REPAIR_REFUSED]);
   // A setup task that ended leaves its last try on the card; a later failed check keeps it.
   const lastTry = SignInSetupTry.safeParse(
     findOpenByFoldKey(deps.state.db, failure.projectId, pictureSignInFoldKey(failure.projectId))
@@ -202,8 +218,12 @@ export function raisePictureSignInCard(deps: CardDeps, failure: PictureSignInFai
       failure.problem,
       ...setupFound,
       ...(lastTry.success ? tryLines(lastTry.data) : []),
+      ...(refused === null
+        ? []
+        : [`10db tried to repair it and could not start the task: ${refused}`]),
       `No picture of its pages is taken while this lasts, so none reaches Slack or Linear. ${SIGN_IN_CONTRACT}`,
-      'Fix the command in Settings › App Preview, or let 10db set it up. 10db checks it again when it changes, when the daemon starts and once a day, and every 15 minutes while this card is open. If it fails the same way again, 10db starts the setup itself. This card closes itself when it signs in.',
+      'Fix the command in Settings › App Preview, or let 10db set it up. 10db checks it again when it changes, when the daemon starts and once a day, and every 15 minutes while this card is open. This card closes itself when it signs in.',
+      ...(repairLine === null ? [] : [repairLine]),
       ...printed,
     ].join('\n'),
     detail: {
@@ -211,6 +231,8 @@ export function raisePictureSignInCard(deps: CardDeps, failure: PictureSignInFai
       [SIGN_IN_OFFER]: failure.projectId,
       ...(cannot === null ? {} : { [SIGN_IN_CANNOT]: cannot }),
       ...(lastTry.success ? { [SIGN_IN_LAST_TRY]: lastTry.data } : {}),
+      ...(repairLine === null ? {} : { [SIGN_IN_REPAIR_LINE]: repairLine }),
+      ...(refused === null ? {} : { [SIGN_IN_REPAIR_REFUSED]: refused }),
       ...(failure.exitCode === null ? {} : { exitCode: failure.exitCode }),
     },
     ...offer,
@@ -313,7 +335,7 @@ export function startSignInRepair(
   flagCard(
     ctx,
     settingUpCard(project, task.id, task.title, null, [
-      // TODO(M2): say the health line's sentence here instead of the record's problem.
+      // The failure's own words: what the card said when the task started.
       `10db started it because the same failure repeated: ${problem}`,
       `The task works ${where}.`,
     ]),
@@ -344,6 +366,10 @@ export function startSignInRepair(
 
 /** The `detail` key of the setup card's last failed try. */
 const SIGN_IN_LAST_TRY = 'signInLastTry';
+
+/** The `detail` keys of the failed card's line about the repair and of a refused start's reason. */
+const SIGN_IN_REPAIR_LINE = 'signInRepairLine';
+const SIGN_IN_REPAIR_REFUSED = 'signInRepairRefused';
 
 /** The `detail` key of why 10db started the setup task itself, kept so a rewrite of the card says it again. */
 const SIGN_IN_REPAIR_WHY = 'signInRepairWhy';

@@ -55,7 +55,7 @@ export interface SignInReporter {
   ): void;
   /**
    * A check ended failed: counts it once and answers the record as it now stands. The same fingerprint
-   * and command as the last check's adds one; any other starts again at one.
+   * as the last check's adds one; any other starts again at one.
    */
   checkFailed(
     ctx: WriteContext,
@@ -102,7 +102,8 @@ export function createSignInReporter(deps: {
         tail: failure.output,
       });
       const kept = signInRecordOf(ctx.tx, projectId);
-      const again = kept !== null && kept.fingerprint === fingerprint && kept.command === command;
+      // A project's command changing clears the record, so equal fingerprints are the same run.
+      const again = kept !== null && kept.fingerprint === fingerprint;
       const record: SignInRecord = {
         problem: failure.problem,
         command,

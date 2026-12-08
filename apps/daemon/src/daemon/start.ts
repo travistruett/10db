@@ -3943,10 +3943,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     signInCardOpen: (projectId) => pictureSignInCardOpen(state.db, projectId),
     // The same failure twice, with the app and Docker answering, starts the setup task by itself.
     signInRepair: {
-      dockerAnswers: (project) =>
-        project.sandboxDocker
+      // The engine is asked only when the dev login calls Docker: a project that does not is not held up by it.
+      dockerAnswers: async (project) =>
+        (await commandCallsDocker(git, project, project.devLoginCommand).catch(() => false))
           ? dockerAnswers(dockerAccess(homedir(), launcher.projectEnv()).sockets)
-          : Promise.resolve(null),
+          : null,
       start: (taskId) => {
         signInRepairs?.start(taskId);
       },
