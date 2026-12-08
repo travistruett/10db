@@ -242,6 +242,21 @@ describe('a second opinion run', () => {
       'ASP.NET, System.Text.Json and fmt.Println(x) are names.`x` is too.',
       'The first block ends here.\nThe second is its own.',
       'It fails in CI.The cause is known.**Gap:** none.',
+      // The next sentence right after a closing mark, or opening with a quote.
+      '**Verdict: holds.**The diagnosis stands.',
+      'He wrote "done."The fix (see runs.ts.)The test."Retry" is untested.',
+      '**Done.**The cause (**x**) is known.',
+      // Closing words a single newline would draw inside a quote, a table or a list.
+      '> Retry is untested.\nThe diagnosis holds.',
+      '| a | b |\n| - | - |\n| 1 | 2 |\nThe table is done.',
+      'Check | Result\n--- | ---\nRetry | Untested.\nDensity | Fine.',
+      '- Retry is untested.\nThe list is done.It holds.',
+      // Code, however it is written.
+      '    var d time.Duration',
+      '> ```go\n> var d time.Duration\n> ```',
+      '```go\r\nvar d time.Duration\r\n```',
+      '- ```go\n  var d time.Duration\n  ```',
+      'It builds.Then it ships.',
     ].join('\n\n');
     // As long as a reply may be, so the added breaks must not push the stored one past its limit.
     t.runs.finish(session, { verdict: 'v', findings: [], reply: sent.padEnd(20_000, 'x') });
@@ -252,6 +267,18 @@ describe('a second opinion run', () => {
       'ASP.NET, System.Text.Json and fmt.Println(x) are names.\n\n`x` is too.',
       'The first block ends here.\n\nThe second is its own.',
       'It fails in CI.\n\nThe cause is known.\n\n**Gap:** none.',
+      '**Verdict: holds.**\n\nThe diagnosis stands.',
+      'He wrote "done."\n\nThe fix (see runs.ts.)\n\nThe test.\n\n"Retry" is untested.',
+      '**Done.**\n\nThe cause (**x**) is known.',
+      '> Retry is untested.\n\nThe diagnosis holds.',
+      '| a | b |\n| - | - |\n| 1 | 2 |\n\nThe table is done.',
+      'Check | Result\n--- | ---\nRetry | Untested.\nDensity | Fine.',
+      '- Retry is untested.\n\nThe list is done.\n\nIt holds.',
+      '    var d time.Duration',
+      '> ```go\n> var d time.Duration\n> ```',
+      '```go\r\nvar d time.Duration\r\n```',
+      '- ```go\n  var d time.Duration\n  ```',
+      'It builds.\n\nThen it ships.',
     ].join('\n\n');
     expect(readOpinion(t.state.db, running.id).body.reply).toBe(
       stored.padEnd(20_000, 'x').slice(0, 20_000),
