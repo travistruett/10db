@@ -3,11 +3,10 @@ import { join } from 'node:path';
 import { getProject } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { tempDir } from '../../test/fixtures';
-import { silentLogger } from '../log';
-import { createCommandRecorder, lastCommandRuns, type SignInDeps } from '../pictures';
-import { createGateRunner } from '../verify';
-import { createCopyTeardown } from './copy-teardown-run';
+import type { AppRuntime } from '../app-runtime';
+import { lastCommandRuns } from '../pictures';
 import { createTryCopies, type TryCopies } from './try-copy';
 
 let h: DeliveryHarness;
@@ -16,42 +15,19 @@ afterEach(() => {
 });
 
 /** The try copies of a daemon over the harness's repository, with a browser that signs in as told. */
-function tryCopies(
-  signIn: () => Promise<never> | Promise<{ cookies: []; origins: [] }>,
-): TryCopies {
-  const gate = createGateRunner({ sandbox: null, logger: silentLogger });
-  const sessionEnv = () => ({ PATH: '/usr/bin:/bin' });
-  const ran = createCommandRecorder(h.state, silentLogger);
-  const unused = () => Promise.reject(new Error('no page is loaded here'));
-  const deps: SignInDeps = {
-    gate,
-    camera: { signIn },
-    dataDir: h.dataDir,
-    now: () => Date.now(),
-    sessionEnv,
-    rules: () => [],
-    checkouts: () => [h.repo],
-    answers: () => Promise.resolve(true),
-    ran,
-  };
-  return createTryCopies({
-    ...h.ctx,
-    copyTeardown: createCopyTeardown({
-      gate,
-      clock: h.ctx.clock,
-      dataDir: h.dataDir,
-      logger: silentLogger,
-      timeoutMs: 20_000,
-      sessionEnv,
-      rules: () => [],
-      checkouts: () => [h.repo],
-      ran,
+function tryCopies(signIn: Parameters<typeof copyAppRuntime>[1]): {
+  readonly tries: TryCopies;
+  readonly runtime: AppRuntime;
+} {
+  const runtime = copyAppRuntime(h, signIn);
+  return {
+    tries: createTryCopies({
+      ...h.ctx,
+      runtime,
+      signIn: runtime.signInDeps,
     }),
-    signIn: deps,
-    camera: { shoot: unused },
-    daemonPort: () => 4000,
-    openLedger: () => null,
-  });
+    runtime,
+  };
 }
 
 const tryBranches = (): string => h.git$('branch', '--list', '10db/try-*');
@@ -72,7 +48,7 @@ function harness(config: { readonly start: string; readonly login: string | null
 describe('a test of the commands in a throwaway copy', () => {
   it('tears the copy down and removes it after a start that failed', async () => {
     const torn = harness({ start: 'echo no stack; exit 7', login: null });
-    const tries = tryCopies(() => Promise.reject(new Error('nothing signs in')));
+    const { tries } = tryCopies(() => Promise.reject(new Error('nothing signs in')));
 
     const result = await tries.run(h.project.id);
 
@@ -90,7 +66,7 @@ describe('a test of the commands in a throwaway copy', () => {
     const torn = harness({ start: 'echo http://127.0.0.1:9999', login: 'echo /in' });
     const reached = Promise.withResolvers<undefined>();
     // The browser never answers, so the run is left where a daemon that died would leave it.
-    const died = tryCopies(() => {
+    const { tries: died } = tryCopies(() => {
       reached.resolve(undefined);
       return new Promise<never>(() => undefined);
     });
@@ -99,7 +75,7 @@ describe('a test of the commands in a throwaway copy', () => {
     expect(worktreeCount()).toBe(2);
     expect(existsSync(torn)).toBe(false);
 
-    await tryCopies(() => Promise.reject(new Error('unused'))).recover();
+    await tryCopies(() => Promise.reject(new Error('unused'))).runtime.sweep();
 
     expect(existsSync(torn)).toBe(true);
     expect(worktreeCount()).toBe(1);

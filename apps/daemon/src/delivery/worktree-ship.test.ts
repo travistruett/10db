@@ -1,3 +1,4 @@
+import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { readAppPreviewHealth } from '../app-preview-health';
 import { execFileSync } from 'node:child_process';
 import {
@@ -260,6 +261,8 @@ describe('shipping a worktree batch', () => {
     );
     const camera = new FakeCamera();
     const pictures = startPictures({
+      // The runtime runs the copy's app, as the daemon's does.
+      appRuntime: copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here'))),
       state: h.state,
       bus: h.bus,
       camera,

@@ -1,31 +1,34 @@
 import {
+  AppOpenHow,
+  AppTargetKind,
   copyStartCommand,
   TaskPreviewState,
-  type AppUrl,
-  type CopyId,
   type TaskId,
   type TaskPreviewDto,
   type TaskPreviewOpenDto,
 } from '@10db/contracts';
-import { getProject, getTask, type TendbDatabase } from '@10db/db';
-import { runCopyApp } from './copy-app';
-import { copyOfTask } from './copy-task';
-import { runDevLogin, type SignInDeps } from './sign-in';
+import {
+  getLocalCopy,
+  getProject,
+  getPullRequestCopy,
+  getTask,
+  latestWorkstreamOf,
+  type TendbDatabase,
+} from '@10db/db';
+import type { AppRuntime } from '../app-runtime';
+import { copyOfTask, passOfTask } from './copy-task';
 
 // A task in a separate copy shows the builder its own running app: Open Preview on its card and in its
-// drawer. The copy app command that takes the copy's pictures is idempotent (it starts the app when it is
-// not running and prints its address), so the address of a copy's app is remembered from its last start and
-// asked whether it still answers; a copy with no such address, or none that answers, can be started.
-// `stateOf` says `none` (no copy stands, or the project has no copy app command), `stopped` or `running`
-// and starts nothing. An address is remembered from every copy app start that succeeded, a picture's or
-// the preview's. `open` runs the copy app command, then the copy's dev login for the address that signs
-// the builder in; a dev login that fails or is absent opens the plain address.
+// drawer. The app runtime runs the app, whoever asked, so `stateOf` asks it where the copy's app answers and
+// whether that still answers; a copy with no such address, or none that answers, can be started. `stateOf` says
+// `none` (no copy stands, or the project has no copy app command), `stopped` or `running` and starts nothing.
+// `open` has the runtime start the app and run the copy's dev login for the address that signs the builder in;
+// a dev login that fails or is absent opens the plain address.
 
 export interface CopyPreviewDeps {
   readonly db: TendbDatabase;
-  readonly signIn: SignInDeps;
-  /** The daemon's API port, which no app address may name; settles once it listens. */
-  readonly daemonPort: () => Promise<number>;
+  /** None runs no copy app, so a copy has no preview (a daemon without the runtime). */
+  readonly runtime: Pick<AppRuntime, 'open' | 'appUrlOf'> | undefined;
   /** Whether the task's copy is being torn down, so its app is not asked or started again. */
   readonly held: (taskId: TaskId) => boolean;
   /** Whether anything answers at the address. Absent, no copy app is known to run, so each can be started. */
@@ -33,8 +36,6 @@ export interface CopyPreviewDeps {
 }
 
 export interface CopyPreview {
-  /** Remembers where a copy's own app answered, as its start printed. */
-  remember(copyId: CopyId, appUrl: AppUrl): void;
   /** Where the task's own app stands; starts nothing. */
   stateOf(taskId: TaskId): Promise<TaskPreviewDto>;
   /** The address to open for the task's own app, starting it and signing in when the project can. */
@@ -45,47 +46,51 @@ export interface CopyPreview {
 
 export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
   const answers = deps.answers ?? (() => Promise.resolve(false));
-  const known = new Map<CopyId, AppUrl>();
   const opening = new Map<TaskId, Promise<TaskPreviewOpenDto>>();
+
+  /** Whether the task's newest run was in a batch with a separate copy of its own: Your folder's work has none. */
+  const inSeparateCopy = (taskId: TaskId): boolean => {
+    const batchId = latestWorkstreamOf(deps.db, taskId)?.batchId ?? null;
+    return (
+      batchId !== null &&
+      (getLocalCopy(deps.db, batchId) !== null || getPullRequestCopy(deps.db, batchId) !== null)
+    );
+  };
 
   const standing = (taskId: TaskId) => (deps.held(taskId) ? null : copyOfTask(deps.db, taskId));
 
   async function openNow(taskId: TaskId, signal: AbortSignal): Promise<TaskPreviewOpenDto> {
-    const project = getProject(deps.db, getTask(deps.db, taskId).projectId);
-    const copy = standing(taskId);
-    if (copy === null)
-      return { ok: false, problem: 'The task has no separate copy standing, so it has no app' };
-    let appUrl = copy.appUrl;
-    if (appUrl === null) {
-      if (copyStartCommand(project) === null)
-        return { ok: false, problem: "The project's copies serve no app" };
-      const ran = await runCopyApp(deps.signIn, project, copy, await deps.daemonPort(), signal);
-      if (!ran.ok) return { ok: false, problem: ran.problem };
-      appUrl = ran.appUrl;
-      known.set(copy.copyId, appUrl);
-    }
-    const plain = new URL('/', appUrl).href;
-    if (project.devLoginCommand === null) return { ok: true, url: plain, signedIn: false };
-    // A dev login that fails still leaves the app to open, as the builder's own sign-in.
-    const login = await runDevLogin(deps.signIn, project, signal, { appUrl, copy });
-    return login.ok
-      ? { ok: true, url: login.url, signedIn: true }
-      : { ok: true, url: plain, signedIn: false };
+    if (deps.runtime === undefined)
+      return { ok: false, problem: "The project's copies serve no app" };
+    const opened = await deps.runtime.open(
+      { kind: AppTargetKind.Task, taskId },
+      AppOpenHow.Preview,
+      signal,
+    );
+    return opened.ok
+      ? { ok: true, url: opened.url, signedIn: opened.signedIn }
+      : { ok: false, problem: opened.problem };
   }
 
   return {
-    remember(copyId, appUrl) {
-      known.set(copyId, appUrl);
-    },
     async stateOf(taskId) {
       const project = getProject(deps.db, getTask(deps.db, taskId).projectId);
       const copy = standing(taskId);
-      if (copy === null) return { state: TaskPreviewState.None };
+      if (copy === null) {
+        // A task whose copy is gone can still be run: the runtime cuts one at its branch or its landed commit.
+        const runnable =
+          deps.runtime !== undefined &&
+          !deps.held(taskId) &&
+          passOfTask(deps.db, taskId) === null &&
+          copyStartCommand(project) !== null &&
+          inSeparateCopy(taskId);
+        return { state: runnable ? TaskPreviewState.Stopped : TaskPreviewState.None };
+      }
       // A pass copy's app is its pass's, kept up by the Workbench.
       if (copy.appUrl !== null) return { state: TaskPreviewState.Running };
       if (copyStartCommand(project) === null) return { state: TaskPreviewState.None };
-      const at = known.get(copy.copyId);
-      if (at !== undefined && (await answers(at))) return { state: TaskPreviewState.Running };
+      const at = deps.runtime?.appUrlOf(copy.copyId) ?? null;
+      if (at !== null && (await answers(at))) return { state: TaskPreviewState.Running };
       return { state: TaskPreviewState.Stopped };
     },
     openingOf(taskId) {

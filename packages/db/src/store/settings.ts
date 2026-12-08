@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { Json } from '../json';
 import type { DbReader, WriteContext } from './store';
@@ -18,6 +18,22 @@ export function getAppSetting(db: DbReader, key: string): Json | undefined {
     .where(eq(schema.appSettings.key, key))
     .get();
   return isJson(row?.value) ? row.value : undefined;
+}
+
+/** Every stored setting whose key starts with `prefix`, in key order; a value that is not JSON is left out. */
+export function listAppSettings(
+  db: DbReader,
+  prefix: string,
+): readonly { key: string; value: Json }[] {
+  // `like`'s own wildcards in the prefix would widen the match, so they are escaped.
+  const escaped = prefix.replace(/[\\%_]/g, (c) => `\\${c}`);
+  const rows = db
+    .select({ key: schema.appSettings.key, value: schema.appSettings.value })
+    .from(schema.appSettings)
+    .where(sql`${schema.appSettings.key} like ${`${escaped}%`} escape '\\'`)
+    .orderBy(schema.appSettings.key)
+    .all();
+  return rows.flatMap((row) => (isJson(row.value) ? [{ key: row.key, value: row.value }] : []));
 }
 
 export function setAppSetting(ctx: WriteContext, key: string, value: Json): void {
