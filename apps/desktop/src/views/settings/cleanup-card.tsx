@@ -62,8 +62,9 @@ function RemovedRow({ item, now }: { readonly item: CleanupItem; readonly now: n
 
 /**
  * Settings › Capacity › Cleanup (`GET /settings/cleanup`): what the cleanup of finished work removed.
- * Every 6 hours 10db removes the worktree folders of batches that landed or were dropped and the
- * branches on GitHub whose pull request merged or closed; this card shows the space it freed, what the
+ * Every 6 hours 10db removes the worktree folders of batches that landed, were dropped or only keep
+ * a cancelled run's work, which it saves first, and the branches on GitHub whose pull request merged
+ * or closed; this card shows the space it freed, what the
  * first cleanup cleared of that, when it last looked, how many folders it left in use, and the newest
  * removals, which include the database backups an install pruned.
  */
@@ -84,11 +85,13 @@ export function CleanupCard() {
           <>
             <HelpText>
               Every 6 hours 10db removes a task&apos;s worktree folder once its work has landed or
-              been dropped, and its branch on GitHub once the pull request merged or closed.
+              been dropped or its run was cancelled, and its branch on GitHub once the pull request
+              merged or closed.
             </HelpText>
             <HelpText>
-              Kept: anything a running task, an open pull request or an open card uses. Saved work
-              stays reachable in git after its folder goes, and starting the task again restores it.
+              Kept: anything a running task, an open pull request or an open card uses. Saved work,
+              a cancelled run&apos;s included, stays reachable in git after its folder goes, and
+              starting the task again restores it.
             </HelpText>
           </>
         }
