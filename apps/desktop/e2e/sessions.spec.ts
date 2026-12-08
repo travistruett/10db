@@ -1197,28 +1197,6 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   expect(await plan()).toBeNull();
   await expect(page.getByRole('complementary', { name: 'Plan Tasks' })).toHaveCount(0);
 
-  // A file sent with a message is a chip on it, not a path in its words; the agent is given the path and can
-  // read it, and the chip is still there after a reload.
-  await composerFiles(page).setInputFiles({
-    name: 'brief.md',
-    mimeType: 'text/markdown',
-    buffer: Buffer.from('# Brief\n'),
-  });
-  await expect(page.getByRole('button', { name: 'Leave out brief.md' })).toBeVisible();
-  await sendLine(page, 'Keep this beside the cards');
-  await expect(page.getByText(/^Noted \d+ things?\. I have brief\.md\.$/)).toBeVisible();
-  const sentWithFile = page
-    .locator('[data-panel]')
-    .filter({ hasText: 'Keep this beside the cards' });
-  const sentFiles = sentWithFile.getByRole('list', { name: 'Attached files' });
-  await expect(sentFiles.getByRole('listitem')).toHaveText(['brief.md']);
-  // No path is shown: the message holds no slash at all.
-  await expect(sentWithFile).not.toContainText('/');
-  expect(await plan()).toBeNull();
-  await page.reload();
-  await expect(sentFiles.getByRole('listitem')).toHaveText(['brief.md']);
-  await expect(sentWithFile).not.toContainText('/');
-
   // A picture put into a plain session stays a picture on the message: it makes no plan and opens no panel.
   await composerFiles(page).setInputFiles({
     name: 'shot.png',
@@ -1309,6 +1287,33 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(
     page.getByRole('complementary', { name: 'Plan Tasks' }).getByText('Board polish'),
   ).toBeVisible();
+  await archive();
+
+  // A file sent with a message is a chip on it, not a path in its words; the agent is given the path and can
+  // read it, and the chip is still there after a reload. It has a session of its own: a plan made later over
+  // the same chat would list the file.
+  await newTab();
+  await sendLine(page, 'Make the cards denser');
+  await expect(page.getByText('Noted 1 thing.', { exact: true })).toBeVisible();
+  await composerFiles(page).setInputFiles({
+    name: 'brief.md',
+    mimeType: 'text/markdown',
+    buffer: Buffer.from('# Brief\n'),
+  });
+  await expect(page.getByRole('button', { name: 'Leave out brief.md' })).toBeVisible();
+  await sendLine(page, 'Keep this beside the cards');
+  await expect(page.getByText(/^Noted \d+ things?\. I have brief\.md\.$/)).toBeVisible();
+  const sentWithFile = page
+    .locator('[data-panel]')
+    .filter({ hasText: 'Keep this beside the cards' });
+  const sentFiles = sentWithFile.getByRole('list', { name: 'Attached files' });
+  await expect(sentFiles.getByRole('listitem')).toHaveText(['brief.md']);
+  // No path is shown: the message holds no slash at all.
+  await expect(sentWithFile).not.toContainText('/');
+  expect(await plan()).toBeNull();
+  await page.reload();
+  await expect(sentFiles.getByRole('listitem')).toHaveText(['brief.md']);
+  await expect(sentWithFile).not.toContainText('/');
   await archive();
 });
 
