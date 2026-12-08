@@ -13,3 +13,6 @@ the file and records it on the project
   reading.
 - The file is read at start, every minute, when a project is created, and before Settings' commands
   are listed or tested and a pass opens. Lane copies rely on the timer.
+- Who uses the file beyond the overlay: `preview/pass-apps.ts` runs the `setup` action before a pass
+  copy's app (`pictures/copy-setup-action.ts`), and `daemon/project-file-proposal.ts` opens the pull
+  request that adds a missing file, from `daemon/command-conventions.ts`'s detection.

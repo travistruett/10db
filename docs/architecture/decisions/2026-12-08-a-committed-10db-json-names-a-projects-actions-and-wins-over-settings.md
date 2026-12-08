@@ -36,13 +36,22 @@
 - **10db never writes a command into Settings beside one the file names.** Copy setup and `save_dev_login`
   answer that it is changed in `10db.json`.
 - **Settings › App Preview says where each command comes from**, and shows the file's read-only.
+- **The `setup` action runs in a pass's copy before its app**, under the gate's sandbox with the copy's id and
+  port, once per command in a daemon run. Its output is the copy's live log while it runs. A failure fails the
+  copy at its app step, and Try Again runs it again.
+- **10db proposes the file.** A GitHub project that delivers by pull request and has no `10db.json` gets one
+  pull request adding it, naming the intent-named targets 10db detects (`make up`, `make dev-login`,
+  `make copy-teardown`, package scripts). It is opened once per checkout, marked by a git note.
+- **A failed pass copy makes one Inbox card** naming the step and its output. It goes when the copy moves on.
+- **`.worktreeinclude`** (gitignore syntax) names git-ignored files, such as `.env`, that are copied into each
+  new copy from the project folder while the copy is seeded: regular files only, never links, never over a
+  file the copy has.
 
 This is the daemon's work, the same on a Claude plan, through Bedrock or an API key, and on a ChatGPT/Codex plan.
 
-**Designed, not built:** running the `setup` action, async or holding the agent (`holdAgent`); 10db opening a
-pull request that adds the file; copy stages and one Inbox card for a failed step; copying `.worktreeinclude`'s
-files into a copy; reading Conductor's settings; a block of ports; a line when a branch changes an action; Set
-Up Sign-In editing the file.
+**Designed, not built:** holding the agent until setup ends (`holdAgent`); the setup action in a lane's copy;
+reading Conductor's settings; a block of ports; a line when a branch changes an action; Set Up Sign-In editing
+the file.
 
 ## Why
 

@@ -35,6 +35,7 @@ import {
   forgetCopyStorageState,
   loginOutputTail,
   runCopyApp,
+  runSetupAction,
   type PictureSite,
   type SignedInLoadAt,
   type SignInDeps,
@@ -268,6 +269,11 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   const entries = new Map<PassId, Entry>();
   /** What copy-setup's own check of the handed commands is printing, by pass. */
   const setupLogs = new Map<PassId, CopyLogSource>();
+  /**
+   * The 10db.json setup actions that ran to the end in each pass's copy, by pass and command, so a
+   * restart of the app does not run one again in this daemon run.
+   */
+  const setupsDone = new Set<string>();
   /** One start, restart or stop of a pass at a time. */
   const chains = new Map<PassId, Promise<unknown>>();
   /** What each pass's starts in the chain run under, so a stop ends them before it waits its turn. */
@@ -636,6 +642,51 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     return project.areas.filter((area) => named.has(area.name));
   }
 
+  /**
+   * Runs the 10db.json setup action in the pass's copy before its app, once per command in this daemon
+   * run: answers null when it ran to the end (or already had), else the failed start. Its log is the
+   * copy's live log while it runs, and its output stays there when it fails.
+   */
+  async function setupOnce(
+    passId: PassId,
+    project: ProjectDto,
+    setup: NonNullable<NonNullable<ProjectDto['repoFile']>['actions']['setup']>,
+    folder: string,
+    facts: { readonly copyId: CopyId; readonly appPort: number | null },
+    signal: AbortSignal,
+  ): Promise<PassAppUp | null> {
+    const key = `${passId}\n${setup.command}`;
+    if (setupsDone.has(key)) return null;
+    const ran = await runSetupAction(
+      deps.signIn,
+      project,
+      setup,
+      { copyId: facts.copyId, folder, appUrl: null },
+      signal,
+      {
+        ...(facts.appPort === null ? {} : { port: facts.appPort }),
+        onLog: (path) => {
+          setupLogs.set(passId, { path });
+        },
+      },
+    );
+    if (ran.ok) {
+      setupsDone.add(key);
+      setupLogs.delete(passId);
+      return null;
+    }
+    if (isStopped(signal)) return STOPPED;
+    setupLogs.set(passId, { tail: maskedTail(ran.output) });
+    // The repository's own file is wrong, not the handed commands: a setup agent would not fix it.
+    return {
+      up: false,
+      stack: false,
+      problem: ran.problem,
+      tried: [setup.command],
+      tail: ran.output,
+    };
+  }
+
   async function start(passId: PassId, signal: AbortSignal): Promise<PassAppUp> {
     const pass = getPass(db, passId);
     const project = getProject(db, pass.projectId);
@@ -649,6 +700,12 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         tried: [],
         tail: '',
       };
+    const setup = project.repoFile?.actions.setup;
+    if (setup !== undefined) {
+      const copy = { copyId: facts.copyId, appPort: facts.appPort };
+      const ran = await setupOnce(passId, project, setup, folder, copy, signal);
+      if (ran !== null) return ran;
+    }
     const files = await deps.git.filesAt(project.repoPath, pass.startSha).catch(() => []);
     const plan = await planOf(
       project,

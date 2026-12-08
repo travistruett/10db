@@ -1,0 +1,80 @@
+import { closeSync, mkdirSync, openSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import type { ProjectFileActions } from '@10db/contracts';
+import { copyAppPort } from '../sandbox';
+import type { CopyAppProject } from './copy-app';
+import type { TaskCopy } from './copy-task';
+import type { SignInDeps } from './sign-in';
+import { loginOutputTail } from './sign-in-output';
+import { browserDir } from './storage-state';
+
+// The setup action a committed 10db.json names, run in a copy before its app: under the gate's sandbox
+// in the copy's folder, told the same copy id, port and address its app is. Its log is kept as a copy
+// app's is: 0600 under the data directory, removed once the run ends.
+
+/** The longest a setup action may run: an install or a database template takes minutes. */
+const SETUP_ACTION_TIMEOUT_MS = 20 * 60_000;
+
+export type SetupActionResult =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      /** A sentence saying what went wrong, by itself. */
+      readonly problem: string;
+      readonly output: string;
+    };
+
+/**
+ * Runs `action` in the copy and answers whether it exited 0. `onLog` is told its log's path while it
+ * runs, so a live log can show it; the log is removed when the run ends.
+ */
+export async function runSetupAction(
+  deps: SignInDeps,
+  project: CopyAppProject,
+  action: NonNullable<ProjectFileActions['setup']>,
+  copy: TaskCopy,
+  signal: AbortSignal,
+  serving: { readonly port?: number; readonly onLog?: (path: string) => void } = {},
+): Promise<SetupActionResult> {
+  const named = `The setup action "${action.name}" in 10db.json`;
+  const dir = browserDir(deps.dataDir, project.id);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const logPath = join(dir, `copy-setup-${String(deps.now())}.log`);
+  // Made before the command runs, so the runner's write keeps this mode.
+  closeSync(openSync(logPath, 'wx', 0o600));
+  serving.onLog?.(logPath);
+  try {
+    const result = await deps.gate.run({
+      project: {
+        repoPath: copy.folder,
+        sandboxLoopback: project.sandboxLoopback,
+        sandboxDocker: project.sandboxDocker,
+      },
+      command: action.command,
+      logPath,
+      timeoutMs: SETUP_ACTION_TIMEOUT_MS,
+      env: deps.sessionEnv(),
+      rules: deps.rules(project),
+      checkouts: deps.checkouts(),
+      copyId: copy.copyId,
+      appPort: serving.port ?? copyAppPort(copy.copyId),
+      signal,
+    });
+    if (result.aborted) return { ok: false, problem: `${named} was stopped`, output: '' };
+    if (result.timedOut)
+      return {
+        ok: false,
+        problem: `${named} ran out of time after ${String(SETUP_ACTION_TIMEOUT_MS / 60_000)} minutes`,
+        output: loginOutputTail(result.tail),
+      };
+    if (result.exitCode !== 0)
+      return {
+        ok: false,
+        problem: `${named} failed (exit ${String(result.exitCode)})`,
+        output: loginOutputTail(result.tail),
+      };
+    return { ok: true };
+  } finally {
+    rmSync(logPath, { force: true });
+  }
+}
