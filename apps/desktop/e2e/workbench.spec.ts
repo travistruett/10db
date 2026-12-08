@@ -895,12 +895,14 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await expect(suggestions.getByRole('button', { name: 'Apply' })).toBeEnabled();
   // With Rebuild areas off no page row reads as one Apply will make, and ticking one turns it on.
   const rebuild = suggestions.getByRole('checkbox', { name: /^Rebuild areas/ });
-  const leftOut = suggestions.getByRole('checkbox', { name: 'Billing', exact: true });
-  await expect(rebuild).not.toBeChecked();
-  await leftOut.check();
+  const newPeople = suggestions.getByRole('checkbox', { name: 'People', exact: true });
+  const newBilling = suggestions.getByRole('checkbox', { name: 'Billing', exact: true });
   await expect(rebuild).toBeChecked();
   await rebuild.uncheck();
-  await expect(leftOut).not.toBeChecked();
+  await expect(newPeople).not.toBeChecked();
+  await expect(newBilling).not.toBeChecked();
+  await newBilling.check();
+  await expect(rebuild).toBeChecked();
   await suggestions.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('link', { name: 'App Preview' }).click();
   await page.getByRole('textbox', { name: 'Build Command', exact: true }).fill('pnpm build');
