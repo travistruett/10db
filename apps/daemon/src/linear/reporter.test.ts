@@ -125,6 +125,8 @@ let outlookCalls = 0;
 let signInRows: () => LinearSignInRowDto[];
 /** The account each run's session was launched on. */
 let launchedOn: AccountId[] = [];
+/** When a session's credentials end, as `prepare` reports it. */
+let credentialsExpireAt: string | null = null;
 /** What the reporter told of each daily check that left the queue. */
 let reconciled: ReconciledCheck[] = [];
 let bus: EventBus;
@@ -169,6 +171,20 @@ function recordingScript(postId: LinearPostId, closing = `${postId}: comment-1`)
     { do: 'turn_complete' },
   ];
 }
+
+/** A read the guard allows: the run reached Linear. */
+const READ_ISSUE: FakeStep = {
+  do: 'tool',
+  toolName: `${PREFIX}get_issue`,
+  input: { id: ISSUE },
+  result: '{}',
+};
+
+/** The session takes 10db's second ask, after a turn that left updates open. */
+const ASKED_AGAIN: FakeStep[] = [
+  { do: 'await_message', contains: 'still owed' },
+  { do: 'consume' },
+];
 
 /** A reporter over the world's store and engine, registered as the Reporter conversation's owner. */
 function makeReporter(): LinearReporter {
@@ -256,7 +272,7 @@ function makeReporter(): LinearReporter {
               },
             },
           },
-          credentialsExpireAt: null,
+          credentialsExpireAt,
           track: () => undefined,
           release: () => Promise.resolve(),
         }),
@@ -268,6 +284,7 @@ function makeReporter(): LinearReporter {
 beforeEach(async () => {
   launchError = null;
   launchedOn = [];
+  credentialsExpireAt = null;
   reconciled = [];
   signInRows = () => [
     {
@@ -704,29 +721,112 @@ describe('the Linear reporter', () => {
     expect(String(denied[0]?.detail['reason'])).toContain('not a status 10db picked');
   });
 
-  it('keeps a row whose session ended without recording pending, and runs it again at its backoff', async () => {
+  it('keeps a row whose session ended without recording pending, says why, and runs it again at its backoff', async () => {
     const id = oweOne();
     book[KEY] = [
       [
-        // The session reached Linear, so its failure to record spends a try.
-        { do: 'tool', toolName: `${PREFIX}get_issue`, input: { id: ISSUE }, result: '{}' },
+        // The session reached Linear, so its failure to record spends a try, but only once it was asked again.
+        READ_ISSUE,
+        { do: 'mcp', tool: 'report_linear_post', args: { postId: id, body: BODY, status: STATUS } },
+        { do: 'turn_complete' },
+        ...ASKED_AGAIN,
         { do: 'turn_complete' },
       ],
+      [READ_ISSUE, { do: 'crash', message: 'the model stream disconnected' }],
       recordingScript(id),
     ];
     const first = clock.now().getTime() + 30_000;
     clock.advance(30_000);
-    await expect.poll(() => rows()[0]?.tries, { timeout: 10_000 }).toBe(1);
+    await expect
+      .poll(
+        () => {
+          clock.advance(0);
+          return rows()[0]?.tries;
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(1);
     expect(rows()[0]).toMatchObject({
       state: LinearPostState.Pending,
+      lastError: '10db wrote the comment, but the agent stopped before sending it to Linear',
       dueAt: new Date(first + 5 * 60_000).toISOString(),
     });
-    // A new daemon: its reporter arms the pending row from the store.
+    // A new daemon: its reporter arms the pending row from the store. A session that dies says what it said.
     await reporter.stop();
     reporter = makeReporter();
     reporter.start();
     clock.advance(5 * 60_000);
-    await expect.poll(() => rows()[0]?.state, { timeout: 10_000 }).toBe(LinearPostState.Recorded);
+    await expect.poll(() => rows()[0]?.tries, { timeout: 10_000 }).toBe(2);
+    expect(rows()[0]?.lastError).toBe('the session ended in error: the model stream disconnected');
+    await expect
+      .poll(
+        () => {
+          clock.advance(60_000);
+          return rows()[0]?.state;
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(LinearPostState.Recorded);
+  });
+
+  it('asks a session that stopped short of the comment once more, and records it with no try spent', async () => {
+    const id = oweOne();
+    const report: FakeStep = {
+      do: 'mcp',
+      tool: 'report_linear_post',
+      args: { postId: id, body: BODY, status: STATUS },
+    };
+    // One session: it stops after 10db handed it the comment, and sends it when asked.
+    book[KEY] = [
+      [
+        READ_ISSUE,
+        report,
+        { do: 'turn_complete' },
+        ...ASKED_AGAIN,
+        report,
+        {
+          do: 'tool',
+          toolName: `${PREFIX}save_comment`,
+          input: { issueId: ISSUE, body: '$comment.body' },
+          result: JSON.stringify({ id: 'comment-1' }),
+        },
+        { do: 'say', text: `${id}: comment-1` },
+        { do: 'turn_complete' },
+      ],
+    ];
+    clock.advance(30_000);
+    await expect
+      .poll(
+        () => {
+          clock.advance(0);
+          return rows()[0]?.commentIds;
+        },
+        { timeout: 10_000 },
+      )
+      .toEqual(['comment-1']);
+    expect(rows()[0]).toMatchObject({ state: LinearPostState.Recorded, tries: 0 });
+    expect(adapter.shapeSessions).toHaveLength(1);
+  });
+
+  it('keeps the run when the second ask needs a fresh session, its credentials being about to expire', async () => {
+    const id = oweOne();
+    credentialsExpireAt = new Date(clock.now().getTime() + 60_000).toISOString();
+    // The finished turn's session stays up until the engine closes it for the next message.
+    book[KEY] = [[READ_ISSUE, { do: 'turn_complete' }, { do: 'hang' }]];
+    // The fresh session is scripted by its own first message, the second ask.
+    book['Chat: These updates are still owed:'] = [recordingScript(id)];
+    clock.advance(30_000);
+    await expect
+      .poll(
+        () => {
+          clock.advance(0);
+          return rows()[0]?.commentIds;
+        },
+        { timeout: 10_000 },
+      )
+      .toEqual(['comment-1']);
+    expect(rows()[0]?.tries).toBe(0);
+    expect(adapter.shapeSessions).toHaveLength(2);
   });
 
   it('holds the rows of a run that reached no Linear, names the account on the card, and posts them once woken', async () => {
@@ -836,7 +936,10 @@ describe('the Linear reporter', () => {
     await expect(reporter.snapshot(task.id)).resolves.toMatchObject({ kind: 'read' });
     const id = oweOne();
     // The posting turn right after the snapshot ends without a call, as the one on 2026-11-25 did.
-    book[KEY] = [[{ do: 'turn_complete' }], recordingScript(id)];
+    book[KEY] = [
+      [{ do: 'turn_complete' }, ...ASKED_AGAIN, { do: 'turn_complete' }],
+      recordingScript(id),
+    ];
     clock.advance(30_000);
     await expect
       .poll(
