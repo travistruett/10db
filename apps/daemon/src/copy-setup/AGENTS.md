@@ -31,8 +31,12 @@ commands once and 10db saves them after checking them itself.
   app command itself in that fresh copy (`runCopyApp`, started shape) and probes the first page route; where the
   project has a dev login it signs in at the copy's own app with the copy's dev login, the handed one or else the
   saved one or the project's (`signedInLoad`), and loads that route; a sign-in that fails there leaves no copy
-  sign-in behind. Only a healthy run saves `copyAppCommand`, `copyTeardownCommand` (when the project has none) and a
-  handed `copyDevLoginCommand` (when the project has a dev login), with one Activity line. An
+  sign-in behind. Only a healthy run saves, with one Activity line: the handed app command folded into
+  `appStartCommand` (`withCopyBranch`, `foldCommands`: an `if TENDB_COPY_ID` branch, the builder's own text kept
+  as the folder branch, a command handed back unchanged not wrapped again) with `copiesRunApp` on,
+  `copyTeardownCommand` when the project has none, and a handed `copyDevLoginCommand` folded into
+  `devLoginCommand` the same way when the project has a dev login. The tool input keeps its names; the project
+  has one field per intent. An
   unhealthy run runs the teardown again, restores and answers `cannot`; only Try Again re-enters. The last clean
   teardown (the handed one, else the last recorded one) is pinned as the pass's as soon as the session ends, a
   stop included, when none is pinned.
@@ -42,8 +46,8 @@ commands once and 10db saves them after checking them itself.
   project's dev login and asks for one that signs in at `$TENDB_APP_URL` to the copy's own data when the project's
   doesn't. It is handed on, as the other commands are, only as a Bash call of the session that exited 0, one naming
   an account off the reserved test domains is refused unrun (`realAccountProblem`, as `save_dev_login` refuses it),
-  and it is checked only at the copy. It runs only in copies (`devLoginAt`), so nothing the session wrote runs in
-  the builder's folder, and the project's own dev login is never changed; setting a project's sign-in up stays
+  and it is checked only at the copy. It runs only in copies (its branch of the folded command), so nothing the
+  session wrote runs in the builder's folder, and the folder branch stays the builder's own text; setting a project's sign-in up stays
   `save_dev_login`'s.
   Every run of the saved commands is under the gate runner's sandbox with the project's switches: 10db's
   check and each later copy start (`runCopyApp` over `gateRunner`), the teardown here and at retire
@@ -67,8 +71,8 @@ commands once and 10db saves them after checking them itself.
   so the lane the scheduler launched does not park at the load guard. The setup clock does not charge a lane
   parked at a hold (`waitsAtHold`). A self-update does not drain while a pass copy is making, setting up or
   starting (`self-update/AGENTS.md`).
-- **A sign-in-only setup** (`isSignInOnly`: a saved copy app command and teardown, a project dev login, no copy dev
-  login, and the failure that sent the pass to setup was the dev login not signing in at an app that answered,
+- **A sign-in-only setup** (`isSignInOnly`: a start command copies run (`copyStartCommand`) and a teardown, a project
+  dev login with no copy branch (`unfoldCommand`), and the failure that sent the pass to setup was the dev login not signing in at an app that answered,
   `CopySetupStart.signIn`; a setup resumed after a restart is briefed as for an app that did not start) hands the saved app and teardown back unchanged: `takeHandOver` relaxes the run and order checks only when the
   handed app and teardown both equal the saved pair, else each needs a clean run of the session's own; the copy dev
   login always does, and 10db's own check starts the app and verifies the sign-in before saving anything.

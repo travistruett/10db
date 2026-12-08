@@ -711,7 +711,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         return {
           up: false,
           stack: true,
-          problem: `${project.name}'s copy app command didn't bring the app up`,
+          problem: `${project.name}'s App Start Command didn't bring the app up in the copy`,
           tried: [plan.tried],
           tail: ran.output,
         };

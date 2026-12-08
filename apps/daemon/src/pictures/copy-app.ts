@@ -15,7 +15,7 @@ import type { SignInDeps, SignInProject } from './sign-in';
 import { loginOutputTail } from './sign-in-output';
 import { browserDir } from './storage-state';
 
-// A separate copy's own app: the project's copy app command, run in the copy's folder under the gate's
+// A separate copy's own app: the project's start command (`copyStartCommand`), run in the copy's folder under the gate's
 // sandbox with the copy's id, starts the copy's app when it is not running and prints its address last.
 // Pictures of the copy's work are then taken there, before it lands. Its output may name the copy's
 // databases, so its log is kept as a dev login's is: 0600 under the data directory, removed once read.
@@ -27,7 +27,10 @@ const COPY_APP_TIMEOUT_MS = 300_000;
 const COPY_APP_ANSWER_MS = 180_000;
 const COPY_APP_PROBE_EVERY_MS = 1_000;
 
-/** What running the copy app command needs of its project. */
+/** How the builder's failure words name the command, as Settings › App Preview labels it. */
+const IN_COPY = 'The App Start Command, run in a copy,';
+
+/** What running the start command in a copy needs of its project. */
 export type CopyAppProject = SignInProject & Pick<ProjectDto, 'appStartCommand' | 'copiesRunApp'>;
 
 export type CopyAppResult =
@@ -98,7 +101,7 @@ export interface CopyAppServing {
 }
 
 /**
- * Runs the project's copy app command in the copy and finds where the app answers. The command gets
+ * Runs the project's start command in the copy and finds where the app answers. The command gets
  * `PORT` and the app address set to that port: `app`'s for a pass's copy, with its env files open for
  * reading, and the copy's own (`copyAppPort`) for a local or pull-request copy. A command that picks
  * its own port says where it answers on its last line; one that prints no address is taken to serve on
@@ -114,7 +117,11 @@ export async function runCopyApp(
 ): Promise<CopyAppResult> {
   const command = copyStartCommand(project);
   if (command === null)
-    return { ok: false, problem: 'The project has no copy app command', output: '' };
+    return {
+      ok: false,
+      problem: 'The project has no App Start Command that runs in copies',
+      output: '',
+    };
   const result = await startCopyApp(deps, project, command, copy, daemonPort, signal, app);
   if (!signal.aborted)
     deps.ran?.(project.id, AppCommandIntent.Start, command, {
@@ -169,15 +176,14 @@ async function startCopyApp(
     if (result.timedOut)
       return {
         ok: false,
-        problem: `The copy app command did not finish in ${String(COPY_APP_TIMEOUT_MS / 1000)} seconds`,
+        problem: `${IN_COPY} did not finish in ${String(COPY_APP_TIMEOUT_MS / 1000)} seconds`,
         output: loginOutputTail(result.tail),
       };
-    if (result.aborted)
-      return { ok: false, problem: 'The copy app command was stopped', output: '' };
+    if (result.aborted) return { ok: false, problem: `${IN_COPY} was stopped`, output: '' };
     if (result.exitCode !== 0)
       return {
         ok: false,
-        problem: `The copy app command failed (exit ${String(result.exitCode)})`,
+        problem: `${IN_COPY} failed (exit ${String(result.exitCode)})`,
         output: loginOutputTail(result.tail),
       };
     try {
@@ -185,7 +191,7 @@ async function startCopyApp(
     } catch {
       return {
         ok: false,
-        problem: "The copy app command's output could not be read",
+        problem: `What ${IN_COPY.replace('The', 'the')} printed could not be read`,
         output: '',
         ...(release === undefined ? {} : { release }),
       };
@@ -203,16 +209,15 @@ async function startCopyApp(
   });
   const named = printedAddress(printed);
   const appUrl = named ?? AppUrl.parse(`http://127.0.0.1:${String(port)}`);
-  if (isDaemonAddress(appUrl, daemonPort))
-    return refused("The copy app command named 10db's own port", '');
+  if (isDaemonAddress(appUrl, daemonPort)) return refused(`${IN_COPY} named 10db's own port`, '');
   // The shared app is not the copy's: its pictures would show the builder's folder, not the copy.
   if (appUrl === project.appUrl)
-    return refused("The copy app command printed the project's own app address", '');
+    return refused(`${IN_COPY} printed the project's own app address`, '');
   if (named === null && !(await answersInTime(deps, appUrl, signal)))
     return refused(
       signal.aborted
-        ? 'The copy app command was stopped'
-        : `The copy app command printed no address, and nothing answered at ${appUrl} within ${String(COPY_APP_ANSWER_MS / 1000)} seconds`,
+        ? `${IN_COPY} was stopped`
+        : `${IN_COPY} printed no address, and nothing answered at ${appUrl} within ${String(COPY_APP_ANSWER_MS / 1000)} seconds`,
       loginOutputTail(printed),
     );
   return { ok: true, appUrl, readyMs: Math.max(0, deps.now() - startedAt), ...kept };
