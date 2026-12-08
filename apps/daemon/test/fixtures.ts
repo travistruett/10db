@@ -90,7 +90,7 @@ interface FailedRepoCheck {
 
 /**
  * Runs this repository's own step check, scripts/check-changed.mjs, on a small workspace with a stub
- * `pnpm` whose vitest fails printing `testLog` and whose every other command passes. So a test reads
+ * `pnpm` whose vitest (and the cached `vp run repo-tests`) fails printing `testLog` and whose every other command passes. So a test reads
  * what `make check-changed` (or, with `--precheck`, `make precheck`) really leaves: the end of its
  * output and its logs in the checkout.
  */
@@ -110,7 +110,7 @@ export function failedRepoCheck(testLog: string, flags: readonly string[] = []):
   const pnpm = join(checkout, 'bin/pnpm');
   writeFileSync(
     pnpm,
-    `#!/bin/sh\ncase "$1 $2 $3" in\n  "exec vitest run") /bin/cat '${join(checkout, 'test-output.txt')}'; exit 1 ;;\nesac\n`,
+    `#!/bin/sh\ncase "$1 $2 $3 $4" in\n  "exec vitest run "*|"exec vp run repo-tests") /bin/cat '${join(checkout, 'test-output.txt')}'; exit 1 ;;\nesac\n`,
   );
   chmodSync(pnpm, 0o755);
   const result = spawnSync(
