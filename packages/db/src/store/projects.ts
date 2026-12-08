@@ -154,11 +154,8 @@ export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDt
     codexHarnessSettings: null,
     moveBackAutomatic: false,
     appUrl: null,
-    devLoginCommand: null,
-    copyDevLoginCommand: null,
     readySelector: null,
     previewCommand: null,
-    appStartCommand: null,
     migrateCommand: null,
     screens: SCREENS_MATRIX_DEFAULT,
     leftOutPages: [],
@@ -497,15 +494,6 @@ export function patchProject(ctx: WriteContext, id: ProjectId, patch: ProjectPat
     changes.fallbackAccountId !== current.fallbackAccountId
   )
     checkFallback(ctx, changes.accountId ?? current.accountId, changes.fallbackAccountId);
-  // A copy's dev login was written from the dev login, the app address and the copy app command it signed in
-  // with: a change of any forgets it, unless the same patch sets it.
-  const changed = (key: 'devLoginCommand' | 'appUrl' | 'copyAppCommand'): boolean =>
-    changes[key] !== undefined && changes[key] !== current[key];
-  if (
-    changes.copyDevLoginCommand === undefined &&
-    (changed('devLoginCommand') || changed('appUrl') || changed('copyAppCommand'))
-  )
-    changes.copyDevLoginCommand = null;
   const landing = changes.landing ?? current.landing;
   const landingBranch =
     landing === ProjectLanding.Branch ? (changes.landingBranch ?? current.landingBranch) : null;

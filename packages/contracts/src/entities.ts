@@ -726,8 +726,12 @@ export const ProjectInput = z
     localCopies: z.boolean().optional(),
     /** Run when a copy is retired; optional, and a copy without one is retired with nothing to run. */
     copyTeardownCommand: z.string().min(1).max(PROJECT_COMMAND_MAX_CHARS).nullable().default(null),
-    /** Prints a separate copy's own app address; null when copies serve no app of their own. */
-    copyAppCommand: z.string().min(1).max(PROJECT_COMMAND_MAX_CHARS).nullable().default(null),
+    /** Left empty, the repository's own `up` target or script fills it (see `ProjectDto`). */
+    appStartCommand: z.string().min(1).max(PROJECT_COMMAND_MAX_CHARS).nullable().default(null),
+    /** Left empty, the repository's own `dev-login` target or script fills it. */
+    devLoginCommand: z.string().min(1).max(PROJECT_COMMAND_MAX_CHARS).nullable().default(null),
+    /** Whether a separate copy runs the start command for an app of its own. */
+    copiesRunApp: z.boolean().default(false),
   })
   .refine((p) => p.nudgePct > p.handoffPct, {
     message: 'nudgePct must be above handoffPct',
@@ -943,21 +947,18 @@ export const ProjectDto = z.object({
   /** Allows a separate copy for a task of a local-delivery project. */
   localCopies: z.boolean(),
   /**
-   * Run when a copy is retired; null when the project has none. It and the two commands below see
-   * `TENDB_COPY_ID`, a fixed 12-hex token, and `TENDB_COPY_NAME`, the copy's readable name, for what
-   * a person sees (compose projects, databases, volumes).
+   * Run when a copy is retired; null when the project has none. It, `appStartCommand` and
+   * `devLoginCommand` are each one command for the folder and for copies. Each is told `TENDB_COPY_ID`
+   * (a fixed 12-hex token in a copy, empty in the folder), `TENDB_APP_URL` and `PORT`, and in a copy
+   * `TENDB_COPY_NAME`, the copy's readable name, for what a person sees (compose projects, databases,
+   * volumes).
    */
   copyTeardownCommand: z.string().nullable(),
   /**
-   * Run in a copy's folder: starts the copy's own app if it is not running and prints its address
-   * last. Null when copies serve no app, so their pictures wait for the landing.
+   * Whether a separate copy runs `appStartCommand` for an app of its own, so its pictures are taken
+   * there before the work lands (`copyStartCommand`). False: they wait for the landing.
    */
-  copyAppCommand: z.string().nullable(),
-  /**
-   * Run in a copy's folder in place of `devLoginCommand`: signs a browser in at a copy that runs its
-   * own backend. Null when copies sign in with the project's dev login.
-   */
-  copyDevLoginCommand: z.string().nullable(),
+  copiesRunApp: z.boolean(),
   /** Where the builder's dev server answers; null when the project has not said. */
   appUrl: AppUrl.nullable(),
   /** Prints a URL or path on the app's address that signs a browser in; null when the app needs none. */
@@ -975,8 +976,9 @@ export const ProjectDto = z.object({
   /**
    * Brings the project's dev stack up (Ampsio's `make up`): run once by 10db, in the project's folder
    * under the gate's sandbox with Docker allowed, when a picture or the dev login finds nothing
-   * answering at the app address. It is expected to return once the stack is started; null when the
-   * builder keeps the stack up.
+   * answering at the app address. With `copiesRunApp` a copy runs it too, and may print its app's
+   * address last. It is expected to return once the stack is started; null when the builder keeps the
+   * stack up.
    */
   appStartCommand: z.string().nullable(),
   /**
@@ -1081,10 +1083,8 @@ export const ProjectPatch = z
     localCopies: z.boolean(),
     /** Blank or null forgets it. */
     copyTeardownCommand: ProjectCommand.nullable(),
-    /** Run under the gate's sandbox in a copy's folder for its app address; blank or null forgets it. */
-    copyAppCommand: ProjectCommand.nullable(),
-    /** Run under the gate's sandbox in a copy's folder in place of the dev login; blank or null forgets it. */
-    copyDevLoginCommand: ProjectCommand.nullable(),
+    /** Whether a separate copy runs the start command for an app of its own. */
+    copiesRunApp: z.boolean(),
     /** Where Open Page goes; null forgets it. */
     appUrl: AppUrl.nullable(),
     /** Run under the gate's sandbox before pictures; blank or null forgets it. */

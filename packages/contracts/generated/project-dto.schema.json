@@ -448,17 +448,8 @@
         "null"
       ]
     },
-    "copyAppCommand": {
-      "type": [
-        "string",
-        "null"
-      ]
-    },
-    "copyDevLoginCommand": {
-      "type": [
-        "string",
-        "null"
-      ]
+    "copiesRunApp": {
+      "type": "boolean"
     },
     "appUrl": {
       "type": [
@@ -676,8 +667,7 @@
     "isolate",
     "localCopies",
     "copyTeardownCommand",
-    "copyAppCommand",
-    "copyDevLoginCommand",
+    "copiesRunApp",
     "appUrl",
     "devLoginCommand",
     "readySelector",
