@@ -72,6 +72,7 @@ export {
 } from './agent-pins';
 export { agentUpdateSetting, setAgentUpdateChoice } from './agent-update-setting';
 export { fetchRegistryIntegrity } from './agent-updates';
+export { MAX_FAILED_NAMES, type AgentCheckVerdict } from './agent-checks';
 export {
   downloadFile,
   ensurePinned,
@@ -84,7 +85,9 @@ export {
   AgentState,
   CopyVerdict,
   ensureAgent,
+  ensureLiveAgent,
   ensureRelease,
+  fetchLatestVersion,
   startPinnedTools,
   type AgentTools,
   type AgentTrial,

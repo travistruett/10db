@@ -37,7 +37,7 @@ import {
   AgentTool,
   captureLoginEnv,
   createLauncher,
-  ensureAgent,
+  ensureLiveAgent,
   type Launcher,
   signInAgentOf,
 } from '../src/environment';
@@ -1007,8 +1007,9 @@ describe.skipIf(!live)(
     let open = false;
 
     beforeAll(async () => {
-      // The pinned release, as the daemon runs it: this test is what verifies a bump of that pin.
-      codexPath = await ensureAgent(AgentTool.Codex);
+      // The pinned release, as the daemon runs it: this test is what verifies a bump of that pin. CI names a
+      // newer release to try before the daemon adopts it.
+      codexPath = await ensureLiveAgent(AgentTool.Codex, liveEnv.TENDB_LIVE_RELEASE_CODEX);
       const login = await captureLoginEnv({ inherited: process.env });
       launcher = createLauncher({
         base: login.vars,
