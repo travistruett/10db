@@ -1,5 +1,6 @@
 import {
   Answerer,
+  builderOwnsOf,
   CARD_ANSWERED_FROM,
   CARD_RESOLUTION,
   InboxKind,
@@ -190,6 +191,7 @@ describe("answering a lane's question from the builder's decision", () => {
     const card = getInboxItem(state.db, out.inboxId);
     expect(card.state).toBe(InboxState.Resolved);
     expect(card.answer).toEqual({ choice: 'ISO', answerer: Answerer.Rule });
+    expect(builderOwnsOf(card)).toBeNull();
     expect(card.detail?.[CARD_ANSWERED_FROM]).toEqual({ decisionId });
     expect(card.detail?.[CARD_RESOLUTION]).toMatchObject({
       by: '10db',

@@ -4,6 +4,7 @@ import {
   CARD_RESOLUTION,
   CardDecider,
   DECISION_CATEGORIES,
+  decisionDetail,
   InboxKind,
   InboxState,
   isBuildersAnswer,
@@ -161,7 +162,8 @@ export function answerFromRecord(ctx: WriteContext, question: LaneQuestion): Ans
     recommendation: null,
     category: question.category,
     urgency: question.urgency,
-    detail: null,
+    // Without a decider in its detail a question reads as the builder's own.
+    detail: decisionDetail({ decider: CardDecider.Rule }),
     foldKey: null,
     targets: [{ workstreamId: question.workstreamId, sessionId: question.sessionId }],
     topic: question.topic,
