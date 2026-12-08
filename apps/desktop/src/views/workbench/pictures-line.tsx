@@ -45,7 +45,18 @@ export function PicturesLine({
         <Text size="xs" role="status">
           {`Waiting for memory: ${memory.ask?.sentence ?? "the app starts when another copy's app stops or memory frees up."}`}
         </Text>
-        {memory.ask === null ? null : (
+        {memory.ask === null ? (
+          <Button
+            size="compact-xs"
+            variant="default"
+            loading={busy}
+            onClick={() => {
+              void run({ choice: AppStartChoice.Cancel, stops: null });
+            }}
+          >
+            Cancel
+          </Button>
+        ) : (
           <AppBudgetAskView
             ask={memory.ask}
             busy={busy}

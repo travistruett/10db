@@ -143,8 +143,9 @@ export const PassCopyDto = z.object({
    */
   usualReadyMs: z.int().nonnegative().nullable(),
   /**
-   * What the app's check found once it answered: null while none has run or the last one passed. A failed
-   * step after the app answers leaves the copy ready, with the pictures blocked.
+   * What the app's check found once it answered: null while a check runs or none has; a check that passed is
+   * a verdict with `failed` null. A failed step after the app answers leaves the copy ready, with the
+   * pictures blocked.
    */
   verdict: AppVerdict.nullable(),
   /** When the copy entered the phase it shows now (an ISO time); the progress clock reads it. */

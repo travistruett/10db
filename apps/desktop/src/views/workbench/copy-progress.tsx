@@ -55,7 +55,7 @@ export function CopyProgress(props: CopyProgressProps) {
   // The setup action runs while the copy reads `starting`; any other state has left it behind.
   const inSetup = copy.state === PassCopyState.Starting ? setupAction : null;
   // The daemon says when the copy entered its state, so reopening the Workbench never restarts the clock.
-  const since = copy.phaseAt === null ? now : Date.parse(copy.phaseAt);
+  const since = Date.parse(copy.phaseAt ?? copy.startedAt ?? '') || now;
   const memory = copy.wait?.kind === PassCopyWaitKind.Memory ? copy.wait : null;
   const [refusal, setRefusal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -159,7 +159,7 @@ export function CopyProgress(props: CopyProgressProps) {
   const shown = COPY_STEPS.filter(
     (step, n) =>
       (step.state !== PassCopyState.SettingUp && step.state !== PassCopyState.PuttingBack) ||
-      n <= current,
+      n === current,
   );
 
   const at = shown.findIndex((step) => step.state === COPY_STEPS[current]?.state);
@@ -212,6 +212,18 @@ export function CopyProgress(props: CopyProgressProps) {
                 ? COPY_STEPS[current]?.words(project.name, copy.dependencies)
                 : copyWaitWords(wait, project.name)}
         </Text>
+        {memory !== null && memory.ask === null ? (
+          <Button
+            variant="default"
+            size="xs"
+            loading={busy}
+            onClick={() => {
+              void run(() => onRetry({ choice: AppStartChoice.Cancel, stops: null }));
+            }}
+          >
+            Cancel
+          </Button>
+        ) : null}
         {memory?.ask == null ? null : (
           <AppBudgetAskView
             ask={memory.ask}

@@ -48,6 +48,7 @@ import {
 import type { PassAdmitted, PassStart, PreviewLedger } from '../preview';
 import {
   copyOfTask,
+  passOfTask,
   firstRoutedPage,
   loginOutputTail,
   maskedProse,
@@ -611,7 +612,10 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   ): Promise<Placed | Unplaced> {
     const project = getProject(db, getTask(db, target.taskId).projectId);
     if (copyStartCommand(project) === null) return unplaced(NO_APP);
+    // A pass's page is shown in the pass's own app, wherever that answers now; it never cuts or starts a second.
+    const inPass = passOfTask(db, target.taskId);
     const standing = copyOfTask(db, target.taskId);
+    if (inPass !== null && standing === null) return unplaced("The pass's app is not up yet");
     const existing = byKey.get(key);
     if (standing !== null) {
       const owner = batchOwner(target);
@@ -621,9 +625,6 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           return { entry: existing };
         if (existing.journal === null) await unlink(existing, key);
       }
-      // A pass's page is shown in the pass's own app, wherever that answers now; it never starts a second one.
-      if (getTask(db, target.taskId).passId != null && standing.appUrl === null)
-        return unplaced("The pass's app is not up yet");
       let known = entries.get(standing.copyId);
       if (known !== undefined && known.external !== standing.appUrl) {
         entries.delete(known.copyId);

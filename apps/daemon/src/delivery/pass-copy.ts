@@ -7,6 +7,7 @@ import {
   PassCopyStep,
   PassCopyWaitKind,
   PassState,
+  VerifyStep,
   type AppAnswer,
   type BatchId,
   type PassDto,
@@ -483,7 +484,27 @@ export async function verifyPassCopy(
   // A wait for the builder's answer about memory is the app's: it asks and leaves no verdict.
   if (answer !== undefined) {
     const up = await deps.apps.ensure(passId, signal, answer);
-    if (!live() || (!up.up && up.ask !== undefined)) return;
+    if (!live()) return;
+    if (!up.up) {
+      // Another ask is the header's to show; any other answer (Cancel, a start that failed) is the verdict.
+      if (up.ask !== undefined) return;
+      ctx.state.write((w) => {
+        writeCopy(w, passId, {
+          verdict: {
+            failed: VerifyStep.AppStart,
+            problem: up.problem,
+            exitCode: null,
+            tail: up.tail,
+            route: null,
+            elapsedMs: 0,
+            sha: null,
+            at: ctx.clock.now().toISOString(),
+          },
+          wait: null,
+        });
+      });
+      return;
+    }
   }
   await deps.apps.verify(passId, signal);
 }
@@ -496,6 +517,8 @@ export interface PassCopyRuns {
   verify(passId: PassId, answer?: AppAnswer): void;
   /** Whether a run of the pass's copy goes now. */
   active(passId: PassId): boolean;
+  /** Ends the run that waits for memory and goes on with the builder's answer. */
+  answer(passId: PassId, answer: AppAnswer): void;
   /** Stops the pass's run, if there is one, and waits until it has ended. */
   stop(passId: PassId): Promise<void>;
   /**
@@ -558,7 +581,7 @@ export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): Pa
       });
     running.set(passId, { controller, done });
   };
-  return {
+  const runs: PassCopyRuns = {
     start(passId, answer) {
       launch(passId, (signal) => preparePassCopy(ctx, deps, passId, signal, answer));
     },
@@ -566,6 +589,13 @@ export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): Pa
       launch(passId, (signal) => verifyPassCopy(ctx, deps, passId, signal, answer));
     },
     active: (passId) => running.has(passId),
+    answer(passId, answer) {
+      void stop(passId).then(() => {
+        const at = getPass(ctx.state.db, passId).copy.state;
+        if (at === PassCopyState.Ready) runs.verify(passId, answer);
+        else runs.start(passId, answer);
+      });
+    },
     stop,
     async retire(passId) {
       await stop(passId);
@@ -580,6 +610,7 @@ export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): Pa
       for (const run of running.values()) run.controller.abort();
     },
   };
+  return runs;
 }
 
 /**
@@ -599,6 +630,11 @@ export function retryPassCopy(
   const pass = getPass(ctx.state.db, passId);
   if (pass.state !== PassState.Open) throw new ConflictError("This pass's copy is not open");
   const { state, wait, verdict } = pass.copy;
+  // A start waiting for memory is answered: the run that waits ends and goes on with the answer.
+  if (runs.active(passId) && wait?.kind === PassCopyWaitKind.Memory && answer !== undefined) {
+    runs.answer(passId, answer);
+    return;
+  }
   if (runs.active(passId)) throw new ConflictError("This pass's copy is being checked");
   if (state === PassCopyState.Ready && (verdict?.failed != null || wait?.ask != null)) {
     runs.verify(passId, answer);

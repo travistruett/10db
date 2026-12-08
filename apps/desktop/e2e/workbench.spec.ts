@@ -225,7 +225,10 @@ async function headerFits(page: Page, width: number) {
   await expectNoSideways(page, width);
 }
 
-/** A short window's height: the pass header's pictures line, shown while the copy's pictures are blocked, is one of its rows. */
+/**
+ * A short window's height. The e2e's browser cannot take pictures, so after Try Again the header keeps its
+ * pictures line ("Pictures blocked: …", with Try Again) as one more row than a window with working pictures has.
+ */
 const SHORT_WINDOW = 460;
 
 /**
@@ -397,6 +400,8 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   expect((await login(null)).ok()).toBe(true);
   await page.getByRole('button', { name: 'Try Again', exact: true }).click();
   await expect(blocked).toHaveCount(0);
+  // The check ended with a new verdict, not a stuck "Checking pictures…".
+  await expect(page.getByText('Checking pictures…')).toHaveCount(0);
 
   // On the Board a page waiting on its first message is in no line: its drawer says where it runs,
   // with no place in line and no Run Next.

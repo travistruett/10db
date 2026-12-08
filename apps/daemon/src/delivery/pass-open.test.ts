@@ -320,7 +320,6 @@ describe('a pass opens in its own copy', () => {
       stop: () => Promise.resolve(),
       address: () => null,
       verify: () => Promise.resolve(null),
-      verifying: () => false,
       copyLog: () => Promise.resolve(''),
     },
     setup: {

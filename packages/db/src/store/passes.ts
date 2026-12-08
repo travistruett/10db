@@ -300,6 +300,7 @@ export function insertPass(
       copyEverReady: false,
       // A copy made from the open starts the clock its start-to-ready time is read from.
       copyStartedAt: input.copyState === PassCopyState.Making ? ctx.now : null,
+      copyPhaseAt: ctx.now,
       teardownCommand: input.teardownCommand,
       teardownSha: input.teardownSha,
       openedAt: ctx.now,

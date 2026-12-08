@@ -484,11 +484,6 @@ export interface Pictures {
    */
   dropPass(passId: PassId): Promise<void>;
   /**
-   * Asks again the pictures of the pass's pages that were skipped while its app's check was blocked: called
-   * once a check passes after a blocked one.
-   */
-  askAgain(passId: PassId): void;
-  /**
    * Called before a pull-request copy is torn down. A shipped batch's pictures are waited for (at most
    * `COPY_AFTER_WAIT_MS`); what is left is dropped, and until the returned release nothing starts the
    * copy's app again.
@@ -2602,7 +2597,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       // The new address or command is checked at once, not when a picture is wanted.
       schedule?.changed(projectId);
       try {
-        deps.signInReporter.succeeded(projectId);
+        deps.signInReporter.succeeded(projectId, SignInWhere.Any);
       } catch (error) {
         log.warn({ projectId, err: errorText(error) }, 'a picture sign-in failure not withdrawn');
       }
@@ -3540,7 +3535,6 @@ export function startPictures(deps: PicturesDeps): Pictures {
       apply({ kind: 'pass_dropped', passId });
       if (running !== null) await untilDropped(running);
     },
-    askAgain,
     holdCopy,
     async stop() {
       stopping = true;

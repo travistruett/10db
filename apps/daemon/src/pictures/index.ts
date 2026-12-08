@@ -34,7 +34,7 @@ export {
 export { DeadlineError, withDeadline } from './deadline';
 export { launchChromium } from './playwright';
 export { createPlaywrightCamera } from './playwright-camera';
-export { copyOfTask, taskInLocalCopy, taskInPicturedCopy } from './copy-task';
+export { copyOfTask, passOfTask, taskInLocalCopy, taskInPicturedCopy } from './copy-task';
 export { afterMayFollowChange, pageRouteLoads, takesPictures } from './picture-routes';
 export { isUnshownFile } from './unshown-file';
 export { startPruning } from './prune';
@@ -57,5 +57,5 @@ export {
   type CommandRecorder,
 } from './command-runs';
 export { firstRoutedPage } from './sign-in-check';
-export { signInBasis, signInRecordOf } from './sign-in-record';
+export { IN_A_COPY, signInBasis, signInRecordOf, SignInWhere } from './sign-in-record';
 export { forgetCopyStorageState } from './storage-state';

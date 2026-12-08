@@ -43,8 +43,8 @@ export function signInBasis(
 /** What a failure that happened in a pass's copy leads with, so it is told from the folder's own. */
 export const IN_A_COPY = 'In a copy: ';
 
-/** Where a sign-in succeeded: the project's own folder, or a pass's copy. */
-export const SignInWhere = { Folder: 'folder', Copy: 'copy' } as const;
+/** Where a sign-in succeeded: the project's own folder, a pass's copy, or `any` when the project's address or login changed. */
+export const SignInWhere = { Folder: 'folder', Copy: 'copy', Any: 'any' } as const;
 export type SignInWhere = (typeof SignInWhere)[keyof typeof SignInWhere];
 
 /** Whether the record is a copy's failure, which a passing check of the folder does not clear. */
@@ -150,7 +150,8 @@ export function createSignInReporter(deps: {
 
     succeeded(projectId, where = SignInWhere.Folder) {
       const kept = signInRecordOf(deps.state.db, projectId);
-      if (kept === null || isCopyRecord(kept) !== (where === SignInWhere.Copy)) return;
+      if (kept === null) return;
+      if (where !== SignInWhere.Any && isCopyRecord(kept) !== (where === SignInWhere.Copy)) return;
       deps.state.write((ctx) => {
         deleteAppSetting(ctx, recordKey(projectId));
       });

@@ -147,8 +147,6 @@ export interface PassApps {
   ensure(passId: PassId, signal: AbortSignal, answer?: AppAnswer): Promise<PassAppUp>;
   /** Runs the steps after the app in the pass's chain; writes a verdict on every exit unless superseded. */
   verify(passId: PassId, signal: AbortSignal): Promise<AppVerdict | null>;
-  /** Whether a verify of the pass runs now. */
-  verifying(passId: PassId): boolean;
   restart(passId: PassId): Promise<void>;
   stop(passId: PassId): Promise<void>;
   /** The pass's app address while it answers. */
@@ -671,6 +669,10 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       if (entry.appUrl !== null && (await statusAt(entry.appUrl, entry.route)) !== null) {
         entry.healthy = true;
         clearNotice(entry.passId);
+        // The app answers again: what lies after it is checked again.
+        verify(entry.passId, entry.abort.signal).catch((error: unknown) => {
+          log.warn({ passId: entry.passId, err: error }, 'a pass check could not run');
+        });
         return;
       }
       if (!late && now() - startedAt > timing.healthWithinMs) {
@@ -1033,7 +1035,14 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     const earlier = entries.get(passId);
     if (earlier?.healthy === true) return { up: true as const, appUrl: earlier.appUrl };
     await drop(passId);
-    const up = await start(passId, until, answer);
+    let up: PassAppUp;
+    try {
+      up = await start(passId, until, answer);
+    } catch (error) {
+      // An app that never started holds no memory.
+      deps.budget.releasePass(passId);
+      throw error;
+    }
     // Once the copy has been ready, nothing writes its state again: a failure is the header's notice, and
     // a start that waits for memory is the header's ask.
     if (!up.up && up !== STOPPED && up.ask === undefined && passCopyFacts(db, passId).everReady)
@@ -1094,10 +1103,12 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     });
     try {
       if (folder === null) return null;
+      const { copyId } = passCopyFacts(db, passId);
+      if (copyId === null) return null;
       const sha = await deps.git.head(folder).catch(() => null);
       // A project with no app to show has nothing after the app to check.
       if (project.appUrl === null)
-        return await settle({
+        return settle({
           failed: null,
           problem: null,
           exitCode: null,
@@ -1112,7 +1123,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         {
           projectId: project.id,
           copy: {
-            copyId: passCopyFacts(db, passId).copyId ?? ('' as CopyId),
+            copyId,
             folder,
             appUrl: null,
           },
@@ -1129,24 +1140,23 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       );
       // An app that waits for the builder's answer about memory has no verdict yet: the header asks.
       if (asked.ask) return null;
-      return await settle(outcome.verdict);
+      return settle(outcome.verdict);
     } catch (error) {
       if (error instanceof VerifyStoppedError || until.aborted) return null;
       log.warn(
         { passId, err: error instanceof Error ? error.message : String(error) },
         'a pass check threw',
       );
-      return await settle(
+      return settle(
         stoppedAt(`The check stopped: ${error instanceof Error ? error.message : String(error)}`),
       );
     } finally {
       if (current()) verifies.delete(passId);
     }
 
-    async function settle(verdict: AppVerdict): Promise<AppVerdict | null> {
+    function settle(verdict: AppVerdict): AppVerdict | null {
       if (!current() || until.aborted) return null;
       writeVerdict(passId, verdict);
-      await Promise.resolve();
       return verdict;
     }
   }
@@ -1176,7 +1186,6 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   return {
     ensure,
     verify,
-    verifying: (passId) => verifies.has(passId),
     async restart(passId) {
       const { until, release } = register(passId, new AbortController().signal);
       try {
