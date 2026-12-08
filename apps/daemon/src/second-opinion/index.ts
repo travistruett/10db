@@ -2,4 +2,12 @@
 // opinion's state machine over its transcript item (`store.ts`); `runs.ts` is what runs the reviewer.
 
 export { createSecondOpinions, type SecondOpinions, type SecondOpinionsDeps } from './service';
-export { type SecondOpinionRuns } from './runs';
+export {
+  contextDirOf,
+  createSecondOpinionRuns,
+  type SecondOpinionRuns,
+  type SecondOpinionRunsDeps,
+} from './runs';
+export { secondOpinionHooks } from './owner';
+export { createSecondOpinionReturn, type SecondOpinionReturn } from './return';
+export { opinionsOf } from './store';
