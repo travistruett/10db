@@ -1,12 +1,12 @@
 import type { ChatDto, ConversationDto } from '@10db/contracts';
-import { ActionIcon, Alert, Box, Menu, TextInput } from '@mantine/core';
+import { ActionIcon, Box, Menu, TextInput } from '@mantine/core';
 import { IconDots } from '@tabler/icons-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { OWNS_ESCAPE_ATTRIBUTE } from '../../conversation/escape';
-import { useFullAccessPreview, usePatchChat } from '../../daemon/chat-queries';
+import { usePatchChat } from '../../daemon/chat-queries';
 import { TitleRow } from '../../shell/title-row';
 import { canOpenTerminal } from './can-open-terminal';
-import { FullAccessBadge, FullAccessConfirm } from './full-access';
+import { ChatAccessControl } from './full-access';
 import { OriginLink } from './origin-link';
 import { SessionMenuItems, type SessionActions } from './session-menu';
 import { TerminalButton } from './terminal-button';
@@ -111,22 +111,6 @@ export function SessionTitle({
 }: SessionTitleProps) {
   const [typing, setEditing] = useState(false);
   const [askedHere, setAskedHere] = useState(false);
-  const patch = usePatchChat();
-  const fullAccess = chat.fullAccess;
-  const [confirmingFullAccess, setConfirmingFullAccess] = useState(false);
-  const [dismissedError, setDismissedError] = useState<unknown>(null);
-  const preview = useFullAccessPreview(chat.id, confirmingFullAccess);
-  const setFullAccess = (on: boolean): void => {
-    patch.mutate({ chatId: chat.id, fullAccess: on });
-  };
-  // Not offered once the work moved to a task or the chat is in the terminal; a running turn waits.
-  const offersFullAccess =
-    chat.taskId === null && conversation.state !== 'sealed' && conversation.state !== 'taken_over';
-  const turnRunning =
-    conversation.state === 'starting' ||
-    conversation.state === 'running' ||
-    conversation.state === 'waiting_card' ||
-    conversation.state === 'stopping';
   const editing = typing || renaming;
   // Only a session the agent can take to a terminal, and not one in it already or sealed.
   const offersTerminal = projectPath !== null && canOpenTerminal(conversation);
@@ -147,39 +131,7 @@ export function SessionTitle({
       actions={
         <>
           {chat.from === null ? null : <OriginLink from={chat.from} />}
-          <FullAccessConfirm
-            opened={confirmingFullAccess}
-            agent={conversation.capabilities.label}
-            notes={preview.data?.notes ?? []}
-            onCancel={() => {
-              setConfirmingFullAccess(false);
-            }}
-            onConfirm={() => {
-              setConfirmingFullAccess(false);
-              setFullAccess(true);
-            }}
-          />
-          {patch.isError && patch.error !== dismissedError ? (
-            <Alert
-              color="red"
-              py={2}
-              role="alert"
-              withCloseButton
-              onClose={() => {
-                setDismissedError(patch.error);
-              }}
-            >
-              {patch.error.message}
-            </Alert>
-          ) : null}
-          {fullAccess && offersFullAccess ? (
-            <FullAccessBadge
-              disabled={turnRunning}
-              onTurnOff={() => {
-                setFullAccess(false);
-              }}
-            />
-          ) : null}
+          <ChatAccessControl chat={chat} conversation={conversation} />
           {steps}
           {offersTerminal ? (
             <TerminalButton
@@ -207,16 +159,6 @@ export function SessionTitle({
                   onRename: () => {
                     setEditing(true);
                   },
-                  ...(offersFullAccess
-                    ? {
-                        fullAccess,
-                        fullAccessBusy: turnRunning,
-                        onToggleFullAccess: () => {
-                          if (fullAccess) setFullAccess(false);
-                          else setConfirmingFullAccess(true);
-                        },
-                      }
-                    : {}),
                   // Open in Terminal is the terminal button beside this menu, so the menu leaves it out.
                 }}
               />

@@ -39,6 +39,7 @@ import {
 import { EdgeShadows, ScrollPane } from '../../shell/scroll-edges';
 import { px, storedWidth } from '../../shell/stored-width';
 import type { HiddenEdges } from '../../shell/use-hidden-edges';
+import { ChatAccessControl } from '../sessions/full-access';
 import { useOpenSessionNotice } from '../sessions/open-session';
 import { DockedModel } from './topic-conversation';
 import { useDiscussionHidden } from './discussion-hidden';
@@ -153,6 +154,7 @@ export function DiscussionThread({
           Discussion
         </Text>
         <Group gap="xs" wrap="nowrap">
+          <ChatAccessControl chat={chat} conversation={conversation} />
           <Anchor
             component="button"
             type="button"

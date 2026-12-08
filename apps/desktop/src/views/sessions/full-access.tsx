@@ -1,42 +1,96 @@
-import { Badge, Button, Group, List, Menu, Modal, Text, Tooltip } from '@mantine/core';
-import { IconShieldOff } from '@tabler/icons-react';
+import { ConversationState, type ChatDto, type ConversationDto } from '@10db/contracts';
+import { Alert, Badge, Button, Group, List, Modal, Text, Tooltip } from '@mantine/core';
+import { IconShield, IconShieldOff } from '@tabler/icons-react';
+import { useState } from 'react';
+import { useFullAccessPreview, usePatchChat } from '../../daemon/chat-queries';
 
-/** The title row's mark while a chat has Full access; its menu turns it off. */
-export function FullAccessBadge({
-  onTurnOff,
-  disabled = false,
+const TURN_RUNNING: ReadonlySet<string> = new Set([
+  ConversationState.Starting,
+  ConversationState.Running,
+  ConversationState.WaitingCard,
+  ConversationState.Stopping,
+]);
+
+/**
+ * A chat's access as a header control: "Sandboxed" (dim) or "Full Access" (accent). Turning it on asks first
+ * (`FullAccessConfirm`); turning it off does not. Nothing shows once the work moved to a task or the chat is in the
+ * terminal. A running turn keeps its access; the change starts with the next one.
+ */
+export function ChatAccessControl({
+  chat,
+  conversation,
 }: {
-  readonly onTurnOff: () => void;
-  /** A turn is running: the change waits for it to end. */
-  readonly disabled?: boolean;
+  readonly chat: ChatDto;
+  readonly conversation: ConversationDto;
 }) {
+  const patch = usePatchChat();
+  const [confirming, setConfirming] = useState(false);
+  const [dismissedError, setDismissedError] = useState<unknown>(null);
+  const preview = useFullAccessPreview(chat.id, confirming);
+  if (
+    chat.taskId !== null ||
+    conversation.state === ConversationState.Sealed ||
+    conversation.state === ConversationState.TakenOver
+  ) {
+    return null;
+  }
+  const on = chat.fullAccess;
+  const running = TURN_RUNNING.has(conversation.state);
+  const label = on
+    ? 'This chat runs without 10db’s sandbox, as it would in your terminal. It still asks before anything that can’t be undone. Click to turn it off.'
+    : 'This chat runs inside 10db’s sandbox. Click to turn Full Access on.';
   return (
-    <Menu position="bottom-end" withinPortal>
+    <>
+      <FullAccessConfirm
+        opened={confirming}
+        agent={conversation.capabilities.label}
+        notes={preview.data?.notes ?? []}
+        onCancel={() => {
+          setConfirming(false);
+        }}
+        onConfirm={() => {
+          setConfirming(false);
+          patch.mutate({ chatId: chat.id, fullAccess: true });
+        }}
+      />
+      {patch.isError && patch.error !== dismissedError ? (
+        <Alert
+          color="red"
+          py={2}
+          role="alert"
+          withCloseButton
+          onClose={() => {
+            setDismissedError(patch.error);
+          }}
+        >
+          {patch.error.message}
+        </Alert>
+      ) : null}
       <Tooltip
         multiline
         w={280}
-        label="This chat runs without 10db’s sandbox, as it would in your terminal. It still asks before anything that can’t be undone."
+        label={running ? `${label} It applies from the next turn.` : label}
       >
-        <Menu.Target>
-          <Badge
-            component="button"
-            variant="light"
-            color="orange"
-            size="lg"
-            radius="sm"
-            leftSection={<IconShieldOff size={14} stroke={1.5} />}
-            style={{ cursor: 'pointer', textTransform: 'none' }}
-          >
-            Full access
-          </Badge>
-        </Menu.Target>
+        <Badge
+          component="button"
+          type="button"
+          variant="light"
+          color={on ? 'orange' : 'gray'}
+          size="lg"
+          radius="sm"
+          leftSection={
+            on ? <IconShieldOff size={14} stroke={1.5} /> : <IconShield size={14} stroke={1.5} />
+          }
+          style={{ cursor: 'pointer', textTransform: 'none', flexShrink: 0 }}
+          onClick={() => {
+            if (on) patch.mutate({ chatId: chat.id, fullAccess: false });
+            else setConfirming(true);
+          }}
+        >
+          {on ? 'Full Access' : 'Sandboxed'}
+        </Badge>
       </Tooltip>
-      <Menu.Dropdown>
-        <Menu.Item disabled={disabled} onClick={onTurnOff}>
-          {disabled ? 'Waits for the Turn to End' : 'Turn Off Full Access'}
-        </Menu.Item>
-      </Menu.Dropdown>
-    </Menu>
+    </>
   );
 }
 

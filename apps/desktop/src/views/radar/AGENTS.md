@@ -80,7 +80,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   (`POST /radar/findings/:id/discuss` or `/radar/runs/:id/discuss`, which starts no turn) and sends the question with
   the setup in front of it (`discussion-setup.ts`: `withSetup`; the thread's `visibleText` shows only the builder's
   words and hides a setup-only message from an earlier build). The placeholder reads "Reply…" once a thread exists. A
-  thread (`DiscussionThread`: a "Discussion" header with Open in Sessions, the kit's `ConversationList`, a working line
+  thread (`DiscussionThread`: a "Discussion" header with the chat's access control (`ChatAccessControl`, `sessions/AGENTS.md`) and Open in Sessions, the kit's `ConversationList`, a working line
   that says "Working…" instead of "Waking up") draws under the item in a vertical `Splitter` (`DiscussionSplit`: one
   remembered share for every finding, double-click resets to 55/45, 160 px minimums, each pane scrolling on its own).
   The finding drawer's body is `fill` (its split scrolls, not the body). A report's discussion chat is
