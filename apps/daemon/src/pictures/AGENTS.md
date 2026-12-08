@@ -273,4 +273,3 @@
   supersedes the older. Every sentence and caption kept passes `scanOutbound` first.
 - `kept-route.ts`'s `landedRoute(appUrl, url, areaRoutes)` is what counts a story step as landed: the app's own
   origin and a page area's route (`keptRoute`), else null. The player calls it after every step and for every `goto`.
-- A pass whose app's check is blocked (`passes.copy_verdict.failed` set) takes no pictures: `openSite` skips them with "Pictures blocked: <sentence>", and the Preview's sign-in answers signed out with that sentence for a `sign_in_*` step. A new verdict is followed on `pass.changed` (`followVerdict`): a pass after a blocked one asks the skipped pictures again (`askAgain`); a dev login failing in a copy counts once per check against the project's sign-in record ("In a copy: …", `isCopyRecord`) when the folder's own check last passed, and a passing check of the folder never clears it (`SignInWhere`).

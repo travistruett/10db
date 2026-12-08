@@ -13,7 +13,6 @@ export {
   type PassAdmitted,
   type PassApps,
   type PassAppUp,
-  type PassBudget,
   type PassStart,
   type RunningPassApps,
 } from './pass-apps';
