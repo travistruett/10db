@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { VerifyStep } from './app-verdict';
 import { COPY_ID_VARIABLE } from './local-copy';
 
 // A project has one command to start its app, one to sign in and one to tear a copy down. Each is told
@@ -34,6 +35,10 @@ export const CommandRunDto = z
     problem: z.string().nullable(),
     /** The last lines a failed run printed, masked; empty when it printed none. */
     output: z.string(),
+    /** The step of a check the run failed at, when a verifier ran it; null otherwise. */
+    step: z.enum(VerifyStep).nullable().default(null),
+    /** The commit of the folder it ran in, when a verifier ran it; null otherwise. */
+    sha: z.string().nullable().default(null),
   })
   .strict();
 export type CommandRunDto = z.infer<typeof CommandRunDto>;

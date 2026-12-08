@@ -62,7 +62,10 @@ export function previewStep(state: PreviewState, load: PreviewLoad): PreviewStep
     load.outcome === ShotOutcome.NoAnswer
   )
     return keep(state.preview);
-  const broken = load.outcome === ShotOutcome.Overlay || load.outcome === ShotOutcome.Failed;
+  const broken =
+    load.outcome === ShotOutcome.Overlay ||
+    load.outcome === ShotOutcome.Failed ||
+    load.outcome === ShotOutcome.NotFound;
   if (load.kind !== ScreenKind.Turn) {
     if (broken) return keep(PassPreview.Broken);
     return state.mark === null && !state.otherMarks

@@ -3,9 +3,17 @@ import { describe, expect, it } from 'vitest';
 import { appPreviewHealth, type AppPreviewHealthInputs } from './health-rule';
 
 const AT = '2026-12-08T14:02:00.000Z';
-const passed = { ok: true, at: AT, where: 'folder', problem: null, output: '' } as const;
+const passed = {
+  ok: true,
+  at: AT,
+  where: 'folder',
+  problem: null,
+  output: '',
+  step: null,
+  sha: null,
+} as const;
 const failed = (problem: string, output = '') =>
-  ({ ok: false, at: AT, where: 'folder', problem, output }) as const;
+  ({ ok: false, at: AT, where: 'folder', problem, output, step: null, sha: null }) as const;
 
 const NONE = { setup: null, start: null, signIn: null, teardown: null } as const;
 const COMMANDS = {

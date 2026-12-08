@@ -4,6 +4,7 @@ export * from './acceptance';
 export * from './activity';
 export * from './allowed-commands';
 export * from './app-commands';
+export * from './app-verdict';
 export * from './project-file';
 export * from './batch-workflow';
 export * from './deferred-proof';

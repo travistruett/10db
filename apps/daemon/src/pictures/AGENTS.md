@@ -63,21 +63,19 @@
   paths on any page with links; else `Flagged`). A `goto` waits up to `LOAD_TIMEOUT_MS` (a dev server compiles a route on its
   first visit), not the 5 s an action gets, within the story's 20 s.
   A step's `why` is a `StoryFailure` key, never an error message, target or page text (the message is logged, masked).
-- The sign-in check (`sign-in-check.ts`, `sign-in-schedule.ts`; `POST /projects/:projectId/pictures/sign-in-check`,
-  Settings › App Preview's Check Sign-In): the dev login is a contract (it creates its fictional user if missing, runs
-  only against the dev database, is safe to repeat and prints one sign-in URL or path), so it is checked and not trusted.
-  A check holds the app up (`holdApp`), runs the saved command, signs the browser in and loads the first page area
-  route that loads (else `/`), only at the project's own address, read again before each step (`shootableAddress`; a
+- The sign-in check (`app-verify/` runs it; `sign-in-check.ts`, `sign-in-schedule.ts`; `POST /projects/:projectId/pictures/sign-in-check`,
+  Settings › App Preview's Check Sign-In): the dev login is a contract (it creates its fictional user, runs only against the dev database, is safe to repeat and prints one sign-in URL or path), so it is checked.
+  A check holds the app up (`holdApp`, else `ensureApp`), runs the saved command, signs in and loads the first page
+  area route that loads (else `/`), only at the project's own address, read again before each step (`shootableAddress`; a
   printed address off the app's origin is refused by `parseLoginUrl`). It answers a `SignInCheckDto`: `signed_in` with
   the page as a PNG, `failed` with the exit code and the command's last lines, or `unchecked` when the app, not the
-  login, kept it from telling (no answer, an error overlay, a browser that could not open the address while the app
-  was down). The output is masked (`sign-in-output.ts`: addresses, queries, the outbound scan's secret patterns and long
+  login, kept it from telling (no answer, an error overlay, a browser that could not open a down app). A 404/410 first page (`ShotOutcome.NotFound`) fails the check and breaks a preview; a login on another origin
+  fails at `SignInStep.Origin`. Rest: `app-verify/AGENTS.md`. The output is masked (`sign-in-output.ts`: addresses, queries, the outbound scan's secret patterns and long
   bare tokens). It runs by itself once the API listens, when the app address or the dev login command changes (the
   check under way is stopped), and every 24 h, for each live project with both; hourly while it fails with no setup task open and when `10db.json` or the base branch moves
-  (`recheck`), and may start the app as the daily one does. A failed command or check reports
+  (`recheck`), and may start the app. A failure reports
   through `PicturesDeps.onSignIn`, and `daemon/start.ts` raises the project's one card (`inbox/sign-in-card.ts`), which
-  a check or a picture's sign-in that works closes; an `unchecked` check changes nothing. A project whose address is
-  cleared closes its card.
+  a check or a picture's sign-in that works closes; an `unchecked` check changes nothing. A cleared address closes its card.
 - Setting the sign-in up (`inbox/sign-in-card.ts`, `mcp/sign-in-setup-tool.ts`): the failed card, and the card a
   change that leaves an app address with no dev login raises (`PicturesDeps.onNoSignIn`, never at start-up, so Not
   Now holds), offer Set Up Sign-In. Its answer makes a Your-folder task naming one area (`signInSetupTask`) and a

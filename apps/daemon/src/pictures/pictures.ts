@@ -29,6 +29,8 @@ import {
   Provider,
   ScreenTheme,
   SignInCheckState,
+  VerifyStep,
+  VerifyThrough,
   STORY_FAILURE_TEXT,
   StoryFailure,
   StoryStatus,
@@ -164,8 +166,20 @@ import {
   type SignInProject,
   type SignInResult,
 } from './sign-in';
-import { laneSignInProblem, loginOutputTail, NO_SESSION_PROBLEM } from './sign-in-output';
-import { firstRoutedPage, runSignInCheck, uncheckedReport } from './sign-in-check';
+import {
+  laneSignInProblem,
+  loginOutputTail,
+  maskedProse,
+  NO_SESSION_PROBLEM,
+} from './sign-in-output';
+import {
+  createAppVerifier,
+  failsSignIn,
+  signInCheckStateOf,
+  VerifyStoppedError,
+  verdictSentence,
+} from '../app-verify';
+import { firstRoutedPage, uncheckedReport } from './sign-in-check';
 import { startSignInSchedule, type SignInSchedule } from './sign-in-schedule';
 import { signInRecordOf, type SignInReporter } from './sign-in-record';
 import { markRepairPending, markSentUp, signInRepairLedgerOf } from './sign-in-repair-ledger';
@@ -1604,7 +1618,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
         reportSignIn({ projectId: project.id, problem: null, exitCode: 0, output: '' });
     }
     // A browser that could not open the address may only mean the app is down: it says nothing of the command.
-    else if (result.step === SignInStep.Command)
+    else if (result.step === SignInStep.Command || result.step === SignInStep.Origin)
       reportSignIn({
         projectId: project.id,
         problem: result.problem,
@@ -2646,6 +2660,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
         return 'the page lands on another page of the app (a sign-in, perhaps): set a dev login command in Settings › App Preview';
       case 'no_answer':
         return 'the app did not answer';
+      case 'not_found':
+        return `the page was not found: ${shot.reason ?? 'the app answered 404'}`;
       case 'clean':
       case 'failed':
         return shot.reason ?? 'the page could not be shot';
@@ -2872,6 +2888,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
       uncheckedReport(deps.clock.now(), problem);
     if (project.appUrl === null) return unchecked('The project has no app address');
     if (project.devLoginCommand === null) return unchecked('The project has no dev login command');
+    // A login that only runs in a copy is no sign-in for the folder's app: it says nothing, and the last result stands.
+    if (folderCommand(project.devLoginCommand) === null)
+      return unchecked('The dev login runs only in a copy');
     const port = listenPort ?? (await deps.daemonPort);
     const appUrl = shootableAddress(projectId, port);
     if (appUrl === null) return unchecked("The app address is 10db's own port");
@@ -2879,18 +2898,76 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const devUi = devUiFor(appUrl, port);
     // The address the check runs against is the project's own, read again before each step.
     const sameAddress = (): boolean => shootableAddress(projectId, port) === appUrl;
-    const check = await runSignInCheck({
-      now: () => deps.clock.now(),
-      hold: () => deps.holdApp?.(projectId) ?? Promise.resolve({ up: true as const }),
-      signIn: () => signInOnce(project, signal, undefined, candidate === null, false, true),
-      shoot: (route, storageState) =>
+    // The sign-in records nothing itself: the verifier notes its run with the step it failed at.
+    const verifier = createAppVerifier({
+      project: (id) => getProject(db, id),
+      signIn: (signInProject, abortSignal) =>
+        signInOnce(signInProject, abortSignal, undefined, candidate === null, false, true),
+      shoot: ({ appUrl: at, route, storageState, signal: abortSignal }) =>
         sameAddress()
-          ? deps.camera.shoot({ appUrl, route, viewport, theme, storageState, devUi, signal })
+          ? deps.camera.shoot({
+              appUrl: at,
+              route,
+              viewport,
+              theme,
+              storageState,
+              devUi,
+              signal: abortSignal,
+            })
           : Promise.reject(new Error("The app address changed or names 10db's own port")),
-      sameAddress,
-      appUrl,
-      route: firstRoutedPage(project),
+      head: (folder) => deps.git.head(folder),
+      now: () => deps.clock.now(),
+      tail: loginOutputTail,
+      prose: maskedProse,
+      ...(deps.signIn.ran === undefined ? {} : { ran: deps.signIn.ran }),
     });
+    let outcome: Awaited<ReturnType<typeof verifier.verify>>;
+    try {
+      outcome = await verifier.verify(
+        {
+          projectId,
+          copy: null,
+          folder: project.repoPath,
+          route: firstRoutedPage(project),
+          through: VerifyThrough.Picture,
+          // The app is held up for the check; one that is down still has its login run, which brings it up
+          // through ensureApp, and a login that fails on the browser is judged against the address after.
+          start: async () => {
+            await (deps.holdApp?.(projectId) ?? Promise.resolve({ up: true as const }));
+            return { up: true, appUrl };
+          },
+          ...(candidate === null ? {} : { devLoginCommand: candidate }),
+        },
+        signal,
+      );
+    } catch (error) {
+      if (error instanceof VerifyStoppedError) return unchecked('The check was stopped');
+      if (!sameAddress()) return unchecked('The app address changed during the check');
+      throw error;
+    }
+    if (!sameAddress()) return unchecked('The app address changed during the check');
+    const { verdict, shot } = outcome;
+    let check: SignInCheckDto = {
+      state: signInCheckStateOf(verdict.failed),
+      at: verdict.at,
+      problem: verdict.failed === null ? null : verdictSentence(verdict),
+      exitCode: verdict.failed === null ? 0 : verdict.exitCode,
+      output: verdict.tail,
+      route: shot === null ? null : verdict.route,
+      picture:
+        verdict.failed === null && shot?.png != null
+          ? Buffer.from(shot.png).toString('base64')
+          : null,
+    };
+    // A browser that could not open the address of an app that is down says nothing of the dev login.
+    if (verdict.failed === VerifyStep.SignInRedirect && shot === null) {
+      const held = await (deps.holdApp?.(projectId) ?? Promise.resolve({ up: true as const }));
+      if (!held.up)
+        check = {
+          ...unchecked(`${verdictSentence(verdict)}: the app did not answer (${held.why})`),
+          exitCode: verdict.exitCode,
+        };
+    }
     // Settings shows the page that proved the sign-in; one sent away from it proved nothing.
     if (check.state === SignInCheckState.SignedIn && check.picture !== null) {
       writeProofShot(deps.dataDir, projectId, Buffer.from(check.picture, 'base64'));
@@ -2900,24 +2977,30 @@ export function startPictures(deps: PicturesDeps): Pictures {
           where: CommandRunPlace.Folder,
           problem: null,
           output: '',
+          step: null,
+          sha: verdict.sha,
         });
-    } else if (
-      candidate === null &&
-      check.state === SignInCheckState.Failed &&
-      check.route !== null
-    )
-      deps.signIn.ran?.(projectId, AppCommandIntent.SignIn, project.devLoginCommand, {
-        ok: false,
-        where: CommandRunPlace.Folder,
-        problem: check.problem,
-        output: '',
-      });
+    }
     if (candidate !== null) {
       if (check.state !== SignInCheckState.SignedIn) forgetStorageState(deps.dataDir, projectId);
       return check;
     }
-    // A check stopped by a newer one, or by shutdown, says nothing of the project's sign-in.
-    if (!signal.aborted) await settleCheck(projectId, check, signal);
+    // A check stopped by a newer one, or by shutdown, says nothing of the project's sign-in. What is counted
+    // and announced is the dev login's: a page that failed after it signed in leaves the login working. The
+    // problem kept is the unmasked one, which the lane's closed sentences read.
+    if (!signal.aborted) {
+      const loginWorked =
+        check.state === SignInCheckState.Failed &&
+        verdict.failed !== null &&
+        !failsSignIn(verdict.failed);
+      await settleCheck(
+        projectId,
+        loginWorked
+          ? { ...check, state: SignInCheckState.SignedIn, problem: null, exitCode: 0, output: '' }
+          : { ...check, problem: outcome.raw ?? check.problem },
+        signal,
+      );
+    }
     return check;
   }
 

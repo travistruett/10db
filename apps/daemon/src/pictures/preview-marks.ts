@@ -83,7 +83,10 @@ export function routeLoad(route: string, all: readonly RouteShot[]): RouteLoad |
   const down = shots.find((s) => s.outcome === ShotOutcome.NoAnswer);
   if (down) return { route, ...down };
   const broken = shots.find(
-    (s) => s.outcome === ShotOutcome.Overlay || s.outcome === ShotOutcome.Failed,
+    (s) =>
+      s.outcome === ShotOutcome.Overlay ||
+      s.outcome === ShotOutcome.Failed ||
+      s.outcome === ShotOutcome.NotFound,
   );
   if (broken) return { route, ...broken };
   const first = shots.find((s) => s.outcome === ShotOutcome.Clean) ?? shots[0];

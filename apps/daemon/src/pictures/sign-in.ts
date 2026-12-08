@@ -106,8 +106,16 @@ export interface SignInDeps {
   readonly ran?: CommandRecorder;
 }
 
-/** Where a sign-in stopped: before the command ran, in the command, or in the browser opening its address. */
-export const SignInStep = { Setup: 'setup', Command: 'command', Browser: 'browser' } as const;
+/**
+ * Where a sign-in stopped: before the command ran, in the command, in the command's address being on another
+ * app than this one (`origin`), or in the browser opening its address.
+ */
+export const SignInStep = {
+  Setup: 'setup',
+  Command: 'command',
+  Origin: 'origin',
+  Browser: 'browser',
+} as const;
 export type SignInStep = (typeof SignInStep)[keyof typeof SignInStep];
 
 export type SignInResult =
@@ -216,7 +224,7 @@ export async function runDevLogin(
   const elsewhere = url === null ? otherLoginOrigin(appUrl, printed) : null;
   if (url === null)
     return failed(
-      SignInStep.Command,
+      elsewhere === null ? SignInStep.Command : SignInStep.Origin,
       elsewhere === null
         ? `The dev login command printed no address on ${appUrl}`
         : `The dev login command printed an address on ${elsewhere}, not on ${appUrl}: it signs in to another app than this one`,
