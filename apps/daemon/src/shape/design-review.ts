@@ -67,9 +67,7 @@ export function designTargets(
     .flatMap((task) => {
       const routes = pageRoutesOf(areas, task.areas);
       const mine = mockups.filter((a) => a.key === task.taskKey);
-      const mockup =
-        mine.find((a) => a.approvedAt !== null) ??
-        [...mine].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+      const mockup = mine.findLast((a) => a.approvedAt !== null) ?? mine.at(-1);
       return routes.length === 0 || mockup === undefined ? [] : [{ task, mockup, routes }];
     });
 }
