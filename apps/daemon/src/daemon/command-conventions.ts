@@ -1,0 +1,52 @@
+import { z } from 'zod';
+import { packageManagerOf, type FolderFiles } from '../folders';
+import { parseRules } from '../trust';
+
+// The names a repository gives a project's three app commands: a make target, else a package.json script.
+// Nothing here reads a file or runs one. `down`, `dev` and `start` are never taken: `down` stops the
+// builder's own stack, and a dev server never returns.
+
+/** A project's commands for its app, by the setting each fills. */
+export interface AppCommands {
+  readonly appStartCommand: string | null;
+  readonly devLoginCommand: string | null;
+  readonly copyTeardownCommand: string | null;
+}
+
+const NAMES = {
+  appStartCommand: { targets: ['up', 'dev-up'], scripts: ['up', 'dev:up'] },
+  devLoginCommand: { targets: ['dev-login'], scripts: ['dev-login', 'dev:login'] },
+  copyTeardownCommand: { targets: ['copy-teardown'], scripts: ['copy-teardown', 'copy:teardown'] },
+} as const satisfies Record<
+  keyof AppCommands,
+  { readonly targets: readonly string[]; readonly scripts: readonly string[] }
+>;
+
+const PackageJson = z.looseObject({
+  scripts: z.record(z.string(), z.string()).optional(),
+  packageManager: z.string().optional(),
+});
+
+export function conventionalCommands(
+  files: Pick<FolderFiles, 'makefile' | 'packageJson' | 'lockfiles'>,
+): AppCommands {
+  const rules = parseRules(files.makefile ?? '');
+  const parsed = PackageJson.safeParse(files.packageJson);
+  const scripts = parsed.success ? (parsed.data.scripts ?? {}) : {};
+  const manager = packageManagerOf(
+    parsed.success ? parsed.data.packageManager : undefined,
+    files.lockfiles,
+  );
+  const named = (names: (typeof NAMES)[keyof AppCommands]): string | null => {
+    const target = names.targets.find((name) => rules.has(name));
+    if (target !== undefined) return `make ${target}`;
+    const script = names.scripts.find((name) => Object.hasOwn(scripts, name));
+    // Always `run`: `pnpm up` and `yarn up` are the managers' own upgrade commands.
+    return script === undefined ? null : `${manager} run ${script}`;
+  };
+  return {
+    appStartCommand: named(NAMES.appStartCommand),
+    devLoginCommand: named(NAMES.devLoginCommand),
+    copyTeardownCommand: named(NAMES.copyTeardownCommand),
+  };
+}

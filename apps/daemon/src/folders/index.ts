@@ -1,5 +1,6 @@
 export { modelJson, oneLine } from './area-naming';
-export { inspectFolder } from './inspect';
+export { inspectFolder, readFolderFiles } from './inspect';
+export { packageManagerOf, type FolderFiles } from './gate-candidates';
 export { NAMING_MS, proposeAreas, type AreaNamer, type NamedProject } from './propose-areas';
 export { proposeSetupAreas } from './workbench-setup';
 export { withGuessedLabels } from './guessed-labels';
