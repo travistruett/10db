@@ -439,6 +439,11 @@ describe('a pass opens in its own copy', () => {
     );
     await waitFor(() => copyOf(opened.pass.id).state === 'failed');
     expect(getBatch(h.store.db, opened.batch.id).state).toBe('CUTTING');
+    // One card names the step that failed and why.
+    const failedCards = () => h.cards().filter((card) => card.title.includes('Polish pages'));
+    expect(failedCards()).toHaveLength(1);
+    expect(failedCards()[0]?.title).toContain('the Copy step');
+    expect(failedCards()[0]?.body).toContain('git filters');
 
     await startAbandon(
       {
@@ -451,6 +456,7 @@ describe('a pass opens in its own copy', () => {
 
     expect(getPass(h.store.db, opened.pass.id)).toMatchObject({ state: 'ABANDONED' });
     expect(copyOf(opened.pass.id)).toMatchObject({ state: 'gone', folder: null });
+    expect(failedCards()).toHaveLength(0);
     expect(getBatch(h.store.db, opened.batch.id)).toMatchObject({
       state: 'ABANDONED',
       worktreePath: null,
