@@ -37,8 +37,11 @@
   answer that it is changed in `10db.json`.
 - **Settings › App Preview says where each command comes from**, and shows the file's read-only.
 - **The `setup` action runs in a pass's copy before its app**, under the gate's sandbox with the copy's id and
-  port, once per command in a daemon run. Its output is the copy's live log while it runs. A failure fails the
-  copy at its app step, and Try Again runs it again.
+  the port the app is then started on, once per command in a daemon run. It is its own Setup stage in the
+  Workbench while it runs, and its output is the copy's live log. A failure fails the copy at that step, and
+  Try Again runs the action again. Settings shows its last run beside the command.
+- **A failure of what the file names is not handed to a setup session**, which may not change the file. A
+  failing `app` command or `signIn` the file names fails the pass at its app step, with what it printed.
 - **10db proposes the file.** A GitHub project that delivers by pull request and has no `10db.json` gets one
   pull request adding it, naming the intent-named targets 10db detects (`make up`, `make dev-login`,
   `make copy-teardown`, package scripts). It is opened once per checkout, marked by a git note.
@@ -50,7 +53,8 @@
 
 This is the daemon's work, the same on a Claude plan, through Bedrock or an API key, and on a ChatGPT/Codex plan.
 
-**Designed, not built:** holding the agent until setup ends (`holdAgent`); the setup action in a lane's copy;
+**Designed, not built:** holding the agent until setup ends (`holdAgent`); the setup action in a lane's copy
+and in Test in a Copy;
 reading Conductor's settings; a block of ports; a line when a branch changes an action; Set Up Sign-In editing
 the file.
 

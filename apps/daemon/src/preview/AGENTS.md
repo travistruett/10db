@@ -15,6 +15,12 @@
   `preview-server` notice says "The preview stopped" with the output's tail and Restart Preview. Once the copy was
   ready nothing here writes a copy state. Words carry no command. It stops at a retry, a restart, `retiring` and
   shutdown; a started daemon runs `ensure` again for each ready pass. Shutdown calls `stopAll`, which ends every app and start it holds, not only a live pass's: an abandoned pass's app is not stopped by its row.
+- A `10db.json` in a pass app's start (`../project-file/AGENTS.md`): the port is picked and written before the
+  file's `setup` action, which runs once per command in a daemon run with the port the app then gets.
+  `setupAction(passId)` names the action running now, and `PassChanged` is emitted when it begins and ends.
+  Its failure answers `setupAction: true` with `stack` false. A failing copy app command the file names, or a
+  sign-in landing when the file names `signIn`, is also `stack` false: the pass fails at App with the output,
+  since a setup session may not change the file.
 - The hold (`startPreview`, `decisions/2026-11-11-10db-runs-the-preview-while-a-pass-is-open.md`): the project's
   `previewCommand` in Your folder at the project's app address, run only while a hold keeps it, for pictures taken
   outside a pass (`hold(projectId, say)`: up to 5 minutes past the last ask; it waits at most 60 s for the app and

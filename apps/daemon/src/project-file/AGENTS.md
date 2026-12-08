@@ -16,3 +16,10 @@ the file and records it on the project
 - Who uses the file beyond the overlay: `preview/pass-apps.ts` runs the `setup` action before a pass
   copy's app (`pictures/copy-setup-action.ts`), and `daemon/project-file-proposal.ts` opens the pull
   request that adds a missing file, from `daemon/command-conventions.ts`'s detection.
+- The `setup` action in a pass's copy: the pass's port is picked and stored first, so the action and the
+  app read one `PORT` and one `TENDB_APP_URL`. While it runs the pass's view names it
+  (`PassViewDto.copySetupAction`, from memory, announced by `PassChanged`), and the Workbench shows a
+  Setup stage. A failure fails the copy at `PassCopyStep.SetupAction`, and Try Again starts there, never
+  in a setup session. Its last run is kept like the other intents' (`AppCommandIntent.Setup`).
+- A setup session may not change what the file names, so a failing app command or sign-in the file names
+  fails the pass at its app step, with its output, and starts no setup session.

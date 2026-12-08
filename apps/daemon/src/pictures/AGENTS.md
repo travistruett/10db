@@ -104,8 +104,8 @@
   (empty, but set, in the builder's folder), and the command adapts. The file's `setup` action runs before a
   pass copy's app (`copy-setup-action.ts`, called by `preview/pass-apps.ts`), with the same variables. Each intent's last real run is an app setting per project
   (`command-runs.ts`: the command's hash, ok, when, copy or folder, the problem and masked output); a record for
-  other text reads as none. App start, a copy's start, a sign-in (ok only once the browser signed in) and a
-  teardown write it; a dev login not saved yet (sign-in setup's candidate) writes only its proof, so a failed
+  other text reads as none. App start, a copy's start, the file's setup action, a sign-in (ok only once the
+  browser signed in) and a teardown write it; a dev login not saved yet (sign-in setup's candidate) writes only its proof, so a failed
   candidate never hides the saved login's result. Settings › App Preview reads it through
   `GET /projects/:id/commands`. The signed-in picture
   of a check or a Test in a Copy is `browser/<project id>/proof.png`, 0600, outside `screens/`, which prunes.
