@@ -19,3 +19,4 @@ that fails, and say which as an `AppVerdict` (`packages/contracts/src/app-verdic
 - A dev login that only runs in a copy (`folderCommand` null, `SignInStep.Setup`) is no sign-in: nothing is noted.
 - `VerifyOutcome.raw` is the failing step's unmasked words, for this daemon's own records; the verdict holds the
   masked ones, and only a masked text is cut.
+- A pass whose app's check is blocked (`passes.copy_verdict.failed` set) takes no pictures: `openSite` skips them with "Pictures blocked: <sentence>", and the Preview's sign-in answers signed out with that sentence for a `sign_in_*` step. A new verdict is followed on `pass.changed` (`followVerdict`): a pass after a blocked one asks the skipped pictures again (`askAgain`); a dev login failing in a copy counts once per check against the project's sign-in record ("In a copy: …", `isCopyRecord`) when the folder's own check last passed, and a passing check of the folder never clears it (`SignInWhere`).

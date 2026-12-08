@@ -10,8 +10,10 @@ export {
 export {
   createPassApps,
   type CopyLogSource,
+  type PassAdmitted,
   type PassApps,
   type PassAppUp,
+  type PassStart,
   type RunningPassApps,
 } from './pass-apps';
 export { maskedTail } from './log-tail';

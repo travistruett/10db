@@ -74,6 +74,22 @@ export type AppAnswerBody = z.infer<typeof AppAnswerBody>;
 export const AppSeenBody = z.object({ copyIds: z.array(CopyId).max(100) });
 export type AppSeenBody = z.infer<typeof AppSeenBody>;
 
+/** Why a pass's copy waits before its app starts. */
+export const PassCopyWaitKind = {
+  CutQueue: 'cut_queue',
+  Localhost: 'localhost',
+  Memory: 'memory',
+} as const;
+export type PassCopyWaitKind = ValueOf<typeof PassCopyWaitKind>;
+
+/** What a pass's copy waits for, since when, and the question the builder answers when it is memory. */
+export const PassCopyWait = z.object({
+  kind: z.enum(PassCopyWaitKind),
+  since: z.iso.datetime(),
+  ask: AppBudgetAsk.nullable(),
+});
+export type PassCopyWait = z.infer<typeof PassCopyWait>;
+
 export const AppResourcesDto = z.object({
   apps: z.array(RunningApp),
   inUseBytes: z.int(),

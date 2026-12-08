@@ -1,5 +1,6 @@
 import {
   AbandonStep,
+  AppVerdict,
   AreaRole,
   BatchState,
   CloseStep,
@@ -8,6 +9,7 @@ import {
   NotFoundError,
   OPEN_PASS_STATES,
   PassCopyState,
+  PassCopyWait,
   PassState,
   passHeldAreas,
   passHoldsTasks,
@@ -124,6 +126,18 @@ function readTried(row: PassRow): string[] {
   return parsed.success ? parsed.data : [];
 }
 
+/** `copy_verdict` is JSON on disk, a boundary: a damaged one reads as none rather than failing every reader. */
+function readVerdict(row: PassRow): AppVerdict | null {
+  const parsed = AppVerdict.nullable().safeParse(row.copyVerdict);
+  return parsed.success ? parsed.data : null;
+}
+
+/** `copy_wait` is JSON on disk, a boundary: a damaged one reads as none. */
+function readWait(row: PassRow): PassCopyWait | null {
+  const parsed = PassCopyWait.nullable().safeParse(row.copyWait);
+  return parsed.success ? parsed.data : null;
+}
+
 /** Selects passes joined to their batch's folder; add `where` and `orderBy`, then map `toPassDto`. */
 function selectPasses(db: DbReader) {
   return db
@@ -159,6 +173,9 @@ export function toPassDto({ pass: row, folder, recentReadyMs }: PassJoin): PassD
       startedAt: row.copyStartedAt,
       dependencies: row.copyDependencies,
       usualReadyMs: usualReadyMs(recentReadyMs),
+      verdict: readVerdict(row),
+      phaseAt: row.copyPhaseAt,
+      wait: readWait(row),
     },
     openedAt: row.openedAt,
     createdAt: row.createdAt,
@@ -283,6 +300,7 @@ export function insertPass(
       copyEverReady: false,
       // A copy made from the open starts the clock its start-to-ready time is read from.
       copyStartedAt: input.copyState === PassCopyState.Making ? ctx.now : null,
+      copyPhaseAt: ctx.now,
       teardownCommand: input.teardownCommand,
       teardownSha: input.teardownSha,
       openedAt: ctx.now,
@@ -952,6 +970,10 @@ export interface PassCopyPatch {
   readonly tail?: string | null;
   readonly appPort?: number | null;
   readonly appUrl?: AppUrl | null;
+  /** What the app's check found; null clears it. */
+  readonly verdict?: AppVerdict | null;
+  /** What the copy waits for; null clears it. */
+  readonly wait?: PassCopyWait | null;
   readonly teardownCommand?: string | null;
   readonly teardownSha?: string | null;
   readonly dependencies?: PassCopyDependencies | null;
@@ -974,6 +996,7 @@ export function patchPassCopy(w: WriteContext, passId: PassId, patch: PassCopyPa
       .where(eq(schema.passes.id, passId))
       .get();
     set.copyState = patch.state;
+    if (was?.state !== patch.state) set.copyPhaseAt = w.now;
     // A making that begins again starts the clock the project's usual time is read from. A start that
     // waits on the builder (a failure, Allow Localhost) or runs the one-time setup stops it, so its time
     // never enters the usual one.
@@ -995,6 +1018,8 @@ export function patchPassCopy(w: WriteContext, passId: PassId, patch: PassCopyPa
   if (patch.tail !== undefined) set.copyTail = patch.tail;
   if (patch.appPort !== undefined) set.appPort = patch.appPort;
   if (patch.appUrl !== undefined) set.appUrl = patch.appUrl;
+  if (patch.verdict !== undefined) set.copyVerdict = patch.verdict;
+  if (patch.wait !== undefined) set.copyWait = patch.wait;
   if (patch.teardownCommand !== undefined) set.teardownCommand = patch.teardownCommand;
   if (patch.teardownSha !== undefined) set.teardownSha = patch.teardownSha;
   const changed = w.tx

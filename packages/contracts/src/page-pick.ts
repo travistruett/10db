@@ -106,7 +106,13 @@ export type PreviewShowComposer = z.infer<typeof PreviewShowComposer>;
  * is kept for, whose own state file and cookie store the Preview window then uses; null for the project's own.
  */
 export const PreviewSignInDto = z.discriminatedUnion('ok', [
-  z.strictObject({ ok: z.literal(true), signedIn: z.boolean(), copyId: CopyId.nullable() }),
+  z.strictObject({
+    ok: z.literal(true),
+    signedIn: z.boolean(),
+    copyId: CopyId.nullable(),
+    /** Why the window opens signed out when the pass's dev login failed its check; null otherwise. */
+    signedOutBecause: z.string().nullable(),
+  }),
   z.strictObject({ ok: z.literal(false), problem: z.string() }),
 ]);
 export type PreviewSignInDto = z.infer<typeof PreviewSignInDto>;
