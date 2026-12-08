@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  clipText,
   ConflictError,
   ConversationItemAuthor,
   ConversationItemKind,
@@ -10,7 +11,9 @@ import {
   LinearPostState,
   LinearTransition,
   LinearWithheldPattern,
+  noticeText,
   TaskStatus,
+  ToolCallStatus,
   type LinearLinkResult,
   type AccountId,
   type ConversationId,
@@ -95,9 +98,11 @@ import { nothingToReport } from './reporter-needs';
 import {
   accountRunStart,
   checkSaysSignedOut,
+  linearCalls,
   reachOutcome,
   reportingAccount,
 } from './reporter-reach';
+import { NOTHING_GIVEN, unrecordedReason } from './unrecorded-reason';
 import {
   appliedLabels,
   appliedStatuses,
@@ -366,6 +371,29 @@ interface UploadingPost {
   readonly setStatus: readonly LinearCall[];
 }
 
+/** The second ask of a turn that left updates open: not made, waiting for its timer, or in the conversation. */
+const FollowUp = { None: 'none', Pending: 'pending', Sent: 'sent' } as const;
+type FollowUp = (typeof FollowUp)[keyof typeof FollowUp];
+
+/** The most of a session's or a tool's error that a row or the log keeps. */
+const ERROR_CHARS = 200;
+const SESSION_ERROR = 'the session ended in error';
+const SESSION_CLOSED = 'The session closed before the agent finished';
+
+const clipError = (text: string): string => clipText(text.replace(/\s+/g, ' ').trim(), ERROR_CHARS);
+
+/** The second ask: what is still owed, and how to finish it. A run 10db writes for names no comment ids. */
+const followUpText = (ids: readonly LinearPostId[], direct: boolean): string =>
+  [
+    `These updates are still owed: ${ids.join(', ')}.`,
+    `Call mcp__10db__report_linear_post again for each, then make every call in its \`next\` with exactly those arguments. If a tool isn't in your list, search for it by its full name first.`,
+    ...(direct
+      ? []
+      : [
+          `End with one line for each comment you wrote: \`<post id>: <comment id>\`, or \`<post id>: failed: <what Linear said>\`.`,
+        ]),
+  ].join(' ');
+
 /** One run, from its trigger to its settle. */
 interface Flight {
   readonly taskId: TaskId;
@@ -419,6 +447,11 @@ interface Flight {
   /** The error that stopped the run, when it is known; the rows fail with it. */
   error: string | null;
   guard: ReporterRun | null;
+  /** Per owed update, why 10db took no comment from its last `report_linear_post`, in the builder's words. */
+  readonly reportRefusals: Map<LinearPostId, string>;
+  /** The calls the guard refused this run, oldest first. */
+  readonly guardRefusals: { readonly tool: string; readonly reason: string }[];
+  followUp: FollowUp;
   /** The conversation was seen in a turn state, so a later departure from it is the run's end. */
   busySeen: boolean;
   settled: boolean;
@@ -552,7 +585,7 @@ export function createLinearReporter(
       : found;
   };
 
-  const fail = (owed: readonly LinearPostDto[], error: string): void => {
+  const fail = (owed: readonly LinearPostDto[], why: (row: LinearPostDto) => string): void => {
     const rows = withoutChecks(owed);
     if (rows.length === 0) return;
     const now = clock.now().getTime();
@@ -562,7 +595,7 @@ export function createLinearReporter(
         failLinearPosts(
           ctx,
           [row.id],
-          error,
+          why(row),
           new Date(now + backoffMs(row.tries)).toISOString(),
           maxTriesOf(row.event),
         );
@@ -590,9 +623,10 @@ export function createLinearReporter(
         // Its due rows fail with the error and back off, and the task is armed again.
         try {
           const now = clock.now().getTime();
+          const why = error instanceof Error ? error.message : String(error);
           fail(
             pendingLinearPosts(state.db, { taskId }).filter((p) => dueAtMs(p) <= now),
-            error instanceof Error ? error.message : String(error),
+            () => why,
           );
         } catch (failure) {
           log.error({ err: failure, taskId }, 'the Linear reporter could not fail its rows');
@@ -724,6 +758,18 @@ export function createLinearReporter(
     return on;
   };
 
+  /** Puts a line in the run's conversation for its session to take. */
+  const say = (conversationId: ConversationId, text: string): void => {
+    state.write((ctx) => {
+      insertItem(ctx, conversationId, {
+        author: ConversationItemAuthor.Builder,
+        kind: ConversationItemKind.Message,
+        body: { text },
+      });
+    });
+    engine.queued(conversationId);
+  };
+
   const trigger = (
     taskId: TaskId,
     projectId: ProjectId,
@@ -758,6 +804,9 @@ export function createLinearReporter(
       afterSeq: lastItems(state.db, conversationId, 1)[0]?.seq ?? -1,
       error: null,
       guard: null,
+      reportRefusals: new Map(),
+      guardRefusals: [],
+      followUp: FollowUp.None,
       busySeen: false,
       settled: false,
       deadline: null,
@@ -772,21 +821,14 @@ export function createLinearReporter(
     );
     try {
       engine.unretire(conversationId);
-      state.write((ctx) => {
-        insertItem(ctx, conversationId, {
-          author: ConversationItemAuthor.Builder,
-          kind: ConversationItemKind.Message,
-          body: {
-            text:
-              snapshot === null
-                ? REPORTER_STARTER
-                : snapshot.match === null
-                  ? SNAPSHOT_STARTER
-                  : MATCH_STARTER,
-          },
-        });
-      });
-      engine.queued(conversationId);
+      say(
+        conversationId,
+        snapshot === null
+          ? REPORTER_STARTER
+          : snapshot.match === null
+            ? SNAPSHOT_STARTER
+            : MATCH_STARTER,
+      );
     } catch (error) {
       settle(flight, error instanceof Error ? error.message : String(error));
     }
@@ -1011,34 +1053,38 @@ export function createLinearReporter(
     return { runCalls, earlierCalls };
   };
 
+  /** Whether the run's calls and the account's check say it reached Linear (`reachOutcome`). */
+  const reachOf = (flight: Flight & { accountId: AccountId; guard: ReporterRun }) =>
+    reachOutcome({
+      reachedLinear: flight.reachedLinear,
+      linearPrefixes: flight.guard.linearPrefixes,
+      signIn: flight.signIn,
+      ...callsOf(flight),
+    });
+
   /**
    * Settles rows a begun run left open without recording them: held for a sign-in only on evidence that the
-   * account's Linear needs one (`reachOutcome`), failed with `reason` when the run reached Linear, and failed with
+   * account's Linear needs one (`reachOutcome`), failed with `why` when the run reached Linear, and failed with
    * why it isn't a sign-in when the account's Linear works but the run never called it. That last one never takes
    * the account as signed out, so the other tasks on it still run.
    */
   const settleUnreported = (
     flight: Flight & { accountId: AccountId; guard: ReporterRun },
     rows: readonly LinearPostDto[],
-    reason: string,
+    why: (row: LinearPostDto) => string,
   ): void => {
-    const reach = reachOutcome({
-      reachedLinear: flight.reachedLinear,
-      linearPrefixes: flight.guard.linearPrefixes,
-      signIn: flight.signIn,
-      ...callsOf(flight),
-    });
+    const reach = reachOf(flight);
     switch (reach.kind) {
       case 'sign_in':
         hold(rows, heldAfter(flight, flight.accountId));
         return;
       case 'retry': {
-        const why = noLinearCall(getAccount(state.db, flight.accountId).label, reach.evidence);
-        fail(rows, why);
+        const none = noLinearCall(getAccount(state.db, flight.accountId).label, reach.evidence);
+        fail(rows, () => none);
         return;
       }
       case 'reached':
-        fail(rows, reason);
+        fail(rows, why);
         return;
     }
   };
@@ -1046,6 +1092,136 @@ export function createLinearReporter(
   /** The run's session began: it has an account and a guard. */
   const begun = (flight: Flight): flight is Flight & { accountId: AccountId; guard: ReporterRun } =>
     flight.guard !== null && flight.accountId !== null;
+
+  /** The updates the run still owes: its own, still pending, with no comment let out. */
+  const openRows = (flight: Flight): LinearPostDto[] => {
+    // What the session took; when it never got that far, what was due when the run was triggered.
+    const owned = flight.taken.size > 0 ? flight.taken : flight.due;
+    return pendingLinearPosts(state.db, { taskId: flight.taskId }).filter(
+      (p) => owned.has(p.id) && !flight.written.has(p.id),
+    );
+  };
+
+  /** Why each update a begun run left open was not recorded, from what the run saw happen. */
+  const whyLeftOpen = (
+    flight: Flight & { guard: ReporterRun },
+  ): ((row: LinearPostDto) => string) => {
+    const refused = flight.guardRefusals.findLast((r) => r.tool.endsWith('save_comment'));
+    const failed = linearCalls(ownCalls(flight), flight.guard.linearPrefixes).findLast(
+      (call) => call.status === ToolCallStatus.Failed,
+    );
+    return (row) =>
+      flight.error ??
+      unrecordedReason({
+        // A comment whose pictures are still uploading is one 10db holds and the agent has not sent.
+        staged: flight.uploads.has(row.id) || flight.guard.comments.get(row.id)?.written === false,
+        commentRefusal: refused?.reason ?? null,
+        reportRefusal: flight.reportRefusals.get(row.id) ?? null,
+        failedCall:
+          failed === undefined
+            ? null
+            : { tool: failed.tool, error: failed.error ?? failed.resultTail ?? '' },
+      });
+  };
+
+  /** How a run whose session ended in error reads: with what the session said, when it said anything. */
+  const sessionError = (flight: Flight): string => {
+    try {
+      const notice = listItems(state.db, flight.conversationId, { afterSeq: flight.afterSeq })
+        .filter((item) => item.kind === ConversationItemKind.Notice)
+        .at(-1);
+      if (notice === undefined) return SESSION_ERROR;
+      const said = noticeText(parseItemBody(ConversationItemKind.Notice, notice.body));
+      return `${SESSION_ERROR}: ${clipError(said)}`;
+    } catch (error) {
+      log.warn({ err: error, taskId: flight.taskId }, "a reporter session's error was not read");
+      return SESSION_ERROR;
+    }
+  };
+
+  /**
+   * Leaves in the log what a run that did not record every update did: its calls by name, status and error. No
+   * arguments, comment bodies or results, which carry the issue's own text.
+   */
+  const logUnrecorded = (
+    flight: Flight,
+    how: string,
+    posts: readonly { readonly id: LinearPostId; readonly why: string | null }[],
+  ): void => {
+    try {
+      log.warn(
+        {
+          taskId: flight.taskId,
+          sessionId: flight.sessionId,
+          accountId: flight.accountId ?? flight.runAccountId,
+          how,
+          posts,
+          refusals: flight.guardRefusals,
+          reportRefusals: Object.fromEntries(flight.reportRefusals),
+          calls: ownCalls(flight).map((call) => ({
+            tool: call.kind === 'mcp' ? `${call.server}.${call.tool}` : call.harnessTool,
+            status: call.status,
+            error:
+              call.status === ToolCallStatus.Failed && call.kind === 'mcp'
+                ? clipError(call.error ?? call.resultTail ?? '')
+                : call.refusal === null
+                  ? null
+                  : clipError(call.refusal),
+          })),
+        },
+        'a reporter run ended without recording',
+      );
+    } catch (error) {
+      log.error({ err: error, taskId: flight.taskId }, 'an unrecorded reporter run was not logged');
+    }
+  };
+
+  /**
+   * A completed turn that left updates open is asked for them once more in the same session, before any try is
+   * spent; a row is recorded before its comment goes out, so asking again can't write one twice. Not asked when
+   * the account looks signed out of Linear, where the rows are held instead. Answers whether it will ask.
+   */
+  const askAgain = (flight: Flight): boolean => {
+    if (stopped || flight.settled || flight.snapshot !== null) return false;
+    if (flight.followUp !== FollowUp.None || !begun(flight)) return false;
+    try {
+      const open = openRows(flight);
+      if (open.length === 0 || saidSignedOut(flight)) return false;
+      if (!flight.guard.direct && reachOf(flight).kind === 'sign_in') return false;
+      const why = whyLeftOpen(flight);
+      logUnrecorded(
+        flight,
+        'asked again',
+        open.map((row) => ({ id: row.id, why: why(row) })),
+      );
+    } catch (error) {
+      log.error({ err: error, taskId: flight.taskId }, 'a reporter run could not be asked again');
+      return false;
+    }
+    flight.followUp = FollowUp.Pending;
+    // Off the engine's effect chain, as a settle's retire is.
+    const after = clock.setTimeout(() => {
+      afters.delete(after);
+      if (flight.settled || stopped) return;
+      try {
+        const ids = openRows(flight).map((row) => row.id);
+        if (ids.length === 0) {
+          settle(flight, NOTHING_GIVEN, true);
+          return;
+        }
+        flight.followUp = FollowUp.Sent;
+        // The engine may replace the session to take the message (its credentials are about to expire): leaving
+        // the finished turn's session is not the run's end.
+        flight.busySeen = false;
+        say(flight.conversationId, followUpText(ids, flight.guard.direct));
+      } catch (error) {
+        log.warn({ err: error, taskId: flight.taskId }, 'a reporter run could not be asked again');
+        settle(flight, NOTHING_GIVEN, true);
+      }
+    }, 0);
+    afters.add(after);
+    return true;
+  };
 
   const settleRows = (flight: Flight, reason: string, complete: boolean): void => {
     try {
@@ -1065,19 +1241,27 @@ export function createLinearReporter(
       );
     }
     try {
-      // What the session took; when it never got that far, what was due when the run was triggered.
-      const owned = flight.taken.size > 0 ? flight.taken : flight.due;
-      const open = pendingLinearPosts(state.db, { taskId: flight.taskId }).filter(
-        (p) => owned.has(p.id) && !flight.written.has(p.id),
-      );
+      const open = openRows(flight);
+      // A completed turn says why for each update it left; any other end says how the run ended.
+      const why = complete && begun(flight) ? whyLeftOpen(flight) : () => flight.error ?? reason;
       // A completed turn that left rows open is held only on evidence of a missing sign-in: the agent said Linear
       // asked it to sign in, or `reachOutcome` finds it. A run 10db writes for makes no Linear call of its own, so
       // it shows nothing about the sign-in. A run that left no row open (it recorded them all) shows nothing
       // about the account either.
       if (complete && open.length > 0 && begun(flight) && !flight.guard.direct) {
         if (saidSignedOut(flight)) hold(open, heldAfter(flight, flight.accountId));
-        else settleUnreported(flight, open, flight.error ?? reason);
-      } else fail(open, flight.error ?? reason);
+        else settleUnreported(flight, open, why);
+      } else fail(open, why);
+      if (open.length > 0) {
+        const ids = new Set(open.map((row) => row.id));
+        logUnrecorded(
+          flight,
+          complete ? 'completed' : reason,
+          listLinearPosts(state.db, flight.taskId)
+            .filter((row) => ids.has(row.id))
+            .map((row) => ({ id: row.id, why: row.lastError })),
+        );
+      }
       settleChecks(flight);
       refreshCard(flight.projectId);
     } catch (error) {
@@ -1145,6 +1329,20 @@ export function createLinearReporter(
   };
 
   /**
+   * A `report_linear_post` 10db takes nothing from: the error tells the agent what to give, and `plain` is kept
+   * to tell the builder if the update is left open.
+   */
+  const refusedReport = (
+    flight: Flight,
+    postId: LinearPostId,
+    plain: string,
+    message: string,
+  ): InvalidError => {
+    flight.reportRefusals.set(postId, plain);
+    return new InvalidError(message);
+  };
+
+  /**
    * The status an owed update moves the issue to, picked by 10db from what the session read of the issue's
    * statuses, and allowed for the run's `save_issue`; null when it moves none. An update with a default move
    * and no steering note needs the statuses, so a session that skips the reads can't skip the move.
@@ -1182,7 +1380,13 @@ export function createLinearReporter(
     // An update older than one the run already took that could move the issue is behind it: moving for it
     // would go back.
     if (flight.runPickAt !== null && post.createdAt < flight.runPickAt) return null;
-    if (read === undefined) throw new InvalidError(STATUS_NEEDED);
+    if (read === undefined)
+      throw refusedReport(
+        flight,
+        post.id,
+        "it did not say which statuses the issue's team has",
+        STATUS_NEEDED,
+      );
     if (landing) {
       // Done only when the issue's whole chain landed verified; anything short of that is review.
       step = loopLandedStep({
@@ -1195,13 +1399,21 @@ export function createLinearReporter(
     const check = isCheck(post);
     // A check adds its step's label only to an issue that lacks it, so it needs the labels the issue has.
     if (check && step?.label != null && read.labels === undefined)
-      throw new InvalidError(LABELS_NEEDED);
+      throw refusedReport(
+        flight,
+        post.id,
+        'it did not say which labels the issue has',
+        LABELS_NEEDED,
+      );
     const lower = read.current.toLowerCase();
     const current =
       read.statuses.find((s) => s.name === read.current) ??
       read.statuses.find((s) => s.name.toLowerCase() === lower);
     if (current === undefined)
-      throw new InvalidError(
+      throw refusedReport(
+        flight,
+        post.id,
+        "the issue status it gave is not one of its team's statuses",
         "status.current is not one of status.statuses. Give the issue's status name from get_issue and every status of its team from list_issue_statuses.",
       );
     const linked = linearLinkOf(state.db, flight.taskId);
@@ -1411,10 +1623,14 @@ export function createLinearReporter(
         bySession.set(input.sessionId, flight);
         return { posts: [], run: guard };
       }
+      // A second session of the run replaced the first to take the second ask: it answers from the same guard, so
+      // the comments 10db built and the statuses it picked still hold.
+      const earlier = flight.guard;
       const now = clock.now().getTime();
-      const posts = pendingLinearPosts(state.db, { taskId: flight.taskId }).filter(
-        (p) => dueAtMs(p) <= now,
-      );
+      const posts =
+        earlier === null
+          ? pendingLinearPosts(state.db, { taskId: flight.taskId }).filter((p) => dueAtMs(p) <= now)
+          : openRows(flight);
       if (posts.length === 0) throw new ConflictError('No Linear update is owed any more.');
       state.write((ctx) => {
         takeLinearPosts(
@@ -1423,23 +1639,28 @@ export function createLinearReporter(
           input.sessionId,
         );
       });
-      const guard: ReporterRun = {
-        readOnly: false,
-        match: null,
-        linearPrefixes: input.linearPrefixes,
-        link,
-        direct: input.writer !== null,
-        comments: new Map(),
-        noteSteers: reporterSettings(state.db, flight.projectId).note.trim() !== '',
-        loop: isLoopTask(state.db, flight.taskId),
-        uploads: new Map(),
-        pickedStatuses: new Set(),
-        pickedLabels: new Set(),
-      };
+      const guard: ReporterRun =
+        earlier === null
+          ? {
+              readOnly: false,
+              match: null,
+              linearPrefixes: input.linearPrefixes,
+              link,
+              direct: input.writer !== null,
+              comments: new Map(),
+              noteSteers: reporterSettings(state.db, flight.projectId).note.trim() !== '',
+              loop: isLoopTask(state.db, flight.taskId),
+              uploads: new Map(),
+              pickedStatuses: new Set(),
+              pickedLabels: new Set(),
+            }
+          : { ...earlier, linearPrefixes: input.linearPrefixes, direct: input.writer !== null };
+      if (flight.sessionId !== null) bySession.delete(flight.sessionId);
       flight.sessionId = input.sessionId;
       flight.accountId = input.accountId;
       flight.writer = input.writer;
-      flight.taken = new Set(posts.map((p) => p.id));
+      // The rows the run already recorded stay its own: its settle reads them.
+      flight.taken = new Set([...flight.taken, ...posts.map((p) => p.id)]);
       flight.guard = guard;
       bySession.set(input.sessionId, flight);
       return { posts, run: guard };
@@ -1457,13 +1678,14 @@ export function createLinearReporter(
     turnEnded(conv, end) {
       const flight = byConversation.get(conv.id);
       if (flight === undefined) return;
+      if (end.how === 'complete' && askAgain(flight)) return;
       settle(
         flight,
         end.how === 'failed'
-          ? 'the session ended in error'
+          ? sessionError(flight)
           : end.how === 'stopped'
             ? 'the session was stopped'
-            : 'the session ended without recording',
+            : NOTHING_GIVEN,
         end.how === 'complete',
       );
     },
@@ -1482,8 +1704,10 @@ export function createLinearReporter(
         to === ConversationState.PausedAccount
           ? 'the account is paused for its usage limit'
           : to === ConversationState.EndedError
-            ? 'the session ended in error'
-            : 'the session ended without recording',
+            ? sessionError(flight)
+            : SESSION_CLOSED,
+        // A session that closes before the second ask goes in leaves what its completed turn left.
+        flight.followUp === FollowUp.Pending,
       );
     },
 
@@ -1499,6 +1723,7 @@ export function createLinearReporter(
       );
       if (post === undefined || flight.written.has(post.id))
         throw new ConflictError('That update is already recorded; nothing more is written for it.');
+      flight.reportRefusals.delete(post.id);
       // The update's pictures are on their way: this call is the step after an upload request.
       const uploading = flight.uploads.get(post.id);
       if (uploading !== undefined) {
@@ -1507,9 +1732,17 @@ export function createLinearReporter(
       }
       const nothing = input.nothingToReport === true;
       if (nothing === (input.body !== undefined))
-        throw new InvalidError('Give the comment body, or nothingToReport true, and not both.');
+        throw refusedReport(
+          flight,
+          post.id,
+          'it has to give a comment or say there is nothing to report, one of the two',
+          'Give the comment body, or nothingToReport true, and not both.',
+        );
       if (isCheck(post) && !nothing)
-        throw new InvalidError(
+        throw refusedReport(
+          flight,
+          post.id,
+          'it sent a comment for a daily check, which writes none',
           'A reconcile update writes no comment: give its post id, nothingToReport true and status.',
         );
       const issueId = guard.link.issueId;
@@ -1542,7 +1775,10 @@ export function createLinearReporter(
       }
       const body = cleanBody(input.body);
       if (body.length < MIN_BODY_CHARS)
-        throw new InvalidError(
+        throw refusedReport(
+          flight,
+          post.id,
+          'what it wrote was too short to be a comment',
           `The comment is ${String(body.length)} characters; write what the update says (at least ${String(MIN_BODY_CHARS)}), or report nothingToReport.`,
         );
       const secret = secretIn(body);
@@ -1711,6 +1947,8 @@ export function createLinearReporter(
           return { decision: 'deny', reason: 'This run has read as much as it may.' };
       }
       const judged = judgeReporterCall(flight.guard, { toolName: req.toolName, input: req.input });
+      if (judged.verdict.decision === 'deny')
+        flight.guardRefusals.push({ tool: req.toolName, reason: judged.verdict.reason });
       const withheld = judged.withheld;
       if (withheld !== undefined) {
         // Only the post whose comment carried the secret is withheld; the run's other rows go on.

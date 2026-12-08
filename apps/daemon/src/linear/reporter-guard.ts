@@ -39,6 +39,11 @@ const SNAPSHOT_READS: ReadonlySet<string> = new Set(['get_issue', 'list_comments
 /** The only Linear tools a match run calls: it searches the team's issues and reads a candidate. */
 const MATCH_READS: ReadonlySet<string> = new Set(['list_issues', 'get_issue', 'list_teams']);
 
+/** How the refusal of a write begins; what follows says which part of the call is wrong. */
+export const REFUSED_CALL = 'This call is refused: ';
+/** The refusal of a `save_comment` whose body is not the text 10db built. */
+export const COMMENT_NOT_BUILT = 'body is not a comment 10db built.';
+
 /** The comment 10db built for one owed update: the text `save_comment` must carry, and whether it went out. */
 export interface StagedComment {
   readonly text: string;
@@ -135,7 +140,7 @@ function judgeWrite(
   input: Record<string, unknown>,
 ): { readonly refusal: string } | WriteJudged {
   const refuse = (why: string): { readonly refusal: string } => ({
-    refusal: `This call is refused: ${why}`,
+    refusal: `${REFUSED_CALL}${why}`,
   });
   if (run.link === null) return refuse('this run has no linked issue to write to.');
   const link = run.link;
@@ -190,7 +195,7 @@ function judgeWrite(
       const built = [...run.comments].filter(([, comment]) => comment.text === body);
       if (built.length === 0)
         return refuse(
-          'body is not a comment 10db built. Call report_linear_post with the post id and your comment body, then pass the arguments it returns to save_comment unchanged.',
+          `${COMMENT_NOT_BUILT} Call report_linear_post with the post id and your comment body, then pass the arguments it returns to save_comment unchanged.`,
         );
       const staged = built.find(([, comment]) => !comment.written);
       if (staged === undefined)
