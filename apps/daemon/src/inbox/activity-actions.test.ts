@@ -44,6 +44,7 @@ function setup(restoreWorktree: () => Promise<void> = () => Promise.resolve()) {
     moves: {
       moveProject: (projectId, accountId) => moves.push({ projectId, accountId }),
       forgetClaimDeadlock: () => undefined,
+      cancelSignInRepair: () => Promise.resolve(),
       restoreWorktree,
     },
   });
