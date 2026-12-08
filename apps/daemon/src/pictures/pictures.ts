@@ -123,7 +123,7 @@ import {
   writePicture,
   type ScreenToKeep,
 } from './picture-files';
-import { writeProofShot } from './command-runs';
+import { writeProofShot, type CommandRecorder } from './command-runs';
 import { runCopyApp } from './copy-app';
 import { createCopyPreview } from './copy-preview';
 import { devUiOrigins } from '../screens';
@@ -458,6 +458,9 @@ const HOLDING: readonly PassState[] = [PassState.Abandoning];
 
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+
+/** The recorder of a run that is not the project's: a dev login not saved yet. */
+const noRecord: CommandRecorder = () => undefined;
 
 /** Builds the service and follows the bus; start-up's catch-up runs before it returns. */
 export function startPictures(deps: PicturesDeps): Pictures {
@@ -1471,7 +1474,13 @@ export function startPictures(deps: PicturesDeps): Pictures {
       );
       return null;
     }
-    const result = await signIn({ ...deps.signIn, camera: deps.camera }, project, signal, site);
+    // A command not saved yet leaves no last result: a failed run of it would hide the saved one's.
+    const result = await signIn(
+      { ...deps.signIn, camera: deps.camera, ...(record ? {} : { ran: noRecord }) },
+      project,
+      signal,
+      site,
+    );
     // A login stopped with its capture says nothing of the project's sign-in.
     if (stopped()) return null;
     if (!record) return result;
@@ -2710,8 +2719,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
 
   /**
    * The check of the project's saved dev login, or of `candidate` in its place. A candidate's check is
-   * never the project's sign-in: it is not recorded or announced, and a candidate that did not sign in
-   * keeps no storage state.
+   * never the project's sign-in: it is not announced, a candidate that did not sign in keeps no storage
+   * state, and only its proof is noted as a last result, so a failed one never hides the saved login's.
    */
   async function performCheck(
     projectId: ProjectId,
@@ -2744,9 +2753,20 @@ export function startPictures(deps: PicturesDeps): Pictures {
       route: firstRoutedPage(project),
     });
     // Settings shows the page that proved the sign-in; one sent away from it proved nothing.
-    if (check.state === SignInCheckState.SignedIn && check.picture !== null)
+    if (check.state === SignInCheckState.SignedIn && check.picture !== null) {
       writeProofShot(deps.dataDir, projectId, Buffer.from(check.picture, 'base64'));
-    else if (check.state === SignInCheckState.Failed && check.route !== null)
+      if (candidate !== null)
+        deps.signIn.ran?.(projectId, AppCommandIntent.SignIn, candidate, {
+          ok: true,
+          where: CommandRunPlace.Folder,
+          problem: null,
+          output: '',
+        });
+    } else if (
+      candidate === null &&
+      check.state === SignInCheckState.Failed &&
+      check.route !== null
+    )
       deps.signIn.ran?.(projectId, AppCommandIntent.SignIn, project.devLoginCommand, {
         ok: false,
         where: CommandRunPlace.Folder,
@@ -2762,7 +2782,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     return check;
   }
 
-  /** Checks a dev login command not saved yet, as the saved one is checked; nothing is recorded of it. */
+  /** Checks a dev login command not saved yet, as the saved one is checked; only its proof is noted. */
   async function checkDevLogin(projectId: ProjectId, command: string): Promise<SignInCheckDto> {
     whileRunning();
     const abort = new AbortController();
