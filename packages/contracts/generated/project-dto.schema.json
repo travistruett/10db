@@ -354,6 +354,16 @@
     "baseBranch": {
       "type": "string"
     },
+    "landingProtection": {
+      "default": "unknown",
+      "type": "string",
+      "enum": [
+        "merge_queue",
+        "up_to_date",
+        "none",
+        "unknown"
+      ]
+    },
     "landing": {
       "type": "string",
       "enum": [

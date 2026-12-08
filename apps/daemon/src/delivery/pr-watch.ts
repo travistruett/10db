@@ -8,6 +8,7 @@ import {
   type BatchDto,
   type BatchId,
   InvalidError,
+  LandingProtection,
   type LandingDetail,
   type ProjectId,
   type PullRequestStatusDto,
@@ -43,6 +44,7 @@ import {
   PrState,
   type PullRequestStatus,
   type RequiredChecks,
+  type WatchedCompare,
   type WatchedPullRequest,
 } from '../github';
 import { checksWithBaseFix, fileBaseFix, isBaseFix } from './base-ci-fix';
@@ -62,6 +64,9 @@ import {
 } from './ci-stop';
 import { ghCall, postIn, raiseIn, rewriteIn, withdrawIn, type DeliveryContext } from './context';
 import { clearGuardrailHold } from './guardrail-hold-card';
+import type { LineBranchCheck } from './landing-line';
+import { createLandingLineRound, landsItself } from './landing-line-round';
+import type { LandingProtections } from './landing-protection';
 import { recordLanding } from './landing-record';
 import { mergedAwaitingLanding, pullRequestLandingDetails, unlandedRuns } from './pr-landing';
 import {
@@ -186,6 +191,17 @@ export interface PullRequestLanding {
    * `catchUpCardWasOpen`: this round withdrew the card for a catch-up that stopped, so a merge is due.
    */
   retryMerge(batchId: BatchId, opts?: RetryMergeOptions): void;
+  /**
+   * Why the landing line must not move this pull request's branch now, or null when it is free: a
+   * catch-up or merge retry is running, a CI fix or resolve step works on it, or a merge 10db wrote
+   * is not yet pushed. Reads memory and the database only.
+   */
+  lineBusyNow(batchId: BatchId): string | null;
+  /**
+   * `lineBusyNow`, and whether the local branch holds a commit GitHub's head `head` lacks. Asked of
+   * the one pull request the line chose, right before it asks GitHub to update it.
+   */
+  lineBusy(batchId: BatchId, head: string, signal: AbortSignal): Promise<LineBranchCheck>;
 }
 
 const STATE_OF: Record<PrState, PullRequestState> = {
@@ -326,12 +342,18 @@ export function createPrWatch(input: {
    */
   readonly landing?: PullRequestLanding;
   /**
+   * How each base lands pull requests. With it, and `landing`, a base that requires up-to-date
+   * branches has its 10db pull requests moved onto it one at a time (`landing-line.ts`).
+   */
+  readonly landingLine?: Pick<LandingProtections, 'stored' | 'refreshDue' | 'setInLine'>;
+  /**
    * How long after its last check a clean pull request with auto-merge on and every required check
    * passed may stay open before 10db merges it itself. Defaults to ten minutes.
    */
   readonly stalledAutoMergeMs?: number;
 }): PrWatch {
-  const { ctx, clock, budget, afterRound, ciFix, startTask, endFixes, landing } = input;
+  const { ctx, clock, budget, afterRound, ciFix, startTask, endFixes, landing, landingLine } =
+    input;
   /**
    * Counts the work the watch has started that takes long enough for the shipper to push meanwhile (a
    * merge, a rerun, a job log download, a copy given up). A pull request read before such work is read
@@ -396,6 +418,35 @@ export function createPrWatch(input: {
       readonly checks: BaseChecks;
     }
   >();
+  const lineRound =
+    landing === undefined || landingLine === undefined
+      ? undefined
+      : createLandingLineRound({
+          ctx,
+          clock,
+          landing,
+          protections: landingLine,
+          baseIsRed: (repo, branch) =>
+            [...waitingOnBase.values()].some(
+              (entry) => entry.repo === repo && entry.branch === branch,
+            ),
+          isDown: ghDown,
+          onWork: noteWork,
+        });
+  /** Whether 10db's own pull request lands through the line: its base requires up-to-date branches. */
+  const lineHolds = (root: BatchDto): boolean =>
+    landingLine !== undefined &&
+    root.repo !== null &&
+    landsItself(root) &&
+    landingLine.stored(root.repo, root.baseBranch) === LandingProtection.UpToDate;
+  /** How far behind its base each pull request read this round, by root batch: null when it can't be said. */
+  const behindNow = new Map<BatchId, number | null>();
+  /**
+   * Whether the line will move this pull request itself: its base requires up-to-date branches and it
+   * reads behind. Otherwise a recovered base is today's catch-up or rerun, never a wait for the line.
+   */
+  const lineWillMove = (root: BatchDto): boolean =>
+    lineHolds(root) && (behindNow.get(root.id) ?? 0) > 0;
   /**
    * The batches whose failing spell has no checks card yet because the base's card covers every
    * failing check; the card is raised when a check fails that the base does not.
@@ -1491,7 +1542,12 @@ export function createPrWatch(input: {
       return required;
     };
     const fixing = was?.fixing === true;
-    const outlived = was !== null && !fixing && now - was.since >= BASE_WAIT_MS;
+    // A pull request the line will move waits for its turn, however long, until its head moves.
+    const outlived =
+      was !== null &&
+      !fixing &&
+      !(was.asked && lineWillMove(root)) &&
+      now - was.since >= BASE_WAIT_MS;
     if ((fixing || outlived) && sorted.base.length > 0) {
       if (startTask === undefined) return own();
       const filed = await fileBaseFix({
@@ -1532,7 +1588,14 @@ export function createPrWatch(input: {
         const asked = await askNewHead(root, required, signal);
         // After a fix of the base, the checks asked for get the whole wait to report.
         if (asked)
-          store({ ...record, since: fixing ? now : record.since, asked: true, fixing: false });
+          // The wait starts over when the base recovers, so a pull request the line never moves has the whole
+          // bound to show its checks pass on the recovered base.
+          store({
+            ...record,
+            since: fixing || lineHolds(root) ? now : record.since,
+            asked: true,
+            fixing: false,
+          });
       }
       return null;
     }
@@ -1561,6 +1624,9 @@ export function createPrWatch(input: {
     required: RequiredChecksDto,
     signal: AbortSignal,
   ): Promise<boolean> {
+    // On a base that requires up-to-date branches the line moves the pull request in its turn: a catch-up
+    // of every waiting one would each push a head that was checked against a base already out of date.
+    if (lineWillMove(root)) return true;
     if (landing !== undefined && root.autoMerge) return landing.catchUpToBase(root.id);
     const repo = root.repo;
     if (repo === null) return false;
@@ -1688,6 +1754,20 @@ export function createPrWatch(input: {
       const url = group.root.prUrl;
       if (repo !== null && url !== null) ahead.set(repo, (ahead.get(repo) ?? new Set()).add(url));
     }
+    // Where each of 10db's own pull requests stands against its base, asked in the same query.
+    const compares = new Map<string, WatchedCompare>();
+    for (const { root } of groups)
+      if (
+        lineRound !== undefined &&
+        landsItself(root) &&
+        root.prUrl !== null &&
+        root.branch !== null &&
+        root.repo !== null &&
+        // Only where the line may act: a base known not to need it costs nothing to ask.
+        landingLine?.stored(root.repo, root.baseBranch) !== LandingProtection.None &&
+        landingLine?.stored(root.repo, root.baseBranch) !== LandingProtection.MergeQueue
+      )
+        compares.set(root.prUrl, { base: root.baseBranch, head: root.branch });
     const reads = new Map<
       string,
       {
@@ -1699,7 +1779,10 @@ export function createPrWatch(input: {
       const urls = ahead.get(repo) ?? new Set<string>();
       let read = reads.get(repo);
       if (read?.after !== worked) {
-        const answer = ctx.gh.watchPullRequests({ repo, urls: [...urls] }, ghCall(ctx, signal));
+        const answer = ctx.gh.watchPullRequests(
+          { repo, urls: [...urls], compares },
+          ghCall(ctx, signal),
+        );
         read = { after: worked, answer };
         reads.set(repo, read);
       }
@@ -1751,8 +1834,12 @@ export function createPrWatch(input: {
     const merged = mergedAwaitingLanding(ctx.state.db, clock.now().getTime()).filter(
       (batch) => !known.has(batch.id),
     );
+    // A round that picks up where an ended one stopped has not read every pull request.
+    const resumed = resumeAfter !== null;
     const groups = startingAfter(groupByPullRequest([...watched, ...merged]), resumeAfter);
     if (groups.length === 0) return;
+    lineRound?.begin();
+    behindNow.clear();
     const unanswered: Unanswered[] = [];
     // The failing checks of each base read this round, by repository and branch.
     const baseReads = new Map<string, Promise<BaseChecks | null>>();
@@ -1791,6 +1878,7 @@ export function createPrWatch(input: {
         // Stopped: record nothing, the next daemon asks again.
         if (controller.signal.aborted) return;
         logger.warn({ batchId: root.id, err: detailOf(error) }, 'could not read a pull request');
+        lineRound?.unread(root);
         if (ghDown(error)) ended = { error, at: root.id };
         else failed ??= { error };
         for (const batch of members)
@@ -1798,6 +1886,7 @@ export function createPrWatch(input: {
         continue;
       }
       const read = found.status;
+      behindNow.set(root.id, found.behindBy);
       answered = true;
       // A pass's pull request, while the pass holds its tasks or in a local project, is read for
       // merged and closed only: nothing below runs for it.
@@ -2023,6 +2112,8 @@ export function createPrWatch(input: {
       }
       if (root.repo !== null && read?.baseRef != null)
         seenBases.set(prCardKey.baseRed(root.repo, read.baseRef), root.projectId);
+      if (read?.state === PrState.Open)
+        lineRound?.collect({ root, read, behindBy: found.behindBy, required, queued: queue });
     }
     if (ended === null) {
       // A pull request that left the watch (merged, closed, deleted) waits on nothing.
@@ -2037,6 +2128,8 @@ export function createPrWatch(input: {
       syncBaseCards(seenBases);
       syncSharedFixCards(groups);
     }
+    // After the reads, so the base-red waits and the holds this round found are the line's to see.
+    if (!signal.aborted) await lineRound?.finish({ full: ended === null && !resumed, signal });
     resumeAfter = ended?.at ?? null;
     settle(unanswered, ended ?? (answered ? null : failed), answered, recheck);
   }

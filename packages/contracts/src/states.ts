@@ -375,9 +375,10 @@ export const RequiredChecksState = {
 export type RequiredChecksState = ValueOf<typeof RequiredChecksState>;
 
 /**
- * Why GitHub will not merge a pull request as it is. 10db resolves neither `conflicts` nor `behind`.
- * `queued` is no fault: the pull request waits in its base's merge queue, where a push to its branch
- * would take it out, so 10db pushes nothing to it.
+ * Why GitHub will not merge a pull request as it is. 10db catches a `conflicts` pull request up to its
+ * base; a `behind` one is moved by the landing line when its base requires up-to-date branches, and
+ * waits as before on any other base. `queued` is no fault: the pull request waits in its base's merge
+ * queue, where a push to its branch would take it out, so 10db pushes nothing to it.
  */
 export const PullRequestMergeBlocked = {
   Conflicts: 'conflicts',
@@ -529,3 +530,16 @@ export const GoalStatus = {
   Done: 'done',
 } as const;
 export type GoalStatus = ValueOf<typeof GoalStatus>;
+
+/**
+ * How a base branch makes pull requests land, read from its rulesets and branch protection: through
+ * GitHub's merge queue, one at a time because it requires branches to be up to date, or with neither.
+ * `unknown` while it has not been read or the rules can't be.
+ */
+export const LandingProtection = {
+  MergeQueue: 'merge_queue',
+  UpToDate: 'up_to_date',
+  None: 'none',
+  Unknown: 'unknown',
+} as const;
+export type LandingProtection = ValueOf<typeof LandingProtection>;

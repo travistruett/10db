@@ -50,6 +50,7 @@ import {
   InboxKind,
   InboxState,
   KnowledgeScope,
+  LandingProtection,
   Provider,
   QuestionCategory,
   RoutedBy,
@@ -890,6 +891,8 @@ export const ProjectDto = z.object({
   answerFromRecords: z.boolean().default(false),
   delivery: z.enum(Delivery),
   baseBranch: z.string(),
+  /** How the base lands pull requests, read from GitHub; `unknown` until read. */
+  landingProtection: z.enum(LandingProtection).default(LandingProtection.Unknown),
   landing: z.enum(ProjectLanding),
   landingBranch: z.string().nullable(),
   prTitlePrefix: z.string().nullable(),

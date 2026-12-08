@@ -30,6 +30,7 @@ import { autoStartLeaves, FolderTasksRow, MoveOpenTasksRow } from './move-open-t
 import { asNumber, MONO_INPUT, useProjectFields } from './project-fields-state';
 import { ProjectArchiveCard } from './project-archive-card';
 import { ProjectIconRow } from './project-icon-row';
+import { ProjectLandingLine } from './project-landing-line';
 import { HiddenFieldAlert } from './hidden-field-alert';
 import { SettingRow, SettingsCard } from './setting-row';
 import { whereTasksWorkText } from './where-tasks-work-text';
@@ -227,6 +228,15 @@ export function ProjectGeneralForm({
               showPrFields
                 ? 'Pull requests start from and merge into this branch.'
                 : 'Copies are cut from this branch and land on it.'
+            }
+            below={
+              showPrFields ? (
+                <ProjectLandingLine
+                  projectId={project.id}
+                  protection={project.landingProtection}
+                  base={project.baseBranch}
+                />
+              ) : undefined
             }
           >
             <TextInput

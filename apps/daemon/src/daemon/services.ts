@@ -219,6 +219,7 @@ import {
   undoHandMadeRemoval,
   workstreamChanges,
   type BatchStarter,
+  type LandingProtections,
   type PassOpened,
   type PassOpenInput,
   type PassPullRequests,
@@ -432,6 +433,8 @@ export function createServices(deps: {
   /** Where each Slack workspace stands: Open leaves out what Waiting holds only while its workspace is connected. */
   readonly slackConnections: Pick<SlackConnections, 'connectedTeams'>;
   readonly keepAwake: KeepAwake;
+  /** How each base lands pull requests, as stored; the board and the settings show it. */
+  readonly landingProtections: Pick<LandingProtections, 'withBatch' | 'withProject'>;
   readonly offsite: Pick<OffsiteBackup, 'status' | 'setFolder'>;
   readonly agentSkill: AgentSkill;
   /** The one gate in front of new lanes, for Factory's note. */
@@ -830,10 +833,20 @@ export function createServices(deps: {
       const since = new Date(
         now.getTime() - OVERRIDE_WINDOW_DAYS * 24 * 60 * 60 * 1000,
       ).toISOString();
-      return listProjectViews(db).map((p) => ({
-        ...p,
-        authoringPrompts: authoringPrompts(answeredAssumptionsSince(db, p.id, since), now),
-      }));
+      return listProjectViews(db).map((p) => {
+        const project = deps.landingProtections.withProject({
+          ...p,
+          authoringPrompts: authoringPrompts(answeredAssumptionsSince(db, p.id, since), now),
+        });
+        return {
+          ...project,
+          currentBatch:
+            project.currentBatch === null
+              ? null
+              : deps.landingProtections.withBatch(project.currentBatch),
+          openBatches: project.openBatches.map(deps.landingProtections.withBatch),
+        };
+      });
     },
     listArchivedProjects: () => listArchivedProjects(db),
     archiveProject(projectId) {
@@ -1020,7 +1033,9 @@ export function createServices(deps: {
     // The store lists oldest first; the API answers newest first.
     listBatchWindow(projectId, reach) {
       if (reach.history === true)
-        return windowBatches(listBatches(db, { projectId }), [], new Set(), reach);
+        return windowBatches(listBatches(db, { projectId }), [], new Set(), reach).map(
+          deps.landingProtections.withBatch,
+        );
       const places = listTaskWindowPlaces(db, projectId);
       const inWindow = windowTaskIds(places, reach);
       const leftOut = new Set(places.filter((t) => !inWindow.has(t.id)).map((t) => t.id));
@@ -1029,7 +1044,7 @@ export function createServices(deps: {
         listWorkstreamPlaces(db, { projectId }),
         leftOut,
         reach,
-      );
+      ).map(deps.landingProtections.withBatch);
     },
     async openPass(projectId, input) {
       refuseArchived(db, projectId);
