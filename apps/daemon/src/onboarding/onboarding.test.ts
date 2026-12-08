@@ -34,10 +34,9 @@ beforeEach(() => {
     'Makefile',
     [
       'up:',
-      '\t@echo "$$COMPOSE_PROJECT_NAME" > "$(CURDIR)/.compose-name"',
       '\t@echo http://127.0.0.1:$$PORT',
       'copy-teardown:',
-      `\t@printf %s "$$COMPOSE_PROJECT_NAME" > '${notes}/torn'`,
+      `\t@echo torn > '${notes}/torn'`,
       '',
     ].join('\n'),
   );
@@ -128,9 +127,8 @@ describe('Prove through the real runtime and a real repository', () => {
     // The setup ran once in each cut, as a draft's: no run of it is kept as the project's own.
     expect(readFileSync(join(notes, 'setup.log'), 'utf8').trim().split('\n')).toHaveLength(2);
     expect(getAppSetting(h.store.db, `command-run:${h.project.id}:setup`)).toBeUndefined();
-    // Every command ran with its copy's name as the compose project name, the teardown's too.
+    // The teardown ran in the copy.
     expect(existsSync(join(notes, 'torn'))).toBe(true);
-    expect(readFileSync(join(notes, 'torn'), 'utf8')).toBe(run.proof?.copyName);
 
     camera.release();
     await first.onboarding.stop();

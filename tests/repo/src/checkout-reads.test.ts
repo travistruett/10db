@@ -92,6 +92,7 @@ const BY_PATH: Record<string, string> = {
   'delivery/worktree-include.ts':
     "opens the checkout's file by openInRoot; its by-path open only creates the new file in the copy",
   'environment/agent-updates.ts': DATA_DIR,
+  'onboarding/onboarding.ts': `${DATA_DIR}: the proof's picture and the log of what runs in a copy`,
   'environment/pinned-install.ts': DATA_DIR,
   'folders/inspect.ts': BUILDER_PICKED,
   'git/git.ts': `${GIT_DIR}, and a merge's own temp files; a checkout's file opens by openInRoot`,

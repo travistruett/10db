@@ -264,9 +264,6 @@ const unplaced = (problem: string, output = '', copyProblem = false): Unplaced =
 
 const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-/** The variable `docker compose` reads its project name from. */
-const COMPOSE_NAME_VARIABLE = 'COMPOSE_PROJECT_NAME';
-
 const NO_APP = "The project's copies serve no app";
 const REMOVING = 'The copy is being removed, so it has no app to run';
 const STOPPED_RUNTIME = '10db stopped before the app was ready';
@@ -379,22 +376,11 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       : project;
   };
 
-  /**
-   * The command runner an entry's commands run through. A draft proof's commands are not recorded as runs of the
-   * project's commands, and every command of an onboarding proof is told its copy's name as the compose project
-   * name, which compose ranks above a file's `name:`: a start that forgot to name its stack still cannot take over
-   * the builder's own.
-   */
+  /** The command runner an entry's commands run through: a draft proof's commands are not recorded as runs of the project's. */
   const commandDeps = (entry: Entry, recorded: boolean): SignInDeps => {
     const target = entry.target;
     const drafted = target.kind === AppTargetKind.Onboarding && target.file !== undefined;
-    const base = recorded && !drafted ? deps.signIn : unrecorded;
-    if (target.kind !== AppTargetKind.Onboarding || entry.journal === null) return base;
-    const composeName = entry.journal.copyName;
-    return {
-      ...base,
-      sessionEnv: () => ({ ...base.sessionEnv(), [COMPOSE_NAME_VARIABLE]: composeName }),
-    };
+    return recorded && !drafted ? deps.signIn : unrecorded;
   };
 
   function newEntry(
@@ -1391,9 +1377,6 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       const result = await retireCut(cutDeps, journal, {
         tearDown: entry.everStarted,
         signal: stopping.signal,
-        ...(entry.target.kind === AppTargetKind.Onboarding
-          ? { env: { [COMPOSE_NAME_VARIABLE]: journal.copyName } }
-          : {}),
       });
       if (result !== 'removed') return null;
       forget(entry);

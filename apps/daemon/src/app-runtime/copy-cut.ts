@@ -102,8 +102,6 @@ export async function retireCut(
   options: {
     readonly tearDown: boolean;
     readonly signal: AbortSignal;
-    /** Set in the teardown command's environment, after the project's own. */
-    readonly env?: Readonly<Record<string, string>>;
   },
 ): Promise<'removed' | 'aborted'> {
   let project: ProjectDto | null = null;
@@ -124,7 +122,6 @@ export async function retireCut(
           copyId: journal.copyId,
           command: journal.teardownCommand,
           appPort: journal.port,
-          ...(options.env === undefined ? {} : { env: options.env }),
           signal: options.signal,
         });
         if (torn.aborted) return 'aborted';

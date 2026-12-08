@@ -19,9 +19,9 @@ scratch copy's, an onboarding proof's (Test in a Copy). A pass's own app is Task
     holds until `resume`; delivery calls it around a copy's retirement. `retire` tears a made copy down and
     removes it.
   - An onboarding target carries `file`, a draft 10db.json laid over the project's for that copy (`onboardingProject`):
-    its setup, app, sign-in and teardown. Its commands are not recorded as the project's runs, every one of them
-    (start, setup, sign-in, teardown) is told `COMPOSE_PROJECT_NAME=<the copy's name>`, which compose ranks above a
-    file's `name:`, and an earlier copy never serves it (`placeMade` retires one first).
+    its setup, app, sign-in and teardown. Its commands are not recorded as the project's runs, and an earlier copy
+    never serves it (`placeMade` retires one first). No compose project name is set for its commands: a copy-aware
+    start may rely on the file's own `name:`; Notice's guard and the takeover check are what protect the builder's stack.
   - A made copy runs `repoFile.actions.setup` once per cut, before its app first starts (`AppPhase.Setup`); a failed
     setup fails the hold at that phase. `HoldOptions.onLog` is told the log of the setup and of the start, and
     `onPlaced` the made copy as soon as it exists, so a caller can look at it when the hold fails.
