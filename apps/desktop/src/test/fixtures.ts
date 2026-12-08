@@ -36,6 +36,7 @@ export function projectDto(overrides: Partial<ProjectDto> = {}): ProjectDto {
     maxLanes: 2,
     autoStart: false,
     autoStartPerDay: 10,
+    answerFromRecords: false,
     harnesses: {},
     accountId: DEFAULT_ACCOUNT.id,
     movedFromAccountId: null,

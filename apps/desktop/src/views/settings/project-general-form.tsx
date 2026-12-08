@@ -57,6 +57,7 @@ export function ProjectGeneralForm({
     'maxLanes',
     'autoStart',
     'autoStartPerDay',
+    'answerFromRecords',
     'handoffPct',
     'nudgePct',
     'humanWaitMinutes',
@@ -373,6 +374,19 @@ export function ProjectGeneralForm({
             error={errors.autoStartPerDay}
             onChange={(v) => {
               set({ autoStartPerDay: asNumber(v) });
+            }}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Answer From Records"
+          description="Answers a run's question with your earlier answer to the same one."
+          help="Only an exact repeat: the same words, topic and choices as a product, design or engineering question you answered. Never one about security, sign-in, permissions, stored data or dependencies, one that can't be undone, or one that would file a task first. The card lands in Inbox, under Resolved, where you can withdraw the answer."
+        >
+          <Switch
+            aria-label="Answer From Records"
+            checked={values.answerFromRecords}
+            onChange={(e) => {
+              set({ answerFromRecords: e.currentTarget.checked });
             }}
           />
         </SettingRow>
