@@ -29,7 +29,7 @@ import { planChoice, usePlanOpen } from './plan/plan-choice';
 import type { FreshTab as FreshTabState } from './fresh-tabs';
 import { DROP_WORDS, PLANNING_PLACEHOLDER } from './plan/plan-words';
 import { AttachedChips } from './attached-chips';
-import { attachedFiles } from './attached-files';
+import { attachedFiles, heldFiles, useWaitingFiles } from './attached-files';
 import { PlanChip } from './session-strip';
 import { PickUpPlan, PlanFromLinear, Starter, StarterRow } from './fresh-starters';
 import { draftKey, sessionDrafts, useSessionDraft, type SendRequest } from './session-drafts';
@@ -90,9 +90,8 @@ export function FreshTab({
   const showPlan = useShowPlan();
   const picker = useRef<HTMLInputElement>(null);
   const [createError, setCreateError] = useState<string | null>(null);
-  // Files dropped before the session exists: kept until it does, and after a failed create.
-  const [held, setHeld] = useState<readonly File[]>([]);
-  const heldNow = useRef<File[]>([]);
+  // Files dropped before the session exists: kept until it does, after a failed create and across a tab switch.
+  const held = useWaitingFiles(heldFiles, tab.id);
   const planOpen = usePlanOpen(tab.id, tab.plan);
   // A tab that opens with the panel on (⌘⇧N, the switch) shows it until the builder closes it.
   useEffect(() => {
@@ -115,10 +114,7 @@ export function FreshTab({
   // starts one, and none is held twice. Nothing is sent by a drop: the files go up when the session is made and
   // travel with the message, or wait in the session for the next one.
   const hold = (files: readonly File[]): void => {
-    const fresh = files.filter((file) => !heldNow.current.includes(file));
-    if (fresh.length === 0) return;
-    heldNow.current.push(...fresh);
-    setHeld([...heldNow.current]);
+    heldFiles.change(tab.id, (now) => [...now, ...files.filter((file) => !now.includes(file))]);
   };
   const ensureChat = (
     send: SendRequest | null,
@@ -159,7 +155,7 @@ export function FreshTab({
         const kept: ShapeFileDto[] = [];
         // Files held until now, including any dropped while the session was being made, and any dropped meanwhile.
         const sent = new Set<File>();
-        for (let next = heldNow.current.filter((f) => !sent.has(f)); next.length > 0;) {
+        for (let next = heldFiles.get(tab.id); next.length > 0;) {
           for (const file of next) sent.add(file);
           reasons.push(
             ...(await addFiles(next, sent.size - next.length, {
@@ -171,14 +167,15 @@ export function FreshTab({
               },
             })),
           );
-          next = heldNow.current.filter((f) => !sent.has(f));
+          next = heldFiles.get(tab.id).filter((f) => !sent.has(f));
         }
         dropNotes.leave(chat.id, reasons);
         // A tab that opened with the panel on keeps it as the builder left it; an explicit plan opens it.
         if (tab.plan || want.plan) planChoice.set(chat.id, planChoice.get(tab.id) ?? true);
         retry.current = null;
         // The chat's tab takes the files and sends them with its next message.
-        attachedFiles.leave(chat.id, kept);
+        attachedFiles.change(chat.id, (now) => [...now, ...kept]);
+        heldFiles.change(tab.id, () => []);
         onChatMade(chat, want.send === null ? null : { draft: want.send.draft });
         return chat;
       })
@@ -328,8 +325,7 @@ export function FreshTab({
           onDetach={(chip) => {
             const at = held.findIndex((file, index) => `${String(index)}-${file.name}` === chip.id);
             if (at < 0) return;
-            heldNow.current.splice(at, 1);
-            setHeld([...heldNow.current]);
+            heldFiles.change(tab.id, (now) => now.filter((_, index) => index !== at));
           }}
         />
         <Group justify="flex-end" mt={4}>

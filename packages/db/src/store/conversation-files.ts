@@ -80,6 +80,11 @@ export function getFile(db: DbReader, id: ConversationFileId): ConversationFileR
   return row;
 }
 
+/** Removes the file's row, in the caller's write; the copy on disk is the caller's to remove. */
+export function deleteFile(ctx: WriteContext, id: ConversationFileId): void {
+  ctx.tx.delete(schema.conversationFiles).where(eq(schema.conversationFiles.id, id)).run();
+}
+
 /**
  * Marks the files a session was sent as image blocks. A `fresh` session holds no earlier block, so it
  * first clears the conversation's other marks: the marks say what the live session's history holds.

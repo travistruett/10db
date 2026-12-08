@@ -19,6 +19,7 @@ import {
   ShapeReviewer,
   type AccountId,
   type AccountKind,
+  type ConversationFileId,
   type ConversationId,
   type ConversationItemId,
   type DecisionId,
@@ -47,10 +48,13 @@ import {
   countShapeFiles,
   type DbReader,
   deleteAppSetting,
+  deleteFile,
   getChat,
+  getFile,
   insertFiles,
   markShapeFilesTold,
   listFiles,
+  listItemsOfKind,
   planIdOfChat,
   planOfChat,
   getItem,
@@ -82,6 +86,7 @@ import type { Clock } from '../clock';
 import {
   createExploreEngine,
   keepPdfText,
+  pdfTextPath,
   pictureLimitsFor,
   STRICTEST_LIMITS,
   type ExploreEngine,
@@ -231,6 +236,12 @@ export interface ShapeService {
    * and records it without making a plan. Throws InvalidError, naming the file, when it is refused.
    */
   addChatFile(chatId: ChatId, file: DroppedFile): Promise<ShapeFileDto>;
+  /**
+   * Removes a file dropped into a chat that no message carries: its row and its copy on disk, which frees its
+   * place under the cap. A picture the plan shows as a mock-up is kept. Throws NotFoundError for a file that is
+   * not one this chat was given, and ConflictError for one a message carries.
+   */
+  removeChatFile(chatId: ChatId, fileId: ConversationFileId): void;
   /** The builder's Planning switch for a chat with a plan: off stops the drafting tools and tells the agent. */
   setPlanning(chatId: ChatId, on: boolean): void;
   /**
@@ -626,16 +637,20 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
     if (note !== null) turnOf(shapeId).notes.push(note);
   };
 
-  // PDFs whose text is being read, and those read at least once this run, by stored path.
-  const pdfReading = new Set<string>();
+  // PDFs whose text is being read (each with the read it waits on), and those read at least once this run,
+  // by stored path.
+  const pdfReading = new Map<string, symbol>();
   const pdfTried = new Set<string>();
   let shuttingDown = false;
 
   /** Reads a PDF's text after the upload has answered; it only logs, and writes nothing once closing. */
   const readPdfText = (storedPath: string, name: string, bytes: Uint8Array): void => {
-    pdfReading.add(storedPath);
+    const read = Symbol(name);
+    pdfReading.set(storedPath, read);
     pdfTried.add(storedPath);
-    void keepPdfText(storedPath, bytes, () => !shuttingDown && existsSync(dirname(storedPath)))
+    const stillWanted = (): boolean =>
+      !shuttingDown && pdfReading.get(storedPath) === read && existsSync(dirname(storedPath));
+    void keepPdfText(storedPath, bytes, stillWanted)
       .then((written) => {
         if (written === null) log.info({ file: name }, 'a dropped PDF has no text');
       })
@@ -643,7 +658,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         log.warn({ err: error, file: name }, 'a dropped PDF’s text could not be read');
       })
       .finally(() => {
-        pdfReading.delete(storedPath);
+        if (pdfReading.get(storedPath) === read) pdfReading.delete(storedPath);
       });
   };
 
@@ -858,6 +873,46 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         rmSync(storedPath, { force: true });
         throw error;
       }
+    },
+
+    removeChatFile(chatId, fileId) {
+      const chat = getChat(state.db, chatId);
+      const removed = state.write((ctx) => {
+        const file = getFile(ctx.tx, fileId);
+        // A pasted picture belongs to its message, and another chat's file is not this one's.
+        if (file.conversationId !== chat.conversationId || file.itemId !== null)
+          throw new NotFoundError('conversation file', fileId);
+        const carried = listItemsOfKind(
+          ctx.tx,
+          chat.conversationId,
+          ConversationItemKind.Message,
+        ).some((item) =>
+          parseItemBody(ConversationItemKind.Message, item.body).attached?.includes(fileId),
+        );
+        if (carried) throw new ConflictError(`A message already carries ${file.name}`);
+        const planId = planOfChat(ctx.tx, chatId);
+        if (planId !== null) {
+          // The plan's mock-up reads this file for as long as the plan does.
+          const shown = listShapeAttachments(ctx.tx, planId).some(
+            (row) => row.kind === 'image' && row.body === fileId,
+          );
+          if (shown) return null;
+          ctx.emit({
+            type: EventType.ShapeChanged,
+            entityType: 'shape',
+            entityId: planId,
+            data: { projectId: chat.projectId },
+          });
+        }
+        deleteFile(ctx, fileId);
+        return file;
+      });
+      if (removed === null) return;
+      // A PDF still being read writes no text: the name may be another file's by the time it finishes.
+      pdfReading.delete(removed.storedPath);
+      pdfTried.delete(removed.storedPath);
+      rmSync(pdfTextPath(removed.storedPath), { force: true });
+      rmSync(removed.storedPath, { force: true });
     },
 
     editProposal(shapeId, id, fields) {

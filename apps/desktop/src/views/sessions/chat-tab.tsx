@@ -36,6 +36,7 @@ import {
   useConversationCards,
 } from '../../conversation/permission-request';
 import type { Streaming } from '../../conversation/working-line';
+import { DaemonRequestError } from '../../daemon/client';
 import {
   fetchConversationFiles,
   useChatModels,
@@ -83,9 +84,14 @@ import { DROP_WORDS, PLANNING_PLACEHOLDER } from './plan/plan-words';
 import { planEventEntry } from './plan/plan-entries';
 import { PlanSide, planBeside } from './plan/plan-side';
 import { addFiles } from '../../conversation/dropped-files';
-import { useSetPlanning, useShapeView, useUploadChatFile } from '../../daemon/shape-queries';
+import {
+  useRemoveChatFile,
+  useSetPlanning,
+  useShapeView,
+  useUploadChatFile,
+} from '../../daemon/shape-queries';
 import { AttachedChips } from './attached-chips';
-import { attachedFiles } from './attached-files';
+import { attachedFiles, useWaitingFiles } from './attached-files';
 import { changesTotals, withQuote } from './changes-files';
 import { GitStepButton } from './git-step-button';
 import { useSessionKeys } from './use-session-keys';
@@ -363,17 +369,24 @@ export function ChatTab({
   // Files dropped, picked or pasted into the session are kept in its plan's folder, with no plan made; they
   // wait beside the composer and go with the next message, which shows a chip for each.
   const uploadChatFile = useUploadChatFile();
-  const [attached, setAttached] = useState<readonly ShapeFileDto[]>(() =>
-    attachedFiles.take(chat.id),
-  );
-  // The files as they stand now: a Send pressed during an upload runs after it, from the render at the press.
-  const waitingFiles = useRef(attached);
+  const removeChatFile = useRemoveChatFile();
+  const attached = useWaitingFiles(attachedFiles, chat.id);
+  // Written to the store, never to this tab's own state, so a tab switch loses nothing.
   const holdFiles = (change: (now: readonly ShapeFileDto[]) => readonly ShapeFileDto[]): void => {
-    waitingFiles.current = change(waitingFiles.current);
-    setAttached(waitingFiles.current);
+    attachedFiles.change(chat.id, change);
   };
+  // Leave Out removes the stored file too. The chip goes at once, so a Send pressed meanwhile does not name it,
+  // and comes back with the reason when the daemon could not remove it.
   const detach = (file: ShapeFileDto): void => {
     holdFiles((now) => now.filter((held) => held.id !== file.id));
+    removeChatFile.mutateAsync({ chatId: chat.id, fileId: file.id }).catch((error: unknown) => {
+      // A conflict is a message that took the file first: there is nothing left to leave out.
+      if (!(error instanceof DaemonRequestError && error.status === 409))
+        holdFiles((now) => [...now, file]);
+      setRefusedFiles([
+        `Couldn't leave out ${file.name}: ${error instanceof Error ? error.message : String(error)}`,
+      ]);
+    });
   };
   const bringFiles = async (files: File[]): Promise<void> => {
     const kept: ShapeFileDto[] = [];
@@ -405,7 +418,8 @@ export function ChatTab({
   const withWaitingFiles = async (
     deliver: (files: readonly ShapeFileDto[]) => Promise<unknown>,
   ): Promise<void> => {
-    const files = waitingFiles.current;
+    // Read from the store: a Send pressed during an upload runs after it, from the render at the press.
+    const files = attachedFiles.get(chat.id);
     await deliver(files);
     holdFiles((now) => now.filter((held) => !files.includes(held)));
   };

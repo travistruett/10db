@@ -752,6 +752,8 @@ export interface ApiServices extends PlanRecordServices {
     chatId: ChatId,
     file: { readonly name: string; readonly bytes: Uint8Array },
   ): Promise<ShapeFileDto>;
+  /** Removes a chat's dropped file; throws ConflictError when a message carries it. */
+  removeChatFile(chatId: ChatId, fileId: ConversationFileId): void;
   /** Keeps a dropped file; throws InvalidError naming the file and the reason when it is refused. */
   addShapeFile(
     shapeId: ShapeId,

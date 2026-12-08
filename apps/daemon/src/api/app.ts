@@ -1394,6 +1394,14 @@ export function createApp(deps: ApiDeps) {
         );
       },
     )
+    // The builder left an unsent file out: it goes, and its place under the cap is free again.
+    .delete('/chats/:chatId/files/:fileId', (c) => {
+      deps.services.removeChatFile(
+        ChatId.parse(c.req.param('chatId')),
+        ConversationFileId.parse(c.req.param('fileId')),
+      );
+      return c.body(null, 204);
+    })
     // Sessions (spec §7.1, §10): a chat's own routes; its conversation is served by the ones above.
     .get(
       '/chats',
