@@ -1,4 +1,4 @@
-import { CopyName, ProjectId } from '@10db/contracts';
+import { CopyId, CopyName, ProjectId } from '@10db/contracts';
 import { deleteAppSetting, listAppSettings } from '@10db/db';
 import { z } from 'zod';
 import {
@@ -8,7 +8,6 @@ import {
   wakeCopyStack,
   type DeliveryContext,
 } from '../delivery';
-import { CopyId } from '@10db/contracts';
 import { retireCut, type CutDeps } from './copy-cut';
 
 /** The command test's own journal, one per project, before the runtime made copies. */

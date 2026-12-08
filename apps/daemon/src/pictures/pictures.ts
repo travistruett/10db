@@ -3091,7 +3091,12 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const copyId = getPullRequestCopy(db, batchId)?.copyId ?? null;
     if (copyId !== null && deps.appRuntime !== undefined)
       running.push(deps.appRuntime.quiesce(copyId));
-    if (running.length > 0) await untilDropped(Promise.all(running));
+    try {
+      if (running.length > 0) await untilDropped(Promise.all(running));
+    } catch (error) {
+      if (copyId !== null) deps.appRuntime?.resume(copyId);
+      throw error;
+    }
     return () => {
       if (copyId !== null) deps.appRuntime?.resume(copyId);
       const others = (heldCopies.get(batchId) ?? 1) - 1;

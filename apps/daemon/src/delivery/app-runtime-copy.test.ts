@@ -6,11 +6,12 @@ import {
   HoldFor,
   VerifyThrough,
   WorkstreamState,
-  type CopyId,
+  CopyId,
 } from '@10db/contracts';
 import {
   getBatch,
   getLocalCopy,
+  insertSkipFollowUp,
   listWorkstreams,
   patchLocalCopy,
   patchTask,
@@ -101,8 +102,64 @@ describe('the app runtime over real worktrees', () => {
     await runtime.retire(target);
     expect(worktrees()).not.toContain(lease.copy.folder);
 
+    // A landed task's branch is gone with its copy: it is cut at the commit it landed as.
+    h.git$('worktree', 'remove', '--force', '--force', worktreePath);
+    h.git$('branch', '-D', branch);
+    h.store.write((w) => {
+      patchLocalCopy(w, batch.id, { candidate: tip });
+    });
+    const landed = await runtime.hold(target, options, new AbortController().signal);
+    if (!landed.ok) throw new Error(landed.problem);
+    expect(h.gitAt(landed.lease.copy.folder, 'rev-parse', 'HEAD').trim()).toBe(tip);
+    landed.lease.release();
+    await runtime.retire(target);
+
+    // Two tasks share their batch's standing copy. One leaving it does not drop the other's app.
+    const first = h.addTask('First');
+    const second = h.addTask('Second');
+    for (const one of [first, second])
+      h.store.write((w) => patchTask(w, one.id, { workspaceMode: 'worktree' }));
+    const pair = h.starter.startTask(first.id);
+    await h.jobs.idle();
+    const [firstRun] = listWorkstreams(h.store.db, { batchId: pair.id });
+    if (!firstRun) throw new Error('no workstream');
+    h.settle(firstRun.id, WorkstreamState.Done);
+    // A follow-up joins the open copy's batch, and so shares its copy.
+    h.store.write((w) => {
+      insertSkipFollowUp(w, {
+        taskId: second.id,
+        sourceWorkstreamId: firstRun.id,
+        sourceBatchId: pair.id,
+      });
+    });
+    h.starter.startBatch(h.project.id, { title: 'x', taskIds: [second.id], batchId: pair.id });
+    await h.jobs.idle();
+    const shared = getLocalCopy(h.store.db, pair.id);
+    if (shared === null) throw new Error('no shared copy');
+    const ofFirst = { kind: AppTargetKind.Task, taskId: first.id } as const;
+    const ofSecond = { kind: AppTargetKind.Task, taskId: second.id } as const;
+    const a = await runtime.hold(ofFirst, options, new AbortController().signal);
+    const b = await runtime.hold(ofSecond, options, new AbortController().signal);
+    if (!a.ok || !b.ok) throw new Error('the shared copy did not run');
+    expect(b.lease.copy.copyId).toBe(shared.copyId);
+    a.lease.release();
+    b.lease.release();
+    // The copy stops being the first task's: its next hold cuts a copy of its own.
+    h.store.write((w) => {
+      patchLocalCopy(w, pair.id, { step: CopyStep.Retired });
+    });
+    const cutAgain = await runtime.hold(ofFirst, options, new AbortController().signal);
+    if (!cutAgain.ok) throw new Error(cutAgain.problem);
+    expect(runtime.appUrlOf(shared.copyId)).not.toBeNull();
+    cutAgain.lease.release();
+    // Delivery's quiesce finds the shared copy's app and stops it before any teardown.
+    await runtime.quiesce(shared.copyId);
+    expect(runtime.appUrlOf(shared.copyId)).toBeNull();
+    runtime.resume(shared.copyId);
+    await runtime.retire(ofFirst);
+
     // A test copy an older daemon left, under its project's own journal key, is torn down and removed.
-    const leftId = 'abcdef012345' as CopyId;
+    const leftId = CopyId.parse('abcdef012345');
     const leftBranch = '10db/try-012345';
     const leftPath = worktreePathFor(madeWorktreeRoot(h.worktreeRoot), h.project, leftBranch);
     h.git$(

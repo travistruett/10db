@@ -17,6 +17,7 @@ import { getProject, latestEventSeq, patchPassCopy } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
+import { freePort } from '../src/preview';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
@@ -28,7 +29,9 @@ import { pngOfSize } from './png';
 // Workbench and the drawer by id, and says how its browser and sign-in stand. A task in Your folder gets
 // its before ahead of its first edit and its after once done.
 
-const APP = 'http://localhost:8800';
+// A port nothing listens on, so a check of the app that is meant to find it down does: a fixed one is held by
+// OrbStack on some Macs.
+const APP = `http://localhost:${String(await freePort(null))}`;
 const PEOPLE = {
   name: 'people',
   globs: ['src/people/**'],

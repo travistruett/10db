@@ -21,7 +21,7 @@ import {
   type AppStartChoice,
 } from '@10db/contracts';
 import { copyAppPort } from '../sandbox';
-import { getBatch, getProject, getTask, latestWorkstreamOf } from '@10db/db';
+import { getBatch, getLocalCopy, getProject, getTask, latestWorkstreamOf } from '@10db/db';
 import {
   AppStartWhy,
   blocksStart,
@@ -87,7 +87,7 @@ export type AppHeld =
       readonly ok: false;
       readonly verdict: AppVerdict | null;
       readonly problem: string;
-      /** The step the failed copy was at, for a caller that names it. */
+      /** What the builder is asked when the start does not fit; null while every start is admitted. */
       readonly ask: AppBudgetAsk | null;
       /** Set when the copy itself could not be made; the output is what it printed. */
       readonly copyProblem: boolean;
@@ -202,7 +202,15 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   /** The entry each target is served by, a made copy's or a standing copy's. */
   const byKey = new Map<string, Entry>();
   /** Copies delivery is removing: no hold is granted until `resume`. */
-  const quiet = new Set<CopyId>();
+  const quiet = new Map<CopyId, number>();
+  const hush = (copyId: CopyId): void => {
+    quiet.set(copyId, (quiet.get(copyId) ?? 0) + 1);
+  };
+  const unhush = (copyId: CopyId): void => {
+    const left = (quiet.get(copyId) ?? 0) - 1;
+    if (left > 0) quiet.set(copyId, left);
+    else quiet.delete(copyId);
+  };
   /** Placements under way, so two holds of one target cut one copy. */
   const placing = new Map<string, Promise<Placed | Unplaced>>();
   const cutDeps: CutDeps = {
@@ -292,8 +300,19 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
 
   const forget = (entry: Entry): void => {
     entries.delete(entry.copyId);
-    if (byKey.get(entry.key) === entry) byKey.delete(entry.key);
+    for (const [key, held] of byKey) if (held === entry) byKey.delete(key);
   };
+
+  /**
+   * Takes `key` off a standing copy's entry. The entry goes, its app stopped first, only once no other task's key
+   * and no lease uses it: a batch's tasks share one copy.
+   */
+  async function unlink(entry: Entry, key: string): Promise<void> {
+    if (byKey.get(key) === entry) byKey.delete(key);
+    if (entry.leases > 0 || [...byKey.values()].includes(entry)) return;
+    await stopApp(entry, false);
+    entries.delete(entry.copyId);
+  }
 
   /** Ends what the start left running and drops the record of its address. */
   async function endApp(entry: Entry): Promise<void> {
@@ -348,6 +367,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     }
     entry.starting ??= begin(entry, project).finally(() => {
       entry.starting = null;
+      // A start that every holder left was aborted: the next one gets a signal of its own.
+      if (entry.abort.signal.aborted) entry.abort = new AbortController();
     });
     const starting = entry.starting;
     // The start is aborted only once every hold waiting for it has gone.
@@ -485,10 +506,13 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         // A copy the task now has of its own gives the made one's place.
         if (existing.journal !== null && !(await replaceIfFree(existing)))
           return { entry: existing };
-        if (existing.journal === null) forget(existing);
+        if (existing.journal === null) await unlink(existing, key);
       }
       const known = entries.get(standing.copyId);
-      if (known !== undefined) return { entry: known };
+      if (known !== undefined) {
+        byKey.set(key, known);
+        return { entry: known };
+      }
       if (owner === null) return unplaced('The task has no batch to run in');
       return {
         entry: newEntry(target, key, {
@@ -504,7 +528,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     }
     const tip = await branchTipOf(target, project);
     if (existing !== undefined) {
-      if (existing.journal === null) forget(existing);
+      if (existing.journal === null) await unlink(existing, key);
       else if (tip === null || tip === existing.journal.sha || !(await replaceIfFree(existing)))
         return { entry: existing };
     }
@@ -527,8 +551,13 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   ): Promise<string | null> {
     const batchId = latestWorkstreamOf(db, target.taskId)?.batchId ?? null;
     if (batchId === null) return null;
-    const { branch } = getBatch(db, batchId);
-    return branch === null ? null : delivery.git.branchTip(project.repoPath, branch);
+    const batch = getBatch(db, batchId);
+    const tip =
+      batch.branch === null ? null : await delivery.git.branchTip(project.repoPath, batch.branch);
+    if (tip !== null) return tip;
+    // A landed task's branch goes with its copy: it is cut at the commit it landed as, else at its base's tip.
+    const landed = getLocalCopy(db, batchId)?.candidate ?? null;
+    return landed ?? delivery.git.branchTip(project.repoPath, batch.baseBranch);
   }
 
   async function placeMade(
@@ -840,7 +869,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   const entryOf = (target: AppTarget): Entry | undefined => byKey.get(keyOf(target));
 
   async function retireEntry(entry: Entry): Promise<void> {
-    quiet.add(entry.copyId);
+    hush(entry.copyId);
     try {
       entry.abort.abort();
       await drain(entry);
@@ -857,7 +886,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       });
       if (result === 'removed') forget(entry);
     } finally {
-      quiet.delete(entry.copyId);
+      unhush(entry.copyId);
     }
   }
 
@@ -903,16 +932,17 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       return entry?.state === EntryState.Running ? entry.appUrl : null;
     },
     async quiesce(copyId) {
-      quiet.add(copyId);
+      hush(copyId);
       const entry = entries.get(copyId);
       if (entry === undefined) return;
-      // A start under way is ended; holds that are checking wait their turn out.
+      // A start under way is ended; holds that are checking wait their turn out. Its containers are left to the
+      // retirement that asked: its teardown may run inside them, and its removal takes them down.
       entry.abort.abort();
       await drain(entry);
-      await stopApp(entry, true);
+      await stopApp(entry, false);
     },
     resume(copyId) {
-      quiet.delete(copyId);
+      unhush(copyId);
     },
     async stop(target) {
       const entry = entryOf(target);

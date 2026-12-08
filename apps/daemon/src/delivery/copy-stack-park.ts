@@ -210,7 +210,10 @@ const parkNotices = {
     key: `copy-containers-running:${batch.key}`,
     tone: 'warning',
     line: `Containers of "${batch.title}" are still running`,
-    body: `Its check did not pass, and 10db could not stop everything its copy runs in Docker:\n${bullets(left)}`,
+    body:
+      batch.batchId === null
+        ? `10db could not stop everything this copy of your app runs in Docker:\n${bullets(left)}`
+        : `Its check did not pass, and 10db could not stop everything its copy runs in Docker:\n${bullets(left)}`,
   }),
   notStarted: (batch: Subject, left: readonly string[]): DeliveryNotice => ({
     tier: CardTier.Notice,
@@ -218,6 +221,9 @@ const parkNotices = {
     key: `copy-containers-stopped:${batch.key}`,
     tone: 'warning',
     line: `Containers of "${batch.title}" were not started again`,
-    body: `10db stopped them when its check did not pass, and could not start these:\n${bullets(left)}\n\nThey stay recorded, and 10db tries again when the task's work goes on.`,
+    body:
+      batch.batchId === null
+        ? `10db stopped them when the copy's app was stopped, and could not start these:\n${bullets(left)}\n\nThey stay recorded, and 10db tries again when the app is started.`
+        : `10db stopped them when its check did not pass, and could not start these:\n${bullets(left)}\n\nThey stay recorded, and 10db tries again when the task's work goes on.`,
   }),
 };

@@ -126,8 +126,8 @@ async function retire(
   }
   // The copy's app stops, and none starts again, until its worktree is gone or the retirement failed.
   const quiesced = copy !== null && copy.step !== CopyStep.Retired ? copy.copyId : null;
-  if (quiesced !== null) await ctx.copyApps?.quiesce(quiesced);
   try {
+    if (quiesced !== null) await ctx.copyApps?.quiesce(quiesced);
     if (copy !== null && copy.step !== CopyStep.Retired) {
       if (copy.step !== CopyStep.Retiring)
         ctx.state.write((w) => patchLocalCopy(w, batchId, { step: CopyStep.Retiring }));
@@ -156,8 +156,8 @@ async function retirePullRequest(
   if (!FINISHED.includes(batch.state)) return 'failed';
   const release = await holdCaptures(ctx, batch.id, copy, signal);
   const quiesced = copy.retiredAt === null ? copy.copyId : null;
-  if (quiesced !== null) await ctx.copyApps?.quiesce(quiesced);
   try {
+    if (quiesced !== null) await ctx.copyApps?.quiesce(quiesced);
     if (copy.retiredAt === null && !(await runPinnedTeardown(ctx, batch, copy, signal)))
       return 'failed';
     const outcome = await retireWorktree(ctx, batch.id);
@@ -216,8 +216,8 @@ export async function finishCopyRetirement(
     const batch = getBatch(ctx.state.db, batchId);
     const release = await holdCaptures(ctx, batchId, prCopy, signal);
     const quiesced = prCopy.retiredAt === null ? prCopy.copyId : null;
-    if (quiesced !== null) await ctx.copyApps?.quiesce(quiesced);
     try {
+      if (quiesced !== null) await ctx.copyApps?.quiesce(quiesced);
       if (prCopy.retiredAt === null && !(await runPinnedTeardown(ctx, batch, prCopy, signal)))
         return;
       await finishPullRequestRetirement(ctx, batchId);

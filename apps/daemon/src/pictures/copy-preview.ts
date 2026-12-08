@@ -7,9 +7,9 @@ import {
   type TaskPreviewDto,
   type TaskPreviewOpenDto,
 } from '@10db/contracts';
-import { getProject, getTask, type TendbDatabase } from '@10db/db';
+import { getProject, getTask, latestWorkstreamOf, type TendbDatabase } from '@10db/db';
 import type { AppRuntime } from '../app-runtime';
-import { copyOfTask } from './copy-task';
+import { copyOfTask, passOfTask } from './copy-task';
 
 // A task in a separate copy shows the builder its own running app: Open Preview on its card and in its
 // drawer. The app runtime runs the app, whoever asked, so `stateOf` asks it where the copy's app answers and
@@ -60,7 +60,16 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
     async stateOf(taskId) {
       const project = getProject(deps.db, getTask(deps.db, taskId).projectId);
       const copy = standing(taskId);
-      if (copy === null) return { state: TaskPreviewState.None };
+      if (copy === null) {
+        // A task whose copy is gone can still be run: the runtime cuts one at its branch or its landed commit.
+        const runnable =
+          deps.runtime !== undefined &&
+          !deps.held(taskId) &&
+          passOfTask(deps.db, taskId) === null &&
+          copyStartCommand(project) !== null &&
+          latestWorkstreamOf(deps.db, taskId) !== undefined;
+        return { state: runnable ? TaskPreviewState.Stopped : TaskPreviewState.None };
+      }
       // A pass copy's app is its pass's, kept up by the Workbench.
       if (copy.appUrl !== null) return { state: TaskPreviewState.Running };
       if (copyStartCommand(project) === null) return { state: TaskPreviewState.None };
