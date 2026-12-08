@@ -4,7 +4,8 @@ import { CODEX_INITIALIZE } from './codex-account-read';
 import type { CodexAdapterOptions } from './codex-adapter';
 import { codexHomeProviderOf, type CodexHome, type CodexHomeProvider } from './codex-home';
 import { InitializeResponse, MODEL_ITEMS, ThreadTurnsPage } from './codex-protocol';
-import { CodexRpcError, createCodexRpc, spawnAppServer } from './codex-rpc';
+import { StdioRpcError } from './stdio-rpc';
+import { createCodexRpc, spawnAppServer } from './codex-app-server';
 import { ConversationUnreadError, type ConversationReadSpec } from './types';
 
 // Workbench spec §12. A builder message pushed to a Codex thread and never seen taken is looked for
@@ -107,7 +108,7 @@ export async function readThreadClientUuids(
           ThreadTurnsPage,
         );
       } catch (error) {
-        if (error instanceof CodexRpcError && NOTHING_SENT_YET.test(error.message)) return [];
+        if (error instanceof StdioRpcError && NOTHING_SENT_YET.test(error.message)) return [];
         throw error;
       }
       for (const turn of page.data) {
@@ -139,7 +140,7 @@ export async function readThreadClientUuids(
     return await Promise.race([reading, ended]);
   } catch (error) {
     if (error instanceof ReadEnded) throw unread(error.message);
-    if (error instanceof CodexRpcError) throw unread('an error from Codex');
+    if (error instanceof StdioRpcError) throw unread('an error from Codex');
     throw error;
   } finally {
     timer.cancel();
