@@ -9,6 +9,7 @@ import {
   ShapeAttachmentId,
   ShapeFindingId,
   ShapeId,
+  ConversationFileId,
   ConversationItemId,
   TaskId,
 } from './ids';
@@ -411,6 +412,8 @@ export const ShapeAttachment = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('mermaid'), source: z.string().min(1) }),
   z.object({ kind: z.literal('chart'), spec: ChartSpec }),
   z.object({ kind: z.literal('mockup'), html: z.string().min(1) }),
+  /** A mock-up the builder dropped into Plan (PNG, JPEG or WebP): a file of this plan's conversation. */
+  z.object({ kind: z.literal('image'), fileId: ConversationFileId }),
 ]);
 export type ShapeAttachment = z.infer<typeof ShapeAttachment>;
 

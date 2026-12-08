@@ -47,6 +47,12 @@ export type ShapeImageKind =
 export const isShapeImage = (kind: ShapeFileKind): kind is ShapeImageKind =>
   kind === ShapeFileKind.Png || kind === ShapeFileKind.Jpeg || kind === ShapeFileKind.Webp;
 
+/** Whether a stored file's media type is a picture (PNG, JPEG or WebP): what a mock-up image may be. */
+export const isShapePictureType = (mediaType: string): boolean =>
+  mediaType === ShapeFileKind.Png ||
+  mediaType === ShapeFileKind.Jpeg ||
+  mediaType === ShapeFileKind.Webp;
+
 /**
  * Why a dropped file is refused, in the words the input shows, or null. `held` is how many files the
  * conversation has already. What the file is comes from its bytes, which the daemon checks.

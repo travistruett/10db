@@ -139,6 +139,7 @@ function documentKind(kind: ShapeAttachmentRow['kind']): PlanDocumentKind | 'eva
     case 'mermaid':
     case 'chart':
     case 'mockup':
+    case 'image':
       return 'guide';
   }
 }

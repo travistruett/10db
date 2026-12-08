@@ -283,6 +283,15 @@ export const ApprovedMockup = z.object({
   id: ShapeAttachmentId,
   /** The task or goal key it was drawn for. */
   key: z.string(),
+  /** The HTML the builder saw; empty for a picture. */
   html: z.string(),
+  /**
+   * Set for a picture the builder dropped: the plan it is read from (`GET /shapes/:id/attachments/:id/image`),
+   * its name, and where a lane finds it among the task's files.
+   */
+  image: z
+    .object({ shapeId: ShapeId, name: z.string(), lanePath: z.string().nullable() })
+    .nullable()
+    .default(null),
 });
 export type ApprovedMockup = z.infer<typeof ApprovedMockup>;

@@ -104,8 +104,9 @@ export function checkDesignTool(
       }
       const task = getTask(db, taskId);
       const project = getProject(db, task.projectId);
-      const mockups = approvedMockupsOf(db, taskId);
-      if (mockups.length === 0) throw new InvalidError('This task has no approved mock-up.');
+      // A picture the builder dropped is read from the task's files; only drawn HTML is compared here.
+      const mockups = approvedMockupsOf(db, taskId).filter((m) => m.image === null);
+      if (mockups.length === 0) throw new InvalidError('This task has no approved HTML mock-up.');
       const routes = [
         ...new Set(
           project.areas.flatMap((a) =>

@@ -1507,6 +1507,18 @@ export function createApp(deps: ApiDeps) {
           202,
         ),
     )
+    // A mock-up the builder dropped, drawn as an <img> and never in a frame.
+    .get('/shapes/:shapeId/attachments/:attachmentId/image', (c) => {
+      const image = deps.services.shapeMockupImage(
+        ShapeId.parse(c.req.param('shapeId')),
+        ShapeAttachmentId.parse(c.req.param('attachmentId')),
+      );
+      return c.body(image.bytes, 200, {
+        'content-type': image.mediaType,
+        'cache-control': 'private, max-age=31536000, immutable',
+        'x-content-type-options': 'nosniff',
+      });
+    })
     .post(
       '/shapes/:shapeId/attachments/:attachmentId/approval',
       validator('json', (value): ShapeApprovalInput => ShapeApprovalInput.parse(value)),

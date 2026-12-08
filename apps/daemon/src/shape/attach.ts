@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
 import {
   InvalidError,
+  NotFoundError,
   ShapeAttachment,
+  isShapePictureType,
   ShapeMessageAuthor,
   ShapeMessageKind,
   ShapeProposalBody,
@@ -15,6 +18,7 @@ import {
 import {
   insertShapeAttachment,
   getShape,
+  listShapeFiles,
   insertShapeMessage,
   listShapeAttachments,
   listShapeLinks,
@@ -40,6 +44,20 @@ function proposalKeys(db: DbReader, shapeId: ShapeId): Set<string> {
   return keys;
 }
 
+/** The text a row stores for an attachment: its source, HTML, spec as JSON, or the dropped file's id. */
+function bodyOf(attachment: ShapeAttachment): string {
+  switch (attachment.kind) {
+    case 'mermaid':
+      return attachment.source;
+    case 'mockup':
+      return attachment.html;
+    case 'image':
+      return attachment.fileId;
+    case 'chart':
+      return JSON.stringify(attachment.spec);
+  }
+}
+
 export function attach(
   ctx: WriteContext,
   shapeId: ShapeId,
@@ -62,12 +80,17 @@ export function attach(
     if ('goalId' in target) goalId = target.goalId;
     else taskId = target.taskId;
   }
-  const body =
-    attachment.kind === 'mermaid'
-      ? attachment.source
-      : attachment.kind === 'mockup'
-        ? attachment.html
-        : JSON.stringify(attachment.spec);
+  if (attachment.kind === 'image') {
+    const { fileId } = attachment;
+    const file = listShapeFiles(ctx.tx, shapeId).find((f) => f.id === fileId);
+    if (file === undefined)
+      throw new InvalidError(`${fileId} is not a file dropped into this plan`);
+    if (!isShapePictureType(file.mediaType))
+      throw new InvalidError(
+        `${file.name} is not a PNG, JPEG or WebP picture, so it is no mock-up`,
+      );
+  }
+  const body = bodyOf(attachment);
   insertShapeAttachment(ctx, { shapeId, kind: attachment.kind, key, body, goalId, taskId });
   insertShapeMessage(ctx, shapeId, {
     author: ShapeMessageAuthor.Claude,
@@ -82,6 +105,7 @@ function attachmentOf(kind: string, body: string): ShapeAttachment | null {
   let candidate: unknown;
   if (kind === 'mermaid') candidate = { kind, source: body };
   else if (kind === 'mockup') candidate = { kind, html: body };
+  else if (kind === 'image') candidate = { kind, fileId: body };
   else if (kind === 'chart') {
     try {
       candidate = { kind, spec: JSON.parse(body) as unknown };
@@ -127,4 +151,23 @@ export function attachmentsOf(
           },
         ];
   });
+}
+
+/** The picture a mock-up image shows: its file's bytes and type. NotFoundError for a row that is no image of the plan, or whose file is gone. */
+export function mockupImage(
+  db: DbReader,
+  shapeId: ShapeId,
+  attachmentId: ShapeAttachmentId,
+): { readonly bytes: Uint8Array<ArrayBuffer>; readonly mediaType: string } {
+  const row = listShapeAttachments(db, shapeId).find((a) => a.id === attachmentId);
+  if (row?.kind !== 'image') throw new NotFoundError('mock-up picture', attachmentId);
+  const file = listShapeFiles(db, shapeId).find((f) => f.id === row.body);
+  if (file === undefined || !isShapePictureType(file.mediaType))
+    throw new NotFoundError('mock-up picture', attachmentId);
+  try {
+    return { bytes: readFileSync(file.storedPath), mediaType: file.mediaType };
+  } catch {
+    // A file removed from the data directory by hand is gone, not a fault of the daemon.
+    throw new NotFoundError('mock-up picture', attachmentId);
+  }
 }
