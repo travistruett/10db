@@ -1,15 +1,20 @@
 import {
+  AnsweredFrom,
   Answerer,
+  CARD_ANSWERED_FROM,
   CARD_PROPOSED_PRINCIPLES,
   CARD_RESOLUTION,
   CardResolution,
+  KnowledgeItemKind,
+  KnowledgeState,
   ProposedPrinciples,
   SendState,
   type InboxItemDto,
   type PersonDto,
 } from '@10db/contracts';
-import { Alert, Anchor, Group, Stack, Text } from '@mantine/core';
+import { Alert, Anchor, Button, Group, Stack, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
+import { useProvenance, useWithdrawDecision } from '../../daemon/knowledge-queries';
 import { usePeople } from '../../daemon/people';
 import { useSelectedProject } from '../../shell/selected-project';
 import { elapsedWords } from '../board/task-state';
@@ -91,14 +96,65 @@ function proposedBy(item: InboxItemDto): ProposedPrinciples | [] {
   return proposed.success ? proposed.data : [];
 }
 
+/** Why a decision withdrawn from a card was withdrawn, as Knowledge shows it. */
+const WITHDRAWN_FROM_CARD = 'Withdrawn from a card it answered';
+
+/** The decision 10db answered the card from, or null for a card someone answered. */
+function answeredFrom(item: InboxItemDto): AnsweredFrom | null {
+  // The detail is JSON read back from the daemon: a boundary, so parse it.
+  const from = AnsweredFrom.safeParse(item.detail?.[CARD_ANSWERED_FROM]);
+  return from.success ? from.data : null;
+}
+
+/** How the builder takes back an answer 10db repeated: the decision it came from is withdrawn. */
+function RepeatedAnswer({ decisionId }: AnsweredFrom) {
+  const decision = useProvenance({ kind: KnowledgeItemKind.Decision, id: decisionId });
+  const withdraw = useWithdrawDecision();
+  const state = decision.data?.state;
+  const error = withdraw.error ?? decision.error;
+  return (
+    <Stack gap={4} align="flex-start">
+      {state === KnowledgeState.Current ? (
+        <Button
+          size="compact-xs"
+          variant="default"
+          loading={withdraw.isPending}
+          onClick={() => {
+            withdraw.mutate({ id: decisionId, reason: WITHDRAWN_FROM_CARD });
+          }}
+        >
+          Withdraw This Answer
+        </Button>
+      ) : null}
+      {state === KnowledgeState.Withdrawn ? (
+        <Text size="xs" c="dimmed">
+          Withdrawn. 10db will ask next time.
+        </Text>
+      ) : null}
+      {state === KnowledgeState.Superseded ? (
+        <Text size="xs" c="dimmed">
+          A later decision has replaced this one.
+        </Text>
+      ) : null}
+      {error ? (
+        <Alert color="red" variant="light" p="xs">
+          {error.message}
+        </Alert>
+      ) : null}
+    </Stack>
+  );
+}
+
 /**
  * What an open Resolved row shows: how the card closed (a Slack answer's lines, 10db's reason or the
- * builder's answer), the Slack thread, the principles its note proposed, and why a send failed.
+ * builder's answer), a way to withdraw an answer 10db repeated, the Slack thread, the principles its
+ * note proposed, and why a send failed.
  */
 export function ResolvedDetail({ item }: { readonly item: InboxItemDto }) {
   const { select } = useSelectedProject();
   const people = usePeople().data ?? [];
   const proposed = proposedBy(item);
+  const from = answeredFrom(item);
   const send = item.send;
   return (
     <Stack gap={4} data-testid="resolved-detail">
@@ -107,6 +163,7 @@ export function ResolvedDetail({ item }: { readonly item: InboxItemDto }) {
           {index === 0 || line.length > 0 ? line : ''}
         </Text>
       ))}
+      {from === null ? null : <RepeatedAnswer decisionId={from.decisionId} />}
       {send?.permalink != null && item.answer?.via === 'slack' ? (
         <ThreadLink permalink={send.permalink} />
       ) : null}

@@ -38,6 +38,10 @@ function reseed(current: GeneralValues, seed: GeneralValues, next: GeneralValues
       current.autoStartPerDay === seed.autoStartPerDay
         ? next.autoStartPerDay
         : current.autoStartPerDay,
+    answerFromRecords:
+      current.answerFromRecords === seed.answerFromRecords
+        ? next.answerFromRecords
+        : current.answerFromRecords,
     handoffPct: current.handoffPct === seed.handoffPct ? next.handoffPct : current.handoffPct,
     nudgePct: current.nudgePct === seed.nudgePct ? next.nudgePct : current.nudgePct,
     humanWaitMinutes:

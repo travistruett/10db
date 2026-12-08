@@ -65,14 +65,8 @@ import {
   CompactStarted,
   ReviewStarted,
 } from './codex-protocol';
-import {
-  CLIENT_ERROR_CODE,
-  CodexRpcError,
-  createCodexRpc,
-  spawnAppServer,
-  type CodexRpc,
-  type ServerRequest,
-} from './codex-rpc';
+import { CLIENT_ERROR_CODE, StdioRpcError, type StdioRpc, type ServerRequest } from './stdio-rpc';
+import { createCodexRpc, spawnAppServer } from './codex-app-server';
 import type { ClaudeDenial } from './claude-tool-calls';
 import { codexLoginStatus } from './codex-sign-in-check';
 import { isFullAccess } from './full-access';
@@ -257,13 +251,13 @@ class AccountUnread extends Error {
 }
 
 /** How a failed read failed, in words that hold nothing Codex sent. */
-const howItFailed = (error: CodexRpcError | CallTimeout): string =>
+const howItFailed = (error: StdioRpcError | CallTimeout): string =>
   error instanceof CallTimeout
     ? `no answer within ${String(START_CALL_MS / 1_000)} s`
     : 'an error from Codex';
 
 /** A read that may answer if asked again: it went unanswered, or the server failed it. */
-const mayAnswerAgain = (error: CodexRpcError | CallTimeout): boolean =>
+const mayAnswerAgain = (error: StdioRpcError | CallTimeout): boolean =>
   error instanceof CallTimeout || error.code !== CLIENT_ERROR_CODE;
 
 const sandboxRefused = (message: string): StartRefused =>
@@ -287,7 +281,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
   const log = deps.logger;
   const signInCheck: SignInCheck =
     deps.signInCheck ?? ((env) => codexLoginStatus(deps.codexPath, env));
-  let rpc: CodexRpc | null = null;
+  let rpc: StdioRpc | null = null;
   let done = false;
   let started = false;
   /** Set just before the first prompt is handed to Codex. */
@@ -449,7 +443,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
       try {
         return await ask(method, params, schema);
       } catch (error) {
-        if (!(error instanceof CodexRpcError || error instanceof CallTimeout)) throw error;
+        if (!(error instanceof StdioRpcError || error instanceof CallTimeout)) throw error;
         if (attempt >= tries || !mayAnswerAgain(error)) {
           const who = `account "${spec.account.label}"`;
           throw new AccountUnread(
@@ -573,7 +567,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
 
   /** A server error that refuses the requested model. */
   const isModelRefusal = (error: unknown): boolean =>
-    error instanceof CodexRpcError &&
+    error instanceof StdioRpcError &&
     error.code !== CLIENT_ERROR_CODE &&
     refusesModel(error.message);
 
@@ -587,7 +581,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     try {
       await ask('skills/extraRoots/set', { extraRoots: [...roots] }, SkillsExtraRootsResponse);
     } catch (error) {
-      if (error instanceof CodexRpcError || error instanceof CallTimeout)
+      if (error instanceof StdioRpcError || error instanceof CallTimeout)
         throw sandboxRefused("Codex refused the session's skill folders.");
       throw error;
     }
@@ -637,7 +631,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     } catch (error) {
       if (isModelRefusal(error))
         throw new StartRefused(SessionEndReason.ModelRefused, modelRefusal(spec.model));
-      if (resumeId !== null && error instanceof CodexRpcError)
+      if (resumeId !== null && error instanceof StdioRpcError)
         throw new StartRefused(
           SessionEndReason.Error,
           `Codex could not resume thread ${resumeId}. ${NO_PROMPT}`,
@@ -934,7 +928,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
         }
       }
     } catch (error) {
-      if (!(error instanceof CodexRpcError) || error.code === CLIENT_ERROR_CODE) throw error;
+      if (!(error instanceof StdioRpcError) || error.code === CLIENT_ERROR_CODE) throw error;
       log.warn({ method: command.method }, 'codex refused a command');
     }
     if (message.uuid !== undefined) {
@@ -985,7 +979,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
         } catch (error) {
           // The turn may have ended as the message was sent; then it is a turn of its own.
           if (message.uuid !== undefined) handed.get(steered)?.delete(message.uuid);
-          if (!(error instanceof CodexRpcError) || error.code === CLIENT_ERROR_CODE) throw error;
+          if (!(error instanceof StdioRpcError) || error.code === CLIENT_ERROR_CODE) throw error;
           log.warn({ method: 'turn/steer' }, 'codex refused to steer the turn');
         }
       }
@@ -1314,7 +1308,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
       finish(failed, `${error.message}.${unlessStarted(started)}`, undefined, !inGuardChecks);
       return;
     }
-    if (error instanceof CodexRpcError) {
+    if (error instanceof StdioRpcError) {
       log.warn(
         { method: lastAsked, code: error.code, rpcMessage: error.message },
         'codex refused a start call',

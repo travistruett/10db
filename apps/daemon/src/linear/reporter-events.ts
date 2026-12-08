@@ -1,6 +1,8 @@
 import {
+  AnsweredFrom,
   BatchId,
   BatchState,
+  CARD_ANSWERED_FROM,
   EventType,
   InboxItemId,
   InboxKind,
@@ -239,6 +241,8 @@ function readFor(db: DbReader, event: DaemonEvent): LinearEventRead {
     const itemId = InboxItemId.safeParse(event.entityId);
     if (!itemId.success) return {};
     const item = getInboxItem(db, itemId.data);
+    // A card answered from a record was never open: no run waits on it.
+    if (AnsweredFrom.safeParse(item.detail?.[CARD_ANSWERED_FROM]).success) return {};
     return {
       inbox: {
         title: item.title,

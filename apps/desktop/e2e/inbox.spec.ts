@@ -1075,6 +1075,91 @@ test('a stop skipping card says what each command does and what to press, and Sa
   await expect(row).toHaveCount(0);
 });
 
+test('with Answer From Records on, a repeat question lands in Resolved naming the decision, and the builder withdraws it', async ({
+  page,
+  request,
+}) => {
+  const question = {
+    projectId,
+    title: 'Greet formally?',
+    body: 'Seeded for the repeat check.',
+    options: [
+      { label: 'Yes', description: '' },
+      { label: 'No', description: '' },
+    ],
+  };
+  const ask = (repeated: boolean): void => {
+    execFileSync(
+      'pnpm',
+      [
+        'exec',
+        'tsx',
+        'scripts/seed-question-card.ts',
+        resolve(E2E_DATA, '10db.sqlite'),
+        JSON.stringify({ ...question, repeated }),
+      ],
+      { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+    );
+  };
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await selectProject(page, projectId);
+  try {
+    // Off by default, and turned on where the project's other settings are.
+    await page.goto('/settings/general');
+    const setting = page.getByRole('switch', { name: 'Answer From Records' });
+    await expect(setting).not.toBeChecked();
+    // Toggled from the keyboard: the sticky Unsaved bar can sit over the switch.
+    await setting.focus();
+    await setting.press('Space');
+    await expect(setting).toBeChecked();
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+
+    ask(false);
+    const open = OpenCards.parse(
+      await (await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers: auth })).json(),
+    );
+    const first = open.find(
+      (card) => card.projectId === projectId && card.title === question.title,
+    );
+    const answered = await request.post(`${daemonUrl}/inbox/${first?.id ?? ''}/answer`, {
+      headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
+      data: { choice: 'Yes' },
+    });
+    expect(answered.ok()).toBe(true);
+    ask(true);
+
+    await page.goto(inboxUrl('&state=resolved'));
+    const rows = rowsOf(page).filter({ hasText: question.title });
+    await expect(rows).toHaveCount(2);
+    // Newest first: the repeat is above the card the builder answered.
+    await rows.first().click();
+    await expect(
+      page.getByText(/^Resolved by 10db: answered "Yes" from your decision of /),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Withdraw This Answer' }).click();
+    await expect(page.getByText('Withdrawn. 10db will ask next time.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Withdraw This Answer' })).toHaveCount(0);
+
+    await page.goto(`/factory?project=${projectId}&view=metrics`);
+    // Today's row leads the table, and its From records cell counts the repeat.
+    const touch = page.getByRole('table', { name: 'How often a person was needed' });
+    // Reading the headers does not wait, so wait for the table to load before finding the column.
+    await expect(touch.getByRole('columnheader', { name: 'From records' })).toBeVisible();
+    const column = (await touch.getByRole('columnheader').allInnerTexts()).findIndex(
+      (name) => name.trim().toLowerCase() === 'from records',
+    );
+    await expect(touch.locator('tbody tr').first().locator('td').nth(column)).toHaveText('1');
+  } finally {
+    // Later tests expect every question to be asked.
+    const off = await request.patch(`${daemonUrl}/projects/${projectId}`, {
+      headers: auth,
+      data: { answerFromRecords: false },
+    });
+    expect(off.ok()).toBe(true);
+  }
+});
+
 const Shared = z.looseObject({ state: z.string() });
 
 /** Writes one open question card into the project, as a lane's `ask_human` would. */

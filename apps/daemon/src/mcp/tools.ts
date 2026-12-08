@@ -171,6 +171,7 @@ import {
   proposalOwns,
   raisedAsCardLine,
   raisePrerequisiteCard,
+  answerFromRecord,
 } from '../inbox';
 import type { InboxService, ReadRequest, WaitObserver } from '../inbox';
 import { principleHit, proposePrinciple } from '../knowledge';
@@ -483,7 +484,7 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
     'Your context pack: the task, acceptance criteria, your claims, the latest handoff, any answer waiting for you, and relevant decisions.',
   find_knowledge:
     'Search the current decisions and confirmed principles that apply to this project, each labelled with its scope and area. Set kind to decision or principle to search one shelf; limit applies to each shelf. Returns an explicit empty result when nothing matches.',
-  ask_human: `Ask the builder a structured question. Use for decisions outside routine engineering. Set category to the one that fits: ${CATEGORY_LIST}. In a task nobody is watching (a lane), the call never waits: give assume (the option label you will go ahead with) and undo (how to undo the work if the answer is another option), and the call returns that option at once; 10db files a change if the answer differs. Never ask a question to get a prerequisite your task needs either way: call propose with prerequisite: true. When one of your choices would create a prerequisite, name that task in the prerequisite field: choosing it files the task and yours waits on it. A choice that can't be undone, or that needs access you lack, is a one-way door: set oneWayDoor, and the call tells you to finish what doesn't depend on it, commit, and call report_blocked naming the question. Otherwise 10db adds a "Park the task" choice to your card, except when your task is a page of a Workbench pass; if the builder picks it, your run stops (you get no answer) and the task is parked, so never ask the same question again to get around it.`,
+  ask_human: `Ask the builder a structured question. Use for decisions outside routine engineering. Set category to the one that fits: ${CATEGORY_LIST}. In a task nobody is watching (a lane), the call never waits: give assume (the option label you will go ahead with) and undo (how to undo the work if the answer is another option), and the call returns that option at once; 10db files a change if the answer differs. When the builder already answered this very question, the call can return their answer instead, with assumed false: follow it over your assume. Never ask a question to get a prerequisite your task needs either way: call propose with prerequisite: true. When one of your choices would create a prerequisite, name that task in the prerequisite field: choosing it files the task and yours waits on it. A choice that can't be undone, or that needs access you lack, is a one-way door: set oneWayDoor, and the call tells you to finish what doesn't depend on it, commit, and call report_blocked naming the question. Otherwise 10db adds a "Park the task" choice to your card, except when your task is a page of a Workbench pass; if the builder picks it, your run stops (you get no answer) and the task is parked, so never ask the same question again to get around it.`,
   record_decision:
     'Record a routine engineering decision you made within your authority, with its rationale.',
   propose:
@@ -910,6 +911,25 @@ export function createToolHandlers(
           inboxId,
         });
         const { afterCommit, result } = deps.state.write((ctx) => {
+          const recorded = answerFromRecord(ctx, {
+            projectId: project.id,
+            taskId: away.taskId,
+            workstreamId,
+            sessionId,
+            category: input.category,
+            title: input.question,
+            topic: input.topic ?? null,
+            options,
+            urgency: input.urgency,
+            context: consequences.filter((line) => line !== undefined),
+            oneWayDoor: input.oneWayDoor,
+            prerequisite: input.prerequisite !== undefined,
+          });
+          if (recorded !== null)
+            return {
+              afterCommit: () => undefined,
+              result: record('ask_human', input.opId, recorded, ctx),
+            };
           const named = input.prerequisite;
           let spec = named === undefined ? null : prerequisiteSpec(ctx.tx, named, owner);
           // Assumed, the lane needs the task now, to wait on it.

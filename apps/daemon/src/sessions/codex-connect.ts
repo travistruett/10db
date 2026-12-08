@@ -5,13 +5,8 @@ import type { Logger } from '../log';
 import { CODEX_INITIALIZE } from './codex-account-read';
 import { InitializeResponse } from './codex-protocol';
 import { stopLoginProcess } from './login-stop';
-import {
-  CodexRpcError,
-  createCodexRpc,
-  spawnAppServer,
-  type CodexRpc,
-  type CodexSpawn,
-} from './codex-rpc';
+import { StdioRpcError, type StdioRpc } from './stdio-rpc';
+import { createCodexRpc, spawnAppServer, type CodexSpawn } from './codex-app-server';
 import {
   AccountLoginError,
   LOGIN_MS,
@@ -63,7 +58,7 @@ export async function startCodexLogin(
   opts: CodexLoginOptions,
 ): Promise<AccountLogin> {
   const clock = opts.clock ?? systemClock;
-  const rpc: CodexRpc = createCodexRpc(
+  const rpc: StdioRpc = createCodexRpc(
     (opts.spawn ?? spawnAppServer)(opts.codexPath, login.env),
     opts.logger,
   );
@@ -152,7 +147,7 @@ export async function startCodexLogin(
     settle({ ok: false, message: 'The sign-in did not start.' });
     await outcome;
     if (error instanceof AccountLoginError) throw error;
-    if (error instanceof CodexRpcError) {
+    if (error instanceof StdioRpcError) {
       throw new AccountLoginError(
         PORT_IN_USE.test(error.message) ? PORT_MESSAGE : 'Codex could not start the sign-in',
       );

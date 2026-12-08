@@ -64,6 +64,7 @@ export function ProjectGeneralForm({
     'maxLanes',
     'autoStart',
     'autoStartPerDay',
+    'answerFromRecords',
     'handoffPct',
     'nudgePct',
     'humanWaitMinutes',
@@ -399,6 +400,19 @@ export function ProjectGeneralForm({
             description={`${autoStartLeaves(folderCount)} Set Where Tasks Work to Separate Copies to move them.`}
           />
         ) : null}
+        <SettingRow
+          label="Answer From Records"
+          description="Answers a run's question with your earlier answer to the same one."
+          help="Only an exact repeat: the same words, topic and choices as a product, business, design or engineering question you answered. It always asks on a task of the Security, Auth, Migration or Dependency kind, or one that holds or names what implies one of them (the migrations and deps hazards, unless you changed that), when the choice can't be undone, and when it would file a task first. It also asks when the question's words point to security, sign-in, permissions, stored data or dependencies, though words can miss a phrasing. The card lands in Inbox, under Resolved, where you can withdraw the answer."
+        >
+          <Switch
+            aria-label="Answer From Records"
+            checked={values.answerFromRecords}
+            onChange={(e) => {
+              set({ answerFromRecords: e.currentTarget.checked });
+            }}
+          />
+        </SettingRow>
         <SettingRow
           label="Where Tasks Work"
           description={

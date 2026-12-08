@@ -40,7 +40,7 @@ import {
   Urgency,
   Verdict,
 } from './states';
-import { Rigor } from './rigor';
+import { Rigor, RiskKindKey } from './rigor';
 import { ImplementationReport, MAX_STEP_FINDINGS, MAX_STEP_SUMMARY, StepFinding } from './steps';
 
 const OpId = z
@@ -326,7 +326,7 @@ export const McpToolInputs = {
      * it; each tag is the key of the kind seeded in its place, so it is read as `kinds`. Removed once a
      * release has gone out with the tool text that says `kinds`.
      */
-    riskTags: z.array(z.enum(['security', 'auth', 'migration', 'dependency'])).optional(),
+    riskTags: z.array(z.enum(RiskKindKey)).optional(),
     /** Set when the work must join a batch that is already running; a person decides that. */
     joinsRunningBatch: z.boolean().optional(),
     needsFiles: z

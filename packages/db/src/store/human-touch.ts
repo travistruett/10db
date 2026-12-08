@@ -1,5 +1,7 @@
 import {
+  AnsweredFrom,
   BatchState,
+  CARD_ANSWERED_FROM,
   CARD_RELEASED_WORKSTREAMS,
   ReleasedWorkstreams,
   EventType,
@@ -321,7 +323,7 @@ export function humanTouchDays(db: DbReader, projectId: ProjectId, now: Date): H
   const windowEnd = Math.floor(nowMs / DAY_MS) * DAY_MS + DAY_MS;
   const windowStart = windowEnd - HUMAN_TOUCH_DAYS * DAY_MS;
 
-  const cards = db
+  const rows = db
     .select()
     .from(schema.inboxItems)
     .where(
@@ -337,6 +339,11 @@ export function humanTouchDays(db: DbReader, projectId: ProjectId, now: Date): H
       ),
     )
     .all();
+  // A card answered from a record needed nobody, so it is counted only as such.
+  const fromRecord = rows.filter(
+    (c) => AnsweredFrom.safeParse(c.detail?.[CARD_ANSWERED_FROM]).success,
+  );
+  const cards = rows.filter((c) => !fromRecord.includes(c));
 
   const waiting = minutesInState(db, cards, WorkstreamState.WaitingHuman, windowStart, nowMs);
   // A failure card is the only card that says a failed run is waiting for someone to retry it.
@@ -393,6 +400,7 @@ export function humanTouchDays(db: DbReader, projectId: ProjectId, now: Date): H
       acceptance: byKind[InboxKind.Acceptance],
       watchpoint: byKind[InboxKind.Watchpoint],
       cards: total,
+      fromRecords: fromRecord.filter((c) => dayKey(Date.parse(c.createdAt)) === day).length,
       tasksRan,
       cardsPerTask: tasksRan === 0 ? null : total / tasksRan,
       waitingMinutes: waiting.get(day) ?? 0,

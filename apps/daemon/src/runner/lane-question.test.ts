@@ -2,9 +2,12 @@ import { EventType, type WorkstreamId } from '@10db/contracts';
 import {
   assumptionOfCard,
   getWorkstream,
+  humanTouchDays,
   insertPerson,
+  listDecisions,
   listInbox,
   setRoutingRules,
+  withdrawDecision,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
@@ -17,6 +20,12 @@ afterEach(async () => {
 });
 
 const ws = (id: WorkstreamId) => getWorkstream(engine.store.db, id);
+
+/** What each `ask_human` call of the engine's lanes returned, oldest first. */
+const askResults = () =>
+  engine.adapter.observations
+    .filter((o) => o.kind === 'mcp_result' && o.detail['tool'] === 'ask_human')
+    .map((o) => JSON.parse(String(o.detail['text'])) as Record<string, unknown>);
 
 const ask = {
   do: 'mcp',
@@ -61,9 +70,7 @@ describe('a lane question routed to a person', () => {
     await waitFor(() => ws(workstream.id).state === 'DONE');
 
     expect(states).not.toContain('WAITING_HUMAN');
-    const results = engine.adapter.observations
-      .filter((o) => o.kind === 'mcp_result' && o.detail['tool'] === 'ask_human')
-      .map((o) => JSON.parse(String(o.detail['text'])) as Record<string, unknown>);
+    const results = askResults();
     expect(results).toHaveLength(2);
     expect(results[0]).toMatchObject({ answer: 'Yes', assumed: true });
     expect(results[1]).toEqual(results[0]);
@@ -79,5 +86,50 @@ describe('a lane question routed to a person', () => {
       assumed: 'Yes',
       outcome: 'open',
     });
+  });
+});
+
+describe('a lane question the builder has answered before', () => {
+  const asks = (opId: string) => [
+    [{ ...ask, args: { ...ask.args, opId } }, { do: 'turn_complete' } as const],
+  ];
+  const run = async (title: string, area: string) => {
+    const { workstream } = engine.addTask(title, [area]);
+    engine.launch(workstream.id);
+    await waitFor(() => ws(workstream.id).state === 'DONE');
+  };
+  const openCards = () => listInbox(engine.store.db, { states: ['OPEN'] });
+
+  it("gets the builder's answer with no card, until the decision is withdrawn", async () => {
+    engine = await createTestEngine(
+      {
+        Alpha: asks('op-lane-ask-alpha'),
+        Beta: asks('op-lane-ask-beta1'),
+        Gamma: asks('op-lane-ask-gamma'),
+      },
+      {
+        answerFromRecords: true,
+        areas: ['one', 'two', 'three'].map((name) => ({ name, globs: [`src/${name}/**`] })),
+      },
+    );
+    await run('Alpha', 'one');
+    const [first] = openCards();
+    if (first === undefined) throw new Error('no card');
+    engine.inbox.answer(first.id, { choice: 'No' });
+
+    await run('Beta', 'two');
+    expect(askResults()[1]).toMatchObject({ answer: 'No', assumed: false });
+    expect(openCards().filter((c) => c.title === 'Charge tax?')).toEqual([]);
+    const [today] = humanTouchDays(engine.store.db, engine.project.id, engine.clock.now());
+    expect(today).toMatchObject({ fromRecords: 1, question: 1 });
+
+    const [decision] = listDecisions(engine.store.db, { projectId: engine.project.id });
+    if (decision === undefined) throw new Error('no decision');
+    engine.state.write((ctx) => {
+      withdrawDecision(ctx, decision.id, { by: 'builder', reason: 'Changed my mind' });
+    });
+    await run('Gamma', 'three');
+    expect(askResults()[2]).toMatchObject({ answer: 'Yes', assumed: true });
+    expect(openCards().filter((c) => c.title === 'Charge tax?')).toHaveLength(1);
   });
 });

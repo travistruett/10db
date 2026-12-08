@@ -340,6 +340,10 @@
       "minimum": -9007199254740991,
       "maximum": 9007199254740991
     },
+    "answerFromRecords": {
+      "default": false,
+      "type": "boolean"
+    },
     "delivery": {
       "type": "string",
       "enum": [

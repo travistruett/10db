@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "7a16662c-7511-4016-a40c-24f726d8070f",
+  "id": "6aac5294-1f59-454a-a413-ab8f95d392ed",
   "prevId": "c387033a-32a7-4e6c-b4d5-130b26604ea0",
   "tables": {
     "aa_models": {
@@ -7596,6 +7596,14 @@
           "autoincrement": false,
           "default": 10
         },
+        "answer_from_records": {
+          "name": "answer_from_records",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
         "delivery": {
           "name": "delivery",
           "type": "text",
@@ -7695,14 +7703,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "copies_run_app": {
-          "name": "copies_run_app",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
         },
         "copy_dev_login_command": {
           "name": "copy_dev_login_command",

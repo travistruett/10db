@@ -1209,22 +1209,8 @@
     {
       "idx": 172,
       "version": "6",
-      "when": 1796706484032,
-      "tag": "0172_copies_run_app",
-      "breakpoints": true
-    },
-    {
-      "idx": 173,
-      "version": "6",
-      "when": 1796706486840,
-      "tag": "0173_fold_copy_commands",
-      "breakpoints": true
-    },
-    {
-      "idx": 174,
-      "version": "6",
-      "when": 1796706504420,
-      "tag": "0174_drop_copy_commands",
+      "when": 1796699591855,
+      "tag": "0172_exotic_carnage",
       "breakpoints": true
     }
   ]

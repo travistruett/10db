@@ -25,7 +25,8 @@ import {
   TurnCompleted,
   TurnStartResponse,
 } from './codex-protocol';
-import { createCodexRpc, spawnAppServer, type CodexRpc } from './codex-rpc';
+import type { StdioRpc } from './stdio-rpc';
+import { createCodexRpc, spawnAppServer } from './codex-app-server';
 import { guardSocketPath } from './codex-session';
 import { stopLoginProcess } from './login-stop';
 import { CompletionError, type CompletionSpec } from './types';
@@ -107,7 +108,7 @@ export async function completeWithCodex(
   };
 
   let guard: GuardSocket | null = null;
-  let rpc: CodexRpc | null = null;
+  let rpc: StdioRpc | null = null;
   let timer = noWait();
   const onAbort = (): void => {
     fail('The question was stopped.');
