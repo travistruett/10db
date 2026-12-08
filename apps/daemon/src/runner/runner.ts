@@ -313,6 +313,7 @@ import {
   type BandLines,
   type BandStep,
 } from './band';
+import { cancelWorkstreamIn, withdrawWaitCards } from './cancel-write';
 import { isReorientAct, linesNewlyCrossed } from './handoff-measures';
 import {
   ceilingLimit,
@@ -467,7 +468,6 @@ import {
   OutOfMovesKind,
   outOfMovesFields,
   withdrawFailedCard,
-  withdrawPrerequisiteCards,
   type GateCrashes,
   type InboxService,
   type WaitObserver,
@@ -1974,28 +1974,9 @@ export function createRunner(opts: RunnerOptions): Runner {
     return getWorkstreamRow(db, id);
   }
 
-  /** Closes the cards saying the run's task waits on its prerequisites, in the caller's write. */
-  function withdrawWaitCards(ctx: WriteContext, id: WorkstreamId): void {
-    const row = getWorkstreamRow(ctx.tx, id);
-    withdrawPrerequisiteCards(ctx, {
-      projectId: row.projectId,
-      taskId: row.taskId,
-      prerequisiteIds: getTask(ctx.tx, row.taskId).dependsOn,
-    });
-  }
-
   function cancelNow(id: WorkstreamId, fence: number | null): void {
     opts.state.write((ctx) => {
-      transitionWorkstream(ctx, id, {
-        to: S.Cancelled,
-        fence,
-        patch: { currentSessionId: null },
-        reason: 'cancelled by the builder',
-      });
-      // A lane run's claims cover its files in Your folder: the scheduler's park puts them out, then releases.
-      if (laneBranchOf(getWorkstreamRow(ctx.tx, id)) === null) releaseClaims(ctx, id);
-      clearLease(ctx, id);
-      withdrawWaitCards(ctx, id);
+      cancelWorkstreamIn(ctx, id, fence, 'cancelled by the builder');
     });
     opts.inbox.cancelForWorkstream(id);
   }
@@ -9371,7 +9352,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     async stop(id, reason) {
       const ctl = active.get(id);
       if (!ctl) return;
-      ctl.stopReason = reason;
+      if (ctl.stopReason !== 'cancelled') ctl.stopReason = reason;
       // A pause only stops sessions; a running gate doesn't use the provider, so let it finish.
       if (reason !== 'paused') {
         ctl.gateAbort?.abort();
@@ -9642,7 +9623,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         return;
       }
       ctl.builderStop = true;
-      ctl.stopReason = 'closed';
+      if (ctl.stopReason !== 'cancelled') ctl.stopReason = 'closed';
       ctl.holdAbort?.abort();
       ctl.endWaits?.();
       await ctl.handle?.stop();

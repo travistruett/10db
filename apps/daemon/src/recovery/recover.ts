@@ -2,6 +2,7 @@ import {
   ACTIVE_STATES,
   endedOnBranch,
   PassState,
+  TaskStatus,
   EventType,
   InboxState,
   WorkstreamFailure,
@@ -59,6 +60,7 @@ import {
 import type { Logger } from '../log';
 import type { Clock } from '../clock';
 import {
+  cancelWorkstreamIn,
   holdOnBranch,
   outstandingFixEvidence,
   liveCheckCard,
@@ -284,6 +286,16 @@ export async function recoverOnStartup(opts: {
       });
       clearLease(ctx, ws.id);
     });
+    // A run whose task was cancelled stays cancelled: a stop that raced the cancel (a shutdown, a pause)
+    // must not bring it back to work in a discarded copy or hold claims other lanes wait on.
+    if (getTask(db, row.taskId).status === TaskStatus.Cancelled) {
+      opts.state.write((ctx) => {
+        cancelWorkstreamIn(ctx, ws.id, null, 'cancelled task, ended at start-up');
+      });
+      opts.inbox.cancelForWorkstream(ws.id);
+      opts.logger.info({ workstreamId: ws.id }, 'ended a run whose task is cancelled');
+      continue;
+    }
     // A run parked on the builder before runs ended holding only their branch is upgraded to that, in one
     // write and before any other recovery path reads it, which would queue it for a session with nothing
     // to do. Pass pages and runs held on a red base keep their wait.

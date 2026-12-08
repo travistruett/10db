@@ -26,6 +26,7 @@ export {
   type OwedPark,
   type ParkContext,
 } from './lane-park';
+export { cancelWorkstreamIn } from './cancel-write';
 export { holdOnBranch, raiseHeldCard } from './branch-hold';
 export { applyHeldAnswer } from './held-answer';
 export { sweepStrandedLanes, unclaimedIdleLanes } from './lane-stranded';
