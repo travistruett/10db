@@ -69,8 +69,8 @@ export function lastCommandRuns(
     if (command === null) return null;
     const stored = Stored.safeParse(getAppSetting(db, keyOf(project.id, intent)));
     if (!stored.success || stored.data.commandHash !== hashOf(command)) return null;
-    const { commandHash: _, ...run } = stored.data;
-    return run;
+    const { ok, at, where, problem, output } = stored.data;
+    return { ok, at, where, problem, output };
   };
   return {
     start: read(AppCommandIntent.Start, project.appStartCommand),

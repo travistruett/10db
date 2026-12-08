@@ -1,0 +1,257 @@
+import {
+  CommandRunPlace,
+  CommandTestStep,
+  type CommandRunDto,
+  type ProjectDto,
+} from '@10db/contracts';
+import { Button, Code, Group, Image, Stack, Switch, Text, Textarea } from '@mantine/core';
+import {
+  useCommandsShot,
+  useProjectCommands,
+  useTestProjectCommands,
+} from '../../daemon/screen-queries';
+import { fromNow, useNow } from '../../shell/relative';
+import { MONO_INPUT, type useProjectFields } from './project-fields-state';
+import { SettingRow, SettingsCard } from './setting-row';
+import { SignInCheck } from './sign-in-check';
+
+// The project's three app commands, one per intent: start the app, sign in, tear a copy down. Each is
+// told TENDB_COPY_ID (empty in your folder), TENDB_APP_URL and PORT and adapts by itself, so there is no
+// copy variant to fill in. Each shows its last real run, and Test in a Copy runs all three in a
+// throwaway copy of the committed HEAD.
+
+type Fields = ReturnType<typeof useProjectFields>;
+
+const ENV_HELP =
+  "It is told TENDB_COPY_ID (a copy's 12-character id, or empty in your own folder), TENDB_APP_URL (where the app should answer) and PORT, and must adapt to them: in a copy, start, sign in to and remove only that copy's own app and data. It runs under the gate's sandbox and must be safe to repeat. 10db fills it in when a new project's repository has a make target or package.json script named for it.";
+
+const START_HELP = `Brings your app up, such as make up. In your folder it runs when a picture or the dev login finds nothing answering at the app address. With Copies Run Their Own App on, each copy runs it too, so pictures of its work are taken before it lands; it may print the copy's address last, or serve at TENDB_APP_URL. ${ENV_HELP}`;
+
+const SIGN_IN_HELP = `Prints one address on the app that signs a browser in, for pictures of pages that need a sign-in. It must create its fictional user if that user is missing, run only against the dev database and print one sign-in URL or path. Never sign in as a user your tests or e2e cleanup delete. 10db checks it when the app address or the command changes, when the daemon starts and once a day, and raises one Inbox card while it fails. ${ENV_HELP}`;
+
+const TEARDOWN_HELP = `Runs when a copy is retired, in a fresh checkout of the commit the copy was cut from, with TENDB_COPY_NAME set too: stop the copy's app and drop its databases. It never runs without a copy id. ${ENV_HELP}`;
+
+const SWITCH_HELP =
+  "On, each copy starts its own app with the App Start Command, so its pictures are taken before it lands. Off, a copy's pictures are taken in your app once its work lands there.";
+
+const STEP_WORDS: Readonly<Record<CommandTestStep, string>> = {
+  [CommandTestStep.Copy]: 'Cutting a copy…',
+  [CommandTestStep.Start]: 'Starting the app in the copy…',
+  [CommandTestStep.SignIn]: 'Signing in to the copy…',
+  [CommandTestStep.Teardown]: 'Tearing the copy down…',
+};
+
+/** What each intent's line says when its last run passed. */
+const PASSED_WORDS = {
+  start: 'Started',
+  signIn: 'Signed in to',
+  teardown: 'Tore down',
+} as const;
+
+type Intent = keyof typeof PASSED_WORDS;
+
+const placeWords = (where: CommandRunPlace, intent: Intent): string =>
+  where === CommandRunPlace.Copy
+    ? intent === 'teardown'
+      ? 'a copy'
+      : 'in a copy'
+    : intent === 'teardown'
+      ? 'your folder'
+      : 'in your folder';
+
+/** "Signed in to a copy 4 min ago", or the failure with its last lines. */
+function LastRun({
+  intent,
+  run,
+  now,
+}: {
+  readonly intent: Intent;
+  readonly run: CommandRunDto | null;
+  readonly now: number;
+}) {
+  if (run === null)
+    return (
+      <Text size="xs" c="dimmed">
+        Not run yet
+      </Text>
+    );
+  const where =
+    intent === 'signIn' && run.where === CommandRunPlace.Copy
+      ? 'a copy'
+      : placeWords(run.where, intent);
+  if (run.ok)
+    return (
+      <Text size="xs" c="dimmed">{`${PASSED_WORDS[intent]} ${where} ${fromNow(run.at, now)}`}</Text>
+    );
+  return (
+    <Stack gap={4}>
+      <Text size="xs" c="red">
+        {`Failed ${placeWords(run.where, intent)} ${fromNow(run.at, now)}: ${run.problem ?? 'no reason given'}`}
+      </Text>
+      {run.output === '' ? null : (
+        <Code block fz="xs">
+          {run.output}
+        </Code>
+      )}
+    </Stack>
+  );
+}
+
+/** Test in a Copy, its running step, and the picture of the signed-in page. */
+function TestInCopy({
+  project,
+  unsaved,
+}: {
+  readonly project: ProjectDto;
+  readonly unsaved: boolean;
+}) {
+  const commands = useProjectCommands(project.id);
+  const test = useTestProjectCommands(project.id);
+  const shotAt = commands.data?.shotAt ?? null;
+  const shot = useCommandsShot(project.id, shotAt);
+  const now = useNow();
+  const testing = commands.data?.testing ?? null;
+  const why =
+    project.appStartCommand === null
+      ? 'Set an app start command first'
+      : unsaved
+        ? 'Save your changes first: the test runs what is saved'
+        : null;
+  return (
+    <Stack gap="xs" align="flex-start">
+      <Group gap="sm">
+        <Button
+          variant="default"
+          size="xs"
+          loading={test.isPending || testing !== null}
+          disabled={why !== null}
+          onClick={() => {
+            test.mutate();
+          }}
+        >
+          Test in a Copy
+        </Button>
+        <Text size="xs" c="dimmed">
+          {why ?? (testing === null ? null : STEP_WORDS[testing])}
+        </Text>
+      </Group>
+      <Text size="xs" c="dimmed">
+        Tests the committed HEAD in a throwaway copy: start, sign in, picture the first page, tear
+        down. With Copies Run Their Own App off, a start command that ignores TENDB_COPY_ID and PORT
+        can restart your own stack.
+      </Text>
+      {commands.data?.testProblem == null ? null : (
+        <Text size="sm" c="red">
+          {commands.data.testProblem}
+        </Text>
+      )}
+      {test.error === null ? null : (
+        <Text size="sm" c="red">
+          {test.error.message}
+        </Text>
+      )}
+      {shotAt === null || shot.data === undefined ? null : (
+        <Stack gap={4}>
+          <Image
+            src={shot.data}
+            alt="The app's first page, signed in"
+            w={320}
+            radius="sm"
+            style={{ border: '1px solid var(--mantine-color-default-border)' }}
+          />
+          <Text size="xs" c="dimmed">{`Signed-in page, ${fromNow(shotAt, now)}`}</Text>
+        </Stack>
+      )}
+    </Stack>
+  );
+}
+
+/** App Start, the copies switch, Dev Login and Copy Teardown, each with its last run, and the test. */
+export function AppCommandsCard({
+  project,
+  fields,
+}: {
+  readonly project: ProjectDto;
+  readonly fields: Fields;
+}) {
+  const { values, errors, set } = fields;
+  const commands = useProjectCommands(project.id);
+  const now = useNow();
+  const runs = commands.data?.runs;
+  const unsaved =
+    values.appUrl.trim() !== (project.appUrl ?? '') ||
+    values.appStartCommand.trim() !== (project.appStartCommand ?? '') ||
+    values.devLoginCommand.trim() !== (project.devLoginCommand ?? '') ||
+    values.copyTeardownCommand.trim() !== (project.copyTeardownCommand ?? '') ||
+    values.copiesRunApp !== project.copiesRunApp;
+  const command = (
+    label: string,
+    key: 'appStartCommand' | 'devLoginCommand' | 'copyTeardownCommand',
+    placeholder: string,
+  ) => (
+    <Textarea
+      aria-label={label}
+      placeholder={placeholder}
+      autosize
+      minRows={1}
+      styles={MONO_INPUT}
+      value={values[key]}
+      error={errors[key]}
+      onChange={(e) => {
+        set({ [key]: e.currentTarget.value });
+      }}
+    />
+  );
+  return (
+    <SettingsCard
+      title="App Commands"
+      description="One command each to start your app, sign in and tear a copy down."
+    >
+      <SettingRow
+        label="App Start Command"
+        description="Brings your app up when nothing answers."
+        help={START_HELP}
+        below={<LastRun intent="start" run={runs?.start ?? null} now={now} />}
+      >
+        {command('App Start Command', 'appStartCommand', 'make up (optional)')}
+      </SettingRow>
+      <SettingRow
+        label="Copies Run Their Own App"
+        description="Each copy starts its app, so its pictures come before it lands."
+        help={SWITCH_HELP}
+      >
+        <Switch
+          aria-label="Copies Run Their Own App"
+          checked={values.copiesRunApp}
+          onChange={(e) => {
+            set({ copiesRunApp: e.currentTarget.checked });
+          }}
+        />
+      </SettingRow>
+      <SettingRow
+        label="Dev Login Command"
+        description="Prints an address that signs a browser in."
+        help={SIGN_IN_HELP}
+        below={
+          <Stack gap="xs">
+            <LastRun intent="signIn" run={runs?.signIn ?? null} now={now} />
+            <SignInCheck project={project} unsaved={unsaved} />
+          </Stack>
+        }
+      >
+        {command('Dev Login Command', 'devLoginCommand', 'make dev-login (optional)')}
+      </SettingRow>
+      <SettingRow
+        label="Copy Teardown Command"
+        description="Runs when a copy is retired; it removes the copy's app and data."
+        help={TEARDOWN_HELP}
+        below={<LastRun intent="teardown" run={runs?.teardown ?? null} now={now} />}
+      >
+        {command('Copy Teardown Command', 'copyTeardownCommand', 'make copy-teardown (optional)')}
+      </SettingRow>
+      <SettingRow label="Test in a Copy" description="Runs all three in a throwaway copy." stacked>
+        <TestInCopy project={project} unsaved={unsaved} />
+      </SettingRow>
+    </SettingsCard>
+  );
+}
