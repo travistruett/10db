@@ -164,6 +164,12 @@ export { carryOverDue, followOnKey, isMergedClose, mergedClosePlanToken } from '
 export { generatedFor } from './worktree-generated';
 export { subscribeShipTrigger } from './trigger';
 export { createPrWatch, subscribePrWatch, type PrWatch } from './pr-watch';
+export {
+  createLandingProtections,
+  landingProtectionKey,
+  readLandingProtection,
+  type LandingProtections,
+} from './landing-protection';
 export { createCiStopAnswers } from './ci-stop';
 export { createGuardrailHoldAnswers } from './guardrail-hold-card';
 export { createGhCardAnswers } from './gh-card';

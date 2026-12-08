@@ -22,8 +22,10 @@ export {
   type PullRequest,
   type PullRequestStatus,
   type RequiredChecks,
+  type UpdateBranchResult,
   type WatchedPullRequest,
 } from './gh';
+export type { WatchedCompare } from './watch-query';
 export { BaseCheckState, type BaseChecks } from './base-checks';
 export type { RateReading } from './rate-backoff';
 export { createGithubBudget, type GithubBudget } from './rate-budget';

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
-import type { FailingCheckDto, PullRequestChecks } from '@10db/contracts';
+import type { FailingCheckDto, LandingProtection, PullRequestChecks } from '@10db/contracts';
 import { z } from 'zod';
 import {
   INSTALL_PREFIXES_TEXT,
@@ -18,8 +18,15 @@ import {
   type CommitCheckRun,
 } from './base-checks';
 import { createConditionalGet } from './conditional-get';
+import { classicChecksNeeded, landingProtectionOf } from './landing-rules';
 import { RateResource, type RateReading } from './rate-backoff';
-import { WATCH_PAGE, watchAnswer, watchedFields, watchQuery } from './watch-query';
+import {
+  WATCH_PAGE,
+  watchAnswer,
+  watchedFields,
+  watchQuery,
+  type WatchedCompare,
+} from './watch-query';
 
 /** One `gh` call: in which environment, for how long, and how to stop it. */
 export interface GhCall {
@@ -109,6 +116,8 @@ export interface PullRequestStatus {
    * whose runs never started from a base that has no CI.
    */
   readonly blockedOnChecks: boolean;
+  /** GitHub holds the merge for a review that is required or changes requested. */
+  readonly reviewPending: boolean;
   /** GitHub's `mergeStateStatus` is CLEAN: nothing it knows of stands in the way of merging. */
   readonly mergeClean: boolean;
   /**
@@ -166,8 +175,20 @@ export type WatchedPullRequest =
       readonly status: PullRequestStatus | null;
       readonly required: RequiredChecks | null;
       readonly queued: boolean | null;
+      /** The commits its base has that its head lacks; null when the read can't say. */
+      readonly behindBy: number | null;
     }
   | { readonly error: GhError };
+
+/** What GitHub answered an update-branch request with. */
+export type UpdateBranchResult =
+  | { readonly kind: 'accepted' }
+  /** Nothing to merge in. */
+  | { readonly kind: 'up_to_date' }
+  | { readonly kind: 'conflict' }
+  /** The head is no longer the one the request named. */
+  | { readonly kind: 'head_moved' }
+  | { readonly kind: 'refused'; readonly reason: string };
 
 /** A failed job's log: `not_yet` while its run is still in progress, which is no error. */
 export type JobLog =
@@ -214,7 +235,12 @@ export interface Gh {
    * of its own carries it.
    */
   watchPullRequests(
-    input: { readonly repo: string; readonly urls: readonly string[] },
+    input: {
+      readonly repo: string;
+      readonly urls: readonly string[];
+      /** By URL, the base and branch to measure how far behind its base a pull request is. */
+      readonly compares?: ReadonlyMap<string, WatchedCompare>;
+    },
     call: GhCall,
   ): Promise<ReadonlyMap<string, WatchedPullRequest>>;
   /** What is left of the account's REST and GraphQL limits; reading them costs nothing. */
@@ -266,6 +292,27 @@ export interface Gh {
     input: { readonly repo: string; readonly branch: string },
     call: GhCall,
   ): Promise<ReadonlySet<string>>;
+  /**
+   * How `branch` makes pull requests land, read from its rulesets and classic protection: a merge
+   * queue, up-to-date branches required, or neither. A read GitHub refuses (a plan without rulesets, a
+   * token that can't see them) makes it `unknown`; it never throws for one.
+   */
+  baseLandingRules(
+    input: { readonly repo: string; readonly branch: string },
+    call: GhCall,
+  ): Promise<LandingProtection>;
+  /**
+   * Merges the base into the pull request's branch (GitHub's update-branch, never a rebase), only
+   * while its head is `expectedHeadSha`. Throws a GhError when the call itself fails.
+   */
+  prUpdateBranch(
+    input: {
+      readonly repo: string;
+      readonly number: number;
+      readonly expectedHeadSha: string;
+    },
+    call: GhCall,
+  ): Promise<UpdateBranchResult>;
   /** The branches the pull request merges from and into, or null when GitHub has no such pull request. */
   prBranches(
     input: { readonly repo: string; readonly ref: string },
@@ -873,6 +920,8 @@ function statusOf(view: z.output<typeof PrStatusView>): PullRequestStatus {
     mergeBlocked: MERGE_BLOCKED[view.mergeStateStatus ?? ''] ?? null,
     blockedOnChecks:
       view.mergeStateStatus === 'BLOCKED' && !REVIEW_PENDING.has(view.reviewDecision ?? ''),
+    reviewPending:
+      view.mergeStateStatus === 'BLOCKED' && REVIEW_PENDING.has(view.reviewDecision ?? ''),
     mergeable: view.mergeable,
     mergeClean: view.mergeStateStatus === 'CLEAN',
     autoMergeOn: view.autoMergeRequest,
@@ -984,12 +1033,15 @@ async function readAlone(
       status,
       required: await unread(gh.prRequiredChecks(input, call)),
       queued: null,
+      behindBy: null,
     };
-  if (status?.state !== PrState.Open) return { status, required: null, queued: null };
+  if (status?.state !== PrState.Open)
+    return { status, required: null, queued: null, behindBy: null };
   return {
     status,
     required: await unread(gh.prRequiredChecks(input, call)),
     queued: await unread(gh.prInMergeQueue(input, call)),
+    behindBy: null,
   };
 }
 
@@ -1093,7 +1145,7 @@ export function createGh(
       if (out.exitCode !== 0) throw failure(args, out);
       return statusOf(parseOutput(PrStatusView, args, out.stdout));
     },
-    async watchPullRequests({ repo, urls }, call) {
+    async watchPullRequests({ repo, urls, compares }, call) {
       const read = new Map<string, WatchedPullRequest>();
       const alone: string[] = [];
       const numbered = urls.flatMap((url) => {
@@ -1105,12 +1157,18 @@ export function createGh(
       for (let at = 0; at < numbered.length; at += WATCH_PAGE) {
         const page = numbered.slice(at, at + WATCH_PAGE);
         const numbers = page.map((pull) => pull.number);
+        const compareOf = new Map(
+          page.flatMap(({ url, number }) => {
+            const compare = compares?.get(url);
+            return compare === undefined ? [] : [[number, compare] as const];
+          }),
+        );
         const args = [
           'api',
           'graphql',
           ...hostArgs(page[0]?.url ?? ''),
           '-f',
-          `query=${watchQuery(numbers)}`,
+          `query=${watchQuery(numbers, compareOf)}`,
           '-f',
           `owner=${owner}`,
           '-f',
@@ -1127,11 +1185,15 @@ export function createGh(
           const pull = answer.kind === 'answered' ? answer.pulls.get(number) : undefined;
           if (pull === undefined) alone.push(url);
           else if (pull.kind === 'gone')
-            read.set(url, { status: null, required: null, queued: null });
+            read.set(url, { status: null, required: null, queued: null, behindBy: null });
           else if (pull.kind === 'failed')
             read.set(url, { error: new GhError(GhFailure.Failed, `GitHub: ${pull.message}`) });
           else {
-            const fields = watchedFields(pull.node);
+            const compare = compareOf.get(number);
+            const fields = watchedFields(
+              pull.node,
+              compare === undefined ? null : { base: compare.base, answer: pull.compare },
+            );
             const view = fields === null || fields === 'too_many' ? null : fields.view;
             const parsed = PrStatusView.safeParse(view);
             if (fields === 'too_many') alone.push(url);
@@ -1153,6 +1215,7 @@ export function createGh(
                     ? requiredChecksOf(args, fields.required)
                     : null,
                 queued: open ? fields.inMergeQueue : null,
+                behindBy: open ? fields.behindBy : null,
               });
             }
           }
@@ -1275,6 +1338,45 @@ export function createGh(
         ...(classic?.contexts ?? []),
         ...(classic?.checks ?? []).map((check) => check.context),
       ]);
+    },
+    async baseLandingRules({ repo, branch }, call) {
+      const name = encodeURIComponent(branch);
+      // A read that fails is a read GitHub won't give this account, which is what `unknown` says.
+      const read = async (path: string): Promise<string | null> => {
+        try {
+          return await unchangedOrNew(path, call);
+        } catch {
+          return null;
+        }
+      };
+      const rules = await read(`repos/${repo}/rules/branches/${name}?per_page=100`);
+      const branchRead = await read(`repos/${repo}/branches/${name}`);
+      const classicChecks = classicChecksNeeded(branchRead)
+        ? await read(`repos/${repo}/branches/${name}/protection/required_status_checks`)
+        : undefined;
+      return landingProtectionOf({ rules, branch: branchRead, classicChecks });
+    },
+    async prUpdateBranch({ repo, number, expectedHeadSha }, call) {
+      const args = [
+        'api',
+        '-X',
+        'PUT',
+        `repos/${repo}/pulls/${String(number)}/update-branch`,
+        '-f',
+        `expected_head_sha=${expectedHeadSha}`,
+      ];
+      const out = await exec(args, call);
+      if (out.exitCode === 0) return { kind: 'accepted' };
+      const said = `${out.stdout}\n${out.stderr}`;
+      // GitHub's 422 wordings, as recorded; the head one has a typographic apostrophe.
+      if (/no new commits on the base branch/i.test(said)) return { kind: 'up_to_date' };
+      if (/expected head sha/i.test(said)) return { kind: 'head_moved' };
+      if (/merge conflict/i.test(said)) return { kind: 'conflict' };
+      const failed = failure(args, out);
+      // Any other answer, a 422 worded otherwise included, is a refusal GitHub gives its reason for.
+      if (failed.kind === GhFailure.SignedOut || failed.kind === GhFailure.Unreachable)
+        throw failed;
+      return { kind: 'refused', reason: failed.message };
     },
     async prCreate({ repo, base, head, title, bodyFile, draft }, call) {
       const args = [
