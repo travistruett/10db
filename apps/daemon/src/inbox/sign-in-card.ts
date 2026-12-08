@@ -2,6 +2,7 @@ import {
   AreaRole,
   BuilderOwns,
   CARD_OPENS,
+  clipText,
   InboxKind,
   ProjectId,
   SAVE_DEV_LOGIN_TOOL,
@@ -358,6 +359,18 @@ export function settleEndedSignInSetup(
     },
     decision: decidedByBuilder(BuilderOwns.YourHands),
     title: `${project.name}'s sign-in setup ended without a working sign-in`,
+    brief: {
+      happened: clipText(
+        `The task setting up ${project.name}'s picture sign-in ${ENDED_AS[ended] ?? 'ended'} without a dev login that signed in.`,
+        200,
+      ),
+      yours:
+        'How the app makes a session for a fictional user is your project to decide: you can fix the dev login yourself or let 10db try again.',
+      did: attempt.success
+        ? [clipText(`Tried the command; it stopped at the ${attempt.data.step} step.`, 200)]
+        : ['Waited for the task to hand over a command; it never did.'],
+      ifLeft: 'Pictures of its signed-in pages are not taken until a dev login works.',
+    },
     body: [
       `The task "${task.title}" ${ENDED_AS[ended] ?? 'ended'} without a dev login 10db could prove, so nothing was saved.`,
       ...(attempt.success ? tryLines(attempt.data) : ['It never handed 10db a command to try.']),
