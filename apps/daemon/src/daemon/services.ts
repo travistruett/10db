@@ -316,6 +316,7 @@ import {
 } from '../team';
 import { lastCommandRuns, readProofShot, type Pictures } from '../pictures';
 import type { PassApps, Preview } from '../preview';
+import { refreshProjectFile } from '../project-file';
 import { refuseArchived, refuseArchiveWhileRunning, type ProjectIcons } from '../projects';
 import type { TaskThread } from '../conversation';
 import type { GithubApiServices } from './github-services';
@@ -583,6 +584,7 @@ export function createServices(deps: {
   readonly figmaSignIns: { list(): Promise<FigmaSignInsDto> };
 }): ApiServices & TaskRemovalServices & TaskLookupServices {
   const db = deps.state.db;
+  const projectFiles = { state: deps.state, git: deps.git, logger: deps.log };
   const waitOf = (id: WorkstreamId): QueueWait | undefined => deps.waits.get(id);
   const effectiveWatchpointsOf = (projectId: ProjectId): ProjectWatchpointsDto => {
     getProject(db, projectId);
@@ -890,9 +892,11 @@ export function createServices(deps: {
       const filled = await withConventionalCommands(config);
       const project = deps.state.write((ctx) => insertProject(ctx, filled));
       deps.pinCheckout(project.repoPath);
+      // A repository that already has a `10db.json` runs by it from the start.
+      await refreshProjectFile(projectFiles, project.id);
       // The registries the project's own files name are allowed from the start; reading them runs nothing.
       allowFoundHosts(deps.state, project.id, await findRegistryHosts(project.repoPath));
-      return project;
+      return getProject(db, project.id);
     },
     listTasks: (projectId) => listTasks(db, projectId),
     listTaskWindow(projectId, reach) {
@@ -1559,7 +1563,9 @@ export function createServices(deps: {
     designCheckPicture: (checkId, part) => deps.pictures.designCheckFile(checkId, part),
     picturesStatus: (projectId) => deps.pictures.status(projectId),
     checkSignIn: (projectId) => deps.pictures.checkSignIn(projectId),
-    projectCommands: (projectId) => {
+    projectCommands: async (projectId) => {
+      // Settings asks as it opens, so a file just committed shows without waiting for the next sweep.
+      await refreshProjectFile(projectFiles, projectId);
       const runs = lastCommandRuns(db, getProject(db, projectId));
       return {
         runs,

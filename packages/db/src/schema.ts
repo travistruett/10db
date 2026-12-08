@@ -133,6 +133,7 @@ import type {
   PrincipleKind,
   PrincipleStatus,
   ProfileSource,
+  ProjectFileSnapshot,
   ProjectIcon,
   ProjectId,
   ProjectLanding,
@@ -463,6 +464,11 @@ export const projects = sqliteTable('projects', {
     .default(sql`'[]'`),
   /** The declared adapter; null reads as the contract's defaults, so they can change for a project that never chose. */
   guestAdapter: text('guest_adapter', { mode: 'json' }).$type<GuestAdapter>(),
+  /**
+   * The committed `10db.json` as last read; null when the repository has none. Its commands are applied
+   * over the columns on every read (`toProjectDto`) and never written into them.
+   */
+  projectFile: text('project_file', { mode: 'json' }).$type<ProjectFileSnapshot>(),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });

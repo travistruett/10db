@@ -816,7 +816,7 @@ export interface ApiServices extends PlanRecordServices {
   /** Settings › App Preview's Check Sign-in: runs the dev login and loads the app's first routed page. */
   checkSignIn(projectId: ProjectId): Promise<SignInCheckDto>;
   /** Settings › App Preview: each app command's last run, and the test under way. */
-  projectCommands(projectId: ProjectId): ProjectCommandsDto;
+  projectCommands(projectId: ProjectId): Promise<ProjectCommandsDto>;
   /** The picture of the signed-in page the last sign-in took; NotFoundError when there is none. */
   projectCommandsShot(projectId: ProjectId): Uint8Array<ArrayBuffer>;
   /** Test in a Copy: starts the run and returns at once. */

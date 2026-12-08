@@ -3227,10 +3227,10 @@ export function createApp(deps: ApiDeps) {
     .post('/projects/:projectId/pictures/sign-in-check', async (c) =>
       c.json(await deps.services.checkSignIn(ProjectId.parse(c.req.param('projectId')))),
     )
-    .get('/projects/:projectId/commands', (c) =>
+    .get('/projects/:projectId/commands', async (c) =>
       c.json(
         ProjectCommandsDto.parse(
-          deps.services.projectCommands(ProjectId.parse(c.req.param('projectId'))),
+          await deps.services.projectCommands(ProjectId.parse(c.req.param('projectId'))),
         ),
       ),
     )

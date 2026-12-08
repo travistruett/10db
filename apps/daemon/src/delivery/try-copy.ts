@@ -31,6 +31,7 @@ import {
   type SignInDeps,
 } from '../pictures';
 import type { PreviewLedger } from '../preview';
+import { refreshProjectFile } from '../project-file';
 import { copyAppPort } from '../sandbox';
 import { TRY_PREFIX } from './branch-name';
 import { projectAtCheckout } from './checkout';
@@ -224,6 +225,7 @@ export function createTryCopies(deps: TryCopyDeps): TryCopies {
   }
 
   async function test(projectId: ProjectId, options: TryCopyOptions): Promise<TryCopyResult> {
+    await refreshProjectFile(deps, projectId);
     const saved = getProject(db, projectId);
     await retireLeft(saved);
     // Pressing Test is the builder's own word to run the start command in a copy.
