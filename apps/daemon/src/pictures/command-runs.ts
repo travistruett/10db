@@ -1,0 +1,105 @@
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  AppCommandIntent,
+  CommandRunDto,
+  type ProjectCommandsDto,
+  type ProjectDto,
+  type ProjectId,
+} from '@10db/contracts';
+import { getAppSetting, setAppSetting, type TendbDatabase } from '@10db/db';
+import { z } from 'zod';
+import type { StateStore } from '../events';
+import type { Logger } from '../log';
+import { loginOutputTail } from './sign-in-output';
+import { browserDir } from './storage-state';
+
+// Each of a project's three app commands keeps its last real run, wherever it ran, so Settings can say
+// whether it works. A run is kept by the text of the command that ran: once the command is edited, the
+// run no longer speaks for it. A passed sign-in also keeps one picture of the signed-in page.
+
+/** How a run went; the time is the recorder's. */
+export type CommandOutcome = Omit<CommandRunDto, 'at'>;
+
+export type CommandRecorder = (
+  projectId: ProjectId,
+  intent: AppCommandIntent,
+  command: string,
+  outcome: CommandOutcome,
+) => void;
+
+const Stored = CommandRunDto.extend({ commandHash: z.string() });
+
+const keyOf = (projectId: ProjectId, intent: AppCommandIntent): string =>
+  `command-run:${projectId}:${intent}`;
+const hashOf = (command: string): string => createHash('sha256').update(command).digest('hex');
+
+export function createCommandRecorder(
+  state: Pick<StateStore, 'write'>,
+  logger: Logger,
+): CommandRecorder {
+  return (projectId, intent, command, outcome) => {
+    try {
+      state.write((ctx) => {
+        setAppSetting(ctx, keyOf(projectId, intent), {
+          ...outcome,
+          // A command's output can hold addresses and secrets: only its masked tail is kept.
+          output: loginOutputTail(outcome.output),
+          at: ctx.now,
+          commandHash: hashOf(command),
+        });
+      });
+    } catch (error) {
+      // What the command did stands whether or not it could be noted.
+      logger.warn(
+        { projectId, intent, err: error instanceof Error ? error.message : String(error) },
+        "a command's run not recorded",
+      );
+    }
+  };
+}
+
+/** Each intent's last run of the command as it is saved now; null when that command has not run. */
+export function lastCommandRuns(
+  db: TendbDatabase,
+  project: Pick<ProjectDto, 'id' | 'appStartCommand' | 'devLoginCommand' | 'copyTeardownCommand'>,
+): ProjectCommandsDto['runs'] {
+  const read = (intent: AppCommandIntent, command: string | null): CommandRunDto | null => {
+    if (command === null) return null;
+    const stored = Stored.safeParse(getAppSetting(db, keyOf(project.id, intent)));
+    if (!stored.success || stored.data.commandHash !== hashOf(command)) return null;
+    const { ok, at, where, problem, output } = stored.data;
+    return { ok, at, where, problem, output };
+  };
+  return {
+    start: read(AppCommandIntent.Start, project.appStartCommand),
+    signIn: read(AppCommandIntent.SignIn, project.devLoginCommand),
+    teardown: read(AppCommandIntent.Teardown, project.copyTeardownCommand),
+  };
+}
+
+const proofPath = (dataDir: string, projectId: ProjectId): string =>
+  join(browserDir(dataDir, projectId), 'proof.png');
+
+/** Keeps the picture of the signed-in page. It may show the app's data, so only the builder reads it. */
+export function writeProofShot(dataDir: string, projectId: ProjectId, png: Uint8Array): void {
+  mkdirSync(browserDir(dataDir, projectId), { recursive: true, mode: 0o700 });
+  const path = proofPath(dataDir, projectId);
+  // Removed first: a write over an existing file keeps its mode.
+  rmSync(path, { force: true });
+  writeFileSync(path, png, { mode: 0o600 });
+}
+
+/** The kept picture and when it was taken; null when there is none. */
+export function readProofShot(
+  dataDir: string,
+  projectId: ProjectId,
+): { readonly png: Buffer; readonly at: string } | null {
+  const path = proofPath(dataDir, projectId);
+  try {
+    return { png: readFileSync(path), at: statSync(path).mtime.toISOString() };
+  } catch {
+    return null;
+  }
+}

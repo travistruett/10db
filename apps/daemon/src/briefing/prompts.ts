@@ -195,7 +195,7 @@ export interface PromptInput {
   /** The session has 10db's lane browser (every lane step, read-only ones included). */
   readonly browser?: boolean;
   /**
-   * For a QA step: the project's copy app command, the one writing command its read-only shell may run, to
+   * For a QA step: the project's start command as copies run it (`copyStartCommand`), the one writing command its read-only shell may run, to
    * start the app in its copy so its browser can reach it. Absent when the project has none.
    */
   readonly qaAppCommand?: string;
@@ -1318,7 +1318,7 @@ function measurementSection(
 }
 
 /**
- * What a QA step does with the lane browser: start the app in its copy with the project's copy app command
+ * What a QA step does with the lane browser: start the app in its copy with the project's start command
  * (the one writing command its read-only shell may run), sign in and drive every acceptance criterion. Where
  * the lane has no browser or the project no app command, it checks by reading, and the criteria it could not
  * exercise are listed rather than rejected.

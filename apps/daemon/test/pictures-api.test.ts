@@ -38,6 +38,7 @@ const PEOPLE = {
 
 let data: TempDir;
 let repo: TempDir;
+let worktrees: TempDir;
 let daemon: RunningDaemon;
 let cam: FakeCamera;
 let adapter: FakeAdapter;
@@ -49,6 +50,7 @@ let shotAtSeq: number[];
 beforeEach(async () => {
   data = tempDir('pictures api');
   repo = createTempRepo();
+  worktrees = tempDir('pictures worktrees');
   cam = new FakeCamera();
   shotAtSeq = [];
   cam.onShoot = () => {
@@ -70,6 +72,14 @@ function startDaemon(): Promise<RunningDaemon> {
           args: { command: `echo ${APP}/people?as=ops@ampsio.com` },
         },
         { do: 'await_signal', name: 'save-working' },
+        { do: 'mcp', tool: SAVE_DEV_LOGIN_TOOL, args: { command: WORKING_LOGIN } },
+        { do: 'turn_complete' },
+      ],
+    ],
+    // A project whose app runs in copies: the lane's dev login is proven in a copy of its commit.
+    "10db's pictures can sign in to shop": [
+      [
+        { do: 'consume' },
         { do: 'mcp', tool: SAVE_DEV_LOGIN_TOOL, args: { command: WORKING_LOGIN } },
         { do: 'turn_complete' },
       ],
@@ -103,6 +113,7 @@ function startDaemon(): Promise<RunningDaemon> {
     logLevel: 'warn',
     caffeinate: () => null,
     watch: false,
+    worktreeRoot: worktrees.path,
     pictures: { kind: 'given', camera: cam, prepare: () => undefined },
   });
 }
@@ -110,6 +121,7 @@ function startDaemon(): Promise<RunningDaemon> {
 afterEach(async () => {
   await daemon.stop();
   repo.cleanup();
+  worktrees.cleanup();
   data.cleanup();
 });
 
@@ -246,14 +258,45 @@ describe("a project's sign-in check", () => {
     await waitFor(() =>
       getProject(daemon.state.db, p.id).devLoginCommand === WORKING_LOGIN ? true : undefined,
     );
-    // Once the saved command signs in, the project's one sign-in card is gone.
-    await waitForAsync(async () =>
-      (await api().get('/inbox?state=OPEN', z.array(InboxItemDto))).some(
+    // Once the saved command signs in, the project's one sign-in card is gone. With no start command
+    // to run in a copy, one card says the sign-in is proven only at the folder's app.
+    const left = await waitForAsync(async () => {
+      const cards = (await api().get('/inbox?state=OPEN', z.array(InboxItemDto))).filter(
         (i) => i.projectId === p.id && i.title.includes('sign'),
-      )
-        ? undefined
-        : true,
+      );
+      return cards.length === 1 ? cards : undefined;
+    });
+    expect(left[0]?.title).toContain('not yet in a copy');
+    expect(left[0]?.body).toContain('no App Start Command');
+  });
+
+  it("proves a setup task's dev login in a copy of its commit, and an ended setup says what failed", async () => {
+    const p = await project({ name: 'shop', defaultRigor: 'light' });
+    await api().patch(`/projects/${p.id}`, ProjectDto, {
+      appStartCommand: 'echo no app in this copy; exit 4',
+      copiesRunApp: true,
+    });
+    const offer = await waitForAsync(async () =>
+      (await api().get('/inbox?state=OPEN', z.array(InboxItemDto))).find(
+        (i) => i.projectId === p.id && i.options.some((o) => o.label === SignInSetupChoice.SetUp),
+      ),
     );
+    await api().post(`/inbox/${offer.id}/answer`, InboxItemDto, {
+      choice: SignInSetupChoice.SetUp,
+    });
+
+    // The command would sign in at the folder's app, but the copy's app never started: nothing is
+    // saved, and once the task's run ends the card says what failed and offers the setup again.
+    const ended = await waitForAsync(async () =>
+      (await api().get('/inbox?state=OPEN', z.array(InboxItemDto))).find(
+        (i) => i.projectId === p.id && i.title.includes('setup ended'),
+      ),
+    );
+    expect(ended.body).toContain('no app in this copy');
+    expect(ended.body).toContain('start');
+    expect(ended.options.map((o) => o.label)).toContain(SignInSetupChoice.SetUp);
+    expect(getProject(daemon.state.db, p.id).devLoginCommand).toBeNull();
+    expect(cam.signIns).toEqual([]);
   });
 
   it("never runs against an address that is not the project's own", async () => {

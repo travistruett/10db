@@ -1,5 +1,6 @@
 import {
   PicturesStatusDto,
+  ProjectCommandsDto,
   SignInCheckDto,
   TaskDesignCheckDto,
   TaskScreensDto,
@@ -96,6 +97,61 @@ export function useCheckSignIn() {
       ),
     onSettled: async (_check, _error, projectId) => {
       await queryClient.invalidateQueries({ queryKey: ['pictures-status', projectId] });
+      await queryClient.invalidateQueries({ queryKey: projectCommandsKey(projectId) });
+    },
+  });
+}
+
+/** While a test of the app commands runs, its step is read again this often: a step sends no event. */
+const COMMAND_TEST_POLL_MS = 2_000;
+
+const projectCommandsKey = (projectId: ProjectId) => ['project-commands', projectId] as const;
+
+/** Settings › App Preview: each app command's last real run, and the test under way. */
+export function useProjectCommands(projectId: ProjectId) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: projectCommandsKey(projectId),
+    queryFn: async () =>
+      readJson(
+        await client.projects[':projectId'].commands.$get({ param: { projectId } }),
+        ProjectCommandsDto,
+      ),
+    refetchInterval: (query) => (query.state.data?.testing == null ? false : COMMAND_TEST_POLL_MS),
+  });
+}
+
+/** The picture of the signed-in page, read again whenever it was retaken (`shotAt`). */
+export function useCommandsShot(projectId: ProjectId, shotAt: string | null) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: ['project-commands-shot', projectId, shotAt] as const,
+    queryFn: async (): Promise<string> => {
+      const res: Response = await client.projects[':projectId'].commands.shot.$get({
+        param: { projectId },
+      });
+      if (!res.ok) throw new Error(`The daemon answered HTTP ${String(res.status)}`);
+      return dataUrlOf(await res.blob());
+    },
+    enabled: shotAt !== null,
+    staleTime: Infinity,
+    gcTime: 5 * 60_000,
+  });
+}
+
+/** Test in a Copy: the daemon starts the test and answers at once; its steps are read by polling. */
+export function useTestProjectCommands(projectId: ProjectId) {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const res: Response = await client.projects[':projectId'].commands.test.$post({
+        param: { projectId },
+      });
+      if (!res.ok) throw new Error(`The daemon answered HTTP ${String(res.status)}`);
+    },
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: projectCommandsKey(projectId) });
     },
   });
 }

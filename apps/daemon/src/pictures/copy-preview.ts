@@ -1,4 +1,5 @@
 import {
+  copyStartCommand,
   TaskPreviewState,
   type AppUrl,
   type CopyId,
@@ -9,7 +10,7 @@ import {
 import { getProject, getTask, type TendbDatabase } from '@10db/db';
 import { runCopyApp } from './copy-app';
 import { copyOfTask } from './copy-task';
-import { devLoginAt, runDevLogin, type SignInDeps } from './sign-in';
+import { runDevLogin, type SignInDeps } from './sign-in';
 
 // A task in a separate copy shows the builder its own running app: Open Preview on its card and in its
 // drawer. The copy app command that takes the copy's pictures is idempotent (it starts the app when it is
@@ -56,19 +57,15 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
       return { ok: false, problem: 'The task has no separate copy standing, so it has no app' };
     let appUrl = copy.appUrl;
     if (appUrl === null) {
-      if (project.copyAppCommand === null)
+      if (copyStartCommand(project) === null)
         return { ok: false, problem: "The project's copies serve no app" };
       const ran = await runCopyApp(deps.signIn, project, copy, await deps.daemonPort(), signal);
-      if (!ran.ok)
-        return {
-          ok: false,
-          problem: `The task's copy app command didn't bring the app up: ${ran.problem}`,
-        };
+      if (!ran.ok) return { ok: false, problem: ran.problem };
       appUrl = ran.appUrl;
       known.set(copy.copyId, appUrl);
     }
     const plain = new URL('/', appUrl).href;
-    if (devLoginAt(project, true) === null) return { ok: true, url: plain, signedIn: false };
+    if (project.devLoginCommand === null) return { ok: true, url: plain, signedIn: false };
     // A dev login that fails still leaves the app to open, as the builder's own sign-in.
     const login = await runDevLogin(deps.signIn, project, signal, { appUrl, copy });
     return login.ok
@@ -86,7 +83,7 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
       if (copy === null) return { state: TaskPreviewState.None };
       // A pass copy's app is its pass's, kept up by the Workbench.
       if (copy.appUrl !== null) return { state: TaskPreviewState.Running };
-      if (project.copyAppCommand === null) return { state: TaskPreviewState.None };
+      if (copyStartCommand(project) === null) return { state: TaskPreviewState.None };
       const at = known.get(copy.copyId);
       if (at !== undefined && (await answers(at))) return { state: TaskPreviewState.Running };
       return { state: TaskPreviewState.Stopped };

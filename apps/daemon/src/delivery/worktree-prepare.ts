@@ -36,7 +36,12 @@ export async function seedAndInstall(
   const { owner, project, main, path, signal } = input;
   const db = ctx.state.db;
   // The log names its owner as each kind's own field.
-  const whose = owner.kind === 'batch' ? { batchId: owner.id } : { chatId: owner.id };
+  const whose =
+    owner.kind === 'batch'
+      ? { batchId: owner.id }
+      : owner.kind === 'try'
+        ? { tryId: owner.id }
+        : { chatId: owner.id };
   const sharedLanes = (): boolean =>
     findUnfinishedBatch(db, project.id) !== undefined || sharedLaneRan(db, project.id);
   let seeded = !sharedLanes();

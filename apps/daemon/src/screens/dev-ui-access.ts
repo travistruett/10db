@@ -24,6 +24,9 @@ export const DEV_UI_READS: readonly string[] = [
   // A call's whole output, read from its file: the dev UI's transcript expands it as the app's does.
   '/conversations/:conversationId/items/:itemId/full',
   '/projects/:projectId/pictures',
+  // A database read and a kept picture, as a task's pictures are.
+  '/projects/:projectId/commands',
+  '/projects/:projectId/commands/shot',
   '/events',
   '/events/head',
   '/events/stream',

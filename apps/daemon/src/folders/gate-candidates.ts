@@ -43,7 +43,8 @@ function makefileTargets(makefile: string): GateCandidate[] {
   );
 }
 
-function packageManagerOf(
+/** The manager that runs the folder's package scripts: the field's when it names a known one, else the lockfile's. */
+export function packageManagerOf(
   packageManager: string | undefined,
   lockfiles: readonly string[],
 ): PackageManager {

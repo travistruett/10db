@@ -319,6 +319,8 @@ import {
   countPrunedBackups,
   createFinishedWorkSweep,
   createHandMadeFolderLook,
+  createTryCopies,
+  type TryCopies,
   removeMergedBranches,
   resolvePnpm,
   queuePassSettle,
@@ -438,6 +440,10 @@ import {
   raiseNoSignInOffer,
   raisePassLocalhostCard,
   raisePictureSignInCard,
+  clearUnprovenSignInCard,
+  noteSignInSetupTry,
+  settleEndedSignInSetup,
+  unprovenSignInCard,
   withdrawStaleConversationCards,
 } from '../inbox';
 import { repairKnowledgeIndex } from '../knowledge';
@@ -542,6 +548,7 @@ import {
   createFirstLoad,
   createSignedInLoad,
   createSignInReporter,
+  createCommandRecorder,
   launchChromium,
   refusedCamera,
   MISSED_AFTER_MS,
@@ -563,6 +570,7 @@ import {
   appAnswers,
   createPassApps,
   createWorktreePreviews,
+  openPreviewLedger,
   startPreview,
   type Preview,
 } from '../preview';
@@ -1161,6 +1169,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     createStore(db, () => clock.now()),
     bus,
   );
+  // How each project's app commands last went, for Settings.
+  const commandRan = createCommandRecorder(state, logger.child({ component: 'command-runs' }));
   // Who holds Your folder (a lane, a chat's turn, a takeover), and the waits for it: memory only, so a
   // restart drops the waits.
   const folderHold = createFolderHold({ state, bus });
@@ -1960,8 +1970,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   if (sandboxRoots !== null) {
     logSweep(sweepSystemTempFiles(sandboxRoots.systemTemps), "10db's files");
   }
-  // Every command a separate copy runs is told the copy's name beside its id.
-  const copyName = (copyId: CopyId) => getCopyName(state.db, copyId);
+  // Every command a separate copy runs is told the copy's name beside its id. A command test's copy
+  // has no row; its name comes from the test, made further on.
+  let tries: TryCopies | null = null;
+  const copyName = (copyId: CopyId) =>
+    getCopyName(state.db, copyId) ?? tries?.nameOf(copyId) ?? null;
   // Every lane session and every gate runs in one of these; over a refused root both refuse.
   const sandboxes =
     opts.sandbox && sandboxRoots && runtime
@@ -2210,6 +2223,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       clock,
       dataDir: opts.dataDir,
       logger: logger.child({ component: 'copy-teardown' }),
+      ran: commandRan,
       timeoutMs: limits.gateTimeoutMs,
       sessionEnv: () => launcher.projectEnv(),
       rules: (project) => listPermissionRules(state.db, project.id, null),
@@ -3645,7 +3659,27 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     sessionEnv: () => launcher.projectEnv(),
     rules: (project) => listPermissionRules(state.db, project.id, null),
     checkouts: () => allCheckouts(state.db),
+    answers: appAnswers,
+    ran: commandRan,
   };
+  // The command test: the project's start, sign-in and teardown, in a copy made for it and removed.
+  const commandTests = createTryCopies({
+    ...delivery,
+    logger: logger.child({ component: 'try-copy' }),
+    signIn: passAppSignIn,
+    camera: passAppCamera,
+    daemonPort: () => listenPort ?? opts.port,
+    openLedger: () =>
+      ledgerSweep && sandboxRoots
+        ? openPreviewLedger(
+            { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses },
+            (failure, error) => {
+              logger.warn({ failure, err: error }, 'a test copy ledger failed');
+            },
+          )
+        : null,
+  });
+  tries = commandTests;
   // Signs in at a pass copy's own app and loads a page: the pass app's start check and the copy setup's.
   const passAppSignedInLoad = createSignedInLoad({
     signIn: passAppSignIn,
@@ -3792,6 +3826,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // The batches' recovery has stopped the gates the last daemon left: the checks recovery's Ready
   // turns asked for may run now.
   beginTurnChecks();
+  // What a command test a dead daemon left is torn down and removed, without holding the start.
+  void commandTests.recover();
   // Pictures of the builder's app (Workbench spec §10): after recovery, so a page recovery made Ready
   // is not shot half settled. The dev login runs through the unslotted gate runner, as an install does.
   // The pinned browser is launched only with a ledger to hold its processes: with the sandbox's roots
@@ -3862,6 +3898,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     dataDir: opts.dataDir,
     clock,
     logger: logger.child({ component: 'app-start' }),
+    ran: commandRan,
     sessionEnv: () => launcher.projectEnv(),
     rules: (project) => listPermissionRules(state.db, project.id, null),
     checkouts: () => allCheckouts(state.db),
@@ -3911,6 +3948,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       sessionEnv: () => launcher.projectEnv(),
       rules: (project) => listPermissionRules(state.db, project.id, null),
       checkouts: () => allCheckouts(state.db),
+      answers: appAnswers,
+      ran: commandRan,
     },
     dataDir: opts.dataDir,
     clock,
@@ -4070,6 +4109,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       settlePrerequisiteCards(state, getWorkstreamRow(state.db, id.data).projectId);
     } catch (error) {
       logger.warn({ err: error, workstreamId: id.data }, 'could not settle the prerequisite cards');
+    }
+  });
+  // A sign-in setup task's run that ends with neither a saved dev login nor `cannot`: the card says what failed.
+  const unsubscribeEndedSignInSetups = bus.subscribe((event) => {
+    if (event.type !== EventType.WorkstreamChanged) return;
+    const to = Object.values(WorkstreamState).find((s) => s === event.data['to']);
+    if (to === undefined || !isTerminal(to)) return;
+    const id = WorkstreamId.safeParse(event.entityId);
+    if (!id.success) return;
+    try {
+      settleEndedSignInSetup({ state, inbox }, getWorkstreamRow(state.db, id.data).taskId, to);
+    } catch (error) {
+      logger.warn({ err: error, workstreamId: id.data }, 'could not settle an ended sign-in setup');
     }
   });
   keepAwake.refresh();
@@ -4523,6 +4575,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       sandboxRoots: allSandboxRoots,
     }),
     pictures,
+    commandTests,
+    dataDir: opts.dataDir,
     preview: previewNow,
     passApps,
     daemonPort: () => listenPort,
@@ -5239,8 +5293,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       copySetup,
       signInSetup: {
         check: (projectId, command) => pictures.checkDevLogin(projectId, command),
+        prove: (projectId, devLoginCommand, sha) =>
+          commandTests.run(projectId, { sha, devLoginCommand }),
+        headOf: (folder) => git.head(folder),
         save: async (projectId, devLoginCommand) => {
           await services.patchProject(projectId, { devLoginCommand });
+        },
+        tried: (projectId, attempt) => {
+          noteSignInSetupTry({ state, inbox }, projectId, attempt);
+        },
+        unproven: (projectId, why) => {
+          unprovenSignInCard({ state, inbox }, projectId, why);
+        },
+        proven: (projectId) => {
+          clearUnprovenSignInCard({ state, inbox }, projectId);
         },
         cannot: (projectId, words) => {
           cannotSignInCard({ state, inbox }, projectId, words);
@@ -5547,6 +5613,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       await Promise.all([passPullRequests.stop(), turnChecks.stopAll()]);
       // A gate that waits must not start because shutdown freed the slot of the one it killed.
       gateSlots.close();
+      // A command test ends its commands; what it had not torn down is the next start's.
+      await commandTests.stop();
       // Aborts a shipping gate and any git or gh child; the batch stays SHIPPING for recovery.
       // Before the delivery jobs: a takeover's open or opener ends, so nothing waits on the terminal.
       await takeover.stop();
@@ -5575,6 +5643,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       unsubscribeYields();
       unsubscribeDeadlockPairs();
       unsubscribeEndedPrerequisites();
+      unsubscribeEndedSignInSetups();
       unsubscribePrerequisiteHolds();
       unsubscribeHazards();
       hazardAssessor.stop();

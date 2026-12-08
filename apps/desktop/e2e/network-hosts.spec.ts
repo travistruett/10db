@@ -5,6 +5,8 @@ import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
 import { E2E_REPO, E2E_TOKEN } from './paths';
+import { selectProject } from './select-project';
+import { createProject } from './shape-project';
 
 async function ensureProject(request: APIRequestContext) {
   const headers = { Authorization: `Bearer ${E2E_TOKEN}` };
@@ -260,4 +262,48 @@ test('a builder allows two hosts, is refused localhost and removes them', async 
   } finally {
     await putBack();
   }
+});
+
+// A repository's make targets named for the three intents fill a new project's app commands, and Test in
+// a Copy runs them in a throwaway copy and shows where it failed on the command's own row.
+test('a repository with make up, dev-login and copy-teardown fills the app commands', async ({
+  page,
+  request,
+}) => {
+  const makefile = [
+    'up:',
+    '\t@echo "no app here" >&2; exit 1',
+    'dev-login:',
+    '\t@echo /',
+    'copy-teardown:',
+    '\t@true',
+    '',
+  ].join('\n');
+  const projectId = await createProject(request, 'app-commands', undefined, {
+    Makefile: makefile,
+  });
+  await claudeIsInstalled(page);
+  await selectProject(page, projectId);
+  await page.goto('/settings/pages-and-pictures');
+  await expect(page.getByRole('textbox', { name: 'App Start Command' })).toHaveValue('make up');
+  await expect(page.getByRole('textbox', { name: 'Dev Login Command' })).toHaveValue(
+    'make dev-login',
+  );
+  await expect(page.getByRole('textbox', { name: 'Copy Teardown Command' })).toHaveValue(
+    'make copy-teardown',
+  );
+  await expect(page.getByRole('switch', { name: 'Copies Run Their Own App' })).toBeChecked();
+  await expectAccessible(page, 'app commands');
+
+  // The command that runs needs only the shell, since the machine running the app may have no make. It
+  // prints words its own text does not hold, so the field showing it can't stand in for its output.
+  await page
+    .getByRole('textbox', { name: 'App Start Command' })
+    .fill("printf 'no app %s\\n' here >&2; exit 1");
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Test in a Copy' }).click();
+  await expect(page.getByText(/^Failed in a copy .*: /).first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText('no app here').first()).toBeVisible();
 });

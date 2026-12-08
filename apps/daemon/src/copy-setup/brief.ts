@@ -3,9 +3,11 @@ import {
   CANNOT_SET_UP_COPY_TOOL,
   COPY_ID_VARIABLE,
   COPY_NAME_VARIABLE,
+  copyStartCommand,
   PROJECT_COMMAND_MAX_CHARS,
   Rigor,
   SAVE_COPY_SETUP_TOOL,
+  unfoldCommand,
   type ProjectDto,
   type TaskInput,
 } from '@10db/contracts';
@@ -42,20 +44,20 @@ function stackAddress(appUrl: ProjectDto['appUrl']): string {
 }
 
 /**
- * Whether the project's copy commands are saved and only a copy dev login is missing: the setup is then only
- * about the sign-in, and the saved app and teardown are handed back as they are.
+ * Whether copies already start and tear down their own app and the dev login has nothing of its own for a
+ * copy: the setup is then only about the sign-in, and the saved app and teardown are handed back as they are.
  */
 export function isSignInOnly(
   project: Pick<
     ProjectDto,
-    'copyAppCommand' | 'copyTeardownCommand' | 'devLoginCommand' | 'copyDevLoginCommand'
+    'appStartCommand' | 'copiesRunApp' | 'copyTeardownCommand' | 'devLoginCommand'
   >,
 ): boolean {
   return (
-    project.copyAppCommand !== null &&
+    copyStartCommand(project) !== null &&
     project.copyTeardownCommand !== null &&
     project.devLoginCommand !== null &&
-    project.copyDevLoginCommand === null
+    unfoldCommand(project.devLoginCommand) === null
   );
 }
 
@@ -70,9 +72,9 @@ export interface CopySetupBrief {
     | 'hazards'
     | 'copyTeardownCommand'
     | 'appUrl'
-    | 'copyAppCommand'
+    | 'appStartCommand'
+    | 'copiesRunApp'
     | 'devLoginCommand'
-    | 'copyDevLoginCommand'
   >;
   /** The port 10db picked for this pass's app; the session's commands read it as `$PORT`. */
   readonly port: number;
@@ -102,27 +104,26 @@ export function copySetupTask(brief: CopySetupBrief): TaskInput | null {
     `Call ${SAVE_COPY_SETUP_TOOL} with appCommand and teardownCommand, and copyDevLoginCommand when you wrote one. Each is at most ${String(PROJECT_COMMAND_MAX_CHARS)} characters, so keep any proxy or script inside it short. Each must be exactly a command you ran that exited 0, run from the copy's root (not from a folder you moved into), the app command run after the teardown's latest run. If no way works, call ${CANNOT_SET_UP_COPY_TOOL} with what you tried and what stopped you, in plain sentences with no commands.`,
   ];
   const signInOnly = brief.signInFailure === true && isSignInOnly(project);
-  if (project.copyAppCommand !== null) {
+  const saved = copyStartCommand(project);
+  if (saved !== null) {
     if (signInOnly)
       paragraphs.push(
-        `10db already saved an app command and a teardown for ${project.name}'s copies, and the only thing missing is a sign-in that works in a copy. Don't repeat the app, teardown, app sequence: start the saved app once if your login needs it, write and run the copy dev login below, then hand over the saved commands unchanged as appCommand and teardownCommand and your login as copyDevLoginCommand. 10db starts the app itself and checks the sign-in before it saves anything. The saved app command:\n${project.copyAppCommand}\nThe saved teardown:\n${project.copyTeardownCommand ?? ''}`,
+        `10db already saved an app command and a teardown for ${project.name}'s copies, and the only thing missing is a sign-in that works in a copy. Don't repeat the app, teardown, app sequence: start the saved app once if your login needs it, write and run the copy dev login below, then hand over the saved commands unchanged as appCommand and teardownCommand and your login as copyDevLoginCommand. 10db starts the app itself and checks the sign-in before it saves anything. The saved app command:\n${saved}\nThe saved teardown:\n${project.copyTeardownCommand ?? ''}`,
       );
     // Read before anything else: the saved command is the first thing to try, whatever the failure was.
     else
       paragraphs.splice(
         1,
         0,
-        `10db already saved an app command for ${project.name}'s copies. Before anything below, run it exactly as it is and let it take the time it needs: it may build a database, which takes minutes. A tool call has its own time limit (a shell tool may stop a call after two minutes by default): give the call the longest timeout the tool allows, so the exact command is the call that exits 0, and if it still stops, run it in the background with its output going to a log file under ${COPY_RUN_FOLDER_PREFIX}$TENDB_COPY_ID and read that log until the app answers or the command exits. Never judge the command failed because your own tool call timed out. If it brings the app up, keep it and its teardown unchanged: run the teardown and it again as below, and hand them over as they are. Change it only for a failure it shows, and say what you changed and why in your last message.\n${project.copyAppCommand}`,
+        `10db already saved an app command for ${project.name}'s copies. Before anything below, run it exactly as it is and let it take the time it needs: it may build a database, which takes minutes. A tool call has its own time limit (a shell tool may stop a call after two minutes by default): give the call the longest timeout the tool allows, so the exact command is the call that exits 0, and if it still stops, run it in the background with its output going to a log file under ${COPY_RUN_FOLDER_PREFIX}$TENDB_COPY_ID and read that log until the app answers or the command exits. Never judge the command failed because your own tool call timed out. If it brings the app up, keep it and its teardown unchanged: run the teardown and it again as below, and hand them over as they are. Change it only for a failure it shows, and say what you changed and why in your last message.\n${saved}`,
       );
   }
   if (project.devLoginCommand !== null) {
-    const copyLogin = project.copyDevLoginCommand;
     paragraphs.push(
       [
-        `${project.name} has a dev login, the command that signs 10db's picture browser in. In a copy, 10db runs ${copyLogin === null ? 'it' : 'the copy dev login saved for this project, the second below,'} from the copy's root with TENDB_APP_URL, ${COPY_ID_VARIABLE} and ${COPY_NAME_VARIABLE} set, as your commands are, and opens the address it prints:`,
+        `${project.name} has a dev login, the command that signs 10db's picture browser in. In a copy, 10db runs it from the copy's root with TENDB_APP_URL, ${COPY_ID_VARIABLE} and ${COPY_NAME_VARIABLE} set, as your commands are, and opens the address it prints:`,
         project.devLoginCommand,
-        ...(copyLogin === null ? [] : [copyLogin]),
-        `In a copy it must sign in to this copy's own app: its last line an address on $TENDB_APP_URL, with a session the copy's backend knows, made in the copy's own database when the copy has one. Run it and check both, for example by opening its address with curl and a cookie jar and then loading a page with that jar. If it doesn't, write a copy dev login that does: the same account and the same steps, pointed at this copy's own app and data. It runs only in copies; the project's own dev login stays as it is. Run it with exit 0 and hand it over as copyDevLoginCommand; 10db signs a browser in with it at the copy before saving it.`,
+        `In a copy it must sign in to this copy's own app: its last line an address on $TENDB_APP_URL, with a session the copy's backend knows, made in the copy's own database when the copy has one. Run it and check both, for example by opening its address with curl and a cookie jar and then loading a page with that jar. If it doesn't, write a copy dev login that does: the same account and the same steps, pointed at this copy's own app and data. 10db runs yours only in copies and keeps what the project's dev login does in the builder's folder. Run it with exit 0 and hand it over as copyDevLoginCommand; 10db signs a browser in with it at the copy before saving it.`,
       ].join('\n'),
     );
   }

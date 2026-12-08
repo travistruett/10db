@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import {
   ConversationItemAuthor,
   ConversationItemKind,
+  foldCommands,
   ToolCallKind,
   ToolCallStatus,
   type PassId,
@@ -176,6 +177,7 @@ async function startSetup(
     sessionEnv: () => ({}),
     rules: () => [],
     checkouts: () => [],
+    answers: () => Promise.resolve(true),
   };
   const setup = createCopySetup({
     state: h.state,
@@ -258,7 +260,7 @@ describe.each([
 
     // Nothing ran yet: refused, nothing saved, the session goes on.
     expect(save.run(HANDED)).toContain('Not saved');
-    expect(getProject(h.store.db, h.project.id).copyAppCommand).toBeNull();
+    expect(getProject(h.store.db, h.project.id).appStartCommand).toBeNull();
 
     // A shell line with more after its quoted script is not that script: its tail is not what ran.
     world.record([bash(tool, "sh -c 'make up' && echo 'x'", 0, 9, true)]);
@@ -275,7 +277,9 @@ describe.each([
     await waitFor(() => getPass(h.store.db, world.passId).copy.state === 'ready');
 
     const project = getProject(h.store.db, h.project.id);
-    expect(project.copyAppCommand).toBe(APP);
+    // With no start command of the builder's own, what was saved runs only in copies.
+    expect(project.appStartCommand).toBe(foldCommands(null, APP));
+    expect(project.copiesRunApp).toBe(true);
     // The builder's own teardown stays; the session's is only the pass's.
     expect(project.copyTeardownCommand).toBe('make mine');
     expect(world.appRunSawReset()).toBe(true);
@@ -291,7 +295,7 @@ describe.each([
 
     expect(getPass(h.store.db, world.passId).copy).toMatchObject({ failedStep: 'setup' });
     const project = getProject(h.store.db, h.project.id);
-    expect(project.copyAppCommand).toBeNull();
+    expect(project.appStartCommand).toBeNull();
     expect(project.copyTeardownCommand).toBeNull();
     expect(existsSync(join(world.folder, 'session-scratch.txt'))).toBe(false);
   });
@@ -317,7 +321,7 @@ describe('a project with a dev login', () => {
       `the dev login didn't sign in there: The dev login command printed an address on http://localhost:8800, not on ${ADDRESS}`,
     );
     expect(copy.problem).not.toContain(TOKEN_PATH);
-    expect(getProject(h.store.db, h.project.id).copyAppCommand).toBeNull();
+    expect(getProject(h.store.db, h.project.id).appStartCommand).toBeNull();
   });
 
   it("saves a copy dev login that signs in at the copy, and leaves the project's own as it is", async () => {
@@ -338,13 +342,7 @@ describe('a project with a dev login', () => {
     await waitFor(() => getPass(h.store.db, world.passId).copy.state === 'ready');
 
     const project = getProject(h.store.db, h.project.id);
-    expect(project).toMatchObject({
-      copyAppCommand: APP,
-      copyDevLoginCommand: COPY_LOGIN,
-      devLoginCommand: SHARED_LOGIN,
-    });
-    // Written from that dev login, it is forgotten once the builder changes it.
-    h.state.write((w) => patchProject(w, h.project.id, { devLoginCommand: COPY_LOGIN }));
-    expect(getProject(h.store.db, h.project.id).copyDevLoginCommand).toBeNull();
+    // One command: the session's in a copy, the builder's own text everywhere else.
+    expect(project.devLoginCommand).toBe(foldCommands(SHARED_LOGIN, COPY_LOGIN));
   });
 });

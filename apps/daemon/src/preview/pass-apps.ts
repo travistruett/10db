@@ -3,7 +3,9 @@ import { basename, join } from 'node:path';
 import {
   AppUrl,
   AreaRole,
+  copyStartCommand,
   EventType,
+  folderCommand,
   PassCopyState,
   PassNoticeKind,
   type CopyId,
@@ -391,8 +393,8 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     files: readonly string[],
   ): Promise<Plan> {
     if (project.appUrl === null) return { kind: 'none', why: 'no_app' };
-    if (project.copyAppCommand !== null)
-      return { kind: 'started', tried: "Ran the project's copy app command" };
+    if (copyStartCommand(project) !== null)
+      return { kind: 'started', tried: "Ran the project's app start command in the copy" };
     const packages = await readServePackages(deps.git, project.repoPath, startSha);
     const pageFiles = files.filter((file) =>
       pageAreas.some((area) => area.globs.some((glob) => areaMatches(file, glob))),
@@ -574,13 +576,18 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         const { result } = exit;
         return {
           ok: false,
-          stack: project.appStartCommand !== null,
+          stack: folderCommand(project.appStartCommand) !== null,
           reason: 'exited',
           tail: result === null ? '' : tailOf(result.tail),
         };
       }
       if (now() >= deadline)
-        return { ok: false, stack: project.appStartCommand !== null, reason: 'silent', tail: '' };
+        return {
+          ok: false,
+          stack: folderCommand(project.appStartCommand) !== null,
+          reason: 'silent',
+          tail: '',
+        };
       await pause(timing.probeEveryMs);
     }
     const site: PictureSite = {
@@ -736,7 +743,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
           // A command that only ran out of time is slow, not wrong: a setup agent would rewrite it for
           // nothing, so the pass fails here and Try Again runs it again.
           stack: ran.timedOut !== true,
-          problem: `${project.name}'s copy app command didn't bring the app up: ${ran.problem}`,
+          problem: ran.problem,
           tried: [plan.tried],
           tail: ran.output,
         };

@@ -27,23 +27,23 @@ export interface SignedInLoadDeps {
   readonly project: (projectId: ProjectId) => SignInProject & Pick<ProjectDto, 'screens'>;
 }
 
-/** Signs in at a copy's own app and loads a page there; `copyDevLoginCommand` stands in for the project's. */
+/** Signs in at a copy's own app and loads a page there; `devLoginCommand` stands in for the project's. */
 export type SignedInLoadAt = (
   projectId: ProjectId,
   site: PictureSite,
   route: string,
   signal: AbortSignal,
-  copyDevLoginCommand?: string,
+  devLoginCommand?: string,
 ) => Promise<SignedInLoad>;
 
 /**
- * Signs the pictures browser in at the copy's own site, with the copy's dev login run in the copy under
- * its id, and loads `route` there. A copy dev login not saved yet is run in place of the project's.
+ * Signs the pictures browser in at the copy's own site, with the dev login run in the copy under its id,
+ * and loads `route` there. A dev login not saved yet is run in place of the project's.
  */
 export function createSignedInLoad(deps: SignedInLoadDeps): SignedInLoadAt {
-  return async (projectId, site, route, signal, copyDevLoginCommand) => {
+  return async (projectId, site, route, signal, devLoginCommand) => {
     const saved = deps.project(projectId);
-    const project = copyDevLoginCommand === undefined ? saved : { ...saved, copyDevLoginCommand };
+    const project = devLoginCommand === undefined ? saved : { ...saved, devLoginCommand };
     const result = await signIn(deps.signIn, project, signal, site);
     if (signal.aborted) return { outcome: 'unchecked' };
     if (!result.ok)

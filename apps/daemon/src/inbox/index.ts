@@ -57,10 +57,15 @@ export {
   applySignInSetupChoice,
   cannotSignInCard,
   clearPictureSignInCard,
+  clearUnprovenSignInCard,
+  noteSignInSetupTry,
   pictureSignInCardOpen,
   raiseNoSignInOffer,
   raisePictureSignInCard,
+  settleEndedSignInSetup,
   signInSetupTaskOf,
+  type SignInSetupTry,
+  unprovenSignInCard,
 } from './sign-in-card';
 export { hazardCardFoldKey, hazardRemovalCard, pendingHazardRemovals } from './hazard-card';
 export { earlierMcpApproval, requestMcpApproval } from './mcp-approval';

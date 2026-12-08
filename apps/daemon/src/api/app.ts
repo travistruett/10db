@@ -116,6 +116,7 @@ import {
   PersonInput,
   PickSize,
   PreviewSignInDto,
+  ProjectCommandsDto,
   TaskPreviewDto,
   TaskPreviewOpenDto,
   ProjectId,
@@ -3226,6 +3227,25 @@ export function createApp(deps: ApiDeps) {
     .post('/projects/:projectId/pictures/sign-in-check', async (c) =>
       c.json(await deps.services.checkSignIn(ProjectId.parse(c.req.param('projectId')))),
     )
+    .get('/projects/:projectId/commands', (c) =>
+      c.json(
+        ProjectCommandsDto.parse(
+          deps.services.projectCommands(ProjectId.parse(c.req.param('projectId'))),
+        ),
+      ),
+    )
+    .get('/projects/:projectId/commands/shot', (c) =>
+      c.body(
+        deps.services.projectCommandsShot(ProjectId.parse(c.req.param('projectId'))),
+        200,
+        // Each sign-in replaces the picture at this one address.
+        { ...PICTURE_HEADERS, 'cache-control': 'private, no-store' },
+      ),
+    )
+    .post('/projects/:projectId/commands/test', (c) => {
+      deps.services.testProjectCommands(ProjectId.parse(c.req.param('projectId')));
+      return c.body(null, 202);
+    })
     .post('/projects/:projectId/preview/sign-in', async (c) =>
       c.json(
         PreviewSignInDto.parse(

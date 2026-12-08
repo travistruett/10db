@@ -6,6 +6,7 @@ import {
   EventType,
   TaskStatus,
   StepRole,
+  withCopyBranch,
   WorkstreamState,
   type CannotSetUpCopyInput,
   type AppUrl,
@@ -17,6 +18,7 @@ import {
   getBatch,
   getPass,
   getProject,
+  getTask,
   insertCopySetupTask,
   latestWorkstreamOf,
   openCopySetupTasks,
@@ -401,11 +403,11 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     if (
       start.signIn === true &&
       isSignInOnly(project) &&
-      project.copyAppCommand !== null &&
+      project.appStartCommand !== null &&
       project.copyTeardownCommand !== null
     )
       signInOnly.set(made, {
-        appCommand: project.copyAppCommand,
+        appCommand: project.appStartCommand,
         teardownCommand: project.copyTeardownCommand,
       });
     deps.onWorkQueued();
@@ -503,7 +505,7 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     try {
       const ran = await runCopyApp(
         deps.signIn,
-        { ...project, copyAppCommand: handed.appCommand },
+        { ...project, appStartCommand: handed.appCommand, copiesRunApp: true },
         { copyId: facts.copyId, folder, appUrl: null },
         deps.daemonPort(),
         signal,
@@ -565,9 +567,12 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     const copyDevLogin = project.devLoginCommand === null ? null : handed.copyDevLoginCommand;
     deps.state.write((w) => {
       patchProject(w, project.id, {
-        copyAppCommand: handed.appCommand,
+        appStartCommand: withCopyBranch(project.appStartCommand, handed.appCommand),
+        copiesRunApp: true,
         ...(keepsTeardown ? {} : { copyTeardownCommand: handed.teardownCommand }),
-        ...(copyDevLogin === null ? {} : { copyDevLoginCommand: copyDevLogin }),
+        ...(copyDevLogin === null
+          ? {}
+          : { devLoginCommand: withCopyBranch(project.devLoginCommand, copyDevLogin) }),
       });
       postNotice(w, {
         tier: CardTier.Notice,
@@ -576,7 +581,7 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         key: `copy-setup-saved:${project.id}`,
         tone: 'info',
         line: `10db worked out how to start ${project.name}'s app in a copy and saved it`,
-        body: `Saved to ${project.name}'s settings: how to start the app in a copy${keepsTeardown ? '' : ', how to take it down'}.${copyDevLogin === null ? '' : ' 10db also keeps a dev login of its own for copies, until the dev login, the app address or the copy app command changes.'}`,
+        body: `Saved to ${project.name}'s settings: how to start the app in a copy${keepsTeardown ? '' : ', how to take it down'}.${copyDevLogin === null ? '' : ' The dev login command now signs in to a copy’s own app when it runs in one, and as before in your folder.'}`,
       });
     });
     deps.logger.info({ passId }, 'copy setup saved');
@@ -587,6 +592,7 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     run,
     commands: (taskId) => ranCommands(db, taskId),
     signInOnly: (taskId) => signInOnly.get(taskId) ?? null,
+    current: (taskId) => getProject(db, getTask(db, taskId).projectId),
     save: (taskId, handed) => end(taskId, { kind: 'saved', input: handed }),
     cannot: (taskId, input) => end(taskId, { kind: 'cannot', input }),
   };

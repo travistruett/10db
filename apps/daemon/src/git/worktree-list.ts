@@ -16,7 +16,7 @@ export interface WorktreeEntry {
 /** What a 10db worktree's lock reason starts with; the rest is its owner's id. */
 export const WORKTREE_LOCK_PREFIX = '10db ';
 
-const LOCK_REASON = /^10db ((?:bat|cht|rl)_[0-9a-f-]+)$/;
+const LOCK_REASON = /^10db ((?:bat|cht|rl)_[0-9a-f-]+|try_[0-9a-f]{12})$/;
 const HEADS = 'refs/heads/';
 
 /**
@@ -73,19 +73,22 @@ export function parseWorktreeList(porcelainZ: string): WorktreeEntry[] {
 }
 
 /**
- * What owns a 10db worktree: a Board task's batch, a session, or a review link's generation. The id is git's
- * text, so a caller parses it into an id of its kind before trusting it.
+ * What owns a 10db worktree: a Board task's batch, a session, a review link's generation, or a test of a
+ * project's app commands. The id is git's text, so a caller parses it into an id of its kind before
+ * trusting it.
  */
 export type WorktreeOwner =
   | { readonly kind: 'batch'; readonly id: string }
   | { readonly kind: 'chat'; readonly id: string }
-  | { readonly kind: 'review'; readonly id: string };
+  | { readonly kind: 'review'; readonly id: string }
+  | { readonly kind: 'try'; readonly id: string };
 
 /** The owner a 10db lock reason names, or null. */
 export function lockedOwner(entry: WorktreeEntry): WorktreeOwner | null {
   const id = entry.locked === null ? null : (LOCK_REASON.exec(entry.locked)?.[1] ?? null);
   if (id === null) return null;
   if (id.startsWith('bat_')) return { kind: 'batch', id };
+  if (id.startsWith('try_')) return { kind: 'try', id };
   return { kind: id.startsWith('rl_') ? 'review' : 'chat', id };
 }
 

@@ -1,6 +1,10 @@
 import { CopyId, mintId } from '@10db/contracts';
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
 import { tempDir } from '../../test/fixtures';
+import { copyAppPort } from '../sandbox';
 import type { GateResult } from '../verify';
 import { copyAppAddress, runCopyApp } from './copy-app';
 
@@ -35,12 +39,88 @@ describe('copyAppAddress', () => {
   });
 });
 
-// Value: protects=a copy app command that is only slow (a database template rebuilt for new migrations)
+// Value: protects=a start command that prints no address (`make up`) serves at the address it was told,
+// and one that names the builder's own app or the daemon's port is still refused;
+// fails_when=a quiet start is a failure, or another app is taken for the copy's;
+// why_new=which app a copy's pictures sign in to (core: isolation of copies);
+// no_claim=the app at that address is the copy's own code.
+describe('runCopyApp', () => {
+  const copyId = CopyId.parse('abc123abc123');
+  const told = `http://127.0.0.1:${String(copyAppPort(copyId))}`;
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  const run = (printed: string, ownApp = 'http://localhost:3000') => {
+    const dataDir = mkdtempSync(join(tmpdir(), '10db-copy-app-'));
+    dirs.push(dataDir);
+    const asked: string[] = [];
+    const result = runCopyApp(
+      {
+        // The child-process boundary: the command's run prints what it is told to.
+        gate: {
+          run: (request) => {
+            writeFileSync(request.logPath, printed);
+            return Promise.resolve({
+              exitCode: 0,
+              timedOut: false,
+              aborted: false,
+              tail: printed,
+              durationMs: 1,
+              logPath: request.logPath,
+              blockedHosts: [],
+            });
+          },
+        },
+        camera: { signIn: () => Promise.reject(new Error('nothing signs in')) },
+        dataDir,
+        now: () => 1,
+        sessionEnv: () => ({}),
+        rules: () => [],
+        checkouts: () => [],
+        answers: (url) => {
+          asked.push(url);
+          return Promise.resolve(true);
+        },
+      },
+      {
+        id: mintId('Project'),
+        repoPath: dataDir,
+        sandboxLoopback: false,
+        sandboxDocker: false,
+        appUrl: ownApp,
+        devLoginCommand: null,
+        appStartCommand: 'make up',
+        copiesRunApp: true,
+      },
+      { copyId, folder: dataDir, appUrl: null },
+      DAEMON_PORT,
+      new AbortController().signal,
+    );
+    return { result, asked };
+  };
+
+  it('serves at the address it was told when the command printed none', async () => {
+    const { result, asked } = run('Container web  Started\n');
+    expect(await result).toMatchObject({ ok: true, appUrl: told });
+    expect(asked).toEqual([told]);
+  });
+
+  it.each([
+    ["the project's own app", 'http://localhost:3000'],
+    ["the daemon's port", `http://localhost:${String(DAEMON_PORT)}`],
+  ])('refuses a command that names %s', async (_case, line) => {
+    const { result } = run(`ready\n${line}\n`);
+    expect(await result).toMatchObject({ ok: false });
+  });
+});
+
+// Value: protects=a start command that is only slow (a database template rebuilt for new migrations)
 // is told apart from one that is wrong; fails_when=a run that ran out of time reads as a plain failure and
 // sends a setup agent to rewrite the saved command; why_new=escaped bug (a pass sent to setup on a timeout);
-// no_claim=the timeout limit is enforced by the gate runner, or the card shows the words.
-
-describe('runCopyApp', () => {
+// no_claim=pass-apps maps timedOut to a failed App step, or the gate runner enforces the limit.
+describe('runCopyApp timeout', () => {
   it('says a run that ran out of time did, with the line it was on', async () => {
     const data = tempDir('copy-app-data');
     const copy = tempDir('copy-app-copy');
@@ -66,6 +146,7 @@ describe('runCopyApp', () => {
           sessionEnv: () => ({}),
           rules: () => [],
           checkouts: () => [],
+          answers: () => Promise.resolve(false),
         },
         {
           id: mintId('Project'),
@@ -74,8 +155,8 @@ describe('runCopyApp', () => {
           sandboxDocker: false,
           appUrl: null,
           devLoginCommand: null,
-          copyDevLoginCommand: null,
-          copyAppCommand: 'make migrate && make up',
+          appStartCommand: 'make migrate && make up',
+          copiesRunApp: true,
         },
         { copyId: CopyId.parse('3f2a9c4b7e1d'), folder: copy.path, appUrl: null },
         7420,
@@ -84,7 +165,9 @@ describe('runCopyApp', () => {
       expect(result).toMatchObject({
         ok: false,
         timedOut: true,
-        problem: 'it ran out of time after 20 minutes while: rebuilding the template database',
+        problem: expect.stringContaining(
+          'ran out of time after 20 minutes while: rebuilding the template database',
+        ) as string,
       });
     } finally {
       data.cleanup();
