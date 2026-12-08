@@ -153,10 +153,17 @@ describe('a second opinion', () => {
   it("leaves the builder's brief alone when the agent fills after an edit", () => {
     const { opinions, chatId } = setup();
     const draft = opinions.openDraft(chatId);
-    const first = opinions.fillDraft(chatId, filled);
+    // The agent never adds what the defaults leave out, and never ticks the conversation.
+    const first = opinions.fillDraft(chatId, {
+      ...filled,
+      include: [SecondOpinionInclude.Repository, SecondOpinionInclude.Conversation],
+    });
+    expect(first.include).toEqual([SecondOpinionInclude.Repository]);
     expect(first.id).toBe(draft.id);
     expect(first.brief).toBe(filled.brief);
 
+    opinions.edit(draft.id, { include: [] });
+    expect(opinions.fillDraft(chatId, filled).include).toEqual([]);
     opinions.edit(draft.id, { brief: 'My own words.' });
     const second = opinions.fillDraft(chatId, { ...filled, brief: 'The agent again.' });
     expect(second.brief).toBe('My own words.');

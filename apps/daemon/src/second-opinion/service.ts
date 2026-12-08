@@ -101,20 +101,30 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
   const modelDefault = (chat: ChatRow, accountId: AccountId): string | null =>
     deps.chat.models(chat.projectId, accountId).default;
 
-  const newDraft = (chat: ChatRow, input: DraftSecondOpinionInput | null): SecondOpinionBody => {
-    const accountId = defaultAccount(chat);
+  /** What a new Draft ticks; the agent may keep these and drop some, never add to them. */
+  const defaultInclude = (chat: ChatRow): SecondOpinionInclude[] => {
     const plan = planOfChat(state.db, chat.id);
     const mockups =
       plan !== null &&
       listAttachmentsOfKinds(state.db, ['mockup']).some(
         (attachment) => attachment.shapeId === plan,
       );
-    const include = input?.include ?? [
+    return [
       ...(plan === null ? [] : [SecondOpinionInclude.Plan]),
       ...(mockups ? [SecondOpinionInclude.Mockups] : []),
       SecondOpinionInclude.Repository,
       ...(chat.worktreePath === null ? [] : [SecondOpinionInclude.Diff]),
     ];
+  };
+  const fromAgent = (
+    asked: readonly SecondOpinionInclude[],
+    allowed: readonly SecondOpinionInclude[],
+  ): SecondOpinionInclude[] => unique(asked.filter((item) => allowed.includes(item)));
+
+  const newDraft = (chat: ChatRow, input: DraftSecondOpinionInput | null): SecondOpinionBody => {
+    const accountId = defaultAccount(chat);
+    const defaults = defaultInclude(chat);
+    const include = input === null ? defaults : fromAgent(input.include, defaults);
     return {
       id: mintId('SecondOpinion'),
       state: SecondOpinionState.Draft,
@@ -122,7 +132,8 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
       question: input?.question ?? null,
       brief: input?.brief ?? '',
       briefEdited: false,
-      include: unique(include),
+      builderEdited: false,
+      include,
       accountId,
       model: modelDefault(chat, accountId),
       effort: Effort.High,
@@ -195,16 +206,20 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
 
     fillDraft(chatId, input) {
       const chat = getChat(state.db, chatId);
+      refuseClosed(chat);
       const draft = draftOf(state.db, chat.conversationId);
       if (draft !== null) {
         if (draft.briefEdited) return draft;
-        const filled: SecondOpinionBody = {
-          ...draft,
-          lens: input.lens,
-          question: input.question,
-          brief: input.brief,
-          include: unique(input.include),
-        };
+        // Once the builder has changed anything, the agent may write the brief and nothing else.
+        const filled: SecondOpinionBody = draft.builderEdited
+          ? { ...draft, brief: input.brief }
+          : {
+              ...draft,
+              lens: input.lens,
+              question: input.question,
+              brief: input.brief,
+              include: fromAgent(input.include, defaultInclude(chat)),
+            };
         state.write((ctx) => {
           saveOpinion(ctx, filled);
         });
@@ -221,7 +236,7 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
         !builderTypedAfter(state.db, chat.conversationId, seq)
       )
         return latest;
-      const created = newDraft(chat, { ...input, include: unique(input.include) });
+      const created = newDraft(chat, input);
       state.write((ctx) => {
         insertOpinion(ctx, chat.conversationId, created);
       });
@@ -232,7 +247,7 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
       const { body, conversationId } = readOpinion(state.db, id);
       requireState(body, SecondOpinionState.Draft);
       const chat = chatOfOpinion(state.db, conversationId);
-      let next: SecondOpinionBody = { ...body };
+      let next: SecondOpinionBody = { ...body, builderEdited: true };
       if (patch.lens !== undefined) next.lens = patch.lens;
       if (patch.question !== undefined) next.question = patch.question;
       if (patch.brief !== undefined) {

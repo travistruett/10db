@@ -6,7 +6,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
         },
         "conversationId": {
           "type": "string",
@@ -124,7 +124,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
         },
         "conversationId": {
           "type": "string",
@@ -196,7 +196,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
         },
         "conversationId": {
           "type": "string",
@@ -268,7 +268,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
         },
         "conversationId": {
           "type": "string",
@@ -340,7 +340,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
         },
         "conversationId": {
           "type": "string",
@@ -458,7 +458,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
         },
         "conversationId": {
           "type": "string",
@@ -1700,7 +1700,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
         },
         "conversationId": {
           "type": "string",
@@ -1773,7 +1773,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
         },
         "conversationId": {
           "type": "string",
@@ -1865,7 +1865,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
         },
         "conversationId": {
           "type": "string",
@@ -1952,7 +1952,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
         },
         "conversationId": {
           "type": "string",
@@ -2040,7 +2040,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "pattern": "^(?:cvi|shm|tmg)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          "pattern": "^(?:cvi|shm|tmg|sop)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
         },
         "conversationId": {
           "type": "string",
@@ -2131,6 +2131,9 @@
               "maxLength": 8000
             },
             "briefEdited": {
+              "type": "boolean"
+            },
+            "builderEdited": {
               "type": "boolean"
             },
             "include": {
@@ -2301,6 +2304,7 @@
             "question",
             "brief",
             "briefEdited",
+            "builderEdited",
             "include",
             "accountId",
             "model",

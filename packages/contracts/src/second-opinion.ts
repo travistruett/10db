@@ -53,6 +53,8 @@ export const SecondOpinionBody = z.object({
   brief: z.string().max(8000),
   /** The builder typed in the brief: the agent's tool no longer fills it. */
   briefEdited: z.boolean(),
+  /** The builder changed anything in the Draft: the agent's fill then touches only an unedited brief. */
+  builderEdited: z.boolean(),
   include: z.array(z.enum(SecondOpinionInclude)),
   accountId: AccountId.nullable(),
   model: z.string().nullable(),

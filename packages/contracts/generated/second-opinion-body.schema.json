@@ -42,6 +42,9 @@
     "briefEdited": {
       "type": "boolean"
     },
+    "builderEdited": {
+      "type": "boolean"
+    },
     "include": {
       "type": "array",
       "items": {
@@ -210,6 +213,7 @@
     "question",
     "brief",
     "briefEdited",
+    "builderEdited",
     "include",
     "accountId",
     "model",
