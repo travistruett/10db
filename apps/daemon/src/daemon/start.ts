@@ -354,6 +354,7 @@ import {
   startPendingChangeTasks,
 } from '../assumptions';
 import { createCopySetup } from '../copy-setup';
+import { watchProjectFiles } from '../project-file';
 import type { LogLevel } from '../env';
 import {
   AccountLaunchError,
@@ -3995,6 +3996,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     });
     copyRecheck = clock.setTimeout(recheckCopies, COPY_RECHECK_MS);
   }, COPY_RECHECK_MS);
+  // Each project's committed 10db.json, read now and again on a timer.
+  const projectFiles = watchProjectFiles({
+    state,
+    git,
+    clock,
+    logger: logger.child({ component: 'project-file' }),
+  });
   // Turn pictures go 14 days after their task is done: swept now and once a day.
   const picturePruning = startPruning({
     planFilesDir: (shapeId) => join(shapesDir, shapeId),
@@ -5590,6 +5598,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // A capture in flight is dropped; its browser closes with it.
       clearInterval(pictureRetries);
       copyRecheck.cancel();
+      await projectFiles.stop();
       baseRedFetches.abort();
       reviewCardSweep.cancel();
       await pictures?.stop();
