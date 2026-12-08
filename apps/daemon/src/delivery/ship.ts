@@ -6,6 +6,7 @@ import {
   BatchState,
   ConflictError,
   endedOnBranch,
+  INSTALL_NOW_ENDS_WAIT,
   NotFoundError,
   COPY_NEEDS_REVIEW,
   EvidenceKind,
@@ -2505,7 +2506,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
   function refuseWhileHeld(batch: BatchDto): void {
     if (deps.holdShips?.())
       throw new ConflictError(
-        `Batch "${batch.title}" can't ship yet: a waiting update has paused new ships until it installs. Ship it after the restart, or turn Update 10db by itself off in Settings.`,
+        `Batch "${batch.title}" can't ship yet: a waiting update has paused new ships until it installs. Ship it after the restart. ${INSTALL_NOW_ENDS_WAIT}.`,
       );
   }
 

@@ -55,7 +55,7 @@ function AppIsOlder({ host, commit }: { readonly host: HostRef; readonly commit:
         {`It installs main's newest finished build and prints its commit; compare it with ${host.name}'s.`}
       </Text>
       <Text size="sm">
-        {`2. Use This Mac. When Settings › Updates is on there, this Mac's own 10db updates this app from main within minutes; Install Now in Settings › Updates starts it at once. Switch back to ${host.name} after.`}
+        {`2. Use This Mac. This Mac's own 10db fetches main's newest finished build within minutes: press Update at the top right, unless it installs by itself. Switch back to ${host.name} after.`}
       </Text>
     </Stack>
   );
@@ -95,7 +95,7 @@ export function VersionMismatch({
             <AppIsOlder host={host} commit={commit} />
           ) : (
             <Text size="sm" ta="center">
-              {`${host.name}'s 10db updates itself from main. Install Now is in Settings › Updates there.`}
+              {`Update 10db on ${host.name}: press Update at the top right of it there, unless it installs by itself.`}
             </Text>
           )}
           {reason === null ? null : (

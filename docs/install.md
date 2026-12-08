@@ -28,23 +28,27 @@ git clone https://github.com/travistruett/10db && cd 10db && make install-app
   the same stamp. Nothing else is left in `/Applications`, so the Dock, Launchpad and Spotlight open the new
   app; the install warns about any other `10db.app.*` copy there, which the Dock icon may still open. Each
   install keeps only its newest zip; a zip you named yourself stays.
-- The installed app also follows main by itself
-  ([decision](architecture/decisions/2026-11-03-app-follows-main-by-itself.md)). Each minute 10db checks main's
-  head; when it is ahead of the commit the app runs, 10db fetches main's newest finished build while you work and
-  installs it once nothing is mid-session: no lane running, no gate, no batch being cut or shipped, no shaping turn under way (queued and
-  waiting tasks carry on afterwards). It quits, backs up the database, keeps the old app as above and opens the
-  new one, so `make rollback-app` works the same. The header shows the commit the app runs, and Settings >
-  Updates turns the self-update off; turning it off also stops a download under way, and nothing installs after.
-  An update that has waited past a limit (15 minutes unless you change it in Settings > Updates) pauses the factory:
-  10db starts no new step, session, gate or ship, lets what runs finish, then installs, and the lanes resume after
-  the restart. Running steps get up to 10 minutes; then it installs over them, and they start again first after the
-  restart. A running gate is never cut off. Settings and the Factory view say an update is waiting or draining and
-  since when, and queued cards and `status` say the update holds new work and what it waits for. Install Now starts
-  the pause at once; pressed during the pause it installs over the running steps, once any running gate finishes.
-  Turning the self-update off cancels it.
-  When a build or install fails, the app keeps running (or the previous app is put back), the lanes resume, and
-  one card in the Inbox names the failing step. Settings > Updates says why an app won't update itself: a copy
-  outside /Applications, a build with no repository, gh missing, signed out or offline, or a failed update.
+- The installed app also follows main
+  ([decision](architecture/decisions/2026-11-03-app-follows-main-by-itself.md),
+  [the Update button](architecture/decisions/2026-12-08-an-update-waits-behind-a-button.md)). Each minute 10db
+  checks main's head; when it is ahead of the commit the app runs, 10db fetches main's newest finished build while
+  you work. An Update button then appears at the top right of the window, and nothing restarts until you press it.
+  With Update 10db by itself on in Settings > Updates (off unless you turn it on; an install that updated by itself
+  before the button came keeps it on), 10db installs without asking, once nothing is mid-session: no lane running,
+  no gate, no batch being cut or shipped, no shaping turn under way (queued and waiting tasks carry on afterwards).
+  To install, 10db quits, backs up the database, keeps the old app as above and opens the new one, so
+  `make rollback-app` works the same. The top right then says which build it updated to.
+  Pressing Update with work running pauses the factory: 10db starts no new step, session, gate or ship, lets what
+  runs finish, then installs, and the lanes resume after the restart. Running steps get up to 10 minutes; then it
+  installs over them, and they start again first after the restart. A running gate is never cut off. Install Now,
+  pressed during the pause, installs over the running steps once any running gate finishes. With the switch on, an
+  update that has waited past a limit (15 minutes unless you change it in Settings > Updates) pauses the factory the
+  same way, and turning the switch off ends that pause. The button and Settings say what a waiting update waits for,
+  and queued cards and `status` say the update holds new work.
+  When a build or install fails, the app keeps running (or the previous app is put back), the lanes resume, the
+  button comes back with the reason, and one card in the Inbox names the failing step. Settings > Updates says why
+  an app won't update: a copy outside /Applications, a build with no repository, gh missing, signed out or offline,
+  or a failed update.
 - `make rollback-app` unzips that app into place and keeps the one it replaces as the zip, so running it again
   toggles back. It changes no data: it prints the commands that save the current database and restore the
   matching backup. It notes the commit it rolled back from in

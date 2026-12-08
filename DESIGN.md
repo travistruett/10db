@@ -275,9 +275,12 @@ size="xs"` with a Tabler `sparkles` icon and an × to dismiss, at most two at on
   `apps/desktop/src/shell/title-row.tsx`), at the top of the content column on the content's own tone: the title
   at 14 px / 600, then status at the right. A page's title row holds only its title, the project's badge
   (`shell/scope-badge.tsx`) on a page that shows one project, and status: the frame's global indicators and a
-  view's own app-state pills or dim condition line (Factory's Mac Busy and Lanes Paused for Update). No button,
+  view's own app-state pills or dim condition line (Factory's Mac Busy). No button,
   select, filter, tab, view switch, refresh or help: those are the page's and sit in `PageIntro` (Board's Goal
   and New Task, Factory's Live | Metrics, Activity and project select, Knowledge's and Evals' tabs and New X).
+  The one button the frame puts there is the update's, in the window's top right corner on every view
+  (`shell/update-button.tsx`): Update while a build waits to be asked for or an update failed, a pill while one
+  is under way, and a dismissable "Updated to <commit>" after the restart. With nothing to say it draws nothing.
   A workspace is the exception: in a session, an open Workbench pass, a Workbench page and a Plan record the
   title is the object (it can be the switcher, as a session's is) and its few verbs sit beside it (28 px
   controls, `default` or one `primary`, then ⋯). Nothing in the content repeats the title: no second title or
