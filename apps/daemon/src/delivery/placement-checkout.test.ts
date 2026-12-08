@@ -281,8 +281,8 @@ describe('seeding a new copy', () => {
   it('clones the main checkout node_modules and .worktreeinclude files of a project that is not pnpm’s when no shared batch is unfinished', async () => {
     withUnlockedProject();
     h.commit('.gitignore', 'node_modules/\n.env\n');
+    h.commit('.worktreeinclude', '.env\n');
     h.git$('push', '-q', 'origin', 'main');
-    writeFileSync(join(h.repo, '.worktreeinclude'), '.env\n');
     mkdirSync(join(h.repo, 'apps', 'web'), { recursive: true });
     writeFileSync(join(h.repo, 'apps', 'web', '.env'), 'KEY=1\n');
     const batch = await startedOne(copy('Copied'));
@@ -297,11 +297,15 @@ describe('seeding a new copy', () => {
   it('skips the clone and installs when a shared batch is OPEN, and still copies the .worktreeinclude files that are the checkout’s own', async () => {
     withInstalledProject();
     h.commit('.gitignore', 'node_modules/\n.env\n');
+    h.commit('.worktreeinclude', '.env\n');
     h.git$('push', '-q', 'origin', 'main');
     await startedOne(shared('Alpha'));
-    writeFileSync(join(h.repo, '.worktreeinclude'), '.env\n');
     mkdirSync(join(h.repo, 'apps', 'web'), { recursive: true });
     writeFileSync(join(h.repo, 'apps', 'web', '.env'), 'KEY=1\n');
+    // A lane names more in the folder's own files, which origin's base does not have: nothing more is copied.
+    writeFileSync(join(h.repo, '.worktreeinclude'), '.env\n*.pem\n');
+    writeFileSync(join(h.repo, '.gitignore'), 'node_modules/\n.env\n*.pem\n');
+    writeFileSync(join(h.repo, 'apps', 'web', 'dev.pem'), 'PEM\n');
     // A second name for a file outside the checkout, as a lane could make.
     mkdirSync(h.dataDir, { recursive: true });
     writeFileSync(join(h.dataDir, 'outside-secret'), 'SECRET=1\n');
@@ -312,6 +316,7 @@ describe('seeding a new copy', () => {
     expect(cloned(batch)).toBe(false);
     expect(readFileSync(join(batch.worktreePath ?? '', 'apps/web/.env'), 'utf8')).toBe('KEY=1\n');
     expect(existsSync(join(batch.worktreePath ?? '', 'apps/api/.env'))).toBe(false);
+    expect(existsSync(join(batch.worktreePath ?? '', 'apps/web/dev.pem'))).toBe(false);
     expect(installsIn(batch)).toHaveLength(1);
     // The install made what the clone would have, so there is nothing to tell.
     expect(batch.notices).toEqual([]);

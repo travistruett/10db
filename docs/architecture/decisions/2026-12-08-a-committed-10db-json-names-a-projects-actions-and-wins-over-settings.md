@@ -53,10 +53,13 @@
 - **A failed pass copy makes one Inbox card** naming the step and its output. It goes when the copy moves on.
 - **`.worktreeinclude`** (gitignore syntax) names git-ignored files, such as `.env`, that are copied into each
   new copy from the project folder, whether or not the copy's ignored directories were cloned from it:
-  regular files only, never over a file the copy has. The source is held to the project folder: no link
-  anywhere on its path, every folder above it really inside the folder, and no second hard link, which could
-  be a file outside it. Like Claude Code, 10db reads `.worktreeinclude` from the project folder's working tree,
-  not its HEAD, so a lane that works in Your folder can change which ignored files later copies get.
+  regular files only, never over a file the copy has. Which files is decided by origin's base branch alone:
+  its `.worktreeinclude` names them and its `.gitignore` files say they are ignored, both read at the commit
+  `refs/remotes/origin/<base>` names. With no such ref nothing is copied. Unlike Claude Code, 10db does not read
+  the working tree's `.worktreeinclude`, which a lane in Your folder can edit. The source is held to the
+  project folder: no link anywhere on its path, every folder above it really inside the folder, and no second
+  hard link, which could be a file outside it. The file is opened once and that open file is what is checked
+  and copied; on macOS the open itself refuses a link anywhere in the path.
 
 This is the daemon's work, the same on a Claude plan, through Bedrock or an API key, and on a ChatGPT/Codex plan.
 
@@ -84,7 +87,8 @@ an agent can write, and its app command gets Docker only where the builder turne
 `.worktreeinclude` files are copied even when the seed is not cloned. The clone is skipped once a lane has
 worked in the folder because a lane writes its ignored directories; the files `.worktreeinclude` is for are
 secret files such as `.env`, which the sandbox never lets a lane write, and without them a copy's app cannot
-start. What a lane could do is link a name to a file elsewhere, which the source checks refuse.
+start. What a lane could do is name more files, or link a name to a file elsewhere. So the list comes from
+origin's base branch, where the builder's own `.worktreeinclude` landed, and the source checks refuse a link.
 
 A strict schema that falls the whole file back to Settings was chosen over skipping unknown keys: a misspelt
 role would otherwise be ignored in silence.

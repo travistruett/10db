@@ -107,13 +107,16 @@ export async function seedAndInstall(
     );
   }
   try {
-    // The git-ignored files `.worktreeinclude` names, such as `.env`: the builder opts in by writing it.
-    // Copied whether or not the directories were cloned: a lane cannot write `.env` files, which
-    // the sandbox denies it, and the copy takes only the checkout's own regular files (`copyIncludedFiles`).
+    // The git-ignored files `.worktreeinclude` names, such as `.env`: the builder opts in by committing it.
+    // Which files is read from origin's base branch alone, since a lane can edit the folder's
+    // `.worktreeinclude` and `.gitignore`; with no such branch nothing is copied. They are copied whether
+    // or not the directories were cloned: the copy takes only the checkout's own regular files
+    // (`copyIncludedFiles`).
+    const base = await ctx.git.remoteTrackingCommit(main, project.baseBranch);
     const included = await copyIncludedFiles({
       from: main,
       to: path,
-      files: await ctx.git.worktreeIncludeFiles(main),
+      files: base === null ? [] : await ctx.git.worktreeIncludeFiles(main, base),
       signal,
     });
     if (included.copied > 0 || included.skipped.length > 0) {
