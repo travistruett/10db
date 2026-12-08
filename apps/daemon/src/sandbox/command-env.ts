@@ -64,6 +64,19 @@ export function withAppEnv(
   };
 }
 
+/** The ports a lane's copy is given, below the range the system hands out, where a pass's port comes from. */
+const COPY_APP_PORTS = { first: 20_000, count: 20_000 } as const;
+
+/**
+ * The port a local or pull-request copy's app is asked to serve on. It is read from the copy's id,
+ * so every run of the copy's commands names the same one, across a daemon restart too: a second run
+ * finds the app the first started, and the teardown reads the port the app had. A pass's copy keeps
+ * the free port 10db picked for it instead.
+ */
+export function copyAppPort(copyId: CopyId): number {
+  return COPY_APP_PORTS.first + (Number.parseInt(copyId, 16) % COPY_APP_PORTS.count);
+}
+
 /** Set for every sandboxed command, so a test that can't run in a sandbox can skip. */
 const SANDBOX_MARKER = 'TENDB_SANDBOX';
 

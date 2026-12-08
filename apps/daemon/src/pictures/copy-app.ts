@@ -1,6 +1,7 @@
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { AppUrl, isDaemonAddress, type ProjectDto } from '@10db/contracts';
+import { copyAppPort } from '../sandbox';
 import type { TaskCopy } from './copy-task';
 import type { SignInDeps, SignInProject } from './sign-in';
 import { loginOutputTail } from './sign-in-output';
@@ -68,8 +69,10 @@ export interface CopyAppServing {
 }
 
 /**
- * Runs the project's copy app command in the copy and reads the address it printed. With `app`, the
- * command gets `PORT` and the app address set to its port, and its env files open for reading.
+ * Runs the project's copy app command in the copy and reads the address it printed. The command gets
+ * `PORT` and the app address set to that port: `app`'s for a pass's copy, with its env files open for
+ * reading, and the copy's own (`copyAppPort`) for a local or pull-request copy. A command that picks
+ * its own port still says where it answers on its last line.
  */
 export async function runCopyApp(
   deps: SignInDeps,
@@ -104,8 +107,11 @@ export async function runCopyApp(
       rules: deps.rules(project),
       checkouts: deps.checkouts(),
       copyId: copy.copyId,
-      // A pass's copy app is asked to serve on the port 10db picked, with its tracked env files readable.
-      ...(app === undefined ? {} : { appPort: app.port, dotEnvReadable: app.envFiles }),
+      // Every copy's app is told its port and address, so one saved command serves a pass's copy and a
+      // lane's: a pass's is the port 10db picked, with its tracked env files readable, a lane's its own.
+      ...(app === undefined
+        ? { appPort: copyAppPort(copy.copyId) }
+        : { appPort: app.port, dotEnvReadable: app.envFiles }),
       ...(app?.onSpawn === undefined ? {} : { onSpawn: app.onSpawn, keepProcesses: true }),
       signal,
     });

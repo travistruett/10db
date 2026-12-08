@@ -137,7 +137,10 @@
   task whose copy stands (`copyOfTask`, `copy-task.ts`: local or pull-request, not landed or retired, with a
   worktree) the copy's site: `runCopyApp` (`copy-app.ts`) runs the command in the copy's folder through the gate runner with
   the copy's id, for at most 300 s, its log `copy-app-<ms>.log` kept as the dev login's is, and `copyAppAddress`
-  takes its last line as a loopback origin off the daemon's port and not the shared address. The dev login then
+  takes its last line as a loopback origin off the daemon's port and not the shared address. The command is told
+  `PORT` and `TENDB_APP_URL` in every copy (`decisions/2026-12-08-every-copys-app-command-is-told-a-port.md`): a
+  pass's is the free port 10db picked, a local or pull-request copy's is read from its id (`copyAppPort`,
+  `sandbox/command-env.ts`), so the command copy setup saves, which names `$PORT`, runs in both. The dev login then
   runs in the copy's folder with `TENDB_COPY_ID`, `TENDB_COPY_NAME` and `TENDB_APP_URL` (`signIn`'s `PictureSite`; every dev login
   gets `TENDB_APP_URL`, which `sandbox/env-allowlist.ts` lets through), and its state is
   `browser/<project id>/copy-<copy id>.json`; `forgetStorageState` drops every copy's state with the project's,
