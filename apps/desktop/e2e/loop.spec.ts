@@ -1387,7 +1387,10 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await expect(leftInFolder).toBeVisible();
   await open(page, 'Board');
   const pulledCard = page.getByRole('listitem', { name: PULLED, exact: true });
-  await expect(pulledCard.getByText("Auto-start won't start it in Your folder")).toBeVisible();
+  // The card's hidden summary speaks the same line, so each of these asks for the visible one exactly.
+  await expect(
+    pulledCard.getByText("Auto-start won't start it in Your folder", { exact: true }),
+  ).toBeVisible();
   expect((await projectRuns()).some((run) => run.taskTitle === PULLED)).toBe(false);
   await open(page, 'Settings');
   await chooseScope(page, 'This Project');
@@ -1433,7 +1436,9 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   const followerId = taskIdOf.parse(await follower.json()).id;
   await open(page, 'Board');
   const followerCard = page.getByRole('listitem', { name: FOLLOWER, exact: true });
-  await expect(followerCard.getByText(`Auto-start waits for “${PULLED}” to finish`)).toBeVisible();
+  await expect(
+    followerCard.getByText(`Auto-start waits for “${PULLED}” to finish`, { exact: true }),
+  ).toBeVisible();
   // Off stops new starts and leaves the running task alone; it is stopped after, so later specs see a
   // quiet Factory.
   await open(page, 'Settings');
@@ -1463,7 +1468,7 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await setAutoStart(true);
   await open(page, 'Board');
   await expect(
-    followerCard.getByText(`Auto-start skips it: “${PULLED}” was cancelled`),
+    followerCard.getByText(`Auto-start skips it: “${PULLED}” was cancelled`, { exact: true }),
   ).toBeVisible();
   expect((await projectRuns()).some((run) => run.taskTitle === FOLLOWER)).toBe(false);
   await setAutoStart(false);
