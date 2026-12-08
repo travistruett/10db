@@ -125,9 +125,9 @@ describe('a lane question the builder has answered before', () => {
 
     const [decision] = listDecisions(engine.store.db, { projectId: engine.project.id });
     if (decision === undefined) throw new Error('no decision');
-    engine.state.write((ctx) =>
-      withdrawDecision(ctx, decision.id, { by: 'builder', reason: 'Changed my mind' }),
-    );
+    engine.state.write((ctx) => {
+      withdrawDecision(ctx, decision.id, { by: 'builder', reason: 'Changed my mind' });
+    });
     await run('Gamma', 'three');
     expect(askResults()[2]).toMatchObject({ answer: 'Yes', assumed: true });
     expect(openCards().filter((c) => c.title === 'Charge tax?')).toHaveLength(1);
