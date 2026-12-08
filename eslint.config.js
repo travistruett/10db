@@ -205,6 +205,26 @@ export default defineConfig(
     },
   },
   {
+    // Account settings take an agent's words and sign-in style from `AccountDto.agent`.
+    files: ['apps/desktop/src/views/settings/accounts/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        // Repeated: a later block replaces a rule's options rather than merging them.
+        ENUM_RULE,
+        ...UI_COMPARISON_RULES,
+        ...UI_LITERAL_RULES,
+        ...[
+          "BinaryExpression[operator=/^[!=]==?$/] > MemberExpression[object.name='AccountKind'][property.name='CodexSignin']",
+          "BinaryExpression[operator=/^[!=]==?$/] > Literal[value='codex_signin']",
+        ].map((selector) => ({
+          selector,
+          message: "Read the account's `agent` from the daemon, not its kind.",
+        })),
+      ],
+    },
+  },
+  {
     // The app's shared mutations: a saved answer or setting settles when the daemon accepts it, not when
     // the lists it changed are read again (apps/desktop/AGENTS.md).
     files: [

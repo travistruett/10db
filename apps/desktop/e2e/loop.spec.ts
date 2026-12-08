@@ -117,6 +117,29 @@ async function chooseAction(page: Page, actions: Locator, item: string): Promise
   await menuitem.click();
 }
 
+/**
+ * Holds the account's identity check until `release`, so the line shown while it runs can be read, and adds
+ * a group to the answer, which the fake agent reports none of. `release` ends with the check answered.
+ */
+async function holdIdentityCheck(page: Page): Promise<{ release: () => Promise<void> }> {
+  const identity = /\/accounts\/[^/]+\/identity$/;
+  const held = Promise.withResolvers<undefined>();
+  await page.route(identity, async (route) => {
+    await held.promise;
+    const response = await route.fetch({ maxRetries: 2 });
+    const body = z.looseObject({ accountId: z.string() }).parse(await response.json());
+    await route.fulfill({ response, json: { ...body, organization: 'Acme' } });
+  });
+  return {
+    async release() {
+      const answered = page.waitForResponse(identity);
+      held.resolve(undefined);
+      await answered;
+      await page.unroute(identity);
+    },
+  };
+}
+
 test.describe.configure({ mode: 'serial' });
 
 // The `e2e` project the first test makes; the knowledge test, which runs after it, opens on it.
@@ -1115,7 +1138,13 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   const drawer = page.getByRole('dialog', { name: 'Company A' });
   await drawer.getByRole('button', { name: 'Sign In from Terminal Instead' }).click();
   await expect(drawer.getByText(/CLAUDE_CONFIG_DIR=.* claude \/login/)).toBeVisible();
+  // The daemon says who signs this account in: its name, its word for the group and its sign-in's steps.
+  await expect(drawer.getByText(/Sign-in asks which workspace/)).toBeHidden();
+  const claudeCheck = await holdIdentityCheck(page);
   await drawer.getByRole('button', { name: 'Check sign-in' }).click();
+  await expect(drawer.getByText('Starting Claude Code to read the account…')).toBeVisible();
+  await claudeCheck.release();
+  await expect(drawer.getByText('Organization: Acme')).toBeVisible();
   await drawer.getByRole('button', { name: 'Confirm' }).click();
   await expect(drawer).toHaveAccessibleName('Company A · builder@example.com');
   await expect(drawer.getByRole('button', { name: 'Confirm' })).toBeHidden();
@@ -1142,6 +1171,24 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await expect(
     accounts.getByRole('row', { name: /Client B/ }).getByText('Needs a Secret'),
   ).toBeVisible();
+
+  // A ChatGPT plan is Codex's: the same drawer, in Codex's words.
+  await page.getByRole('button', { name: 'Add Account' }).click();
+  await addAccount.getByLabel('Kind').click();
+  await page.getByRole('option', { name: 'ChatGPT plan' }).click();
+  await addAccount.getByRole('textbox', { name: 'Label' }).fill('ChatGPT D');
+  await addAccount.getByRole('button', { name: 'Create' }).click();
+  await expect(addAccount).toBeHidden();
+  const chatGpt = page.getByRole('dialog', { name: /ChatGPT D/ });
+  await chatGpt.getByRole('button', { name: 'Sign In from Terminal Instead' }).click();
+  await expect(chatGpt.getByText(/Sign-in asks which workspace/)).toBeVisible();
+  const codexCheck = await holdIdentityCheck(page);
+  await chatGpt.getByRole('button', { name: 'Check sign-in' }).click();
+  await expect(chatGpt.getByText('Starting Codex to read the account…')).toBeVisible();
+  await codexCheck.release();
+  await expect(chatGpt.getByText('Workspace: Acme')).toBeVisible();
+  await chatGpt.getByRole('button', { name: 'Close' }).click();
+  await expect(chatGpt).toBeHidden();
 
   // An OpenRouter account runs Codex, so a project's Harness section offers it. Saving its key would write
   // the login Keychain, so the key's request is dropped: the account exists, and says its key wasn't saved.
