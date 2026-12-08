@@ -155,6 +155,8 @@ export async function checkoutChanges(input: {
   readonly head: string;
   readonly uncommitted: boolean;
   readonly withCommits?: boolean;
+  /** Files left out of the diff text; the file counts still cover every file. */
+  readonly except?: readonly string[];
 }): Promise<WorkstreamChangesDto> {
   const { git, checkout, base, head } = input;
   const paths = input.uncommitted ? await git.changedPaths(checkout) : [];
@@ -162,7 +164,15 @@ export async function checkoutChanges(input: {
     paths.length === 0 ? head : (await git.recordPaths({ repo: checkout, base: head, paths })).sha;
   const [commits, changes] = await Promise.all([
     input.withCommits === false ? Promise.resolve([]) : git.commitsSince(checkout, base, head),
-    git.diffSince(checkout, base, shown, MAX_CHANGES_DIFF_BYTES),
+    git.diffSince(
+      checkout,
+      base,
+      shown,
+      MAX_CHANGES_DIFF_BYTES,
+      input.except === undefined || input.except.length === 0
+        ? undefined
+        : { except: input.except },
+    ),
   ]);
   return {
     baseHead: base,
