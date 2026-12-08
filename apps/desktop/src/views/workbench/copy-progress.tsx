@@ -260,7 +260,7 @@ function LiveLog({ pass }: { readonly pass: PassDto }) {
         <Code
           block
           tabIndex={0}
-          aria-label="What the copy's command has printed"
+          aria-label="What the copy's setup is doing"
           style={{ whiteSpace: 'pre-wrap', maxHeight: 240, overflow: 'auto' }}
         >
           {tail.trim() === '' ? 'Nothing to show yet.' : tail}

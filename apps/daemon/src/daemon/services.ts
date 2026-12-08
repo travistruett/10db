@@ -1124,9 +1124,13 @@ export function createServices(deps: {
       const { state } = getPass(db, passId).copy;
       const running = state === PassCopyState.Starting || state === PassCopyState.SettingUp;
       if (!running) return { tail: '' };
-      // The command's own output while one runs; the setup agent's steps while it works and none does.
+      // While the setup agent works its steps are shown, and 10db's own check of its commands adds its newest
+      // output line as one more; with no setup task open, what the copy's command printed.
       const printed = await deps.passApps.copyLog(passId);
-      return { tail: printed.trim() === '' ? setupSessionSteps(db, passId) : printed };
+      const steps = setupSessionSteps(db, passId);
+      if (steps === '') return { tail: printed };
+      const newest = printed.trim().split('\n').at(-1) ?? '';
+      return { tail: newest === '' ? steps : `${steps}\n${newest}` };
     },
     openedTurn: (taskId, turnId) => {
       openTurn(deps.state, taskId, turnId);
