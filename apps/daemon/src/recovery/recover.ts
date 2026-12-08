@@ -2,6 +2,7 @@ import {
   ACTIVE_STATES,
   endedOnBranch,
   PassState,
+  TaskStatus,
   EventType,
   InboxState,
   WorkstreamFailure,
@@ -59,6 +60,7 @@ import {
 import type { Logger } from '../log';
 import type { Clock } from '../clock';
 import {
+  cancelWorkstreamIn,
   holdOnBranch,
   outstandingFixEvidence,
   liveCheckCard,
@@ -85,6 +87,8 @@ export interface RecoveryReport {
   /** Runs held because they were starting at this unclean restart and at the one before it. */
   readonly held: WorkstreamId[];
   readonly redelivered: InboxItemId[];
+  /** Runs whose task was cancelled, ended at start-up. */
+  readonly cancelled: WorkstreamId[];
 }
 
 /**
@@ -248,6 +252,7 @@ export async function recoverOnStartup(opts: {
     parked: [],
     held: [],
     redelivered: [],
+    cancelled: [],
   };
   // One stamp for every workstream this run re-queues, so they keep their start order among themselves.
   const recoveredAt = opts.state.now();
@@ -284,6 +289,17 @@ export async function recoverOnStartup(opts: {
       });
       clearLease(ctx, ws.id);
     });
+    // A run whose task was cancelled stays cancelled: a stop that raced the cancel (a shutdown, a pause)
+    // must not bring it back to work in a discarded copy or hold claims other lanes wait on.
+    if (getTask(db, row.taskId).status === TaskStatus.Cancelled) {
+      opts.state.write((ctx) => {
+        cancelWorkstreamIn(ctx, ws.id, null, 'cancelled task, ended at start-up');
+      });
+      opts.inbox.cancelForWorkstream(ws.id);
+      report.cancelled.push(ws.id);
+      opts.logger.info({ workstreamId: ws.id }, 'ended a run whose task is cancelled');
+      continue;
+    }
     // A run parked on the builder before runs ended holding only their branch is upgraded to that, in one
     // write and before any other recovery path reads it, which would queue it for a session with nothing
     // to do. Pass pages and runs held on a red base keep their wait.

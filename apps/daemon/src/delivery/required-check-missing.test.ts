@@ -13,6 +13,7 @@ const held: PullRequestStatus = {
   reported: ['lint', 'build'],
   mergeBlocked: null,
   blockedOnChecks: true,
+  reviewPending: false,
   mergeClean: false,
   autoMergeOn: true,
   checksFinishedAt: 0,

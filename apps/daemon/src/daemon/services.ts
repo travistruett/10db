@@ -64,6 +64,7 @@ import {
   type Watchpoint,
   type WatchpointCoverageDto,
   type ProjectId,
+  type AppPreviewHealthDto,
   type NewTaskInput,
   type OpenTaskMove,
   type PlacementMoveRequest,
@@ -219,6 +220,7 @@ import {
   undoHandMadeRemoval,
   workstreamChanges,
   type BatchStarter,
+  type LandingProtections,
   type PassOpened,
   type PassOpenInput,
   type PassPullRequests,
@@ -235,6 +237,7 @@ import {
   type AgentTools,
 } from '../environment';
 import type { EventBus, LiveFrames, StateStore } from '../events';
+import { setupSessionSteps } from '../copy-setup';
 import { inspectFolder, proposeAreas, proposeSetupAreas, type AreaNamer } from '../folders';
 import { dropPendingPageLabels } from './page-label-guess';
 import { adoptGoal } from '../goals';
@@ -431,6 +434,8 @@ export function createServices(deps: {
   /** Where each Slack workspace stands: Open leaves out what Waiting holds only while its workspace is connected. */
   readonly slackConnections: Pick<SlackConnections, 'connectedTeams'>;
   readonly keepAwake: KeepAwake;
+  /** How each base lands pull requests, as stored; the board and the settings show it. */
+  readonly landingProtections: Pick<LandingProtections, 'withBatch' | 'withProject'>;
   readonly offsite: Pick<OffsiteBackup, 'status' | 'setFolder'>;
   readonly agentSkill: AgentSkill;
   /** The one gate in front of new lanes, for Factory's note. */
@@ -489,6 +494,8 @@ export function createServices(deps: {
   readonly pictures: Pictures;
   /** Runs a project's app commands in a copy made for the test, and the picture it keeps. */
   readonly commandTests: Pick<TryCopies, 'run' | 'stepOf' | 'problemOf'>;
+  /** A project's App Preview health line. */
+  readonly appPreviewHealth: (projectId: ProjectId) => AppPreviewHealthDto;
   readonly dataDir: string;
   /** The dev server 10db runs for a project while a pass is open. */
   readonly preview: Preview;
@@ -537,6 +544,8 @@ export function createServices(deps: {
   /** What 10db's own work counted against a project's daily ceiling today. */
   readonly autoCeiling: Pick<AutoCeiling, 'today'>;
   readonly moves: Pick<AccountMoves, 'move'>;
+  /** Undo of a sign-in repair 10db started: ends its run, removes its task and restores the failed card. */
+  readonly cancelSignInRepair: (projectId: ProjectId, taskId: TaskId) => Promise<void>;
   /** Where worktrees are made; a project's checkout may not overlap it. */
   readonly worktreeRoot: string;
   /** The daemon's git, for inspecting a folder before it is a project. */
@@ -804,6 +813,7 @@ export function createServices(deps: {
         const found = deps.state.write((ctx) => dropPair(ctx, a, b));
         if (!found) throw new ConflictError('This claim deadlock has no record any more');
       },
+      cancelSignInRepair: deps.cancelSignInRepair,
       // Undo makes a removed hand-made worktree again from its branch and copies its saved files back.
       restoreWorktree: (action) =>
         undoHandMadeRemoval({ state: deps.state, git: deps.git }, action),
@@ -826,10 +836,20 @@ export function createServices(deps: {
       const since = new Date(
         now.getTime() - OVERRIDE_WINDOW_DAYS * 24 * 60 * 60 * 1000,
       ).toISOString();
-      return listProjectViews(db).map((p) => ({
-        ...p,
-        authoringPrompts: authoringPrompts(answeredAssumptionsSince(db, p.id, since), now),
-      }));
+      return listProjectViews(db).map((p) => {
+        const project = deps.landingProtections.withProject({
+          ...p,
+          authoringPrompts: authoringPrompts(answeredAssumptionsSince(db, p.id, since), now),
+        });
+        return {
+          ...project,
+          currentBatch:
+            project.currentBatch === null
+              ? null
+              : deps.landingProtections.withBatch(project.currentBatch),
+          openBatches: project.openBatches.map(deps.landingProtections.withBatch),
+        };
+      });
     },
     listArchivedProjects: () => listArchivedProjects(db),
     archiveProject(projectId) {
@@ -1016,7 +1036,9 @@ export function createServices(deps: {
     // The store lists oldest first; the API answers newest first.
     listBatchWindow(projectId, reach) {
       if (reach.history === true)
-        return windowBatches(listBatches(db, { projectId }), [], new Set(), reach);
+        return windowBatches(listBatches(db, { projectId }), [], new Set(), reach).map(
+          deps.landingProtections.withBatch,
+        );
       const places = listTaskWindowPlaces(db, projectId);
       const inWindow = windowTaskIds(places, reach);
       const leftOut = new Set(places.filter((t) => !inWindow.has(t.id)).map((t) => t.id));
@@ -1025,7 +1047,7 @@ export function createServices(deps: {
         listWorkstreamPlaces(db, { projectId }),
         leftOut,
         reach,
-      );
+      ).map(deps.landingProtections.withBatch);
     },
     async openPass(projectId, input) {
       refuseArchived(db, projectId);
@@ -1122,7 +1144,14 @@ export function createServices(deps: {
     passCopyLog: async (passId) => {
       const { state } = getPass(db, passId).copy;
       const running = state === PassCopyState.Starting || state === PassCopyState.SettingUp;
-      return { tail: running ? await deps.passApps.copyLog(passId) : '' };
+      if (!running) return { tail: '' };
+      // While the setup agent works its steps are shown, and 10db's own check of its commands adds its newest
+      // output line as one more; with no setup task open, what the copy's command printed.
+      const printed = await deps.passApps.copyLog(passId);
+      const steps = setupSessionSteps(db, passId);
+      if (steps === '') return { tail: printed };
+      const newest = printed.trim().split('\n').at(-1) ?? '';
+      return { tail: newest === '' ? steps : `${steps}\n${newest}` };
     },
     openedTurn: (taskId, turnId) => {
       openTurn(deps.state, taskId, turnId);
@@ -1575,6 +1604,7 @@ export function createServices(deps: {
         // A picture from before the sign-in failed, or its command changed, proves nothing now.
         shotAt:
           runs.signIn?.ok === true ? (readProofShot(deps.dataDir, projectId)?.at ?? null) : null,
+        health: deps.appPreviewHealth(projectId),
       };
     },
     projectCommandsShot: (projectId) => {

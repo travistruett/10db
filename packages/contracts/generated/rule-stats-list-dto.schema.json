@@ -25,7 +25,8 @@
               "plan-review-step",
               "proposal-filed",
               "plan-goes-ahead",
-              "migrate-after-landing"
+              "migrate-after-landing",
+              "sign-in-repair"
             ]
           },
           "decided": {

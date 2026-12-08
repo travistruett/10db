@@ -170,7 +170,7 @@ export type LoginRun = { readonly ok: true; readonly url: string } | SignInFailu
 
 /**
  * Runs the project's dev login and reads the sign-in address it printed. The command is told the address
- * it signs in on (`TENDB_APP_URL`, `PORT`) and the copy it runs for (`TENDB_COPY_ID`, unset outside one).
+ * it signs in on (`TENDB_APP_URL`, `PORT`) and where it runs (`TENDB_PLACE`; `TENDB_COPY_ID` names the copy and is unset outside one).
  * The address carries a token: it is handed to the caller and never logged.
  */
 export async function runDevLogin(

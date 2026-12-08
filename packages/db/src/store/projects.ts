@@ -18,6 +18,7 @@ import {
   overlayProjectFile,
   PRECHECK_NEEDS_GATE,
   ProjectFileSnapshot,
+  LandingProtection,
   ProjectIcon,
   ProjectHarnesses,
   ProjectInput,
@@ -145,6 +146,7 @@ export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDt
   const row: ProjectDto = {
     id: mintId('Project'),
     ...rest,
+    landingProtection: LandingProtection.Unknown,
     icon: null,
     archivedAt: null,
     landingBranch: rest.landing === ProjectLanding.Branch ? rest.landingBranch : null,
@@ -231,6 +233,8 @@ export function toProjectDto(row: typeof schema.projects.$inferSelect): ProjectD
   return withProjectFile(
     {
       ...columns,
+      // Not stored: the daemon fills it in where it serves a project.
+      landingProtection: LandingProtection.Unknown,
       icon: StoredIcon.parse(row.icon),
       guestAdapter: StoredGuestAdapter.parse(row.guestAdapter ?? {}),
       harnesses: StoredHarnesses.parse(row.harnesses),

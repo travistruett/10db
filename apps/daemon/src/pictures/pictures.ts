@@ -2,6 +2,10 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import {
   APP_URL_IS_DAEMON,
+  AppPreviewHealthState,
+  AppPreviewStep,
+  SIGN_IN_FAILS_PREFIX,
+  type AppPreviewHealthDto,
   BatchId,
   BatchState,
   BrowserState,
@@ -28,6 +32,7 @@ import {
   STORY_FAILURE_TEXT,
   StoryFailure,
   StoryStatus,
+  DecisionRule,
   TaskId,
   TaskMessageAuthor,
   TaskStatus,
@@ -57,6 +62,7 @@ import {
   type TaskPreviewOpenDto,
 } from '@10db/contracts';
 import { HARNESS_TRAITS } from '../environment';
+import { signInSetupTaskOf, startSignInRepair } from '../inbox';
 import {
   findOpenPass,
   findPass,
@@ -67,6 +73,9 @@ import {
   getPassTurn,
   getPictureVerdict,
   getProject,
+  isRuleAsking,
+  recordRuleMark,
+  RuleMark,
   getTaskPageReport,
   keepStoryRehearsal,
   getTask,
@@ -159,6 +168,8 @@ import { laneSignInProblem, loginOutputTail, NO_SESSION_PROBLEM } from './sign-i
 import { firstRoutedPage, runSignInCheck, uncheckedReport } from './sign-in-check';
 import { startSignInSchedule, type SignInSchedule } from './sign-in-schedule';
 import { signInRecordOf, type SignInReporter } from './sign-in-record';
+import { markRepairPending, markSentUp, signInRepairLedgerOf } from './sign-in-repair-ledger';
+import { SignInRepairVerdict, signInRepairLine, signInRepairVerdict } from './sign-in-repair-rule';
 import { cutToApp, forgetStorageState, readStorageState, type StorageState } from './storage-state';
 import { composeRoutes, type ComposedRoute } from './composite';
 import { decodePicture } from './picture-diff';
@@ -249,6 +260,8 @@ export interface SignInReport {
   readonly exitCode: number | null;
   /** The command's last lines, masked. */
   readonly output: string;
+  /** What 10db says on the card of its own repair: what it does on a repeat, or why it starts none. */
+  readonly repairLine?: string | null;
 }
 
 export interface PicturesDeps {
@@ -267,6 +280,8 @@ export interface PicturesDeps {
   readonly signIn: Omit<SignInDeps, 'camera'>;
   /** Where a failed or successful sign-in is told: the project's card and the record its updates read. */
   readonly signInReporter: SignInReporter;
+  /** The project's App Preview health: the one sentence the pictures' skipped posts give for a sign-in that failed. */
+  readonly appPreviewHealth: (projectId: ProjectId) => AppPreviewHealthDto;
   readonly dataDir: string;
   readonly clock: Clock;
   readonly logger: Logger;
@@ -294,8 +309,16 @@ export interface PicturesDeps {
    * dev login, so 10db can offer to set one up. It is never told at start-up, so a declined offer holds.
    */
   readonly onNoSignIn?: (projectId: ProjectId) => void;
-  /** Whether a project has a sign-in card open, which is checked again every 15 minutes while it is. */
-  readonly signInCardOpen?: (projectId: ProjectId) => boolean;
+  /**
+   * What a repeated sign-in failure needs to start its repair task. Absent, a failure is counted and no
+   * repair starts. The app address is probed with `appAnswers`.
+   */
+  readonly signInRepair?: {
+    /** Whether the project's Docker engine answers; null when the project's Docker switch is off. */
+    readonly dockerAnswers: (project: ProjectDto) => Promise<boolean | null>;
+    /** Starts the repair task inserted in the check's write, once that write has committed. */
+    readonly start: (taskId: TaskId) => void;
+  };
   /**
    * 10db's own dev UI: the browser origin the daemon trusts as it, and its read-only token. A shot of
    * an app at that origin is handed the token and may read the daemon, since the dev UI draws nothing
@@ -370,6 +393,8 @@ export interface Pictures {
    * again rather than started twice.
    */
   checkSignIn(projectId: ProjectId): Promise<SignInCheckDto>;
+  /** Checks a project whose sign-in is failing again, as its code or its base branch changed. */
+  recheckSignIn(projectId: ProjectId): void;
   /**
    * Checks a dev login command that is not saved yet, as Check Sign-in checks the saved one. It is
    * neither the project's last sign-in nor announced, and keeps no sign-in unless it signed in.
@@ -530,12 +555,26 @@ export function startPictures(deps: PicturesDeps): Pictures {
 
   /**
    * Why a picture went without a sign-in, for Slack and Linear: the failure as one sentence of the closed set
-   * lanes read, never the command's output, and where that output is when the command itself failed.
+   * lanes read, never the command's output, and where that output is when the command itself failed. A failing
+   * sign-in is said as the health line says it, its problem cut to the same closed set.
    */
+  /**
+   * The health line's sentence when the sign-in is what fails, else null. Other steps' sentences echo the
+   * repository's file and the setup action's words, which lanes never read; the problem is cut to the closed set.
+   */
+  function signInHealthSentence(projectId: ProjectId): string | null {
+    const health = deps.appPreviewHealth(projectId);
+    if (health.state !== AppPreviewHealthState.Failing || health.step !== AppPreviewStep.SignIn)
+      return null;
+    const problem = health.sentence.slice(SIGN_IN_FAILS_PREFIX.length).replace(/\.$/, '');
+    return `${SIGN_IN_FAILS_PREFIX}${laneSignInProblem(problem)}.`;
+  }
   function notSignedIn(projectId: ProjectId, again: boolean): string {
     const said = again
       ? 'the browser could not be signed in again'
       : 'the browser could not be signed in';
+    const healthy = signInHealthSentence(projectId);
+    if (healthy !== null) return `${said}: ${healthy.charAt(0).toLowerCase()}${healthy.slice(1)}`;
     const problem = signIns.get(projectId)?.problem ?? null;
     if (problem === null) return said;
     const sentence = laneSignInProblem(problem);
@@ -1447,7 +1486,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
    * did not start. The shared app's logins (no copy site) run one at a time per project, so a capture,
    * a Preview, a check and a QA lane never log in at once. A caller whose `signal` aborted while it
    * waited runs nothing; `reuseKept` returns the state another login wrote meanwhile before the app
-   * is brought up.
+   * is brought up. A check (`settledByCheck`) leaves a sign-in that works for the check's end to clear, since
+   * the page it then loads can still fail the check.
    */
   async function signInOnce(
     project: SignInProject,
@@ -1455,9 +1495,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
     site?: PictureSite,
     record = true,
     reuseKept = false,
+    settledByCheck = false,
   ): Promise<SignInResult | null> {
     if (site !== undefined && site.copy !== null) {
-      return signInUnlocked(project, signal, site, record);
+      return signInUnlocked(project, signal, site, record, settledByCheck);
     }
     const turn = (): Promise<SignInResult | null> => {
       if (signal.aborted) return Promise.resolve(null);
@@ -1469,7 +1510,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
           return Promise.resolve(reused);
         }
       }
-      return signInUnlocked(project, signal, site, record);
+      return signInUnlocked(project, signal, site, record, settledByCheck);
     };
     const mine = (sharedSignIns.get(project.id) ?? Promise.resolve()).then(turn, turn);
     sharedSignIns.set(project.id, mine);
@@ -1485,6 +1526,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     signal: AbortSignal,
     site: PictureSite | undefined,
     record: boolean,
+    settledByCheck: boolean,
   ): Promise<SignInResult | null> {
     // Read as a call: an await may abort it between two reads.
     const stopped = (): boolean => signal.aborted;
@@ -1516,8 +1558,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
     });
     const at = deps.clock.now().toISOString();
     try {
-      if (result.ok) deps.signInReporter.succeeded(project.id);
-      else
+      if (result.ok) {
+        if (!settledByCheck) deps.signInReporter.succeeded(project.id);
+      } else
         deps.signInReporter.failed(
           project.id,
           // The command that ran.
@@ -2722,28 +2765,97 @@ export function startPictures(deps: PicturesDeps): Pictures {
     }
   }
 
-  /** What a check came to is announced only when it could tell: signed in, or failed. */
-  function settleCheck(projectId: ProjectId, check: SignInCheckDto): void {
-    if (check.state === SignInCheckState.Unchecked) return;
-    signIns.set(projectId, { problem: check.problem, at: check.at });
-    // A check that signed in but landed elsewhere failed with no command error: the record says so too.
-    if (check.problem !== null)
-      try {
-        deps.signInReporter.failed(
+  /** What the repair's verdict needs that only an await can read: the app address and Docker. */
+  async function probeStack(
+    project: ProjectDto,
+  ): Promise<{ appAnswers: boolean; dockerAnswers: boolean | null }> {
+    const repair = deps.signInRepair;
+    if (repair === undefined) return { appAnswers: false, dockerAnswers: null };
+    const appAnswers =
+      deps.appAnswers === undefined || project.appUrl === null
+        ? false
+        : await deps.appAnswers(project.appUrl);
+    return { appAnswers, dockerAnswers: await repair.dockerAnswers(project) };
+  }
+
+  /**
+   * Counts a failed check once and, when the same failure has repeated with the app and Docker answering,
+   * inserts the repair task in the same write. Answers the task to start once the write has committed, and
+   * the card's line about the repair.
+   */
+  function countFailedCheck(
+    projectId: ProjectId,
+    check: SignInCheckDto,
+    stack: { appAnswers: boolean; dockerAnswers: boolean | null },
+  ): { task: TaskId | null; line: string | null } {
+    const project = getProject(db, projectId);
+    const repair = deps.signInRepair;
+    return deps.state.write((ctx) => {
+      const record = deps.signInReporter.checkFailed(ctx, projectId, project.devLoginCommand, {
+        problem: check.problem ?? '',
+        exitCode: check.exitCode,
+        output: check.output,
+      });
+      if (repair === undefined) return { task: null, line: null };
+      const ledger = signInRepairLedgerOf(ctx.tx, projectId);
+      const ruleAsking = isRuleAsking(ctx.tx, projectId, DecisionRule.SignInRepair);
+      const inputs = {
+        record,
+        now: deps.clock.now().toISOString(),
+        ...stack,
+        ledger,
+        notNowFor: ledger?.notNowFor ?? null,
+        setupTaskOpen: signInSetupTaskOf(ctx.tx, projectId) !== null,
+      };
+      let verdict = signInRepairVerdict({ ...inputs, ruleAsking: false });
+      // The builder asked to be asked: the repair 10db would have started is a send-up, counted once.
+      if (verdict === SignInRepairVerdict.Start && ruleAsking) {
+        if (markSentUp(ctx, projectId, record.fingerprint))
+          recordRuleMark(ctx, projectId, DecisionRule.SignInRepair, RuleMark.SentUp);
+        verdict = SignInRepairVerdict.BuilderAsks;
+      } else if (verdict !== SignInRepairVerdict.Start)
+        verdict = signInRepairVerdict({ ...inputs, ruleAsking });
+      const line = signInRepairLine({ verdict, ledger, ruleAsking });
+      if (verdict !== SignInRepairVerdict.Start) return { task: null, line };
+      const task = startSignInRepair(ctx, projectId, record.problem);
+      if (task !== null)
+        markRepairPending(
+          ctx,
           projectId,
-          getProject(db, projectId).devLoginCommand,
-          { problem: check.problem, exitCode: check.exitCode, output: check.output },
-          check.at,
+          { taskId: task, fingerprint: record.fingerprint },
+          ctx.now,
         );
-      } catch (error) {
-        log.warn({ projectId, err: errorText(error) }, 'a picture sign-in not recorded');
-      }
+      return { task, line: null };
+    });
+  }
+
+  /** What a check came to is announced only when it could tell: signed in, or failed. */
+  async function settleCheck(
+    projectId: ProjectId,
+    check: SignInCheckDto,
+    signal: AbortSignal,
+  ): Promise<void> {
+    if (check.state === SignInCheckState.Unchecked) return;
+    // The probes can outlast the check: one stopped meanwhile says nothing of the project's sign-in.
+    const stack = check.problem === null ? null : await probeStack(getProject(db, projectId));
+    if (signal.aborted) return;
+    signIns.set(projectId, { problem: check.problem, at: check.at });
+    let counted: { task: TaskId | null; line: string | null } = { task: null, line: null };
+    try {
+      // A check that signed in but landed elsewhere failed with no command error: the record says so too.
+      if (stack !== null) counted = countFailedCheck(projectId, check, stack);
+      else deps.signInReporter.succeeded(projectId);
+    } catch (error) {
+      log.warn({ projectId, err: errorText(error) }, 'a picture sign-in not recorded');
+    }
     reportSignIn({
       projectId,
       problem: check.problem,
       exitCode: check.exitCode,
       output: check.output,
+      repairLine: counted.line,
     });
+    if (counted.task !== null) deps.signInRepair?.start(counted.task);
   }
 
   /**
@@ -2772,7 +2884,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const check = await runSignInCheck({
       now: () => deps.clock.now(),
       hold: () => deps.holdApp?.(projectId) ?? Promise.resolve({ up: true as const }),
-      signIn: () => signInOnce(project, signal, undefined, candidate === null),
+      signIn: () => signInOnce(project, signal, undefined, candidate === null, false, true),
       shoot: (route, storageState) =>
         sameAddress()
           ? deps.camera.shoot({ appUrl, route, viewport, theme, storageState, devUi, signal })
@@ -2807,7 +2919,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       return check;
     }
     // A check stopped by a newer one, or by shutdown, says nothing of the project's sign-in.
-    if (!signal.aborted) settleCheck(projectId, check);
+    if (!signal.aborted) await settleCheck(projectId, check, signal);
     return check;
   }
 
@@ -3034,7 +3146,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
     projects: () => listProjects(db),
     project: (projectId) => getProject(db, projectId),
     check: checkSignIn,
-    cardOpen: (projectId) => deps.signInCardOpen?.(projectId) ?? false,
+    failing: (projectId) => signInRecordOf(db, projectId) !== null,
+    setupOpen: (projectId) => signInSetupTaskOf(db, projectId) !== null,
     nothingToCheck: (projectId) => {
       signIns.delete(projectId);
       const project = getProject(db, projectId);
@@ -3053,6 +3166,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
 
   return {
     checkSignIn: (projectId) => checkSignIn(projectId, false),
+    recheckSignIn: (projectId) => {
+      schedule.recheck(projectId);
+    },
     checkDevLogin,
     shootNow,
     drawMockup,
@@ -3123,7 +3239,12 @@ export function startPictures(deps: PicturesDeps): Pictures {
       if (why !== undefined)
         return { kind: 'skipped', reason: `${why.charAt(0).toUpperCase()}${why.slice(1)}` };
       const failed = signInRecordOf(db, project.id);
-      if (failed !== null) return { kind: 'skipped', reason: failed.problem };
+      if (failed !== null) {
+        return {
+          kind: 'skipped',
+          reason: signInHealthSentence(project.id) ?? laneSignInProblem(failed.problem),
+        };
+      }
       const browser = deps.camera.status();
       return browser.state === BrowserState.Refused
         ? { kind: 'skipped', reason: `The pictures browser is not available (${browser.problem})` }

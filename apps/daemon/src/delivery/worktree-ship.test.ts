@@ -1,3 +1,4 @@
+import { readAppPreviewHealth } from '../app-preview-health';
 import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
@@ -275,6 +276,7 @@ describe('shipping a worktree batch', () => {
         answers: () => Promise.resolve(true),
       },
       signInReporter: createSignInReporter({ state: h.state }),
+      appPreviewHealth: (projectId) => readAppPreviewHealth(h.state.db, projectId),
       dataDir: h.dataDir,
       clock: new ManualClock(),
       logger: silentLogger,

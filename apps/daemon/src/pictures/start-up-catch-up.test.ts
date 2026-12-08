@@ -1,3 +1,4 @@
+import { readAppPreviewHealth } from '../app-preview-health';
 import { AppUrl } from '@10db/contracts';
 import { getPictureVerdict, insertTaskScreen, patchProject, setTaskStatus } from '@10db/db';
 import { afterEach, expect, it } from 'vitest';
@@ -35,6 +36,7 @@ function start(camera: FakeCamera, changedFiles?: PicturesDeps['changedFiles']):
       answers: () => Promise.resolve(true),
     },
     signInReporter: createSignInReporter({ state: h.ctx.state }),
+    appPreviewHealth: (projectId) => readAppPreviewHealth(h.ctx.state.db, projectId),
     dataDir: h.dataDir,
     clock: new ManualClock(),
     logger: silentLogger,

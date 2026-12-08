@@ -1,3 +1,4 @@
+import { readAppPreviewHealth } from '../app-preview-health';
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -927,6 +928,7 @@ describe('a task whose page looks the same', () => {
         answers: () => Promise.resolve(true),
       },
       signInReporter: createSignInReporter({ state: h.ctx.state }),
+      appPreviewHealth: (projectId) => readAppPreviewHealth(h.ctx.state.db, projectId),
       dataDir: h.dataDir,
       clock: new ManualClock(),
       logger: silentLogger,

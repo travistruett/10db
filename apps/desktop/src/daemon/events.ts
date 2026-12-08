@@ -55,7 +55,7 @@ import { queryKeys, writeWorkstreamContext } from './queries';
 import { createRunPatcher, patchRunsFrom, runsOf } from './run-live';
 import { shapeKeys } from './shape-queries';
 import { linearPostKeys } from './linear-queries';
-import { designCheckKeys, screenKeys } from './screen-queries';
+import { designCheckKeys, projectCommandsKeys, screenKeys } from './screen-queries';
 import { skipKeys } from './skip-queries';
 import { attachmentKeys } from './task-attachment-queries';
 import { evalMarkerKeys } from './evals-queries';
@@ -246,6 +246,8 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   kind: [KINDS_KEY, modelKeys.all, ['tasks'], CANDIDATES],
   routing_rules: [CANDIDATES, ROUTING_RULES_KEY, QUESTION_ROUTES_KEY],
   benchmarks: [CANDIDATES],
+  // A project's App Preview health line, in Settings and on the Workbench start page.
+  app_preview_health: [projectCommandsKeys.all],
   // The holds the rail's status line shows: the daemon says when the shown set changes.
   app: [statusKeys.all],
 };

@@ -14,12 +14,15 @@ export async function startNewPlan(page: Page): Promise<void> {
   // The key finds a project to open the tab in only once the projects are read.
   await expect(page.getByRole('button', { name: /^Project: / })).toBeVisible();
   await expect(page.getByRole('main')).toBeVisible();
-  // The screen hears its keys once it has mounted them, so the press is repeated until it is heard.
+  // The screen hears its keys once it has mounted them, so the press is repeated until the panel shows. The
+  // address alone proves nothing: Sessions writes the session it falls back to there before any key is heard.
   await expect(async () => {
     await page.keyboard.press('Meta+Shift+n');
-    await expect(page).toHaveURL(/\/sessions\?fresh=/, { timeout: 2000 });
+    await expect(page.getByRole('complementary', { name: 'Plan Tasks' })).toBeVisible({
+      timeout: 2000,
+    });
   }).toPass();
-  await expect(page.getByRole('complementary', { name: 'Plan Tasks' })).toBeVisible();
+  await expect(page).toHaveURL(/\/sessions\?fresh=/);
 }
 
 /**
