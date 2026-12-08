@@ -103,7 +103,7 @@ export function useImportFromLinear(projectId: ProjectId) {
         }),
         ChatDto,
       ),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: chatKeys.all }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: chatKeys.all }),
   });
 }
 
@@ -194,8 +194,8 @@ export function useConnectService(service: ConnectableService) {
         }),
         ConnectServiceDto,
       ),
-    onSettled: () => {
-      void Promise.all([
+    onSettled: async () => {
+      await Promise.all([
         queryClient.invalidateQueries({ queryKey: LINEAR_SIGN_INS_KEY }),
         queryClient.invalidateQueries({ queryKey: FIGMA_SIGN_INS_KEY }),
         queryClient.invalidateQueries({ queryKey: trustKeys.app }),

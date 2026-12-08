@@ -237,7 +237,7 @@ function useKnowledgeWrite<V, R>(mutationFn: (variables: V) => Promise<R>) {
   return useMutation({
     mutationFn,
     onSettled: () =>
-      void Promise.all(
+      Promise.all(
         [knowledgeKeys.all, ['proposals'], ['provenance'], queryKeys.inbox].map((queryKey) =>
           queryClient.invalidateQueries({ queryKey }),
         ),

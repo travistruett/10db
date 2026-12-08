@@ -61,9 +61,9 @@ export function useSetTrust() {
       if (saved === undefined) throw new Error('The trust settings have not loaded yet.');
       return readJson(await client.settings.trust.$put({ json: change(saved) }), TrustSettingsDto);
     },
-    onSuccess: (settings) => {
+    onSuccess: async (settings) => {
       queryClient.setQueryData(trustKeys.app, settings);
-      void queryClient.invalidateQueries({ queryKey: ['trust', 'project'] });
+      await queryClient.invalidateQueries({ queryKey: ['trust', 'project'] });
     },
   });
 }
@@ -78,9 +78,9 @@ export function useApproveYourMcpServer() {
         await client.settings.trust['mcp-servers'].approve.$post({ json: input }),
         TrustSettingsDto,
       ),
-    onSuccess: (settings) => {
+    onSuccess: async (settings) => {
       queryClient.setQueryData(trustKeys.app, settings);
-      void queryClient.invalidateQueries({ queryKey: ['trust', 'project'] });
+      await queryClient.invalidateQueries({ queryKey: ['trust', 'project'] });
     },
     onError: async () => {
       // A stale hash or a server that can't run: the list as it is now shows why.
@@ -215,7 +215,7 @@ export function useRemoveTrustGrant(projectId: ProjectId) {
         z.unknown(),
       );
     },
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: trustKeys.grants(projectId) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: trustKeys.grants(projectId) }),
   });
 }
 
@@ -324,7 +324,6 @@ export function usePatchPrecedent(projectId: ProjectId) {
         TrustPrecedentDto,
       );
     },
-    onSettled: () =>
-      void queryClient.invalidateQueries({ queryKey: trustKeys.precedents(projectId) }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: trustKeys.precedents(projectId) }),
   });
 }

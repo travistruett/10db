@@ -50,7 +50,6 @@ function SortableCard({
   const sortable = useSortable({ id: task.id, disabled: refusal !== null });
   const reasonId = `drag-reason-${task.id}`;
   const summaryId = `card-summary-${task.id}`;
-  /* oxlint-disable react/refs -- useSortable returns ref callbacks and listeners that the lint reads as render-time ref access. */
   return (
     // The list item is the sortable node; the card inside it is the one button that drags and opens. A
     // pointer drag starts only after 4px of movement, so a click still opens. A card that can't move
@@ -105,7 +104,6 @@ function SortableCard({
       {refusal ? <VisuallyHidden id={reasonId}>{refusal}</VisuallyHidden> : null}
     </li>
   );
-  /* oxlint-enable react/refs */
 }
 
 /** Makes the column's list a drop target, so an empty column or the space below its cards accepts a card. */

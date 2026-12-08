@@ -152,7 +152,7 @@ export function useAssessEvals(projectId: ProjectId) {
         await client.projects[':projectId'].evals.assess.$post({ param: { projectId } }),
         EvalsDto,
       ),
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: evalsKeys.all }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: evalsKeys.all }),
   });
 }
 
@@ -171,7 +171,7 @@ export function useNewEvalTask(projectId: ProjectId) {
       ),
     // A suite's Run window reads the Let 10db Pick Models task it filed.
     onSuccess: () =>
-      void Promise.all([
+      Promise.all([
         queryClient.invalidateQueries({ queryKey: ['tasks'] }),
         queryClient.invalidateQueries({ queryKey: evalsKeys.list(projectId) }),
       ]),
@@ -196,7 +196,7 @@ export function useSwitchEvalModel(projectId: ProjectId, suiteKey: string) {
         TaskDto,
       ),
     onSuccess: () =>
-      void Promise.all([
+      Promise.all([
         queryClient.invalidateQueries({ queryKey: ['tasks'] }),
         queryClient.invalidateQueries({ queryKey: evalsKeys.sweep(projectId, suiteKey) }),
       ]),
@@ -292,7 +292,7 @@ export function useStartEvalLive(projectId: ProjectId, suiteKey: string) {
         }),
         EvalLiveRunDto,
       ),
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: evalsKeys.list(projectId) }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: evalsKeys.list(projectId) }),
   });
 }
 
@@ -308,7 +308,7 @@ export function useStopEvalLive(projectId: ProjectId) {
       const status: number = res.status;
       if (status !== 204) refuse(status, await res.json().catch(() => null));
     },
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: evalsKeys.list(projectId) }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: evalsKeys.list(projectId) }),
   });
 }
 
@@ -356,7 +356,7 @@ export function useStartEvalSweep(projectId: ProjectId, suiteKey: string) {
         }),
         EvalSweepDto,
       ),
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: evalsKeys.list(projectId) }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: evalsKeys.list(projectId) }),
   });
 }
 
@@ -372,6 +372,6 @@ export function useStopEvalSweep(projectId: ProjectId) {
       const status: number = res.status;
       if (status !== 204) refuse(status, await res.json().catch(() => null));
     },
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: evalsKeys.list(projectId) }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: evalsKeys.list(projectId) }),
   });
 }

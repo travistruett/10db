@@ -27,7 +27,7 @@ export function useRevokeDevice() {
       const res = await client.devices[':deviceId'].$delete({ param: { deviceId } });
       if (!res.ok) await readJson(res, z.never());
     },
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: deviceKeys.all }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: deviceKeys.all }),
   });
 }
 

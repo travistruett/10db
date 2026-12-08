@@ -48,7 +48,7 @@ export function useSetYourWatchpoints() {
   return useMutation({
     mutationFn: async (watchpoints: YourWatchpoints) =>
       readJson(await client.settings.watchpoints.$put({ json: watchpoints }), YourWatchpoints),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: watchpointKeys.all }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: watchpointKeys.all }),
   });
 }
 
@@ -78,7 +78,7 @@ export function useSetProjectWatchpoints(projectId: ProjectId) {
         }),
         ProjectWatchpointsDto,
       ),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: watchpointKeys.all }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: watchpointKeys.all }),
   });
 }
 

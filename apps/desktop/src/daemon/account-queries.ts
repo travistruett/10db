@@ -123,7 +123,7 @@ export function useResumeAccount() {
         AccountPauseList,
       ),
     // The workstreams and the inbox follow from the daemon's events.
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: accountKeys.all }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: accountKeys.all }),
   });
 }
 
@@ -133,7 +133,7 @@ export function useCreateAccount() {
   return useMutation({
     mutationFn: async (input: AccountConfig) =>
       readJson(await client.accounts.$post({ json: input }), AccountCreatedDto),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: accountKeys.all }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: accountKeys.all }),
   });
 }
 
@@ -148,7 +148,7 @@ export function usePatchAccount(id: AccountId) {
       ),
     // Project pickers show account labels.
     onSuccess: () =>
-      void Promise.all([
+      Promise.all([
         queryClient.invalidateQueries({ queryKey: accountKeys.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.projects }),
       ]),
@@ -164,7 +164,7 @@ export function useArchiveAccount() {
         await client.accounts[':accountId'].archive.$post({ param: { accountId: id } }),
         AccountDto,
       ),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: accountKeys.all }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: accountKeys.all }),
   });
 }
 

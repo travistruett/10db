@@ -52,11 +52,11 @@ export function useSetPlaybook(projectId: ProjectId | null) {
             }),
         PlaybookDto,
       ),
-    onSuccess: (saved) => {
+    onSuccess: async (saved) => {
       queryClient.setQueryData(playbookKeys.scope(projectId), saved);
       // A global change moves every project's view, and each picks list follows the playbook.
-      void queryClient.invalidateQueries({ queryKey: playbookKeys.all });
-      void queryClient.invalidateQueries({ queryKey: modelKeys.all });
+      await queryClient.invalidateQueries({ queryKey: playbookKeys.all });
+      await queryClient.invalidateQueries({ queryKey: modelKeys.all });
     },
   });
 }

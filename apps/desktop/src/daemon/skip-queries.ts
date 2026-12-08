@@ -40,6 +40,6 @@ export function useRunSkippedCalls() {
         }),
         TaskDto,
       ),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['tasks'] }),
   });
 }

@@ -36,7 +36,7 @@ export function useLookAgainAtHazards(projectId: ProjectId) {
         }),
         HazardLookAgainResult,
       ),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: HAZARD_ASSESSMENT_KEY }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: HAZARD_ASSESSMENT_KEY }),
   });
 }
 
@@ -52,6 +52,6 @@ export function useUndoHazardAddition(projectId: ProjectId) {
         }),
         HazardAssessmentDto,
       ),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: HAZARD_ASSESSMENT_KEY }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: HAZARD_ASSESSMENT_KEY }),
   });
 }

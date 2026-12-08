@@ -91,7 +91,7 @@ export function usePatchJudge() {
       queryClient.setQueryData(judgeKeys.status, status);
       // A switch of account changes whose models the picker offers.
       void queryClient.invalidateQueries({ queryKey: judgeKeys.models });
-      void queryClient.invalidateQueries({ queryKey: judgeKeys.status });
+      return queryClient.invalidateQueries({ queryKey: judgeKeys.status });
     },
   });
 }
@@ -108,6 +108,6 @@ export function useTestAccount(id: AccountId) {
         await client.accounts[':accountId'].test.$post({ param: { accountId: id } }),
         JudgeTestResultDto,
       ),
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: judgeKeys.calls }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: judgeKeys.calls }),
   });
 }

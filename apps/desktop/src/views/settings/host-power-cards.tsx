@@ -26,7 +26,7 @@ function OpenAtLoginRow() {
       await setOpenAtLogin(on);
       return on;
     },
-    onSuccess: (on) => void queryClient.setQueryData(OPEN_AT_LOGIN_KEY, on),
+    onSuccess: (on) => queryClient.setQueryData(OPEN_AT_LOGIN_KEY, on),
   });
   return (
     <SettingRow
