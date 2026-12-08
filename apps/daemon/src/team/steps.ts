@@ -24,6 +24,7 @@ import {
   type WorkstreamDto,
   type WorkstreamId,
   type WorkstreamStep,
+  signInHarnessOf,
 } from '@10db/contracts';
 import {
   getBatch,
@@ -52,6 +53,7 @@ import {
   getLocalCopy,
   isLivePromoting,
   resetLocalCopy,
+  getAccountRow,
 } from '@10db/db';
 import type { StateStore } from '../events';
 import { planSteps, type PlanInput } from '../routing';
@@ -84,7 +86,10 @@ export function readStepPlanInputs(db: DbReader, project: ProjectDto): StepPlanI
     project,
     personas: listPersonas(db),
     ...playbookInputs(db, project.id),
-    ...routingInputs(db, project),
+    ...routingInputs(db, {
+      accountId: project.accountId,
+      harness: signInHarnessOf(getAccountRow(db, project.accountId).kind),
+    }),
   };
 }
 
@@ -119,7 +124,7 @@ export function planForStart(db: DbReader, taskId: TaskId): StepPlanDto {
       return `Step ${String(i + 1)} (${step?.role ?? '?'}, need ${need}) has no profile within the budget ceiling of $${String(ceiling)}: ${step?.reason ?? 'unknown'}`;
     });
     throw new InvalidError(
-      `${named.join('. ')}. Raise the ceiling or lower the need, or raise Spending Limit per Task in Settings › Billing.`,
+      `${named.join('. ')}. Raise the ceiling or lower the need, or raise Spending Limit per Task in Settings › Harness.`,
     );
   }
   if (plan.steps.length === 0) throw new InvalidError('The plan resolved to no steps');

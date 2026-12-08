@@ -62,7 +62,7 @@ async function ask(
   asker: AreaNamer,
   prompt: string,
   ms: number,
-  accountId: Parameters<AreaNamer>[2],
+  on: Parameters<AreaNamer>[2],
 ): Promise<string | null> {
   const question = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -73,7 +73,7 @@ async function ask(
     }, ms);
   });
   try {
-    const asked = asker(prompt, question.signal, accountId);
+    const asked = asker(prompt, question.signal, on);
     // An asker that ignores its signal still must not hold the read past the bound.
     asked.catch(() => undefined);
     return await Promise.race([asked, late]);
@@ -116,7 +116,7 @@ export function createConventionReader(deps: ConventionReaderDeps): ConventionRe
         deps.asker,
         conventionPrompt(sections),
         deps.askMs ?? CONVENTION_ASK_MS,
-        project.accountId,
+        project,
       );
     } catch (error) {
       // Why no question can be asked (no account, or one that refused) is a lasting answer, said as it is.

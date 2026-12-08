@@ -1,5 +1,5 @@
 import {
-  harnessOf,
+  projectHarness,
   TopicEvery,
   TopicState,
   type ProjectId,
@@ -28,7 +28,7 @@ export async function recommendationsFor(
     recommendations: recommend({
       project: project.name,
       manifests: await readManifests(project.repoPath),
-      agent: harnessOf(getAccount(db, project.accountId)),
+      agent: projectHarness(project, getAccount(db, project.accountId)),
       watched,
     }),
   };

@@ -7,7 +7,6 @@ import {
   PassNoticeKind,
   StepRole,
   TaskMessageAuthor,
-  type AccountId,
   type AreaDef,
   type Finding,
   type PassId,
@@ -66,9 +65,9 @@ type CompletionAsk = Parameters<AgentAdapter['complete']>[0];
 /** What the review needs that delivery does not own: the model, and where it asks. */
 export interface PassReviewDeps {
   readonly adapter: Pick<AgentAdapter, 'complete'>;
-  /** The launch of `model` on the account: what the question runs as (the launcher's `session`). */
+  /** The launch of `model` on the project's account and harness: what the question runs as (the launcher's `session`). */
   launch(
-    accountId: AccountId,
+    project: ProjectDto,
     model: string,
   ): {
     readonly model: string;
@@ -303,7 +302,7 @@ async function ask(
   step: WorkstreamStep,
   question: { readonly prompt: string; readonly signal: AbortSignal },
 ): Promise<string> {
-  const launch = deps.launch(project.accountId, step.model);
+  const launch = deps.launch(project, step.model);
   const cwd = await mkdtemp(join(deps.scratchRoot, 'pass-review-'));
   try {
     return await deps.adapter.complete({

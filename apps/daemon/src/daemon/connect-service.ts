@@ -9,7 +9,7 @@ import {
   Provider,
   YourMcpServerState,
   YourMcpSource,
-  harnessOf,
+  projectHarness,
   type ApproveYourMcpServer,
   type ConnectServiceDto,
   type ConnectableService,
@@ -217,7 +217,7 @@ export function createServiceConnector(deps: {
       const host = hostOf(entry.url);
       const project = getProject(deps.state.db, projectId);
       const account = getAccountRow(deps.state.db, project.accountId);
-      const harness = harnessOf(account);
+      const harness = projectHarness(project, account);
       if (harness === null) throw new ConflictError(`This project's account can't run ${label}.`);
 
       // A server at the entry's host counts when this account can sign in to it: any source for Codex, Claude

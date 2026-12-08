@@ -56,13 +56,6 @@
                 "maxLength": 200
               }
             },
-            "harness": {
-              "type": "string",
-              "enum": [
-                "claude",
-                "codex"
-              ]
-            },
             "region": {
               "type": "string",
               "pattern": "^[a-z]{2}(-[a-z]+)+-\\d+$"
@@ -104,13 +97,6 @@
                 "minLength": 1,
                 "maxLength": 200
               }
-            },
-            "harness": {
-              "type": "string",
-              "enum": [
-                "claude",
-                "codex"
-              ]
             }
           },
           "additionalProperties": false
@@ -134,13 +120,6 @@
                 "minLength": 1,
                 "maxLength": 200
               }
-            },
-            "harness": {
-              "type": "string",
-              "enum": [
-                "claude",
-                "codex"
-              ]
             }
           },
           "additionalProperties": false
@@ -166,6 +145,13 @@
     },
     "secretSet": {
       "type": "boolean"
+    },
+    "signInOpens": {
+      "type": "string",
+      "enum": [
+        "terminal",
+        "app"
+      ]
     },
     "createdAt": {
       "type": "string",

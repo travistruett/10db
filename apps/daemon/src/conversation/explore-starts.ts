@@ -16,6 +16,7 @@ import {
   markFilesInline,
   markItemPushedUnder,
   markItemsDelivered,
+  getSessionOfConversationThread,
   markItemsHandedBack,
 } from '@10db/db';
 import { markModelUnusable } from '../catalogue';
@@ -113,9 +114,17 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
       core.reduce(rt, { type: 'ended', how: 'paused' });
       return;
     }
-    // The owner may refuse a resume (what it would carry no longer fits the account): fresh, from the digest.
+    // A thread belongs to the account and harness that ran it, so a project on another pair starts fresh from
+    // the digest, as after a failed resume, instead of trying a resume that can't work. The owner may also
+    // refuse a resume (what it would carry no longer fits the account).
+    const ran =
+      conv.providerSessionId === null
+        ? undefined
+        : getSessionOfConversationThread(state.db, conv.id, conv.providerSessionId);
+    const ranElsewhere =
+      ran !== undefined && (ran.accountId !== account.id || ran.provider !== account.harness);
     const resume =
-      conv.providerSessionId !== null && hooks.keepsResume?.(conv) === false
+      conv.providerSessionId !== null && (ranElsewhere || hooks.keepsResume?.(conv) === false)
         ? null
         : conv.providerSessionId;
     const fresh = resume === null;
@@ -300,7 +309,14 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
         },
       },
     });
-    self = { open, asked: false, started: false, endReason: null, released: null };
+    self = {
+      open,
+      pair: { accountId: account.id, harness: account.harness },
+      asked: false,
+      started: false,
+      endReason: null,
+      released: null,
+    };
     rt.session = self;
     rt.resuming = !fresh;
     rt.starters = items.map((item) => item.id);

@@ -15,7 +15,6 @@ import { AppearanceSection } from './appearance-section';
 import { KeepAwakeSection } from './keep-awake-section';
 import { LanePermissionsSection } from './lane-permissions-section';
 import { DevicesSection } from './devices-section';
-import { HarnessSettingsSection } from './harness-settings-section';
 import { HostSection } from './host-section';
 import { RemoteAccessSection } from './remote-access-section';
 import { PeopleSection } from './people/people-section';
@@ -28,7 +27,7 @@ import { OverviewSection } from './overview-section';
 import { PlanningSection } from './planning-section';
 import { SettingsPageHeader } from './settings-page';
 import { ProjectAreas } from './project-areas';
-import { ProjectBilling } from './project-billing';
+import { ProjectHarnessSection } from './project-harness-section';
 import { GeneralPage } from './general-page';
 import { ProjectLinear } from './project-linear';
 import { ProjectPagesForm } from './project-pages-form';
@@ -129,19 +128,12 @@ export function SectionBody({
           {project ? <SandboxSection key={project.id} project={project} /> : <NoProject />}
         </>
       );
-    case SettingsSectionKey.HarnessSettings:
+    case SettingsSectionKey.Harness:
       return (
         <>
           {heading}
-          {project ? <HarnessSettingsSection key={project.id} project={project} /> : <NoProject />}
+          {project ? <ProjectHarnessSection key={project.id} project={project} /> : <NoProject />}
           <PlannedRemainder section={section} />
-        </>
-      );
-    case SettingsSectionKey.Billing:
-      return (
-        <>
-          {heading}
-          {project ? <ProjectBilling key={project.id} project={project} /> : <NoProject />}
         </>
       );
     case SettingsSectionKey.Integrations:

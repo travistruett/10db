@@ -30,7 +30,6 @@ import {
   StepRole,
   WorkspaceMode,
   NotFoundError,
-  requireHarness,
   isDaemonAddress,
   kindsOfTask,
   refuseRigorBelowKinds,
@@ -75,6 +74,9 @@ import {
   type EvalSwitchBody,
   NewEvalOrigin,
   type NewEvalBody,
+  requireProjectHarness,
+  harnessesOf,
+  signInHarnessOf,
 } from '@10db/contracts';
 import {
   closeTask,
@@ -186,7 +188,9 @@ import {
   type AccountMoves,
   type AccountService,
   type AutoCeiling,
+  signInOpensFor,
   type McpSignIns,
+  reconcileRefusedPairs,
 } from '../accounts';
 import { authoringPrompts, OVERRIDE_WINDOW_DAYS } from '../assumptions';
 import type { Clock } from '../clock';
@@ -221,6 +225,7 @@ import {
 } from '../delivery';
 import {
   agentUpdateSetting,
+  HARNESS_TRAITS,
   markGhRequired,
   setAgentUpdateChoice,
   withAgentStatus,
@@ -1588,12 +1593,18 @@ export function createServices(deps: {
     modelPicks: (accountId, rigor, projectId) => {
       const account = liveAccount(db, accountId);
       // A missing project is a 404, not the global playbook.
-      if (projectId !== undefined) getProject(db, projectId);
+      const project = projectId === undefined ? null : getProject(db, projectId);
       return {
         accountId,
         picks: rolePicks(
           {
-            ...routingInputs(db, { accountId, provider: requireHarness(account) }),
+            ...routingInputs(db, {
+              accountId,
+              harness:
+                project === null
+                  ? signInHarnessOf(account.kind)
+                  : requireProjectHarness(project, account),
+            }),
             playbook: playbookInputs(db, projectId ?? null).playbook,
           },
           rigor,
@@ -1627,12 +1638,21 @@ export function createServices(deps: {
         deps.state.write((ctx) => {
           dropPendingPageLabels(ctx, id);
         });
+      // A fix in Settings closes the card of a harness choice the table refuses, without a restart.
+      reconcileRefusedPairs(deps.state, saved, deps.log);
       // The lane pull runs after a tick, so Auto-start turned on or given more room starts at once.
       if (saved.autoStart && (patch.autoStart !== undefined || patch.autoStartPerDay !== undefined))
         deps.scheduler.requestTick();
       return saved;
     },
-    listAccounts: () => deps.accounts.list(),
+    listAccounts: () =>
+      deps.accounts.list().map((account) => {
+        // A kind no harness runs has no sign-in to open, so its card carries none.
+        const harness = harnessesOf(account.kind)[0];
+        return harness === undefined
+          ? account
+          : { ...account, signInOpens: signInOpensFor(HARNESS_TRAITS[harness].mcpSignIn) };
+      }),
     createAccount: (input) => deps.accounts.create(input),
     patchAccount: (id, patch) => deps.accounts.patch(id, patch),
     archiveAccount: (id) => deps.accounts.archive(id),

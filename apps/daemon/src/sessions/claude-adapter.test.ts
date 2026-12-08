@@ -225,7 +225,7 @@ describe("a sandboxed lane with the builder's harness settings", () => {
     expect(skipped.last).toMatchObject({ reason: 'sandbox_refused', noPrompt: true });
     expect(skipped.last).toHaveProperty(
       'message',
-      expect.stringMatching(/includeCoAuthoredBy.*Settings › Agents › Harness Settings/s),
+      expect.stringMatching(/includeCoAuthoredBy.*Settings › Harness/s),
     );
 
     const askRuleLost = await run({ effective: { sandbox: { enabled: true }, permissions: {} } });

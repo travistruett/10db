@@ -1,4 +1,10 @@
-import { Provider, type SupportedAccountKind, type Effort, type ProjectDto } from '@10db/contracts';
+import {
+  Provider,
+  type AccountId,
+  type SupportedAccountKind,
+  type Effort,
+  type ProjectDto,
+} from '@10db/contracts';
 import type { TakeoverLaunch } from '../environment';
 import {
   claudeTakeoverMcp,
@@ -17,11 +23,13 @@ import { unlinkSync } from 'node:fs';
 // had, its instructions, the agent's command and the script that runs it. A set is never read back, since the
 // terminal's agent can write the folder; every launch makes a fresh one.
 
-/** What the chat's session ran with, resolved from its project's account and its conversation. */
+/** What the chat's session ran with, resolved from the session row that ran the conversation's thread. */
 export interface TakeoverSource {
   readonly cwd: string;
+  /** The account the thread's session ran on. */
+  readonly accountId: AccountId;
   readonly kind: SupportedAccountKind;
-  /** The harness the account runs. */
+  /** The harness the thread's session ran on. */
   readonly harness: Provider;
   /** The model as the agent is launched with it. */
   readonly model: string;

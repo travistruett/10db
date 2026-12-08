@@ -17,6 +17,7 @@ export function migrationsBefore(dir: string, tag: string): string {
   // A journal this function just copied from the shipped migrations; the shape is known.
   const journal = Journal.parse(JSON.parse(readFileSync(journalPath, 'utf8')));
   const cut = journal.entries.findIndex((e) => e.tag === tag);
+  if (cut < 0) throw new Error(`no migration tagged ${tag}`);
   const keep = new Set(journal.entries.slice(0, cut).map((e) => e.tag));
   journal.entries = journal.entries.filter((e) => keep.has(e.tag));
   writeFileSync(journalPath, JSON.stringify(journal, null, 2));

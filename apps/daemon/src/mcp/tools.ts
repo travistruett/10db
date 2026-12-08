@@ -174,7 +174,7 @@ import {
 import type { InboxService, ReadRequest, WaitObserver } from '../inbox';
 import { principleHit, proposePrinciple } from '../knowledge';
 import { proposeWatchpointChange } from '../watchpoints';
-import { HARNESS_TRAITS } from '../environment';
+import { storedHarnessTraits } from '../environment';
 import type { Logger } from '../log';
 import { askShared, grantSharedHold, keepCommitToolPaths } from '../pass';
 import { keptRoute, pageAreaRoutes, taskInLocalCopy } from '../pictures';
@@ -2372,7 +2372,7 @@ export function createToolHandlers(
       const asked = deps.handoffCauseOf?.(sessionId) ?? null;
       if (
         asked === HandoffCause.Unasked &&
-        HARNESS_TRAITS[getSession(db, sessionId).provider].handoffOnlyWhenAsked
+        storedHarnessTraits(getSession(db, sessionId).provider)?.handoffOnlyWhenAsked === true
       )
         return { handoffId: null, instruction: HANDOFF_NOT_ASKED };
       const row = getWorkstreamRow(db, workstreamId);

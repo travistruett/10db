@@ -11,6 +11,7 @@ import {
 import { Button, CopyButton, Group, Stack, Text } from '@mantine/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
+import { useAccounts } from '../../../daemon/account-queries';
 import { useConnectService } from '../../../daemon/sign-in-queries';
 import { useRemoteHost } from '../../../hosts/remote-host';
 import { SettingsSectionKey } from '../sections';
@@ -50,13 +51,14 @@ export function ConnectServiceButton({
   const label = CONNECTABLE_SERVICE_LABELS[service];
   const connect = useConnectService(service);
   const signIns = useMcpSignIns();
+  const accounts = useAccounts();
   const reopen = useStartMcpSignIn();
   const next = connect.data?.next;
   const finished = useRef(false);
   const navigate = useNavigate();
   const row = signIns.data?.rows.find((r) => r.accountId === accountId && r.key === serverKey);
   const host = useRemoteHost();
-  const opens = signIns.data?.accounts.find((a) => a.accountId === accountId)?.signInOpens;
+  const opens = accounts.data?.find((a) => a.id === accountId)?.signInOpens;
   // A page the app opens is on the host; a terminal sign-in is that Mac's terminal.
   const opensOn = host !== null && opens === McpSignInOpens.App ? host : null;
   // A remote window says where a sign-in opens before it starts, so it waits to know how the account signs in.

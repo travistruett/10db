@@ -10,7 +10,7 @@ import {
   type ProjectDto,
   type ProjectId,
   type ProjectPatch,
-  harnessOf,
+  projectHarness,
 } from '@10db/contracts';
 import {
   findOpenByFoldKey,
@@ -81,14 +81,14 @@ export function projectsWithWork(db: DbReader, accountId: AccountId): ProjectDto
   return listActiveProjects(db).filter((p) => p.accountId === accountId && busy.has(p.id));
 }
 
-/** The accounts a project could move to now: not archived, not its own, not paused. */
+/** The accounts a project could move to now: not archived, not its own, not paused, and one a harness runs for the project. */
 export function moveTargets(
   db: DbReader,
   project: ProjectDto,
   isPaused: (id: AccountId) => boolean,
 ): AccountDto[] {
   return listAccounts(db).filter(
-    (a) => harnessOf(a) !== null && a.id !== project.accountId && !isPaused(a.id),
+    (a) => projectHarness(project, a) !== null && a.id !== project.accountId && !isPaused(a.id),
   );
 }
 
@@ -105,6 +105,7 @@ export function usableFallback(
     return null;
   const fallback = getAccountRow(db, project.fallbackAccountId);
   if (fallback.archived || isPaused(fallback.id) || unready(fallback) !== null) return null;
+  if (projectHarness(project, fallback) === null) return null;
   if (isMetered(fallback.kind) && fallback.monthlyCapUsd === null) return null;
   return getAccount(db, fallback.id);
 }

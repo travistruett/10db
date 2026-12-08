@@ -1,5 +1,5 @@
 import {
-  requireHarness,
+  signInHarnessOf,
   ACCOUNT_CARD_DETAIL,
   AccountCardDetail,
   AccountCardChoice,
@@ -94,7 +94,7 @@ export function createAccountPreparer(opts: {
   };
 
   async function confirmIdentity(account: AccountRow, projectId: ProjectId): Promise<void> {
-    const harness = requireHarness(account);
+    const harness = signInHarnessOf(account.kind);
     let seen: SeenAccount;
     try {
       const release = await opts.startGate.acquire(account.id);

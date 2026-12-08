@@ -3,8 +3,7 @@ import {
   AccountProblem,
   ApiKeySettings,
   BedrockSettings,
-  harnessOf,
-  HARNESSES_OF_KIND,
+  harnessRule,
   isModelTier,
   Provider,
   OpenRouterSettings,
@@ -12,6 +11,8 @@ import {
   type AccountId,
   type AccountModelDto,
   type SupportedAccountKind,
+  harnessesOf,
+  signInHarnessOf,
 } from '@10db/contracts';
 import { isAbsolute, join } from 'node:path';
 import type { AccountRow } from '@10db/db';
@@ -120,12 +121,15 @@ export interface Launcher {
   /** The login env with every billing switch stripped: for the gate and the repo's MCP servers. */
   projectEnv(): Record<string, string>;
   /**
-   * A session on `account` running `model` (a canonical ID); `accountModels` is that account's own list: it launches the account's `launchId` for the
-   * model, or the canonical ID when the account lists none. Reads a keyed account's secret now and caches
-   * nothing. Throws `ModelNotLaunchableError` for a tier name.
+   * A session on `account` running `harness` and `model` (a canonical ID); `accountModels` is that account's own
+   * list: it launches the account's `launchId` for the model, or the canonical ID when the account lists none.
+   * Reads a keyed account's secret now and caches nothing. Throws `ModelNotLaunchableError` for a tier name, and
+   * `AccountLaunchError` (`CannotBill`, with the rule's reason) for a pair `harnessRule` refuses, before any
+   * secret is read.
    */
   session(
     account: AccountRow,
+    harness: Provider,
     model: string,
     accountModels: readonly AccountModelDto[],
   ): SessionLaunch;
@@ -135,11 +139,17 @@ export interface Launcher {
    */
   takeover(
     account: AccountRow,
+    harness: Provider,
     model: string,
     accountModels: readonly AccountModelDto[],
   ): TakeoverLaunch;
-  /** The same environment, for reading who the account is without a prompt. */
+  /** The same environment, for reading who the account is without a prompt: an account errand, on `signInHarnessOf(kind)`. */
   probe(account: AccountRow): ProbeLaunch;
+  /**
+   * The same environment for reading a session that already ran: the session row's own account and harness, no
+   * model. Refuses as `session` does.
+   */
+  read(account: AccountRow, harness: Provider): ProbeLaunch;
   /** Where the builder's own login lives when the login shell moves it: an absolute directory, or null for Claude Code's default. */
   loginConfigDir(): string | null;
   /** Why the login shell's directory was ignored (it is relative), naming the variable and never its value; null otherwise. */
@@ -234,7 +244,7 @@ export function signInCommandFor(account: {
   readonly kind: SupportedAccountKind;
   readonly configDir: string | null;
 }): string {
-  switch (HARNESSES_OF_KIND[account.kind][0]) {
+  switch (signInHarnessOf(account.kind)) {
     case Provider.Claude:
       return signInCommand(account.configDir);
     case Provider.Codex:
@@ -302,18 +312,11 @@ export function createLauncher(opts: {
     }
   }
 
-  function noHarness(account: AccountRow): AccountLaunchError {
-    return new AccountLaunchError(
-      account.id,
-      AccountProblem.CannotBill,
-      `no harness runs ${account.label} yet`,
-    );
-  }
-
-  /** The harness an account's sessions run on; a kind with none is refused before any secret is read. */
-  function harnessFor(account: AccountRow): Provider {
-    const harness = harnessOf(account);
-    if (harness === null) throw noHarness(account);
+  /** Refuses a pair `harnessRule` refuses with the rule's reason, before any secret is read. */
+  function checkPair(account: AccountRow, harness: Provider): Provider {
+    const rule = harnessRule(account.kind, harness);
+    if (!rule.allowed)
+      throw new AccountLaunchError(account.id, AccountProblem.CannotBill, rule.why);
     return harness;
   }
 
@@ -336,9 +339,9 @@ export function createLauncher(opts: {
       );
   }
 
-  function build(account: AccountRow): Record<string, string> {
+  function build(account: AccountRow, harness: Provider): Record<string, string> {
     const kind = account.kind;
-    const harness = harnessFor(account);
+    checkPair(account, harness);
     refuseSharedHome(account);
     const login = projectEnv();
     const env: Record<string, string> = {
@@ -385,9 +388,10 @@ export function createLauncher(opts: {
   /** What the account sets for a terminal, and how its key reaches the agent. */
   function takeoverOf(
     account: AccountRow,
+    harness: Provider,
   ): Omit<TakeoverLaunch, 'unset' | 'model' | 'keychainService'> {
     const kind = account.kind;
-    const harness = harnessFor(account);
+    checkPair(account, harness);
     refuseSharedHome(account);
     const set: Record<string, string> = {};
     if (account.configDir !== null) set[HARNESS_TRAITS[harness].home.envVar] = account.configDir;
@@ -445,29 +449,29 @@ export function createLauncher(opts: {
     }
   }
 
-  const expectation = (account: AccountRow): AccountExpectation => ({
+  const expectation = (account: AccountRow, harness: Provider): AccountExpectation => ({
     accountId: account.id,
     label: account.label,
     kind: account.kind,
-    harness: harnessFor(account),
+    harness,
     identity: account.expectedIdentity,
   });
 
   return {
     projectEnv,
-    session(account, model, accountModels) {
+    session(account, harness, model, accountModels) {
       if (isModelTier(model)) throw new ModelNotLaunchableError(model);
       const own = accountModels.find((m) => m.model === model);
       return {
-        env: build(account),
+        env: build(account, harness),
         model: own?.launchId ?? model,
-        expect: expectation(account),
+        expect: expectation(account, harness),
       };
     },
-    takeover(account, model, accountModels) {
+    takeover(account, harness, model, accountModels) {
       if (isModelTier(model)) throw new ModelNotLaunchableError(model);
       const own = accountModels.find((m) => m.model === model);
-      const launch = takeoverOf(account);
+      const launch = takeoverOf(account, harness);
       const owned = new Set([
         ...Object.keys(launch.set),
         ...launch.keychain.map((k) => k.variable),
@@ -476,7 +480,7 @@ export function createLauncher(opts: {
         ...new Set([
           ...BILLING_SWITCH_VARS,
           ...NESTED_SESSION_VARS,
-          ...droppedBy(account.kind, harnessFor(account)),
+          ...droppedBy(account.kind, harness),
         ]),
       ].filter((name) => !owned.has(name));
       return {
@@ -487,7 +491,17 @@ export function createLauncher(opts: {
       };
     },
     probe(account) {
-      return { env: build(account), expect: expectation(account) };
+      const harness = harnessesOf(account.kind)[0];
+      if (harness === undefined)
+        throw new AccountLaunchError(
+          account.id,
+          AccountProblem.CannotBill,
+          `no harness runs ${account.label} yet`,
+        );
+      return { env: build(account, harness), expect: expectation(account, harness) };
+    },
+    read(account, harness) {
+      return { env: build(account, harness), expect: expectation(account, harness) };
     },
     loginConfigDir() {
       return loginConfigDirOf(opts.base);

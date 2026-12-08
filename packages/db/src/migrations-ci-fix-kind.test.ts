@@ -6,7 +6,7 @@ import { migrateDatabase, openDatabase, type TendbDatabase } from './index';
 import { migrationsBefore } from './migrations-test-support';
 
 const AT = '2026-12-06T12:00:00.000Z';
-const MIGRATION = '0168_ci_fix_kind';
+const MIGRATION = '0169_ci_fix_kind';
 
 let dir: string;
 let db: TendbDatabase;

@@ -1,5 +1,4 @@
-import type { NextAction, TaskId, WorkstreamId } from '@10db/contracts';
-import { accountAgentOf } from '../environment';
+import type { NextAction, Provider, TaskId, WorkstreamId } from '@10db/contracts';
 import {
   insertSystemNotice,
   listUndeliveredTaskMessages,
@@ -38,7 +37,7 @@ export type ReadBack =
 export interface ReadBackDeps {
   readonly state: StateStore;
   readonly adapter: Pick<AgentAdapter, 'readClientUuids' | 'capabilities'>;
-  readonly launcher: Pick<Launcher, 'probe'>;
+  readonly launcher: Pick<Launcher, 'read'>;
 }
 
 /**
@@ -52,7 +51,9 @@ export async function readBackThread(
     readonly workstreamId: WorkstreamId;
     readonly fence: number | null;
     readonly taskId: TaskId;
+    /** The account and harness of the session row that ran the thread: the read runs in that pair's home. */
     readonly account: AccountRow;
+    readonly harness: Provider;
     readonly cwd: string;
     readonly action: NextAction;
     readonly onUnread: NextAction;
@@ -62,14 +63,17 @@ export async function readBackThread(
   const { action } = input;
   const thread = resumedSessionOf(action);
   const unchanged: ReadBack = { kind: 'read', action };
-  if (thread === null || !deps.adapter.capabilities(accountAgentOf(input.account), null).readBack)
+  if (
+    thread === null ||
+    !deps.adapter.capabilities({ kind: input.account.kind, harness: input.harness }, null).readBack
+  )
     return unchanged;
   // Rule 5 through the library: the uuids of the task's messages pushed and never seen taken.
   const ask = readBackAsk(listUndeliveredTaskMessages(deps.state.db, input.taskId));
   if (ask === null) return unchanged;
   let launch;
   try {
-    launch = deps.launcher.probe(input.account);
+    launch = deps.launcher.read(input.account, input.harness);
   } catch (error) {
     // The launch that follows refuses the account for the same reason, and holds it.
     if (error instanceof AccountLaunchError || error instanceof KeychainError) return unchanged;

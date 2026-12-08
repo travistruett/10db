@@ -1,4 +1,4 @@
-export { accountAgentOf, type AccountAgent } from './account-agent';
+export { projectAgentOf, signInAgentOf, type AccountAgent } from './account-agent';
 export { readAccountSecretAsync, type AccountSecret } from './account-secret';
 export { KeychainService, keychainServiceFor, serviceHasOneOwner } from './keychain-service';
 export { accountItemLabel, KeychainLabel, slackBotLabel } from './keychain-labels';
@@ -55,7 +55,12 @@ export {
   type GhLoginProbe,
   type ResolvedTools,
 } from './system-check';
-export { drivenBy10db, HARNESS_TRAITS, usesClaudeAiConnectors } from './harness-traits';
+export {
+  drivenBy10db,
+  HARNESS_TRAITS,
+  storedHarnessTraits,
+  usesClaudeAiConnectors,
+} from './harness-traits';
 export {
   AGENT_PINS,
   AgentTool,

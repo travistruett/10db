@@ -1,7 +1,7 @@
 import {
   FigmaVia,
   McpSignInState,
-  harnessOf,
+  harnessesOf,
   type Provider,
   type AccountId,
   type SupportedAccountKind,
@@ -68,8 +68,8 @@ export function createFigmaSignIns(deps: {
           ? VIA_PLUGIN
           : VIA_SERVER;
       const accounts = listAccounts(deps.state.db).flatMap((account) => {
-        const harness = harnessOf(account);
-        return harness === null ? [] : [{ ...account, harness }];
+        const harness = harnessesOf(account.kind)[0];
+        return harness === undefined ? [] : [{ ...account, harness }];
       });
       const drivenRows = accounts.some(
         (a) => drivenBy10db(a.harness) && serversOf(a.harness).length > 0,

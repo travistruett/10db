@@ -123,17 +123,8 @@ export type McpSignInOwnClaudeDto = z.infer<typeof McpSignInOwnClaudeDto>;
 export const McpSignInOpens = { Terminal: 'terminal', App: 'app' } as const;
 export type McpSignInOpens = (typeof McpSignInOpens)[keyof typeof McpSignInOpens];
 
-/** Where one account's MCP sign-in opens, known before any server is connected. */
-export const McpSignInAccountDto = z.strictObject({
-  accountId: AccountId,
-  signInOpens: z.enum(McpSignInOpens),
-});
-export type McpSignInAccountDto = z.infer<typeof McpSignInAccountDto>;
-
 /** `GET` and `POST /settings/trust/mcp-sign-ins`. */
 export const McpSignInsDto = z.strictObject({
-  /** Every account whose harness runs agents, with where its sign-ins open. */
-  accounts: z.array(McpSignInAccountDto),
   rows: z.array(McpSignInRowDto),
   terminal: z.array(McpSignInTerminalDto),
   /** The servers a sign-in can matter for: remote, approved, sending no Authorization header. */

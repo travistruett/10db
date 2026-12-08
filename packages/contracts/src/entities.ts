@@ -4,6 +4,7 @@ import { GateCheckDetail } from './gate-check';
 import { LandingDetail } from './landing-record';
 import { StoredWatchpointDetail } from './watchpoint-hit';
 import { StoredEvalCoverageDetail } from './eval-coverage';
+import { ProjectHarnesses } from './harnesses';
 import { USAGE_HANDOFF_AT, USAGE_HANDOFF_MAX, USAGE_HANDOFF_MIN } from './accounts';
 import { AllowedCommands } from './allowed-commands';
 import { AuthoringPrompt, HoldCause } from './assumptions';
@@ -602,6 +603,10 @@ function resolvedPlacement(p: {
   };
 }
 
+const HARNESS_NEEDS_ACCOUNT = 'A harness is chosen for an account: send the account with it';
+const FALLBACK_HARNESS_NEEDS_ACCOUNT =
+  'A backup harness is chosen for a backup account: send the account with it';
+
 export const ProjectInput = z
   .object({
     name: z.string().min(1),
@@ -684,6 +689,10 @@ export const ProjectInput = z
      * limit moves it.
      */
     fallbackAccountId: AccountId.nullable().default(null),
+    /** The harness that runs on `accountId`; only with it. Absent leaves the account's own default. */
+    harness: z.enum(Provider).optional(),
+    /** The harness that runs on `fallbackAccountId`; only with it. */
+    fallbackHarness: z.enum(Provider).optional(),
     /** The share of the account's usage limit at which the project hands off. */
     usageHandoffAt: UsageHandoffAt.default(USAGE_HANDOFF_AT),
     /** Command prefixes a lane runs without a permission card, beyond the gate command. */
@@ -727,6 +736,14 @@ export const ProjectInput = z
   .refine((p) => p.landing !== ProjectLanding.Branch || p.landingBranch !== null, {
     message: NAME_LANDING_BRANCH,
     path: ['landingBranch'],
+  })
+  .refine((p) => p.harness === undefined || p.accountId !== undefined, {
+    message: HARNESS_NEEDS_ACCOUNT,
+    path: ['harness'],
+  })
+  .refine((p) => p.fallbackHarness === undefined || p.fallbackAccountId !== null, {
+    message: FALLBACK_HARNESS_NEEDS_ACCOUNT,
+    path: ['fallbackHarness'],
   })
   .refine((p) => p.precheckCommand === null || p.gateCommand !== null, {
     message: PRECHECK_NEEDS_GATE,
@@ -861,7 +878,8 @@ export const ProjectDto = z.object({
   areas: z.array(AreaDef),
   hazards: z.array(HazardDef),
   maxLanes: z.int(),
-  provider: z.enum(Provider),
+  /** The harness the project runs on each account it uses; an account with no entry runs its kind's first. */
+  harnesses: ProjectHarnesses,
   accountId: AccountId,
   /** The account the project left for its usage limit; 10db offers to move it back once that limit resets. */
   movedFromAccountId: AccountId.nullable(),
@@ -1037,6 +1055,16 @@ export const ProjectPatch = z
     /** Moves the project to another account; work in flight follows at each lane's next session. */
     accountId: AccountId,
     fallbackAccountId: AccountId.nullable(),
+    /** The harness that runs on `accountId`; only with it. The store sets the project's entry for that account. */
+    harness: z.enum(Provider),
+    /** The harness that runs on `fallbackAccountId`; only with a non-null one. */
+    fallbackHarness: z.enum(Provider),
+    /**
+     * The account and backup the draft showed. A patch that changes either or a harness carries both when it
+     * comes from a draft, and the store refuses it if the project has moved since.
+     */
+    expectedAccountId: AccountId,
+    expectedFallbackAccountId: AccountId.nullable(),
     usageHandoffAt: UsageHandoffAt,
     allowedCommands: AllowedCommands,
     sandboxLoopback: z.boolean(),
@@ -1106,6 +1134,14 @@ export const ProjectPatch = z
       p.generatedPaths.length > 0,
     { message: REGENERATE_NEEDS_PATHS, path: ['generatedPaths'] },
   )
+  .refine((p) => p.harness === undefined || p.accountId !== undefined, {
+    message: HARNESS_NEEDS_ACCOUNT,
+    path: ['harness'],
+  })
+  .refine((p) => p.fallbackHarness === undefined || (p.fallbackAccountId ?? null) !== null, {
+    message: FALLBACK_HARNESS_NEEDS_ACCOUNT,
+    path: ['fallbackHarness'],
+  })
   .refine((p) => atMostOneCatchAll(p.areas), { message: ONE_CATCH_ALL, path: ['areas'] })
   .superRefine((p, ctx) => {
     checkAreaRoles(p.areas, ctx);

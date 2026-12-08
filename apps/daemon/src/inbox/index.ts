@@ -48,6 +48,11 @@ export {
 } from './status-escalation';
 export { raisePrerequisiteCard, withdrawPrerequisiteCards } from './prerequisite-card';
 export {
+  hasRefusedPairCard,
+  raiseRefusedPairCard,
+  withdrawRefusedPairCard,
+} from './refused-pair-card';
+export {
   applySignInSetupChoice,
   cannotSignInCard,
   clearPictureSignInCard,
