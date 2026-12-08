@@ -32,9 +32,9 @@ For an ACP harness, also check what ACP leaves out: the sandbox, the config home
 
 ## 2. Decide its pairs: `HARNESS_RULES`
 
-`HARNESS_RULES` (`packages/contracts/src/harnesses.ts`) is kind by harness. Add the new harness to **every** kind's row; typecheck fails until you do. Each refused pair gets a limit (`HarnessLimit.Terms`, `Unsupported` or `NotChosen`) and a `why` sentence the builder reads. The first allowed harness in a kind's row, in key order, is the kind's default, so a harness added after an existing one never becomes a default by accident.
+`HARNESS_RULES` (`packages/contracts/src/harnesses.ts`) is `{ [kind]: { [harness]: { allowed: true } | { allowed: false, limit, why } } }`. The kinds are `SupportedAccountKind` (`packages/contracts/src/accounts.ts`). Add the new harness to **every** kind's row; typecheck fails until you do. Each refused pair gets a limit (`HarnessLimit.Terms`, `Unsupported` or `NotChosen`) and a `why` sentence the builder reads. The first allowed harness in a kind's row, in key order, is the kind's default, so a harness added after an existing one never becomes a default by accident.
 
-- **A consumer subscription login runs only in that vendor's own, unmodified harness,** unless the vendor's current terms say otherwise in writing. Never read, copy or relay a subscription's OAuth token. API keys and cloud credentials (Bedrock, Vertex, Azure) are allowed wherever the harness supports them.
+- **A consumer subscription login** (a kind with `signsInWithLogin`: `ClaudeSubscription`, `CodexSignin`; the others are keys or cloud credentials, and `isMetered` marks the billed-per-token ones) **runs only in that vendor's own, unmodified harness,** unless the vendor's current terms say otherwise in writing. Never read, copy or relay a subscription's OAuth token. API keys and cloud credentials (Bedrock, Vertex, Azure) are allowed wherever the harness supports them.
 - **When the terms are unclear,** refuse with `Terms` and ask the builder. It is their account at risk.
 - **Each row's comment** cites its source URL. The date you read it goes in the decision record (comments are timeless).
 - Add `HARNESS_LABEL` (same file): its name as the builder reads it.
@@ -42,15 +42,15 @@ For an ACP harness, also check what ACP leaves out: the sandbox, the config home
 
 ## 3. Build it
 
-Run `pnpm -r typecheck` and `pnpm lint` after step 1 below. Every error is a decision. Work down the errors, not from memory: the appendix lists what a third value stopped at, and the sites that give no error.
+Do item 1 (the `Provider` value) first, then run `pnpm -r typecheck` and `pnpm lint`. Every error is a decision. Work down the errors, not from memory: the appendix lists every site typecheck and lint stop at (a third of them are named below) and the sites that give no error.
 
-1. **`Provider`**: add the value.
+1. **`Provider`** (`packages/contracts/src/states.ts`): add the value.
 2. **`HARNESS_TRAITS`** (`apps/daemon/src/environment/harness-traits.ts`): one row. Each field's comment asks its question: tool, config home (`home`), `loginVars`, skills, temp root, pictures, PDFs, refusal text, `reportsWriteTools`, provider-side search, `planWithoutLaneSandbox`, `mcpSignIn`, `claudeAiConnectors`, `usageReportsCalls`, `toollessRunsUnsandboxed`, `handoffOnlyWhenAsked`. The fields a comment says "a new harness decides" are decided here, for this harness. A difference that fits no field is a **new field with a comment**, never a branch on the harness.
 3. **The adapter**: `sessions/<name>-*.ts`, implementing `AgentAdapter` (`sessions/types.ts`).
    - Map its events to `SessionEvent`; a parser earns a test on recorded output.
    - Add its row to `CAPABILITIES_BY_ADAPTER` (`sessions/capabilities.ts`) and say what it lacks there: the UI shows it. `capabilities.judge` is `JudgeKind.Tendb` unless the harness has its own judge 10db can feed the trust policy.
-   - Add its case to `sessions/fake-adapter.ts`, and wire it into `createRoutedAdapter` in `main.ts` (the adapter map), with its takeover notes.
-   - **ACP.** A harness that speaks ACP (Agent Client Protocol: JSON-RPC over stdio, with sessions, load and resume, and permission requests that pause the turn) gets one **generic ACP adapter**, written once, not an adapter of its own. Nothing in it names a harness: no binary, home folder, auth method or quirk. Those are `HARNESS_TRAITS`, `HARNESS_RULES` and `AGENT_PINS` rows. A quirk that fits no trait is a new trait. The check: adding a second ACP harness touches no adapter code. Claude Code and Codex keep their native adapters: ACP carries neither Claude's deny callback, hooks, plugin dir and usage reporting, nor Codex's sandbox modes.
+   - Add its case to `sessions/fake-adapter.ts`, and wire it into `createRoutedAdapter` in `apps/daemon/src/main.ts` (the adapter map), with its takeover notes.
+   - **ACP.** The generic ACP adapter does not exist yet: the first ACP harness writes it, harness-agnostic. A harness that speaks ACP natively (Agent Client Protocol: JSON-RPC over stdio, with sessions, load and resume, and permission requests that pause the turn) gets one **generic ACP adapter**, written once, not an adapter of its own. Nothing in it names a harness: no binary, home folder, auth method or quirk. Those are `HARNESS_TRAITS`, `HARNESS_RULES` and `AGENT_PINS` rows. A quirk that fits no trait is a new trait. The check: adding a second ACP harness touches no adapter code. Claude Code and Codex keep their native adapters: ACP carries neither Claude's deny callback, hooks, plugin dir and usage reporting, nor Codex's sandbox modes.
 4. **The guard and judge.** The pre-tool hook calls 10db's guard over the socket, as `codex-guard.ts` does.
 5. **The sandbox.** Translate `LaneSandboxSpec` (`sandbox/`) into the harness's own profile (`sessions/codex-lane-permissions.ts` is the pattern), or launch it whole under `srt` (new to 10db: it needs its own decision). Its config home must lie outside the lane's writable paths. **Prove confinement on the pinned binary before any pair is allowed**, and record each result in the decision:
    - the effective config's precedence: the project's or checkout's config can't override 10db's profile or hook;
@@ -60,18 +60,23 @@ Run `pnpm -r typecheck` and `pnpm lint` after step 1 below. Every error is a dec
 
    A mode that can't be confined is refused: `planWithoutLaneSandbox: 'refuse'` and a refusal in `sessions/routed-adapter.ts`.
 
-6. **The pin** (`environment/agent-pins.ts`): an `AgentTool` value, its `AGENT_PINS` row (version, checksum, `*_VERIFIED_ON`) and its case in `agentRelease`; `environment/pinned-tools.ts` fetches and verifies it, with the same update policy as the others. Add it to `environment/system-check.ts` and the desktop's `agent-copies-section.tsx`. Do a **refusal drill**: a wrong checksum or a missing binary refuses to start, with a message that names the tool.
-7. **Project settings:** a nullable `<name>HarnessSettings` column on `projects` (`packages/db/src/schema.ts`; migrations are generated last, `packages/db/AGENTS.md`), its zod schema in `packages/contracts/src/harness-settings.ts`, the `ProjectDto` and `ProjectPatch` fields (`entities.ts`), `harnessSettingsOf` in `runner/runner.ts`, `general-values.ts`, and its cards in `HARNESS_CARDS` (`apps/desktop/src/views/settings/project-harness-section.tsx`).
+6. **The pin** (`environment/agent-pins.ts`): an `AgentTool` value (same file), its `AGENT_PINS` row (version, checksum, `*_VERIFIED_ON`) and its case in `agentRelease`; `environment/pinned-tools.ts` fetches and verifies it, with the same update policy as the others. Add it to `environment/system-check.ts` and the desktop's `agent-copies-section.tsx`. Do a **refusal drill**: a wrong checksum or a missing binary refuses to start, with a message that names the tool.
+7. **Project settings:** a nullable `<provider>HarnessSettings` column (camelCase of the `Provider` value: `piHarnessSettings`) on `projects` (`packages/db/src/schema.ts`; migrations are generated last, `packages/db/AGENTS.md`), its zod schema in `packages/contracts/src/harness-settings.ts`, the `ProjectDto` and `ProjectPatch` fields (`entities.ts`), `harnessSettingsOf` in `apps/daemon/src/runner/runner.ts`, `apps/desktop/src/views/settings/general-values.ts`, and its cards in `HARNESS_CARDS` (`apps/desktop/src/views/settings/project-harness-section.tsx`).
 8. **Prompts:** each `switch` on the harness in `briefing/prompts.ts` and `chat/prompt.ts` gets its arm.
-9. **Account errands and a second harness on a kind.** The first harness of a kind (`signInHarnessOf`) runs the account's sign-in, identity probe, model list and MCP sign-ins. A kind that now allows two harnesses must decide each per harness. The pieces: account homes (`accountConfigDir` takes the harness; `accounts.configDir` is one folder today), model lists (`catalogue/`), and MCP sign-ins scoped by account, harness and server (`accounts/mcp-sign-ins.ts`).
-10. **Two sites left to revisit:** the Conflict text in `accounts/mcp-sign-ins.ts` `start()` still names Codex and Claude; reword it for the new harness. `daemon/connect-service.ts` already drops every harness's home variable from the builder's env (it reads `HARNESS_TRAITS`), so it needs nothing unless the new harness's add command needs its own env (`addEnvOf`).
+9. **Account errands and a second harness on a kind.** The first harness of a kind (`signInHarnessOf`, `packages/contracts/src/harnesses.ts`) runs the account's sign-in, identity probe, model list and MCP sign-ins. A kind that now allows two harnesses must decide each per harness. The pieces: account homes (`accountConfigDir` in `accounts/account-homes.ts` takes the harness; `accounts.configDir` is one folder today), model lists (`catalogue/model-rows.ts`, `catalogue/profiles.ts`: decide whether the harness lists its own or shares the kind's), the secret and env (the launcher's `build()` and `takeoverOf()` in `environment/launch.ts` switch on kind and take `home` from the harness; `loginVars` in its trait drops the builder's own credentials; decide which variable carries the account's secret), and MCP sign-ins scoped by account, harness and server (`accounts/mcp-sign-ins.ts`).
+10. **Two sites left to revisit:** the Conflict text in `accounts/mcp-sign-ins.ts` `start()` still names Codex and Claude; reword it for the new harness. `daemon/connect-service.ts` already drops every harness's home variable from the builder's env (it reads `HARNESS_TRAITS`), so it needs nothing unless the new harness's add command needs its own env (`addEnvOf` in `daemon/connect-service.ts`).
 
 ## 4. Tests
 
 Follow `.claude/rules/testing.md`:
 
+These two are core, so each earns its test (`.claude/rules/testing.md`; CI caps new non-core unit tests, see its test budget):
+
 - extend `packages/contracts/src/account-harness.test.ts` (the pair table) with the new column;
-- extend the launcher's refused-pair test (`environment/launch.test.ts`: no Keychain read) with one of its refused pairs;
+- extend the launcher's refused-pair test (`environment/launch.test.ts`: no Keychain read) with one of its refused pairs.
+
+Not core:
+
 - add a fake of the harness at the child-process boundary only if an e2e flow needs one, and extend one e2e flow to run a lane on it.
 
 ## 5. Record it
