@@ -89,13 +89,13 @@ const JS_FILES_OFF = {
 } as const;
 
 /**
- * What a cached check reads: every file in the repo that is committed or could be, and nothing a run
- * writes or another checkout owns. The lockfile and every manifest, tsconfig, lint config and the rule
+ * What a cached check reads, by glob alone (the tool's own read tracking is off: the glob already covers the
+ * tree, and tracking made a first run cost about 20 CPU-s more): every file in the repo that is committed or
+ * could be, and nothing a run writes or another checkout owns. The lockfile and every manifest, tsconfig, lint config and the rule
  * plugin in tools/lint-plugin/ are inside it, so a change to any of them is a cache miss. The tools'
  * own files under node_modules are covered by the lockfile.
  */
 const CHECK_INPUTS = [
-  { auto: true },
   { pattern: '**', base: 'workspace' },
   '!**/node_modules/**',
   '!.git/**',

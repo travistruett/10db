@@ -2,7 +2,8 @@
 # Runs a command as one of the Mac's heavy runs: at low priority, and one at a time across every
 # checkout and session, so two hand-run gates never compete with each other or with the builder's apps.
 #
-# Usage: bash scripts/heavy-slot.sh <command> [args…]
+# Usage: bash scripts/heavy-slot.sh [--priority-only] <command> [args…]
+# --priority-only gives low priority and no slot, for a run that must never wait (the pre-push precheck).
 #
 # The slot is the directory ~/.10db/run/heavy.lock (TENDB_HEAVY_LOCK_DIR overrides it), made with `mkdir`
 # so only one caller gets it; the file `holder` inside holds the holder's pid, start time and command. A
@@ -14,6 +15,12 @@
 # is, with no slot. A command that runs inside a slot holds (HEAVY_SLOT_HELD=1) takes no second one.
 set -uo pipefail
 
+priority_only=0
+if [[ "${1:-}" == --priority-only ]]; then
+  priority_only=1
+  shift
+fi
+
 if [[ $# -eq 0 ]]; then
   echo "usage: heavy-slot.sh <command> [args…]" >&2
   exit 2
@@ -21,6 +28,12 @@ fi
 
 if [[ -n "${HEAVY_SLOT_HELD:-}" || "${TENDB_SANDBOX:-}" == 1 || -n "${CI:-}" ]]; then
   export HEAVY_SLOT_HELD=1
+  exec "$@"
+fi
+
+if [[ $priority_only == 1 ]]; then
+  export HEAVY_SLOT_HELD=1
+  if [[ "$(uname -s)" == Darwin ]]; then exec nice -n 10 taskpolicy -c utility "$@"; fi
   exec "$@"
 fi
 

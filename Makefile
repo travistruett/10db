@@ -22,7 +22,7 @@ check-changed:
 
 ## precheck: format of the changed files, one `vp check` (lint and type check, whole repo), drift of the changed packages, knip, and tests/repo for a change outside the packages or to a file they read; no other tests, Rust checks or e2e, never the gate. Over every package where it cannot place a file.
 precheck:
-	@bash scripts/heavy-slot.sh node scripts/check-changed.mjs --precheck
+	@bash scripts/heavy-slot.sh --priority-only node scripts/check-changed.mjs --precheck
 
 ## rust-check: fmt, clippy (pedantic, warnings are errors) and tests for the Tauri shell.
 rust-check:

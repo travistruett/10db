@@ -7,8 +7,8 @@
 
 - **`vp run` caches three checks.** `vp run check` (`vp check --no-fmt --deny-warnings`), `vp run knip` and
   `vp run repo-tests` (`vitest run tests/repo/`) are tasks in the root `vite.config.ts`. Their cache inputs are
-  every file of the tree except `node_modules`, build output, `.git`, the gate's logs and other checkouts, plus
-  whatever the run reads, so a tsconfig, the lint config, the rule plugin in `tools/lint-plugin/`, a manifest or
+  every file of the tree except `node_modules`, build output, `.git`, the gate's logs and other checkouts, by glob alone
+  (the tool's own read tracking is off: it added about 20 CPU-s to a first run and the glob already covers the tree), so a tsconfig, the lint config, the rule plugin in `tools/lint-plugin/`, a manifest or
   the lockfile each make a miss. `scripts/check-changed.mjs`, `scripts/gate.sh` and `pnpm lint` run them, so the
   pre-commit, pre-push, lane and gate repeats of one tree are hits. A failing run is never cached.
 - **The cache is per checkout:** `node_modules/.vite/task-cache`, so a new worktree starts empty. CI turns task
@@ -17,8 +17,9 @@
 - **Heavy runs are low priority and take one Mac-wide slot.** `scripts/heavy-slot.sh <command…>` makes the
   directory `~/.10db/run/heavy.lock` (`mkdir` is the lock; `holder` inside holds pid, start time and command),
   takes over a lock whose pid is dead, prints one line naming the holder while it waits, and gives up after an
-  hour. On macOS the command runs under `nice -n 10 taskpolicy -c utility`. The gate, `make check-changed`,
-  `make precheck` and the e2e runner go through it; a lane sandbox (`TENDB_SANDBOX=1`, which keeps the daemon's
+  hour. On macOS the command runs under `nice -n 10 taskpolicy -c utility`. The gate, `make check-changed`
+  and the e2e runner go through it, and `make precheck`, the pre-push hook, takes low priority only
+  (`--priority-only`) because a push must never wait behind a gate; a lane sandbox (`TENDB_SANDBOX=1`, which keeps the daemon's
   gate slots) and CI run as is. A command inside the slot sets `HEAVY_SLOT_HELD`, so nested ones do not ask again.
 - **Oxlint and tsrs share `RAYON_NUM_THREADS`**, added to `CoreBudgetVariable` beside the six the core-budget decision lists; a `--threads=N` literal in a project's gate command is a ceiling for it, as a Vitest one is. Neither has a variable of its own
   (only `--threads` and `--checkers` flags); the rayon variable cut a whole-repo `vp check` from 535% CPU to
@@ -33,6 +34,5 @@ Each of these checks took seconds to minutes of several cores, and one change ra
 commit, at push, in the lane and in the gate. Hand-run gates from two sessions also ran at once, at the same
 priority as the builder's apps.
 
-A task cache keyed on the tree is the least that is safe: the tool's own file tracking would miss a file it reads
-through a child process, so the whole tree is an input as well. The price is a miss on any change; the cost of a
+A task cache keyed on the whole tree is the safe one. The price is a miss on any change; the cost of a
 wrong hit would be a broken tree that passes.

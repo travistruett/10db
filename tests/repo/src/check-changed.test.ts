@@ -161,7 +161,7 @@ describe('scripts/check-changed.mjs', () => {
 
   it('is what `make precheck` runs, with --precheck', () => {
     expect(readRepoFile('Makefile')).toMatch(
-      /^precheck:\n\t@bash scripts\/heavy-slot\.sh node scripts\/check-changed\.mjs --precheck$/m,
+      /^precheck:\n\t@bash scripts\/heavy-slot\.sh --priority-only node scripts\/check-changed\.mjs --precheck$/m,
     );
   });
 });
