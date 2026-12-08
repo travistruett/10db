@@ -454,4 +454,8 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'PUT /settings/sessions',
   'PUT /shapes/:shapeId/model',
   'PUT /stakeholders/timers',
+
+  // The copy apps' memory, and the window reporting which copies its Preview windows show.
+  'GET /app-runtime',
+  'POST /app-runtime/seen',
 ];
