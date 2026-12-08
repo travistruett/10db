@@ -175,6 +175,8 @@ export function createLoadMonitor(opts: LoadMonitorOptions): LoadGuard {
   let scanCpu = 0;
   const watched: ProcessSnapshot = {
     rows: async () => {
+      // A read that times out must not leave an earlier figure standing.
+      scanCpu = 0;
       const rows = await processes.rows();
       scanCpu = programScanCpu(rows);
       return rows;
@@ -271,6 +273,7 @@ export function createLoadMonitor(opts: LoadMonitorOptions): LoadGuard {
       opts.status.busy(level, holding, holding ? busiest : []);
     },
     onCleared: () => {
+      scanCpu = 0;
       opts.status.release(OVERLOAD_STATUS_KEY);
       busiest = [];
       const report = latest;
