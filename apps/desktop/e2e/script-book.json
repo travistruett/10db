@@ -138,6 +138,21 @@
         }
       },
       {
+        "do": "tool",
+        "toolName": "Bash",
+        "input": {
+          "command": "git status --short"
+        },
+        "result": "nothing to commit, working tree clean"
+      },
+      {
+        "do": "judge_denied",
+        "toolName": "Bash",
+        "summary": "git push origin main",
+        "reason": "It pushes to the default branch.",
+        "by": "classifier"
+      },
+      {
         "do": "turn_complete",
         "text": "Tidied the settings form."
       },
