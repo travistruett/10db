@@ -73,10 +73,12 @@ Follow these steps in order on a new computer. Each one says how to check it wor
 10. **Verify.** `node --version` prints `v26.11.1`, and `make gate` runs every check and ends with
     `GATE PASS`. With Rust installed, the first `make gate` compiles about 400 crates and takes
     several minutes; later runs are fast. `make check` is the fast version for what you changed.
-11. **Run it.** `pnpm dev` starts the daemon (http://127.0.0.1:4317) and the browser UI at
-    http://localhost:1420, with state in `.dev/`. For the desktop window (needs Rust), leave
-    `pnpm dev` running, run `pnpm --filter @10db/desktop sidecar` once, then run
-    `pnpm --filter @10db/desktop dev:shell` in a second terminal. The window is "10db Dev"
+11. **Run it.** `pnpm dev` starts the daemon and the browser UI, with state in `.dev/`, and prints
+    their URLs: http://localhost:1420 for the UI and http://127.0.0.1:4317 for the daemon when
+    those ports are free, else others, so several worktrees can run it at once. For the desktop
+    window (needs Rust), leave `pnpm dev` running, run `pnpm --filter @10db/desktop sidecar` once,
+    then run `pnpm --filter @10db/desktop dev:shell` in a second terminal (when the UI is not on
+    1420, run the `dev:shell` command `pnpm dev` printed). The window is "10db Dev"
     (identifier `app.10db.desktop.dev`) and keeps its data under `.dev/data`, so it runs
     beside an installed 10db without touching the installed app's data. It uses the daemon and UI that
     `pnpm dev` already runs, so stopping `pnpm dev` stops them for the window too. The first

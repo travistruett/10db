@@ -6,7 +6,11 @@ checklist is in [CONTRIBUTING.md](../CONTRIBUTING.md#set-up).
 
 - `mise install && pnpm install`: install the pinned tools, the dependencies and the git hooks.
   This includes Rust (about 1 GB). `make setup` does the same and asks before installing Rust.
-- `pnpm dev`: run the daemon and the browser UI with a shared dev token, with state in `.dev/`. Here `TENDB_TAILSCALE`
+- `pnpm dev`: run the daemon and the browser UI with a shared dev token, with state in `.dev/`. It prints their URLs.
+  The UI takes port 1420 and the daemon 4317 when they are free, else other free ports, so several worktrees can run
+  `pnpm dev` or `pnpm dev:window` at once; the review router and the website pick theirs the same way (8787 and 8788
+  first). `TENDB_UI_PORT` or `TENDB_PORT` fixes one, and a fixed port that is in use stops the run
+  (`scripts/dev-ports.mjs`). Here `TENDB_TAILSCALE`
   defaults to `off`, so Settings > Remote Access says "Remote Access needs Tailscale". To try sharing from it:
   - `TENDB_TAILSCALE=on pnpm dev` uses the Tailscale CLI on this Mac, which must be installed and signed in.
     Sharing from this daemon changes this Mac's Tailscale serve settings, which the installed 10db app uses too.
@@ -17,11 +21,12 @@ checklist is in [CONTRIBUTING.md](../CONTRIBUTING.md#set-up).
 - Keys you enter in a dev daemon (`pnpm dev`, e2e, live tests, a bundle on another data dir) live in the login
   Keychain under service `10db-dev`, never under `10db`, where the installed app keeps your real ones. So a dev run
   starts with none of the installed app's keys; enter the ones it needs in its own Settings.
-- `pnpm --filter @10db/desktop dev:shell`: open the Tauri window ("10db Dev", its own app identifier, data in `.dev/data`) against that daemon. It runs beside the installed app. Run `pnpm --filter @10db/desktop sidecar` once first.
+- `pnpm --filter @10db/desktop dev:shell`: open the Tauri window ("10db Dev", its own app identifier, data in `.dev/data`) against that daemon. It runs beside the installed app. Run `pnpm --filter @10db/desktop sidecar` once first. When `pnpm dev` put the UI on another port than 1420, run the `dev:shell` command it printed: it opens the window on that port, under an identifier of its own, so it runs beside another checkout's window.
+- `pnpm dev:window`: the daemon, the UI and that window in one command, on its own data (`.dev/window-data`).
 - `pnpm dev:factory`: the UI with hot reload over your installed 10db; see [Hot-reload the UI over your real 10db](#hot-reload-the-ui-over-your-real-10db).
 - 10db's tools in Claude Code, Codex or another MCP client (list, create, edit and start tasks; read the
   Inbox): one command adds them, with no token to copy. See [the MCP guide](builder-mcp.md).
-- Factory and preview: the installed app runs 10db's tasks on this repo; `pnpm dev` with `dev:shell` or http://localhost:1420 only previews the checkout and never runs tasks. While a task holds the checkout, don't hand-edit it; use a worktree in `../10db-worktrees.noindex/`.
+- Factory and preview: the installed app runs 10db's tasks on this repo; `pnpm dev` with `dev:shell` or the UI URL it prints only previews the checkout and never runs tasks. While a task holds the checkout, don't hand-edit it; use a worktree in `../10db-worktrees.noindex/`.
 - `make live-acceptance`: the manual §1.3 run on a Max subscription.
 - `make gate`: every check; prints one summary line with each step's seconds (`GATE PASS format 4s · lint 31s · … (210s)`). Its e2e step needs the WebKit browser that `make setup` installs. It picks free ports for its daemon and UI, so gates in separate worktrees can run at once, beside `pnpm dev`; a port another process takes before the servers bind it fails the run at startup.
 - `make check`: the fast check on what you changed.
@@ -45,7 +50,8 @@ projects and Inbox. It starts no daemon of its own; it talks to the app's.
 For the desktop window instead of a browser tab, leave `pnpm dev:factory` running and run
 `TENDB_DATA_DIR="$HOME/Library/Application Support/10db" pnpm --filter @10db/desktop dev:shell`.
 
-- Stop `pnpm dev` first: both use port 1420.
+- It always uses port 1420, which the app's daemon is opted in to. Stop a `pnpm dev` or dev window that holds 1420
+  first; one that picked another port can keep running.
 - If 10db restarts, the page follows on its own: it reads the new token through the dev server when it reconnects.
 - It acts on your real projects and Inbox: what you click starts, moves and removes real tasks.
 - A change that also needs a daemon change can't be previewed this way: the app's daemon is the build you installed, not your checkout.
