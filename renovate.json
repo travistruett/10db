@@ -29,8 +29,8 @@
       "groupName": "pnpm"
     },
     {
-      "description": "Vite+ bundles one Vite, Vitest, Oxlint and Oxfmt. pnpm-workspace.yaml overrides vite and vitest to the versions `pnpm exec vp toolchain` prints for the new vite-plus; bump them together.",
-      "matchPackageNames": ["vite-plus", "@voidzero-dev/vite-plus-core", "vite", "vitest"],
+      "description": "Vite+ bundles one Oxlint, Oxfmt, tsrs, Vite and Vitest, moved together under one pin; `pnpm exec vp toolchain` lists them. The project's own vite and vitest are separate pins.",
+      "matchPackageNames": ["vite-plus"],
       "groupName": "Vite+"
     },
     {
