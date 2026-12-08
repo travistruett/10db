@@ -102,12 +102,19 @@ export function copySetupTask(brief: CopySetupBrief): TaskInput | null {
     `Call ${SAVE_COPY_SETUP_TOOL} with appCommand and teardownCommand, and copyDevLoginCommand when you wrote one. Each is at most ${String(PROJECT_COMMAND_MAX_CHARS)} characters, so keep any proxy or script inside it short. Each must be exactly a command you ran that exited 0, run from the copy's root (not from a folder you moved into), the app command run after the teardown's latest run. If no way works, call ${CANNOT_SET_UP_COPY_TOOL} with what you tried and what stopped you, in plain sentences with no commands.`,
   ];
   const signInOnly = brief.signInFailure === true && isSignInOnly(project);
-  if (project.copyAppCommand !== null)
-    paragraphs.push(
-      signInOnly
-        ? `10db already saved an app command and a teardown for ${project.name}'s copies, and the only thing missing is a sign-in that works in a copy. Don't repeat the app, teardown, app sequence: start the saved app once if your login needs it, write and run the copy dev login below, then hand over the saved commands unchanged as appCommand and teardownCommand and your login as copyDevLoginCommand. 10db starts the app itself and checks the sign-in before it saves anything. The saved app command:\n${project.copyAppCommand}\nThe saved teardown:\n${project.copyTeardownCommand ?? ''}`
-        : `10db already saved an app command for ${project.name}'s copies. When the failure below is only the sign-in, keep it: run it, its teardown and it again as above, and hand it over unchanged.\n${project.copyAppCommand}`,
-    );
+  if (project.copyAppCommand !== null) {
+    if (signInOnly)
+      paragraphs.push(
+        `10db already saved an app command and a teardown for ${project.name}'s copies, and the only thing missing is a sign-in that works in a copy. Don't repeat the app, teardown, app sequence: start the saved app once if your login needs it, write and run the copy dev login below, then hand over the saved commands unchanged as appCommand and teardownCommand and your login as copyDevLoginCommand. 10db starts the app itself and checks the sign-in before it saves anything. The saved app command:\n${project.copyAppCommand}\nThe saved teardown:\n${project.copyTeardownCommand ?? ''}`,
+      );
+    // Read before anything else: the saved command is the first thing to try, whatever the failure was.
+    else
+      paragraphs.splice(
+        1,
+        0,
+        `10db already saved an app command for ${project.name}'s copies. Before anything below, run it exactly as it is and let it take the time it needs: it may build a database, which takes minutes. If it brings the app up, keep it and its teardown unchanged: run the teardown and it again as below, and hand them over as they are. Change it only for a failure it shows, and say what you changed and why in your last message.\n${project.copyAppCommand}`,
+      );
+  }
   if (project.devLoginCommand !== null) {
     const copyLogin = project.copyDevLoginCommand;
     paragraphs.push(
