@@ -110,7 +110,7 @@ export function failedRepoCheck(testLog: string, flags: readonly string[] = []):
   const pnpm = join(checkout, 'bin/pnpm');
   writeFileSync(
     pnpm,
-    `#!/bin/sh\ncase "$1 $2 $3 $4" in\n  "exec vitest run "*|"exec vp run repo-tests") /bin/cat '${join(checkout, 'test-output.txt')}'; exit 1 ;;\nesac\n`,
+    `#!/bin/sh\ncase "$1 $2 $3 $4" in\n  "exec vitest run "*|"exec vp run repo-tests") printf '$ vitest run tests/repo/\\n'; /bin/cat '${join(checkout, 'test-output.txt')}'; printf '\\n---\\nvp run: 0/1 cache hit (0%%%%), 0/1 successful.\\n'; exit 1 ;;\nesac\n`,
   );
   chmodSync(pnpm, 0o755);
   const result = spawnSync(

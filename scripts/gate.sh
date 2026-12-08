@@ -20,6 +20,9 @@ cd "$(dirname "$0")/.."
 # Logs from an earlier run would otherwise sit beside this run's, and a skipped step leaves none.
 rm -rf .gate
 mkdir -p .gate
+# The cached `vp run` tasks key on this (scripts/tree-key.mjs); one that cannot be made never matches.
+TENDB_TREE_KEY=$(node scripts/tree-key.mjs 2> /dev/null || date +%s-$$)
+export TENDB_TREE_KEY
 
 ALL_STEPS=(format lint typecheck test build e2e drift knip rust)
 read -r -a steps <<< "${GATE_STEPS:-${ALL_STEPS[*]}}"

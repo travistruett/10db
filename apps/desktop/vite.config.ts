@@ -39,7 +39,10 @@ const factoryConnectionInDev = (dataDir: string | undefined): Plugin => ({
 const e2ePreviewConnection: Plugin = {
   name: 'tendb-e2e-preview-connection',
   configurePreviewServer(server) {
-    const route = previewConnectionRoute(process.env);
+    const route = previewConnectionRoute(
+      process.env,
+      `localhost:${String(server.config.preview.port)}`,
+    );
     if (route !== null) server.middlewares.use(route);
   },
 };

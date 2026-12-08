@@ -523,9 +523,23 @@ function runFull(reason) {
   process.exit(result.status ?? 1);
 }
 
+/**
+ * Gives the cached `vp run` tasks the key of what else decides a result (scripts/tree-key.mjs: the index,
+ * modes and links). A key that cannot be made is a fresh one, so nothing matches.
+ */
+function exportTreeKey() {
+  const made = spawnSync(process.execPath, [join(root, 'scripts/tree-key.mjs')], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+  const key = made.status === 0 ? made.stdout.trim() : '';
+  process.env['TENDB_TREE_KEY'] = key === '' ? `unkeyed-${String(Date.now())}` : key;
+}
+
 async function main() {
   const argv = process.argv.slice(2);
   const planOnly = argv.includes('--plan');
+  if (!planOnly) exportTreeKey();
   const precheck = argv.includes('--precheck');
   const dash = argv.indexOf('--');
   const packages = workspacePackages(root);

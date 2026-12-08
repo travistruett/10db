@@ -11,7 +11,7 @@
   "scripts": {
     "format": "vp fmt",
     "format:check": "vp fmt --check",
-    "lint": "vp run check",
+    "lint": "TENDB_TREE_KEY=$(node scripts/tree-key.mjs) vp run check",
     "typecheck": "tsc --noEmit --checkers 2 -p tsconfig.json && pnpm -r --workspace-concurrency=1 run typecheck",
     "test": "vitest run",
     "build": "pnpm -r --if-present run build",

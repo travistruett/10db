@@ -103,6 +103,10 @@ const CARGO_SETTINGS: readonly Setting[] = [
     variable: CoreBudgetVariable.RustTest,
     pattern: /\bRUST_TEST_THREADS\s*=\s*(?:\{\s*value\s*=\s*)?["']?(\d+)/g,
   },
+  {
+    variable: CoreBudgetVariable.Rayon,
+    pattern: /\bRAYON_NUM_THREADS\s*=\s*(?:\{\s*value\s*=\s*)?["']?(\d+)/g,
+  },
 ];
 
 const VITEST_FILE =
