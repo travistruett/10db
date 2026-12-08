@@ -133,17 +133,21 @@ export function createProjectFileProposer(deps: ProjectFileProposalDeps): {
   return {
     async propose(project, signal) {
       if (project.delivery !== Delivery.PullRequest || tried.has(project.id)) return;
-      tried.add(project.id);
       const repo = project.repoPath;
+      const base = project.baseBranch;
       try {
+        // A checkout that has never fetched origin's base has nothing to propose on, and often no origin
+        // at all: asking for its push URL would raise a trust card for a push nobody asked for. It is
+        // looked at again at the next sweep.
+        const known = await deps.git.remoteTrackingCommit(repo, base);
+        if (known === null) return;
+        tried.add(project.id);
         if ((await deps.git.keptNote(repo, PROPOSED_REF)) !== null) return;
         const slug = githubRepoOf(await deps.git.pinnedPushUrl(repo));
         if (slug === null) return;
-        const base = project.baseBranch;
         // Most projects name none of the targets, so origin's base as last fetched is read before it is
         // fetched again.
-        const known = await deps.git.remoteTrackingCommit(repo, base);
-        if (known !== null && (await proposalAt(deps.git, repo, known)) === null) return;
+        if ((await proposalAt(deps.git, repo, known)) === null) return;
         await deps.git.fetch(repo, base, call(signal, deps.limits.networkTimeoutMs));
         const parent = await deps.git.remoteTrackingCommit(repo, base);
         if (parent === null) return;
