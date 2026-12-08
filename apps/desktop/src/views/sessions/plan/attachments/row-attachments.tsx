@@ -1,13 +1,17 @@
-import type { ShapeAttachmentDto, ShapeId, ShapeProposalDto } from '@10db/contracts';
+import type { ProjectId, ShapeAttachmentDto, ShapeId, ShapeProposalDto } from '@10db/contracts';
 import { Anchor, Button, Loader, Group, Menu, Stack, Text } from '@mantine/core';
 import { IconCheck, IconChevronDown } from '@tabler/icons-react';
+import { Link } from '@tanstack/react-router';
 import { createContext, use, useState } from 'react';
+import { useProjects } from '../../../../daemon/queries';
 import {
   useApproveAttachment,
   useFigmaPress,
   useOpenFigmaFrame,
 } from '../../../../daemon/shape-queries';
+import { figmaNeedsConnect, useFigmaSignIns } from '../../../../daemon/sign-in-queries';
 import { useRemoteHost } from '../../../../hosts/remote-host';
+import { SettingsSectionKey } from '../../../settings/sections';
 import { AttachmentView } from './attachment-view';
 
 // Shape spec §10.3: an opened row shows what the session attached to it, each rendered inert. The
@@ -16,11 +20,14 @@ import { AttachmentView } from './attachment-view';
 /** The plan's attachments, and the plan they belong to (an approval is written against it). */
 export const AttachmentsContext = createContext<{
   readonly shapeId: ShapeId | null;
+  /** The plan's project, whose account says whether a mock-up can go to Figma. */
+  readonly projectId: ProjectId | null;
   readonly attachments: readonly ShapeAttachmentDto[];
   /** Puts words in the session's composer draft and focuses it; nothing is sent. */
   readonly onAskForChanges: (text: string) => void;
 }>({
   shapeId: null,
+  projectId: null,
   attachments: [],
   onAskForChanges: () => undefined,
 });
@@ -156,9 +163,14 @@ function AttachmentVersions({
             <Stack key={a.id} gap={4} mt={6}>
               <VersionLabel attachment={a} label={`Version ${String(versions.indexOf(a) + 1)}`} />
               <AttachmentView attachment={a.attachment} title={title} />
-              {a.approved && actionable(a) ? (
+              {actionable(a) ? (
                 <Group>
-                  <ApproveButton shapeId={shapeId} attachment={a} title={title} />
+                  <ApproveButton
+                    shapeId={shapeId}
+                    attachment={a}
+                    title={title}
+                    version={versions.indexOf(a) + 1}
+                  />
                 </Group>
               ) : null}
             </Stack>
@@ -236,9 +248,34 @@ function MockupActions({
   );
 }
 
+/** In place of what needs Figma, when the project's account has to connect it: why, and where to. */
+function FigmaNotConnected() {
+  return (
+    <Text size="xs" c="dimmed">
+      Figma isn't connected to this project's account{' · '}
+      <Anchor
+        size="xs"
+        underline="always"
+        renderRoot={(props) => (
+          <Link
+            {...props}
+            to="/settings/$section"
+            params={{ section: SettingsSectionKey.Integrations }}
+            search={{ focus: 'figma' }}
+          />
+        )}
+      >
+        Connect Figma
+      </Anchor>
+    </Text>
+  );
+}
+
 /**
  * A mock-up's trip to Figma: one button to send it, then once linked one menu, so the row stays one line. The
- * menu follows the frame link, brings the frame back as a new version, or sends the mock-up again.
+ * menu follows the frame link, brings the frame back as a new version, or sends the mock-up again. An account
+ * that has to connect Figma gets that line instead, and keeps only the link to a frame already made, which
+ * opens in the browser without it.
  */
 function FigmaButtons({
   shapeId,
@@ -253,6 +290,11 @@ function FigmaButtons({
   const open = useOpenFigmaFrame(shapeId);
   // The daemon opens the frame with the host's own browser, so a window showing another Mac names it.
   const host = useRemoteHost();
+  const { projectId } = use(AttachmentsContext);
+  const accountId = useProjects().data?.find((p) => p.id === projectId)?.accountId;
+  const signIn = useFigmaSignIns().data?.rows.find((r) => r.accountId === accountId);
+  // Until the account's row is read, the buttons stand: a press then says what the agent found.
+  const needsConnect = signIn !== undefined && figmaNeedsConnect(signIn);
   const send = (): void => {
     press.mutate({ attachmentId: attachment.id, action: 'open' });
   };
@@ -278,6 +320,7 @@ function FigmaButtons({
       </Group>
     );
   const linked = (attachment.figma?.fileUrl ?? null) !== null;
+  if (needsConnect && !linked) return <FigmaNotConnected />;
   // A project's first send is one plain button; once the project has a Figma file, every mock-up has one
   // Figma menu, which also offers a new file in case the stored one was lost.
   if (!linked && attachment.figma?.fileStored !== true)
@@ -311,29 +354,36 @@ function FigmaButtons({
         </Menu.Target>
         <Menu.Dropdown>
           {linked ? (
+            <Menu.Item
+              onClick={() => {
+                open.mutate(attachment.id);
+              }}
+            >
+              {host === null ? 'Open Frame in Figma' : `Open Frame in Figma on ${host.name}`}
+            </Menu.Item>
+          ) : null}
+          {needsConnect ? null : (
             <>
-              <Menu.Item
-                onClick={() => {
-                  open.mutate(attachment.id);
-                }}
-              >
-                {host === null ? 'Open Frame in Figma' : `Open Frame in Figma on ${host.name}`}
-              </Menu.Item>
-              <Menu.Item
-                onClick={() => {
-                  press.mutate({ attachmentId: attachment.id, action: 'bring-back' });
-                }}
-              >
-                Bring Back from Figma
-              </Menu.Item>
-              <Menu.Item onClick={send}>Send Again to Figma</Menu.Item>
+              {linked ? (
+                <>
+                  <Menu.Item
+                    onClick={() => {
+                      press.mutate({ attachmentId: attachment.id, action: 'bring-back' });
+                    }}
+                  >
+                    Bring Back from Figma
+                  </Menu.Item>
+                  <Menu.Item onClick={send}>Send Again to Figma</Menu.Item>
+                </>
+              ) : (
+                <Menu.Item onClick={send}>Open in Figma</Menu.Item>
+              )}
+              <Menu.Item onClick={sendToNewFile}>Send to a New Figma File</Menu.Item>
             </>
-          ) : (
-            <Menu.Item onClick={send}>Open in Figma</Menu.Item>
           )}
-          <Menu.Item onClick={sendToNewFile}>Send to a New Figma File</Menu.Item>
         </Menu.Dropdown>
       </Menu>
+      {needsConnect ? <FigmaNotConnected /> : null}
       {error}
     </>
   );
@@ -344,10 +394,13 @@ function ApproveButton({
   shapeId,
   attachment,
   title,
+  version,
 }: {
   readonly shapeId: ShapeId;
   readonly attachment: ShapeAttachmentDto;
   readonly title: string;
+  /** An earlier version's number, which its Approve is named by: the newest has one of its own. */
+  readonly version?: number;
 }) {
   const approve = useApproveAttachment(shapeId);
   if (attachment.approved)
@@ -370,7 +423,11 @@ function ApproveButton({
       variant="light"
       size="xs"
       loading={approve.isPending}
-      aria-label={`Approve mock-up: ${title}`}
+      aria-label={
+        version === undefined
+          ? `Approve mock-up: ${title}`
+          : `Approve version ${String(version)} of mock-up: ${title}`
+      }
       onClick={() => {
         approve.mutate({ attachmentId: attachment.id, approved: true });
       }}

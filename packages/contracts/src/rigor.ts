@@ -93,6 +93,15 @@ export function explainEffectiveRigor(input: {
   return { source: EffectiveRigorSource.Default, reason: null };
 }
 
+/** The keys of the seeded kinds that mark work as risky to get wrong. */
+export const RiskKindKey = {
+  Security: 'security',
+  Auth: 'auth',
+  Migration: 'migration',
+  Dependency: 'dependency',
+} as const;
+export type RiskKindKey = ValueOf<typeof RiskKindKey>;
+
 /** Who gave a task one of its kinds: the builder (which pins it), an agent, the rules or the judge. */
 export const TaskKindSource = {
   Builder: 'builder',

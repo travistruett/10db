@@ -47,6 +47,8 @@ export const HumanTouchDayDto = z.object({
   watchpoint: z.int().nonnegative(),
   /** Every card raised that day: the sum of the kinds above. */
   cards: z.int().nonnegative(),
+  /** Questions 10db answered from a recorded decision that day: they needed nobody, so no other count has them. */
+  fromRecords: z.int().nonnegative().default(0),
   /** Tasks with a session running at some point of the day. */
   tasksRan: z.int().nonnegative(),
   /** `cards` over `tasksRan`; null when no task ran. */

@@ -86,6 +86,8 @@ export interface GeneralValues {
   readonly autoStart: boolean;
   /** Tasks a day Auto-start may start. */
   readonly autoStartPerDay: number | '';
+  /** Whether a run's repeat question gets the builder's earlier answer. */
+  readonly answerFromRecords: boolean;
   readonly handoffPct: number | '';
   readonly nudgePct: number | '';
   readonly humanWaitMinutes: number | '';
@@ -196,6 +198,7 @@ export function generalValues(project: ProjectDto): GeneralValues {
     maxLanes: project.maxLanes,
     autoStart: project.autoStart,
     autoStartPerDay: project.autoStartPerDay,
+    answerFromRecords: project.answerFromRecords,
     handoffPct: project.handoffPct,
     nudgePct: project.nudgePct,
     humanWaitMinutes: project.humanWaitMinutes,
@@ -390,6 +393,8 @@ export function checkGeneral(
   if (values.maxLanes !== '' && values.maxLanes !== project.maxLanes)
     patch.maxLanes = values.maxLanes;
   if (values.autoStart !== project.autoStart) patch.autoStart = values.autoStart;
+  if (values.answerFromRecords !== project.answerFromRecords)
+    patch.answerFromRecords = values.answerFromRecords;
   if (values.autoStartPerDay !== '' && values.autoStartPerDay !== project.autoStartPerDay)
     patch.autoStartPerDay = values.autoStartPerDay;
   if (values.handoffPct !== '' && values.handoffPct !== project.handoffPct)

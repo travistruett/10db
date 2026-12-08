@@ -83,6 +83,13 @@
   carries `repoMcpHash` of `.mcp.json` and the hosts file at the project's own checkout, never a worktree's). Each goes through `resolveStaleCards`.
 - A card that says where its fix is made carries `detail.opens` (`CARD_OPENS`, a `CardOpens`: a Settings section or a
   path on this Mac); the desktop draws it as a link beside the answers (`views/inbox/card-opens-link.tsx`).
+- `answered-from-record.ts` answers a lane's `ask_human` with the builder's own answer to the same question, when
+  the project's `answerFromRecords` is on
+  (`decisions/2026-12-07-a-repeat-lane-question-is-answered-from-the-builders-decision.md`). Only that lane branch
+  calls it, so 10db's own cards never answer themselves. A doubt asks: do not loosen the key, the risky ground (a
+  risk kind on the task, or what implies one among its areas and its run's active claims) or the word list
+  without a new decision. The card it writes is decided by a rule in `detail` too, and carries
+  `detail.answeredFrom`, which the human-touch counts and the Linear reporter read.
 - `read-request.ts` (`createReadRequest`, behind the MCP tool `request_read`) is how a session asks to read a folder
   outside its copy without a Read tool (a Codex session reads with commands, whose refusals raise no card;
   `decisions/2026-11-30-a-session-asks-to-read-a-folder-through-request-read.md`). It judges the path as a tree read
