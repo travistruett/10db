@@ -213,7 +213,9 @@ describe('the pull request watch', () => {
     expect(card.body).toContain('reopen a task to run it again, or close it');
     expect(card.body).toContain('reopen the pull request on GitHub and merge it');
     expect(card.body).toContain("10db doesn't follow a reopened pull request");
-    expect(card.body).toContain('keeps the local branch 10db/Alpha until you answer');
+    expect(card.body).toContain(
+      'keeps the branch 10db/Alpha, in your repository and on GitHub, until you answer',
+    );
     expect(card.body).not.toContain('new batch');
     expect(card.options.map((o) => o.label)).toEqual(['Delete Branch', 'Keep']);
     expect(card.detail).toEqual({

@@ -44,7 +44,13 @@ import {
   type RepoSurvey,
 } from './inspect';
 import { comparablePath, entryAt, existsAsEntry, foldedName, sameEntry } from './path-entries';
-import { gitNetwork, type NetworkCall, type NetworkRun } from './network';
+import {
+  gitNetwork,
+  GitNetworkError,
+  GitNetworkFailure,
+  type NetworkCall,
+  type NetworkRun,
+} from './network';
 import { localRemotePath, parseRemoteUrl } from './remote-url';
 import { parseGrepOutput, type GrepMatch } from './grep-output';
 import { GitError, runGit, runGitCapped, type RunOptions } from './run';
@@ -90,6 +96,17 @@ export const UNLISTED_WORKTREE = 'git lists no worktree there';
  * own, so the status reads leave it untracked and unlisted rather than call the copy changed.
  */
 export const COPY_RUN_FOLDER_PREFIX = '.tendb-run-';
+
+/** What `deletePushedBranch` found on origin. */
+export const PushedBranchDeletion = {
+  /** Origin's branch was at the expected commit, and the branch is gone from it now. */
+  Deleted: 'deleted',
+  /** Origin no longer has the branch. */
+  Gone: 'gone',
+  /** Origin's branch is somewhere other than the expected commit, so it stays. */
+  Moved: 'moved',
+} as const;
+export type PushedBranchDeletion = (typeof PushedBranchDeletion)[keyof typeof PushedBranchDeletion];
 
 const isCopyRunState = (code: string, path: string): boolean =>
   code === '??' && path.startsWith(COPY_RUN_FOLDER_PREFIX);
@@ -1252,6 +1269,27 @@ export interface Git extends ChatGit {
   ): Promise<boolean>;
   /** The commit `refs/remotes/origin/<branch>` is at; null when there is no such ref. */
   trackingTip(repo: string, branch: string): Promise<string | null>;
+  /**
+   * Deletes `branch` from origin's pinned push URL only while origin's tip is still `expected` (a
+   * lease, so nobody else's commits are lost), then drops `refs/remotes/origin/<branch>` if it is
+   * still at `expected`, whatever origin held. `expected` must come from somewhere a fetch can't
+   * move, never from that remote-tracking ref. Throws a GitNetworkError when origin can't be asked.
+   */
+  deletePushedBranch(
+    repo: string,
+    branch: string,
+    expected: string,
+    net: NetworkCall,
+  ): Promise<PushedBranchDeletion>;
+  /**
+   * The branches whose names start with `prefix` at origin's pinned push URL, each with its tip.
+   * Asks only. Throws a GitNetworkError when origin can't be asked.
+   */
+  originBranchTips(
+    repo: string,
+    prefix: string,
+    net: NetworkCall,
+  ): Promise<ReadonlyMap<string, string>>;
   /**
    * The other refs that hold commit `sha` in their history, as `heads/<name>` and `origin/<name>`,
    * sorted: every local branch and remote-tracking ref except local branch `branch`, its own
@@ -3959,6 +3997,32 @@ export function createGit(opts: GitOptions = {}): Git {
     return run.output.split('\n').some((line) => line.trim().endsWith(`\t${ref}`));
   }
 
+  /** The branches at origin's pinned push URL matching `pattern` and `keep`, each with its tip. */
+  async function headsAtPushUrl(
+    c: Pinned,
+    network: { config: string[]; env: Record<string, string> },
+    pattern: string,
+    net: NetworkCall,
+    keep: (name: string) => boolean,
+  ): Promise<Map<string, string>> {
+    const url = await pinnedUrl(c, 'push');
+    const run = await gitNetwork(
+      c.real,
+      network.config,
+      ['ls-remote', '--heads', '--', url, pattern],
+      net,
+      { bin, env: { ...c.env, ...network.env } },
+    );
+    const heads = new Map<string, string>();
+    // Each answer line is `<sha>\t<ref>`; the pattern may match other refs, so `keep` checks the name.
+    for (const line of run.output.split('\n')) {
+      const [sha = '', ref = ''] = line.trim().split('\t');
+      const name = ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : null;
+      if (name !== null && OBJECT_ID.test(sha) && keep(name)) heads.set(name, sha);
+    }
+    return heads;
+  }
+
   async function mergeIntoBranch(input: MergeIntoBranchInput): Promise<BranchMerge> {
     // Inside the checkout's lock, so no commit of the daemon's moves the branch meanwhile.
     return withRepoLock(realpathSync(input.repo), async () => {
@@ -5982,6 +6046,55 @@ export function createGit(opts: GitOptions = {}): Git {
     },
     async trackingTip(repo, branch) {
       return revParse(await pinned(repo), `refs/remotes/origin/${branch}`);
+    },
+    async originBranchTips(repo, prefix, net) {
+      const c = await pinned(repo);
+      return headsAtPushUrl(c, await networkConfig(c, net), `refs/heads/${prefix}*`, net, (name) =>
+        name.startsWith(prefix),
+      );
+    },
+    async deletePushedBranch(repo, branch, expected, net) {
+      if (!OBJECT_ID.test(expected)) throw new InvalidError(`${expected} is not a commit id`);
+      const c = await pinned(repo);
+      const network = await networkConfig(c, net);
+      const url = await pinnedUrl(c, 'push');
+      const ref = `refs/heads/${branch}`;
+      const options = { bin, env: { ...c.env, ...network.env } };
+      const tip = (await headsAtPushUrl(c, network, ref, net, (name) => name === branch)).get(
+        branch,
+      );
+      let result: PushedBranchDeletion = PushedBranchDeletion.Gone;
+      if (tip !== undefined && tip !== expected) result = PushedBranchDeletion.Moved;
+      else if (tip !== undefined) {
+        try {
+          await gitNetwork(
+            c.real,
+            network.config,
+            [
+              'push',
+              '--recurse-submodules=no',
+              `--force-with-lease=${ref}:${expected}`,
+              '--',
+              url,
+              `:${ref}`,
+            ],
+            net,
+            options,
+          );
+          result = PushedBranchDeletion.Deleted;
+        } catch (error) {
+          // The branch moved between the look and the push: someone else's commits are there.
+          if (!(error instanceof GitNetworkError) || error.kind !== GitNetworkFailure.Rejected)
+            throw error;
+          result = PushedBranchDeletion.Moved;
+        }
+      }
+      try {
+        await git(c, ['update-ref', '-d', `refs/remotes/origin/${branch}`, expected]);
+      } catch (error) {
+        if (!(error instanceof GitError)) throw error;
+      }
+      return result;
     },
     async refsHolding(repo, sha, branch) {
       return (await otherRefs(await pinned(repo), branch, sha)).map((ref) =>

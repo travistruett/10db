@@ -186,7 +186,7 @@ export async function putBackKeptWork(
     insertSystemNotice(
       ctx,
       taskId,
-      `Put back its saved UI Workbench work: ${count(applied.length)}.${stillSaved}`,
+      `Put back its saved work: ${count(applied.length)}.${stillSaved}`,
     );
   });
   await keepPutBackWork(deps, taskId, applied);

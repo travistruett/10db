@@ -45,7 +45,7 @@
 - `passCheckout` (`pass-copy.ts`) is a pass's copy once its batch has a worktree, else the project's checkout; `pass/AGENTS.md` says which calls use it.
 - Generated paths: `generatedFor` (`worktree-generated.ts`) is every base merge's `resolve.generated`, 10db's own directories plus the project's `generatedPaths`, regenerated in the gate sandbox (`decisions/2026-12-01-a-project-declares-its-generated-paths.md`).
 - `folderOwners` is the one answer to whose a changed Your-folder file is (the run holding its `owningClaim`).
-- A fully cancelled batch keeps its work unshipped (`keepCancelledWork`); restarting the task joins it (`cancelled-kept.ts`).
+- A fully cancelled batch keeps its work unshipped (`keepCancelledWork`); restarting the task joins it (`cancelled-kept.ts`). Not restarted by the next cleanup sweep, it is parked (`cancelled-park.ts`): the work is recorded as its open tasks' saved work before the batch is abandoned, and their next start puts it back (`decisions/2026-12-07-a-cancelled-runs-work-is-saved-with-its-task-and-its-copy-given-up.md`).
 - `compose-stack-removal.ts`: `decisions/2026-12-02-a-finished-task-removes-the-compose-projects-its-lanes-started.md`.
 - `copy-stack-park.ts`: a path that fails a copy's check stops its containers; one running there again starts them (`decisions/2026-12-07-a-failed-copys-containers-are-stopped-until-its-work-goes-on.md`).
 - `conflict-resolve.ts`: `decisions/2026-12-04-a-lane-resolves-a-pull-requests-conflict-before-any-card.md`; `conflict-resolve-end.ts` also `decisions/2026-12-07-a-force-push-past-a-failed-resolve-step-is-followed.md`.
@@ -66,3 +66,18 @@
   `decisions/2026-12-06-a-failing-teardown-can-be-skipped-and-one-teardown-runs-at-a-time.md`.
 - A pull request held for a required check no workflow reports gets one `required-check-missing` notice naming the contexts, and a CI fix logs the failed jobs behind an aggregate required check (`required-check-missing.ts`, `withRunFailures` in `ci-fix.ts`): `decisions/2026-12-06-a-required-check-no-workflow-reports-is-a-notice-naming-it.md`.
 - `copy-edits.ts`: at ship, a batch's own copy (`ship.ts`, `copy-landing.ts`) copies its uncommitted files to `~/.10db/kept/ship-<batch>/`, checks each copy, logs and posts the folder first, then puts every file back through `Git.restoreAllFiles`, all or none. A folder entry, a bad copy or a file changed after its copy fails `dirty_checkout` with nothing put back, the card naming the folder. Your folder is never set aside (`decisions/2026-12-07-a-set-aside-keeps-its-tasks-saved-work.md`).
+- `finished-work-sweep.ts` runs from the pull request watch's `afterRound`, six-hourly at most: it parks
+  cancelled batches, abandons dropped batches, retries finished batches' worktree removals, queues the lane-branch sweep and deletes
+  pushed 10db branches whose pull request merged or closed (`pushed-branches.ts`: only while origin's tip
+  is the head GitHub reports the pull request merged or closed at, never the remote-tracking ref, which
+  any fetch moves; never one an unended batch uses as its branch or base, a pass's only once it settled;
+  never one whose batch an open card names (`carded-batches.ts`) or whose `pr-closed` card was answered
+  Keep, since that card says the pull request can be reopened on GitHub). `cleanup-report.ts` counts each removal it makes (a folder's size by `du` before it goes)
+  in app setting `cleanup.report`, read by `GET /settings/cleanup` (Settings › Capacity › Cleanup).
+  Start-up recovery's removals are counted too, without their size, and so are the database backups an
+  install pruned (`countPrunedBackups` reads the list `install-app.sh` leaves in
+  `<data dir>/self-update/pruned-backups`); local branches are not. The first sweep to finish looking is
+  the one-time sweep on update, and the report keeps what it removed apart (`firstSweep`): a sweep reads
+  `inFirstSweep` once and passes it to each removal it queues, which is counted after the look. It never calls
+  `sweepWorktrees`, which on a running daemon could take a scratch worktree in use for an orphan
+  (`decisions/2026-12-07-a-batch-whose-tasks-are-all-closed-is-abandoned.md`).

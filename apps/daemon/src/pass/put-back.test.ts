@@ -103,7 +103,7 @@ describe('putBackKeptWork', () => {
     // The work is in the folder now; its ref stays until it lands.
     expect(getTaskKeptWork(w.h.store.db, w.settings.id)).toBeNull();
     expect(w.git$('for-each-ref', keptRef(w.settings.id))).not.toBe('');
-    expect(lastNotice()).toBe('Put back its saved UI Workbench work: 3 files.');
+    expect(lastNotice()).toBe('Put back its saved work: 3 files.');
 
     // The daemon died before the write that ends the put-back.
     w.h.state.write((ctx) => {

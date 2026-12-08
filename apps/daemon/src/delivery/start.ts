@@ -324,8 +324,28 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         for (const task of tasks) joining.delete(task.id);
         // A fresh start writes the runs itself and takes the marks then.
         if (outcome !== JoinOutcome.StartFresh) forgetOwn(tasks.map((t) => t.id));
+        restoreKeptNotice(batch);
       }
       if (outcome === JoinOutcome.StartFresh) startFresh(batch, tasks);
+    });
+  }
+
+  /**
+   * Puts back the kept-work notice a start took off `planned` for its join, when the join ended with
+   * the batch still open and holding only cancelled runs. A join that adds no run leaves the copy as
+   * the notice describes it, and the notice is what lets the next start join the batch and the cleanup
+   * sweep park it.
+   */
+  function restoreKeptNotice(planned: BatchDto): void {
+    const notice = planned.notices.find((n) => n.key === NOTICE_KEY.cancelledKept);
+    if (notice === undefined) return;
+    ctx.state.write((w) => {
+      const now = getBatch(w.tx, planned.id);
+      // A notice written since then is the newer word on what the copy holds.
+      if (now.state !== BatchState.Open || now.notices.some((n) => n.key === notice.key)) return;
+      const runs = listWorkstreams(w.tx, { batchId: planned.id });
+      if (runs.every((run) => run.state === WorkstreamState.Cancelled))
+        setBatchNotice(w, planned.id, notice);
     });
   }
 
@@ -1311,6 +1331,12 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     };
     // A function, so the checks after an await are not narrowed away by the one before it.
     const stopped = (): boolean => signal.aborted;
+    // The runs go on from what the cancelled ones left, so a kept-work notice written since the start
+    // took it off (another join of the batch added no run) has done its work.
+    const addRuns = (w: WriteContext): void => {
+      clearBatchNotice(w, batchId, NOTICE_KEY.cancelledKept);
+      for (const [taskId, plan] of plans) insertRun(w, taskId, plan, batchId, own(taskId), true);
+    };
     if (stopped()) {
       refuse(startCards.joinInterrupted(batch));
       return JoinOutcome.Done;
@@ -1343,10 +1369,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         return JoinOutcome.Done;
       }
       if (reopening) {
-        const opened = await reopenWhenWhole(ctx, batchId, 'a fix task joined', signal, (w) => {
-          for (const [taskId, plan] of plans)
-            insertRun(w, taskId, plan, batchId, own(taskId), true);
-        });
+        const opened = await reopenWhenWhole(ctx, batchId, 'a fix task joined', signal, addRuns);
         if (opened) resolveStartCards(db, ctx.inbox, project.id, plans.keys());
         else
           refuse(
@@ -1369,7 +1392,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
           if (goal) throw new GoalJoinStaleError();
           throw new ConflictError(`Batch "${now.title}" is ${now.state.toLowerCase()} now`);
         }
-        for (const [taskId, plan] of plans) insertRun(w, taskId, plan, batchId, own(taskId), true);
+        addRuns(w);
       });
       resolveStartCards(db, ctx.inbox, project.id, plans.keys());
       ctx.onWorkQueued();

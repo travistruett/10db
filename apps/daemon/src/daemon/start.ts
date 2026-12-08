@@ -316,6 +316,8 @@ import {
   settleLeftOutByReviewCards,
   runSecondReviews,
   closeGoneMergedWorktreeCards,
+  countPrunedBackups,
+  createFinishedWorkSweep,
   createHandMadeFolderLook,
   removeMergedBranches,
   resolvePnpm,
@@ -3750,6 +3752,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   outageBreaker.restore();
   // A move back that came due reads the pauses.
   moveBack.restore();
+  // Where the install scripts and the daemon leave each other files.
+  const selfUpdateDir = join(opts.dataDir, 'self-update');
+  // The backups the install that started this daemon pruned are part of what cleanup removed. A list
+  // that can't be counted is tried at the next start.
+  try {
+    countPrunedBackups(delivery, selfUpdateDir);
+  } catch (error) {
+    logger.warn({ err: error }, 'pruned backups not counted');
+  }
   await recoverBatches({
     folderHold,
     state,
@@ -3974,6 +3985,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   passCloses.resume();
   // Outside the delivery job queues: a slow or offline gh never holds a cut or a ship.
   const lookAtHandMadeFolders = createHandMadeFolderLook(delivery);
+  const sweepFinishedWork = createFinishedWorkSweep(delivery, {
+    abandon: (id, reason) => shipper.abandon(id, reason),
+  });
   const prWatch = createPrWatch({
     ctx: delivery,
     clock,
@@ -3991,10 +4005,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     ...(opts.prWatchIntervalMs ? { intervalMs: opts.prWatchIntervalMs } : {}),
     budget: githubBudget,
     // A merged pull request's local branch goes in the round that reads the merge. Then, now and
-    // then, with `monitors`, the builder's hand-made worktrees whose pull request merged are offered
-    // for removal: that look reads every process's working directory.
+    // then, what finished and dropped work left is cleared, and, with `monitors`, the builder's
+    // hand-made worktrees whose pull request merged are offered for removal: that look reads every
+    // process's working directory.
     afterRound: async (signal) => {
       await removeMergedBranches(delivery, signal);
+      // A sweep that fails is tried at the next round, and never holds the look below.
+      await sweepFinishedWork(signal).catch((error: unknown) => {
+        logger.warn({ err: error }, 'finished work not swept');
+      });
       if (opts.monitors === true) await lookAtHandMadeFolders(signal);
     },
   });
@@ -4735,7 +4754,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         ? null
         : createScriptInstaller({
             releaseDir: build.releaseDir,
-            workDir: join(opts.dataDir, 'self-update'),
+            workDir: selfUpdateDir,
             dataDir: opts.dataDir,
             gh: ghBin,
             env: () => delivery.networkEnv(),

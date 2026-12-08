@@ -3537,6 +3537,7 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): YourWatchpoints => YourWatchpoints.parse(value)),
       (c) => c.json(deps.services.setYourWatchpoints(c.req.valid('json'))),
     )
+    .get('/settings/cleanup', (c) => c.json(deps.services.cleanupReport()))
     .get('/settings/agent-skill', (c) => c.json(deps.services.agentSkill()))
     .put(
       '/settings/agent-skill',
