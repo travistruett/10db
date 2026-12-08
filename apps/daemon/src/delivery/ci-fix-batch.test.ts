@@ -35,6 +35,7 @@ import {
 import { createTempClone, isolatedGitEnv } from '../../test/fixtures';
 import { GhError, PrState } from '../github';
 import { createInboxService, type InboxService } from '../inbox';
+import { CI_LOGS_IN_COPY, stageCiLogs, stagedCiLogsDir } from './ci-fix-logs';
 import { createGuardrailHoldAnswers, guardrailHoldCardKey } from './guardrail-hold-card';
 import { silentLogger } from '../log';
 import { systemProcesses } from '../recovery';
@@ -334,6 +335,25 @@ describe('cutting a fix batch', () => {
       queued?.id,
     ]);
     expect(gitIn(pathOf(getBatch(h.store.db, fix.id)), 'branch', '--show-current')).toBe(branch);
+  });
+
+  it('keeps its staged logs through a startup, which removes those of a finished or gone batch', async () => {
+    const { batch: root, head } = await shipped(h);
+    const { fix } = fixBatchOf(root, head);
+    const staged = (id: BatchDto['id']) => stagedCiLogsDir(realpathSync(h.worktreeRoot), id);
+    const gone = mintId('Batch');
+    for (const id of [root.id, gone, fix.id])
+      stageCiLogs(staged(id), [{ name: 'build.log', text: 'boom\n' }]);
+
+    await recover();
+    await h.jobs.idle();
+
+    expect(existsSync(staged(root.id))).toBe(false);
+    expect(existsSync(staged(gone))).toBe(false);
+    // The cut made again carried them into the copy.
+    expect(existsSync(staged(fix.id))).toBe(true);
+    const copy = pathOf(getBatch(h.store.db, fix.id));
+    expect(readFileSync(join(copy, CI_LOGS_IN_COPY, 'build.log'), 'utf8')).toBe('boom\n');
   });
 
   it('stops fixing, and offers no plain start of its task, when startup cannot cut it again', async () => {
