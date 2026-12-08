@@ -663,6 +663,8 @@ export const ProjectInput = z
     autoStart: z.boolean().default(false),
     /** The most tasks Auto-start starts in a day. */
     autoStartPerDay: z.int().min(1).default(AUTO_START_PER_DAY_DEFAULT),
+    /** A run's question the builder already answered is answered with that answer, with no card to wait on. */
+    answerFromRecords: z.boolean().default(false),
     /** How finished work leaves the machine: on the checked-out branch, or as a batch's pull request. */
     delivery: z.enum(Delivery).default(Delivery.Local),
     /** The branch on `origin` a batch is cut from and its pull request targets. */
@@ -908,6 +910,8 @@ export const ProjectDto = z.object({
   /** A daemon without the lane pull answers neither, which reads as off. */
   autoStart: z.boolean().default(false),
   autoStartPerDay: z.int().default(AUTO_START_PER_DAY_DEFAULT),
+  /** A daemon that can't answer from records says nothing, which reads as off. */
+  answerFromRecords: z.boolean().default(false),
   delivery: z.enum(Delivery),
   baseBranch: z.string(),
   landing: z.enum(ProjectLanding),
@@ -1041,6 +1045,7 @@ export const ProjectPatch = z
     /** Off stops new pulls; running work is left alone. */
     autoStart: z.boolean(),
     autoStartPerDay: z.int().min(1),
+    answerFromRecords: z.boolean(),
     delivery: z.enum(Delivery),
     baseBranch: BranchName,
     landing: z.enum(ProjectLanding),
