@@ -239,13 +239,8 @@ jobs:
           HEAD_SHA: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha || github.sha }}
         run: bash scripts/policy.sh "$BASE_SHA" "$HEAD_SHA"
       # Run even after an earlier step failed: these are the gate's format and lint, and a fix session
-      # reads every failure at once.
-      # Prettier's content cache: a file whose bytes and the config are unchanged is not checked again.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: node_modules/.cache/prettier
-          key: prettier-${{ hashFiles('pnpm-lock.yaml', 'prettier.config.js') }}-${{ github.sha }}
-          restore-keys: prettier-${{ hashFiles('pnpm-lock.yaml', 'prettier.config.js') }}-
+      # reads every failure at once. The lint is Vite+'s `vp check`: Oxlint with its type-aware rules and
+      # type check over every tsconfig; the gate-static job's typecheck step is the `tsc` backstop.
       - if: ${{ !cancelled() }}
         run: pnpm -s format:check
       - if: ${{ !cancelled() }}

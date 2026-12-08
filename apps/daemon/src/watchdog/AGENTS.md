@@ -11,7 +11,7 @@ Restarts a daemon whose main thread has stopped.
 - A late worker tick (the Mac slept, the process was stopped) resets the count, so sleep never kills the daemon.
 - Synchronous main-thread work must stay well under 15 s, so the main thread never waits on work whose size a
   lane, a server, a build or the builder's project sets. A tree one of them can fill is removed off the main
-  thread: `rm` from `node:fs/promises`, or `removeLaneTempDirAsync` for a lane temp dir. ESLint refuses a
+  thread: `rm` from `node:fs/promises`, or `removeLaneTempDirAsync` for a lane temp dir. `10db/no-sync-tree-removal` refuses a
   recursive `rmSync` and the synchronous `removeLaneTempDir` in `src`; a line that keeps one disables the rule
   and says what bounds its tree (a folder only 10db fills, or the sweep at start, before the watchdog runs).
   A synchronous child process takes a `timeout` well under 15 s (`git ls-files` 10 s, `security` 5 s):

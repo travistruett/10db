@@ -29,6 +29,11 @@
       "groupName": "pnpm"
     },
     {
+      "description": "Vite+ bundles one Vite, Vitest, Oxlint and Oxfmt. pnpm-workspace.yaml overrides vite and vitest to the versions `pnpm exec vp toolchain` prints for the new vite-plus; bump them together.",
+      "matchPackageNames": ["vite-plus", "@voidzero-dev/vite-plus-core", "vite", "vitest"],
+      "groupName": "Vite+"
+    },
+    {
       "description": "The Mantine MCP server is pinned to the Mantine version the UI uses.",
       "matchPackageNames": ["@mantine/*"],
       "groupName": "Mantine"

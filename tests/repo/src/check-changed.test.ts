@@ -33,9 +33,7 @@ interface Plan {
 /** Copies the scripts a run of check-changed needs into `dir/scripts`, which it creates. */
 function copyScripts(dir: string): void {
   mkdirSync(join(dir, 'scripts'));
-  for (const name of ['check-changed.mjs', 'lint-workspaces.mjs']) {
-    copyFileSync(join(repoRoot, 'scripts', name), join(dir, 'scripts', name));
-  }
+  copyFileSync(join(repoRoot, 'scripts/check-changed.mjs'), join(dir, 'scripts/check-changed.mjs'));
 }
 
 /** What `scripts/check-changed.mjs --plan` says it would run for these changed files. */
@@ -140,7 +138,7 @@ describe('scripts/check-changed.mjs', () => {
   it.each([
     ['the lockfile', 'pnpm-lock.yaml'],
     ['the root manifest', 'package.json'],
-    ['the lint config', 'eslint.config.js'],
+    ['the lint config', 'vite.config.ts'],
     ['the gate script', 'scripts/gate.sh'],
     ['a CI workflow', '.github/workflows/ci.yml'],
     ['the Makefile', 'Makefile'],
@@ -213,7 +211,7 @@ describe('scripts/check-changed.mjs --precheck', () => {
   it.each([
     ['the lockfile', 'pnpm-lock.yaml'],
     ['the root manifest', 'package.json'],
-    ['the lint config', 'eslint.config.js'],
+    ['the lint config', 'vite.config.ts'],
     ['the gate script', 'scripts/gate.sh'],
     ['a CI workflow', '.github/workflows/ci.yml'],
     ['the Makefile', 'Makefile'],
@@ -362,14 +360,13 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
     return { stdout: result.stdout, commands };
   }
 
-  // The four per-package steps, plus knip and the repo rule tests, which `runPrecheckEverywhere` adds.
+  // The format, lint and drift steps, plus knip and the repo rule tests, which `runPrecheckEverywhere` adds.
   const EVERY_PACKAGE_STEPS = [
     'pnpm exec knip',
     'pnpm exec vitest run tests/repo/',
     'pnpm run drift',
     'pnpm run format:check',
     'pnpm run lint',
-    'pnpm run typecheck',
   ];
 
   it('skips a changed file it cannot stat, naming it, and a deleted one silently', () => {
@@ -414,13 +411,12 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
       expect(result.stdout).not.toContain('gone.ts');
       const commands = readFileSync(log, 'utf8').split('\n').filter(Boolean);
       expect(commands).toContain(
-        'pnpm exec prettier --check --ignore-unknown apps/x/src/a.ts apps/y/src/c.ts',
+        'pnpm exec vp fmt --check --no-error-on-unmatched-pattern apps/x/src/a.ts apps/y/src/c.ts',
       );
-      // One eslint per package: one process over several packages holds a TypeScript program for
-      // each of them and runs out of memory. Packages lint two at a time, so the order is not fixed.
-      expect(commands.filter((c) => c.startsWith('pnpm exec eslint')).sort()).toEqual([
-        'pnpm exec eslint --max-warnings=0 --no-warn-ignored apps/x/src/a.ts',
-        'pnpm exec eslint --max-warnings=0 --no-warn-ignored apps/y/src/c.ts',
+      // The type-aware lint reads the whole repo's types, so it is one `vp check` however many
+      // packages changed.
+      expect(commands.filter((c) => c.startsWith('pnpm exec vp check'))).toEqual([
+        'pnpm exec vp check --no-fmt',
       ]);
     } finally {
       chmodSync(join(dir, 'apps/x/locked'), 0o755);
@@ -526,7 +522,7 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
     }
   });
 
-  it('runs the four steps over every package, not the gate, for a file it cannot place', () => {
+  it('runs the steps over every package, not the gate, for a file it cannot place', () => {
     const run = runWithStubs(['--precheck', '--', 'pnpm-lock.yaml']);
     expect(run.stdout).toContain('pre-check over every package');
     expect(run.stdout).toContain('CHECK-CHANGED PASS');
@@ -544,10 +540,10 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
     expect(run.stdout).toContain('CHECK-CHANGED PASS');
     expect(run.commands).toContain('pnpm exec knip');
     expect(run.commands).toContain('pnpm exec vitest run tests/repo/');
-    expect(run.commands.filter((c) => /run (lint|typecheck)|eslint/.test(c))).toEqual([]);
+    expect(run.commands.filter((c) => /run lint|vp check/.test(c))).toEqual([]);
   });
 
-  it('runs the four steps over every package, not the gate, when there is no base', () => {
+  it('runs the steps over every package, not the gate, when there is no base', () => {
     const run = runWithStubs(['--precheck']);
     expect(run.stdout).toContain('no base branch to diff against');
     expect(run.commands.filter((c) => c.startsWith('bash'))).toEqual([]);
@@ -619,7 +615,7 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
       { length: 400 },
       (_, n) => `apps/x/src/a-file-with-quite-a-long-name-${String(n)}.ts`,
     );
-    const run = runFailing('exec\\ prettier*|exec\\ vitest*', files);
+    const run = runFailing('exec\\ vp\\ fmt*|exec\\ vitest*', files);
     const failed = run.stdout.split('\n').filter((line) => line.startsWith('FAILED '));
     expect(failed).toEqual([
       'FAILED format: node scripts/check-changed.mjs (log .gate/format.log)',
@@ -632,7 +628,7 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
       { length: 400 },
       (_, n) => `apps/x/src/a-file-with-quite-a-long-name-${String(n)}.ts`,
     );
-    const run = runFailing('exec\\ prettier*', files, ['--precheck']);
+    const run = runFailing('exec\\ vp\\ fmt*', files, ['--precheck']);
     expect(run.stdout).toContain(
       '\nFAILED format: node scripts/check-changed.mjs --precheck (log .gate/format.log)\n',
     );
