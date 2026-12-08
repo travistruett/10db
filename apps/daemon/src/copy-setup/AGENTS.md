@@ -89,3 +89,4 @@ commands once and 10db saves them after checking them itself.
   handed app and teardown both equal the saved pair, else each needs a clean run of the session's own; the copy dev
   login always does, and 10db's own check starts the app and verifies the sign-in before saving anything.
 - `session-calls.ts` reads a command by both harnesses' names: Claude Code records `Bash`, Codex records `command` (`CODEX_COMMAND`, whose script `unwrapShell` unwraps). A new harness adds its own command tool's name.
+- A setup lane's launch brings no base into the copy (`baseFirst` skips it): the copy stays at the pass's start commit, which its teardown is pinned to, and Discard's teardown fails once the copy has moved off it.

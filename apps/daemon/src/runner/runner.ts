@@ -8819,6 +8819,9 @@ export function createRunner(opts: RunnerOptions): Runner {
   async function baseFirst(id: WorkstreamId, ctl: Control): Promise<boolean> {
     const row = getWorkstreamRow(db, id);
     if (row.batchId === null) return false;
+    // A setup session commits nothing and its copy stays at the pass's start commit, which the copy's
+    // teardown is pinned to; merging the base in would move the copy off it.
+    if (copySetupPassOf(db, row.taskId) !== null) return false;
     const waited = waitedOnPrerequisite(id);
     if (row.baseHead !== null && !waited) return false;
     if (row.nextAction.kind === 'verify' || row.state === S.Verifying) return false;
