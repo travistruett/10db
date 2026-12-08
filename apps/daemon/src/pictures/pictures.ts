@@ -303,8 +303,6 @@ export interface PicturesDeps {
    * dev login, so 10db can offer to set one up. It is never told at start-up, so a declined offer holds.
    */
   readonly onNoSignIn?: (projectId: ProjectId) => void;
-  /** Whether a project has a sign-in card open, which is checked again every 15 minutes while it is. */
-  readonly signInCardOpen?: (projectId: ProjectId) => boolean;
   /**
    * What a repeated sign-in failure needs to start its repair task. Absent, a failure is counted and no
    * repair starts. The app address is probed with `appAnswers`.
@@ -389,6 +387,8 @@ export interface Pictures {
    * again rather than started twice.
    */
   checkSignIn(projectId: ProjectId): Promise<SignInCheckDto>;
+  /** Checks a project whose sign-in is failing again, as its code or its base branch changed. */
+  recheckSignIn(projectId: ProjectId): void;
   /**
    * Checks a dev login command that is not saved yet, as Check Sign-in checks the saved one. It is
    * neither the project's last sign-in nor announced, and keeps no sign-in unless it signed in.
@@ -3124,7 +3124,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
     projects: () => listProjects(db),
     project: (projectId) => getProject(db, projectId),
     check: checkSignIn,
-    cardOpen: (projectId) => deps.signInCardOpen?.(projectId) ?? false,
+    failing: (projectId) => signInRecordOf(db, projectId) !== null,
+    setupOpen: (projectId) => signInSetupTaskOf(db, projectId) !== null,
     nothingToCheck: (projectId) => {
       signIns.delete(projectId);
       const project = getProject(db, projectId);
@@ -3143,6 +3144,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
 
   return {
     checkSignIn: (projectId) => checkSignIn(projectId, false),
+    recheckSignIn: (projectId) => {
+      schedule.recheck(projectId);
+    },
     checkDevLogin,
     shootNow,
     drawMockup,

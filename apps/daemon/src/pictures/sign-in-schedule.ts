@@ -3,15 +3,15 @@ import type { Clock, Timer } from '../clock';
 import type { Logger } from '../log';
 
 // When a project's sign-in is checked by itself: once the daemon listens, whenever its app address or
-// dev login command changes, and once a day for each project that has both. While a project's picture
-// sign-in card is open it is checked every 15 minutes as well, so the card closes soon after the dev
-// login works again.
+// dev login command changes, and once a day for each project that has both. While its sign-in is failing
+// with no setup task open it is checked every hour as well, and when its code changes (`recheck`), so a
+// fix made by hand is seen and the card closes.
 
 /** How often the daily check runs. */
 export const SIGN_IN_CHECK_EVERY_MS = 24 * 60 * 60_000;
 
-/** How often a project with a picture sign-in card open is checked again. */
-export const SIGN_IN_RECHECK_EVERY_MS = 15 * 60_000;
+/** How often a project whose sign-in is failing, with no setup task open, is checked again. */
+export const SIGN_IN_FAILING_RECHECK_MS = 60 * 60_000;
 
 /** A project a sign-in check is worth running for: live, with an app address and a dev login. */
 export function checkable(
@@ -35,8 +35,10 @@ export interface SignInScheduleDeps {
   >[];
   /** Runs the check; `fresh` stops one under way, whose project changed since it began. */
   readonly check: (projectId: ProjectId, fresh: boolean) => Promise<unknown>;
-  /** Whether the project has a picture sign-in card open that a check that signs in would close. */
-  readonly cardOpen: (projectId: ProjectId) => boolean;
+  /** Whether the project's sign-in is failing: a failed check left its record. */
+  readonly failing: (projectId: ProjectId) => boolean;
+  /** Whether a task is setting the project's sign-in up. */
+  readonly setupOpen: (projectId: ProjectId) => boolean;
   /** Told a project has nothing to check any more (its app address or dev login command was cleared). */
   readonly nothingToCheck: (projectId: ProjectId) => void;
   /** Reads a project as it stands now. */
@@ -48,10 +50,15 @@ export interface SignInScheduleDeps {
 export interface SignInSchedule {
   /** A project's app address or dev login command changed: checks it now, or stands down if none is left. */
   changed(projectId: ProjectId): void;
+  /**
+   * Checks a project whose sign-in is failing and has no setup task open, sharing a check under way. Anything
+   * else is left alone, and it never offers a sign-in setup, so Not Now on that offer holds.
+   */
+  recheck(projectId: ProjectId): void;
   stop(): void;
 }
 
-/** Starts the checks at daemon start, then every day and every 15 minutes for a card, until stopped. */
+/** Starts the checks at daemon start, then every day and every hour for a failing sign-in, until stopped. */
 export function startSignInSchedule(deps: SignInScheduleDeps): SignInSchedule {
   let stopped = false;
   let timer: Timer | null = null;
@@ -84,19 +91,22 @@ export function startSignInSchedule(deps: SignInScheduleDeps): SignInSchedule {
     }, SIGN_IN_CHECK_EVERY_MS);
   };
 
-  const recheckCards = async (): Promise<void> => {
+  const recheckable = (project: Parameters<typeof checkable>[0] & { id: ProjectId }): boolean =>
+    checkable(project) && deps.failing(project.id) && !deps.setupOpen(project.id);
+
+  const recheckFailing = async (): Promise<void> => {
     for (const project of deps.projects()) {
       if (stopped) return;
-      if (checkable(project) && deps.cardOpen(project.id)) await checkOne(project.id, false);
+      if (recheckable(project)) await checkOne(project.id, false);
     }
   };
 
   const recheck = (): void => {
     recheckTimer = deps.clock.setTimeout(() => {
-      void recheckCards().finally(() => {
+      void recheckFailing().finally(() => {
         if (!stopped) recheck();
       });
-    }, SIGN_IN_RECHECK_EVERY_MS);
+    }, SIGN_IN_FAILING_RECHECK_MS);
   };
 
   void deps.ready.then(() => {
@@ -112,6 +122,11 @@ export function startSignInSchedule(deps: SignInScheduleDeps): SignInSchedule {
       if (stopped) return;
       if (checkable(deps.project(projectId))) void checkOne(projectId, true);
       else deps.nothingToCheck(projectId);
+    },
+    recheck(projectId) {
+      if (stopped) return;
+      const project = deps.project(projectId);
+      if (recheckable(project)) void checkOne(projectId, false);
     },
     stop() {
       stopped = true;

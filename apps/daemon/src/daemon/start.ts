@@ -439,7 +439,6 @@ import {
   createGateCrashSweep,
   isPassLocalhostCard,
   PassLocalhostChoice,
-  pictureSignInCardOpen,
   raiseNoSignInOffer,
   raisePassLocalhostCard,
   raisePictureSignInCard,
@@ -3939,8 +3938,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     onNoSignIn: (projectId) => {
       raiseNoSignInOffer({ state, inbox }, projectId);
     },
-    // A project with a sign-in card open is checked again every 15 minutes.
-    signInCardOpen: (projectId) => pictureSignInCardOpen(state.db, projectId),
     // The same failure twice, with the app and Docker answering, starts the setup task by itself.
     signInRepair: {
       // The engine is asked only when the dev login calls Docker: a project that does not is not held up by it.
@@ -4032,6 +4029,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     state,
     git,
     clock,
+    // A failing sign-in is looked at again when the project's code changes.
+    recheck: (projectId) => {
+      pictures.recheckSignIn(projectId);
+    },
     logger: projectFileLogger,
     whenMissing: (project, signal) => projectFileProposer.propose(project, signal),
   });
@@ -4159,7 +4160,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     const id = WorkstreamId.safeParse(event.entityId);
     if (!id.success) return;
     try {
-      settleEndedSignInSetup({ state, inbox }, getWorkstreamRow(state.db, id.data).taskId, to);
+      settleEndedSignInSetup(
+        {
+          state,
+          inbox,
+          recheck: (projectId) => {
+            pictures.recheckSignIn(projectId);
+          },
+        },
+        getWorkstreamRow(state.db, id.data).taskId,
+        to,
+      );
     } catch (error) {
       logger.warn({ err: error, workstreamId: id.data }, 'could not settle an ended sign-in setup');
     }

@@ -21,6 +21,12 @@ interface ProjectFileDeps {
   readonly state: Pick<StateStore, 'db' | 'write'>;
   readonly git: Pick<Git, 'fileAt' | 'remoteTrackingCommit'>;
   readonly logger: Pick<Logger, 'debug' | 'warn'>;
+  /**
+   * Told a project's file changed or its base branch moved on origin, so what depends on the code (a failing
+   * picture sign-in) is looked at again. The first commit seen for a project, held in `seen`, is no move.
+   */
+  readonly recheck?: (projectId: ProjectId) => void;
+  readonly seen?: Map<ProjectId, string | null>;
 }
 
 function snapshotOf(found: Awaited<ReturnType<Git['fileAt']>>): ProjectFileSnapshot | null {
@@ -49,8 +55,10 @@ export async function refreshProjectFile(
 ): Promise<boolean> {
   const { repoPath, baseBranch } = getProject(deps.state.db, projectId);
   let found: Awaited<ReturnType<Git['fileAt']>>;
+  let seenCommit: string | null;
   try {
     const commit = await deps.git.remoteTrackingCommit(repoPath, baseBranch);
+    seenCommit = commit;
     found =
       commit === null
         ? { kind: 'missing' }
@@ -60,9 +68,16 @@ export async function refreshProjectFile(
     return false;
   }
   if (signal?.aborted === true) return false;
+  const before = getProject(deps.state.db, projectId).updatedAt;
   deps.state.write((ctx) => {
     setProjectFile(ctx, projectId, snapshotOf(found));
   });
+  // `setProjectFile` touches the row only when what the file says changed.
+  const changed = getProject(deps.state.db, projectId).updatedAt !== before;
+  const moved =
+    deps.seen !== undefined && deps.seen.has(projectId) && deps.seen.get(projectId) !== seenCommit;
+  deps.seen?.set(projectId, seenCommit);
+  if (moved || changed) deps.recheck?.(projectId);
   return found.kind === 'missing';
 }
 
@@ -71,7 +86,7 @@ export async function refreshProjectFile(
  * project whose base branch on origin has no file is handed to `whenMissing`, which proposes one.
  */
 export function watchProjectFiles(
-  deps: ProjectFileDeps & {
+  deps: Omit<ProjectFileDeps, 'seen'> & {
     readonly clock: Clock;
     readonly whenMissing?: (project: ProjectDto, signal: AbortSignal) => Promise<void>;
   },
@@ -79,13 +94,14 @@ export function watchProjectFiles(
   stop(): Promise<void>;
 } {
   const stopping = new AbortController();
+  const seen = new Map<ProjectId, string | null>();
   let sweeping: Promise<void> = Promise.resolve();
   let next: { cancel(): void } | null = null;
   async function sweep(): Promise<void> {
     for (const project of listActiveProjects(deps.state.db)) {
       if (stopping.signal.aborted) return;
       if (!existsSync(project.repoPath)) continue;
-      const missing = await refreshProjectFile(deps, project.id, stopping.signal);
+      const missing = await refreshProjectFile({ ...deps, seen }, project.id, stopping.signal);
       if (missing && deps.whenMissing !== undefined)
         await deps.whenMissing(project, stopping.signal);
     }

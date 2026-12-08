@@ -79,15 +79,6 @@ export function signInSetupTaskOf(db: DbReader, projectId: ProjectId): TaskId | 
   return getTask(db, named.data).status === TaskStatus.Open ? named.data : null;
 }
 
-/**
- * Whether the project has a picture sign-in card a check could close. The card that says a task is
- * writing the dev login is left out: the task's own check saves it.
- */
-export function pictureSignInCardOpen(db: DbReader, projectId: ProjectId): boolean {
-  const card = findOpenByFoldKey(db, projectId, pictureSignInFoldKey(projectId));
-  return card !== undefined && signInSetupTaskOf(db, projectId) === null;
-}
-
 /** The area the setup task names: the catch-all, else the first that is no page, else the first; null with none. */
 function setupArea(project: Pick<ProjectDto, 'areas'>): string | null {
   const area =
@@ -222,7 +213,7 @@ export function raisePictureSignInCard(deps: CardDeps, failure: PictureSignInFai
         ? []
         : [`10db tried to repair it and could not start the task: ${refused}`]),
       `No picture of its pages is taken while this lasts, so none reaches Slack or Linear. ${SIGN_IN_CONTRACT}`,
-      'Fix the command in Settings › App Preview, or let 10db set it up. 10db checks it again when it changes, when the daemon starts and once a day, and every 15 minutes while this card is open. This card closes itself when it signs in.',
+      'Fix the command in Settings › App Preview, or let 10db set it up. 10db checks it again when it changes, when the daemon starts and once a day, and every hour while it fails. This card closes itself when it signs in.',
       ...(repairLine === null ? [] : [repairLine]),
       ...printed,
     ].join('\n'),
@@ -461,7 +452,7 @@ const ENDED_AS: Record<string, string> = {
  * offers the setup again.
  */
 export function settleEndedSignInSetup(
-  deps: CardDeps,
+  deps: CardDeps & { readonly recheck?: (projectId: ProjectId) => void },
   taskId: TaskId,
   ended: WorkstreamState,
 ): void {
@@ -513,6 +504,8 @@ export function settleEndedSignInSetup(
     refresh: true,
     foldKey: pictureSignInFoldKey(project.id),
   });
+  // A task that finished may have fixed what the command runs without changing its text.
+  if (ended === WorkstreamState.Done) deps.recheck?.(project.id);
 }
 
 /** The fold key of a project's card for a dev login proven only at the builder's own app. */
