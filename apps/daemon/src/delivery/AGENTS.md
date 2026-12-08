@@ -70,7 +70,9 @@
   dropped batches, retries finished batches' worktree removals, queues the lane-branch sweep and deletes
   pushed 10db branches whose pull request merged or closed (`pushed-branches.ts`: only while origin's tip
   is the head GitHub reports the pull request merged or closed at, never the remote-tracking ref, which
-  any fetch moves; never one an unended batch uses as its branch or base, a pass's only once it settled). `cleanup-report.ts` counts each removal it makes (a folder's size by `du` before it goes)
+  any fetch moves; never one an unended batch uses as its branch or base, a pass's only once it settled;
+  never one whose batch an open card names (`carded-batches.ts`) or whose `pr-closed` card was answered
+  Keep, since that card says the pull request can be reopened on GitHub). `cleanup-report.ts` counts each removal it makes (a folder's size by `du` before it goes)
   in app setting `cleanup.report`, read by `GET /settings/cleanup` (Settings › Capacity › Cleanup).
   Start-up recovery's removals are counted too, without their size, and so are the database backups an
   install pruned (`countPrunedBackups` reads the list `install-app.sh` leaves in

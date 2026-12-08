@@ -8,11 +8,9 @@ import {
   WorkstreamState,
   type BatchDto,
   type BatchId,
-  type InboxItemDto,
 } from '@10db/contracts';
 import {
   activeClaims,
-  getInboxItem,
   getLocalCopy,
   getPullRequestCopy,
   getTask,
@@ -20,13 +18,13 @@ import {
   listActiveProjects,
   listAnsweredByFoldKey,
   listLiveWorktrees,
-  listOpenFlagRows,
   listWorkstreamPlaces,
   type DbReader,
   type WorkstreamPlace,
 } from '@10db/db';
 import { replacementUnsettled } from './batch-members';
 import { queueLaneBranchSweep } from './branch-sweep';
+import { batchesWithOpenCards } from './carded-batches';
 import { keptWorktreeKey, WorktreeChoice } from './cards';
 import type { DeliveryContext } from './context';
 import { retireCopy } from './copy-retire';
@@ -76,12 +74,6 @@ function isDropped(db: DbReader, batch: BatchDto): boolean {
   if (copy !== null && isLivePromoting(copy)) return false;
   const runs = listWorkstreamPlaces(db, { batchId: batch.id });
   return runs.length > 0 && runs.every((run) => isDead(db, run));
-}
-
-/** The batches an open card names: it waits on the builder, who may still need what the batch holds. */
-function batchesWithOpenCards(db: DbReader): Map<unknown, InboxItemDto[]> {
-  const cards = listOpenFlagRows(db).map((row) => getInboxItem(db, row.id));
-  return Map.groupBy(cards, (card) => card.detail?.['batchId']);
 }
 
 /** Whether the builder answered Keep for this batch's worktree, so it is not looked at again. */

@@ -1902,14 +1902,17 @@ export const prCards = {
       detail: prDetail(batch, link),
     };
   },
-  /** Offers to delete the local branch, which stays until the builder answers. */
+  /**
+   * Offers to delete the branch, which stays until the builder answers, in the repository and on
+   * origin: the body says the pull request can be reopened on GitHub, which needs the branch there.
+   */
   closed: (batch: BatchDto): Card => {
     const prUrl = batch.prUrl ?? '(no pull request)';
     const offer = batch.branch === null ? {} : branchOffer(batch);
     const keeps =
       batch.branch === null
         ? ''
-        : ` 10db keeps the local branch ${batch.branch} until you answer: Delete Branch removes it from your repository, Keep leaves it.`;
+        : ` 10db keeps the branch ${batch.branch}, in your repository and on GitHub, until you answer: Delete Branch removes it from your repository, and 10db's next cleanup deletes it from GitHub; Keep leaves both.`;
     return {
       tier: CardTier.Ask,
       urgency: Urgency.Normal,

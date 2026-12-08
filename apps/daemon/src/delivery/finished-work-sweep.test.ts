@@ -1,6 +1,12 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { BatchDto, BatchId, PullRequestState, WorkstreamDto } from '@10db/contracts';
+import type {
+  BatchDto,
+  BatchId,
+  InboxItemDto,
+  PullRequestState,
+  WorkstreamDto,
+} from '@10db/contracts';
 import {
   closeTask,
   getBatch,
@@ -12,12 +18,20 @@ import {
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { branchOf, commitIn, onOrigin, opened, pathOf, shipped } from '../../test/delivery-worlds';
+import {
+  branchOf,
+  commitIn,
+  onOrigin,
+  opened,
+  pathOf,
+  shipped,
+  type Shipped,
+} from '../../test/delivery-worlds';
 import { ManualClock } from '../clock';
 import { PrState } from '../github';
 import { flagFailedRun } from '../inbox';
 import { raise } from './context';
-import { worktreeCards, WorktreeChoice } from './cards';
+import { BranchChoice, prCards, worktreeCards, WorktreeChoice } from './cards';
 import { countPrunedBackups, PRUNED_BACKUPS_FILE, readCleanupReport } from './cleanup-report';
 import { createFinishedWorkSweep } from './finished-work-sweep';
 import { retireWorktree } from './worktree-cleanup';
@@ -192,8 +206,23 @@ describe('the finished work sweep', () => {
     h.state.write((w) =>
       insertBatch(w, { projectId: h.project.id, title: 'Zeta', baseBranch: branchOf(base.batch) }),
     );
+    // The closed card tells the builder to reopen the pull request on GitHub, which needs the branch:
+    // one still open, and one answered Keep.
+    const closedWithCard = async (title: string): Promise<Shipped> => {
+      const world = await shipped(h, { title });
+      read(world.batch.id, 'closed');
+      h.gh.setState(world.prUrl, PrState.Closed);
+      raise(h.inbox, h.project.id, prCards.closed(getBatch(h.store.db, world.batch.id)));
+      return world;
+    };
+    const cardOf = (world: Shipped): InboxItemDto =>
+      h.only(h.cards().filter((card) => card.detail?.['batchId'] === world.batch.id));
+    const asked = await closedWithCard('Eta');
+    const keptByAnswer = await closedWithCard('Theta');
+    h.inbox.answer(cardOf(keptByAnswer).id, { choice: BranchChoice.Keep });
 
-    await createSweep()();
+    const sweep = createSweep();
+    await sweep();
 
     expect(onOrigin(h, merged.batch.branch)).toBeNull();
     expect(onOrigin(h, gone.batch.branch)).toBeNull();
@@ -201,11 +230,24 @@ describe('the finished work sweep', () => {
     expect(onOrigin(h, theirs.batch.branch)).toBe(pushedByTeammate);
     expect(h.git$('rev-parse', `refs/remotes/origin/${theirsBranch}`)).toBe(pushedByTeammate);
     expect(onOrigin(h, base.batch.branch)).toBe(base.head);
-    expect(
+    expect(onOrigin(h, asked.batch.branch)).toBe(asked.head);
+    expect(onOrigin(h, keptByAnswer.batch.branch)).toBe(keptByAnswer.head);
+    const deleted = (): string[] =>
       readCleanupReport(h.store.db)
         .recent.filter((item) => item.kind === 'pushed_branch')
         .map((item) => item.name)
-        .sort(),
-    ).toEqual([branchOf(merged.batch), branchOf(gone.batch)].sort());
+        .sort();
+    expect(deleted()).toEqual([branchOf(merged.batch), branchOf(gone.batch)].sort());
+
+    // Delete Branch gives the branch up, so the next sweep takes it from origin too; Keep still holds.
+    h.inbox.answer(cardOf(asked).id, { choice: BranchChoice.Delete });
+    clock.advance(6 * 60 * 60_000);
+    await sweep();
+
+    expect(onOrigin(h, asked.batch.branch)).toBeNull();
+    expect(onOrigin(h, keptByAnswer.batch.branch)).toBe(keptByAnswer.head);
+    expect(deleted()).toEqual(
+      [branchOf(merged.batch), branchOf(gone.batch), branchOf(asked.batch)].sort(),
+    );
   });
 });

@@ -1,16 +1,24 @@
 import { existsSync } from 'node:fs';
-import { BRANCH_PREFIX, Delivery, PassState, PullRequestState } from '@10db/contracts';
+import {
+  BRANCH_PREFIX,
+  Delivery,
+  PassState,
+  PullRequestState,
+  type ProjectId,
+} from '@10db/contracts';
 import {
   getPass,
   listActiveProjects,
+  listAnsweredByFoldKey,
   listBatchBranches,
   type BatchBranchRow,
   type DbReader,
 } from '@10db/db';
 import { PushedBranchDeletion } from '../git';
 import { PrState } from '../github';
+import { batchesWithOpenCards } from './carded-batches';
 import { ghCall, networkCall, type DeliveryContext } from './context';
-import { detailOf } from './cards';
+import { BranchChoice, detailOf, prCardKey } from './cards';
 import { FINISHED } from './worktree-cleanup';
 
 /** Read through a call so a stop that came during a run isn't narrowed away. */
@@ -42,6 +50,16 @@ function doneWith(db: DbReader, batch: BatchBranchRow, all: readonly BatchBranch
 }
 
 /**
+ * Whether the builder's last answer to the card of `batch`'s closed pull request was Keep. That card
+ * says the work can still land by reopening the pull request on GitHub, which GitHub can do only
+ * while the branch is on origin, so Keep holds the branch there as it holds the local one.
+ */
+function keptByAnswer(db: DbReader, batch: BatchBranchRow, projectId: ProjectId): boolean {
+  const last = listAnsweredByFoldKey(db, projectId, prCardKey.closed(batch.id))[0];
+  return last?.answer?.choice === BranchChoice.Keep;
+}
+
+/**
  * The commit GitHub says the pull request at `prUrl` was at when it merged or closed; null while it
  * is open, unknown or has no head. GitHub stops moving a pull request's head once it merges or
  * closes, so a push to its branch after that is not this commit. The remote-tracking ref is never
@@ -64,8 +82,9 @@ async function frozenHead(
  * project, and answers the names it deleted. Origin is asked once per project which 10db branches
  * it has, so a branch already gone costs nothing. A branch goes only while origin's tip is still the
  * head its pull request merged or closed at, as GitHub reports it: a branch someone pushed to after
- * that stays, with its remote-tracking ref. A failure is about its project or branch alone: it is
- * logged and the rest are still swept. It never rejects.
+ * that stays, with its remote-tracking ref. A branch the builder may still use stays too: one whose
+ * batch an open card names, and one whose closed pull request's card was answered Keep. A failure is
+ * about its project or branch alone: it is logged and the rest are still swept. It never rejects.
  */
 export async function removePushedBranches(
   ctx: DeliveryContext,
@@ -73,11 +92,20 @@ export async function removePushedBranches(
 ): Promise<string[]> {
   const deleted: string[] = [];
   const db = ctx.state.db;
+  const carded = batchesWithOpenCards(db);
   for (const project of listActiveProjects(db)) {
     if (stopped(signal)) break;
     if (project.delivery !== Delivery.PullRequest || !existsSync(project.repoPath)) continue;
     const all = listBatchBranches(db, project.id);
-    const candidates = all.filter((batch) => doneWith(db, batch, all));
+    const done = all.filter((batch) => doneWith(db, batch, all));
+    // By branch, not by batch: a fix batch pushes to its root's branch, and the card names the root.
+    const wanted = new Set(
+      [
+        ...all.filter((batch) => carded.has(batch.id)),
+        ...done.filter((batch) => keptByAnswer(db, batch, project.id)),
+      ].map((batch) => batch.branch),
+    );
+    const candidates = done.filter((batch) => !wanted.has(batch.branch));
     if (candidates.length === 0) continue;
     let onOrigin: ReadonlyMap<string, string>;
     try {

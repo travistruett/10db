@@ -22,7 +22,12 @@ hours (`delivery/finished-work-sweep.ts`). It does three things.
    while any batch that has not ended uses it as its branch or as its pull request's base, and it is deleted
    with a lease: only while origin's tip is the head GitHub reports the pull request merged or closed at.
    GitHub stops moving that head once the pull request merges or closes, so a branch someone pushed to after
-   that stays, and so does its remote-tracking ref.
+   that stays, and so does its remote-tracking ref. A branch the builder may still use stays as well: one
+   whose batch an open card names, and one whose "Pull request closed without merging" card was answered
+   Keep. That card says the work can still land by reopening the pull request on GitHub, which GitHub can do
+   only while the branch is there, so the card now says the branch is kept in the repository and on GitHub
+   until it is answered, that Delete Branch lets the next cleanup delete it from GitHub, and that Keep leaves
+   both.
 
 What cleanup removes is counted in the app setting `cleanup.report`: each folder's size, measured before it
 goes, each branch on origin, when the sweep last looked and how many folders it left held. Settings › Capacity ›
