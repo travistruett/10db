@@ -1233,6 +1233,13 @@
       "when": 1796707318637,
       "tag": "0175_drop_copy_commands",
       "breakpoints": true
+    },
+    {
+      "idx": 176,
+      "version": "6",
+      "when": 1796716524182,
+      "tag": "0176_sturdy_beast",
+      "breakpoints": true
     }
   ]
 }
