@@ -548,7 +548,11 @@ export function createShapePreparer(
               ? "Note from 10db: this chat's commands read your registered projects, not the whole Mac, and a .env* file made in a project after the session started is readable until the next session. Your file tools read your registered projects except their secrets; other folders need Full access."
               : null,
             session.openReads?.scope === OpenReadsScope.Machine
-              ? "Note from 10db: You can read files anywhere on this Mac except secrets (.env files, keys, credential stores, ~/Library, 10db's data). To search outside this project, run rg in a command; Grep searches the project only."
+              ? `Note from 10db: You can read files anywhere on this Mac except secrets (.env files, keys, credential stores, ~/Library, 10db's data). To search outside this project, run rg in a command; Grep searches the project only.${
+                  HARNESS_TRAITS[input.harness].templatesOpenWithNameDenyGlob
+                    ? ''
+                    : ' .env.example templates are closed to commands; read them with Read.'
+                }`
               : null,
             leftOutNote([
               ...setupPlan.leftOut,

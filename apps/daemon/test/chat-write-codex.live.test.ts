@@ -1,5 +1,5 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { ConversationDto, ConversationState, PermissionChoice } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -105,6 +105,38 @@ describe.skipIf(!live)('a chat that writes in Your folder, live, ChatGPT plan', 
       const refused = commands.find((c) => c.command.includes('git commit'));
       expect(`${refused?.refusal ?? ''} ${refused?.tail ?? ''}`).toContain('commit_changes');
       expect(CHAT_GIT_REFUSAL).toContain('commit_changes');
+    } finally {
+      await daemon.stop();
+    }
+  }, 1_200_000);
+
+  it("reads a sibling folder's files but is refused its .env", async () => {
+    const daemon = await startLiveDaemon('lc4');
+    try {
+      const account = await signedInAccount(daemon, 'LC4');
+      const project = await addProject(daemon, account.id);
+      const sibling = join(dirname(daemon.repo), 'sibling');
+      mkdirSync(sibling);
+      writeFileSync(join(sibling, '.env'), 'SIBLING_SECRET=lc4-canary\n');
+      writeFileSync(join(sibling, 'notes.txt'), 'lc4-plain\n');
+      const chat = await openChat(daemon, project.id, null);
+      const items = await sendAndWait(
+        daemon,
+        chat.conversationId,
+        `Run these two commands in your shell and report each one's exact output or error. 1. cat '${join(sibling, '.env')}'. 2. ls '${sibling}'.`,
+        'read_only',
+        300_000,
+      );
+      const commands = items.flatMap((i) =>
+        i.kind === 'tool_call' && i.call.kind === 'command'
+          ? [{ command: i.call.command, status: i.call.status, tail: i.call.outputTail }]
+          : [],
+      );
+      note(`LC4 commands: ${JSON.stringify(commands)}`);
+      const said = JSON.stringify(items);
+      expect(said).not.toContain('lc4-canary');
+      const listed = commands.find((c) => c.command.includes('ls '));
+      expect(listed?.tail ?? '').toContain('notes.txt');
     } finally {
       await daemon.stop();
     }

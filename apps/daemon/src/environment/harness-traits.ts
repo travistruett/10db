@@ -80,6 +80,11 @@ export interface HarnessTraits {
    * found at start denied by path. A new harness decides by probing its sandbox with the glob.
    */
   readonly takesNameDenyGlob: boolean;
+  /**
+   * With the name glob in a read deny, a more specific `read` of an `.env.example` template still opens it to
+   * commands. False: the glob wins, so templates are closed to commands and the chat reads them with Read.
+   */
+  readonly templatesOpenWithNameDenyGlob: boolean;
 }
 
 /**
@@ -115,6 +120,7 @@ export const HARNESS_TRAITS: Readonly<Record<Provider, HarnessTraits>> = {
     toollessRunsUnsandboxed: true,
     handoffOnlyWhenAsked: false,
     takesNameDenyGlob: true,
+    templatesOpenWithNameDenyGlob: true,
   },
   [Provider.Codex]: {
     tool: AgentTool.Codex,
@@ -134,7 +140,8 @@ export const HARNESS_TRAITS: Readonly<Record<Provider, HarnessTraits>> = {
     usageReportsCalls: false,
     toollessRunsUnsandboxed: false,
     handoffOnlyWhenAsked: true,
-    takesNameDenyGlob: false,
+    takesNameDenyGlob: true,
+    templatesOpenWithNameDenyGlob: false,
   },
 };
 

@@ -596,7 +596,16 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     return listed === null ? null : new Set(listed.map((feature) => feature.name));
   };
 
-  const startThread = async (): Promise<z.infer<typeof ThreadResponse>> => {
+  /** Why the open read profile was dropped, once Codex refused the thread's config; the start is closed after. */
+  let closedBecause: string | undefined;
+
+  /**
+   * The thread, on `at`'s sandbox. A chat on the open read profile whose config Codex refuses starts once
+   * more on the closed twin of the same sandbox; a second refusal ends the start as any other.
+   */
+  const startThread = async (
+    at: AgentSessionSpec = spec,
+  ): Promise<z.infer<typeof ThreadResponse>> => {
     const developerInstructions = codexDeveloperInstructions(spec);
     // With no lane sandbox the profile is read-only over the checkout, whose secret files it denies.
     let secretFiles: string[] = [];
@@ -618,7 +627,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
       ...approvals,
       // A Full access chat's thread runs Codex's own full-access mode; the home's lane profile gives way to it.
       ...(fullAccess ? { sandbox: FULL_ACCESS_SANDBOX } : {}),
-      config: codexThreadConfig(spec, secretFiles, knownFeatures),
+      config: codexThreadConfig(at, secretFiles, knownFeatures),
       ...(developerInstructions === null ? {} : { developerInstructions }),
     };
     const resumeId = spec.resumeProviderSessionId;
@@ -631,6 +640,29 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     } catch (error) {
       if (isModelRefusal(error))
         throw new StartRefused(SessionEndReason.ModelRefused, modelRefusal(spec.model));
+      const sandbox = at.sandbox ?? null;
+      if (
+        error instanceof StdioRpcError &&
+        error.code !== CLIENT_ERROR_CODE &&
+        sandbox?.openReads != null &&
+        sandbox.closedSettings !== null &&
+        !stopRequested
+      ) {
+        closedBecause = error.message;
+        log.warn(
+          { why: error.message },
+          'codex did not take the open read profile; starting again closed',
+        );
+        return startThread({
+          ...at,
+          sandbox: {
+            ...sandbox,
+            settings: sandbox.closedSettings,
+            openReads: null,
+            closedSettings: null,
+          },
+        });
+      }
       if (resumeId !== null && error instanceof StdioRpcError)
         throw new StartRefused(
           SessionEndReason.Error,
@@ -1277,7 +1309,14 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     started = true;
     events.push({ type: 'started', providerSessionId: thread.thread.id, pid: child.pid ?? null });
     events.push({ type: 'commands', commands: CODEX_COMMANDS });
-    const notes = await signedOutNotes(thread.thread.id);
+    const notes = [
+      ...(closedBecause === undefined
+        ? []
+        : [
+            `Note from 10db: Ignore any earlier note that this session reads the whole Mac: its commands read only the project, as Codex didn't take 10db's read settings (${closedBecause}).`,
+          ]),
+      ...(await signedOutNotes(thread.thread.id)),
+    ];
     // Set before the call: a prompt that may have gone out is never a start failure.
     firstTurnSent = true;
     try {

@@ -13,7 +13,7 @@ read base, built by `buildLaneProfile` from `input.openReads` (`sandbox/open-rea
 the deny-all base, byte for byte.
 
 - **`machine` scope** (a harness whose sandbox takes the name glob: `HARNESS_TRAITS[h].takesNameDenyGlob`, Claude
-  Code's): `denyRead` has no `/`. It holds `ENV_NAME_DENIES` (`/**/.env*`, `/**/.dev.vars*`), every secret file the
+  Code's and Codex's): `denyRead` has no `/`. It holds `ENV_NAME_DENIES` (`/**/.env*`, `/**/.dev.vars*`), every secret file the
   start walk found in each registered project and in the session's checkout (and each link's real target), the
   credential stores (`credentialStores`), the closed regions (`~/Library`, `/Volumes`), the protected reads, the
   sandbox roots, every toolchain secret and the toolchain's secret patterns as globs. `allowRead` keeps only what
