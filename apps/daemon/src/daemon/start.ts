@@ -778,6 +778,7 @@ import {
   subscribeEvalAssessment,
 } from '../evals';
 import { droppingEdgeWrite, droppingWrite } from './release-dependents';
+import { createOnboarding } from '../onboarding';
 import { createServices } from './services';
 import {
   allSandboxRootsOf,
@@ -4570,8 +4571,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     log: logger.child({ component: 'linear-issue-match' }),
   });
   const linearImport = createLinearImport({ state, chat, signIns: linearSignIns });
+  const onboarding = createOnboarding({
+    state,
+    git,
+    clock,
+    logger: logger.child({ component: 'onboarding' }),
+  });
   const services = createServices({
     state,
+    onboarding,
     watchpointCoverage,
     slackConnections,
     landingProtections,
@@ -5808,6 +5816,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       gateSlots.close();
       // A command test ends its commands; what it had not torn down is the next start's.
       await commandTests.stop();
+      // A run reading a repository stops with the daemon; Task 2's recover() starts it again.
+      await onboarding.stop();
       copyAppRuntime.stopAll();
       // Aborts a shipping gate and any git or gh child; the batch stays SHIPPING for recovery.
       // Before the delivery jobs: a takeover's open or opener ends, so nothing waits on the terminal.

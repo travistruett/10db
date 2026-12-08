@@ -10,6 +10,7 @@ export {
   appAddressCandidates,
   appAddressFiles,
   chooseAppAddress,
+  composeFiles,
   probedCandidates,
   type Listener,
 } from './detect-app-address';

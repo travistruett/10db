@@ -143,6 +143,10 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
     "The app commands' last runs are Settings' own, and no screen Plan draws shows them.",
   '/projects/:projectId/commands/shot':
     "The signed-in picture shows the builder's app to Settings, not to a screen.",
+  '/projects/:projectId/onboarding':
+    "What 10db worked out of a project's app is the checklist's own, and no screen Plan draws shows it.",
+  '/app-status':
+    "Whether each project's app is being worked out is the sidebar's own, and no screen Plan draws shows it.",
   '/conversations/:conversationId/files/:fileId':
     "A picture sent with a message is for that conversation's transcript, not for a screen.",
   '/events': 'The event log is not a screen; the window draws once and does not follow it.',

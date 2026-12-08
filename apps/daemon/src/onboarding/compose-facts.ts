@@ -1,0 +1,88 @@
+import { parse as parseYaml } from 'yaml';
+import { z } from 'zod';
+
+// What a compose file says that Notice records: its stack name, each service's published ports and
+// profiles, and the volumes that outlive a copy. Pure; the file is the repository's text, so its shape is checked.
+
+export interface ComposeFact {
+  readonly name: string | null;
+  readonly services: readonly {
+    readonly name: string;
+    readonly ports: readonly number[];
+    readonly profiles: readonly string[];
+  }[];
+  /** Volumes that outlive a copy: `external: true` or a fixed `name:`. */
+  readonly sharedVolumes: readonly string[];
+}
+
+const Service = z
+  .looseObject({
+    ports: z.array(z.unknown()).optional(),
+    profiles: z.array(z.string()).optional(),
+  })
+  .nullable();
+
+const ComposeFile = z.looseObject({
+  name: z.string().optional(),
+  services: z.record(z.string(), Service).optional(),
+  volumes: z.record(z.string(), z.unknown()).optional(),
+});
+
+const Volume = z.looseObject({ external: z.unknown().optional(), name: z.string().optional() });
+
+/** `${PORT:-8080}` and `8080` as 8080; any other text is no fixed port. */
+function portNumber(text: string): number | null {
+  const fallback = /^\$\{[^}:]*:?-(\d+)\}$/.exec(text);
+  const digits = fallback?.[1] ?? text;
+  return /^\d{1,5}$/.test(digits) ? Number(digits) : null;
+}
+
+/** The host port a `ports` entry publishes; null when it leaves the host port to Docker or is a range. */
+function publishedPort(entry: unknown): number | null {
+  if (typeof entry === 'string') {
+    const parts = entry.split('/', 1)[0]?.split(':') ?? [];
+    const host = parts.length >= 2 ? parts[parts.length - 2] : undefined;
+    return host === undefined ? null : portNumber(host);
+  }
+  const parsed = z
+    .looseObject({ published: z.union([z.string(), z.number()]).optional() })
+    .safeParse(entry);
+  const published = parsed.success ? parsed.data.published : undefined;
+  return published === undefined ? null : portNumber(String(published));
+}
+
+/** A volume name that names this copy through one of 10db's variables is the copy's own, not shared. */
+const COPY_OWN = /\$\{?TENDB_/;
+
+function parsed(text: string): z.infer<typeof ComposeFile> | null {
+  try {
+    const result = ComposeFile.safeParse(parseYaml(text, { merge: true }));
+    return result.success ? result.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The compose file's facts; null when it is not YAML of a compose file's shape. */
+export function composeFact(text: string): ComposeFact | null {
+  const file = parsed(text);
+  if (file === null) return null;
+  const sharedVolumes = Object.entries(file.volumes ?? {}).flatMap(([key, value]) => {
+    const volume = Volume.safeParse(value);
+    if (!volume.success) return [];
+    const external = volume.data.external;
+    const fixed = volume.data.name;
+    if ((external === undefined || external === false) && fixed === undefined) return [];
+    const name = fixed ?? key;
+    return COPY_OWN.test(name) ? [] : [name];
+  });
+  return {
+    name: file.name ?? null,
+    services: Object.entries(file.services ?? {}).map(([name, service]) => ({
+      name,
+      ports: (service?.ports ?? []).flatMap((p) => publishedPort(p) ?? []),
+      profiles: service?.profiles ?? [],
+    })),
+    sharedVolumes,
+  };
+}

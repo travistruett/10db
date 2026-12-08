@@ -1,0 +1,107 @@
+import {
+  EventType,
+  OnboardingRow,
+  OnboardingRowState,
+  OnboardingRunDto,
+  OnboardingStep,
+  type ProjectId,
+} from '@10db/contracts';
+import {
+  getAppSetting,
+  setAppSetting,
+  type DbReader,
+  type Json,
+  type WriteContext,
+} from '@10db/db';
+import { z } from 'zod';
+
+// The run's stored form: an app-setting per project, `onboarding:<projectId>`. It is the DTO without what a
+// reader works out (a row's last log line and elapsed time), plus what Notice found and the next steps read.
+
+const RecordRow = OnboardingRow.omit({ lastLine: true, elapsedMs: true });
+export type RecordRow = z.infer<typeof RecordRow>;
+
+export const OnboardingRecord = OnboardingRunDto.omit({ rows: true }).extend({
+  rows: z.array(RecordRow),
+  /** Paths whose change on base re-proves a committed setup. */
+  reads: z.array(z.string()),
+  /** The compose `name:` a copy would take over; null when the start gives the copy its own. */
+  fixedComposeName: z.string().nullable(),
+  /** Nothing in the repository serves pages. */
+  noApp: z.boolean(),
+});
+export type OnboardingRecord = z.infer<typeof OnboardingRecord>;
+
+const ROW_LABELS: Readonly<Record<OnboardingStep, string>> = {
+  [OnboardingStep.Read]: 'Read the repository',
+  [OnboardingStep.Copy]: 'Make a copy',
+  [OnboardingStep.Setup]: 'Set it up',
+  [OnboardingStep.Start]: 'Start the app',
+  [OnboardingStep.SignIn]: 'Sign in for pictures',
+  [OnboardingStep.Page]: 'Load the first page signed in and take its picture',
+  [OnboardingStep.CleanUp]: 'Tear the copy down and check nothing is left',
+};
+
+const STEPS: readonly OnboardingStep[] = Object.values(OnboardingStep);
+
+/** The rows of a run that has only begun: the first running, the rest waiting. */
+export function initialRows(startedAt: string): RecordRow[] {
+  return STEPS.map((step) => ({
+    step,
+    state: step === OnboardingStep.Read ? OnboardingRowState.Running : OnboardingRowState.Waiting,
+    label: ROW_LABELS[step],
+    startedAt: step === OnboardingStep.Read ? startedAt : null,
+    repairSteps: [],
+  }));
+}
+
+/** `rows` with one step's row changed. */
+export function withRow(
+  rows: readonly RecordRow[],
+  step: OnboardingStep,
+  change: Partial<Pick<RecordRow, 'state' | 'label' | 'startedAt'>>,
+): RecordRow[] {
+  return rows.map((row) => (row.step === step ? { ...row, ...change } : row));
+}
+
+export function recordKey(projectId: ProjectId): string {
+  return `onboarding:${projectId}`;
+}
+
+/** The project's run; null when there is none or what is stored is not a run. */
+export function readRecord(db: DbReader, projectId: ProjectId): OnboardingRecord | null {
+  const stored = getAppSetting(db, recordKey(projectId));
+  if (stored === undefined) return null;
+  const parsed = OnboardingRecord.safeParse(stored);
+  return parsed.success ? parsed.data : null;
+}
+
+/** Stores the run and says it changed. */
+export function writeRecord(ctx: WriteContext, record: OnboardingRecord): void {
+  // The record is zod output, so it is JSON; the round trip drops its optional keys' `undefined`.
+  setAppSetting(ctx, recordKey(record.projectId), JSON.parse(JSON.stringify(record)) as Json);
+  ctx.emit({
+    type: EventType.OnboardingChanged,
+    entityType: 'onboarding',
+    entityId: record.projectId,
+  });
+}
+
+/**
+ * The run as the window reads it. A row's time runs to the next row's start, else to the run's end, else to
+ * `now`; its last line is the log's, which only Prove has.
+ */
+export function runDto(record: OnboardingRecord, now: Date): OnboardingRunDto {
+  const { reads: _reads, fixedComposeName: _fixed, noApp: _noApp, ...run } = record;
+  const rows = record.rows.map((row, at) => {
+    const next = record.rows.slice(at + 1).find((r) => r.startedAt !== null)?.startedAt;
+    const end =
+      row.state === OnboardingRowState.Running ? now.toISOString() : (next ?? record.endedAt);
+    const elapsed =
+      row.startedAt === null || end === null
+        ? null
+        : Math.max(0, Date.parse(end) - Date.parse(row.startedAt));
+    return { ...row, lastLine: '', elapsedMs: elapsed };
+  });
+  return { ...run, rows };
+}

@@ -1,4 +1,7 @@
 import type {
+  OnboardingRunDto,
+  OnboardingStartBody,
+  ProjectAppStatusDto,
   AdmissionDto,
   ListReach,
   NightReportDto,
@@ -831,6 +834,14 @@ export interface ApiServices extends PlanRecordServices {
   projectCommands(projectId: ProjectId): Promise<ProjectCommandsDto>;
   /** The picture of the signed-in page the last sign-in took; NotFoundError when there is none. */
   projectCommandsShot(projectId: ProjectId): Uint8Array<ArrayBuffer>;
+  /** The project's onboarding run; null when it has none. */
+  onboardingRun(projectId: ProjectId): OnboardingRunDto | null;
+  /** Work It Out: starts the run, or joins the one in flight. */
+  startOnboarding(projectId: ProjectId, body: OnboardingStartBody): OnboardingRunDto;
+  /** Keep Going in the Background. */
+  backgroundOnboarding(projectId: ProjectId): void;
+  /** Every live project's app status: whether a run is going, its state and the health line's. */
+  appStatuses(): ProjectAppStatusDto[];
   /** Test in a Copy: starts the run and returns at once. */
   testProjectCommands(projectId: ProjectId): void;
   /** Pick on Page spec §2: the project signed in for its Preview window; never a credential. */

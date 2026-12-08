@@ -27,6 +27,9 @@ export const DEV_UI_READS: readonly string[] = [
   // A database read and a kept picture, as a task's pictures are.
   '/projects/:projectId/commands',
   '/projects/:projectId/commands/shot',
+  // The run Notice and Prove keep, and each project's status: database reads.
+  '/projects/:projectId/onboarding',
+  '/app-status',
   '/events',
   '/events/head',
   '/events/stream',

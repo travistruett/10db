@@ -78,6 +78,7 @@ import {
   requireProjectHarness,
   harnessesOf,
   signInHarnessOf,
+  OnboardingWhy,
 } from '@10db/contracts';
 import {
   closeTask,
@@ -318,6 +319,7 @@ import {
   startTaskWithPlan,
 } from '../team';
 import { lastCommandRuns, readProofShot, type Pictures } from '../pictures';
+import type { Onboarding } from '../onboarding';
 import type { Preview, RunningPassApps } from '../preview';
 import { refreshProjectFile } from '../project-file';
 import { refuseArchived, refuseArchiveWhileRunning, type ProjectIcons } from '../projects';
@@ -496,6 +498,8 @@ export function createServices(deps: {
   readonly commandTests: Pick<TryCopies, 'run' | 'stepOf' | 'problemOf'>;
   /** A project's App Preview health line. */
   readonly appPreviewHealth: (projectId: ProjectId) => AppPreviewHealthDto;
+  /** What 10db works out of a project's app: its run, started when a project is added. */
+  readonly onboarding: Onboarding;
   readonly dataDir: string;
   /** The dev server 10db runs for a project while a pass is open. */
   readonly preview: Preview;
@@ -917,6 +921,8 @@ export function createServices(deps: {
       await refreshProjectFile(projectFiles, project.id);
       // The registries the project's own files name are allowed from the start; reading them runs nothing.
       allowFoundHosts(deps.state, project.id, await findRegistryHosts(project.repoPath));
+      // Add Project finishes at once: the run reads the repository behind it.
+      deps.onboarding.start(project.id, OnboardingWhy.AddProject, { repair: true });
       return getProject(db, project.id);
     },
     listTasks: (projectId) => listTasks(db, projectId),
@@ -1613,6 +1619,19 @@ export function createServices(deps: {
       if (shot === null) throw new NotFoundError('signed-in picture', projectId);
       return new Uint8Array(shot.png);
     },
+    onboardingRun: (projectId) => {
+      getProject(db, projectId);
+      return deps.onboarding.get(projectId);
+    },
+    startOnboarding: (projectId, body) => {
+      getProject(db, projectId);
+      return deps.onboarding.start(projectId, OnboardingWhy.WorkItOut, body);
+    },
+    backgroundOnboarding: (projectId) => {
+      getProject(db, projectId);
+      deps.onboarding.background(projectId);
+    },
+    appStatuses: () => [...deps.onboarding.statuses()],
     testProjectCommands: (projectId) => {
       getProject(db, projectId);
       // The run's progress and its end are read from `projectCommands`.
