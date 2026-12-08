@@ -323,20 +323,16 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await expect(sessionRow(page, /Login fails after sleep/)).toBeVisible();
   await scan(page, [480], 'the conversation at 480');
 
-  // Full access: on from the ⋯ menu after its confirmation, the badge survives a reload, off from the badge.
+  // Full access: the header toggle is off, one click turns it on, a reload keeps it and one click turns it off.
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.getByRole('button', { name: 'More session actions' }).click();
-  await page.getByRole('menuitem', { name: 'Turn On Full Access' }).click();
-  await expect(
-    page.getByText('This project’s own settings, hooks and MCP servers load and run too.'),
-  ).toBeVisible();
-  await page.getByRole('button', { name: 'Turn On Full Access' }).click();
-  await expect(page.getByRole('button', { name: 'Full access' })).toBeVisible();
+  const access = page.getByRole('button', { name: 'Full access', exact: true });
+  await expect(access).toHaveAttribute('aria-pressed', 'false');
+  await access.click();
+  await expect(access).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Full access' })).toBeVisible();
-  await page.getByRole('button', { name: 'Full access' }).click();
-  await page.getByRole('menuitem', { name: 'Turn Off Full Access' }).click();
-  await expect(page.getByRole('button', { name: 'Full access' })).toHaveCount(0);
+  await expect(access).toHaveAttribute('aria-pressed', 'true');
+  await access.click();
+  await expect(access).toHaveAttribute('aria-pressed', 'false');
 
   // Archive, from the ⋯ menu: the row is gone.
   await page.setViewportSize({ width: 1280, height: 900 });

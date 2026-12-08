@@ -1,96 +1,143 @@
-import { Badge, Button, Group, List, Menu, Modal, Text, Tooltip } from '@mantine/core';
-import { IconShieldOff } from '@tabler/icons-react';
+import { ConversationState, WorkPlace, type ChatDto, type ConversationDto } from '@10db/contracts';
+import { ActionIcon, Alert, HoverCard, List, Stack, Text } from '@mantine/core';
+import { IconShield, IconShieldOff } from '@tabler/icons-react';
+import { useState } from 'react';
+import { useFullAccessPreview, usePatchChat } from '../../daemon/chat-queries';
 
-/** The title row's mark while a chat has Full access; its menu turns it off. */
-export function FullAccessBadge({
-  onTurnOff,
-  disabled = false,
+const TURN_RUNNING: ReadonlySet<string> = new Set([
+  ConversationState.Starting,
+  ConversationState.Running,
+  ConversationState.WaitingCard,
+  ConversationState.Stopping,
+]);
+
+/**
+ * A chat's access as a header toggle: a dim shield while sandboxed, a muted-orange shield-off with Full access, both
+ * subtle (no fill). One click flips it (`PATCH /chats/:chatId`, builder only); its hover card says what each side means.
+ * Nothing shows once the work moved to a task or the chat is in the terminal. The daemon refuses a change
+ * mid-turn or while the work moves, so the control says so and does nothing until then.
+ */
+export function ChatAccessControl({
+  chat,
+  conversation,
+  onFailed,
+  compact = false,
 }: {
-  readonly onTurnOff: () => void;
-  /** A turn is running: the change waits for it to end. */
-  readonly disabled?: boolean;
+  readonly chat: ChatDto;
+  readonly conversation: ConversationDto;
+  /** The daemon refused the change (its message), or a new change starts (null) and clears the last refusal; the caller shows it (`AccessRefusal`). */
+  readonly onFailed: (message: string | null) => void;
+  /** The size of a header's close button (Radar's) rather than the title row's icons. */
+  readonly compact?: boolean;
 }) {
+  const patch = usePatchChat();
+  const [carded, setCarded] = useState(false);
+  // A click remounts the card closed, so it never sits over the menu beside the icon.
+  const [card, setCard] = useState(0);
+  const preview = useFullAccessPreview(chat.id, carded);
+  if (
+    chat.taskId !== null ||
+    conversation.state === ConversationState.Sealed ||
+    conversation.state === ConversationState.TakenOver
+  ) {
+    return null;
+  }
+  const on = chat.fullAccess;
+  const waiting = TURN_RUNNING.has(conversation.state)
+    ? 'Waits for the turn to end. Stop the turn to change it now.'
+    : chat.work?.place === WorkPlace.Moving
+      ? 'Wait for the move to finish.'
+      : null;
+  const agent = conversation.capabilities.label;
+  const icon = compact ? 14 : 16;
   return (
-    <Menu position="bottom-end" withinPortal>
-      <Tooltip
-        multiline
-        w={280}
-        label="This chat runs without 10db’s sandbox, as it would in your terminal. It still asks before anything that can’t be undone."
-      >
-        <Menu.Target>
-          <Badge
-            component="button"
-            variant="light"
-            color="orange"
-            size="lg"
-            radius="sm"
-            leftSection={<IconShieldOff size={14} stroke={1.5} />}
-            style={{ cursor: 'pointer', textTransform: 'none' }}
-          >
-            Full access
-          </Badge>
-        </Menu.Target>
-      </Tooltip>
-      <Menu.Dropdown>
-        <Menu.Item disabled={disabled} onClick={onTurnOff}>
-          {disabled ? 'Waits for the Turn to End' : 'Turn Off Full Access'}
-        </Menu.Item>
-      </Menu.Dropdown>
-    </Menu>
+    <HoverCard
+      key={card}
+      width={300}
+      position="bottom-end"
+      withArrow
+      openDelay={150}
+      onOpen={() => {
+        setCarded(true);
+      }}
+    >
+      <HoverCard.Target>
+        <ActionIcon
+          variant="subtle"
+          color={on ? 'orange.4' : 'gray'}
+          {...(compact ? { size: 'sm' } : {})}
+          aria-label="Full access"
+          aria-pressed={on}
+          // Not `disabled`: the card must still open to say why.
+          aria-disabled={waiting !== null}
+          data-disabled={waiting !== null}
+          onClick={() => {
+            setCard((n) => n + 1);
+            if (waiting !== null) return;
+            onFailed(null);
+            patch.mutate(
+              { chatId: chat.id, fullAccess: !on },
+              {
+                onError: (error) => {
+                  onFailed(error.message);
+                },
+              },
+            );
+          }}
+        >
+          {on ? (
+            <IconShieldOff size={icon} stroke={1.5} />
+          ) : (
+            <IconShield size={icon} stroke={1.5} />
+          )}
+        </ActionIcon>
+      </HoverCard.Target>
+      <HoverCard.Dropdown>
+        <Stack gap={6}>
+          <Text size="sm" fw={500}>
+            {on ? 'Full Access' : 'Sandboxed'}
+          </Text>
+          <Text size="xs">
+            {on
+              ? `This chat can run as ${agent} does in your terminal:`
+              : `This chat runs inside 10db’s sandbox. Full access lets it run as ${agent} does in your terminal:`}
+          </Text>
+          <List size="xs" spacing={2}>
+            <List.Item>Run any command and write anywhere you can.</List.Item>
+            <List.Item>Reach any host.</List.Item>
+            {(preview.data?.notes ?? []).map((note) => (
+              <List.Item key={note}>{note}</List.Item>
+            ))}
+            <List.Item>Load this project’s own settings, hooks and MCP servers too.</List.Item>
+          </List>
+          <Text size="xs" c="dimmed">
+            {on
+              ? 'It still asks before a force push, a production deploy or deleting files it didn’t make. Click to sandbox it again.'
+              : 'Board tasks are never affected. It starts with your next message.'}
+          </Text>
+          {waiting === null ? null : (
+            <Text size="xs" c="dimmed">
+              {waiting}
+            </Text>
+          )}
+        </Stack>
+      </HoverCard.Dropdown>
+    </HoverCard>
   );
 }
 
-export interface FullAccessConfirmProps {
-  readonly opened: boolean;
-  /** The agent's name, `capabilities.label`. */
-  readonly agent: string;
-  /** Where the chat's settings, plugins and servers come from, as the daemon words it; empty until read. */
-  readonly notes: readonly string[];
-  readonly onCancel: () => void;
-  readonly onConfirm: () => void;
-}
-
-/** What Full access lifts and what still holds, asked once each time it is turned on. */
-export function FullAccessConfirm({
-  opened,
-  agent,
-  notes,
-  onCancel,
-  onConfirm,
-}: FullAccessConfirmProps) {
+/** The daemon's refusal of an access change, a dismissible red alert under the header that asked. */
+export function AccessRefusal({
+  message,
+  onClose,
+}: {
+  readonly message: string | null;
+  readonly onClose: () => void;
+}) {
+  if (message === null) return null;
   return (
-    <Modal
-      opened={opened}
-      onClose={onCancel}
-      title="Turn On Full Access?"
-      centered
-      closeButtonProps={{ 'aria-label': 'Close' }}
-    >
-      <Text size="sm">For this chat, {agent} runs as it does in your terminal:</Text>
-      <List size="sm" mt="xs" spacing={4}>
-        <List.Item>
-          No 10db sandbox: it can write anywhere you can, run any command and reach any host.
-        </List.Item>
-        {notes.map((note) => (
-          <List.Item key={note}>{note}</List.Item>
-        ))}
-        <List.Item>This project’s own settings, hooks and MCP servers load and run too.</List.Item>
-        <List.Item>
-          It still asks before a force push, a production deploy or deleting files it didn’t make.
-        </List.Item>
-      </List>
-      <Text size="sm" c="dimmed" mt="sm">
-        Board tasks are never affected. It starts with your next message and stays on for this chat
-        until you turn it off.
-      </Text>
-      <Group justify="flex-end" gap="xs" mt="md">
-        <Button variant="subtle" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button color="orange" data-autofocus onClick={onConfirm}>
-          Turn On Full Access
-        </Button>
-      </Group>
-    </Modal>
+    <Alert color="red" py={2} role="alert" withCloseButton onClose={onClose}>
+      {message}
+    </Alert>
   );
 }
