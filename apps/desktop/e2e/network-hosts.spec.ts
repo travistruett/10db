@@ -57,8 +57,8 @@ async function withCodexBackup(request: APIRequestContext): Promise<() => Promis
   const projects = z
     .array(Pair)
     .parse(await (await request.get(`${daemonUrl}/projects`, { headers: AUTH })).json());
-  // The app opens the first project by name.
-  const project = [...projects].sort((a, b) => a.name.localeCompare(b.name))[0];
+  // The app opens the first project the daemon lists.
+  const project = projects[0];
   if (project === undefined) throw new Error('no project');
   const made = await request.post(`${daemonUrl}/accounts`, {
     headers: AUTH,
