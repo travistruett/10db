@@ -311,6 +311,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     if (byKey.get(key) === entry) byKey.delete(key);
     if (entry.leases > 0 || [...byKey.values()].includes(entry)) return;
     await stopApp(entry, false);
+    // A task may have joined the entry while its app was stopping.
+    if (entry.leases > 0 || [...byKey.values()].includes(entry)) return;
     entries.delete(entry.copyId);
   }
 

@@ -7,7 +7,14 @@ import {
   type TaskPreviewDto,
   type TaskPreviewOpenDto,
 } from '@10db/contracts';
-import { getProject, getTask, latestWorkstreamOf, type TendbDatabase } from '@10db/db';
+import {
+  getLocalCopy,
+  getProject,
+  getPullRequestCopy,
+  getTask,
+  latestWorkstreamOf,
+  type TendbDatabase,
+} from '@10db/db';
 import type { AppRuntime } from '../app-runtime';
 import { copyOfTask, passOfTask } from './copy-task';
 
@@ -41,6 +48,15 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
   const answers = deps.answers ?? (() => Promise.resolve(false));
   const opening = new Map<TaskId, Promise<TaskPreviewOpenDto>>();
 
+  /** Whether the task's newest run was in a batch with a separate copy of its own: Your folder's work has none. */
+  const inSeparateCopy = (taskId: TaskId): boolean => {
+    const batchId = latestWorkstreamOf(deps.db, taskId)?.batchId ?? null;
+    return (
+      batchId !== null &&
+      (getLocalCopy(deps.db, batchId) !== null || getPullRequestCopy(deps.db, batchId) !== null)
+    );
+  };
+
   const standing = (taskId: TaskId) => (deps.held(taskId) ? null : copyOfTask(deps.db, taskId));
 
   async function openNow(taskId: TaskId, signal: AbortSignal): Promise<TaskPreviewOpenDto> {
@@ -67,7 +83,7 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
           !deps.held(taskId) &&
           passOfTask(deps.db, taskId) === null &&
           copyStartCommand(project) !== null &&
-          latestWorkstreamOf(deps.db, taskId) !== undefined;
+          inSeparateCopy(taskId);
         return { state: runnable ? TaskPreviewState.Stopped : TaskPreviewState.None };
       }
       // A pass copy's app is its pass's, kept up by the Workbench.

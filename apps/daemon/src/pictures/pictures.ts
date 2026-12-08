@@ -3095,6 +3095,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
       if (running.length > 0) await untilDropped(Promise.all(running));
     } catch (error) {
       if (copyId !== null) deps.appRuntime?.resume(copyId);
+      const others = (heldCopies.get(batchId) ?? 1) - 1;
+      if (others === 0) heldCopies.delete(batchId);
+      else heldCopies.set(batchId, others);
       throw error;
     }
     return () => {
