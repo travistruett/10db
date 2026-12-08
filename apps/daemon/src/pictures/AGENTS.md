@@ -48,7 +48,7 @@
   `<data dir>/browser/<project id>/state.json` (0600, temp and rename), read back through zod
   (`storage-state.ts`). The state is forgotten when the app address or the dev login command changes. A capture signs in when no state is kept, and once again when a page lands elsewhere; a
   page still elsewhere says so once on the task's thread (`ELSEWHERE_NOTICE`) and on the status line. A route still elsewhere after a fresh sign-in is not signed in for again for that task, and a dev login stopped with its capture leaves the last sign-in as it was. No picture is taken before the API listens (`PicturesDeps.daemonPort`), nor of an app address on its port, checked again before each sign-in and shot. A refused browser fetch is tried again on the next ask after ten minutes, or when a pass opens. Start-up holds back the afters of a closing or abandoned pass, and removes dev login logs a stopped daemon left. Each capture logs its route, outcome and bytes; one that keeps nothing says why. `GET /tasks/:taskId/screens`, `GET
-/screens/:screenId` (a PNG, private and immutable; 404 once pruned) and `GET /projects/:projectId/pictures`
+  /screens/:screenId` (a PNG, private and immutable; 404 once pruned) and `GET /projects/:projectId/pictures`
   are refused to screens. `DaemonOptions.pictures` is `{ kind: 'pinned' }` from the entry point; tests give a
   camera (`test/fake-camera.ts`); absent, the daemon takes no pictures and fetches nothing. No picture is
   uploaded or sent to a model, except a design review's and `check_design`'s (to the session's model), a PR's (uploaded
@@ -192,7 +192,7 @@
   leaf saying only "loading" or "please wait" (`loading text`). Then two shots in a row must be equal; the
   grid cells (16 px) that differed between earlier unequal shots are the shot's `motionCells`. A `Shot` says
   `settled` and, when not, its `settleReason` (`busy marker`, `animation`, `ready selector missing`, `still
-changing`, or the three above); `shootNow`, the sign-in check and design checks take the default 5 s and no
+  changing`, or the three above); `shootNow`, the sign-in check and design checks take the default 5 s and no
   fixed date. An
   unsettled before or after is stored (`task_screens.settled` false) but left out of `listTaskScreens`, so no
   list, pair or post sees it; a turn picture is kept and shown whatever it was.

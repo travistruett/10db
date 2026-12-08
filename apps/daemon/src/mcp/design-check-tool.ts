@@ -50,7 +50,8 @@ export interface DesignCheckDeps {
    * absent, a task in a worktree is shot nowhere.
    */
   readonly serveWorktree?:
-    ((input: Omit<WorktreeServeInput, 'avoid'>) => Promise<WorktreeServed>) | undefined;
+    | ((input: Omit<WorktreeServeInput, 'avoid'>) => Promise<WorktreeServed>)
+    | undefined;
   /** Aborted when the lane ends, which stops a worktree's preview with it. */
   readonly signal?: AbortSignal | undefined;
 }

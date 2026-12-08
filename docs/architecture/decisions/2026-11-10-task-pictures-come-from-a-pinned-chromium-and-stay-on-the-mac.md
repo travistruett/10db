@@ -53,7 +53,7 @@
   ledger, no browser is ever launched, and the status says so. The browser closes after five idle minutes and
   at shutdown.
 - **The live test.** `TENDB_LIVE_BROWSER=1 pnpm --filter @10db/daemon exec vitest run
-src/pictures/browser.live.test.ts` fetches the pin into the live tests' own folder and proves on it what only
+  src/pictures/browser.live.test.ts` fetches the pin into the live tests' own folder and proves on it what only
   the real build can: `localhost`, `127.0.0.1` and `[::1]` go through the proxy; a document and an image,
   script and fetch redirected to a second loopback port, and direct requests and a WebSocket to it, reach it
   zero times; a sign-in that redirects there is refused; the app's WebSocket tunnels by `CONNECT`; no UDP

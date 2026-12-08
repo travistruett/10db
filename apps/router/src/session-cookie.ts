@@ -8,7 +8,8 @@ import { readSessionToken, type SessionClaims } from './session-token';
 // session still stands, and the cookie is set again.
 
 export type CookieSession =
-  { kind: 'ok'; claims: SessionClaims; setCookie: string | null } | { kind: 'none' };
+  | { kind: 'ok'; claims: SessionClaims; setCookie: string | null }
+  | { kind: 'none' };
 
 export async function cookieSession(input: {
   headers: Headers;

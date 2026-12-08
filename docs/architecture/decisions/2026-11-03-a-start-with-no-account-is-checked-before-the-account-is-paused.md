@@ -14,14 +14,14 @@
   account has no sign-in to check and is not asked.
 - **Signed out.** `signed_out` refuses the account at once, on the first silent start, as a `signed_out` refusal.
   The card is the same sign-in card as before and names the sign-in command; its message now says `claude auth
-status says it is not signed in, so it looks signed out`.
+  status says it is not signed in, so it looks signed out`.
 - **Signed in or unknown.** The session starts Claude Code again, with a longer wait and after a pause: waits of
   30 s, 60 s and 120 s (`START_WAITS_MS`), pauses of 10 s and 30 s before the second and third start
   (`START_BACKOFF_MS`). A stop during a pause ends the session as stopped. The runner sees one session, as before.
   Nothing is paused and no card is raised while a start still has a retry left.
 - **Bounded.** When the third start is silent too, a subscription account is refused with the new
   `AccountProblem.StartTimeout` (`start_timeout`): `... but claude auth status says it is signed in (or: gave no
-answer), so its starts kept timing out`. Its card says to answer Resume once the load settles, and names the
+  answer), so its starts kept timing out`. Its card says to answer Resume once the load settles, and names the
   sign-in command in case the account is signed out after all. A keyed account fails the step with a billing
   refusal after the same starts, as before.
 

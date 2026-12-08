@@ -18,11 +18,10 @@ export async function recommendationsFor(
   projectId: ProjectId,
 ): Promise<TopicRecommendationsDto> {
   const project = getProject(db, projectId);
-  const watched = listResearchTopics(db).flatMap(
-    (topic): Pick<TopicRelease, 'source' | 'name'>[] =>
-      topic.state !== TopicState.Draft && topic.rhythm?.every === TopicEvery.OnRelease
-        ? [topic.rhythm.release]
-        : [],
+  const watched = listResearchTopics(db).flatMap((topic): Pick<TopicRelease, 'source' | 'name'>[] =>
+    topic.state !== TopicState.Draft && topic.rhythm?.every === TopicEvery.OnRelease
+      ? [topic.rhythm.release]
+      : [],
   );
   return {
     recommendations: recommend({

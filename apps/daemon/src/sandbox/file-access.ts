@@ -69,7 +69,12 @@ export interface FileAccessContext {
  * `outside-copy` is a path in the worktrees folder that is not in the lane's own copy.
  */
 export type ReadAccess =
-  'inside' | 'allowed' | 'protected' | 'contains-protected' | 'outside-copy' | 'ask';
+  | 'inside'
+  | 'allowed'
+  | 'protected'
+  | 'contains-protected'
+  | 'outside-copy'
+  | 'ask';
 
 /** The refusal for a read of `path`, a path in the worktrees folder outside the lane's copy. */
 export function outsideCopyRefusal(path: string, ctx: FileAccessContext): string {
@@ -89,7 +94,11 @@ export function isOutsideCopy(
 /** `unresolvable` is a path that no single real path can be named for (a link loop, `..` past a missing part, a part that cannot be examined). */
 /** `sandbox-temp` is under the sandbox temp root but outside this session's own temp dir. */
 export type WriteAccess =
-  'ok' | 'git-internal' | 'claude-protected' | 'sandbox-temp' | 'unresolvable';
+  | 'ok'
+  | 'git-internal'
+  | 'claude-protected'
+  | 'sandbox-temp'
+  | 'unresolvable';
 
 /** A file-tool judgment that could not be made; the judge refuses the call. */
 export class FileAccessError extends Error {
