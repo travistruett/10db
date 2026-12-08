@@ -61,7 +61,7 @@ import {
   guardSocketPath,
   patchPaths,
   spawnAppServer,
-  type CodexChild,
+  type StdioChild,
   type AgentAdapter,
   CompletionError,
   type SessionEvent,
@@ -370,7 +370,7 @@ function eachLine(stream: Readable, onLine: (line: string) => void, onEnd: () =>
  * naming a ChatGPT account; `account/rateLimits/read` is answered here with the workspace. Nothing
  * else is touched.
  */
-function withStandInAccount(child: CodexChild): CodexChild {
+function withStandInAccount(child: StdioChild): StdioChild {
   const stdin = new PassThrough();
   const stdout = new PassThrough();
   const accountReads = new Set<number | string>();
@@ -452,7 +452,7 @@ interface GuardCall {
 
 /** A `codex` the adapter started, and whether it still runs. */
 interface StartedCodex {
-  readonly child: CodexChild;
+  readonly child: StdioChild;
   readonly exit: Promise<void>;
   readonly running: () => boolean;
 }
@@ -578,7 +578,7 @@ async function openWorldIn(root: string, opened: (() => Promise<void>)[]): Promi
   const started: StartedCodex[] = [];
   // Codex writes its state in the home until it exits, so the directory goes after it.
   opened.push(() => endCodexes(started));
-  const spawn = (path: string, env: Readonly<Record<string, string>>): CodexChild => {
+  const spawn = (path: string, env: Readonly<Record<string, string>>): StdioChild => {
     const child = spawnAppServer(path, env);
     let running = true;
     const exit = new Promise<void>((done) => {
