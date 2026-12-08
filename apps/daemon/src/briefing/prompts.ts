@@ -669,7 +669,7 @@ const browserRule = (provider: Provider | undefined): string =>
 
 /** Told to a session whose pages 10db pictures for the builder (Workbench spec §10 "Which pages"). */
 const PICTURES_RULE =
-  "10db takes pictures of your task's pages for the builder, by their routes. When a page you changed has no route of its own here (a route with a parameter, or a change only in shared code), name it with report_pages: a page area's route with its parameter filled in, such as /people/42 for /people/[id]. Any other path is refused; at most four routes a turn.";
+  "10db takes pictures of the pages your change shows for the builder, by their routes: the page areas your changed files fall in, else the ones your task names. When a page you changed has no route of its own here (a route with a parameter, or a change only in shared code or the backend that another page shows), name it with report_pages: a page area's route with its parameter filled in, such as /people/42 for /people/[id]. Any other path is refused; at most four routes a turn.";
 
 /**
  * Told to a session in its own checkout whose project's dev stack runs from the builder's folder: the judge

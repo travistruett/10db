@@ -11,6 +11,7 @@ import {
   type TaskDto,
 } from '@10db/contracts';
 import { areaMatches } from '../guard';
+import { isUnshownFile } from './unshown-file';
 
 // Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10 "Which pages", "When"
 // and "How": which tasks take pictures, of which routes, and which turns are worth one.
@@ -35,16 +36,32 @@ export const pageRouteLoads = (route: string): boolean =>
     .some((segment) => segment.includes('[') || segment.startsWith(':'));
 
 /**
- * The files a task changed: the paths it touched, or null when they could not be read. A picture of the
- * change is taken only of a page area a changed file falls in; with no list, only of the routes reported.
+ * The files a task changed: the paths it touched, or null when they could not be read. An after follows
+ * them to its pages (`pictureRoutes`).
  */
 export type ChangedFiles = readonly string[] | null;
 
+/** The most named page areas an after falls back to when the change itself points at no page. */
+const NAMED_FALLBACK_MAX = 4;
+
 /**
- * The routes of the page areas the task names that load, then the routes its agent reported for these
- * pictures (`report_pages`), each once, in every viewport and theme. With `changed` given, a page area
- * counts only when a changed file matches its globs; left out, every page area the task names counts, as
- * for a before, taken before anything changed.
+ * The most routes one after takes: a copy's app must answer for each before its teardown, which waits
+ * six minutes at most, and a codemod can touch every page area.
+ */
+export const AFTER_ROUTES_MAX = 8;
+
+/**
+ * The routes to picture, each once, in every viewport and theme: page area routes that load, then the
+ * routes the task's agent reported (`report_pages`).
+ *
+ * With `changed` left out (a before, taken before anything changed), the page areas are the ones the
+ * task names, in the order it names them. With `changed` given (an after), they follow the change:
+ * every page area of the project a changed file falls in, whether the task names it or not, the named
+ * ones first. A change that points at no page that way but touches a file a page could show (not only
+ * tests, specs, Markdown or CI files: `isUnshownFile`) is pictured on the page areas the task names, at
+ * most `NAMED_FALLBACK_MAX`, so the pages its before showed get their after. The reported routes are
+ * added to either. An after takes at most `AFTER_ROUTES_MAX` routes, the reported ones kept first. A
+ * task that changed nothing, or whose files could not be read (`null`), takes only the reported routes.
  */
 export function pictureRoutes(
   project: RoutedProject,
@@ -53,18 +70,55 @@ export function pictureRoutes(
   changed?: ChangedFiles,
 ): PictureTarget[] {
   if (project.appUrl === null) return [];
-  const routes = project.areas
-    .filter((a) => a.role === AreaRole.Page && task.areas.includes(a.name))
-    .filter(
-      (a) =>
-        changed === undefined ||
-        changed?.some((file) => a.globs.some((glob) => areaMatches(file, glob))) === true,
-    )
-    .flatMap((a) => (a.route !== undefined && pageRouteLoads(a.route) ? [a.route] : []));
-  return [...new Set([...routes, ...reported.filter(pageRouteLoads)])].flatMap((route) =>
+  const pages = project.areas.filter((a) => a.role === AreaRole.Page);
+  const routesOf = (areas: typeof pages): string[] =>
+    areas.flatMap((a) => (a.route !== undefined && pageRouteLoads(a.route) ? [a.route] : []));
+  const named = routesOf(task.areas.flatMap((name) => pages.find((a) => a.name === name) ?? []));
+  const kept = [...new Set(reported.filter(pageRouteLoads))];
+  let routes = named;
+  if (changed !== undefined) {
+    const files = changed ?? [];
+    const matched = routesOf(
+      pages.filter((a) => files.some((file) => a.globs.some((glob) => areaMatches(file, glob)))),
+    );
+    const shown = files.some((file) => !isUnshownFile(file));
+    const followed =
+      matched.length > 0
+        ? [
+            ...named.filter((r) => matched.includes(r)),
+            ...matched.filter((r) => !named.includes(r)),
+          ]
+        : shown
+          ? named.slice(0, NAMED_FALLBACK_MAX)
+          : [];
+    routes = followed
+      .filter((r) => !kept.includes(r))
+      .slice(0, Math.max(0, AFTER_ROUTES_MAX - kept.length));
+  }
+  return [...new Set([...routes, ...kept])].flatMap((route) =>
     project.screens.viewports.flatMap((viewport) =>
       project.screens.themes.map((theme) => ({ route, viewport, theme })),
     ),
+  );
+}
+
+/**
+ * Whether an after of the task may follow its change to a page: a task outside a pass, in Your folder
+ * or a pictured copy, of a project with an app address and a page area whose route loads. Which pages,
+ * if any, is known only once its changed files are read (`pictureRoutes` with `changed`).
+ */
+export function afterMayFollowChange(
+  project: RoutedProject,
+  task: Pick<TaskDto, 'passId' | 'workspaceMode'>,
+  inPicturedCopy: boolean,
+): boolean {
+  return (
+    task.passId == null &&
+    project.appUrl !== null &&
+    (task.workspaceMode === WorkspaceMode.Shared || inPicturedCopy) &&
+    project.areas.some(
+      (a) => a.role === AreaRole.Page && a.route !== undefined && pageRouteLoads(a.route),
+    )
   );
 }
 
