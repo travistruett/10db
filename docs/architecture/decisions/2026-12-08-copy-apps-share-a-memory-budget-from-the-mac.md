@@ -21,6 +21,9 @@ The apps the runtime runs for task, scratch and onboarding copies share one memo
   notice, not a card, says so. It is never stopped while a lease holds it, a Preview window shows it (the shell
   reports open windows every minute) or a lane, gate or ship check of its batch runs. One opened in the browser
   stops only for the budget.
+- **A standing lane copy's containers are never parked** by an idle or budget stop, which ends the app's processes
+  only: its batch may start a lane in it at any moment and nothing wakes the containers for it. Only a copy the
+  runtime made is parked. Where no process ledger is open, the app's processes read as 0 bytes.
 - **Outside the budget:** copy setup's own check and a gate's own `compose up`.
 
 This is the daemon's own work with no model, the same on a Claude plan, through Bedrock or an API key, and on a

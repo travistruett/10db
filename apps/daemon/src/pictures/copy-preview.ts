@@ -28,8 +28,7 @@ import { copyOfTask, passOfTask } from './copy-task';
 
 export interface CopyPreviewDeps {
   readonly db: TendbDatabase;
-  /** None runs no copy app, so a copy has no preview (a daemon without the runtime). */
-  readonly runtime: Pick<AppRuntime, 'open' | 'appUrlOf' | 'waiting'> | undefined;
+  readonly runtime: Pick<AppRuntime, 'open' | 'appUrlOf' | 'waiting'>;
   /** Whether the task's copy is being torn down, so its app is not asked or started again. */
   readonly held: (taskId: TaskId) => boolean;
   /** Whether anything answers at the address. Absent, no copy app is known to run, so each can be started. */
@@ -65,11 +64,9 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
     signal: AbortSignal,
     answer: AppAnswer | undefined,
   ): Promise<TaskPreviewOpenDto> {
-    if (deps.runtime === undefined)
-      return { ok: false, problem: "The project's copies serve no app", ask: null };
     const opened = await deps.runtime.open(
       { kind: AppTargetKind.Task, taskId },
-      AppOpenHow.Preview,
+      AppOpenHow.Browser,
       signal,
       answer,
     );
@@ -80,14 +77,13 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
 
   return {
     async stateOf(taskId) {
-      if (deps.runtime?.waiting({ kind: AppTargetKind.Task, taskId }) === true)
+      if (deps.runtime.waiting({ kind: AppTargetKind.Task, taskId }))
         return { state: TaskPreviewState.Waiting };
       const project = getProject(deps.db, getTask(deps.db, taskId).projectId);
       const copy = standing(taskId);
       if (copy === null) {
         // A task whose copy is gone can still be run: the runtime cuts one at its branch or its landed commit.
         const runnable =
-          deps.runtime !== undefined &&
           !deps.held(taskId) &&
           passOfTask(deps.db, taskId) === null &&
           copyStartCommand(project) !== null &&
@@ -97,7 +93,7 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
       // A pass copy's app is its pass's, kept up by the Workbench.
       if (copy.appUrl !== null) return { state: TaskPreviewState.Running };
       if (copyStartCommand(project) === null) return { state: TaskPreviewState.None };
-      const at = deps.runtime?.appUrlOf(copy.copyId) ?? null;
+      const at = deps.runtime.appUrlOf(copy.copyId);
       if (at !== null && (await answers(at))) return { state: TaskPreviewState.Running };
       return { state: TaskPreviewState.Stopped };
     },

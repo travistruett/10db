@@ -286,9 +286,9 @@ export interface SignInReport {
 export interface PicturesDeps {
   /**
    * Runs the app of a task's copy for its pictures and its Open Preview, and stops it while the copy is torn
-   * down. None runs no copy app: a task's copy gets no picture and no preview.
+   * down.
    */
-  readonly appRuntime?: Pick<
+  readonly appRuntime: Pick<
     AppRuntime,
     'hold' | 'open' | 'appUrlOf' | 'quiesce' | 'resume' | 'waiting'
   >;
@@ -1220,6 +1220,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
           );
       })
       .finally(() => {
+        releaseHolds(abort.signal);
         log.info(
           { taskId: request.taskId, kind: request.kind, kept, aborted: abort.signal.aborted },
           'a capture ended',
@@ -1678,6 +1679,13 @@ export function startPictures(deps: PicturesDeps): Pictures {
    * lands, a pull-request copy gets none); or a pull-request copy that is held for teardown or gone,
    * whose work the shared app does not run.
    */
+  /** The app leases each capture holds until it ends. */
+  const captureHolds = new WeakMap<AbortSignal, (() => void)[]>();
+  function releaseHolds(signal: AbortSignal): void {
+    for (const release of captureHolds.get(signal) ?? []) release();
+    captureHolds.delete(signal);
+  }
+
   async function resolveSite(
     kind: ScreenKind,
     taskId: TaskId | null,
@@ -1699,15 +1707,19 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (heldForTeardown(taskId)) return null;
     const copy = copyOfTask(db, taskId);
     if (copy === null) return taskInPrCopy(db, taskId) ? null : sharedSite;
-    // The hold only brings the app up: the picture's own capture is what holds the copy while it is shot, and a
-    // retire waits for that capture (`holdCopy`).
-    const held = await deps.appRuntime?.hold(
+    // The lease is kept until the capture that asked ends (`releaseHolds`), so a stop for memory never takes the
+    // app from under a picture; a retire waits for the capture (`holdCopy`).
+    const held = await deps.appRuntime.hold(
       { kind: AppTargetKind.Task, taskId },
       { through: VerifyThrough.App, holdFor: HoldFor.Work, forRun: null },
       signal,
     );
-    if (held?.ok === true) {
-      held.lease.release();
+    if (held.ok) {
+      const kept = captureHolds.get(signal) ?? [];
+      kept.push(() => {
+        held.lease.release();
+      });
+      captureHolds.set(signal, kept);
       log.info(
         { taskId, projectId: project.id, copyId: copy.copyId },
         "the copy's own app is ready",
@@ -1719,8 +1731,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
         {
           taskId,
           projectId: project.id,
-          problem: held?.problem ?? 'no app runtime',
-          output: held?.output ?? '',
+          problem: held.problem,
+          output: held.output,
         },
         taskInPrCopy(db, taskId)
           ? "could not reach the copy's own app: a pull-request copy gets no picture without it"
@@ -2790,6 +2802,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       if (error instanceof PicturesStoppedError) throw error;
       return none(abort.signal.aborted ? 'the daemon is stopping' : errorText(error));
     } finally {
+      releaseHolds(abort.signal);
       nowRuns.delete(abort);
       whileRunning();
     }
@@ -3094,19 +3107,18 @@ export function startPictures(deps: PicturesDeps): Pictures {
     }
     // The runtime stops the copy's app, ends a start or an open under way and refuses new ones until the release.
     const copyId = getPullRequestCopy(db, batchId)?.copyId ?? null;
-    if (copyId !== null && deps.appRuntime !== undefined)
-      running.push(deps.appRuntime.quiesce(copyId));
+    if (copyId !== null) running.push(deps.appRuntime.quiesce(copyId));
     try {
       if (running.length > 0) await untilDropped(Promise.all(running));
     } catch (error) {
-      if (copyId !== null) deps.appRuntime?.resume(copyId);
+      if (copyId !== null) deps.appRuntime.resume(copyId);
       const others = (heldCopies.get(batchId) ?? 1) - 1;
       if (others === 0) heldCopies.delete(batchId);
       else heldCopies.set(batchId, others);
       throw error;
     }
     return () => {
-      if (copyId !== null) deps.appRuntime?.resume(copyId);
+      if (copyId !== null) deps.appRuntime.resume(copyId);
       const others = (heldCopies.get(batchId) ?? 1) - 1;
       if (others === 0) heldCopies.delete(batchId);
       else heldCopies.set(batchId, others);

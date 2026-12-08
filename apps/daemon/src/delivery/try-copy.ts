@@ -10,6 +10,7 @@ import {
   type AppAnswer,
   type AppBudgetAsk,
   type ProjectId,
+  type WorkstreamId,
 } from '@10db/contracts';
 import { getProject } from '@10db/db';
 import type { AppHeld, AppRuntime } from '../app-runtime';
@@ -47,6 +48,10 @@ export interface TryCopyOptions {
   readonly devLoginCommand?: string;
   /** The builder's answer to the ask the last test ended with. */
   readonly answer?: AppAnswer;
+  /** Whose work the test is; the builder's own press by default, which may be asked. */
+  readonly holdFor?: HoldFor;
+  /** The run the test is for, not counted against the lane reserve. */
+  readonly forRun?: WorkstreamId;
 }
 
 export interface TryCopies {
@@ -137,8 +142,8 @@ export function createTryCopies(deps: TryCopyDeps): TryCopies {
         {
           // A project with no dev login has no signed-in page to picture.
           through: devLogin === null ? VerifyThrough.App : VerifyThrough.Picture,
-          holdFor: HoldFor.Builder,
-          forRun: null,
+          holdFor: options.holdFor ?? HoldFor.Builder,
+          forRun: options.forRun ?? null,
           ...(options.answer === undefined ? {} : { answer: options.answer }),
           onPhase: (phase) => {
             steps.set(projectId, phaseStep[phase]);
