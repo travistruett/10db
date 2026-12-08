@@ -16,7 +16,12 @@ import { passKeys, setupKeys, useWorkbenchSetup } from '../../../daemon/pass-que
 import { usePatchProject } from '../../../daemon/queries';
 import { SettingsSectionKey } from '../../settings/sections';
 import { AreasSection } from './areas-section';
-import { settingDrafts, settingsPatch, type SettingDraft } from './setting-drafts';
+import {
+  settingDrafts,
+  settingsPatch,
+  suggestionsBesideFile,
+  type SettingDraft,
+} from './setting-drafts';
 import { SettingRows, type SettingChange } from './setting-rows';
 import { areasAfter, areasChanged, newPagesOf, settledSetup, setupPatch } from './setup-rules';
 import { CONTENT_WIDTH_PX, ContentWidth } from '../../../shell/content-width';
@@ -127,7 +132,8 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
     ...setup.areas.splits.map((row) => row.from),
   ].filter((name) => !ticked(name));
   const rebuild = rebuildEdit ?? (!hasPages || newPagesOf(setup, project.leftOutPages).length > 0);
-  const drafts: SettingDraft[] = settingDrafts(setup.settings).map((d) => ({
+  const suggestions = suggestionsBesideFile(setup.settings, project.repoFile?.actions);
+  const drafts: SettingDraft[] = settingDrafts(suggestions).map((d) => ({
     ...d,
     ...settingEdits[d.field],
   }));
@@ -144,7 +150,7 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
     if (on && !areasOn && setup.areas.pages.some((page) => page.name === name))
       setRebuildEdit(true);
   };
-  if (!offered && setup.settings.length === 0)
+  if (!offered && suggestions.length === 0)
     return (
       <Stack gap="md">
         {onCancel === undefined ? <TitleRow title="UI Workbench" /> : null}
