@@ -351,6 +351,7 @@ pub fn close_preview(app: AppHandle, project_id: String) -> Result<(), String> {
 
 /// The copies whose apps the open preview windows show, for the main window to report to the daemon so an app
 /// someone is looking at is never stopped for idleness.
+#[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
 pub fn preview_copies(previews: State<'_, Previews>) -> Result<Vec<String>, String> {
     let map = previews.windows.lock().map_err(|e| e.to_string())?;

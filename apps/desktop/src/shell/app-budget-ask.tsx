@@ -9,10 +9,13 @@ export function AppBudgetAskView({
   ask,
   busy = false,
   onAnswer,
+  onCancel,
 }: {
   readonly ask: AppBudgetAsk;
   readonly busy?: boolean;
   readonly onAnswer: (answer: AppAnswer) => void;
+  /** Cancel is the builder's alone: nothing is sent, and the ask is put away. */
+  readonly onCancel: () => void;
 }) {
   return (
     <Stack gap={6} data-testid="app-budget-ask">
@@ -25,7 +28,8 @@ export function AppBudgetAskView({
             variant={option.choice === AppStartChoice.Cancel ? 'subtle' : 'default'}
             disabled={busy}
             onClick={() => {
-              onAnswer({ choice: option.choice, stops: option.stops });
+              if (option.choice === AppStartChoice.Cancel) onCancel();
+              else onAnswer({ choice: option.choice, stops: option.stops });
             }}
           >
             {option.label}

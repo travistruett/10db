@@ -6,6 +6,7 @@ import {
   type CommandRunDto,
   type ProjectDto,
 } from '@10db/contracts';
+import { useState } from 'react';
 import { Box, Button, Code, Group, Image, Stack, Switch, Text, Textarea } from '@mantine/core';
 import {
   useCommandsShot,
@@ -128,6 +129,7 @@ function TestInCopy({
   const shot = useCommandsShot(project.id, shotAt);
   const now = useNow();
   const testing = commands.data?.testing ?? null;
+  const [dismissed, setDismissed] = useState<string | null>(null);
   const why =
     project.appStartCommand === null
       ? 'Set an app start command first'
@@ -157,12 +159,17 @@ function TestInCopy({
         down. With Copies Run Their Own App off, a start command that ignores TENDB_PLACE and PORT
         can restart your own stack.
       </Text>
-      {commands.data?.testAsk == null || testing !== null ? null : (
+      {commands.data?.testAsk == null ||
+      testing !== null ||
+      dismissed === commands.data.testAsk.sentence ? null : (
         <AppBudgetAskView
           ask={commands.data.testAsk}
           busy={test.isPending}
           onAnswer={(answer) => {
             test.mutate(answer);
+          }}
+          onCancel={() => {
+            setDismissed(commands.data?.testAsk?.sentence ?? null);
           }}
         />
       )}

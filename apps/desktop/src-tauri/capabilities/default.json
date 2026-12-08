@@ -32,6 +32,7 @@
     "allow-drop-preview-picks",
     "allow-flash-preview-pick",
     "allow-close-preview",
+    "allow-preview-copies",
     {
       "identifier": "opener:allow-open-url",
       "allow": [

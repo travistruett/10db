@@ -76,8 +76,11 @@ export function TaskPreviewLink({
       });
       if (!opened.ok) {
         // A start that does not fit the memory budget is asked about here, not failed.
-        if (opened.ask !== null) setAsk(opened.ask);
-        throw new AskedError(opened.problem);
+        if (opened.ask !== null) {
+          setAsk(opened.ask);
+          throw new AskedError(opened.problem);
+        }
+        throw new Error(opened.problem);
       }
       return opened.url;
     }).catch((failure: unknown) => {
@@ -104,7 +107,16 @@ export function TaskPreviewLink({
       >
         {open.isPending && !waiting ? 'Opening Preview…' : LABELS[state]}
       </Anchor>
-      {ask === null ? null : <AppBudgetAskView ask={ask} busy={open.isPending} onAnswer={act} />}
+      {ask === null ? null : (
+        <AppBudgetAskView
+          ask={ask}
+          busy={open.isPending}
+          onAnswer={act}
+          onCancel={() => {
+            setAsk(null);
+          }}
+        />
+      )}
       {ask === null && waiting ? (
         <Text size="xs" c="dimmed">
           Starts when another copy's app stops or memory frees up.
