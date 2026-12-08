@@ -596,10 +596,21 @@ function writeTask(queryClient: QueryClient, saved: TaskDto): void {
   );
 }
 
-/** Writes a batch a mutation returned into its project's batch list. */
+/**
+ * Writes a batch a mutation returned into its project's batch list. The daemon fills in how the base
+ * lands pull requests only where it lists batches, so the listed batch's answer stays.
+ */
 function writeBatch(queryClient: QueryClient, saved: BatchDto): void {
   queryClient.setQueryData<BatchDto[]>(queryKeys.batches(saved.projectId), (batches) =>
-    batches?.map((batch) => (batch.id === saved.id ? saved : batch)),
+    batches?.map((batch) =>
+      batch.id === saved.id
+        ? {
+            ...saved,
+            landingProtection: batch.landingProtection,
+            landingInLine: batch.landingInLine,
+          }
+        : batch,
+    ),
   );
 }
 

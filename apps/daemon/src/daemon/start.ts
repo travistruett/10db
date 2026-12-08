@@ -276,6 +276,7 @@ import {
   createWorktreeCardAnswers,
   createBatchStarter,
   createDeliveryJobs,
+  createLandingProtections,
   createPrWatch,
   afterPassLanding,
   answerPassRetargetCard,
@@ -4081,6 +4082,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const sweepFinishedWork = createFinishedWorkSweep(delivery, {
     abandon: (id, reason) => shipper.abandon(id, reason),
   });
+  const landingProtections = createLandingProtections(delivery, githubBudget);
   const prWatch = createPrWatch({
     ctx: delivery,
     clock,
@@ -4090,6 +4092,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     // A pull request that conflicts gets its base merged in, and a merge GitHub refused is retried.
     landing: shipper,
+    // A base that requires up-to-date branches has its pull requests moved onto it one at a time.
+    landingLine: landingProtections,
     // A pull request that merges or closes ends the fix session still working on it.
     endFixes: {
       cancel: (id) => createdRunner.cancel(id),
@@ -4469,6 +4473,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     state,
     watchpointCoverage,
     slackConnections,
+    landingProtections,
     github: {
       githubStatus: github.githubStatus,
       startGithubSignin: github.startGithubSignin,
@@ -5586,6 +5591,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   if (opts.monitors === true || opts.load !== undefined) loadGuard.start();
   memoryHold.start();
   prWatch.start();
+  // Each pull-request project's base is read once, so its settings show how it lands pull requests.
+  void landingProtections.refreshProjects();
   // After recovery: each workspace's watch first looks for the posts its sends left mid-flight, then reads replies.
   replyWatches.start();
   timerWatch.start();
@@ -5655,6 +5662,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       unsubscribeKeptWork();
       unsubscribeLaneSweep();
       unsubscribePrWatch();
+      landingProtections.stop();
       await prWatch.stop();
       await Promise.all([replyWatches.stop(), timerWatch.stop()]);
       retiredLandingsAbort.abort();

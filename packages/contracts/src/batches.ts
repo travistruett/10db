@@ -6,6 +6,7 @@ import {
   BatchFailure,
   BatchState,
   CiStopped,
+  LandingProtection,
   PullRequestChecks,
   PullRequestMergeBlocked,
   PullRequestState,
@@ -59,6 +60,10 @@ export const BatchDto = z.object({
   prRequired: RequiredChecksDto.nullable().default(null),
   /** Why GitHub will not merge the pull request as it is; null when nothing blocks it. */
   prMergeBlocked: z.enum(PullRequestMergeBlocked).nullable().default(null),
+  /** How its pull request's base lands pull requests; null without a pull request, `unknown` until read. */
+  landingProtection: z.enum(LandingProtection).nullable().default(null),
+  /** True while the landing line is moving this pull request onto its base, or will when its turn comes. */
+  landingInLine: z.boolean().default(false),
   /** For a CI fix batch: the root batch whose pull request it fixes; null for any other batch. */
   ciFixOf: BatchId.nullable().default(null),
   /** For a CI fix batch: the pull request head whose failing checks it fixes. */

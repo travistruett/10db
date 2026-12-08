@@ -17,6 +17,8 @@ const batch = (overrides: Partial<BatchDto>): BatchDto => ({
   pr: null,
   prRequired: null,
   prMergeBlocked: null,
+  landingProtection: null,
+  landingInLine: false,
   ciFixOf: null,
   ciFixHead: null,
   ciStopped: null,

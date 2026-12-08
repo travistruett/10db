@@ -354,6 +354,16 @@
     "baseBranch": {
       "type": "string"
     },
+    "landingProtection": {
+      "default": "unknown",
+      "type": "string",
+      "enum": [
+        "merge_queue",
+        "up_to_date",
+        "none",
+        "unknown"
+      ]
+    },
     "landing": {
       "type": "string",
       "enum": [
@@ -1068,6 +1078,27 @@
                 }
               ]
             },
+            "landingProtection": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "merge_queue",
+                    "up_to_date",
+                    "none",
+                    "unknown"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "landingInLine": {
+              "default": false,
+              "type": "boolean"
+            },
             "ciFixOf": {
               "default": null,
               "anyOf": [
@@ -1545,6 +1576,27 @@
                 "type": "null"
               }
             ]
+          },
+          "landingProtection": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "merge_queue",
+                  "up_to_date",
+                  "none",
+                  "unknown"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "landingInLine": {
+            "default": false,
+            "type": "boolean"
           },
           "ciFixOf": {
             "default": null,

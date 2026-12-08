@@ -139,6 +139,14 @@ export function ciLine(batch: BatchDto | undefined, batches: readonly BatchDto[]
     return { line: 'Merged · CI passed', color: 'green', link: checks };
   if (batch.pr?.state !== PullRequestState.Open) return null;
   const base = batch.baseBranch;
+  // Where the base requires up-to-date branches 10db moves its own pull requests onto it one at a
+  // time, so a behind one waits its turn: it is no fault.
+  if (root.landingInLine)
+    return {
+      line: `Pull request open · waiting its turn to land on ${base}`,
+      color: 'gray',
+      link: githubUrl(batch.prUrl) ? { url: batch.prUrl, label: 'Pull Request' } : null,
+    };
   if (root.prMergeBlocked !== null) {
     const how =
       root.prMergeBlocked === PullRequestMergeBlocked.Conflicts ? 'conflicts with' : 'behind';
