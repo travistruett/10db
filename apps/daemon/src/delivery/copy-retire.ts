@@ -20,6 +20,7 @@ import {
   type PullRequestCopy,
 } from '@10db/db';
 import { BY_ANSWER, CardTier, decidedByBuilder } from '../inbox';
+import { copyAppPort } from '../sandbox';
 import { worktreeOffer, type Card } from './cards';
 import { projectAtCheckout } from './checkout';
 import { withdraw, raise, type DeliveryContext } from './context';
@@ -252,7 +253,10 @@ export interface PinnedTeardown {
   readonly teardownSha: string | null;
   readonly teardownCommand: string;
   readonly copyId: CopyId;
-  /** The port the copy's app was given, so a teardown naming `PORT` has it as the app did. */
+  /**
+   * The port a pass's copy app was given, null when it had none, so a teardown naming `PORT` has it as
+   * the app did. Absent for a local or pull-request copy, whose port is its id's (`copyAppPort`).
+   */
   readonly appPort?: number | null;
 }
 
@@ -309,7 +313,8 @@ async function runTeardown(
       batchId: batch.id,
       copyId: copy.copyId,
       command: copy.teardownCommand,
-      appPort: copy.appPort ?? null,
+      // A local or pull-request copy stores no port: its app was given the one its id names.
+      appPort: copy.appPort === undefined ? copyAppPort(copy.copyId) : copy.appPort,
       signal,
     });
     if (result.aborted) return false;

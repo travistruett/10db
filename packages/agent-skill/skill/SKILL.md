@@ -244,7 +244,8 @@ When the builder asks you to check a project, or after one is added or changed, 
 - **copy app command** (Settings › General, under Teardown Command): for a project whose separate copies serve an
   app of their own. Run in the copy's folder under the gate's sandbox, it starts the copy's
   app if it is not running and prints its address last (an http origin on this Mac, never the shared App
-  Address), safe to repeat. With it, pictures of a copy's work are taken in the copy's app before it lands; blank,
+  Address), safe to repeat. It is told a port for the copy's app, `PORT`, and that address, `TENDB_APP_URL`,
+  the same on every run for one copy; it may serve there or pick its own port. With it, pictures of a copy's work are taken in the copy's app before it lands; blank,
   they are taken in the shared app after the landing. The Teardown Command stops that app.
 - **what a copy's commands are told**: `TENDB_COPY_NAME`, the copy's readable name (such as
   `amps-10db-e2e-repair-3f2a`: lowercase, digits and `-`, at most 40, the same for the copy's life), and

@@ -455,6 +455,7 @@ function BoardColumns({
               const { workstream: ws, batch } = runOf(task);
               return cardSummary(
                 task,
+                project.areas,
                 cardRunOf(task),
                 batch,
                 stepCheck,

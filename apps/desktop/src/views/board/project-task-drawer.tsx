@@ -82,7 +82,7 @@ export function ProjectTaskDrawer({
       placementEditable={pullRequests || project.localCopies}
       gateCommand={project.gateCommand}
       accountId={project.accountId}
-      areaNames={project.areas.map((area) => area.name)}
+      projectAreas={project.areas}
       {...(pullRequests ? { pullRequestBase: project.baseBranch } : {})}
       {...(onStart ? { onStart } : {})}
       {...(onCancelRun ? { onCancelRun } : {})}
