@@ -202,18 +202,26 @@ function messageTaken(queryClient: QueryClient, id: ConversationId): void {
   void refreshAfter(queryClient, id);
 }
 
-/** What the builder sends a conversation: words, the files its `@` mentions name, and pictures. */
+/** What the builder sends a conversation: words, the files its `@` mentions name, pictures and dropped files. */
 export interface ConversationMessageSend {
   readonly conversationId: ConversationId;
   readonly text: string;
   readonly mentions?: readonly string[];
   readonly pictures?: readonly File[];
+  /** The files already uploaded to the session that go with this message. */
+  readonly fileIds?: readonly ConversationFileId[];
   /** What a chat's send does when Your folder is held; absent reads only. */
   readonly folder?: FolderWhileHeld;
 }
 
-/** The request body: JSON for words alone, a multipart form when pictures go with them. */
-function messageRequest({ text, mentions = [], pictures = [], folder }: ConversationMessageSend) {
+/** The request body: JSON, or a multipart form when pictures go with it. */
+function messageRequest({
+  text,
+  mentions = [],
+  pictures = [],
+  fileIds = [],
+  folder,
+}: ConversationMessageSend) {
   if (pictures.length === 0)
     return {
       headers: { 'content-type': 'application/json' },
@@ -221,6 +229,7 @@ function messageRequest({ text, mentions = [], pictures = [], folder }: Conversa
         body: JSON.stringify({
           text,
           ...(mentions.length === 0 ? {} : { mentions }),
+          ...(fileIds.length === 0 ? {} : { fileIds }),
           ...(folder === undefined ? {} : { folder }),
         }),
       },
@@ -229,6 +238,7 @@ function messageRequest({ text, mentions = [], pictures = [], folder }: Conversa
   form.append('text', text);
   if (folder !== undefined) form.append('folder', folder);
   for (const path of mentions) form.append('mention', path);
+  for (const id of fileIds) form.append('fileId', id);
   // Each picture goes under its own name.
   for (const picture of pictures) form.append('picture', picture);
   // No content type: the form's own carries the boundary.

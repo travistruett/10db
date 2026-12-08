@@ -29,7 +29,7 @@ import { planChoice, usePlanOpen } from './plan/plan-choice';
 import type { FreshTab as FreshTabState } from './fresh-tabs';
 import { DROP_WORDS, PLANNING_PLACEHOLDER } from './plan/plan-words';
 import { AttachedChips } from './attached-chips';
-import { attachedFiles, attachedNote } from './attached-files';
+import { attachedFiles } from './attached-files';
 import { PlanChip } from './session-strip';
 import { PickUpPlan, PlanFromLinear, Starter, StarterRow } from './fresh-starters';
 import { draftKey, sessionDrafts, useSessionDraft, type SendRequest } from './session-drafts';
@@ -177,18 +177,9 @@ export function FreshTab({
         // A tab that opened with the panel on keeps it as the builder left it; an explicit plan opens it.
         if (tab.plan || want.plan) planChoice.set(chat.id, planChoice.get(tab.id) ?? true);
         retry.current = null;
-        if (want.send === null) {
-          attachedFiles.leave(chat.id, kept);
-          onChatMade(chat, null);
-        } else {
-          const { draft: sent } = want.send;
-          onChatMade(chat, {
-            draft: {
-              ...sent,
-              text: `${sent.text}${chat.planId === null ? attachedNote(kept) : ''}`,
-            },
-          });
-        }
+        // The chat's tab takes the files and sends them with its next message.
+        attachedFiles.leave(chat.id, kept);
+        onChatMade(chat, want.send === null ? null : { draft: want.send.draft });
         return chat;
       })
       .finally(() => {

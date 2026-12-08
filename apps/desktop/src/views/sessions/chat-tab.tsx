@@ -85,7 +85,7 @@ import { PlanSide, planBeside } from './plan/plan-side';
 import { addFiles } from '../../conversation/dropped-files';
 import { useSetPlanning, useShapeView, useUploadChatFile } from '../../daemon/shape-queries';
 import { AttachedChips } from './attached-chips';
-import { attachedFiles, attachedNote } from './attached-files';
+import { attachedFiles } from './attached-files';
 import { changesTotals, withQuote } from './changes-files';
 import { GitStepButton } from './git-step-button';
 import { useSessionKeys } from './use-session-keys';
@@ -361,7 +361,7 @@ export function ChatTab({
 
   // A plan session's dropped, picked and pasted files are the plan's files, which the agent reads.
   // Files dropped, picked or pasted into the session are kept in its plan's folder, with no plan made; they
-  // wait beside the composer and go with the next message, which names where each can be read.
+  // wait beside the composer and go with the next message, which shows a chip for each.
   const uploadChatFile = useUploadChatFile();
   const [attached, setAttached] = useState<readonly ShapeFileDto[]>(() =>
     attachedFiles.take(chat.id),
@@ -387,10 +387,10 @@ export function ChatTab({
     const chosen = whileWaiting;
     await send.mutateAsync({
       conversationId: chat.conversationId,
-      // A plan's own intake names its files, so only a chat with none is told here.
-      text: `${d.text}${planId === null ? attachedNote(attached) : ''}`,
+      text: d.text,
       mentions: d.mentions,
       pictures: d.pictures,
+      fileIds: attached.map((file) => file.id),
       ...(chosen === undefined ? {} : { folder: chosen }),
     });
   };
@@ -931,7 +931,12 @@ export function ChatTab({
                     }}
                     onStop={stopNow}
                     onRedo={async (d) => {
-                      await redo.mutateAsync({ conversationId: chat.conversationId, text: d.text });
+                      await redo.mutateAsync({
+                        conversationId: chat.conversationId,
+                        text: d.text,
+                        fileIds: attached.map((file) => file.id),
+                      });
+                      setAttached([]);
                     }}
                     {...(offersPlan ? { onShiftTab: togglePlan } : {})}
                     notes={
