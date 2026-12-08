@@ -153,6 +153,40 @@
         "app"
       ]
     },
+    "agent": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "groupWord": {
+          "type": "string",
+          "enum": [
+            "Workspace",
+            "Organization"
+          ]
+        },
+        "signInPage": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "app_opens",
+                "agent_opens"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "label",
+        "groupWord",
+        "signInPage"
+      ]
+    },
     "createdAt": {
       "type": "string",
       "format": "date-time",

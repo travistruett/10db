@@ -194,6 +194,7 @@ import {
 } from '../accounts';
 import { authoringPrompts, OVERRIDE_WINDOW_DAYS } from '../assumptions';
 import type { Clock } from '../clock';
+import { accountAgent } from './account-agent';
 import { windowBatches, windowRunIds, windowTaskIds } from './list-window';
 import { syncWarning, type BenchmarkSync } from '../benchmarks';
 import type { BenchmarkApiServices } from './benchmark-services';
@@ -1649,11 +1650,15 @@ export function createServices(deps: {
     },
     listAccounts: () =>
       deps.accounts.list().map((account) => {
-        // A kind no harness runs has no sign-in to open, so its card carries none.
+        // A kind no harness runs has no sign-in to open and no agent to name, so it carries neither.
         const harness = harnessesOf(account.kind)[0];
         return harness === undefined
           ? account
-          : { ...account, signInOpens: signInOpensFor(HARNESS_TRAITS[harness].mcpSignIn) };
+          : {
+              ...account,
+              signInOpens: signInOpensFor(HARNESS_TRAITS[harness].mcpSignIn),
+              agent: accountAgent(account.kind, harness),
+            };
       }),
     createAccount: (input) => deps.accounts.create(input),
     patchAccount: (id, patch) => deps.accounts.patch(id, patch),
