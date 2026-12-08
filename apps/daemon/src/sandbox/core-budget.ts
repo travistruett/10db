@@ -30,6 +30,12 @@ export const CoreBudgetVariable = {
   Go: 'GOMAXPROCS',
   CargoBuild: 'CARGO_BUILD_JOBS',
   RustTest: 'RUST_TEST_THREADS',
+  /**
+   * The thread pool of Rust tools built on rayon: Oxlint, tsrs (`vp check`) and Oxfmt have no variable
+   * of their own, only `--threads` or `--checkers` flags. Measured on `vp check` over this repo with
+   * the variable at 1: 535% CPU became 145%.
+   */
+  Rayon: 'RAYON_NUM_THREADS',
 } as const;
 export type CoreBudgetVariable = (typeof CoreBudgetVariable)[keyof typeof CoreBudgetVariable];
 
@@ -84,6 +90,11 @@ const VITEST_SETTINGS: readonly Setting[] = [
   /--no-file-?[pP]arallelism\b/g,
   /\bsingle(?:Fork|Thread)["']?\s*:\s*true\b/g,
 ].map((pattern) => ({ variable: CoreBudgetVariable.Vitest, pattern }));
+
+/** `--threads=N`, which Oxlint (and `vp lint`) takes; a lower one in a gate command stays. */
+const RAYON_SETTINGS: readonly Setting[] = [
+  { variable: CoreBudgetVariable.Rayon, pattern: /--threads[= ]+(\d+)(?![\d%])/g },
+];
 
 const CARGO_SETTINGS: readonly Setting[] = [
   { variable: CoreBudgetVariable.CargoBuild, pattern: /^\s*jobs\s*=\s*(\d+)/gm },
@@ -161,7 +172,7 @@ export function projectCeilings(
   const ceilings: CoreCeilings = {};
   const sources = [
     ...projectConfigs(checkout, read),
-    ...commands.map((text) => ({ text, settings: VITEST_SETTINGS })),
+    ...commands.map((text) => ({ text, settings: [...VITEST_SETTINGS, ...RAYON_SETTINGS] })),
   ];
   for (const { text, settings } of sources)
     for (const { variable, pattern } of settings)
@@ -176,5 +187,5 @@ export function projectCeilings(
 /** The line of a session's instructions that names its budget. */
 export function coreBudgetRule(budget: number): string {
   const n = String(budget);
-  return `Your core budget is ${n}: run no more test or build workers than that. 10db sets it in the environment for Vitest, pytest -n auto, Go and Cargo; where you pass a count (pytest -n, make -j) use ${n} or less, and pass --maxWorkers=${n} to Jest and --workers=${n} to Playwright. A lower number the project sets stays. For fewer Vitest workers set ${CoreBudgetVariable.Vitest}: it wins over --maxWorkers.`;
+  return `Your core budget is ${n}: run no more test or build workers than that. 10db sets it in the environment for Vitest, pytest -n auto, Go, Cargo and the Rust linters; where you pass a count (pytest -n, make -j) use ${n} or less, and pass --maxWorkers=${n} to Jest and --workers=${n} to Playwright. A lower number the project sets stays. For fewer Vitest workers set ${CoreBudgetVariable.Vitest}: it wins over --maxWorkers.`;
 }
