@@ -10,6 +10,12 @@
   never refills a Draft the builder cancelled unless they have typed since; `ask` and `again` refuse a missing or
   archived account, an account that runs no agent, a model it doesn't offer, an empty brief, and a chat that is
   archived or sealed. `runs.ts` is the port to the reviewer run.
+- Boot recovery (`runs.ts` `recover`) fails each opinion a restart left Running and retires only that opinion's
+  reviewer conversation, if one was made. A settled reviewer is not retired again: retirement lives in memory, but
+  nothing can start it. `owner.ts` `build` calls `runs.begin` first, which throws while no live run holds the
+  conversation; `conversation-services.ts` `ownerOf` refuses a second opinion conversation, so no message, Send now,
+  stop or redo reaches it; and a restart writes only a Send now line. Only `runs.prepare` queues a reviewer, and it
+  unretires first. Do not put a boot retire of every reviewer back.
 - The reviewer sends `reply` as one string and can run two sentences together, so both writers store it through
   `reply-breaks.ts`. It parts run-on sentences and single-newline blocks in the prose the Markdown parser reports,
   never inside code, so a name written bare as `word.Word` is parted too. Read Markdown there with the parser, not
