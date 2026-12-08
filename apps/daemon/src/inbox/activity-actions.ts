@@ -6,6 +6,7 @@ import {
   type NoticeDecision,
   type NoticePostedData,
   type ProjectId,
+  type TaskId,
   type UndoAction,
   type WorkstreamId,
 } from '@10db/contracts';
@@ -51,6 +52,8 @@ export interface UndoMoves {
   moveProject(projectId: ProjectId, accountId: AccountId): void;
   /** Forgets the deadlock record of the pair, leaving every claim where it is. */
   forgetClaimDeadlock(a: WorkstreamId, b: WorkstreamId): void;
+  /** Cancels the repair task 10db started for a project's picture sign-in. */
+  cancelSignInRepair(projectId: ProjectId, taskId: TaskId): Promise<void>;
   /** Makes a removed hand-made worktree again; a `ConflictError` when its path or branch is not as it was. */
   restoreWorktree(action: Extract<UndoAction, { kind: 'restore_worktree' }>): Promise<void>;
 }
@@ -100,6 +103,9 @@ export function createActivityActions(deps: {
         return;
       case 'forget_claim_deadlock':
         deps.moves.forgetClaimDeadlock(action.a, action.b);
+        return;
+      case 'cancel_sign_in_repair':
+        await deps.moves.cancelSignInRepair(action.projectId, action.taskId);
         return;
       case 'restore_worktree':
         await deps.moves.restoreWorktree(action);

@@ -90,6 +90,7 @@ import {
   listWorkstreamPlaces,
   getSession,
   getTask,
+  latestWorkstreamOf,
   listPermissionRules,
   listActiveProjects,
   listLivePasses,
@@ -438,12 +439,12 @@ import {
   createGateCrashSweep,
   isPassLocalhostCard,
   PassLocalhostChoice,
-  pictureSignInCardOpen,
   raiseNoSignInOffer,
   raisePassLocalhostCard,
   raisePictureSignInCard,
   clearUnprovenSignInCard,
   noteSignInSetupTry,
+  signInNotNowFor,
   settleEndedSignInSetup,
   unprovenSignInCard,
   withdrawStaleConversationCards,
@@ -550,6 +551,9 @@ import {
   createFirstLoad,
   createSignedInLoad,
   createSignInReporter,
+  createSignInRepairStarter,
+  markNotNow,
+  type SignInRepairStarter,
   createCommandRecorder,
   launchChromium,
   refusedCamera,
@@ -733,7 +737,7 @@ import { createWatcher, systemWatch, type WatchFn, type Watcher } from '../watch
 import { autoDocker } from './auto-docker';
 import { GATE_HOLD_RETRY_MS, holdStaleGates } from './gate-hold';
 import { commandCallsDocker, MAX_DOCKER_SCAN_BYTES, originBaseCommit } from './docker-need';
-import { createAppStart, type AppStart } from '../app-start';
+import { createAppStart, dockerAnswers, type AppStart } from '../app-start';
 import { createProjectPinStore } from './checkout-pins';
 import { resolveNoticeCards } from './notice-sweep';
 import {
@@ -1424,6 +1428,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   let startFollowUps = (): void => undefined;
   // Starts the task Set Up Sign-In made, once the services that start tasks exist.
   let startSignInSetup: (taskId: TaskId) => void = () => undefined;
+  // Starts, and takes back, the task 10db made to repair a repeated sign-in failure, once the services exist.
+  let signInRepairs: SignInRepairStarter | null = null;
   // Starts the task of a test file that flaked again, once those services exist.
   let startFlakyFix: (taskId: TaskId) => void = () => undefined;
   // Starts the fix task of a base branch that stays red, once those services exist.
@@ -1546,6 +1552,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           if (madeRoutine.length > 0) void precedents.settleHashes(item.projectId, madeRoutine);
         };
       } else {
+        const notNow = signInNotNowFor(ctx, item, answer);
+        if (notNow !== null) markNotNow(ctx, notNow.projectId, notNow.command);
         const setUp = applySignInSetupChoice(ctx, item, answer);
         if (setUp !== null)
           after = () => {
@@ -3930,15 +3938,24 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     onNoSignIn: (projectId) => {
       raiseNoSignInOffer({ state, inbox }, projectId);
     },
-    // A project with a sign-in card open is checked again every 15 minutes.
-    signInCardOpen: (projectId) => pictureSignInCardOpen(state.db, projectId),
+    // The same failure twice, with the app and Docker answering, starts the setup task by itself.
+    signInRepair: {
+      // The engine is asked only when the dev login calls Docker: a project that does not is not held up by it.
+      dockerAnswers: async (project) =>
+        (await commandCallsDocker(git, project, project.devLoginCommand).catch(() => false))
+          ? dockerAnswers(dockerAccess(homedir(), launcher.projectEnv()).sockets)
+          : null,
+      start: (taskId) => {
+        signInRepairs?.start(taskId);
+      },
+    },
     // An on-demand picture (Design review, `check_design`) holds the preview up with no pass open.
     holdApp: (projectId, say) => previewNow.hold(projectId, say),
     // 10db's own dev UI draws nothing without the daemon, so its pictures read it as Open Page's tab does.
     devUi: opts.devUiOrigin ? { origin: opts.devUiOrigin, token: devUiToken(opts.dataDir) } : null,
     state,
     bus,
-    signInReporter: createSignInReporter({ state }),
+    signInReporter: createSignInReporter({ state, now: () => clock.now() }),
     camera: pictureCamera,
     daemonPort: listening.promise,
     prepareBrowser,
@@ -4012,6 +4029,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     state,
     git,
     clock,
+    // A failing sign-in is looked at again when the project's code changes.
+    recheck: (projectId) => {
+      pictures.recheckSignIn(projectId);
+    },
     logger: projectFileLogger,
     whenMissing: (project, signal) => projectFileProposer.propose(project, signal),
   });
@@ -4139,7 +4160,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     const id = WorkstreamId.safeParse(event.entityId);
     if (!id.success) return;
     try {
-      settleEndedSignInSetup({ state, inbox }, getWorkstreamRow(state.db, id.data).taskId, to);
+      settleEndedSignInSetup(
+        {
+          state,
+          inbox,
+          recheck: (projectId) => {
+            pictures.recheckSignIn(projectId);
+          },
+        },
+        getWorkstreamRow(state.db, id.data).taskId,
+        to,
+      );
     } catch (error) {
       logger.warn({ err: error, workstreamId: id.data }, 'could not settle an ended sign-in setup');
     }
@@ -4453,6 +4484,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     waits: queueWaits,
     moves,
+    cancelSignInRepair: async (projectId, taskId) => {
+      await signInRepairs?.cancel(projectId, taskId);
+    },
     inbox,
     keepAwake,
     offsite,
@@ -4754,6 +4788,25 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   startSignInSetup = (taskId) => {
     startOnItsOwn(taskId, 'sign-in setup task');
   };
+  signInRepairs = createSignInRepairStarter({
+    state,
+    inbox,
+    logger: logger.child({ component: 'sign-in-repair' }),
+    // 10db started it by itself, so its run counts toward, and waits at, the daily ceiling.
+    begin: (taskId) => {
+      const task = getTask(db, taskId);
+      const own = { selfStarted: true };
+      if (getProject(db, task.projectId).delivery === Delivery.PullRequest)
+        services.startBatch(task.projectId, { title: task.title, taskIds: [taskId] }, own);
+      else services.startTask(taskId, undefined, own);
+    },
+    endRun: async (taskId) => {
+      const run = latestWorkstreamOf(db, taskId);
+      if (run !== undefined && !isTerminal(run.state)) await services.cancelWorkstream(run.id);
+    },
+  });
+  // A repair a stopped daemon never started is started now, or its card says why it was not.
+  signInRepairs.sweep();
   startAnsweredPrerequisite = (taskId) => {
     // The answer can name a task that is already running or landed.
     const task = getTask(db, taskId);
