@@ -339,7 +339,10 @@ export function listShapeAttachments(db: DbReader, shapeId: ShapeId): ShapeAttac
     .all();
 }
 
-/** Approves a mock-up of the plan as the design target, or takes the approval back. */
+/**
+ * Approves a mock-up of the plan as the design target, or takes the approval back. A mock-up's versions
+ * share its key, and approving one takes the approval from the others.
+ */
 export function setShapeAttachmentApproved(
   ctx: WriteContext,
   shapeId: ShapeId,
@@ -355,6 +358,20 @@ export function setShapeAttachmentApproved(
   if (row.goalId !== null) throw new InvalidError('Only a task’s mock-up reaches a lane.');
   if (row.kind !== 'mockup')
     throw new InvalidError('Only a mock-up is approved as a design target.');
+  if (approved)
+    ctx.tx
+      .update(schema.shapeAttachments)
+      .set({ approvedAt: null, updatedAt: ctx.now })
+      .where(
+        and(
+          eq(schema.shapeAttachments.shapeId, shapeId),
+          eq(schema.shapeAttachments.kind, 'mockup'),
+          eq(schema.shapeAttachments.key, row.key),
+          ne(schema.shapeAttachments.id, id),
+          isNotNull(schema.shapeAttachments.approvedAt),
+        ),
+      )
+      .run();
   ctx.tx
     .update(schema.shapeAttachments)
     .set({ approvedAt: approved ? ctx.now : null, updatedAt: ctx.now })
@@ -363,9 +380,12 @@ export function setShapeAttachmentApproved(
   announce(ctx, shapeId);
 }
 
-/** The mock-ups approved for a task: those Convert linked to it, oldest first. */
+/**
+ * The mock-ups approved for a task: those Convert linked to it, oldest first. A store can hold two
+ * approved versions of one mock-up; only the newest of them is the design target.
+ */
 export function listApprovedMockupsOfTask(db: DbReader, taskId: TaskId): ShapeAttachmentRow[] {
-  return db
+  const rows = db
     .select()
     .from(schema.shapeAttachments)
     .where(
@@ -377,6 +397,8 @@ export function listApprovedMockupsOfTask(db: DbReader, taskId: TaskId): ShapeAt
     )
     .orderBy(asc(schema.shapeAttachments.id))
     .all();
+  const newest = new Map(rows.map((row) => [row.key, row.id]));
+  return rows.filter((row) => newest.get(row.key) === row.id);
 }
 
 /** Convert linked an effort to the goal or task it made: its attachments follow. */

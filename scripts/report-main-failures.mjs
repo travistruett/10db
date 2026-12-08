@@ -6,6 +6,7 @@
 // Usage: REPOSITORY=<owner>/<repo> GH_TOKEN=<token> node scripts/report-main-failures.mjs
 // Exit 0: the issue matches main. Exit 1: GitHub failed. Exit 2: bad environment.
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 
 const ISSUE_TITLE = 'Workflows are failing on main';
 const REPORT_AUTHOR = 'app/github-actions';
@@ -53,8 +54,15 @@ function failureOf(workflow) {
 }
 
 const { workflows } = JSON.parse(gh(['api', `repos/${repository}/actions/workflows?per_page=100`]));
+// GitHub goes on listing a workflow as active after its file is deleted, with its last run on main; only a
+// workflow whose file is in this checkout of main still runs there.
 const failures = workflows
-  .filter((workflow) => workflow.state === 'active' && workflow.path.startsWith('.github/'))
+  .filter(
+    (workflow) =>
+      workflow.state === 'active' &&
+      workflow.path.startsWith('.github/') &&
+      existsSync(new URL(`../${workflow.path}`, import.meta.url)),
+  )
   .flatMap((workflow) => failureOf(workflow) ?? []);
 
 const issues = JSON.parse(

@@ -21,6 +21,7 @@ import {
   insertShapeMessage,
   listShapeAttachments,
   setAppSetting,
+  setShapeAttachmentApproved,
   type DbReader,
   type ShapeAttachmentRow,
 } from '@10db/db';
@@ -183,6 +184,8 @@ export interface FigmaDeps {
   readonly state: StateStore;
   readonly fetch: typeof fetch;
   readonly presses: FigmaPresses;
+  /** Opens a sent mock-up's frame in the builder's browser. */
+  readonly openUrl: (url: string) => Promise<void>;
 }
 
 async function assetDataUri(
@@ -230,7 +233,7 @@ export function createFigmaTools(deps: FigmaDeps, projectId: ProjectId) {
     });
   };
   return {
-    /** Posts a mock-up's stored HTML to the upload address and keeps the frame link it answers. */
+    /** Posts a mock-up's stored HTML to the upload address, keeps the frame link it answers and opens it. */
     async send(
       shapeId: ShapeId,
       input: { readonly attachmentId: ShapeAttachmentId; readonly submitUrl: string },
@@ -275,10 +278,19 @@ export function createFigmaTools(deps: FigmaDeps, projectId: ProjectId) {
           body: `send_mockup_to_figma · ${row.key} · ${answer.fileUrl}`,
         });
       });
+      // The frame exists and is kept by now, so a browser that will not open does not fail the send.
+      try {
+        await deps.openUrl(answer.fileUrl);
+      } catch {
+        line(shapeId, 'send_mockup_to_figma · sent, but the frame did not open');
+      }
       return { fileUrl: answer.fileUrl, nodeId };
     },
 
-    /** Files HTML read back from a frame as a new mock-up on the same key and target, with its frame link. */
+    /**
+     * Files HTML read back from a frame as a new mock-up on the same key and target, with its frame link.
+     * An approval of the mock-up moves to it: the builder's edits are the design target.
+     */
     async fileVersion(
       shapeId: ShapeId,
       input: { readonly attachmentId: ShapeAttachmentId; readonly html: string },
@@ -310,6 +322,11 @@ export function createFigmaTools(deps: FigmaDeps, projectId: ProjectId) {
           taskId: row.taskId,
         });
         setAppSetting(ctx, figmaFrameKey(next.id), frame);
+        // Read in this write, so an approval pressed while the assets were fetched still moves.
+        const approved = listShapeAttachments(ctx.tx, shapeId).some(
+          (a) => a.kind === 'mockup' && a.key === row.key && a.approvedAt !== null,
+        );
+        if (approved) setShapeAttachmentApproved(ctx, shapeId, next.id, true);
         insertShapeMessage(ctx, shapeId, {
           author: ShapeMessageAuthor.Claude,
           kind: ShapeMessageKind.Tool,
