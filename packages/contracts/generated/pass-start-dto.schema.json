@@ -20,6 +20,9 @@
               "null"
             ]
           },
+          "noRouteReason": {
+            "type": "string"
+          },
           "lastChangedAt": {
             "anyOf": [
               {

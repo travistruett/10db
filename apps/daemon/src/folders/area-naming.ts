@@ -1,4 +1,4 @@
-import { DEFAULT_HAZARDS, type ProposedArea } from '@10db/contracts';
+import { AreaRole, DEFAULT_HAZARDS, type ProposedArea } from '@10db/contracts';
 import { z } from 'zod';
 import { AreaCandidateKind, roledOf, type AreaCandidate } from './area-candidates';
 
@@ -40,8 +40,8 @@ export function namingPrompt(candidates: readonly AreaCandidate[]): string {
     'the catch-all: tasks in it may change any file no other area holds, such as a new package.',
     'Merging it into a unit makes that unit the catch-all, so keep it on its own unless nothing else fits.',
     '',
-    'Keep each kind=route candidate in an area of its own. It is a screen of an app, or a route group of',
-    'a few screens; the builder looks at a screen by its route, and two screens in one area have none.',
+    'Keep each kind=route candidate in an area of its own. It is a screen of an app, or the code its',
+    'screens share; the builder looks at a screen by its route, and two screens in one area have none.',
     '',
     `Name each area in lowercase words joined by hyphens (letters, digits and hyphens, starting with a letter). Do not use ${[...RESERVED].join(', ')}: they are taken.`,
     'Give each area a reason: one short line on what it holds.',
@@ -122,6 +122,8 @@ export function areasFromModel(
       members.push(member);
     }
     if (members.filter((m) => m.kind === AreaCandidateKind.Unit).length > 1) return null;
+    // A page in an area with anything else has no route.
+    if (members.length > 1 && members.some((m) => m.role === AreaRole.Page)) return null;
     const name = RESERVED.has(entry.name) ? `${entry.name}-area` : entry.name;
     const reason = oneLine(entry.reason);
     if (!NAME.test(name) || RESERVED.has(name) || names.has(name) || reason === '') return null;
