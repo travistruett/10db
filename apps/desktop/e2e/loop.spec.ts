@@ -126,7 +126,7 @@ async function holdIdentityCheck(page: Page): Promise<{ release: () => Promise<v
   const held = Promise.withResolvers<undefined>();
   await page.route(identity, async (route) => {
     await held.promise;
-    const response = await route.fetch();
+    const response = await route.fetch({ maxRetries: 2 });
     const body = z.looseObject({ accountId: z.string() }).parse(await response.json());
     await route.fulfill({ response, json: { ...body, organization: 'Acme' } });
   });
