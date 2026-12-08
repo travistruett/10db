@@ -17,7 +17,18 @@ describe('what a polled release means for the copy 10db runs', () => {
     // Codex's 0.x minors count as the same major.
     ['0.174.0', '0.174.0', '0.175.0', null, UpdateDecision.Adopt],
   ] as const)('%s on pin %s, latest %s, %s set aside: %s', (running, pin, latest, aside, kind) => {
-    expect(decideUpdate({ running, pin, latest, setAside: aside }).kind).toBe(kind);
+    expect(decideUpdate({ running, pin, latest, setAside: aside, held: null }).kind).toBe(kind);
+  });
+
+  it.each([
+    // latest, held by CI → decision
+    ['1.2.4', '1.2.4', UpdateDecision.None],
+    ['1.2.5', '1.2.4', UpdateDecision.Adopt],
+    ['1.2.4', null, UpdateDecision.Adopt],
+  ] as const)('latest %s while CI holds %s: %s', (latest, held, kind) => {
+    expect(
+      decideUpdate({ running: '1.2.3', pin: '1.2.3', latest, setAside: null, held }).kind,
+    ).toBe(kind);
   });
 
   it('runs an adopted release only while it is the same major as the pin and newer than it', () => {

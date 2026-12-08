@@ -28,6 +28,10 @@
     "approval_policy": "first_time_contributors"
   },
   "environments": {
+    "agent-checks": {
+      "reviewers": [],
+      "deploymentPolicies": [{ "name": "main", "type": "branch" }]
+    },
     "release-bot": {
       "reviewers": [],
       "deploymentPolicies": [{ "name": "main", "type": "branch" }]

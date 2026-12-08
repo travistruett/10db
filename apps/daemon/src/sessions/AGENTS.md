@@ -38,8 +38,14 @@
   `fake-script.ts` (the script book), `fake-session.ts` (one session core with a lane and an explore driver),
   `fake-plan-script.ts` (the e2e's Plan script), `fake-figma-fetch.ts` (the `fetch` that answers the Plan's Figma tools), `recording-url-opener.ts` (the page opener that writes an address to a file in place of opening a browser) and `fake-adapter.ts` (the adapter and its records). A script's `context` step reports a percentage of a 200,000-token window unless it names `maxTokens`.
   Tests inject a scripted `query`; only `claude-adapter.live.test.ts` runs real Claude Code, behind
-  `TENDB_LIVE_CLAUDE=1`; `test/codex.live.test.ts` runs the real `codex` binary against a fake Responses server
-  behind `TENDB_LIVE_CODEX=1`, in a checkout outside `/tmp`, and never in CI.
+  `TENDB_LIVE_CLAUDE=1` (on the plan login, or with `TENDB_LIVE_API_KEY=1` on a keyed account whose key comes
+  from `ANTHROPIC_API_KEY` and stays in memory); `test/codex.live.test.ts` runs the real `codex` binary against a
+  fake Responses server behind `TENDB_LIVE_CODEX=1`, in a checkout outside `/tmp`. Both run the pin, or the
+  release `TENDB_LIVE_RELEASE_CLAUDE` / `TENDB_LIVE_RELEASE_CODEX` names (`ensureLiveAgent`, checked against the
+  registry's checksum). The gate never runs them; `.github/workflows/agent-cli-check.yml` runs both on npm's
+  newest releases every 6 hours on macOS and publishes the verdicts the daemon holds a failed release back by
+  (`decisions/2026-12-08-ci-tries-each-agent-cli-release-before-10db-adopts-it.md`). Keep the two files' names in
+  step with that workflow's matrix.
 - A session's spend so far is a `usage` event (calls, uncached input, cache writes, cache reads, output, all session
   totals), emitted before the `context` reading it goes with; `turn_complete` carries `calls` and `cacheWriteTokens`
   as well. Uncached input is `inputTokens - cacheWriteTokens` on both providers.
