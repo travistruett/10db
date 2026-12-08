@@ -129,7 +129,7 @@ const STDERR_LOG_CHARS = 2_000;
 const SANDBOX_SETTINGS_ERROR = 'Error processing settings';
 /** Where the builder fixes a lane whose settings Claude Code refused or skipped. */
 const HARNESS_SETTINGS_HINT =
-  "Check the project's harness settings (Settings › Agents › Harness Settings): one value Claude Code refuses makes it skip them all, the sandbox included.";
+  "Check the project's harness settings (Settings › Harness): one value Claude Code refuses makes it skip them all, the sandbox included.";
 
 export type QueryFn = (params: {
   prompt: AsyncIterable<SDKUserMessage>;
@@ -805,7 +805,7 @@ function startSession(
     session.profile === 'lane' && session.spec.harnessSettings?.['env'] !== undefined;
   const fixHint = sandboxed
     ? harnessEnv
-      ? "Check the project's account and the env block of its harness settings (Settings › Agents › Harness Settings)."
+      ? "Check the project's account and the env block of its harness settings (Settings › Harness)."
       : "Check the project's account."
     : fullAccess
       ? "Check the project's account and any env block in the settings files Claude Code loads."

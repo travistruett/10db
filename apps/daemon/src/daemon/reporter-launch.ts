@@ -6,6 +6,7 @@ import {
   isModelTier,
   type AccountId,
   type ProjectId,
+  requireProjectHarness,
 } from '@10db/contracts';
 import { getAccountRow, getProject, listAccountModels, type DbReader } from '@10db/db';
 import type { Launcher } from '../environment';
@@ -26,9 +27,11 @@ export function createReporterLaunch(deps: {
   return (projectId, accountId) => {
     const project = getProject(deps.db, projectId);
     const row = getAccountRow(deps.db, accountId);
+    // The harness the project runs on the account the run goes out on.
+    const harness = requireProjectHarness(project, row);
     const choice = chooseModel({
       // The models of the account the run goes out on, which is not the project's own when that one has no Linear.
-      ...routingInputs(deps.db, { ...project, accountId }),
+      ...routingInputs(deps.db, { accountId, harness }),
       def: { role: StepRole.Plan, need: 0 },
       requirements: [{ kind: 'automatic' }],
       effort: Effort.Low,
@@ -40,7 +43,12 @@ export function createReporterLaunch(deps: {
     });
     if (isModelTier(choice.model))
       throw new InvalidError(`${row.label} offers no model to report to Linear with.`);
-    const session = deps.launcher.session(row, choice.model, listAccountModels(deps.db, row.id));
+    const session = deps.launcher.session(
+      row,
+      harness,
+      choice.model,
+      listAccountModels(deps.db, row.id),
+    );
     return {
       cwd: project.repoPath,
       model: session.model,

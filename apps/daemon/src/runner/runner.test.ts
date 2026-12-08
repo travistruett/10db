@@ -1802,6 +1802,9 @@ describe('runner', () => {
           probe: () => {
             throw new Error('The launch could not be built.');
           },
+          read: () => {
+            throw new Error('The launch could not be built.');
+          },
         },
       },
     );
@@ -2973,8 +2976,10 @@ describe('moving accounts', () => {
     // The implementer's skills are in the briefing itself, as a Codex lane loads no plugin.
     expect(codex).toContain(readSkillBody('test-first') ?? 'missing');
     expect(claude).not.toContain(readSkillBody('test-first') ?? 'missing');
-    // The project's own provider is not what the briefing follows.
-    expect(getProject(engine.store.db, engine.project.id).provider).toBe(engine.project.provider);
+    // The project's own record is not what the briefing follows.
+    expect(getProject(engine.store.db, engine.project.id).harnesses).toEqual(
+      engine.project.harnesses,
+    );
     // The implementer's own skills stay, and the kind's come after them.
     const kindSkill = readSkillBody('brainstorming') ?? 'missing';
     expect(claude).toContain(
@@ -2984,6 +2989,32 @@ describe('moving accounts', () => {
     expect(codex).toContain(kindSkill);
     // A small change by a Light task adds no review step.
     expect(ws(workstream.id).steps.map((s) => s.role)).toEqual(['implement']);
+  });
+});
+
+describe('resuming a session', () => {
+  // Value: protects=a lane never resumes a session on another harness; fails_when=the resume check compares the
+  // account but not the harness; why_new=recovery (core); no_claim=the warm-chat and admission-write checks,
+  // covered by review.
+  it('starts fresh, not a resume, when the session it would resume ran on another harness of the same account', async () => {
+    engine = await createTestEngine({
+      Alpha: [
+        [{ do: 'crash', message: 'boom' }],
+        [write('src/api/b.txt'), commit('op-pair-0001', ['src/api/b.txt']), turn],
+      ],
+    });
+    const { workstream } = engine.addTask('Alpha', ['api']);
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(ws(workstream.id).nextAction.kind).toBe('resume');
+    // The row of a session the project ran on the account's other harness: no account kind produces it today.
+    engine.store.db.update(schema.sessions).set({ provider: 'codex' }).run();
+
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(ws(workstream.id).state).toBe('DONE');
+    expect(engine.adapter.prompts).toHaveLength(2);
+    expect(engine.adapter.prompts[1]?.resume).toBeNull();
   });
 });
 

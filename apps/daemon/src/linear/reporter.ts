@@ -4,7 +4,7 @@ import {
   ConversationItemAuthor,
   ConversationItemKind,
   ConversationState,
-  harnessOf,
+  harnessesOf,
   InvalidError,
   LinearEventKind,
   LinearPostState,
@@ -456,7 +456,7 @@ export function createLinearReporter(
   /** The line naming the account that needs a Linear sign-in, and how. */
   const signInReason = (accountId: AccountId): string => {
     const account = getAccount(state.db, accountId);
-    return signInNeeded(account.label, harnessOf(account));
+    return signInNeeded(account.label, harnessesOf(account.kind)[0] ?? null);
   };
 
   const tellCheck = (post: LinearPostDto, set: StatusMove | null): void => {

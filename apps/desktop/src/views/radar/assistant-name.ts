@@ -1,5 +1,5 @@
 import {
-  harnessOf,
+  projectHarness,
   type HARNESS_LABEL,
   type AccountDto,
   type ProjectId,
@@ -15,7 +15,7 @@ const ASSISTANT_NAME: Readonly<Record<keyof typeof HARNESS_LABEL, string>> = {
 };
 
 /**
- * What the draft's assistant is called: the harness of the account its conversation runs on, "Claude" or "Codex".
+ * What the draft's assistant is called: the harness the project runs on that account, "Claude" or "Codex".
  * The daemon starts that conversation as a Plan chat in one project, so that project's account decides it (the
  * topic's own account is for its runs). Null while the accounts are unknown, so nothing names the wrong one.
  */
@@ -24,10 +24,10 @@ export function useAssistantName(
   projects: readonly ProjectViewDto[],
 ): string | null {
   const accounts: readonly AccountDto[] | undefined = useAccounts().data;
-  const accountId = projects.find((p) => p.id === projectId)?.accountId;
-  const account = accounts?.find((a) => a.id === accountId);
-  if (account === undefined) return null;
-  const harness = harnessOf(account);
+  const project = projects.find((p) => p.id === projectId);
+  const account = accounts?.find((a) => a.id === project?.accountId);
+  if (project === undefined || account === undefined) return null;
+  const harness = projectHarness(project, account);
   if (harness === null) return null;
   return ASSISTANT_NAME[harness];
 }

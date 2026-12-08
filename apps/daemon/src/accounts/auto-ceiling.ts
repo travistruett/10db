@@ -73,7 +73,7 @@ export const ceilingsOf = (
 });
 
 export interface AutoCeiling {
-  /** The day's counted sums, the allowance and the measure in use, as Settings › Billing shows them. */
+  /** The day's counted sums, the allowance and the measure in use, as Settings › Harness shows them. */
   today(projectId: ProjectId): AutoCeilingTodayDto;
   /** The local day now, as `YYYY-MM-DD`: the day today's count and Carry On Todays belong to. */
   day(): string;

@@ -2,7 +2,7 @@ import {
   AccountKind,
   JudgeKind,
   Provider,
-  requireHarness,
+  signInHarnessOf,
   type SupportedAccountKind,
   type ChatDto,
   type ChatId,
@@ -325,6 +325,7 @@ export function chatWorld(
     sourceOf: (conv) => ({
       // As production's: the session's root, which a branch session's worktree is.
       cwd: sourceRoot(conv.id),
+      accountId: project.accountId,
       kind: launched.kind,
       harness: launched.harness,
       model: 'claude-opus-5-5',
@@ -405,7 +406,7 @@ export function chatWorld(
     terminal,
     launchOn(kind) {
       launched.kind = kind;
-      launched.harness = requireHarness({ kind, label: 'account', settings: {} });
+      launched.harness = signInHarnessOf(kind);
     },
     here(chatId) {
       store.write((ctx) => setChatWork(ctx, chatId, null, { place: 'here' }));

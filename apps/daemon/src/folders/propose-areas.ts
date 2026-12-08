@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   AreaProposalSource,
-  type AccountId,
+  type ProjectDto,
   WHOLE_REPOSITORY_GLOBS,
   type AreaProposalResult,
   type ProposedArea,
@@ -15,16 +15,19 @@ import { broadAreaSplit } from './broad-areas';
 /** How many of the latest commits are read for files that change together. */
 const HISTORY_COMMITS = 400;
 
+/** The project a question runs for: its account and the harness it runs on that account. */
+export type NamedProject = Pick<ProjectDto, 'accountId' | 'harnesses'>;
+
 /**
  * Asks a model one question and returns its text. The prompt carries paths from the repository as
  * data; the model gets no tool and no file, so it can read and run nothing of the repository's.
- * Aborting `signal` must stop the question and end any process it started. The question runs on `accountId`'s
- * account, the default account when none is given (a folder not yet a project).
+ * Aborting `signal` must stop the question and end any process it started. The question runs on `on`'s
+ * account and harness, the default account when none is given (a folder not yet a project).
  */
 export type AreaNamer = (
   prompt: string,
   signal?: AbortSignal,
-  accountId?: AccountId,
+  on?: NamedProject,
 ) => Promise<string>;
 
 /**

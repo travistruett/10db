@@ -2,7 +2,7 @@ import {
   AccountKind,
   AccountProblem,
   HARNESS_LABEL,
-  harnessOf,
+  harnessesOf,
   signsInWithLogin,
   type AccountDto,
   type AccountIdentityDto,
@@ -101,7 +101,7 @@ export function IdentityCheck({
   const check = useCheckAccountIdentity();
   const patch = usePatchAccount(account.id);
   const isSubscription = signsInWithLogin(account.kind);
-  const harness = harnessOf(account);
+  const harness = harnessesOf(account.kind)[0];
   // The result belongs to the account it was read for.
   const result = check.data?.accountId === account.id ? check.data : null;
   const offer = result === null ? null : identityOffer(account, result);
@@ -127,7 +127,8 @@ export function IdentityCheck({
       ) : null}
       {check.isPending ? (
         <Text size="sm" c="dimmed">
-          Starting {harness === null ? 'the agent' : HARNESS_LABEL[harness]} to read the account…
+          Starting {harness === undefined ? 'the agent' : HARNESS_LABEL[harness]} to read the
+          account…
         </Text>
       ) : null}
       {check.isError ? (

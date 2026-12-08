@@ -7,6 +7,7 @@ import {
   type ConversationItemId,
   type InboxItemId,
   type ProjectId,
+  type Provider,
   type SessionId,
 } from '@10db/contracts';
 import type { ConversationItemRow, ConversationRow } from '@10db/db';
@@ -107,6 +108,8 @@ export interface Taken {
 
 export interface Session {
   readonly open: OpenSession;
+  /** The account and harness the session runs on: a message goes to the live handle only while the project still runs there. */
+  readonly pair: { readonly accountId: AccountId; readonly harness: Provider };
   /** The engine asked it to end: its `ended` is no event of the conversation's. */
   asked: boolean;
   /** It reported `started`: the turn its first message began ran on it. */

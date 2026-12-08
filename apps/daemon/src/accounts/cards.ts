@@ -10,7 +10,7 @@ import {
   HARNESS_LABEL,
   type CardDecision,
   needsSecret,
-  requireHarness,
+  signInHarnessOf,
   signsInWithLogin,
   type AccountDto,
   type AccountId,
@@ -67,7 +67,7 @@ function detail(
 
 /** The agent that runs the account's sessions, as a card names it; an account that runs none has no card. */
 const agentOf = (account: Pick<AccountRow, 'kind' | 'label' | 'settings'>): string =>
-  HARNESS_LABEL[requireHarness(account)];
+  HARNESS_LABEL[signInHarnessOf(account.kind)];
 
 export function signInAgain(account: AccountRow): string {
   if (signsInWithLogin(account.kind)) return `Sign in again with: ${signInCommandFor(account)}`;

@@ -371,6 +371,28 @@ export function getSessionByProviderId(
     .get();
 }
 
+/**
+ * The newest session of a conversation that ran the provider thread `providerSessionId`: the account and
+ * harness the thread belongs to, which a takeover's terminal and servers must run on.
+ */
+export function getSessionOfConversationThread(
+  db: DbReader,
+  conversationId: ConversationId,
+  providerSessionId: string,
+): SessionRow | undefined {
+  return db
+    .select()
+    .from(schema.sessions)
+    .where(
+      and(
+        eq(schema.sessions.conversationId, conversationId),
+        eq(schema.sessions.providerSessionId, providerSessionId),
+      ),
+    )
+    .orderBy(desc(schema.sessions.sequence))
+    .get();
+}
+
 export function listSessions(db: DbReader, workstreamId: WorkstreamId): SessionRow[] {
   return db
     .select()

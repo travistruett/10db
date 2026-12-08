@@ -27,6 +27,7 @@ import {
   type AreaDef,
   type InboxItemDto,
   type ProjectDto,
+  signInHarnessOf,
 } from '@10db/contracts';
 import { createTestStore, seedProject, type AccountRow } from '@10db/db';
 import { HARNESS_PLUGIN_DIR } from '@10db/harness';
@@ -42,7 +43,7 @@ import {
   loginConfigDirOf,
   secretFingerprint,
   devKeychain,
-  accountAgentOf,
+  signInAgentOf,
 } from '../src/environment';
 import { createEventBus, createStateStore } from '../src/events';
 import { createGit } from '../src/git';
@@ -396,7 +397,7 @@ async function runLane(opts: {
     updatedAt: new Date(0).toISOString(),
   };
   const seen = await adapter.probeAccount({
-    ...accountAgentOf(defaultAccount),
+    ...signInAgentOf(defaultAccount),
     cwd: opts.checkout,
     env: launcher.probe(defaultAccount).env,
   });
@@ -409,6 +410,7 @@ async function runLane(opts: {
   const identity = keyed === undefined ? seen.email : seen.organization;
   const launch = launcher.session(
     { ...defaultAccount, expectedIdentity: identity ?? null },
+    signInHarnessOf(defaultAccount.kind),
     opts.model ?? keyed?.model ?? 'claude-haiku-5-5',
     [],
   );

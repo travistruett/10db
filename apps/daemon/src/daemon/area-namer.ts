@@ -1,6 +1,12 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isModelTier, ModelTier, requireHarness, StepRole } from '@10db/contracts';
+import {
+  isModelTier,
+  ModelTier,
+  requireProjectHarness,
+  signInHarnessOf,
+  StepRole,
+} from '@10db/contracts';
 import { defaultAccountId, getAccountRow, listAccountModels, type DbReader } from '@10db/db';
 import type { Launcher } from '../environment';
 import type { AreaNamer } from '../folders';
@@ -27,13 +33,16 @@ export interface AreaNamerDeps {
  * so nothing of the repository is read or run on its behalf.
  */
 export function createAreaNamer(deps: AreaNamerDeps): AreaNamer {
-  return async (prompt, signal, accountId) => {
-    const id = accountId ?? defaultAccountId(deps.db);
+  return async (prompt, signal, on) => {
+    const id = on?.accountId ?? defaultAccountId(deps.db);
     if (id === null) throw new CompletionError(NO_DEFAULT_ACCOUNT);
     const account = getAccountRow(deps.db, id);
+    // A project's own pair; before a project exists, the account's default harness.
+    const harness =
+      on === undefined ? signInHarnessOf(account.kind) : requireProjectHarness(on, account);
     // The tier's model on this account, by the tier's default and never by score, so naming is never refused.
     const choice = chooseModel({
-      ...routingInputs(deps.db, { accountId: id, provider: requireHarness(account) }),
+      ...routingInputs(deps.db, { accountId: id, harness }),
       def: { role: StepRole.Plan, need: 0 },
       requirements: [{ kind: 'automatic' }],
       effort: null,
@@ -45,7 +54,12 @@ export function createAreaNamer(deps: AreaNamerDeps): AreaNamer {
     });
     if (isModelTier(choice.model))
       throw new CompletionError(`${account.label} offers no model to name areas with.`);
-    const launch = deps.launcher.session(account, choice.model, listAccountModels(deps.db, id));
+    const launch = deps.launcher.session(
+      account,
+      harness,
+      choice.model,
+      listAccountModels(deps.db, id),
+    );
     const cwd = await mkdtemp(join(deps.scratchRoot, 'areas-'));
     try {
       return await deps.adapter.complete({

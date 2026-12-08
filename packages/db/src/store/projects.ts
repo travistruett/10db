@@ -7,6 +7,7 @@ import {
   EventType,
   GENERATED_PATHS_NEED_COMMAND,
   GuestAdapter,
+  harnessRule,
   hazardScope,
   InvalidError,
   isMetered,
@@ -16,10 +17,10 @@ import {
   NotFoundError,
   PRECHECK_NEEDS_GATE,
   ProjectIcon,
+  ProjectHarnesses,
   ProjectInput,
   ProjectLanding,
   ProjectPatch,
-  Provider,
   REGENERATE_NEEDS_PATHS,
   SCREENS_MATRIX_DEFAULT,
   TaskStatus,
@@ -27,6 +28,7 @@ import {
   type AccountId,
   type AreaSplit,
   type HazardDef,
+  type Provider,
   type ProjectDto,
   type ProjectId,
   type ProjectViewDto,
@@ -85,6 +87,36 @@ function checkFallback(
     );
 }
 
+/**
+ * The project's harness map with each named pair set. A pair the table refuses is refused with its rule's
+ * reason, and one account named twice with different harnesses is ambiguous. An omitted harness leaves the
+ * map alone, so the kind's first still applies. `current` is the stored map as it is, so an entry this
+ * release can't read (a downgrade left it) stays through the save.
+ */
+function withHarnesses(
+  ctx: WriteContext,
+  current: Readonly<Record<string, unknown>>,
+  pairs: readonly {
+    readonly accountId: AccountId | null;
+    readonly harness: Provider | undefined;
+  }[],
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...current };
+  const set = new Map<AccountId, Provider>();
+  for (const { accountId, harness } of pairs) {
+    if (accountId === null || harness === undefined) continue;
+    const earlier = set.get(accountId);
+    if (earlier !== undefined && earlier !== harness)
+      throw new InvalidError('The main and backup name one account with two different harnesses');
+    set.set(accountId, harness);
+    const account = getAccountRow(ctx.tx, accountId);
+    const rule = harnessRule(account.kind, harness);
+    if (!rule.allowed) throw new InvalidError(rule.why);
+    next[accountId] = harness;
+  }
+  return next;
+}
+
 export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDto {
   const config = ProjectInput.parse(input);
   const existing = ctx.tx
@@ -98,9 +130,15 @@ export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDt
     );
   if (existing)
     throw new ConflictError(`Project "${existing.name}" already uses ${config.repoPath}`);
-  const { accountId: named, ...rest } = config;
+  const { accountId: named, harness, fallbackHarness, ...rest } = config;
   const accountId = accountFor(ctx, named);
   checkFallback(ctx, accountId, rest.fallbackAccountId);
+  const harnesses = ProjectHarnesses.parse(
+    withHarnesses(ctx, {}, [
+      { accountId, harness },
+      { accountId: rest.fallbackAccountId, harness: fallbackHarness },
+    ]),
+  );
   const row: ProjectDto = {
     id: mintId('Project'),
     ...rest,
@@ -108,6 +146,7 @@ export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDt
     archivedAt: null,
     landingBranch: rest.landing === ProjectLanding.Branch ? rest.landingBranch : null,
     accountId,
+    harnesses,
     movedFromAccountId: null,
     moveBackAt: null,
     sandboxDockerOptOut: false,
@@ -131,7 +170,6 @@ export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDt
     guestBrowserHosts: [],
     guestAdapter: { ...DEFAULT_GUEST_ADAPTER },
     authoringPrompts: [],
-    provider: Provider.Claude,
     createdAt: ctx.now,
     updatedAt: ctx.now,
   };
@@ -148,12 +186,32 @@ export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDt
 /** A stored icon that no longer reads as one shows the initials rather than stopping the list. */
 const StoredIcon = ProjectIcon.nullable().catch(null);
 
+/**
+ * A stored map read entry by entry: one a later or earlier release wrote and this one can't read is left out,
+ * and the rest stay, so the next save doesn't erase them.
+ */
+const StoredHarnesses = z
+  .record(z.string(), z.unknown())
+  .catch({})
+  .transform((raw): ProjectHarnesses => {
+    const kept: ProjectHarnesses = {};
+    for (const [account, harness] of Object.entries(raw)) {
+      const entry = ProjectHarnesses.safeParse({ [account]: harness });
+      if (entry.success) Object.assign(kept, entry.data);
+    }
+    return kept;
+  });
+
+/** The stored map's entries as they are, readable or not. */
+const StoredHarnessEntries = z.record(z.string(), z.unknown()).catch({});
+
 /** A project that declared no guest adapter reads with the defaults. */
 export function toProjectDto(row: typeof schema.projects.$inferSelect): ProjectDto {
   return {
     ...row,
     icon: StoredIcon.parse(row.icon),
     guestAdapter: StoredGuestAdapter.parse(row.guestAdapter ?? {}),
+    harnesses: StoredHarnesses.parse(row.harnesses),
     authoringPrompts: [],
   };
 }
@@ -362,8 +420,28 @@ function retagSplitTasks(ctx: WriteContext, id: ProjectId, splits: readonly Area
 }
 
 export function patchProject(ctx: WriteContext, id: ProjectId, patch: ProjectPatch): ProjectDto {
-  const { areaSplits, ...changes } = ProjectPatch.parse(patch);
+  const {
+    areaSplits,
+    harness,
+    fallbackHarness,
+    expectedAccountId,
+    expectedFallbackAccountId,
+    ...changes
+  } = ProjectPatch.parse(patch);
   const current = getProject(ctx.tx, id);
+  // A save drafted before the project moved would move it back, or erase its return account.
+  const changesPair =
+    changes.accountId !== undefined ||
+    changes.fallbackAccountId !== undefined ||
+    harness !== undefined ||
+    fallbackHarness !== undefined;
+  if (
+    changesPair &&
+    ((expectedAccountId !== undefined && expectedAccountId !== current.accountId) ||
+      (expectedFallbackAccountId !== undefined &&
+        expectedFallbackAccountId !== current.fallbackAccountId))
+  )
+    throw new ConflictError('This project moved since you opened it');
   if (areaSplits !== undefined) checkSplits(ctx, current, areaSplits);
   // A project that keeps a split area apart in its own copy keeps each of its parts apart too.
   if (
@@ -455,6 +533,15 @@ export function patchProject(ctx: WriteContext, id: ProjectId, patch: ProjectPat
       throw new InvalidError(LOCAL_COPY_DEFAULT_NEEDS);
     changes.workspaceMode = WorkspaceMode.Shared;
   }
+  const stored = ctx.tx
+    .select({ harnesses: schema.projects.harnesses })
+    .from(schema.projects)
+    .where(eq(schema.projects.id, id))
+    .get();
+  const harnesses = withHarnesses(ctx, StoredHarnessEntries.parse(stored?.harnesses), [
+    { accountId: changes.accountId ?? null, harness },
+    { accountId: changes.fallbackAccountId ?? null, harness: fallbackHarness },
+  ]);
   const moving = changes.accountId !== undefined && changes.accountId !== current.accountId;
   if (changes.accountId !== undefined && moving) {
     // Work in flight moves too: each lane's next session runs on the new account.
@@ -467,6 +554,7 @@ export function patchProject(ctx: WriteContext, id: ProjectId, patch: ProjectPat
     // Any move forgets an earlier move back; a move for a usage limit records its own after this write.
     .set({
       ...changes,
+      ...(harness === undefined && fallbackHarness === undefined ? {} : { harnesses }),
       ...(changes.landing !== undefined || changes.landingBranch !== undefined
         ? { landing, landingBranch }
         : {}),

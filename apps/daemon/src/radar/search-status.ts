@@ -4,8 +4,8 @@ import {
   type RadarSearchStatusDto,
   type SupportedAccountKind,
 } from '@10db/contracts';
-import { getAccountRow, listAccounts, type DbReader } from '@10db/db';
-import { accountAgentOf } from '../environment';
+import { listAccounts, type DbReader } from '@10db/db';
+import { signInAgentOf } from '../environment';
 import { capabilitiesOf } from '../sessions';
 import { searchModeOf } from './search-mode';
 
@@ -26,7 +26,7 @@ function assumedJudge(harness: Provider): { judge?: JudgeKind } {
 export function radarSearchStatus(db: DbReader): RadarSearchStatusDto {
   return {
     accounts: listAccounts(db).map((account) => {
-      const agent = accountAgentOf(getAccountRow(db, account.id));
+      const agent = signInAgentOf(account);
       // A Claude account is read as running a current model, which auto mode judges; the model a run
       // launches on decides it for real.
       const capabilities = {

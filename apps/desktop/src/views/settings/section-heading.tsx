@@ -44,8 +44,11 @@ export function SectionHeading({
   help,
   action,
   id,
+  note,
 }: {
   readonly title: string;
+  /** A dimmed word in the title's own line, such as "on backup". */
+  readonly note?: string;
   /** Names a region with this heading (`aria-labelledby`). */
   readonly id?: string;
   /** One short line under the title. */
@@ -62,6 +65,11 @@ export function SectionHeading({
         <Group gap={4} wrap="nowrap">
           <Title order={4} {...(id === undefined ? {} : { id })}>
             {title}
+            {note === undefined ? null : (
+              <Text span inherit c="dimmed" fw={400}>
+                {` (${note})`}
+              </Text>
+            )}
           </Title>
           {help === undefined ? null : <HelpHint label={title}>{help}</HelpHint>}
         </Group>

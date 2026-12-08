@@ -1,6 +1,7 @@
 import {
   decidesInSession,
-  harnessOf,
+  harnessesOf,
+  HARNESS_LABEL,
   PLAN_LOGIN_DECIDES_IN_SESSION,
   powersDecisions,
   runsDecisions,
@@ -11,14 +12,10 @@ import {
 
 /** The account's harness as a card and a drawer say it; a kind with none says no harness runs it yet. */
 export function harnessLine(account: Pick<AccountDto, 'kind' | 'label' | 'settings'>): string {
-  switch (harnessOf(account)) {
-    case 'claude':
-      return 'Runs Claude Code';
-    case 'codex':
-      return 'Runs Codex';
-    case null:
-      return `No harness runs ${account.label} yet`;
-  }
+  const harness = harnessesOf(account.kind)[0];
+  return harness === undefined
+    ? `No harness runs ${account.label} yet`
+    : `Runs ${HARNESS_LABEL[harness]}`;
 }
 
 /** "Renewals'" for a name ending in s, "Billing's" for any other. */
@@ -52,11 +49,11 @@ export function usedByCount(used: readonly string[]): string {
   return used.length === 0 ? '—' : `${String(used.length)} ${used.length === 1 ? 'use' : 'uses'}`;
 }
 
-/** Billing's rule for an account select: a project's account must have a harness to run its sessions. */
+/** Project setup's rule for an account select: a project's account must have a harness to run its sessions. */
 export function cantRunAgents(
   account: Pick<AccountDto, 'kind' | 'label' | 'settings'>,
 ): string | null {
-  return harnessOf(account) === null ? harnessLine(account) : null;
+  return harnessesOf(account.kind).length === 0 ? harnessLine(account) : null;
 }
 
 /** Decisions' rule for its select: an account with an API answers them, and so does a plan login, in a session. */

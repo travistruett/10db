@@ -1,12 +1,12 @@
 import {
   ConflictError,
-  harnessOf,
+  projectHarness,
   InvalidError,
   JudgeDecision,
   NotFoundError,
   YourMcpServerState,
   YourMcpSource,
-  requireHarness,
+  requireProjectHarness,
   type LiveSystemsDto,
   type ProjectId,
   type ProjectTrustDto,
@@ -301,7 +301,8 @@ export function createTrustServices(deps: {
         : await deps.laneSandbox.judgeSetup(project, plan.input, checkouts);
     // A harness that inlines skills gets a plugin's skills as text, so the preview names a plugin as its skills only.
     const skillsOnly =
-      HARNESS_TRAITS[requireHarness(getAccountRow(db, project.accountId))].skills === 'inline';
+      HARNESS_TRAITS[requireProjectHarness(project, getAccountRow(db, project.accountId))]
+        .skills === 'inline';
     const planned = plan.leftOut.map((item) => ({
       what: item.what,
       why: item.why,
@@ -331,8 +332,9 @@ export function createTrustServices(deps: {
 
   /** The connectors the project's account last read; null on an account that has none or before a read. */
   const connectorNames = (projectId: ProjectId): string[] | null => {
-    const account = getAccountRow(db, getProject(db, projectId).accountId);
-    const harness = harnessOf(account);
+    const project = getProject(db, projectId);
+    const account = getAccountRow(db, project.accountId);
+    const harness = projectHarness(project, account);
     if (harness === null || !usesClaudeAiConnectors(harness, account.kind)) return null;
     const names = deps.adapter.cachedConnectorNames?.({
       id: account.id,

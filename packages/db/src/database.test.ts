@@ -22,6 +22,7 @@ import {
   schema,
   type TendbDatabase,
 } from './index';
+import { migrationsBefore } from './migrations-test-support';
 
 let dir: string;
 let db: TendbDatabase;
@@ -383,23 +384,13 @@ describe('migrating a database that holds Review cards', () => {
 describe('migrating a database that has a gate command and evidence', () => {
   const AT = '2026-10-21T12:00:00.000Z';
 
-  /** Every migration but the last, so the one under test runs over rows a real database holds. */
-  function allButLast(): string {
-    const older = join(dir, 'older');
-    cpSync(DB_MIGRATIONS_DIR, older, { recursive: true });
-    const journalPath = join(older, 'meta/_journal.json');
-    const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as {
-      entries: { tag: string }[];
-    };
-    const last = journal.entries.pop();
-    if (last === undefined) throw new Error('no migrations');
-    writeFileSync(journalPath, JSON.stringify(journal, null, 2));
-    rmSync(join(older, `${last.tag}.sql`));
-    return older;
+  /** Every migration before 0169, which still had `projects.provider`, whatever later ones add. */
+  function migrationsBeforeCiFixKind(): string {
+    return migrationsBefore(dir, '0169_ci_fix_kind');
   }
 
   it('keeps the rows that point at a project and an evidence row', () => {
-    migrateDatabase(db, allButLast());
+    migrateDatabase(db, migrationsBeforeCiFixKind());
     const run = (sql: string, ...args: string[]): void => {
       db.$client.prepare(sql).run(...args);
     };

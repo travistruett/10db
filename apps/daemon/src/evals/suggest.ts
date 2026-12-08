@@ -105,9 +105,9 @@ export function createEvalSuggester(deps: EvalSuggesterDeps): EvalSuggester {
       if (asker === null) return refuse(NONE_YET, true);
       const project = getProject(deps.db, projectId);
       let failure: unknown = null;
-      const capture: AreaNamer = async (prompt, signal2, accountId) => {
+      const capture: AreaNamer = async (prompt, signal2, on) => {
         try {
-          return await asker(prompt, signal2, accountId);
+          return await asker(prompt, signal2, on);
         } catch (error) {
           failure = error;
           throw error;
@@ -122,7 +122,7 @@ export function createEvalSuggester(deps: EvalSuggesterDeps): EvalSuggester {
           evalSuggestPrompt(request, files),
           deps.askMs ?? SUGGEST_MS,
           signal,
-          project.accountId,
+          project,
         );
         if (failure instanceof CompletionError) {
           if (failure.message === NO_DEFAULT_ACCOUNT) return refuse(NONE_YET, true);

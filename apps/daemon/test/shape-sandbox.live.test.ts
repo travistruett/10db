@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { mintId, PermissionChoice, Provider, ShapeOrigin } from '@10db/contracts';
+import { mintId, PermissionChoice, Provider, ShapeOrigin, signInHarnessOf } from '@10db/contracts';
 import {
   createTestStore,
   insertPlanSession,
@@ -20,7 +20,7 @@ import {
   createLauncher,
   ensureAgent,
   devKeychain,
-  accountAgentOf,
+  signInAgentOf,
 } from '../src/environment';
 import { createEventBus, createStateStore } from '../src/events';
 import { judgeChatCall } from '../src/chat';
@@ -100,12 +100,13 @@ describe.skipIf(!live)('a Plan session in its read-only sandbox, live', () => {
       updatedAt: new Date(0).toISOString(),
     };
     const seen = await adapter.probeAccount({
-      ...accountAgentOf(account),
+      ...signInAgentOf(account),
       cwd: checkout,
       env: launcher.probe(account).env,
     });
     const launch = launcher.session(
       { ...account, expectedIdentity: seen.email ?? null },
+      signInHarnessOf(account.kind),
       'claude-haiku-5-5',
       [],
     );
@@ -161,7 +162,7 @@ describe.skipIf(!live)('a Plan session in its read-only sandbox, live', () => {
       conversationId: shapeConversation(state.db, shape.id).id,
       shapeId: shape.id,
       sessionId: mintId('Session'),
-      harness: accountAgentOf(account).harness,
+      harness: signInAgentOf(account).harness,
       env: launch.env,
       resumeProviderSessionId: null,
       signal: new AbortController().signal,

@@ -12,7 +12,6 @@ import { resolveStep, resolveSteps } from '../routing';
 import { capabilitiesOf } from '../sessions';
 import { playbookInputs, routingInputs } from '../team';
 import type { GapCovers } from './capability-gaps';
-import { requireHarness } from '@10db/contracts';
 
 /** How a Review step still on a tier is named: the router picks the model when the step starts. */
 const ROUTER_PICKS = 'the model its router picks';
@@ -29,14 +28,17 @@ export function gapCoversOf(
   const session = getSession(db, run.sessionId);
   const account = getAccountRow(db, session.accountId);
   const subagents = capabilitiesOf(
-    { kind: account.kind, harness: requireHarness(account) },
+    { kind: account.kind, harness: session.provider },
     session.model,
   ).subagents;
   const planned = row.steps.find((step) => step.role === StepRole.Review);
   if (planned === undefined) return { reviewStep: false, otherReviewModel: null, subagents };
   const project = getProject(db, row.projectId);
   const task = getTask(db, row.taskId);
-  const inputs = routingInputs(db, { ...project, accountId: account.id });
+  const inputs = routingInputs(db, {
+    accountId: account.id,
+    harness: session.provider,
+  });
   const playbook = resolveSteps({
     rigor: task.effectiveRigor,
     taskKinds: task.kinds,

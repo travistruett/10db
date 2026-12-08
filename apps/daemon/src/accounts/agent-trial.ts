@@ -1,4 +1,4 @@
-import { harnessOf } from '@10db/contracts';
+import { harnessesOf } from '@10db/contracts';
 import { getAccountRow, listAccounts, type DbReader } from '@10db/db';
 import { HARNESS_TRAITS, type AgentTool, type AgentTrial, type Launcher } from '../environment';
 import { checkAccount, type AgentAdapter } from '../sessions';
@@ -27,8 +27,8 @@ export function createAgentTrial(deps: AgentTrialDeps): AgentTrial {
   return async (tool, path) => {
     const candidates = listAccounts(deps.db)
       .filter((account) => {
-        const harness = harnessOf(account);
-        return harness !== null && HARNESS_TRAITS[harness].tool === tool;
+        const harness = harnessesOf(account.kind)[0];
+        return harness !== undefined && HARNESS_TRAITS[harness].tool === tool;
       })
       .sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
     for (const account of candidates) {
