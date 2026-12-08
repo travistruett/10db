@@ -341,33 +341,6 @@ export function useRowChange(shapeId: ShapeId | null) {
   });
 }
 
-/** Drops a file into the conversation; the daemon's refusal (type, size, count) comes back as its words. */
-export function useUploadShapeFile() {
-  const { client } = useDaemon();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({
-      shapeId,
-      file,
-    }: {
-      readonly shapeId: ShapeId;
-      readonly file: File;
-    }): Promise<ShapeFileDto> => {
-      return readJson(
-        await client.shapes[':shapeId'].files.$post(
-          { param: { shapeId }, query: { name: file.name } },
-          {
-            headers: { 'content-type': file.type === '' ? 'application/octet-stream' : file.type },
-            init: { body: file },
-          },
-        ),
-        ShapeFileDto,
-      );
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
-  });
-}
-
 /** Withdraw Principle: a tombstone with the builder's reason; the principle leaves searches and context. */
 export function useWithdrawPrinciple(shapeId: ShapeId) {
   const { client } = useDaemon();
