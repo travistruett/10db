@@ -4,7 +4,7 @@ import {
   DEVELOPER_TOOLS_SETTINGS_URL,
   type InboxItemDto,
 } from '@10db/contracts';
-import { Anchor, Text } from '@mantine/core';
+import { Anchor, Group, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { useRemoteHost } from '../../hosts/remote-host';
 import { ExternalLink } from '../board/pull-request-link';
@@ -34,7 +34,12 @@ export function CardOpensLink({ opens }: { readonly opens: CardOpens }) {
       </Text>
     );
   if (opens.to === 'macos_settings')
-    return <ExternalLink url={DEVELOPER_TOOLS_SETTINGS_URL} label={opens.label} asButton />;
+    // A Group keeps the button the width of its label; the card's Stack would stretch it.
+    return (
+      <Group>
+        <ExternalLink url={DEVELOPER_TOOLS_SETTINGS_URL} label={opens.label} asButton />
+      </Group>
+    );
   if (opens.to === 'path' && host !== null)
     return (
       <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
