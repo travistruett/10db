@@ -21,9 +21,9 @@
   (its reader table moved in). They replace six `no-restricted-syntax` blocks that each repeated the others'
   options. The enum ban is deleted: `erasableSyntaxOnly` makes tsc and tsrs reject enums.
 - **Decisions inside the move:**
-  - `10db/mutation-returns-nothing` now covers every mutation in `apps/desktop/src`, not three files, and
-    accepts `() => void refetch()`. The 83 sites it found were fixed: `void` on each refetch, and the
-    `async` handlers that awaited one no longer do.
+  - `10db/mutation-returns-nothing` stays on the three shared-mutation files the old rule named, and now
+    accepts `() => void refetch()`. Widening it to every mutation was tried and turned down: adding an
+    account, opening a session and testing a copy rely on their mutation settling after the refetch.
   - `10db/no-harness-branch` flags `===`/`!==`, a string `case` and an `includes` argument that names a
     harness. A `case Provider.X` is the exhaustive switch its advice asks for, so it is not flagged.
   - `10db/no-global-fetch` is a rule of ours, not the native `no-restricted-globals`: that rule also reports

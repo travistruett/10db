@@ -25,7 +25,7 @@ tokens; the app still uses the main listener.
 - A mutation's `onSuccess`/`onSettled` starts its invalidations with `void` and returns nothing: TanStack Query
   waits on a returned promise, so the spinner and the caller's `onSuccess` would wait for the lists to be read
   again. Where a page reads the saved entity right after the save, write the returned entity into the cache
-  first. The `10db/mutation-returns-nothing` lint rule enforces this in every mutation under `apps/desktop/src`.
+  first. The `10db/mutation-returns-nothing` lint rule enforces this in the shared mutations (`src/daemon/queries.ts`, `src/daemon/people.ts`, `src/views/board/batch/use-start-work.ts`); other mutations may wait on their refetch, because a drawer, an opened session or a started copy relies on it.
 - `pnpm dev:preview` serves the UI with no token for 10db to run as 10db's own preview command, under the gate's
   sandbox; Open Page hands a tab at the daemon's dev UI origin (`/health`'s `devUiOrigins`: the configured origin and each live pass copy of that project) the daemon's address and
   its read-only dev UI token (`GET /dev-ui/connection`; never the app's own token) in the URL's fragment (`daemon/dev-ui-handoff.ts`), which `resolveConnection` keeps in the tab's session storage and
