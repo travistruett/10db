@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "wrangler dev ${TENDB_SITE_PORT:+--port $TENDB_SITE_PORT} ${TENDB_SITE_INSPECTOR_PORT:+--inspector-port $TENDB_SITE_INSPECTOR_PORT}",
     "deploy": "wrangler deploy"
   },
   "devDependencies": {

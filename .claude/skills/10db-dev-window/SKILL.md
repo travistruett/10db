@@ -18,16 +18,17 @@ checkout's Vite server, so a saved edit shows at once. What it does:
 
 ## Running it as an agent
 
-1. Run it in the background (`run_in_background`); it prints "Opening the 10db Dev window" once the daemon
-   answers, and the shell's build lines after.
-2. Only one runs at a time: it stops with a message if port 1420 or the daemon's port is taken. Stop the other
-   one (a `pnpm dev`, or another worktree's window) or ask the builder.
+1. Run it in the background (`run_in_background`); once the daemon answers it prints the UI and daemon URLs and
+   "Opening the 10db Dev window", and the shell's build lines after.
+2. Each worktree runs its own, beside other windows and `pnpm dev`: it takes ports 1420 and 4317 when they are
+   free, else others, and opens the window on the UI port it took.
 3. Tell the builder the window is open. You cannot see or click it: never use System Events or other assistive
    access to find it, which asks the builder to let the terminal control the Mac. For your own screenshots, drive
-   the same UI in a browser at `http://localhost:1420` (Playwright from `apps/desktop`), which shows everything but
+   the same UI in a browser at the UI URL it printed (Playwright from `apps/desktop`), which shows everything but
    the native window chrome.
-4. Close it once the work is reviewed: `pkill -f target/debug/tendb-desktop` ends the window, and the script then
-   stops the rest.
+4. Close it once the work is reviewed: stop the background command you started, or ask the builder to close the
+   window, and the script stops the rest. `pkill -f target/debug/tendb-desktop` ends every checkout's window, so
+   use it only when yours is the one open.
 
 Slack is off in the Dev window. `TENDB_FAKE_SLACK=on pnpm dev:window` turns it on against a fake Slack
 (`scripts/fake-slack.mjs`): connect with the token `xoxb-fake-acme` or `xoxb-fake-globex`, and a question sent

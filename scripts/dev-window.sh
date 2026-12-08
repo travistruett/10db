@@ -12,16 +12,14 @@ cd "$root"
 data="$root/.dev/window-data"
 demo="$root/.dev/window-demo"
 log="$root/.dev/window.log"
-port="${TENDB_PORT:-4317}"
 
 if [ "${1:-}" = "--fresh" ]; then rm -rf "$data" "$demo"; fi
 
-for busy in 1420 "$port"; do
-  if lsof -iTCP:"$busy" -sTCP:LISTEN -P >/dev/null 2>&1; then
-    echo "Port $busy is in use: another pnpm dev or dev window is running. Stop it first; only one runs at a time." >&2
-    exit 1
-  fi
-done
+# Picked here, since the health check and the window need them; dev.sh takes the ones it is given.
+ports=$(node scripts/dev-ports.mjs TENDB_UI_PORT:1420 TENDB_PORT:4317)
+# shellcheck disable=SC2086 # One NAME=port for each line.
+export $ports
+port="$TENDB_PORT"
 
 # The shell's build checks for the sidecar and the daemon bundle, which git ignores. A worktree borrows the
 # main checkout's, and its Rust build too, so the first build takes seconds rather than minutes.
@@ -83,5 +81,7 @@ if [ "$projects" = "[]" ]; then
   echo "Added the demo project."
 fi
 
+echo "UI http://localhost:$TENDB_UI_PORT, daemon http://127.0.0.1:$port"
 echo "Opening the 10db Dev window. Close it, or press Ctrl-C, to stop."
-pnpm --filter @10db/desktop dev:shell
+override=$(node scripts/dev-ports.mjs --tauri-config "$TENDB_UI_PORT" "$(pwd -P)")
+pnpm --filter @10db/desktop dev:shell ${override:+--config "$override"}
