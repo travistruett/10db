@@ -355,6 +355,7 @@ import {
 } from '../assumptions';
 import { createCopySetup } from '../copy-setup';
 import { watchProjectFiles } from '../project-file';
+import { createProjectFileProposer } from './project-file-proposal';
 import type { LogLevel } from '../env';
 import {
   AccountLaunchError,
@@ -3996,12 +3997,22 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     });
     copyRecheck = clock.setTimeout(recheckCopies, COPY_RECHECK_MS);
   }, COPY_RECHECK_MS);
-  // Each project's committed 10db.json, read now and again on a timer.
+  // Each project's committed 10db.json, read now and again on a timer; a project with none is offered one.
+  const projectFileLogger = logger.child({ component: 'project-file' });
+  const projectFileProposer = createProjectFileProposer({
+    git,
+    gh: delivery.gh,
+    logger: projectFileLogger,
+    dataDir: opts.dataDir,
+    networkEnv: () => delivery.networkEnv(),
+    limits: delivery.limits,
+  });
   const projectFiles = watchProjectFiles({
     state,
     git,
     clock,
-    logger: logger.child({ component: 'project-file' }),
+    logger: projectFileLogger,
+    whenMissing: (project, signal) => projectFileProposer.propose(project, signal),
   });
   // Turn pictures go 14 days after their task is done: swept now and once a day.
   const picturePruning = startPruning({

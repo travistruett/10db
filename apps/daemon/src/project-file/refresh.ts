@@ -4,6 +4,7 @@ import {
   PROJECT_FILE_MAX_BYTES,
   PROJECT_FILE_NAME,
   unusableProjectFile,
+  type ProjectDto,
   type ProjectFileSnapshot,
   type ProjectId,
 } from '@10db/contracts';
@@ -37,29 +38,38 @@ function snapshotOf(found: Awaited<ReturnType<Git['fileAt']>>): ProjectFileSnaps
 
 /**
  * Reads `10db.json` as the project folder's HEAD has it committed, never the working tree or a copy's
- * branch, and records what it says. A git failure keeps what was read last.
+ * branch, and records what it says. A git failure keeps what was read last. True when HEAD has no file.
  */
 export async function refreshProjectFile(
   deps: ProjectFileDeps,
   projectId: ProjectId,
   signal?: AbortSignal,
-): Promise<void> {
+): Promise<boolean> {
   const { repoPath } = getProject(deps.state.db, projectId);
   let found: Awaited<ReturnType<Git['fileAt']>>;
   try {
     found = await deps.git.fileAt(repoPath, 'HEAD', PROJECT_FILE_NAME, PROJECT_FILE_MAX_BYTES);
   } catch (error) {
     deps.logger.debug({ projectId, err: error }, `${PROJECT_FILE_NAME} not read`);
-    return;
+    return false;
   }
-  if (signal?.aborted === true) return;
+  if (signal?.aborted === true) return false;
   deps.state.write((ctx) => {
     setProjectFile(ctx, projectId, snapshotOf(found));
   });
+  return found.kind === 'missing';
 }
 
-/** Reads every active project's file now and again each `PROJECT_FILE_RECHECK_MS`, until stopped. */
-export function watchProjectFiles(deps: ProjectFileDeps & { readonly clock: Clock }): {
+/**
+ * Reads every active project's file now and again each `PROJECT_FILE_RECHECK_MS`, until stopped. A
+ * project whose HEAD has no file is handed to `whenMissing`, which proposes one.
+ */
+export function watchProjectFiles(
+  deps: ProjectFileDeps & {
+    readonly clock: Clock;
+    readonly whenMissing?: (project: ProjectDto, signal: AbortSignal) => Promise<void>;
+  },
+): {
   stop(): Promise<void>;
 } {
   const stopping = new AbortController();
@@ -68,7 +78,10 @@ export function watchProjectFiles(deps: ProjectFileDeps & { readonly clock: Cloc
   async function sweep(): Promise<void> {
     for (const project of listActiveProjects(deps.state.db)) {
       if (stopping.signal.aborted) return;
-      if (existsSync(project.repoPath)) await refreshProjectFile(deps, project.id, stopping.signal);
+      if (!existsSync(project.repoPath)) continue;
+      const missing = await refreshProjectFile(deps, project.id, stopping.signal);
+      if (missing && deps.whenMissing !== undefined)
+        await deps.whenMissing(project, stopping.signal);
     }
   }
   function run(): void {

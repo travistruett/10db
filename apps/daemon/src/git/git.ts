@@ -1090,6 +1090,21 @@ export interface Git extends ChatGit {
       readonly message: string;
     },
   ): Promise<string>;
+  /**
+   * A commit on `parent` that adds or replaces one regular file at `path` with `text`, never signed, by
+   * `author`. Built in a private index from the object store: the checkout, its index and its refs are
+   * untouched, and no ref names the commit.
+   */
+  fileCommit(
+    repo: string,
+    input: {
+      readonly parent: string;
+      readonly path: string;
+      readonly text: string;
+      readonly author: { readonly name: string; readonly email: string };
+      readonly message: string;
+    },
+  ): Promise<string>;
   /** Pushes commit `sha` to `refs/heads/<branch>` of origin, replacing whatever that branch held. */
   pushCommitTo(repo: string, sha: string, branch: string, net: NetworkCall): Promise<NetworkRun>;
   /** The blob and mode each of `paths` holds in commit `rev`, sorted by path; null for one it lacks there. */
@@ -5887,6 +5902,28 @@ export function createGit(opts: GitOptions = {}): Git {
       };
       return (
         await git(c, ['commit-tree', '--no-gpg-sign', tree], { input: `${message}\n`, env })
+      ).trim();
+    },
+    async fileCommit(repo, { parent, path, text, author, message }) {
+      const c = await pinned(repo);
+      const base = await revParse(c, `${parent}^{commit}`);
+      if (base === null) throw new InvalidError(`${parent} names no commit`);
+      const tree = await withPrivateIndex(c, base, async (env) => {
+        const oid = (await git(c, ['hash-object', '-w', '--stdin'], { input: text })).trim();
+        await git(c, ['update-index', '--add', '--cacheinfo', `100644,${oid},${path}`], { env });
+        return (await git(c, ['write-tree'], { env })).trim();
+      });
+      const env = {
+        GIT_AUTHOR_NAME: author.name,
+        GIT_AUTHOR_EMAIL: author.email,
+        GIT_COMMITTER_NAME: author.name,
+        GIT_COMMITTER_EMAIL: author.email,
+      };
+      return (
+        await git(c, ['commit-tree', '--no-gpg-sign', '-p', base, tree], {
+          input: `${message}\n`,
+          env,
+        })
       ).trim();
     },
     async pushCommitTo(repo, sha, branch, net) {
