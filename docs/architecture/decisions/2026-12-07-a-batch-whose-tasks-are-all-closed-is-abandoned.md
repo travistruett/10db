@@ -5,19 +5,22 @@
 ## Decision
 
 The daemon sweeps finished work after the first pull request watch round, and after that at most every six
-hours (`delivery/finished-work-sweep.ts`). It does three things.
+hours (`delivery/finished-work-sweep.ts`). It does five things, in this order.
 
-1. **Abandons each dropped batch.** An open or failed batch with its own worktree is dropped when it belongs to
+1. **Parks each batch that only keeps its cancelled runs' work.** The work is saved as its open tasks' saved
+   work and the batch abandoned, so its copy goes and the task's next start puts the work back
+   (`decisions/2026-12-07-a-cancelled-runs-work-is-saved-with-its-task-and-its-copy-given-up.md`).
+2. **Abandons each dropped batch.** An open or failed batch with its own worktree is dropped when it belongs to
    no pass, is no CI fix, has no pull request unless that one is closed, has no landing in progress, and every
    run in it is dead. A run is dead when it holds no claim and either it ended (cancelled, failed or done) and
    its task is closed, or it failed or was cancelled and its task has a newer run that got going. A done run of
    an open task is never dead. The batch's open cards go with it, since no answer on them could still do
    anything.
-2. **Retries finished batches' worktree removals.** It passes over a landed local copy (recovery runs its
+3. **Retries finished batches' worktree removals.** It passes over a landed local copy (recovery runs its
    migrations first), a batch an open card names, one whose kept worktree the builder answered Keep for, one with
    a run still in a lane, and a pass's.
-3. **Queues the sweep of ended runs' lane branches** for each active project.
-4. **Deletes pushed 10db branches whose work landed or was dropped.** A branch on origin goes once its
+4. **Queues the sweep of ended runs' lane branches** for each active project.
+5. **Deletes pushed 10db branches whose work landed or was dropped.** A branch on origin goes once its
    batch has finished and its pull request merged or closed, a pass's only once the pass settled. It stays
    while any batch that has not ended uses it as its branch or as its pull request's base, and it is deleted
    with a lease: only while origin's tip is the head GitHub reports the pull request merged or closed at.
@@ -51,9 +54,10 @@ running total.
 
 Abandoning here is the same abandon the builder uses: the branch's tip is kept at
 `refs/10db/abandoned/<batch>`, and what only the worktree holds is saved under the kept folder and checked
-before the folder goes, or the folder stays with a card. A task's kept work (`refs/10db/kept/<task>`) is not
-touched. A batch without a worktree is never abandoned by the sweep, because giving it up would switch the
-builder's folder.
+before the folder goes, or the folder stays with a card. The sweep never loses a task's kept work
+(`refs/10db/kept/<task>`): the parking is its one step that saves work there, and an abandoned batch's end
+forgets none (`decisions/2026-12-07-saved-work-is-judged-by-what-shipped.md`). A batch without a worktree is
+never abandoned by the sweep, because giving it up would switch the builder's folder.
 
 The sweep does not remove a worktree that no batch names. It behaves the same on every kind of account: it
 starts no session.
