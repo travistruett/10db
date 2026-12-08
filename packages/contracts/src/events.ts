@@ -100,6 +100,8 @@ export const EventType = {
   ModelProfileSaved: 'model_profile.saved',
   BenchmarksSynced: 'benchmarks.synced',
   ProjectChanged: 'project.changed',
+  /** A project's onboarding run changed; `entityType: 'onboarding'`, `entityId` the project. */
+  OnboardingChanged: 'onboarding.changed',
   StepChanged: 'step.changed',
   BatchUpdated: 'batch.updated',
   BoardColumnSaved: 'board_column.saved',
