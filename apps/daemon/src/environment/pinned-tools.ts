@@ -161,6 +161,17 @@ export function ensureAgent(tool: AgentTool): Promise<string> {
   return ensureRelease(AGENT_PINS[tool]);
 }
 
+/**
+ * The copy a live test runs on: release `version` of `tool`, checked against the checksum the registry
+ * records for it, or the pin when no version is named. CI tries npm's newest release this way before the
+ * daemon adopts it.
+ */
+export async function ensureLiveAgent(tool: AgentTool, version?: string): Promise<string> {
+  if (version === undefined) return ensureAgent(tool);
+  const sha512 = await fetchRegistryIntegrity(tool, version);
+  return ensureRelease({ ...agentRelease(tool, version, sha512), label: AGENT_PINS[tool].label });
+}
+
 export interface PinnedToolsOptions {
   readonly dataDir: string;
   readonly pins?: Readonly<Record<AgentTool, AgentPin>>;
@@ -344,6 +355,7 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
       pin: pins[tool].version,
       latest: latest.get(tool) ?? null,
       setAside: updatesOf(tool).setAside?.version ?? null,
+      held: null,
     });
 
   /**

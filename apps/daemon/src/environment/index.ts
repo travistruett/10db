@@ -84,6 +84,7 @@ export {
   AgentState,
   CopyVerdict,
   ensureAgent,
+  ensureLiveAgent,
   ensureRelease,
   startPinnedTools,
   type AgentTools,
