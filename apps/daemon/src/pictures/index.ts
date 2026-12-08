@@ -57,5 +57,5 @@ export {
   type CommandRecorder,
 } from './command-runs';
 export { firstRoutedPage } from './sign-in-check';
-export { IN_A_COPY, signInBasis, signInRecordOf, SignInWhere } from './sign-in-record';
+export { signInBasis, signInRecordOf } from './sign-in-record';
 export { forgetCopyStorageState } from './storage-state';

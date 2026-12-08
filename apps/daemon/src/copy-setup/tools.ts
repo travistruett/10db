@@ -151,7 +151,6 @@ export function cannotWords(
 export interface SetupHandOver {
   /** The session's recorded Bash calls. */
   commands(taskId: TaskId): readonly RanCommand[];
-  /** The project's saved app and teardown, when this setup is only for the copy's sign-in; else null. */
   /** The commands of the setup task's project. */
   current(taskId: TaskId): CurrentCommands;
   /** Ends the session with commands to check; false when no session of that task is running. */

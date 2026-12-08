@@ -12,14 +12,7 @@ import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { waitFor } from '../../test/fixtures';
 import { silentLogger } from '../log';
-import {
-  createSignInReporter,
-  IN_A_COPY,
-  signInRecordOf,
-  SignInWhere,
-  type PageCamera,
-  type SignInDeps,
-} from '../pictures';
+import type { PageCamera, SignInDeps } from '../pictures';
 import { createPassApps, type PassStart, type RunningPassApps } from '../preview';
 import { createGateRunner } from '../verify';
 import { createPassCopyRuns, openPass, type PassCopyRuns } from './index';
@@ -188,21 +181,5 @@ describe("a pass's copy is ready once its app answers", () => {
         )
       ).ok,
     ).toBe(false);
-  });
-
-  it("a copy's sign-in failure is cleared by a copy that signs in or a changed login, never by a passing folder check", () => {
-    h = createDeliveryHarness({});
-    const reporter = createSignInReporter({ state: h.state });
-    h.state.write((w) => {
-      reporter.checkFailed(w, h.project.id, 'login', {
-        problem: `${IN_A_COPY}The dev login command failed (exit 2)`,
-        exitCode: 2,
-        output: '',
-      });
-    });
-    reporter.succeeded(h.project.id, SignInWhere.Folder);
-    expect(signInRecordOf(h.store.db, h.project.id)).not.toBeNull();
-    reporter.succeeded(h.project.id, SignInWhere.Any);
-    expect(signInRecordOf(h.store.db, h.project.id)).toBeNull();
   });
 });

@@ -32,7 +32,7 @@ import {
 import type { CopySetup } from '../copy-setup';
 import { existsAsEntry } from '../git';
 import { githubRepoOf } from '../github';
-import { loginOutputTail } from '../pictures';
+import { loginOutputTail, maskedProse } from '../pictures';
 import type { PassApps, PassAppUp } from '../preview';
 import { checkoutOf } from './checkout';
 import { networkCall, type DeliveryContext } from './context';
@@ -492,9 +492,9 @@ export async function verifyPassCopy(
         writeCopy(w, passId, {
           verdict: {
             failed: VerifyStep.AppStart,
-            problem: up.problem,
+            problem: maskedProse(up.problem),
             exitCode: null,
-            tail: up.tail,
+            tail: loginOutputTail(up.tail),
             route: null,
             elapsedMs: 0,
             sha: null,
@@ -590,11 +590,38 @@ export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): Pa
     },
     active: (passId) => running.has(passId),
     answer(passId, answer) {
-      void stop(passId).then(() => {
-        const at = getPass(ctx.state.db, passId).copy.state;
-        if (at === PassCopyState.Ready) runs.verify(passId, answer);
-        else runs.start(passId, answer);
-      });
+      stop(passId)
+        .then(() => {
+          const pass = getPass(ctx.state.db, passId);
+          if (pass.state !== PassState.Open) return;
+          if (pass.copy.state === PassCopyState.Ready) runs.verify(passId, answer);
+          else runs.start(passId, answer);
+        })
+        .catch((error: unknown) => {
+          ctx.logger.error({ passId, err: errorText(error) }, 'pass copy answer failed');
+          try {
+            ctx.state.write((w) => {
+              writeCopy(w, passId, {
+                verdict: {
+                  failed: VerifyStep.Picture,
+                  problem: maskedProse(`The check stopped: ${errorText(error)}`),
+                  exitCode: null,
+                  tail: '',
+                  route: null,
+                  elapsedMs: 0,
+                  sha: null,
+                  at: ctx.clock.now().toISOString(),
+                },
+                wait: null,
+              });
+            });
+          } catch (writeError) {
+            ctx.logger.error(
+              { passId, err: errorText(writeError) },
+              'pass copy failure not recorded',
+            );
+          }
+        });
     },
     stop,
     async retire(passId) {
