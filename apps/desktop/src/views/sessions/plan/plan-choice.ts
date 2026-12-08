@@ -34,9 +34,12 @@ export const planChoice = {
   },
 };
 
-/** Whether the panel is open for `key`: only after a choice or the first row, and only for a session with a plan. */
-export function usePlanOpen(key: string | null, hasPlan: boolean): boolean {
+/**
+ * Whether the panel is open for `key`: the builder's choice, else whether the daemon has Planning on for the
+ * session (`planning`, false without a plan).
+ */
+export function usePlanOpen(key: string | null, hasPlan: boolean, planning = false): boolean {
   return useSyncExternalStore(planChoice.subscribe, () =>
-    key === null || !hasPlan ? false : (planChoice.get(key) ?? false),
+    key === null || !hasPlan ? false : (planChoice.get(key) ?? planning),
   );
 }

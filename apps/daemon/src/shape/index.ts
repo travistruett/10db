@@ -2,6 +2,7 @@
 // conversation's read-only session, its plan drafts and Convert. `createShapeService` (service.ts)
 // joins the composition root with the HTTP routes (daemon/shape-services.ts).
 
+export { planningSwitch } from './planning-switch';
 export { shapeAgentModels } from './agent-models';
 export {
   judgePlanTool,

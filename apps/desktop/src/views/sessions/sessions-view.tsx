@@ -122,6 +122,7 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
   const planFolded = usePlanOpen(
     selected === null ? null : selected.kind === 'chat' ? selected.chat.id : selected.tab.id,
     selected !== null && hasPlan(selected),
+    selected?.kind === 'chat' && selected.chat.planning,
   );
 
   // A session is seen while it is selected and the window has focus.

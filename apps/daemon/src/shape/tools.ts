@@ -142,13 +142,13 @@ export function createShapeToolHandlers(
     const shapeId = planNow();
     if (shapeId !== null) line(shapeId, body);
   };
-  // A tool that needs the plan's rows: refused with no plan, else run on the plan found now.
   // The tools that draft (`propose_plan`, `attach`, `write_spec`) stop while Planning is off. A chat with no plan
   // yet is never off: its first `propose_plan` is the builder's ask in words.
   const drafting = (run: (shapeId: ShapeId) => unknown): Promise<unknown> =>
     deps.planningOff?.(chat.chatId) === true
       ? Promise.reject(new InvalidError(PLANNING_OFF))
       : withPlan(run);
+  // A tool that needs the plan's rows: refused with no plan, else run on the plan found now.
   const withPlan = (run: (shapeId: ShapeId) => unknown): Promise<unknown> => {
     const shapeId = planNow();
     if (shapeId === null) return Promise.reject(new InvalidError(NO_PLAN_YET));

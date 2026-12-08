@@ -403,12 +403,15 @@ export function useUploadChatFile() {
   });
 }
 
-/** The Planning switch for a chat with a plan: off stops the agent's drafting tools. */
+/** The Planning switch for a chat with a plan: off stops the agent's drafting tools; the chat's `planning` follows. */
 export function useSetPlanning() {
   const { client } = useDaemon();
   return useMutation({
     mutationFn: async ({ chatId, on }: { readonly chatId: ChatId; readonly on: boolean }) => {
-      await client.chats[':chatId'].planning.$put({ param: { chatId }, json: { on } });
+      return readJson(
+        await client.chats[':chatId'].planning.$put({ param: { chatId }, json: { on } }),
+        z.object({ planning: z.boolean() }),
+      );
     },
   });
 }

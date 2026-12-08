@@ -49,6 +49,7 @@ import {
   deleteAppSetting,
   getChat,
   insertFiles,
+  markShapeFilesTold,
   listFiles,
   planIdOfChat,
   planOfChat,
@@ -113,6 +114,7 @@ import {
   openWithSystem,
 } from './figma';
 import { designTargets, runDesignReview } from './design-review';
+import { planningSwitch } from './planning-switch';
 import { createPlanParts, type PlanParts, type PlanTurnState } from './plan-parts';
 import type { ShapeJev } from './jev';
 import {
@@ -571,8 +573,6 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
     }
   };
   const { screens } = deps;
-  // Chats whose builder switched Planning off. Kept in memory: after a restart a chat with a plan is on again.
-  const planningOff = new Set<ChatId>();
   const toolsFor: ShapeToolsFor = (chat) =>
     createShapeToolHandlers(
       {
@@ -591,7 +591,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         ...(deps.openUrl === undefined ? {} : { openUrl: deps.openUrl }),
         ...(deps.owedRules === undefined ? {} : { owedRules: deps.owedRules }),
         ...(deps.noSubagents === undefined ? {} : { noSubagents: deps.noSubagents }),
-        planningOff: (id) => planningOff.has(id),
+        planningOff: planningSwitch.isOff,
       },
       chat,
     );
@@ -792,9 +792,16 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
 
     setPlanning(chatId, on) {
       const shapeId = planOfChat(state.db, chatId);
-      if (shapeId === null || planningOff.has(chatId) === !on) return;
-      if (on) planningOff.delete(chatId);
-      else planningOff.add(chatId);
+      if (shapeId === null || !planningSwitch.set(chatId, on)) return;
+      // The chat's `planning` field changed: the screen's switch follows it.
+      state.write((ctx) => {
+        ctx.emit({
+          type: EventType.ChatChanged,
+          entityType: 'chat',
+          entityId: chatId,
+          data: { projectId: getChat(ctx.tx, chatId).projectId },
+        });
+      });
       turnOf(shapeId).notes.push(
         on
           ? 'Planning is on again: you may draft with propose_plan.'
@@ -834,6 +841,8 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
             },
           ]);
           if (made === undefined) throw new Error('insertFiles wrote no row for one file');
+          // The message that carries it names it, so a plan made later does not tell the agent of it again.
+          markShapeFilesTold(ctx, [made.id]);
           return made;
         });
         if (checked.mediaType === ShapeFileKind.Pdf)

@@ -45,10 +45,10 @@ const OPEN_MENTION = /(^|\s)@\S*$/u;
 /** Under this width of the tab itself the composer drops its long labels. */
 const NARROW_PX = 640;
 
-/** The first message Plan from a Document sends with the picked files. */
 /** What a session that does not exist yet can promise to take as a picture: the daemon checks the bytes. */
 const PICTURE_FORMATS = Object.values(ImageFormat);
 
+/** The first message Plan from a Document sends with the picked files. */
 const READ_THESE = 'Read these and help me turn them into work.';
 
 export interface FreshTabProps {
@@ -103,7 +103,7 @@ export function FreshTab({
   // The chat being made, shared by an `@` and a send that come together, so there is only ever one.
   const making = useRef<{
     promise: Promise<ChatDto>;
-    want: { send: SendRequest | null; files: File[]; plan: boolean };
+    want: { send: SendRequest | null; plan: boolean };
   } | null>(null);
 
   useEffect(() => {
@@ -133,7 +133,7 @@ export function FreshTab({
       making.current.want.plan ||= plan;
       return making.current.promise;
     }
-    const want = { send, files: [...heldNow.current], plan };
+    const want = { send, plan };
     const promise = create
       .mutateAsync({
         projectId: tab.projectId,
@@ -157,16 +157,22 @@ export function FreshTab({
           }
         }
         const kept: ShapeFileDto[] = [];
-        reasons.push(
-          ...(await addFiles(want.files, 0, {
-            ensureConversation: () => Promise.resolve(),
-            upload: async (file) => {
-              const stored = await upload.mutateAsync({ chatId: chat.id, file });
-              kept.push(stored);
-              return stored;
-            },
-          })),
-        );
+        // Files held until now, including any dropped while the session was being made, and any dropped meanwhile.
+        const sent = new Set<File>();
+        for (let next = heldNow.current.filter((f) => !sent.has(f)); next.length > 0;) {
+          for (const file of next) sent.add(file);
+          reasons.push(
+            ...(await addFiles(next, sent.size - next.length, {
+              ensureConversation: () => Promise.resolve(),
+              upload: async (file) => {
+                const stored = await upload.mutateAsync({ chatId: chat.id, file });
+                kept.push(stored);
+                return stored;
+              },
+            })),
+          );
+          next = heldNow.current.filter((f) => !sent.has(f));
+        }
         dropNotes.leave(chat.id, reasons);
         // A tab that opened with the panel on keeps it as the builder left it; an explicit plan opens it.
         if (tab.plan || want.plan) planChoice.set(chat.id, planChoice.get(tab.id) ?? true);
@@ -361,6 +367,7 @@ export function FreshTab({
           shapeId={null}
           onClose={() => {
             planChoice.set(tab.id, false);
+            onPlan(false);
           }}
           onWhy={() => undefined}
           onAskForChanges={() => undefined}

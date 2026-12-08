@@ -1359,8 +1359,9 @@ export function createApp(deps: ApiDeps) {
       '/chats/:chatId/planning',
       validator('json', (value): { on: boolean } => z.object({ on: z.boolean() }).parse(value)),
       (c) => {
-        deps.services.setPlanning(ChatId.parse(c.req.param('chatId')), c.req.valid('json').on);
-        return c.body(null, 204);
+        const chatId = ChatId.parse(c.req.param('chatId'));
+        deps.services.setPlanning(chatId, c.req.valid('json').on);
+        return c.json({ planning: deps.services.getChat(chatId).planning });
       },
     )
     // A file dropped into a chat: kept for its next message, and the plan's file if one is made; no plan is made.

@@ -233,17 +233,33 @@ export function ChatTab({
   const planView = useShapeView(planId);
   // Only once the plan has been read: a plan still loading is not an empty one.
   const planHasRows = planView.data !== undefined && planView.data.proposals.length > 0;
-  const planOpen = usePlanOpen(chat.id, chat.planId !== null);
+  const planOpen = usePlanOpen(chat.id, chat.planId !== null, chat.planning);
   useEffect(() => {
     if (planHasRows) planChoice.firstRow(chat.id);
   }, [chat.id, planHasRows]);
   const besidePlan = planBeside(width);
   const showPlan = useShowPlan();
   const setPlanning = useSetPlanning();
+  // The one way the panel opens or closes for a session with a plan: the daemon's Planning switch first, so the
+  // chip, the panel and what the agent may do never disagree; a refusal leaves all three as they were.
+  const setPlanOpen = (open: boolean): void => {
+    setPlanning.mutate(
+      { chatId: chat.id, on: open },
+      {
+        onSuccess: () => {
+          planChoice.set(chat.id, open);
+        },
+        onError: (error: unknown) => {
+          setGitError(
+            `Couldn't switch Planning ${open ? 'on' : 'off'}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        },
+      },
+    );
+  };
   const togglePlan = (): void => {
     if (chat.planId !== null) {
-      planChoice.set(chat.id, !planOpen);
-      setPlanning.mutate({ chatId: chat.id, on: !planOpen });
+      setPlanOpen(!planOpen);
       return;
     }
     if (showPlan.isPending) return;
@@ -618,13 +634,12 @@ export function ChatTab({
         width={width}
         shapeId={planId}
         onClose={() => {
-          planChoice.set(chat.id, false);
-          setPlanning.mutate({ chatId: chat.id, on: false });
+          setPlanOpen(false);
         }}
         {...(offersPlan ? { onFiles: bringFiles } : {})}
         onAskForChanges={(text) => {
           // A drawer would cover the composer the draft lands in.
-          if (!besidePlan) planChoice.set(chat.id, false);
+          if (!besidePlan) setPlanOpen(false);
           setDraft((now) => ({ ...now, text: now.text === '' ? text : `${now.text}\n${text}` }));
           // A closing drawer gives focus back to the Plan toggle as it unmounts; the composer takes it after.
           if (besidePlan) input.current?.focus();
@@ -635,7 +650,7 @@ export function ChatTab({
         }}
         onWhy={(row) => {
           // A drawer would cover the messages it points at.
-          if (!besidePlan) planChoice.set(chat.id, false);
+          if (!besidePlan) setPlanOpen(false);
           setWhy((previous) => ({
             ids: row.sourceMessageIds,
             nonce: (previous?.nonce ?? 0) + 1,
