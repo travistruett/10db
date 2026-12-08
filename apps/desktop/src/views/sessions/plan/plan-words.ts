@@ -7,3 +7,6 @@ export const PLAN_PANEL_NAME = 'Plan Tasks';
 /** The toggle's, its tooltip's and the ⋯ menu's words: "Show Plan Tasks" while the panel is closed. */
 export const planToggleLabel = (open: boolean): string =>
   open ? `Close ${PLAN_PANEL_NAME}` : `Show ${PLAN_PANEL_NAME}`;
+
+/** Shown over the window while files are dragged onto a session. */
+export const DROP_WORDS = 'Drop to bring it into this session';

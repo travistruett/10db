@@ -1158,6 +1158,19 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   expect(await plan()).toBeNull();
   await expect(page.getByRole('complementary', { name: 'Plan Tasks' })).toHaveCount(0);
 
+  // A picture put into a plain session stays a picture on the message: it makes no plan and opens no panel.
+  await composerFiles(page).setInputFiles({
+    name: 'shot.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
+      'base64',
+    ),
+  });
+  await expect(page.getByText('shot.png').first()).toBeVisible();
+  expect(await plan()).toBeNull();
+  await expect(page.getByRole('complementary', { name: 'Plan Tasks' })).toHaveCount(0);
+
   // Show Plan Tasks opens the empty panel; a file dropped on the warm session is read from the folder opened at
   // start.
   await page.getByRole('button', { name: 'Plan Tasks', exact: true }).click();

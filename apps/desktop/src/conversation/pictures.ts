@@ -43,6 +43,13 @@ function formatsInWords(images: readonly ImageFormat[]): string {
   return names.length === 0 ? (last ?? '') : `${names.join(', ')} or ${last ?? ''}`;
 }
 
+/** Whether the model takes this file as a picture in one of `images`' formats. */
+export function takesAsPicture(file: File, images: readonly ImageFormat[]): boolean {
+  const kind = shapeFileKind(nameImage(file).name);
+  const format = kind === null ? undefined : FORMAT_OF_KIND[kind];
+  return format !== undefined && images.includes(format);
+}
+
 function refusal(file: File, held: readonly File[], images: readonly ImageFormat[]): string | null {
   const kind = shapeFileKind(file.name);
   const format = kind === null ? undefined : FORMAT_OF_KIND[kind];

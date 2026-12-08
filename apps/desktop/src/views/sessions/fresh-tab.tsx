@@ -19,6 +19,7 @@ import { dropNotes } from './plan/drop-notes';
 import { PlanSide } from './plan/plan-side';
 import { planChoice, usePlanOpen } from './plan/plan-choice';
 import type { FreshTab as FreshTabState } from './fresh-tabs';
+import { DROP_WORDS } from './plan/plan-words';
 import { PickUpPlan, PlanFromLinear, Starter, StarterRow } from './fresh-starters';
 import { draftKey, sessionDrafts, useSessionDraft, type SendRequest } from './session-drafts';
 
@@ -223,6 +224,8 @@ export function FreshTab({
               onFiles: bring,
               refused: [],
               onDismiss: () => undefined,
+              pictures: tab.plan ? 'plan' : 'message',
+              window: DROP_WORDS,
             }}
             modelControl={
               models.data === undefined ? null : (
