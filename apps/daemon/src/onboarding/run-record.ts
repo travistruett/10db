@@ -24,11 +24,11 @@ export type RecordRow = z.infer<typeof RecordRow>;
 export const OnboardingRecord = OnboardingRunDto.omit({ rows: true }).extend({
   rows: z.array(RecordRow),
   /** Paths whose change on base re-proves a committed setup. */
-  reads: z.array(z.string()),
+  reads: z.array(z.string()).default([]),
   /** The compose `name:` a copy would take over; null when the start gives the copy its own. */
-  fixedComposeName: z.string().nullable(),
+  fixedComposeName: z.string().nullable().default(null),
   /** Nothing in the repository serves pages. */
-  noApp: z.boolean(),
+  noApp: z.boolean().default(false),
 });
 export type OnboardingRecord = z.infer<typeof OnboardingRecord>;
 

@@ -1,6 +1,7 @@
 export { modelJson, oneLine } from './area-naming';
 export { inspectFolder, readFolderFiles } from './inspect';
 export { packageManagerOf, type FolderFiles } from './gate-candidates';
+export { CONVENTIONAL_NAMES } from './conventional-names';
 export { NAMING_MS, proposeAreas, type AreaNamer, type NamedProject } from './propose-areas';
 export { proposeSetupAreas } from './workbench-setup';
 export { noRouteReason } from './route-pages';

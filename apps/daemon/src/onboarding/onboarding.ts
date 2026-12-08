@@ -31,7 +31,10 @@ import {
 
 export interface OnboardingDeps {
   readonly state: Pick<StateStore, 'db' | 'write'>;
-  readonly git: Pick<Git, 'remoteTrackingCommit' | 'branchTip' | 'fileAt' | 'filesAt'>;
+  readonly git: Pick<
+    Git,
+    'remoteTrackingCommit' | 'branchTip' | 'remoteUrl' | 'fileAt' | 'filesAt'
+  >;
   readonly clock: Clock;
   readonly logger: Pick<Logger, 'warn'>;
 }
@@ -85,9 +88,14 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
   /** The commit Notice reads: origin's base branch, else the local one when there is no origin. */
   async function baseCommit(projectId: ProjectId): Promise<string> {
     const { repoPath, baseBranch } = getProject(deps.state.db, projectId);
+    // The local branch is read only for a project with no origin: with one, a file committed in the folder
+    // and not pushed is not the base's, and the remote-tracking ref is what every other reader trusts.
+    const remote = await deps.git.remoteTrackingCommit(repoPath, baseBranch);
     const commit =
-      (await deps.git.remoteTrackingCommit(repoPath, baseBranch)) ??
-      (await deps.git.branchTip(repoPath, baseBranch));
+      remote ??
+      ((await deps.git.remoteUrl(repoPath, 'origin')) === null
+        ? await deps.git.branchTip(repoPath, baseBranch)
+        : null);
     if (commit === null) throw new BaseUnreadableError(`there is no branch ${baseBranch} to read`);
     return commit;
   }
@@ -178,7 +186,14 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         deps.logger.warn({ err: error, projectId }, 'onboarding could not read the repository');
-        failRead(projectId, error);
+        try {
+          failRead(projectId, error);
+        } catch (writeError) {
+          deps.logger.warn(
+            { err: writeError, projectId },
+            'onboarding could not record its failure',
+          );
+        }
       })
       .finally(() => {
         if (live.get(projectId) === entry) live.delete(projectId);
