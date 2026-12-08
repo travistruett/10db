@@ -21,7 +21,9 @@ your work after a handoff.
    only core behavior or an escaped bug earns one, and a user-visible change extends an
    end-to-end flow. Give a step that adds a test the value card its commit will carry:
    `Value: protects=<behavior>; fails_when=<regression>; why_new=<core area or escaped bug>; no_claim=<what green does not prove>`.
-5. Write the plan as a short numbered list in your reply, then start step 1.
+5. Write the plan as a short numbered list. In a plan step, hand it to
+   `mcp__10db__complete_step` as your brief says and end your turn; otherwise put it in your
+   reply and start step 1.
 
 Record routine engineering choices (library call, file layout, naming) with
 `mcp__10db__record_decision` so nobody has to ask again.
