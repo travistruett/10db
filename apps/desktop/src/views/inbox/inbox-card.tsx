@@ -10,6 +10,7 @@ import {
   isParkChoice,
   PROPOSAL_ATTACH_FILES,
   PROPOSAL_ATTACH_TASK_DETAIL,
+  RECOMMENDATION_REASON_DETAIL,
   TaskId,
   UNSANDBOXED_DETAIL,
   type DecisionRecording,
@@ -50,7 +51,7 @@ import { isPrecedentCard, PrecedentCard } from './precedent-card';
 import { ReviewRejection, reviewRejection } from '../review/review-rejection';
 import { McpApprovalDetails, mcpReview } from './mcp-approval';
 import { CardActions, KeyHint } from './card-actions';
-import { CardBriefBlock, needsNote } from './card-brief';
+import { CardBriefBlock, marks } from './card-brief';
 import { CardHeader } from './card-header';
 import { decisionLine } from './decision-line';
 import { CardSurface } from './card-surface';
@@ -196,6 +197,12 @@ const GITHUB_PAGE = 'https://github.com/';
 function needsAccountModels(item: InboxItemDto): boolean {
   const card = AccountCardDetail.safeParse(item.detail?.[ACCOUNT_CARD_DETAIL]);
   return card.success && card.data.problem === AccountProblem.NoUsableModel;
+}
+
+/** The one line saying why the card recommends its answer (`detail.recommendationReason`), or null. */
+function recommendationReasonOf(item: InboxItemDto): string | null {
+  const reason = z.string().min(1).safeParse(item.detail?.[RECOMMENDATION_REASON_DETAIL]);
+  return reason.success ? reason.data : null;
 }
 
 /** The Integrations card a flag card sends the builder to (`detail.openIntegrations`), or null. */
@@ -362,6 +369,7 @@ export function InboxCard({
   const noteRequired = item.options.find((option) => option.label === choice)?.needsNote === true;
   const noteMissing = noteRequired && note.trim() === '';
   const attachTo = attachTaskOf(item);
+  const why = recommendationReasonOf(item);
   const link = cardLink(item);
   const opens = cardOpens(item);
   // A report is what its card is for, so reading it is a button in the bar, and what it holds is a line of its own.
@@ -385,7 +393,7 @@ export function InboxCard({
             {session === null ? null : <SessionBadge chat={session} />}
           </>,
         )}
-        {brief === null ? null : <CardBriefBlock item={item} area={principle?.area ?? null} />}
+        {brief === null ? null : <CardBriefBlock item={item} />}
         {review ? (
           <McpApprovalDetails review={review} body={item.body} />
         ) : brief === null || item.body === '' ? (
@@ -472,16 +480,21 @@ export function InboxCard({
                           </Badge>
                         ) : null}
                       </Group>
-                      {option.description && brief === null ? (
+                      {option.description === '' ? null : (
                         <Text size="xs" c="dimmed">
                           {option.description}
                         </Text>
-                      ) : null}
-                      {needsNote(option) ? (
+                      )}
+                      {marks(option) === '' ? null : (
                         <Text size="xs" c="dimmed">
-                          Needs your note
+                          {marks(option)}
                         </Text>
-                      ) : null}
+                      )}
+                      {why === null || item.recommendation !== option.label ? null : (
+                        <Text size="xs" mt={4}>
+                          {why}
+                        </Text>
+                      )}
                     </div>
                   </Group>
                 </Radio.Card>
@@ -527,7 +540,7 @@ export function InboxCard({
         ]}
         error={error ?? batch.error}
         decision={
-          // The brief's own lines say what each button does.
+          // A brief and the choices' own lines say what each button does.
           brief === null ? decisionLine(item, { batch: batch.offers, closesItself, count }) : null
         }
         noteRef={noteRef}

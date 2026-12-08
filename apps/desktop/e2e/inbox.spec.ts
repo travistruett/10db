@@ -677,8 +677,14 @@ test('a run that stalled again asks Keep Trying, Change the Task or Give Up, and
   await expect(
     page.getByText('This looks like a 10db defect; the report could not be filed here.'),
   ).toBeVisible();
-  await expect(page.getByRole('radio', { name: /Keep Trying/ })).toBeVisible();
-  await expect(page.getByRole('radio', { name: /Change the Task/ })).toBeVisible();
+  // Each choice says what it does on itself, with no second list of them above.
+  await expect(page.getByRole('radio', { name: /Keep Trying/ })).toContainText(
+    'starts it once more from its handoff',
+  );
+  await expect(page.getByRole('radio', { name: /Change the Task/ })).toContainText(
+    'Needs your note.',
+  );
+  await expect(page.getByTestId('brief-buttons')).toHaveCount(0);
   await page.getByRole('radio', { name: /Give Up/ }).click();
   await page.getByRole('button', { name: /^Send Answer/ }).click();
   await expect(row).toHaveCount(0);

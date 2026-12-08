@@ -14,10 +14,24 @@
 - **Which task** (`apps/daemon/src/picker/pull.ts`, `nextToPull`): the Ready tasks the start sheet's picker proposes
   (`proposeCandidates` with size 0), taken in Board order, not the sheet's resumed-first and unblocks order. The
   first one is pulled that has no conflict (a plan error, over budget, or an area active work holds), no run yet,
-  no pass, no sizing owed, no batch-joining problem, and has not already been tried while the switch was on. Icebox
-  and Backlog tasks (unfinished dependencies) and held tasks are never in Ready, so they are never pulled. A task
-  of a kind that sends a card to the Inbox (security, auth, migration, dependency) **is** pulled, like any other: its
-  rigor and watchpoints already decide what reaches the builder.
+  no pass, no sizing owed, no batch-joining problem, is not set to Your Folder, and has not already been tried while
+  the switch was on. Icebox and Backlog tasks (unfinished dependencies) and held tasks are never in Ready, so they
+  are never pulled. A task of a kind that sends a card to the Inbox (security, auth, migration, dependency) **is**
+  pulled, like any other: its rigor and watchpoints already decide what reaches the builder.
+- **Never Your Folder.** A run there checks out a branch in the builder's own checkout, which other sessions and a
+  dev stack may be using, so only the builder's Start does that. All four ways a pull could end up there are closed,
+  and the builder's Start behaves as before:
+  - a task set to Your Folder is not taken (`nextToPull`);
+  - in a local project, a copy task that can't be a copy (`copyUnfit`), which Start would move to the folder, is
+    placed there with the reason and left;
+  - in a pull-request project, a copy task whose landing's open batch works in Your Folder (`folderLanding`), which
+    Start would join, is placed there with the reason and left;
+  - a pulled run queued for a copy that stops being able to be one is cancelled, its task is placed there with the
+    reason and no new run, and an Inbox card says so (`divertUnfit` in `delivery/start.ts`). The card is marked
+    `START_REFUSED_OF_THESE_TASKS`, so it holds nothing else back.
+- **What the builder sees**: the Board card of a Ready task set to Your Folder says "Auto-start won't start it in
+  Your folder", and Settings counts the open tasks set to Your Folder beside Auto-start, with Move when the
+  project's tasks work in separate copies. A local project without separate copies therefore auto-starts nothing.
 - **When a project is left alone**, with nothing written: a capacity hold (load, disk, memory) or a waiting update;
   a `QUEUED` run in the project that waits for a lane (below), or a batch still `Cutting` (the cut is asynchronous,
   so this keeps a second pull from starting before the first run exists); no room for a lane (`roomForLane`: the
@@ -36,16 +50,15 @@
   and turn waits are read from the tick's own `QueueWaits`, recorded just before the pull runs. Every other wait
   (a lane, the account, Your folder, a copy being cut or a checkout to be read, a claim behind a run that is
   working) still holds the project. So does a run the pull itself started that has not launched yet, whatever it
-  waits for: without that, in a project whose folder a waiting run holds, each pass would pull another task into
-  the queue behind it until the day's limit was spent.
+  waits for: without that, a pulled run that can't launch would have each pass pull another task into the queue
+  behind it until the day's limit was spent.
 - **Starting** goes the way the Board's Start does: `startBatch` in a pull-request project, so the task joins the
   open or cutting batch exactly as a pressed Start would, and `startTask` in a local one. There is no separate
-  "related task" rule. In a pull-request project two tasks are skipped without counting as tried, so each is pulled
-  once its cause clears: a task in Your Folder while the unfinished batch is not open, or while there is none and
-  another lane works in the checkout; and a task with a dependency whose code is not on the base branch by the rows
+  "related task" rule. In a pull-request project one kind of task is skipped without counting as tried, so it is
+  pulled once its cause clears: a task with a dependency whose code is not on the base branch by the rows
   (`awaitsMergedDependency`: its batch abandoned or unshipped, or its pull request not read as merged by the PR
-  watch, which counts one it has not read yet as not merged). Start would refuse the second with a card; the pull
-  passes it over and starts it after the PR watch reads the merge.
+  watch, which counts one it has not read yet as not merged). Start would refuse it with a card; the pull passes it
+  over and starts it after the PR watch reads the merge.
 - **Tried tasks** are kept in memory per project, so a start that was refused, or a join that wrote no run, is not
   retried every tick. The set is cleared while the switch is off.
 - **Daily limit**: runs with `pulled_at` in today's day (`dayOf`) count. At Tasks a Day the pull stops and raises

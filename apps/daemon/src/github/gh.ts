@@ -10,6 +10,13 @@ import {
   withoutGitRepoEnv,
   XCODE_SELECTORS,
 } from '../git';
+import {
+  BranchWorkflowRunsView,
+  CommitCheckRunsView,
+  judgeBaseChecks,
+  type BaseChecks,
+  type CommitCheckRun,
+} from './base-checks';
 import { createConditionalGet } from './conditional-get';
 import { RateResource, type RateReading } from './rate-backoff';
 import { WATCH_PAGE, watchAnswer, watchedFields, watchQuery } from './watch-query';
@@ -243,15 +250,13 @@ export interface Gh {
     call: GhCall,
   ): Promise<boolean>;
   /**
-   * The names of the checks whose last finished result on `branch` is a failure. Each check is read
-   * on the newest of the branch's latest few commits where it finished, so a commit whose runs are
-   * still going does not hide an older red. A cancelled run decides nothing. Throws a GhError when a
-   * call fails.
+   * The checks of `branch` that are not green, judged from its latest few commits (`base-checks.ts`).
+   * Throws a GhError when a call fails.
    */
-  baseFailingChecks(
+  baseChecks(
     input: { readonly repo: string; readonly branch: string },
     call: GhCall,
-  ): Promise<ReadonlySet<string>>;
+  ): Promise<BaseChecks>;
   /**
    * The status check contexts `branch` requires before a pull request into it merges: those of every
    * ruleset rule on it and of its classic branch protection, read as anyone who can read the
@@ -562,20 +567,8 @@ const BranchProtectionView = z.looseObject({
 
 /** `GET /repos/{repo}/commits?sha=<branch>`: the newest commits of a branch. */
 const BranchCommitsView = z.array(z.object({ sha: z.string() }));
-/** `GET /repos/{repo}/commits/{sha}/check-runs`. */
-const CommitCheckRunsView = z.object({
-  check_runs: z.array(
-    z.object({ name: z.string(), status: z.string(), conclusion: z.string().nullable() }),
-  ),
-});
 /** How many of a branch's newest commits are read for a check's last finished result. */
 const BASE_COMMITS_READ = 5;
-/** The conclusions of a finished check that say it failed. */
-const FAILED_CONCLUSIONS: ReadonlySet<string> = new Set([
-  'failure',
-  'timed_out',
-  'startup_failure',
-]);
 
 /** The merge queue read: `isInMergeQueue` is the pull request's own field in GitHub's GraphQL schema. */
 const MergeQueueView = z.object({
@@ -1238,29 +1231,25 @@ export function createGh(
       const notes = parseOutput(AnnotationsView, noteArgs, await ok(noteArgs, call));
       return notes.some((note) => NOT_ACQUIRED.test(note.message ?? ''));
     },
-    async baseFailingChecks({ repo, branch }, call) {
-      const listPath = `repos/${repo}/commits?sha=${encodeURIComponent(branch)}&per_page=${String(BASE_COMMITS_READ)}`;
-      const commits = parseOutput(
+    async baseChecks({ repo, branch }, call) {
+      const name = encodeURIComponent(branch);
+      const read = async <T>(schema: z.ZodType<T>, path: string): Promise<T> =>
+        parseOutput(schema, ['api', path], await unchangedOrNew(path, call));
+      const listed = await read(
         BranchCommitsView,
-        ['api', listPath],
-        await unchangedOrNew(listPath, call),
+        `repos/${repo}/commits?sha=${name}&per_page=${String(BASE_COMMITS_READ)}`,
       );
-      const decided = new Map<string, boolean>();
-      for (const { sha } of commits) {
+      const commits: { sha: string; checks: CommitCheckRun[] }[] = [];
+      for (const { sha } of listed) {
         const path = `repos/${repo}/commits/${sha}/check-runs?per_page=100`;
-        const runs = parseOutput(
-          CommitCheckRunsView,
-          ['api', path],
-          await unchangedOrNew(path, call),
-        );
-        for (const run of runs.check_runs) {
-          if (decided.has(run.name) || run.status !== 'completed' || run.conclusion === null)
-            continue;
-          if (run.conclusion === 'cancelled' || run.conclusion === 'skipped') continue;
-          decided.set(run.name, FAILED_CONCLUSIONS.has(run.conclusion));
-        }
+        commits.push({ sha, checks: (await read(CommitCheckRunsView, path)).check_runs });
       }
-      return new Set([...decided].filter(([, failed]) => failed).map(([name]) => name));
+      // Read after the check runs, so a run that replaced one of theirs is already listed.
+      const { workflow_runs } = await read(
+        BranchWorkflowRunsView,
+        `repos/${repo}/actions/runs?branch=${name}&per_page=100`,
+      );
+      return judgeBaseChecks(commits, workflow_runs);
     },
     async baseRequiredContexts({ repo, branch }, call) {
       const name = encodeURIComponent(branch);

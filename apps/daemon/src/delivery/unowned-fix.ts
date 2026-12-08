@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
 import {
+  Delivery,
   TaskId,
   TaskStatus,
+  WorkspaceMode,
   WorkstreamState,
+  type BatchId,
   type ProjectDto,
   type ProjectId,
 } from '@10db/contracts';
@@ -13,6 +16,7 @@ import {
   insertTask,
   latestWorkstreamOf,
   setAppSetting,
+  transitionWorkstream,
   type DbReader,
   type WriteContext,
 } from '@10db/db';
@@ -127,14 +131,30 @@ export function unownedFixAreas(
 }
 
 /**
+ * Gives a fix task whose queued run has no batch a run in `batchId`: pull-request work with no batch
+ * never launches, so every gate waiting on that run would wait for ever.
+ */
+function moveIntoBatch(w: WriteContext, taskId: TaskId, batchId: BatchId): void {
+  const run = latestWorkstreamOf(w.tx, taskId);
+  if (run?.state !== WorkstreamState.Queued || run.batchId !== null) return;
+  // A queued run holds no lease to fence against.
+  transitionWorkstream(w, run.id, { to: WorkstreamState.Cancelled, fence: null });
+  insertPlannedWorkstream(w, taskId, planForStart(w.tx, taskId), batchId, { selfStarted: true });
+}
+
+/**
  * The project's fix task for `signature`, filed here when none exists or the last one landed and the
  * failure came back. A task that was cancelled or failed is returned as it is: no second task is filed
  * for the same failure.
+ *
+ * In pull-request delivery the task joins the waiting run's batch, `batchId`: only batched work launches
+ * there, and the failing files are in Your Folder, on that batch's branch.
  */
 export function fileUnownedFix(
   w: WriteContext,
   input: {
     readonly projectId: ProjectId;
+    readonly batchId: BatchId | null;
     readonly signature: string;
     readonly paths: readonly string[];
     /** The failing lines, for the task's description. */
@@ -142,23 +162,35 @@ export function fileUnownedFix(
     readonly command: string;
   },
 ): UnownedFix & { readonly filed: boolean } {
+  const project = getProject(w.tx, input.projectId);
+  // Local delivery's work launches with no batch; a pass's batch there is not one to join.
+  const batchId = project.delivery === Delivery.PullRequest ? input.batchId : null;
   const known = readUnownedFix(w.tx, input.projectId, input.signature);
-  if (known !== null && fixOutcome(w.tx, known.taskId) !== 'done')
+  if (known !== null && fixOutcome(w.tx, known.taskId) !== 'done') {
+    if (batchId !== null) moveIntoBatch(w, known.taskId, batchId);
     return { ...known, filed: false };
+  }
   const files = input.paths.join(', ');
-  const areas = unownedFixAreas(getProject(w.tx, input.projectId), input.paths);
-  const task = insertTask(w, input.projectId, {
-    title: `Fix the failing check in ${input.paths.slice(0, 2).join(', ')}${input.paths.length > 2 ? ' and more' : ''}`,
-    description: [
-      `The check \`${input.command}\` fails on files no running task owns, and no passing check was run with them: ${files}.`,
-      'Make the check pass. Change only what the failure needs.',
-      '',
-      input.lines,
-    ].join('\n'),
-    acceptanceCriteria: [`\`${input.command}\` passes on ${files}`],
-    areas,
-  });
-  insertPlannedWorkstream(w, task.id, planForStart(w.tx, task.id), null, { selfStarted: true });
+  const areas = unownedFixAreas(project, input.paths);
+  const task = insertTask(
+    w,
+    input.projectId,
+    {
+      title: `Fix the failing check in ${input.paths.slice(0, 2).join(', ')}${input.paths.length > 2 ? ' and more' : ''}`,
+      description: [
+        `The check \`${input.command}\` fails on files no running task owns, and no passing check was run with them: ${files}.`,
+        'Make the check pass. Change only what the failure needs.',
+        '',
+        input.lines,
+      ].join('\n'),
+      acceptanceCriteria: [`\`${input.command}\` passes on ${files}`],
+      areas,
+    },
+    batchId === null
+      ? undefined
+      : { workspaceMode: WorkspaceMode.Shared, reason: 'works in its batch' },
+  );
+  insertPlannedWorkstream(w, task.id, planForStart(w.tx, task.id), batchId, { selfStarted: true });
   setAppSetting(w, unownedFixKey(input.projectId, input.signature), {
     taskId: task.id,
     paths: [...input.paths],

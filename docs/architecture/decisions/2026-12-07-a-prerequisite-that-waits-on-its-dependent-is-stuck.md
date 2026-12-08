@@ -22,9 +22,10 @@ A prerequisite whose pull request closed without merging, or whose batch was aba
 reply say that its work won't reach the base, and the card offers Drop and Cancel waiting but no Retry: a
 finished task is not run again, and an older card's Retry does nothing for it.
 
-The base comes into a run's copy again at relaunch when the run parked on a prerequisite after its last
-session started: its move into `PAUSED_LIMIT` gave `PREREQUISITE_PARK_REASON`
-(`parkedOnPrerequisiteSince`), not merely that a session called `wait_on_prerequisite`.
+The base comes into a run's copy again at relaunch when its last session was told to wait (`waiting: true`),
+or the run parked on a prerequisite after that session started: its move into `PAUSED_LIMIT` gave
+`PREREQUISITE_PARK_REASON` (`parkedOnPrerequisiteSince`). That a session merely called `wait_on_prerequisite`
+is not enough.
 
 ## Why
 

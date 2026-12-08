@@ -1450,6 +1450,37 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
         expect(h.cards()).toEqual([]);
       });
 
+      it('brings a newer base into the branch of a run that waited on a prerequisite, over an earlier merge whose markers are still there or already resolved', async () => {
+        const { batch, path } = await overlapping();
+        const updates = createBaseUpdates(h.ctx);
+        const waited = { afterPrerequisite: true, inSession: true } as const;
+        await updates.beforeGate(batch.id, signal, inSession);
+
+        // The markers still stand when the prerequisite lands: the session that resolves them starts
+        // with its work.
+        const first = h.teammatePush('main', 'src/first.txt');
+        const unresolved = await updates.atLaunch(batch.id, signal, waited);
+        expect(unresolved).toMatchObject({ kind: 'conflicted', base: first, paths: ['README.md'] });
+        expect(gitIn(path, 'log', '-1', '--format=%P')).toContain(first);
+        expect(readFileSync(join(path, 'src/first.txt'), 'utf8')).toBe('src/first.txt\n');
+        expect(readFileSync(join(path, 'README.md'), 'utf8')).toContain('<<<<<<< ');
+
+        // The session resolves them and waits again; the next prerequisite lands.
+        await commitOnBatch(batch, 'README.md', '# ours and theirs\n', '-resolved');
+        const second = h.teammatePush('main', 'src/second.txt');
+        const update = await updates.atLaunch(batch.id, signal, waited);
+        expect(update).toMatchObject({
+          kind: 'merged',
+          base: second,
+          head: gitIn(path, 'rev-parse', 'HEAD'),
+        });
+        expect(readFileSync(join(path, 'src/second.txt'), 'utf8')).toBe('src/second.txt\n');
+        expect(getBatch(h.store.db, batch.id).baseSha).toBe(second);
+        expect(getBatch(h.store.db, batch.id).notices).toEqual([]);
+        expect(await h.git.keptRefs(path, 'refs/10db/')).toEqual([]);
+        expect(h.cards()).toEqual([]);
+      });
+
       it('still shows a conflict a session cannot see in markers, as in a lockfile, to the builder as a notice and merges nothing; a gate without a session leaves it to the builder too, with the one notice that says so', async () => {
         h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
         h.commit('pnpm-lock.yaml', 'a\nz\n');
@@ -1962,10 +1993,39 @@ describe("a batch in the builder's own checkout (shared mode)", () => {
     const update = await createBaseUpdates(h.ctx).beforeGate(batch.id, signal);
     expect(update).toEqual({
       kind: 'not_merged',
-      note: `origin/main has 2 commits this branch doesn't. 10db merges the base only into the worktrees it makes, never into the builder's own checkout, so this gate ran without them: a failure they fix shows here until origin/main is merged into ${batch.branch ?? ''}.`,
+      note: `origin/main has 2 commits this branch doesn't. A gate doesn't merge into the builder's own checkout, so this one ran without them: a failure they fix shows here until origin/main is merged into ${batch.branch ?? ''}.`,
     });
     expect(state(h.repo)).toEqual(before);
     expect(existsSync(join(h.repo, 'src/ui/one.txt'))).toBe(false);
     expect(getBatch(h.store.db, batch.id).baseSha).toBe(batch.baseSha);
+  });
+
+  it("brings the base into the branch of a run that waited on a prerequisite, keeping uncommitted edits it doesn't touch, and leaves everything as it was when an edit is in the way", async () => {
+    h = createDeliveryHarness({}, { trigger: false });
+    const { batch } = await opened(h, { sessionStarted: true });
+    const prerequisite = h.teammatePush('main', 'src/ui/prerequisite.txt');
+    writeFileSync(join(h.repo, 'README.md'), '# half written\n');
+    const updates = createBaseUpdates(h.ctx);
+    expect(await updates.holdsBase(batch.id, signal)).toBe(false);
+    expect(await updates.atLaunch(batch.id, signal, { afterPrerequisite: true })).toMatchObject({
+      kind: 'merged',
+      base: prerequisite,
+    });
+    expect(await updates.holdsBase(batch.id, signal)).toBe(true);
+    expect(gitIn(h.repo, 'rev-parse', 'HEAD')).toBe(prerequisite);
+    expect(existsSync(join(h.repo, 'src/ui/prerequisite.txt'))).toBe(true);
+    expect(readFileSync(join(h.repo, 'README.md'), 'utf8')).toBe('# half written\n');
+    expect(getBatch(h.store.db, batch.id).baseSha).toBe(prerequisite);
+
+    h.teammatePush('main', 'README.md', '# theirs\n');
+    const before = state(h.repo);
+    expect(await updates.atLaunch(batch.id, signal, { afterPrerequisite: true })).toMatchObject({
+      kind: 'not_merged',
+      held: { reason: 'uncommitted', paths: ['README.md'] },
+    });
+    expect(state(h.repo)).toEqual(before);
+    expect(readFileSync(join(h.repo, 'README.md'), 'utf8')).toBe('# half written\n');
+    // The folder is handed back: nothing else is held out of it.
+    expect(h.ctx.folderHold.reserveGit(batch.projectId, 'a test').reserved).toBe(true);
   });
 });

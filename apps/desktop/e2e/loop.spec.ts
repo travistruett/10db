@@ -1380,8 +1380,8 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
 
   // Auto-start: with the project's switch on, a free lane starts the top Ready task by itself, and the
   // Board, the drawer and the Factory say 10db started it. Every task left in Ready has run before, which
-  // Auto-start passes over, so the one made here is the only one it can take. It works in Your Folder so
-  // its run starts at once, with no copy to cut.
+  // Auto-start passes over, so the one made here is the only one it can take. It is made while the project
+  // works in Your Folder, where Auto-start never starts it: it starts once Move puts it in a copy.
   const PulledRuns = z.array(
     z.looseObject({
       id: z.string(),
@@ -1399,41 +1399,56 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
         })
       ).json(),
     ).filter((run) => run.projectId === projectId);
-  // A run still going would hold Your Folder, so each is stopped before the switch goes on.
+  // A run still going would hold a lane, so each is stopped before the switch goes on.
   for (const run of await projectRuns())
     await request.post(`${daemonUrl}/workstreams/${run.id}/cancel`, { headers: authHeader });
   await expect.poll(async () => (await projectRuns()).length, { timeout: 60_000 }).toBe(0);
+  await open(page, 'Settings');
+  await chooseScope(page, 'This Project');
+  const yourFolder = page.getByRole('radio', { name: /Your Folder/ });
+  await yourFolder.focus();
+  await yourFolder.press('Space');
+  await expect(yourFolder).toBeChecked();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
   const PULLED = 'Start the pulled note';
   const pulledTask = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
     headers: authHeader,
     data: { title: PULLED, acceptanceCriteria: ['the note exists'], areas: ['greeting'] },
   });
   expect(pulledTask.ok()).toBe(true);
-  const pulledId = z.object({ id: z.string() }).parse(await pulledTask.json()).id;
-  const inFolder = await request.patch(`${daemonUrl}/tasks/${pulledId}`, {
-    headers: authHeader,
-    data: { workspaceMode: 'shared' },
-  });
-  expect(inFolder.ok()).toBe(true);
   // Off by default: the task waits in Ready until the switch goes on.
-  await open(page, 'Settings');
-  await chooseScope(page, 'This Project');
   const autoStart = page.getByRole('switch', { name: 'Auto-start' });
   await expect(autoStart).not.toBeChecked();
   await expect(page.getByRole('textbox', { name: 'Tasks a Day' })).toHaveValue('10');
-  expect((await projectRuns()).some((run) => run.taskTitle === PULLED)).toBe(false);
+  await separateCopies.focus();
+  await separateCopies.press('Space');
+  await expect(separateCopies).toBeChecked();
   // Toggled from the keyboard: the sticky Unsaved bar can sit over the switch.
   await autoStart.focus();
   await autoStart.press('Space');
   await expect(autoStart).toBeChecked();
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  // With the switch saved on, Settings counts what it leaves in Your Folder, and the Board's card says so.
+  const leftInFolder = page.getByText(/Auto-start won't start \d+ tasks? set to Your folder\./);
+  await expect(leftInFolder).toBeVisible();
+  await open(page, 'Board');
+  const pulledCard = page.getByRole('listitem', { name: PULLED, exact: true });
+  // The card's hidden summary speaks the same line, so each of these asks for the visible one exactly.
+  await expect(
+    pulledCard.getByText("Auto-start won't start it in Your folder", { exact: true }),
+  ).toBeVisible();
+  expect((await projectRuns()).some((run) => run.taskTitle === PULLED)).toBe(false);
+  await open(page, 'Settings');
+  await chooseScope(page, 'This Project');
+  await page.getByRole('button', { name: 'Move', exact: true }).click();
+  await moveOpen.getByRole('button', { name: 'Move', exact: true }).click();
+  await expect(moveOpen).toBeHidden();
   const pulledRun = async () => (await projectRuns()).find((run) => run.taskTitle === PULLED);
   await expect
     .poll(async () => (await pulledRun())?.pulledAt ?? null, { timeout: 60_000 })
     .not.toBeNull();
   await open(page, 'Board');
-  const pulledCard = page.getByRole('listitem', { name: PULLED, exact: true });
   await expect(pulledCard.getByTestId('indicator-auto-started')).toContainText('Auto-started');
   await expect(page.getByRole('button', { name: PULLED, exact: true })).toHaveAccessibleDescription(
     /Started by the lane pull, allowed by this project's Auto-start setting\./,
@@ -1450,6 +1465,26 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
       .getByRole('button', { name: new RegExp(PULLED) })
       .first()
       .getByText('Auto-started', { exact: true }),
+  ).toBeVisible();
+  // A task whose prerequisite is not done is passed over, and its card says why: first that it waits for
+  // the running one to finish, and, once that run is cancelled, that it was cancelled.
+  const FOLLOWER = 'Follow the pulled note';
+  const taskIdOf = z.object({ id: z.string() });
+  const follower = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
+    headers: authHeader,
+    data: {
+      title: FOLLOWER,
+      acceptanceCriteria: ['the note is followed'],
+      areas: ['greeting'],
+      dependsOn: [taskIdOf.parse(await pulledTask.json()).id],
+    },
+  });
+  expect(follower.ok()).toBe(true);
+  const followerId = taskIdOf.parse(await follower.json()).id;
+  await open(page, 'Board');
+  const followerCard = page.getByRole('listitem', { name: FOLLOWER, exact: true });
+  await expect(
+    followerCard.getByText(`Auto-start waits for “${PULLED}” to finish`, { exact: true }),
   ).toBeVisible();
   // Off stops new starts and leaves the running task alone; it is stopped after, so later specs see a
   // quiet Factory.
@@ -1470,6 +1505,24 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     ).ok(),
   ).toBe(true);
   await expect.poll(async () => (await projectRuns()).length, { timeout: 60_000 }).toBe(0);
+  const setAutoStart = async (on: boolean) => {
+    const set = await request.patch(`${daemonUrl}/projects/${projectId}`, {
+      headers: authHeader,
+      data: { autoStart: on },
+    });
+    expect(set.ok()).toBe(true);
+  };
+  await setAutoStart(true);
+  await open(page, 'Board');
+  await expect(
+    followerCard.getByText(`Auto-start skips it: “${PULLED}” was cancelled`, { exact: true }),
+  ).toBeVisible();
+  expect((await projectRuns()).some((run) => run.taskTitle === FOLLOWER)).toBe(false);
+  await setAutoStart(false);
+  const removed = await request.post(`${daemonUrl}/tasks/${followerId}/remove`, {
+    headers: authHeader,
+  });
+  expect(removed.ok()).toBe(true);
 });
 
 /** Shows a Knowledge list's shelf, chosen in its first column's filter. */

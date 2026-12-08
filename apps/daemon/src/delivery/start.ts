@@ -176,7 +176,7 @@ export interface BatchStarter {
   retry(
     id: WorkstreamId,
     note?: string,
-    options?: { readonly reviewOnly?: boolean },
+    options?: { readonly reviewOnly?: boolean; readonly context?: string | undefined },
   ): WorkstreamDto;
   /**
    * After a workstream Retry: a FAILED worktree batch reopens in the cut queue once its worktree is
@@ -544,7 +544,8 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
    * A queued copy holds several tasks only as a dependency join, so one that can no longer be a copy
    * leaves it alone: it works in Your folder by rule with its own reason and a queued run, which the
    * scheduler holds while any dependency is unfinished (`queueWait.dependency` in `launchQueued`), so it
-   * starts only after the copy's work has landed. A fit member that depends on a task that left cannot
+   * starts only after the copy's work has landed. One that Auto-start pulled gets no run: it is placed
+   * there with a card, for the builder's Start. A fit member that depends on a task that left cannot
    * be cut without it, so it goes back to the Board with the card naming that dependency. Every other
    * member stays in the copy. Answers whether any member is left to cut; when none is, the batch is gone.
    */
@@ -583,14 +584,13 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         if (getWorkstreamRow(w.tx, run.id).selfStarted)
           marks.set(run.taskId, { selfStarted: true, pulled: run.pulledAt !== null });
         const why = unfit.get(run.taskId);
-        transitionWorkstream(w, run.id, {
-          to: WorkstreamState.Cancelled,
-          fence: null,
-          reason:
-            why === undefined
-              ? 'it waits for a task that left this copy for Your folder'
-              : `it works in Your folder: ${why}`,
-        });
+        let reason = 'it waits for a task that left this copy for Your folder';
+        if (why !== undefined)
+          reason =
+            run.pulledAt === null
+              ? `it works in Your folder: ${why}`
+              : `Auto-start won't start it in Your folder: ${why}`;
+        transitionWorkstream(w, run.id, { to: WorkstreamState.Cancelled, fence: null, reason });
       }
       if (staying.length === 0) {
         deleteCuttingBatch(w, batch.id, 'no task of this copy can be a copy');
@@ -598,6 +598,14 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       }
       for (const [id, reason] of unfit) {
         placeTaskByRule(w, id, { workspaceMode: WorkspaceMode.Shared, reason });
+        // Auto-start never starts a task in Your folder: the builder's Start does.
+        if (marks.get(id)?.pulled === true) {
+          const card = forTasks(startCards.leftInFolder(reason), [id], {
+            title: getTask(w.tx, id).title,
+          });
+          raiseIn(w, project.id, card);
+          continue;
+        }
         const plan = plans.get(id);
         if (plan) insertRun(w, id, plan, null, marks.get(id) ?? {});
       }
@@ -610,9 +618,9 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
   /**
    * Cuts a waiting copy as its turn comes: the settings that admitted its tasks are asked again, then
    * the journal opens and the cut is queued as a restart's recut is. Answers false when the copy was
-   * not cut: one that has a task that cannot be a copy is deleted, that task starts in Your folder
-   * with the reason and the others return to the Board; any other refusal deletes it with a card
-   * naming its tasks.
+   * not cut: one that has a task that cannot be a copy is deleted, that task goes to Your folder
+   * with the reason (`divertUnfit`) and the others return to the Board; any other refusal deletes it
+   * with a card naming its tasks.
    */
   function cutWaitingCopy(batch: BatchDto, tasks: readonly TaskDto[]): boolean {
     const project = getProject(db, batch.projectId);
@@ -1464,7 +1472,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         id,
         note,
         kept?.covers.includes(id) ? kept.revert : null,
-        { reviewOnly: options?.reviewOnly === true },
+        { reviewOnly: options?.reviewOnly === true, context: options?.context },
       );
       if (options?.reviewOnly !== true)
         ctx.state.write((w) => {

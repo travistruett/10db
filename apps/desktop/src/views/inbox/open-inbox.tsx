@@ -19,7 +19,7 @@ import { useDaemon } from '../../daemon/provider';
 import { queryKeys, useAnswerInbox, useSystemCheck } from '../../daemon/queries';
 import { useFrameSlots } from '../../shell/frame-slots';
 import { useNow } from '../../shell/relative';
-import { cardAnswer, recommended } from './card-answer';
+import { cardAnswer, recommended, startingNote } from './card-answer';
 import { InboxEmpty } from './inbox-empty';
 import { InboxRowList } from './inbox-row-list';
 import {
@@ -58,7 +58,8 @@ interface Draft {
   /** The row's key. */
   readonly id: string;
   readonly choice: string | null;
-  readonly note: string;
+  /** Null until the builder types, so the field shows what the chosen answer starts with. */
+  readonly note: string | null;
   /** How a question's answer is recorded as a decision; absent until the builder changes the default. */
   readonly record?: DecisionRecording | null;
   readonly error: string | null;
@@ -181,9 +182,9 @@ export function OpenInbox({
   // A draft applies to its own card only, so a card that sorts in ahead never inherits a choice or an error.
   const mine = selectedRow && draft?.id === selectedRow.key ? draft : null;
   const choice = mine?.choice ?? null;
-  const note = mine?.note ?? '';
   const error = mine?.error ?? null;
   const effectiveChoice = selected ? (choice ?? recommended(selected)) : null;
+  const note = mine?.note ?? (selected ? startingNote(selected, effectiveChoice) : '');
   // Until the builder changes it, a question is recorded as the daemon would record it by default.
   const recording =
     mine?.record !== undefined ? mine.record : selected ? defaultRecording(selected) : null;
@@ -208,7 +209,7 @@ export function OpenInbox({
 
   const patch = (id: string, change: Partial<Omit<Draft, 'id'>>): void => {
     setDraft((current) => ({
-      ...(current?.id === id ? current : { id, choice: null, note: '', error: null }),
+      ...(current?.id === id ? current : { id, choice: null, note: null, error: null }),
       ...change,
     }));
   };
