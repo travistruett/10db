@@ -32,6 +32,24 @@ describe('shotOutcome', () => {
       ShotOutcome.Overlay,
       null,
     ],
+    [
+      'a page that answered 404',
+      { ...LOADED, status: 404 },
+      ShotOutcome.NotFound,
+      'the page answered 404',
+    ],
+    [
+      'a page that answered 410',
+      { ...LOADED, status: 410 },
+      ShotOutcome.NotFound,
+      'the page answered 410',
+    ],
+    [
+      'a 404 after a redirect to another page of the app',
+      { ...LOADED, status: 404, landedUrl: `${APP}/login` },
+      ShotOutcome.Elsewhere,
+      null,
+    ],
   ] as const)('%s', (_name, load, outcome, reason) => {
     expect(shotOutcome(APP, '/accounts', load)).toEqual({ outcome, reason });
   });

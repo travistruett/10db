@@ -1561,7 +1561,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
         reportSignIn({ projectId: project.id, problem: null, exitCode: 0, output: '' });
     }
     // A browser that could not open the address may only mean the app is down: it says nothing of the command.
-    else if (result.step === SignInStep.Command)
+    else if (result.step === SignInStep.Command || result.step === SignInStep.Origin)
       reportSignIn({
         projectId: project.id,
         problem: result.problem,
@@ -2603,6 +2603,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
         return 'the page lands on another page of the app (a sign-in, perhaps): set a dev login command in Settings › App Preview';
       case 'no_answer':
         return 'the app did not answer';
+      case 'not_found':
+        return `the page was not found: ${shot.reason ?? 'the app answered 404'}`;
       case 'clean':
       case 'failed':
         return shot.reason ?? 'the page could not be shot';

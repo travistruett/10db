@@ -48,6 +48,7 @@ function loadProblem(shot: Shot): string {
       return 'The app did not answer';
     case ShotOutcome.Elsewhere:
       return 'The browser was signed in, but the page landed on another page of the app';
+    case ShotOutcome.NotFound:
     case ShotOutcome.Clean:
     case ShotOutcome.Failed:
       return shot.reason ?? 'The page could not be loaded';
@@ -87,6 +88,7 @@ export async function runSignInCheck(run: SignInCheckRun): Promise<SignInCheckDt
       case SignInStep.Setup:
         return report(SignInCheckState.Unchecked, problem);
       case SignInStep.Command:
+      case SignInStep.Origin:
         return report(SignInCheckState.Failed, problem, { exitCode, output });
       case SignInStep.Browser:
         // An app that is not running cannot be signed in to: that is not the dev login's fault.
