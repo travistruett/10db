@@ -33,6 +33,7 @@ import {
   type SecondOpinionId,
 } from '@10db/contracts';
 import {
+  archiveChat,
   conversationOf,
   createTestStore,
   ensurePlanOfChat,
@@ -101,7 +102,7 @@ const reviewerOf = (db: Parameters<typeof conversationOf>[0], id: SecondOpinionI
 };
 
 /** Real store, runs and service; only the engine (a process we don't own), the clock and the git diff are stubs. */
-function setup() {
+function setup(changesOf = changesFor) {
   handle = createTestStore();
   dataDir = mkdtempSync(join(tmpdir(), 'second-opinion-'));
   const { store } = handle;
@@ -171,7 +172,7 @@ function setup() {
       shapesDir: join(dataDir, 'shapes'),
       secretFiles: (root) => Promise.resolve([join(root, '.env')]),
       protectedReads: [],
-      changesOf: (_chat, only) => changesFor(only),
+      changesOf: (_chat, only) => changesOf(only),
     },
   });
   const opinions = createSecondOpinions({
@@ -460,6 +461,74 @@ describe('a second opinion run', () => {
     expect(getConversation(t.state.db, convId).accountId).toBe(t.other.id);
     expect(existsSync(join(dataDir, 'second-opinions', running.id))).toBe(true);
     expect(getChat(t.state.db, t.chatId).archivedAt).toBeNull();
+    // Archived: the next boot deletes the folder the restart left.
+    t.state.write((ctx) => {
+      archiveChat(ctx, t.chatId, ctx.now);
+    });
+    await fresh.recover();
+    expect(existsSync(join(dataDir, 'second-opinions', running.id))).toBe(false);
+  });
+
+  it('deletes the folder an archive left, once the reviewer is done with it', async () => {
+    const t = setup();
+    const running = await t.ask([]);
+    const conv = reviewerOf(t.state.db, running.id);
+    const session = t.state.write((ctx) =>
+      insertSession(ctx, {
+        conversationId: conv.id,
+        accountId: t.other.id,
+        provider: Provider.Codex,
+        model: 'm1',
+        effort: Effort.High,
+        mode: SessionMode.Managed,
+        mcpTokenHash: 'hash',
+      }),
+    ).id;
+    t.runs.begin(conv.id, session);
+    t.state.write((ctx) => {
+      archiveChat(ctx, t.chatId, ctx.now);
+    });
+    t.runs.finish(session, { verdict: 'v', findings: [], reply: 'r' });
+    // The reviewer's turn is still going, so its folder stays.
+    t.clock.advance(0);
+    const dir = join(dataDir, 'second-opinions', running.id);
+    expect(existsSync(dir)).toBe(true);
+    t.runs.turnEnded(conv, { how: 'complete', starters: [] });
+    t.clock.advance(0);
+    await vi.waitFor(() => {
+      expect(existsSync(dir)).toBe(false);
+    });
+  });
+
+  it('deletes the folder of an opinion cancelled while the folder was still being written', async () => {
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reading = false;
+    const t = setup(async (only) => {
+      if (only !== undefined) {
+        reading = true;
+        await held;
+      }
+      return changesFor(only);
+    });
+    const draft = t.opinions.openDraft(t.chatId);
+    t.opinions.edit(draft.id, { brief: 'Check', include: [SecondOpinionInclude.Diff] });
+    t.opinions.ask(draft.id);
+    await vi.waitFor(() => {
+      expect(reading).toBe(true);
+    });
+    t.state.write((ctx) => {
+      archiveChat(ctx, t.chatId, ctx.now);
+    });
+    await t.opinions.cancel(draft.id);
+    const dir = join(dataDir, 'second-opinions', draft.id);
+    expect(existsSync(dir)).toBe(true);
+    release();
+    await vi.waitFor(() => {
+      expect(existsSync(dir)).toBe(false);
+    });
   });
 });
 
