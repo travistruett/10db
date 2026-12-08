@@ -225,6 +225,9 @@ async function headerFits(page: Page, width: number) {
   await expectNoSideways(page, width);
 }
 
+/** A short window's height: the pass header's pictures line, shown while the copy's pictures are blocked, is one of its rows. */
+const SHORT_WINDOW = 460;
+
 /**
  * In a window shorter than the page's thread, the window itself never scrolls: the thread scrolls
  * inside the page, so the rail, the title row and the queue stay put and the composer stays at
@@ -232,7 +235,7 @@ async function headerFits(page: Page, width: number) {
  */
 async function threadScrollsInside(page: Page, region: Locator, label: string, width: number) {
   // The frame draws a width's band from a late `resize` listener: read the window only once it has.
-  await resizePage(page, width, 420);
+  await resizePage(page, width, SHORT_WINDOW);
   await expect
     .poll(
       () =>
@@ -242,27 +245,30 @@ async function threadScrollsInside(page: Page, region: Locator, label: string, w
             root.scrollHeight > root.clientHeight + 1 || root.scrollWidth > root.clientWidth + 1
           );
         }),
-      { message: `the window scrolls at ${String(width)}x420` },
+      { message: `the window scrolls at ${String(width)}x${String(SHORT_WINDOW)}` },
     )
     .toBe(false);
   // A thread read at its end stays at its end as the window shrinks, as a chat does.
   const messages = region.getByRole('group', { name: 'Messages' });
   await expect
     .poll(() => messages.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight), {
-      message: `the thread keeps its newest message in view at ${String(width)}x420`,
+      message: `the thread keeps its newest message in view at ${String(width)}x${String(SHORT_WINDOW)}`,
     })
     .toBeLessThanOrEqual(2);
   const composer = region.getByRole('textbox', { name: `Message to ${label}` });
-  await expect(composer, `the composer is drawn at ${String(width)}x420`).toBeVisible();
+  await expect(
+    composer,
+    `the composer is drawn at ${String(width)}x${String(SHORT_WINDOW)}`,
+  ).toBeVisible();
   await expect
     .poll(
       async () => {
         const box = await composer.boundingBox();
         return box === null ? null : box.y + box.height;
       },
-      { message: `the composer is on screen at ${String(width)}x420` },
+      { message: `the composer is on screen at ${String(width)}x${String(SHORT_WINDOW)}` },
     )
-    .toBeLessThanOrEqual(420);
+    .toBeLessThanOrEqual(SHORT_WINDOW);
   if (SHOTS !== undefined)
     await page.screenshot({ path: join(SHOTS, `e2e-workbench-thread-${String(width)}.png`) });
 }
@@ -360,12 +366,37 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   await expect(findPages).toBeFocused();
   await page.getByRole('checkbox', { name: 'Settings', exact: true }).check();
   await page.getByRole('checkbox', { name: 'People', exact: true }).check();
+  // The dev login exits 2: the copy's app answers, so the pass opens, and its pictures are blocked.
+  const login = (command: string | null) =>
+    request.patch(`${daemonUrl}/projects/${projectId}`, {
+      headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
+      data: { devLoginCommand: command },
+    });
+  expect((await login('exit 2')).ok()).toBe(true);
   await page.getByRole('button', { name: 'Start Pass', exact: true }).click();
   // The start page shows the copy's progress, and the workspace opens once the app answers.
   const copyCard = page.getByRole('region', { name: "The pass's copy" });
   await expect(copyCard).toBeVisible();
   await expect(row(page, 'Settings')).toContainText('Not started');
   await expect(copyCard).toHaveCount(0);
+  const blocked = page.getByText('Pictures blocked: The dev login command failed (exit 2)');
+  await expect(blocked).toBeVisible();
+  // The copy's clock is the daemon's, so a reopened Workbench keeps it.
+  const phaseAt = async (): Promise<string | null> =>
+    z
+      .array(z.object({ pass: z.object({ copy: z.object({ phaseAt: z.string().nullable() }) }) }))
+      .parse(
+        await (await request.get(`${daemonUrl}/passes?live=true`, { headers: auth })).json(),
+      )[0]?.pass.copy.phaseAt ?? null;
+  const opened = await phaseAt();
+  expect(opened).not.toBeNull();
+  await page.reload();
+  await expect(blocked).toBeVisible();
+  expect(await phaseAt()).toBe(opened);
+  // Fixing the login and pressing Try Again checks the app again: the pictures are no longer blocked.
+  expect((await login(null)).ok()).toBe(true);
+  await page.getByRole('button', { name: 'Try Again', exact: true }).click();
+  await expect(blocked).toHaveCount(0);
 
   // On the Board a page waiting on its first message is in no line: its drawer says where it runs,
   // with no place in line and no Run Next.
