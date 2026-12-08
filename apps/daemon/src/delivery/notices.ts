@@ -1264,6 +1264,14 @@ export const landingLineNotices = {
     body: `${base} requires branches to be up to date, so 10db asked GitHub to merge ${base} into this pull request's branch. GitHub refused:\n\n${reason.slice(0, 1000)}\n\n10db left it and went on to the next pull request. Use Update branch on the pull request, or push a commit, to move it.`,
     record: head,
   }),
+  /** The local branch holds commits GitHub's head lacks (or couldn't be checked), so the line left it. */
+  branchNotFree: (base: string, head: string, why: string): Notice => ({
+    key: NOTICE_KEY.landingLine,
+    tone: 'warning',
+    line: `10db left this pull request out of the line onto ${base}`,
+    body: `${base} requires branches to be up to date, but 10db did not ask GitHub to update this pull request: ${why}. Updating it would put a merge on top of work GitHub hasn't seen. 10db went on to the next pull request. Push or drop the local commits and it takes its turn again.`,
+    record: head,
+  }),
   /** The update was accepted twice and the head never moved. */
   didNotTake: (base: string, head: string): Notice => ({
     key: NOTICE_KEY.landingLine,

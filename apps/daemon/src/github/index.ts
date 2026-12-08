@@ -6,6 +6,7 @@ export {
   MergeBlocked,
   PrMergeable,
   PrState,
+  pullNumberIn,
   refusedForMovedHead,
   SIGN_IN_IN_SETTINGS,
   createSystemGhExec,

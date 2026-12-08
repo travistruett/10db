@@ -1,6 +1,5 @@
 import {
   BatchState,
-  LandingProtection,
   PullRequestMergeBlocked,
   PullRequestState,
   RequiredChecksState,
@@ -142,7 +141,7 @@ export function ciLine(batch: BatchDto | undefined, batches: readonly BatchDto[]
   const base = batch.baseBranch;
   // Where the base requires up-to-date branches 10db moves its own pull requests onto it one at a
   // time, so a behind one waits its turn: it is no fault.
-  if (root.landingProtection === LandingProtection.UpToDate && root.landingInLine)
+  if (root.landingInLine)
     return {
       line: `Pull request open · waiting its turn to land on ${base}`,
       color: 'gray',

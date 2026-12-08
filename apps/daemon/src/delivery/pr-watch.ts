@@ -344,7 +344,7 @@ export function createPrWatch(input: {
    * How each base lands pull requests. With it, and `landing`, a base that requires up-to-date
    * branches has its 10db pull requests moved onto it one at a time (`landing-line.ts`).
    */
-  readonly landingLine?: Pick<LandingProtections, 'stored' | 'refresh' | 'setInLine'>;
+  readonly landingLine?: Pick<LandingProtections, 'stored' | 'refreshDue' | 'setInLine'>;
   /**
    * How long after its last check a clean pull request with auto-merge on and every required check
    * passed may stay open before 10db merges it itself. Defaults to ten minutes.
@@ -438,6 +438,14 @@ export function createPrWatch(input: {
     root.repo !== null &&
     landsItself(root) &&
     landingLine.stored(root.repo, root.baseBranch) === LandingProtection.UpToDate;
+  /** How far behind its base each pull request read this round, by root batch: null when it can't be said. */
+  const behindNow = new Map<BatchId, number | null>();
+  /**
+   * Whether the line will move this pull request itself: its base requires up-to-date branches and it
+   * reads behind. Otherwise a recovered base is today's catch-up or rerun, never a wait for the line.
+   */
+  const lineWillMove = (root: BatchDto): boolean =>
+    lineHolds(root) && (behindNow.get(root.id) ?? 0) > 0;
   /**
    * The batches whose failing spell has no checks card yet because the base's card covers every
    * failing check; the card is raised when a check fails that the base does not.
@@ -1533,9 +1541,12 @@ export function createPrWatch(input: {
       return required;
     };
     const fixing = was?.fixing === true;
-    // A pull request the line will move waits, however long, until its head moves.
+    // A pull request the line will move waits for its turn, however long, until its head moves.
     const outlived =
-      was !== null && !fixing && !(was.asked && lineHolds(root)) && now - was.since >= BASE_WAIT_MS;
+      was !== null &&
+      !fixing &&
+      !(was.asked && lineWillMove(root)) &&
+      now - was.since >= BASE_WAIT_MS;
     if ((fixing || outlived) && sorted.base.length > 0) {
       if (startTask === undefined) return own();
       const filed = await fileBaseFix({
@@ -1576,7 +1587,14 @@ export function createPrWatch(input: {
         const asked = await askNewHead(root, required, signal);
         // After a fix of the base, the checks asked for get the whole wait to report.
         if (asked)
-          store({ ...record, since: fixing ? now : record.since, asked: true, fixing: false });
+          // The wait starts over when the base recovers, so a pull request the line never moves has the whole
+          // bound to show its checks pass on the recovered base.
+          store({
+            ...record,
+            since: fixing || lineHolds(root) ? now : record.since,
+            asked: true,
+            fixing: false,
+          });
       }
       return null;
     }
@@ -1607,7 +1625,7 @@ export function createPrWatch(input: {
   ): Promise<boolean> {
     // On a base that requires up-to-date branches the line moves the pull request in its turn: a catch-up
     // of every waiting one would each push a head that was checked against a base already out of date.
-    if (lineHolds(root)) return true;
+    if (lineWillMove(root)) return true;
     if (landing !== undefined && root.autoMerge) return landing.catchUpToBase(root.id);
     const repo = root.repo;
     if (repo === null) return false;
@@ -1742,7 +1760,11 @@ export function createPrWatch(input: {
         lineRound !== undefined &&
         landsItself(root) &&
         root.prUrl !== null &&
-        root.branch !== null
+        root.branch !== null &&
+        root.repo !== null &&
+        // Only where the line may act: a base known not to need it costs nothing to ask.
+        landingLine?.stored(root.repo, root.baseBranch) !== LandingProtection.None &&
+        landingLine?.stored(root.repo, root.baseBranch) !== LandingProtection.MergeQueue
       )
         compares.set(root.prUrl, { base: root.baseBranch, head: root.branch });
     const reads = new Map<
@@ -1816,6 +1838,7 @@ export function createPrWatch(input: {
     const groups = startingAfter(groupByPullRequest([...watched, ...merged]), resumeAfter);
     if (groups.length === 0) return;
     lineRound?.begin();
+    behindNow.clear();
     const unanswered: Unanswered[] = [];
     // The failing checks of each base read this round, by repository and branch.
     const baseReads = new Map<string, Promise<BaseChecks | null>>();
@@ -1862,6 +1885,7 @@ export function createPrWatch(input: {
         continue;
       }
       const read = found.status;
+      behindNow.set(root.id, found.behindBy);
       answered = true;
       // A pass's pull request, while the pass holds its tasks or in a local project, is read for
       // merged and closed only: nothing below runs for it.

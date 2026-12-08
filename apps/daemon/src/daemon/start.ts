@@ -4061,7 +4061,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const sweepFinishedWork = createFinishedWorkSweep(delivery, {
     abandon: (id, reason) => shipper.abandon(id, reason),
   });
-  const landingProtections = createLandingProtections(delivery);
+  const landingProtections = createLandingProtections(delivery, githubBudget);
   const prWatch = createPrWatch({
     ctx: delivery,
     clock,

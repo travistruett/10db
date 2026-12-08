@@ -2,7 +2,7 @@ import { BatchState, LandingProtection, type BatchDto, type BatchId } from '@10d
 import { clearBatchNotice, findOpenByFoldKey, getBatch, setBatchNotice } from '@10db/db';
 import type { Clock } from '../clock';
 import type { PullRequestStatus, RequiredChecks } from '../github';
-import { PrMergeable, MergeBlocked } from '../github';
+import { MergeBlocked, PrMergeable, pullNumberIn } from '../github';
 import { detailOf } from './cards';
 import { ghCall, type DeliveryContext } from './context';
 import { guardrailHoldCardKey } from './guardrail-hold';
@@ -15,7 +15,13 @@ import {
   type LineMemory,
 } from './landing-line';
 import type { LandingProtections } from './landing-protection';
-import { landingLineNotices, NOTICE_KEY, waitingOnBaseHead, waitingOnBaseRecord } from './notices';
+import {
+  landingLineNotices,
+  NOTICE_KEY,
+  waitingOnBaseHead,
+  waitingOnBaseRecord,
+  waitingOnFixRecord,
+} from './notices';
 import type { PullRequestLanding } from './pr-watch';
 import { watchpointHoldOf } from './watchpoint-hold';
 
@@ -34,18 +40,14 @@ interface RoundBase {
   readonly repo: string;
   readonly base: string;
   readonly candidates: LineCandidate[];
+  /** The head of every open pull request of this base the round read, candidate or not. */
+  readonly heads: Map<BatchId, string>;
   /** A pull request on this base read as behind by GitHub's merge state, whatever its protection says. */
   behindSeen: boolean;
   queuedSeen: boolean;
 }
 
 const baseKey = (repo: string, base: string): string => `${repo}\n${base}`;
-
-/** The number in a pull request's URL, or null. */
-function pullNumberOf(url: string): number | null {
-  const found = /\/pull\/(\d+)(?:$|[/?#])/.exec(url);
-  return found?.[1] === undefined ? null : Number(found[1]);
-}
 
 /** Whether 10db lands this batch's pull request itself: a root batch set to merge by itself. */
 export function landsItself(batch: BatchDto): boolean {
@@ -80,7 +82,7 @@ export function createLandingLineRound(deps: {
   readonly ctx: DeliveryContext;
   readonly clock: Clock;
   readonly landing: PullRequestLanding;
-  readonly protections: Pick<LandingProtections, 'stored' | 'refresh' | 'setInLine'>;
+  readonly protections: Pick<LandingProtections, 'stored' | 'refreshDue' | 'setInLine'>;
   /** Whether a pull request of this base waits on the base's red checks. */
   readonly baseIsRed: (repo: string, base: string) => boolean;
   readonly isDown: (error: unknown) => boolean;
@@ -95,6 +97,8 @@ export function createLandingLineRound(deps: {
   /** How many rounds GitHub has been unable to say where each head stands. */
   const unplaced = new Map<BatchId, { head: string; rounds: number }>();
   let round = new Map<string, RoundBase>();
+  /** Every pull request collected this round: what the memories of the others are pruned to. */
+  const seen = new Set<BatchId>();
   const unreadBases = new Set<string>();
 
   const lineOf = (key: string): BaseLine => {
@@ -137,6 +141,7 @@ export function createLandingLineRound(deps: {
   return {
     begin() {
       round = new Map();
+      seen.clear();
       unreadBases.clear();
     },
     unread(root) {
@@ -150,15 +155,18 @@ export function createLandingLineRound(deps: {
       const entry = round.get(key) ?? {
         repo,
         base,
-        candidates: [],
+        candidates: new Array<LineCandidate>(),
+        heads: new Map(),
         behindSeen: false,
         queuedSeen: false,
       };
       round.set(key, entry);
+      seen.add(root.id);
+      if (read.headSha !== null) entry.heads.set(root.id, read.headSha);
       if (read.mergeBlocked === MergeBlocked.Behind) entry.behindSeen = true;
       if (queued === true) entry.queuedSeen = true;
       const head = read.headSha;
-      const prNumber = root.prUrl === null ? null : pullNumberOf(root.prUrl);
+      const prNumber = root.prUrl === null ? null : pullNumberIn(repo, root.prUrl);
       if (
         !landsItself(root) ||
         queued !== false ||
@@ -196,7 +204,11 @@ export function createLandingLineRound(deps: {
         if (was?.head !== head) flight.set(root.id, { head, since: now });
       } else flight.delete(root.id);
       const waited = fresh.notices.find((n) => waitingOnBaseHead(n.key) === head);
-      const staleFailure = waited !== undefined && waitingOnBaseRecord(waited)?.asked === true;
+      // Failing only on what the base has since passed: its wait on the base, or on another pull
+      // request's fix, was asked to run again at this head.
+      const staleFailure =
+        (waited !== undefined && waitingOnBaseRecord(waited)?.asked === true) ||
+        waitingOnFixRecord(fresh.notices).waits.some((wait) => wait.askedHead === head);
       entry.candidates.push({
         batchId: root.id,
         prNumber,
@@ -213,12 +225,14 @@ export function createLandingLineRound(deps: {
       if (!full) return;
       const now = clock.now().getTime();
       for (const key of [...lines.keys()]) if (!round.has(key)) lines.delete(key);
+      for (const id of [...flight.keys()]) if (!seen.has(id)) flight.delete(id);
+      for (const id of [...unplaced.keys()]) if (!seen.has(id)) unplaced.delete(id);
       for (const [key, entry] of round) {
         if (unreadBases.has(key) || signal.aborted) continue;
         const line = lineOf(key);
         let protection = protections.stored(entry.repo, entry.base);
         try {
-          protection = await protections.refresh(entry.repo, entry.base, signal);
+          protection = await protections.refreshDue(entry.repo, entry.base, signal);
         } catch (error) {
           if (stopped()) return;
           if (deps.isDown(error)) return;
@@ -233,16 +247,14 @@ export function createLandingLineRound(deps: {
           protection === LandingProtection.Unknown && entry.behindSeen && !entry.queuedSeen
             ? LandingProtection.UpToDate
             : protection;
-        const heads = new Map(entry.candidates.map((c) => [c.batchId, c.headSha]));
-        // What moved or left since the last round ends what the line remembered of it.
+        // What moved or left the watch since the last round ends what the line remembered of it.
         for (const [id, skip] of line.skipped)
-          if (heads.get(id) !== skip.head) line.skipped.delete(id);
+          if (entry.heads.get(id) !== skip.head) line.skipped.delete(id);
         const { outstanding } = line;
-        if (outstanding !== null && heads.get(outstanding.batchId) !== outstanding.fromHead)
+        if (outstanding !== null && entry.heads.get(outstanding.batchId) !== outstanding.fromHead)
           line.outstanding = null;
         else if (outstanding !== null && outstanding.tries >= 2) {
-          const expired = now - outstanding.at >= OUTSTANDING_RETRY_MS;
-          if (expired) {
+          if (now - outstanding.at >= OUTSTANDING_RETRY_MS) {
             line.skipped.set(outstanding.batchId, {
               head: outstanding.fromHead,
               why: "update didn't take",
@@ -257,77 +269,106 @@ export function createLandingLineRound(deps: {
             });
           }
         }
-        const memory: LineMemory = { outstanding: line.outstanding, skipped: line.skipped };
-        const choice = chooseLandingHead(entry.candidates, {
-          protection: effective,
-          fullRound: true,
-          baseRed: deps.baseIsRed(entry.repo, entry.base),
-          memory,
-          now,
-        });
-        line.inLine =
-          effective === LandingProtection.UpToDate
-            ? new Set(entry.candidates.filter((c) => waitsForTurn(c, memory)).map((c) => c.batchId))
-            : new Set();
-        if (choice.kind === 'none') continue;
-        const candidate = entry.candidates.find((c) => c.batchId === choice.batchId);
-        if (candidate === undefined) continue;
-        try {
-          const busy = await landing.lineBusy(choice.batchId, choice.expectedHead, signal);
-          if (busy !== null) {
-            logger.info(
-              { batchId: choice.batchId, busy },
-              'landing line waits for a busy pull request',
-            );
-            continue;
-          }
-          const same =
-            line.outstanding?.batchId === choice.batchId &&
-            line.outstanding.fromHead === choice.expectedHead;
-          // Set before the request: a restart or a crash then never asks twice for one head.
-          line.outstanding = {
-            batchId: choice.batchId,
-            fromHead: choice.expectedHead,
-            at: now,
-            tries: same ? (line.outstanding?.tries ?? 0) + 1 : 1,
-          };
-          deps.onWork();
-          const result = await ctx.gh.prUpdateBranch(
-            {
-              repo: entry.repo,
-              number: candidate.prNumber,
-              expectedHeadSha: choice.expectedHead,
-            },
-            ghCall(ctx, signal),
-          );
-          switch (result.kind) {
-            case 'accepted':
+        // A pull request left out for the round (its branch is not free for the line) is skipped at its
+        // head and the next is chosen in the same round, so one never holds the base.
+        for (let attempt = 0; attempt <= entry.candidates.length; attempt++) {
+          const memory: LineMemory = { outstanding: line.outstanding, skipped: line.skipped };
+          const choice = chooseLandingHead(entry.candidates, {
+            protection: effective,
+            fullRound: true,
+            baseRed: deps.baseIsRed(entry.repo, entry.base),
+            memory,
+            now,
+          });
+          line.inLine =
+            effective === LandingProtection.UpToDate
+              ? new Set(
+                  entry.candidates.filter((c) => waitsForTurn(c, memory)).map((c) => c.batchId),
+                )
+              : new Set();
+          if (choice.kind === 'none') break;
+          const candidate = entry.candidates.find((c) => c.batchId === choice.batchId);
+          if (candidate === undefined) break;
+          const prior = line.outstanding;
+          try {
+            // Catching up, retrying or a fix working is over by itself: the line waits.
+            const working = landing.lineBusyNow(choice.batchId);
+            if (working !== null) {
+              logger.info({ batchId: choice.batchId, busy: working }, 'landing line waits');
               break;
-            case 'up_to_date':
-            case 'conflict':
-            case 'head_moved':
-              line.outstanding = null;
-              break;
-            case 'refused':
-              line.outstanding = null;
-              line.skipped.set(choice.batchId, { head: choice.expectedHead, why: result.reason });
+            }
+            // The local branch holds what GitHub's head lacks, or can't be checked: nothing here ends
+            // that by itself, so the pull request is skipped until its head moves.
+            const busy = await landing.lineBusy(choice.batchId, choice.expectedHead, signal);
+            if (busy !== null) {
+              line.skipped.set(choice.batchId, { head: choice.expectedHead, why: busy });
               ctx.state.write((write) => {
                 setBatchNotice(
                   write,
                   choice.batchId,
-                  landingLineNotices.refused(entry.base, choice.expectedHead, result.reason),
+                  landingLineNotices.branchNotFree(entry.base, choice.expectedHead, busy),
                 );
               });
-              break;
+              continue;
+            }
+            const same =
+              prior?.batchId === choice.batchId && prior.fromHead === choice.expectedHead;
+            // Set before the request: a restart or a crash then never asks twice for one head.
+            line.outstanding = {
+              batchId: choice.batchId,
+              fromHead: choice.expectedHead,
+              at: now,
+              tries: same ? prior.tries + 1 : 1,
+            };
+            deps.onWork();
+            const result = await ctx.gh.prUpdateBranch(
+              {
+                repo: entry.repo,
+                number: candidate.prNumber,
+                expectedHeadSha: choice.expectedHead,
+              },
+              ghCall(ctx, signal),
+            );
+            switch (result.kind) {
+              case 'accepted':
+                break;
+              case 'head_moved':
+                line.outstanding = null;
+                break;
+              case 'up_to_date':
+              case 'conflict':
+                // Nothing to merge in, or the merge conflicts (the catch-up follows a DIRTY read): either
+                // way another request at this head answers the same.
+                line.outstanding = null;
+                line.skipped.set(choice.batchId, { head: choice.expectedHead, why: result.kind });
+                break;
+              case 'refused':
+                line.outstanding = null;
+                line.skipped.set(choice.batchId, { head: choice.expectedHead, why: result.reason });
+                ctx.state.write((write) => {
+                  setBatchNotice(
+                    write,
+                    choice.batchId,
+                    landingLineNotices.refused(entry.base, choice.expectedHead, result.reason),
+                  );
+                });
+                break;
+            }
+          } catch (error) {
+            if (stopped()) return;
+            // No answer: the head is asked about again after the wait, and this was no try.
+            line.outstanding =
+              prior === null || line.outstanding === null
+                ? line.outstanding
+                : { ...line.outstanding, tries: prior.tries };
+            if (line.outstanding !== null) line.outstanding = { ...line.outstanding, at: now };
+            logger.warn(
+              { batchId: choice.batchId, err: detailOf(error) },
+              'could not update a pull request',
+            );
+            if (deps.isDown(error)) return;
           }
-        } catch (error) {
-          if (stopped()) return;
-          // No answer: the head is asked about again, after the wait.
-          logger.warn(
-            { batchId: choice.batchId, err: detailOf(error) },
-            'could not update a pull request',
-          );
-          if (deps.isDown(error)) return;
+          break;
         }
       }
       protections.setInLine(new Set([...lines.values()].flatMap((line) => [...line.inLine])));

@@ -10,7 +10,7 @@ import {
 } from '@10db/contracts';
 import { getAppSetting, listActiveProjects, setAppSetting, type DbReader } from '@10db/db';
 import { z } from 'zod';
-import { githubRepoOf } from '../github';
+import { githubRepoOf, type GithubBudget } from '../github';
 import { ghCall, type DeliveryContext } from './context';
 
 // How each base branch lands pull requests (GitHub's merge queue, up-to-date branches, or neither),
@@ -41,8 +41,17 @@ export function readLandingProtection(
 export interface LandingProtections {
   /** The stored answer for the base, never reading GitHub. */
   stored(repo: string, branch: string): LandingProtection;
-  /** Reads the base's rules, stores a change and returns what was read. */
+  /**
+   * Reads the base's rules, stores a change and returns what is stored. A read that could not say
+   * (`unknown`) never replaces an answer GitHub gave.
+   */
   refresh(repo: string, branch: string, signal: AbortSignal): Promise<LandingProtection>;
+  /**
+   * `refresh`, except that a base whose stored answer is `unknown` is read again only after
+   * `PROTECTION_FRESH_MS`: a refused read (a plan without rulesets) is no conditional answer and
+   * costs a call each time.
+   */
+  refreshDue(repo: string, branch: string, signal: AbortSignal): Promise<LandingProtection>;
   /** The batch with its pull request's base protection filled in. */
   withBatch(batch: BatchDto): BatchDto;
   /**
@@ -59,6 +68,8 @@ export interface LandingProtections {
 
 export function createLandingProtections(
   ctx: Pick<DeliveryContext, 'state' | 'gh' | 'git' | 'clock' | 'logger' | 'networkEnv' | 'limits'>,
+  /** The account's rate budget: while it holds reads back, nothing here asks GitHub on its own. */
+  budget?: Pick<GithubBudget, 'mayRead'>,
 ): LandingProtections {
   const logger = ctx.logger.child({ module: 'landing-protection' });
   const stopped = new AbortController();
@@ -76,8 +87,11 @@ export function createLandingProtections(
     signal: AbortSignal,
   ): Promise<LandingProtection> {
     askedAt.set(landingProtectionKey(repo, branch), ctx.clock.now().getTime());
-    const read = await ctx.gh.baseLandingRules({ repo, branch }, ghCall(ctx, signal));
-    if (read !== stored(repo, branch)) {
+    const was = stored(repo, branch);
+    const asked = await ctx.gh.baseLandingRules({ repo, branch }, ghCall(ctx, signal));
+    // A read that could not say leaves what GitHub last said, rather than flapping to unknown.
+    const read = asked === LandingProtection.Unknown ? was : asked;
+    if (read !== was) {
       ctx.state.write((write) => {
         setAppSetting(write, landingProtectionKey(repo, branch), read);
         // The projects on this base show it in their settings.
@@ -93,9 +107,26 @@ export function createLandingProtections(
     return read;
   }
 
+  async function refreshDue(
+    repo: string,
+    branch: string,
+    signal: AbortSignal,
+  ): Promise<LandingProtection> {
+    const at = askedAt.get(landingProtectionKey(repo, branch));
+    const now = ctx.clock.now().getTime();
+    if (
+      stored(repo, branch) === LandingProtection.Unknown &&
+      at !== undefined &&
+      now - at < PROTECTION_FRESH_MS
+    )
+      return LandingProtection.Unknown;
+    return refresh(repo, branch, signal);
+  }
+
   function refreshBeside(repo: string, branch: string): void {
     const at = askedAt.get(landingProtectionKey(repo, branch));
     if (at !== undefined && ctx.clock.now().getTime() - at < PROTECTION_FRESH_MS) return;
+    if (budget?.mayRead(PROTECTION_FRESH_MS, at ?? null) === false) return;
     // Marked before the read, so a settings view that reads often asks once.
     askedAt.set(landingProtectionKey(repo, branch), ctx.clock.now().getTime());
     refresh(repo, branch, stopped.signal).catch((error: unknown) => {
@@ -107,6 +138,7 @@ export function createLandingProtections(
   return {
     stored,
     refresh,
+    refreshDue,
     withBatch(batch) {
       const landing =
         batch.repo !== null && batch.prUrl !== null ? stored(batch.repo, batch.baseBranch) : null;
@@ -133,6 +165,7 @@ export function createLandingProtections(
           const repo = githubRepoOf(await ctx.git.pinnedPushUrl(project.repoPath));
           if (repo === null) continue;
           repoOfProject.set(project.id, repo);
+          if (budget?.mayRead(PROTECTION_FRESH_MS, null) === false) continue;
           await refresh(repo, project.baseBranch, signal);
         } catch (error) {
           // A project whose remote or rules can't be read now is read when its settings are.

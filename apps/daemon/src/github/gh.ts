@@ -823,6 +823,9 @@ export function summariseChecks(rollup: readonly CheckRollupEntry[]): {
  * answered with. Callers outside this module throw it so the reason survives to the builder.
  */
 export { failure as ghFailureOf };
+/** GitHub's words when a limit is spent: a 403 or 429 that is no refusal of the request itself. */
+const RATE_LIMITED = /rate limit/i;
+
 function failure(args: readonly string[], out: GhOutput): GhError {
   if (out.exitCode === AUTH_REQUIRED_EXIT || SIGNED_OUT.test(out.stderr))
     return new GhError(GhFailure.SignedOut, `gh is not signed in. ${SIGN_IN_IN_SETTINGS}`);
@@ -935,7 +938,7 @@ function statusOf(view: z.output<typeof PrStatusView>): PullRequestStatus {
 }
 
 /** The pull request's number when `url` is a pull request of `repo`, else null. */
-function pullNumberIn(repo: string, url: string): number | null {
+export function pullNumberIn(repo: string, url: string): number | null {
   if (!prUrlIn(repo).safeParse(url).success) return null;
   const number = /\/pull\/(\d+)$/.exec(new URL(url).pathname)?.[1];
   return number === undefined ? null : Number(number);
@@ -1345,7 +1348,13 @@ export function createGh(
       const read = async (path: string): Promise<string | null> => {
         try {
           return await unchangedOrNew(path, call);
-        } catch {
+        } catch (error) {
+          // No network, signed out or a spent limit says nothing of the base's rules.
+          if (
+            error instanceof GhError &&
+            (error.kind !== GhFailure.Failed || RATE_LIMITED.test(error.message))
+          )
+            throw error;
           return null;
         }
       };
@@ -1373,10 +1382,17 @@ export function createGh(
       if (/expected head sha/i.test(said)) return { kind: 'head_moved' };
       if (/merge conflict/i.test(said)) return { kind: 'conflict' };
       const failed = failure(args, out);
-      // Any other answer, a 422 worded otherwise included, is a refusal GitHub gives its reason for.
-      if (failed.kind === GhFailure.SignedOut || failed.kind === GhFailure.Unreachable)
-        throw failed;
-      return { kind: 'refused', reason: failed.message };
+      // A refusal GitHub gives its reason for: a 422 worded otherwise, or another client error that
+      // retrying won't change (no permission, update branch off for the repository). A limit, a server
+      // error or no network is no refusal: it throws, and the request is asked again after the wait.
+      if (
+        failed.kind === GhFailure.Failed &&
+        /HTTP 4\d\d/.test(out.stderr) &&
+        !out.stderr.includes('HTTP 429') &&
+        !RATE_LIMITED.test(said)
+      )
+        return { kind: 'refused', reason: failed.message };
+      throw failed;
     },
     async prCreate({ repo, base, head, title, bodyFile, draft }, call) {
       const args = [

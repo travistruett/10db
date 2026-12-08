@@ -51,8 +51,8 @@ function parsed<T>(schema: z.ZodType<T>, text: string | null | undefined): T | n
 export function classicChecksNeeded(branch: string | null): boolean {
   const view = parsed(BranchView, branch);
   if (!view?.protected) return false;
-  const level = view.protection?.required_status_checks?.enforcement_level;
-  return level !== undefined && level !== null && level !== 'off';
+  // A protected branch whose view doesn't say its checks are off may have them, so its own read decides.
+  return view.protection?.required_status_checks?.enforcement_level !== 'off';
 }
 
 /** True or false when the classic protection says, null when it can't be read. */

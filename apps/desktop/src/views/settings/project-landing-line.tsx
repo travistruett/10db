@@ -44,7 +44,16 @@ export function ProjectLandingLine({
             target="_blank"
             rel="noreferrer"
           >
-            Open the repository's rules
+            Rules
+          </Anchor>
+          {' · '}
+          <Anchor
+            size="sm"
+            href={`https://github.com/${repo}/settings/branches`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Branch protection
           </Anchor>
         </>
       ) : null}
