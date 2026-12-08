@@ -1,12 +1,12 @@
 import type { BatchId } from '@10db/contracts';
 
-type BatchLock = <T>(batchId: BatchId, fn: () => Promise<T>) => Promise<T>;
+type BatchLock<K extends string = BatchId> = <T>(key: K, fn: () => Promise<T>) => Promise<T>;
 
 /** A lock per batch: each call runs once every earlier one for the same batch has settled. */
-function batchLock(): BatchLock {
+function batchLock<K extends string = BatchId>(): BatchLock<K> {
   /** The tail of each batch's work: what the next caller waits for. */
-  const tails = new Map<BatchId, Promise<unknown>>();
-  return async <T>(batchId: BatchId, fn: () => Promise<T>): Promise<T> => {
+  const tails = new Map<K, Promise<unknown>>();
+  return async <T>(batchId: K, fn: () => Promise<T>): Promise<T> => {
     const previous = tails.get(batchId) ?? Promise.resolve();
     const run = previous.catch(() => undefined).then(fn);
     const tail = run.catch(() => undefined);
@@ -34,6 +34,6 @@ export const withTeardownLock = batchLock();
 
 /**
  * The same for stopping and starting a batch's containers, so a Retry never starts them while a stop
- * is still going. Not reentrant.
+ * is still going. Keyed by the park owner's key: a batch's id, or a copy's. Not reentrant.
  */
-export const withContainerLock = batchLock();
+export const withContainerLock = batchLock<string>();

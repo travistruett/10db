@@ -43,7 +43,7 @@ export { keptRoute, pageAreaRoutes } from './kept-route';
 export { checkShotsOf, missingLines } from './design-shots';
 export { realAccountProblem } from './fictional-account';
 export { loginOutputTail, maskedProse } from './sign-in-output';
-export { parseLoginUrl, signIn } from './sign-in';
+export { parseLoginUrl, runDevLogin, signIn } from './sign-in';
 export type { PictureSite, SignInDeps, SignInProject, SignInResult, SignInStep } from './sign-in';
 export type { TaskCopy } from './copy-task';
 export { createFirstLoad, createSignedInLoad, type SignedInLoadAt } from './copy-signed-in-load';
