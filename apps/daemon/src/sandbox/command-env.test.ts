@@ -103,7 +103,12 @@ describe('withRunTarget place', () => {
   const copyName = CopyName.parse('proj-10db-task-0123');
   const nameOf = () => copyName;
   // A project's env or the daemon's own can carry a stale place or an empty copy id.
-  const inherited = { TENDB_PLACE: 'copy', TENDB_COPY_ID: '', KEEP: 'yes' };
+  const inherited = {
+    TENDB_PLACE: 'copy',
+    TENDB_COPY_ID: '',
+    TENDB_COMPOSE_PROJECT: 'amps',
+    KEEP: 'yes',
+  };
 
   const rows: [string, Parameters<typeof withRunTarget>[1], Record<string, string>][] = [
     [
@@ -124,6 +129,7 @@ describe('withRunTarget place', () => {
         TENDB_PLACE: 'copy',
         TENDB_COPY_ID: copyId,
         TENDB_COPY_NAME: copyName,
+        TENDB_COMPOSE_PROJECT: copyName,
         PORT: '8800',
         TENDB_APP_URL: 'http://localhost:8800',
       },
@@ -135,6 +141,7 @@ describe('withRunTarget place', () => {
         TENDB_PLACE: 'copy',
         TENDB_COPY_ID: copyId,
         TENDB_COPY_NAME: copyName,
+        TENDB_COMPOSE_PROJECT: copyName,
         PORT: '4100',
         TENDB_APP_URL: 'http://127.0.0.1:4100',
       },
@@ -142,7 +149,12 @@ describe('withRunTarget place', () => {
     [
       'copy plain gate command',
       { copyId },
-      { TENDB_PLACE: 'copy', TENDB_COPY_ID: copyId, TENDB_COPY_NAME: copyName },
+      {
+        TENDB_PLACE: 'copy',
+        TENDB_COPY_ID: copyId,
+        TENDB_COPY_NAME: copyName,
+        TENDB_COMPOSE_PROJECT: copyName,
+      },
     ],
   ];
 
