@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import { PROJECT_COMMAND_MAX_CHARS } from './app-commands';
 import { AppUrl } from './app-url';
+import { CopyProfile } from './copy-profile';
 import { COPY_ID_VARIABLE } from './local-copy';
+import { action } from './project-file-action';
 
 // A project's committed `10db.json` names the commands for its app, its sign-in and its copies. What it
 // names wins over the same command in Settings; what it leaves out comes from Settings.
@@ -35,14 +36,6 @@ const CopyUrl = z
     `A url is an address on this Mac with no path, such as http://localhost:${PORT_PLACEHOLDER}`,
   );
 
-const action = {
-  name: z.string().trim().min(1).max(80),
-  command: z
-    .string()
-    .max(PROJECT_COMMAND_MAX_CHARS)
-    .refine((command) => command.trim() !== '', 'The command is blank'),
-};
-
 export const ProjectFileActions = z.strictObject({
   setup: z.strictObject({ ...action, holdAgent: z.boolean().default(false) }).optional(),
   app: z.strictObject({ ...action, url: CopyUrl.optional() }).optional(),
@@ -55,11 +48,15 @@ const ProjectFile = z.strictObject({
   /** An editor's pointer to a JSON schema; 10db does not read it. */
   $schema: z.string().optional(),
   actions: ProjectFileActions,
+  /** How a copy runs the app in Docker Compose. */
+  copy: CopyProfile.optional(),
 });
 
 /** The committed file as last read: its actions, or why none of it can be used. */
 export const ProjectFileSnapshot = z.object({
   actions: ProjectFileActions,
+  /** The copy profile the file names; null when it names none. */
+  copy: CopyProfile.nullable().default(null),
   /** A sentence saying why the file is not used; null when it is. */
   problem: z.string().nullable(),
 });
@@ -67,7 +64,7 @@ export type ProjectFileSnapshot = z.infer<typeof ProjectFileSnapshot>;
 
 /** A snapshot of a file 10db cannot use: Settings stays in charge of every action. */
 export function unusableProjectFile(problem: string): ProjectFileSnapshot {
-  return { actions: {}, problem };
+  return { actions: {}, copy: null, problem };
 }
 
 export function parseProjectFile(text: string): ProjectFileSnapshot {
@@ -78,7 +75,8 @@ export function parseProjectFile(text: string): ProjectFileSnapshot {
     return unusableProjectFile('It is not valid JSON.');
   }
   const parsed = ProjectFile.safeParse(json);
-  if (parsed.success) return { actions: parsed.data.actions, problem: null };
+  if (parsed.success)
+    return { actions: parsed.data.actions, copy: parsed.data.copy ?? null, problem: null };
   const issue = parsed.error.issues[0];
   const at = issue === undefined || issue.path.length === 0 ? 'the top' : issue.path.join('.');
   return unusableProjectFile(`At ${at}: ${issue?.message ?? 'it is not what 10db reads'}.`);
@@ -95,19 +93,24 @@ export type AppCommandSettings = z.infer<typeof AppCommandSettings>;
 
 /**
  * What a project runs: each command the file names, else the one in Settings. A file that names the app
- * turns copies running it on, provided there is a teardown for what a copy starts.
+ * turns copies running it on, provided there is a teardown for what a copy starts. A copy profile turns
+ * them on by itself, and its teardown is the copy's.
  */
 export function overlayProjectFile(
   stored: AppCommandSettings,
   snapshot: ProjectFileSnapshot,
 ): AppCommandSettings {
   const { app, signIn, teardown } = snapshot.actions;
-  const copyTeardownCommand = teardown?.command ?? stored.copyTeardownCommand;
+  const copyTeardownCommand =
+    snapshot.copy?.teardown.command ?? teardown?.command ?? stored.copyTeardownCommand;
   return {
     appStartCommand: app?.command ?? stored.appStartCommand,
     devLoginCommand: signIn?.command ?? stored.devLoginCommand,
     copyTeardownCommand,
-    copiesRunApp: stored.copiesRunApp || (app !== undefined && copyTeardownCommand !== null),
+    copiesRunApp:
+      stored.copiesRunApp ||
+      snapshot.copy !== null ||
+      (app !== undefined && copyTeardownCommand !== null),
   };
 }
 

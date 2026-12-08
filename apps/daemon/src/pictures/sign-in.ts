@@ -85,7 +85,13 @@ function otherLoginOrigin(appUrl: AppUrl, output: string): string | null {
 /** What a dev login needs of its project. */
 export type SignInProject = Pick<
   ProjectDto,
-  'id' | 'repoPath' | 'sandboxLoopback' | 'sandboxDocker' | 'appUrl' | 'devLoginCommand'
+  | 'id'
+  | 'repoPath'
+  | 'sandboxLoopback'
+  | 'sandboxDocker'
+  | 'appUrl'
+  | 'devLoginCommand'
+  | 'repoFile'
 >;
 
 export interface SignInDeps {

@@ -39,8 +39,7 @@ const FROM_SETTINGS = 'The App Start Command, run in a copy,';
 const FROM_FILE = 'The app command in 10db.json, run in a copy,';
 
 /** What running the start command in a copy needs of its project. */
-export type CopyAppProject = SignInProject &
-  Pick<ProjectDto, 'appStartCommand' | 'copiesRunApp' | 'repoFile'>;
+export type CopyAppProject = SignInProject & Pick<ProjectDto, 'appStartCommand' | 'copiesRunApp'>;
 
 export type CopyAppResult =
   | {

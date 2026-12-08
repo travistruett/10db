@@ -4,6 +4,7 @@ export * from './acceptance';
 export * from './activity';
 export * from './allowed-commands';
 export * from './app-commands';
+export * from './copy-profile';
 export * from './app-verdict';
 export * from './app-target';
 export * from './app-resources';

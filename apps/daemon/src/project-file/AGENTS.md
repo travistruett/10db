@@ -25,3 +25,9 @@ the file and records it on the project
   in a setup session. Its last run is kept like the other intents' (`AppCommandIntent.Setup`).
 - A setup session may not change what the file names, so a failing app command or sign-in the file names
   fails the pass at its app step, with its output, and starts no setup session.
+
+- The `copy` profile (`@10db/contracts` `copy-profile.ts`) rides in `ProjectFileSnapshot.copy` (a JSON column
+  with a null default, no migration). `copyStartCommand` and `copySignInCommand` build a copy's commands from
+  it, so a caller passes the project with its `repoFile`; the folder's commands never read it. A profile's
+  `teardown` is `copyTeardownCommand`, and a profile turns copies running the app on
+  (`decisions/2026-12-08-10db-names-starts-and-removes-a-copys-compose-stack.md`).

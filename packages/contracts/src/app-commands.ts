@@ -1,14 +1,14 @@
 import { z } from 'zod';
 import { VerifyStep } from './app-verdict';
 import { AppBudgetAsk } from './app-resources';
+import { profileSignInCommand, profileStartCommand, type CopyProfile } from './copy-profile';
 import { COPY_ID_VARIABLE } from './local-copy';
 
 // A project has one command to start its app, one to sign in and one to tear a copy down. Each is told
 // which copy it runs for (`TENDB_COPY_ID`, unset in the builder's own folder), where the app answers
 // (`TENDB_APP_URL`) and the port (`PORT`), and adapts by itself.
 
-/** The longest command a project setting holds: a copy's app command may carry a proxy and a dev server. */
-export const PROJECT_COMMAND_MAX_CHARS = 6000;
+export { PROJECT_COMMAND_MAX_CHARS } from './project-file-action';
 
 /**
  * What each of a project's commands is for: its three app commands, and the setup action only the
@@ -119,13 +119,26 @@ export type ProjectCommandsDto = z.infer<typeof ProjectCommandsDto>;
 
 /**
  * The start command a copy runs for its own app, or null when copies run none: their pictures are then
- * taken at the project's app, once the work is there.
+ * taken at the project's app, once the work is there. A copy profile's stack is started by the command
+ * 10db builds from it; only copies read the profile.
  */
 export function copyStartCommand(project: {
   readonly copiesRunApp: boolean;
   readonly appStartCommand: string | null;
+  readonly repoFile?: { readonly copy: CopyProfile | null } | undefined;
 }): string | null {
+  const profile = project.repoFile?.copy ?? null;
+  if (profile !== null) return profileStartCommand(profile);
   return project.copiesRunApp ? project.appStartCommand : null;
+}
+
+/** The sign-in command a copy runs: the profile's, inside its service, else the project's own. */
+export function copySignInCommand(project: {
+  readonly devLoginCommand: string | null;
+  readonly repoFile?: { readonly copy: CopyProfile | null } | undefined;
+}): string | null {
+  const profile = project.repoFile?.copy ?? null;
+  return (profile === null ? null : profileSignInCommand(profile)) ?? project.devLoginCommand;
 }
 
 /** The first line of a command that does something only in a copy: nothing runs it in the folder. */
