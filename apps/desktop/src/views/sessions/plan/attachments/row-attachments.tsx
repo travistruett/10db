@@ -1,4 +1,10 @@
-import type { ProjectId, ShapeAttachmentDto, ShapeId, ShapeProposalDto } from '@10db/contracts';
+import type {
+  ProjectId,
+  ShapeAttachmentDto,
+  ShapeFileDto,
+  ShapeId,
+  ShapeProposalDto,
+} from '@10db/contracts';
 import { Anchor, Button, Loader, Group, Menu, Stack, Text } from '@mantine/core';
 import { IconCheck, IconChevronDown } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
@@ -23,16 +29,28 @@ export const AttachmentsContext = createContext<{
   /** The plan's project, whose account says whether a mock-up can go to Figma. */
   readonly projectId: ProjectId | null;
   readonly attachments: readonly ShapeAttachmentDto[];
+  /** The files dropped into the plan, which a picture mock-up names as its source. */
+  readonly files: readonly ShapeFileDto[];
   /** Puts words in the session's composer draft and focuses it; nothing is sent. */
   readonly onAskForChanges: (text: string) => void;
 }>({
   shapeId: null,
   projectId: null,
   attachments: [],
+  files: [],
   onAskForChanges: () => undefined,
 });
 
-const KIND_LABEL = { mermaid: 'Diagram', chart: 'Chart', mockup: 'Mock-up' } as const;
+const KIND_LABEL = {
+  mermaid: 'Diagram',
+  chart: 'Chart',
+  mockup: 'Mock-up',
+  image: 'Mock-up',
+} as const;
+
+/** Whether an attachment is a mock-up, drawn by the agent or dropped by the builder. */
+export const isMockup = (a: ShapeAttachmentDto): boolean =>
+  a.attachment.kind === 'mockup' || a.attachment.kind === 'image';
 
 /** One task of a goal, by its key in the goal's body. */
 export interface GoalTaskRef {
@@ -123,16 +141,19 @@ function AttachmentVersions({
   const numbered = versions.length > 1;
   // A goal's own mock-up is the goal's picture, not a design target: it has no actions.
   const actionable = (a: ShapeAttachmentDto): boolean =>
-    a.attachment.kind === 'mockup' &&
-    a.goalId === null &&
-    !(row.kind === 'goal' && a.key === row.key);
+    isMockup(a) && a.goalId === null && !(row.kind === 'goal' && a.key === row.key);
   return (
     <Stack gap={4}>
       <VersionLabel
         attachment={newest}
         label={`${KIND_LABEL[newest.attachment.kind]}${numbered ? ` · Version ${String(versions.length)}` : ''}`}
       />
-      <AttachmentView attachment={newest.attachment} title={title} />
+      <AttachmentView
+        attachment={newest.attachment}
+        title={title}
+        of={{ shapeId, attachmentId: newest.id }}
+      />
+      <PictureSource attachment={newest} />
       {actionable(newest) ? (
         <MockupActions shapeId={shapeId} attachment={newest} title={title} />
       ) : null}
@@ -162,7 +183,12 @@ function AttachmentVersions({
         ? earlier.map((a) => (
             <Stack key={a.id} gap={4} mt={6}>
               <VersionLabel attachment={a} label={`Version ${String(versions.indexOf(a) + 1)}`} />
-              <AttachmentView attachment={a.attachment} title={title} />
+              <AttachmentView
+                attachment={a.attachment}
+                title={title}
+                of={{ shapeId, attachmentId: a.id }}
+              />
+              <PictureSource attachment={a} />
               {actionable(a) ? (
                 <Group>
                   <ApproveButton
@@ -178,6 +204,15 @@ function AttachmentVersions({
         : null}
     </Stack>
   );
+}
+
+/** Under a dropped mock-up: the file it is. */
+function PictureSource({ attachment }: { readonly attachment: ShapeAttachmentDto }) {
+  const { files } = use(AttachmentsContext);
+  const { attachment: a } = attachment;
+  if (a.kind !== 'image') return null;
+  const name = files.find((f) => f.id === a.fileId)?.name;
+  return name === undefined ? null : <Text fz={12} c="dimmed">{`from ${name}`}</Text>;
 }
 
 function VersionLabel({
@@ -237,7 +272,9 @@ function MockupActions({
       >
         Ask for Changes
       </Button>
-      <FigmaButtons shapeId={shapeId} attachment={attachment} title={title} />
+      {attachment.attachment.kind === 'mockup' ? (
+        <FigmaButtons shapeId={shapeId} attachment={attachment} title={title} />
+      ) : null}
       {/* Approved, the undo is a quiet link at the right: the state is what matters. */}
       {attachment.approved ? (
         <Group ml="auto">

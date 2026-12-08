@@ -6,6 +6,7 @@ import { z } from 'zod';
 
 export const RecordTab = {
   Plan: 'plan',
+  Mockups: 'mockups',
   Documents: 'documents',
   Decisions: 'decisions',
   Evidence: 'evidence',
@@ -23,6 +24,8 @@ export const RECORD_TABS: readonly {
   // The Plan itself, its rows as the panel shows them; the record's tabs follow. The page carries the
   // panel's name, so the tab says what these rows are.
   { tab: RecordTab.Plan, label: 'Proposed Tasks', count: () => 0 },
+  // Every mock-up of the Plan in one grid; its count is the view's, so the tab carries none.
+  { tab: RecordTab.Mockups, label: 'Mock-ups', count: () => 0 },
   { tab: RecordTab.Documents, label: 'Documents', count: (r) => r.documents.length },
   { tab: RecordTab.Decisions, label: 'Decisions', count: (r) => r.counts.decisions },
   { tab: RecordTab.Evidence, label: 'Sources', count: (r) => r.counts.evidence },

@@ -860,6 +860,31 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(panel.getByRole('button', { name: /^Figma actions for mock-up/ })).toHaveCount(1);
   await panel.getByRole('button', { name: 'Hide Earlier Versions' }).click();
 
+  // A mock-up the builder drops is pinned to the task it shows: it draws as a picture with its file's name, and
+  // the Mock-ups switch lists every mock-up of the plan as cards, newest version of each, which open full size.
+  await expect(panel.getByRole('radio', { name: /^Mock-ups/ })).toHaveCount(1);
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'density.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
+      'base64',
+    ),
+  });
+  await sendLine(page, 'pin the picture');
+  await expect(page.getByText('Pinned the picture.', { exact: true })).toBeVisible();
+  await expect(panel.getByText('from density.png')).toBeVisible();
+  await expect(panel.locator('img[alt^="Mockup"]')).toHaveCount(1);
+  await panel.getByText(/^Mock-ups · \d/).click();
+  const cards = panel.getByRole('button', { name: /^Open mock-up full size/ });
+  await expect(cards).toHaveCount(1);
+  await expect(panel.getByText('from density.png')).toBeVisible();
+  await expect(panel.getByText('Approved', { exact: true })).toBeVisible();
+  await cards.first().click();
+  await expect(page.getByRole('dialog').locator('img[alt^="Mockup"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await panel.getByText('List', { exact: true }).click();
+
   // Design Review reads each task that has a mock-up and a page area; with no browser in this daemon the
   // pictures are missing, the review still runs, and its finding lands on the row.
   await panel.getByRole('button', { name: 'More Plan actions' }).click();

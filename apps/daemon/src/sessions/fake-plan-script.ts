@@ -9,6 +9,9 @@ const OWED_RULES = '[planning rules]';
 const BUILDER_MESSAGE_ID = /^\[m:([^\]]+)\]/m;
 /** An intake line naming a file the builder dropped: `[file] <path> (<name>)`, with an optional reason after. */
 const DROPPED_FILE = /^\[file\] (.*) \((.+?)\)(?: — .*)?$/gm;
+/** "pin the picture" pins the dropped PNG to the scripted task: its `[file]` line ends with the file's id. */
+const PIN_THE_PICTURE = /\bpin the picture\b/i;
+const DROPPED_PNG_ID = /^\[file\] .* \(.+?\.png\) — file id (\S+)$/m;
 /** A message that asks for the plan: the scripted agent proposes it as things are decided. */
 const ASKS_TO_PROPOSE = /\bpropose\b/i;
 const MAX_HEARD_ITEMS = 5;
@@ -235,6 +238,14 @@ export function scriptedShapeBehaviour(): FakeShapeBehaviour {
           : await call('file_figma_version', { attachmentId, html: FIGMA_HTML });
         if (answer.isError) return { text: `Figma refused: ${answer.text}` };
         return { text: opening ? 'Sent to Figma.' : 'Brought back from Figma.' };
+      }
+      if (PIN_THE_PICTURE.test(text)) {
+        const fileId = DROPPED_PNG_ID.exec(turn.message)?.[1];
+        const answer = await call('attach', {
+          target: { key: 'density' },
+          attachment: { kind: 'image', fileId },
+        });
+        return { text: answer.isError ? 'I could not pin it.' : 'Pinned the picture.' };
       }
       if (MOCK_IT_UP.test(text)) {
         const answer = await call('attach', {

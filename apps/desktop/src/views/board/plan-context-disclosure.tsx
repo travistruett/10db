@@ -4,7 +4,7 @@ import { useDisclosure } from '@mantine/hooks';
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
 import { useId } from 'react';
 import { useTaskPlanContext } from '../../daemon/plan-record-queries';
-import { AttachmentView } from '../sessions/plan/attachments/attachment-view';
+import { AttachmentView, MockupFrame } from '../sessions/plan/attachments/attachment-view';
 import { DesignCheckView } from './design-check-view';
 import { AnchorBadge } from '../sessions/plan/record/anchor-badge';
 import { resultStatus } from '../sessions/plan/record/anchor-status';
@@ -42,10 +42,17 @@ export function PlanContextDisclosure({ taskId }: { readonly taskId: TaskId }) {
           {answer.mockups.map((m) => (
             <Stack key={m.id} gap={4}>
               <Text size="xs" c="dimmed">{`Approved mock-up · ${m.key}`}</Text>
-              <AttachmentView
-                attachment={{ kind: 'mockup', html: m.html }}
-                title={`Approved mock-up ${m.key}`}
-              />
+              {m.image === null ? (
+                <AttachmentView
+                  attachment={{ kind: 'mockup', html: m.html }}
+                  title={`Approved mock-up ${m.key}`}
+                />
+              ) : (
+                <MockupFrame
+                  source={{ kind: 'image', shapeId: m.image.shapeId, attachmentId: m.id }}
+                  title={`Approved mock-up ${m.key}`}
+                />
+              )}
             </Stack>
           ))}
           <DesignCheckView taskId={taskId} />

@@ -1,3 +1,9 @@
+/* The button around a thumbnail in a row. */
+.open {
+  display: block;
+  width: 100%;
+}
+
 /* A mock-up's thumbnail: scaled down, fading at its foot, with an expand mark, so it reads as a preview. */
 .thumb {
   position: relative;
