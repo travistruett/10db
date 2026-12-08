@@ -366,8 +366,14 @@ export function ChatTab({
   const [attached, setAttached] = useState<readonly ShapeFileDto[]>(() =>
     attachedFiles.take(chat.id),
   );
+  // The files as they stand now: a Send pressed during an upload runs after it, from the render at the press.
+  const waitingFiles = useRef(attached);
+  const holdFiles = (change: (now: readonly ShapeFileDto[]) => readonly ShapeFileDto[]): void => {
+    waitingFiles.current = change(waitingFiles.current);
+    setAttached(waitingFiles.current);
+  };
   const detach = (file: ShapeFileDto): void => {
-    setAttached((now) => now.filter((held) => held.id !== file.id));
+    holdFiles((now) => now.filter((held) => held.id !== file.id));
   };
   const bringFiles = async (files: File[]): Promise<void> => {
     const kept: ShapeFileDto[] = [];
@@ -379,20 +385,29 @@ export function ChatTab({
         return made;
       },
     });
-    setAttached((now) => [...now, ...kept]);
+    holdFiles((now) => [...now, ...kept]);
     setRefusedFiles(reasons);
   };
 
-  const post = async (d: Draft): Promise<void> => {
+  const post = async (d: Draft, files: readonly ShapeFileDto[] = []): Promise<void> => {
     const chosen = whileWaiting;
     await send.mutateAsync({
       conversationId: chat.conversationId,
       text: d.text,
       mentions: d.mentions,
       pictures: d.pictures,
-      fileIds: attached.map((file) => file.id),
+      fileIds: files.map((file) => file.id),
       ...(chosen === undefined ? {} : { folder: chosen }),
     });
+  };
+  // The builder's message takes the waiting files with it and lets go of just those: one added while it was
+  // on its way stays, and so do all of them when the send fails.
+  const withWaitingFiles = async (
+    deliver: (files: readonly ShapeFileDto[]) => Promise<unknown>,
+  ): Promise<void> => {
+    const files = waitingFiles.current;
+    await deliver(files);
+    holdFiles((now) => now.filter((held) => !files.includes(held)));
   };
 
   // The composer takes the cursor when the tab is shown (a chat made from a fresh tab keeps typing).
@@ -413,14 +428,10 @@ export function ChatTab({
   useEffect(() => {
     const request = sessionDrafts.takeSendRequest(key);
     if (request === null) return;
-    post(request.draft)
-      .then(() => {
-        setAttached([]);
-      })
-      .catch((error: unknown) => {
-        sessionDrafts.set(key, afterFailedSend(sessionDrafts.get(key), request.draft));
-        setSendError(error instanceof Error ? error.message : String(error));
-      });
+    withWaitingFiles((files) => post(request.draft, files)).catch((error: unknown) => {
+      sessionDrafts.set(key, afterFailedSend(sessionDrafts.get(key), request.draft));
+      setSendError(error instanceof Error ? error.message : String(error));
+    });
     // The request is taken once per tab; `post` is the tab's own.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
@@ -925,19 +936,17 @@ export function ChatTab({
                             },
                           },
                         })}
-                    onSend={async (d) => {
-                      await post(d);
-                      setAttached([]);
-                    }}
+                    onSend={(d) => withWaitingFiles((files) => post(d, files))}
                     onStop={stopNow}
-                    onRedo={async (d) => {
-                      await redo.mutateAsync({
-                        conversationId: chat.conversationId,
-                        text: d.text,
-                        fileIds: attached.map((file) => file.id),
-                      });
-                      setAttached([]);
-                    }}
+                    onRedo={(d) =>
+                      withWaitingFiles((files) =>
+                        redo.mutateAsync({
+                          conversationId: chat.conversationId,
+                          text: d.text,
+                          fileIds: files.map((file) => file.id),
+                        }),
+                      )
+                    }
                     {...(offersPlan ? { onShiftTab: togglePlan } : {})}
                     notes={
                       <>
