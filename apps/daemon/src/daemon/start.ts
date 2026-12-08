@@ -324,7 +324,7 @@ import {
   createFinishedWorkSweep,
   createHandMadeFolderLook,
   createTryCopies,
-  type TryCopies,
+  readCopyJournal,
   removeMergedBranches,
   resolvePnpm,
   queuePassSettle,
@@ -568,6 +568,7 @@ import {
   type SignInDeps,
 } from '../pictures';
 import { createAppPreviewHealthMonitor } from '../app-preview-health';
+import { createAppRuntime, type AppRuntime } from '../app-runtime';
 import {
   createLaneBrowsers,
   systemPortReaders,
@@ -2006,9 +2007,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   }
   // Every command a separate copy runs is told the copy's name beside its id. A command test's copy
   // has no row; its name comes from the test, made further on.
-  let tries: TryCopies | null = null;
   const copyName = (copyId: CopyId) =>
-    getCopyName(state.db, copyId) ?? tries?.nameOf(copyId) ?? null;
+    getCopyName(state.db, copyId) ?? readCopyJournal(state.db, copyId)?.copyName ?? null;
+  // Built once delivery and the browser exist; delivery reaches it through this.
+  let appRuntime: AppRuntime | null = null;
   // Every lane session and every gate runs in one of these; over a refused root both refuse.
   const sandboxes =
     opts.sandbox && sandboxRoots && runtime
@@ -2212,6 +2214,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     }),
   };
   const delivery: DeliveryContext = {
+    copyApps: {
+      quiesce: (copyId) => appRuntime?.quiesce(copyId) ?? Promise.resolve(),
+      resume: (copyId) => {
+        appRuntime?.resume(copyId);
+      },
+    },
     state,
     folderHold,
     git,
@@ -3724,10 +3732,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     answers: appAnswers,
     ran: commandRan,
   };
-  // The command test: the project's start, sign-in and teardown, in a copy made for it and removed.
-  const commandTests = createTryCopies({
-    ...delivery,
-    logger: logger.child({ component: 'try-copy' }),
+  // Every copy app that is not a pass's runs here: a task's Preview, a lane's pictures, a command test.
+  const copyAppRuntime = createAppRuntime({
+    delivery: { ...delivery, logger: logger.child({ component: 'app-runtime' }) },
+    dataDir: opts.dataDir,
     signIn: passAppSignIn,
     camera: passAppCamera,
     daemonPort: () => listenPort ?? opts.port,
@@ -3736,12 +3744,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         ? openPreviewLedger(
             { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses },
             (failure, error) => {
-              logger.warn({ failure, err: error }, 'a test copy ledger failed');
+              logger.warn({ failure, err: error }, 'a copy app ledger failed');
             },
           )
         : null,
   });
-  tries = commandTests;
+  appRuntime = copyAppRuntime;
+  // The command test: the project's start, sign-in and teardown, in a copy made for it and removed.
+  const commandTests = createTryCopies({
+    ...delivery,
+    logger: logger.child({ component: 'try-copy' }),
+    runtime: copyAppRuntime,
+    signIn: passAppSignIn,
+  });
   // Signs in at a pass copy's own app and loads a page: the pass app's start check and the copy setup's.
   const passAppSignedInLoad = createSignedInLoad({
     signIn: passAppSignIn,
@@ -3888,8 +3903,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // The batches' recovery has stopped the gates the last daemon left: the checks recovery's Ready
   // turns asked for may run now.
   beginTurnChecks();
-  // What a command test a dead daemon left is torn down and removed, without holding the start.
-  void commandTests.recover();
+  // What a dead daemon left journalled (a made copy, a command test's) is torn down and removed, without
+  // holding the start.
+  void copyAppRuntime.sweep();
   // Pictures of the builder's app (Workbench spec §10): after recovery, so a page recovery made Ready
   // is not shot half settled. The dev login runs through the unslotted gate runner, as an install does.
   // The pinned browser is launched only with a ledger to hold its processes: with the sandbox's roots
@@ -3971,6 +3987,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // The card an earlier build raised for a failed picture sign-in has a fold key nothing closes now.
   for (const old of listOpenByFoldKeyPrefix(state.db, 'pictures-sign-in:')) inbox.withdraw(old.id);
   pictures = startPictures({
+    appRuntime: copyAppRuntime,
     changedFiles: (taskId) => taskChangedFiles({ db: state.db, git }, taskId),
     ensureApp: (projectId, signal) => appStartNow.ensureUp(projectId, signal),
     appAnswers,
@@ -5791,6 +5808,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       gateSlots.close();
       // A command test ends its commands; what it had not torn down is the next start's.
       await commandTests.stop();
+      copyAppRuntime.stopAll();
       // Aborts a shipping gate and any git or gh child; the batch stays SHIPPING for recovery.
       // Before the delivery jobs: a takeover's open or opener ends, so nothing waits on the terminal.
       await takeover.stop();

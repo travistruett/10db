@@ -31,6 +31,14 @@ export const AppTarget = z.discriminatedUnion('kind', [
 ]);
 export type AppTarget = z.infer<typeof AppTarget>;
 
+/** Whether the holder of an app is the builder looking at it, or work the daemon does on its own. */
+export const HoldFor = { Builder: 'builder', Work: 'work' } as const;
+export type HoldFor = ValueOf<typeof HoldFor>;
+
+/** Where a hold of an app is, for a caller that shows progress. */
+export const AppPhase = { Cut: 'cut', Start: 'start', SignIn: 'sign_in' } as const;
+export type AppPhase = ValueOf<typeof AppPhase>;
+
 /** Where the builder looks at a running app. */
 export const AppOpenHow = { Preview: 'preview', Browser: 'browser' } as const;
 export type AppOpenHow = ValueOf<typeof AppOpenHow>;

@@ -1,4 +1,10 @@
-import { FIX_ATTEMPT_LIMIT, type BatchId, type Notice, type ProjectId } from '@10db/contracts';
+import {
+  FIX_ATTEMPT_LIMIT,
+  type BatchId,
+  type CopyId,
+  type Notice,
+  type ProjectId,
+} from '@10db/contracts';
 import { clearBatchNotice, findOpenByFoldKey, setBatchNotice, type WriteContext } from '@10db/db';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
@@ -84,6 +90,11 @@ export interface DeliveryContext {
    */
   readonly holdCopyCaptures?:
     ((batchId: BatchId, signal: AbortSignal) => Promise<() => void>) | undefined;
+  /**
+   * Stops a copy's app and refuses to start it again until `resume`, so retiring the copy never removes it from
+   * under a running app. None runs no app (delivery tests).
+   */
+  readonly copyApps?: CopyApps | undefined;
   /** Runs a project's declared migrate command on its dev database after a landing brings migrations. */
   readonly devMigrate: DevMigrate;
   /** The login environment network calls run in (environment/buildNetworkEnv). */
@@ -97,6 +108,12 @@ export interface DeliveryContext {
   onWorkQueued(): void;
   /** Puts a taken-out task's saved Workbench work back in a checkout (the pass module's put-back). */
   readonly putBack: PutBackKeptWork;
+}
+
+/** The app runtime, as delivery reaches it: only the copy's app is stopped and held off. */
+export interface CopyApps {
+  quiesce(copyId: CopyId): Promise<void>;
+  resume(copyId: CopyId): void;
 }
 
 /** What a network call reads of the context: the login environment and the time limits. */

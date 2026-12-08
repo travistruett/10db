@@ -22,9 +22,6 @@ export type CopyJournal = z.infer<typeof CopyJournal>;
 
 export const COPY_JOURNAL_PREFIX = 'app-copy:';
 
-/** The journal of the copy the runtime made, and of the command test before it (`try-copy:<projectId>`). */
-export const LEGACY_JOURNAL_PREFIX = 'try-copy:';
-
 export const copyJournalKey = (copyId: CopyId): string => `${COPY_JOURNAL_PREFIX}${copyId}`;
 
 /** The journal of a made copy; null when none is written or it does not parse. */
