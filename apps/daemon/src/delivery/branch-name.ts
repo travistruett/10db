@@ -15,6 +15,9 @@ export function batchBranchName(title: string, id: BatchId): string {
   return `${batchBranchStem(title)}-${id.slice(-ID_SUFFIX)}`;
 }
 
+/** The branch a command test's copy is on: `10db/try-<6 hex of its copy id>`; no batch names it. */
+export const TRY_PREFIX = `${BRANCH_PREFIX}try-`;
+
 /** Where a Commit Directly lane's own branches live; no batch names them. */
 export const LANE_BRANCH_PREFIX = `${BRANCH_PREFIX}lane/`;
 

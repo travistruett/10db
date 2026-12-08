@@ -1,4 +1,10 @@
-import { StepRole, type BatchId, type CopyId, type ProjectId } from '@10db/contracts';
+import {
+  copyStartCommand,
+  StepRole,
+  type BatchId,
+  type CopyId,
+  type ProjectId,
+} from '@10db/contracts';
 import { ZodError } from 'zod';
 import { batchCopyId, getProject, getPullRequestCopy, passOfBatch, type DbReader } from '@10db/db';
 
@@ -35,8 +41,8 @@ export function copyIdForBatch(db: DbReader, batchId: BatchId | null): CopyId | 
 }
 
 /**
- * The command a QA step may run to start the app in its batch's copy: the project's copy app command,
- * for a local copy or a pass's. Null with no copy, where the command would run on names every such
+ * The command a QA step may run to start the app in its batch's copy: the project's app start command
+ * when copies run their own app, for a local copy or a pass's. Null with no copy, where the command would run on names every such
  * lane shares, and in a pull-request copy, which starts no app.
  */
 export function qaAppCommandFor(
@@ -51,5 +57,5 @@ export function qaAppCommandFor(
   if (role !== StepRole.Qa || batchId === null || copyIdForBatch(db, batchId) === null) return null;
   if (passOfBatch(db, batchId) === undefined && getPullRequestCopy(db, batchId) !== null)
     return null;
-  return getProject(db, run.projectId).copyAppCommand ?? null;
+  return copyStartCommand(getProject(db, run.projectId));
 }

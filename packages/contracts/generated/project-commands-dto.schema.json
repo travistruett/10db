@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "runs": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "at": {
+                  "type": "string"
+                },
+                "where": {
+                  "type": "string",
+                  "enum": [
+                    "copy",
+                    "folder"
+                  ]
+                },
+                "problem": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "output": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ok",
+                "at",
+                "where",
+                "problem",
+                "output"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "signIn": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "at": {
+                  "type": "string"
+                },
+                "where": {
+                  "type": "string",
+                  "enum": [
+                    "copy",
+                    "folder"
+                  ]
+                },
+                "problem": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "output": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ok",
+                "at",
+                "where",
+                "problem",
+                "output"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "teardown": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "at": {
+                  "type": "string"
+                },
+                "where": {
+                  "type": "string",
+                  "enum": [
+                    "copy",
+                    "folder"
+                  ]
+                },
+                "problem": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "output": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ok",
+                "at",
+                "where",
+                "problem",
+                "output"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "start",
+        "signIn",
+        "teardown"
+      ],
+      "additionalProperties": false
+    },
+    "testing": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "copy",
+            "start",
+            "signIn",
+            "teardown"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "testProblem": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "shotAt": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "runs",
+    "testing",
+    "testProblem",
+    "shotAt"
+  ],
+  "additionalProperties": false
+}

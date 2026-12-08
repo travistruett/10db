@@ -102,6 +102,7 @@ const BY_PATH: Record<string, string> = {
     "opens by path only to create a new file in a lane's temp dir, in a folder it holds by descriptor; an upload opens by openInRoot",
   'mcp/design-check-tool.ts': DATA_DIR,
   'pass/close.ts': DATA_DIR,
+  'pictures/command-runs.ts': DATA_DIR,
   'pictures/copy-app.ts': DATA_DIR,
   'pictures/pictures.ts': DATA_DIR,
   'pictures/sign-in.ts': DATA_DIR,

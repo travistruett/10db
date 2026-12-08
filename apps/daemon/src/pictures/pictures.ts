@@ -5,6 +5,10 @@ import {
   BatchId,
   BatchState,
   BrowserState,
+  AppCommandIntent,
+  CommandRunPlace,
+  copyStartCommand,
+  folderCommand,
   isDaemonAddress,
   EventType,
   NotFoundError,
@@ -119,6 +123,7 @@ import {
   writePicture,
   type ScreenToKeep,
 } from './picture-files';
+import { writeProofShot, type CommandRecorder } from './command-runs';
 import { runCopyApp } from './copy-app';
 import { createCopyPreview } from './copy-preview';
 import { devUiOrigins } from '../screens';
@@ -141,7 +146,6 @@ import {
 } from './picture-routes';
 import { judgePreview, routeLoad, type RouteShot } from './preview-marks';
 import {
-  devLoginAt,
   signIn,
   SignInStep,
   sweepLoginLogs,
@@ -455,6 +459,9 @@ const HOLDING: readonly PassState[] = [PassState.Abandoning];
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+/** The recorder of a run that is not the project's: a dev login not saved yet. */
+const noRecord: CommandRecorder = () => undefined;
+
 /** Builds the service and follows the bus; start-up's catch-up runs before it returns. */
 export function startPictures(deps: PicturesDeps): Pictures {
   const db = deps.state.db;
@@ -524,7 +531,6 @@ export function startPictures(deps: PicturesDeps): Pictures {
   const appUrls = new Map<ProjectId, AppUrl | null>();
   const devLogins = new Map<ProjectId, string | null>();
   const copyApps = new Map<ProjectId, string | null>();
-  const copyLogins = new Map<ProjectId, string | null>();
   const passStates = new Map<PassId, PassState>();
   /** A rehearsal's waiter by its request: answered or noted exactly once. */
   interface StoryWaiter {
@@ -1254,7 +1260,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
         if (
           task.status === TaskStatus.Done &&
           task.passId == null &&
-          (!inLocalCopy(task) || project.copyAppCommand !== null) &&
+          (!inLocalCopy(task) || copyStartCommand(project) !== null) &&
           Date.parse(task.updatedAt) >= since &&
           !copyRetiring(task.id) &&
           afterOwed(task.id)
@@ -1468,7 +1474,13 @@ export function startPictures(deps: PicturesDeps): Pictures {
       );
       return null;
     }
-    const result = await signIn({ ...deps.signIn, camera: deps.camera }, project, signal, site);
+    // A command not saved yet leaves no last result: a failed run of it would hide the saved one's.
+    const result = await signIn(
+      { ...deps.signIn, camera: deps.camera, ...(record ? {} : { ran: noRecord }) },
+      project,
+      signal,
+      site,
+    );
     // A login stopped with its capture says nothing of the project's sign-in.
     if (stopped()) return null;
     if (!record) return result;
@@ -1482,8 +1494,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
       else
         deps.signInReporter.failed(
           project.id,
-          // The command that ran: at a copy, the copy's own dev login when the project has one.
-          result.step === SignInStep.Setup ? null : devLoginAt(project, site?.copy != null),
+          // The command that ran.
+          result.step === SignInStep.Setup ? null : project.devLoginCommand,
           result,
           at,
         );
@@ -1586,7 +1598,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     }
     const shared = shootableAddress(project.id, port);
     const sharedSite = shared === null ? null : { appUrl: shared, copy: null };
-    if (kind === ScreenKind.Before || taskId === null || project.copyAppCommand === null)
+    if (kind === ScreenKind.Before || taskId === null || copyStartCommand(project) === null)
       return sharedSite;
     if (heldForTeardown(taskId)) return null;
     const copy = copyOfTask(db, taskId);
@@ -1628,7 +1640,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (site.copy === null) return shootableAddress(projectId, port) === site.appUrl;
     if (passId !== null) return copyOfPass(db, passId)?.appUrl === site.appUrl;
     if (site.copy.appUrl !== null) return copyOfTask(db, taskId)?.appUrl === site.appUrl;
-    return getProject(db, projectId).copyAppCommand !== null && !onDaemon(site.appUrl, port);
+    return copyStartCommand(getProject(db, projectId)) !== null && !onDaemon(site.appUrl, port);
   }
 
   /** The daemon's API port once it listens; null when `signal` aborts first (a shutdown before it listens). */
@@ -1675,7 +1687,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (aborted()) return stopped;
     if (!up.up) return { ok: false, why: up.why, warn: true };
     let storageState = readStorageState(deps.dataDir, project.id, site.copy?.copyId ?? null);
-    if (storageState === null && project.devLoginCommand !== null) {
+    // A login only a copy runs signs nothing in at the folder's app.
+    const login =
+      site.copy === null ? folderCommand(project.devLoginCommand) : project.devLoginCommand;
+    if (storageState === null && login !== null) {
       if (!siteStands(site, project.id, port, task.id, passId))
         return { ok: false, why: 'the app address changed', warn: false };
       storageState = await runSignIn(project, signal, site);
@@ -2361,19 +2376,16 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const was = appUrls.get(projectId) ?? null;
     const loginWas = devLogins.get(projectId) ?? null;
     const copyAppWas = copyApps.get(projectId) ?? null;
-    const copyLoginWas = copyLogins.get(projectId) ?? null;
     appUrls.set(projectId, project.appUrl);
     devLogins.set(projectId, project.devLoginCommand);
-    copyApps.set(projectId, project.copyAppCommand);
-    copyLogins.set(projectId, project.copyDevLoginCommand);
+    copyApps.set(projectId, copyStartCommand(project));
     // A QA lane's login still running is for the old address or command: it writes nothing back.
     if (was !== project.appUrl || loginWas !== project.devLoginCommand) {
       laneRuns.get(projectId)?.abort.abort();
     }
     // A sign-in kept for another address or another dev login is not this one's; a copy's sign-in is
     // not either once its app may be served elsewhere.
-    if (copyAppWas !== project.copyAppCommand || copyLoginWas !== project.copyDevLoginCommand)
-      forgetStorageState(deps.dataDir, projectId);
+    if (copyAppWas !== copyStartCommand(project)) forgetStorageState(deps.dataDir, projectId);
     if (was !== project.appUrl || loginWas !== project.devLoginCommand) {
       forgetStorageState(deps.dataDir, projectId);
       // The new address or command is checked at once, not when a picture is wanted.
@@ -2467,7 +2479,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       if (
         run.batchId !== null &&
         isLocalCopy(db, run.batchId) &&
-        getProject(db, task.projectId).copyAppCommand === null
+        copyStartCommand(getProject(db, task.projectId)) === null
       )
         return;
       if (task.passId == null) askAfter(task, null);
@@ -2494,8 +2506,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
   for (const project of projects) {
     appUrls.set(project.id, project.appUrl);
     devLogins.set(project.id, project.devLoginCommand);
-    copyApps.set(project.id, project.copyAppCommand);
-    copyLogins.set(project.id, project.copyDevLoginCommand);
+    copyApps.set(project.id, copyStartCommand(project));
   }
   if (projects.some((p) => p.archivedAt === null && p.appUrl !== null)) prepareBrowser();
   syncBrowser();
@@ -2708,8 +2719,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
 
   /**
    * The check of the project's saved dev login, or of `candidate` in its place. A candidate's check is
-   * never the project's sign-in: it is not recorded or announced, and a candidate that did not sign in
-   * keeps no storage state.
+   * never the project's sign-in: it is not announced, a candidate that did not sign in keeps no storage
+   * state, and only its proof is noted as a last result, so a failed one never hides the saved login's.
    */
   async function performCheck(
     projectId: ProjectId,
@@ -2741,6 +2752,27 @@ export function startPictures(deps: PicturesDeps): Pictures {
       appUrl,
       route: firstRoutedPage(project),
     });
+    // Settings shows the page that proved the sign-in; one sent away from it proved nothing.
+    if (check.state === SignInCheckState.SignedIn && check.picture !== null) {
+      writeProofShot(deps.dataDir, projectId, Buffer.from(check.picture, 'base64'));
+      if (candidate !== null)
+        deps.signIn.ran?.(projectId, AppCommandIntent.SignIn, candidate, {
+          ok: true,
+          where: CommandRunPlace.Folder,
+          problem: null,
+          output: '',
+        });
+    } else if (
+      candidate === null &&
+      check.state === SignInCheckState.Failed &&
+      check.route !== null
+    )
+      deps.signIn.ran?.(projectId, AppCommandIntent.SignIn, project.devLoginCommand, {
+        ok: false,
+        where: CommandRunPlace.Folder,
+        problem: check.problem,
+        output: '',
+      });
     if (candidate !== null) {
       if (check.state !== SignInCheckState.SignedIn) forgetStorageState(deps.dataDir, projectId);
       return check;
@@ -2750,7 +2782,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     return check;
   }
 
-  /** Checks a dev login command not saved yet, as the saved one is checked; nothing is recorded of it. */
+  /** Checks a dev login command not saved yet, as the saved one is checked; only its proof is noted. */
   async function checkDevLogin(projectId: ProjectId, command: string): Promise<SignInCheckDto> {
     whileRunning();
     const abort = new AbortController();
@@ -2809,7 +2841,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
 
   async function holdCopy(batchId: BatchId, signal: AbortSignal): Promise<() => void> {
     const batch = getBatch(db, batchId);
-    if (getProject(db, batch.projectId).copyAppCommand === null) return () => undefined;
+    if (copyStartCommand(getProject(db, batch.projectId)) === null) return () => undefined;
     const tasks = [...new Set(listWorkstreams(db, { batchId }).map((run) => run.taskId))].filter(
       (taskId) => latestWorkstreamOf(db, taskId)?.batchId === batchId,
     );
@@ -2904,7 +2936,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const signedIn = (state: StorageState): LaneSignIn =>
       state.cookies.length === 0 ? problem(NO_SESSION_PROBLEM) : { kind: 'signed-in', state };
     const project = getProject(db, projectId);
-    if (project.devLoginCommand === null) return { kind: 'no-dev-login' };
+    if (folderCommand(project.devLoginCommand) === null) return { kind: 'no-dev-login' };
     const port = listenPort ?? (await deps.daemonPort);
     if (project.appUrl === null) return problem('The project has no app address');
     const appUrl = shootableAddress(projectId, port);

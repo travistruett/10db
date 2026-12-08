@@ -8,13 +8,7 @@ import {
   type PermissionRuleDto,
   type ProjectDto,
 } from '@10db/contracts';
-import {
-  noCopyName,
-  prepareCommandEnv,
-  withAppEnv,
-  withCopyId,
-  type CopyNameOf,
-} from './command-env';
+import { noCopyName, prepareCommandEnv, withRunTarget, type CopyNameOf } from './command-env';
 import { coreBudgetEnv, projectCeilings, type CoreBudget } from './core-budget';
 import { dockerAccess, dockerEnvNames } from './docker-access';
 import {
@@ -103,6 +97,8 @@ export interface GateRunInput {
    * that is not a copy's keeps the refusal. Loopback stays the project's.
    */
   readonly appPort?: number;
+  /** The address a start, sign-in or teardown command is told (`RunTarget.appUrl`). */
+  readonly appUrl?: string;
   /**
    * One variable set last in the command's env: the models a live eval run tries. Only the live-run
    * path passes it. The name is refused when the shell, a tool or the sandbox reads it, when it
@@ -437,10 +433,10 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
               )),
           PATH: [binDir, ...(input.env['PATH'] ? [input.env['PATH']] : [])].join(':'),
         };
-        // Only a copy app's run owns `PORT` and the app address; any other run keeps the env's.
-        const commandEnv: Record<string, string> = withCopyId(
-          input.appPort === undefined ? inherited : withAppEnv(inherited, { port: input.appPort }),
-          input.copyId ?? null,
+        // Only a run told of an app owns `PORT` and the app address; any other run keeps the env's.
+        const commandEnv: Record<string, string> = withRunTarget(
+          inherited,
+          input,
           deps.copyName ?? noCopyName,
         );
         if (input.modelEnv !== undefined) {

@@ -407,27 +407,8 @@
         }
       ]
     },
-    "copyAppCommand": {
-      "anyOf": [
-        {
-          "type": "string",
-          "maxLength": 6000
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "copyDevLoginCommand": {
-      "anyOf": [
-        {
-          "type": "string",
-          "maxLength": 6000
-        },
-        {
-          "type": "null"
-        }
-      ]
+    "copiesRunApp": {
+      "type": "boolean"
     },
     "appUrl": {
       "type": [

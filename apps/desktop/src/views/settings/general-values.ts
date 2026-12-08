@@ -119,10 +119,10 @@ export interface GeneralValues {
   readonly isolate: readonly string[];
   /** Whether a task of a Commit Directly project may run in a separate copy. */
   readonly localCopies: boolean;
-  /** Run when a copy is retired; '' means none, which a project with copies on can't save. */
+  /** Run when a copy is retired; '' means none. */
   readonly copyTeardownCommand: string;
-  /** Prints a copy's own app address; '' means copies serve none, so their pictures wait for the landing. */
-  readonly copyAppCommand: string;
+  /** Whether a copy runs the app start command for its own app; off, its pictures wait for the landing. */
+  readonly copiesRunApp: boolean;
   /** Where the dev server answers; '' means none. */
   readonly appUrl: string;
   /** Prints the address that signs the browser for pictures in; '' means none. */
@@ -220,7 +220,7 @@ export function generalValues(project: ProjectDto): GeneralValues {
     isolate: project.isolate,
     localCopies: project.localCopies,
     copyTeardownCommand: project.copyTeardownCommand ?? '',
-    copyAppCommand: project.copyAppCommand ?? '',
+    copiesRunApp: project.copiesRunApp,
     appUrl: project.appUrl ?? '',
     devLoginCommand: project.devLoginCommand ?? '',
     readySelector: project.readySelector ?? '',
@@ -439,9 +439,7 @@ export function checkGeneral(
   const copyTeardownCommand = teardown === '' ? null : teardown;
   if (copyTeardownCommand !== project.copyTeardownCommand)
     patch.copyTeardownCommand = copyTeardownCommand;
-  const copyApp = values.copyAppCommand.trim();
-  const copyAppCommand = copyApp === '' ? null : copyApp;
-  if (copyAppCommand !== project.copyAppCommand) patch.copyAppCommand = copyAppCommand;
+  if (values.copiesRunApp !== project.copiesRunApp) patch.copiesRunApp = values.copiesRunApp;
   const readySelectorText = values.readySelector.trim();
   if (readySelectorText.includes('>>')) errors.readySelector = 'Use plain CSS: no >> chains';
   const address = appUrl?.success ? appUrl.data : null;

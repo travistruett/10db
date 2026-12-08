@@ -890,6 +890,26 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     },
   });
   expect(copyTask.ok()).toBe(true);
+  // The copy's own app is a stand-in server on this machine; the start command, run in copies, prints the
+  // address it answers at. The project has no app address, so no picture asks for it: only the card's Open
+  // Preview does. The commands live on App Preview; set here so General's save of Separate Copies finds them.
+  const copyApp = createServer((_request, response) => {
+    response.end('the copy app');
+  });
+  await new Promise<void>((done) => copyApp.listen(0, '127.0.0.1', done));
+  const copyAppAddress = copyApp.address();
+  if (copyAppAddress === null || typeof copyAppAddress === 'string')
+    throw new Error('the copy app has no port');
+  const copyAppUrl = `http://127.0.0.1:${String(copyAppAddress.port)}/`;
+  const commands = await request.patch(`${daemonUrl}/projects/${projectId}`, {
+    headers: { Authorization: `Bearer ${E2E_TOKEN}` },
+    data: {
+      appStartCommand: `echo ${copyAppUrl.slice(0, -1)}`,
+      copiesRunApp: true,
+      copyTeardownCommand: 'echo torn-down-$TENDB_COPY_ID-$TENDB_COPY_NAME',
+    },
+  });
+  expect(commands.ok()).toBe(true);
   await open(page, 'Settings');
   await chooseScope(page, 'This Project');
   // The copy's gate waits for the release file, so the copy stands (its card and drawer offer a preview) until
@@ -906,22 +926,6 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await separateCopies.focus();
   await separateCopies.press('Space');
   await expect(separateCopies).toBeChecked();
-  await page
-    .getByRole('textbox', { name: 'Teardown Command' })
-    .fill('echo torn-down-$TENDB_COPY_ID-$TENDB_COPY_NAME');
-  // The copy's own app is a stand-in server on this machine; its command prints the address it answers at. The
-  // project has no app address, so no picture asks for it: only the card's Open Preview does.
-  const copyApp = createServer((_request, response) => {
-    response.end('the copy app');
-  });
-  await new Promise<void>((done) => copyApp.listen(0, '127.0.0.1', done));
-  const copyAppAddress = copyApp.address();
-  if (copyAppAddress === null || typeof copyAppAddress === 'string')
-    throw new Error('the copy app has no port');
-  const copyAppUrl = `http://127.0.0.1:${String(copyAppAddress.port)}/`;
-  await page
-    .getByRole('textbox', { name: 'Copy App Command' })
-    .fill(`echo ${copyAppUrl.slice(0, -1)}`);
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Saved', { exact: true })).toBeVisible();
   // Move Open Tasks offers what the saved default would do, and moves it on confirm.
@@ -946,7 +950,7 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await copySheet.getByRole('button', { name: 'Start 1 task' }).click();
   await expect(copySheet).toBeHidden();
 
-  // While its copy stands the card offers the copy's own app: Start Preview runs the project's copy app command
+  // While its copy stands the card offers the copy's own app: Start Preview runs the project's start command
   // and opens the address it prints in a new tab, and once the app answers the card says Open Preview.
   const startPreview = page.getByRole('button', { name: 'Start Preview' });
   await expect(startPreview).toBeVisible({ timeout: 60_000 });

@@ -34,10 +34,6 @@ import { HiddenFieldAlert } from './hidden-field-alert';
 import { SettingRow, SettingsCard } from './setting-row';
 import { whereTasksWorkText } from './where-tasks-work-text';
 
-/** The contract a copy app command keeps, said where the builder sets it. */
-const COPY_APP_HELP =
-  "Starts the copy's own app if it is not running, and prints its address last: an http origin on this Mac, such as http://localhost:9100, never the project's App Address. It runs in the copy's folder under the gate's sandbox with TENDB_COPY_NAME set to the copy's readable name and TENDB_COPY_ID to its 12-character id, and PORT and TENDB_APP_URL set to a port 10db picks for the copy, which it may serve on. It must be safe to repeat. Name what it starts (compose projects, databases, volumes) with TENDB_COPY_NAME, and use TENDB_COPY_ID where you need a fixed hex token. With it, pictures of a copy's work are taken in the copy's app before it lands, and the dev login runs there with both and TENDB_APP_URL set, so it signs in to the copy's database. Blank, the pictures are taken in the shared app once the copy lands. Stop the copy's app in the Teardown Command.";
-
 const landingChoice = (value: string): ProjectLanding =>
   value === ProjectLanding.Hold
     ? ProjectLanding.Hold
@@ -77,8 +73,6 @@ export function ProjectGeneralForm({
     'worktreeSeed',
     'isolate',
     'localCopies',
-    'copyTeardownCommand',
-    'copyAppCommand',
   ]);
   const { values, errors, set } = fields;
   const { ref: gateRef } = useFocusTarget<HTMLDivElement>('gate-command');
@@ -87,7 +81,6 @@ export function ProjectGeneralForm({
   const showPrFields =
     pullRequests || errors.baseBranch !== undefined || errors.prTitlePrefix !== undefined;
 
-  const showCopyFields = values.delivery === Delivery.Local;
   const workspaceMode = shownWorkspaceMode(values);
   const showCopyBase = !pullRequests && workspaceMode === WorkspaceMode.Worktree;
   // Under Commit Directly a copy lands only after the gate runs, so copies need one.
@@ -227,40 +220,6 @@ export function ProjectGeneralForm({
             }}
           />
         </SettingRow>
-        {/* A pull-request worktree is a separate copy too, torn down when its batch finishes. */}
-        {pullRequests || (showCopyFields && values.localCopies) ? (
-          <SettingRow
-            label="Teardown Command"
-            description="Runs when a copy is retired; it drops the copy's databases."
-            help="Run in a fresh checkout of the commit the copy was cut from, with TENDB_COPY_NAME set to the copy's readable name and TENDB_COPY_ID to its id. Remove what was started under either. It must be safe to run twice."
-          >
-            <TextInput
-              aria-label="Teardown Command"
-              styles={MONO_INPUT}
-              value={values.copyTeardownCommand}
-              onChange={(e) => {
-                set({ copyTeardownCommand: e.currentTarget.value });
-              }}
-            />
-          </SettingRow>
-        ) : null}
-        {showCopyFields && (values.localCopies || values.copyAppCommand.trim() !== '') ? (
-          <SettingRow
-            label="Copy App Command"
-            description="Prints a copy's own app address, so its pictures are taken before it lands."
-            help={COPY_APP_HELP}
-          >
-            <TextInput
-              aria-label="Copy App Command"
-              styles={MONO_INPUT}
-              value={values.copyAppCommand}
-              placeholder="Blank: pictures are taken after the copy lands"
-              onChange={(e) => {
-                set({ copyAppCommand: e.currentTarget.value });
-              }}
-            />
-          </SettingRow>
-        ) : null}
         {showPrFields || showCopyBase ? (
           <SettingRow
             label="Base Branch"

@@ -230,6 +230,7 @@ import type {
   PersonDto,
   PersonInput,
   PickerProposalDto,
+  ProjectCommandsDto,
   ProjectDto,
   ProjectId,
   ProjectInput,
@@ -808,6 +809,12 @@ export interface ApiServices extends PlanRecordServices {
   picturesStatus(projectId: ProjectId): PicturesStatusDto;
   /** Settings › App Preview's Check Sign-in: runs the dev login and loads the app's first routed page. */
   checkSignIn(projectId: ProjectId): Promise<SignInCheckDto>;
+  /** Settings › App Preview: each app command's last run, and the test under way. */
+  projectCommands(projectId: ProjectId): ProjectCommandsDto;
+  /** The picture of the signed-in page the last sign-in took; NotFoundError when there is none. */
+  projectCommandsShot(projectId: ProjectId): Uint8Array<ArrayBuffer>;
+  /** Test in a Copy: starts the run and returns at once. */
+  testProjectCommands(projectId: ProjectId): void;
   /** Pick on Page spec §2: the project signed in for its Preview window; never a credential. */
   previewSignIn(projectId: ProjectId): Promise<PreviewSignInDto>;
   /** Whether the task's own copy app runs, for Open Preview on its card and drawer; starts nothing. */
