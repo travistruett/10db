@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /** What holds new work back on this Mac. */
 export const AdmissionHoldKind = {
-  /** The load has stayed above twice the cores: new lanes and gates wait. */
+  /** The load has stayed above the cores by a quarter: new lanes and gates wait. */
   Load: 'load',
   /** Free disk is below the floor: new lanes wait. */
   Disk: 'disk',

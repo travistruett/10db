@@ -103,12 +103,15 @@ export interface LoadGuardOptions {
   readonly clearFactor?: number;
 }
 
-export const DEFAULT_SAMPLE_MS = 30_000;
-/** Twice the cores, held for minutes, is a Mac whose tests and gates already queue for the CPU. */
-export const DEFAULT_OVERLOAD_FACTOR = 2;
-export const DEFAULT_SUSTAINED_MS = 5 * 60_000;
+export const DEFAULT_SAMPLE_MS = 15_000;
+/**
+ * A quarter above the cores, held for a minute and a half, is a Mac whose builder already waits on it: the
+ * one-minute load stays there while agents' checks and tests run beside the builder's own apps.
+ */
+export const DEFAULT_OVERLOAD_FACTOR = 1.25;
+export const DEFAULT_SUSTAINED_MS = 90_000;
 /** Lower than the level that starts an overload, so a load hovering at the edge doesn't flap. */
-export const DEFAULT_CLEAR_FACTOR = 1.5;
+export const DEFAULT_CLEAR_FACTOR = 1;
 /**
  * How long a sample waits to learn what is using the CPU. Past it the sample goes on with no names: a
  * read that never ends would otherwise end the sampling, and the hold on new work with it would never lift.
