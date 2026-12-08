@@ -116,6 +116,8 @@ export interface PlanIntake {
   readonly lines: string;
   readonly images: Outgoing['images'];
   readonly blocks: readonly ConversationFileId[];
+  /** The files `lines` gives the path of, so a message that attaches one only names it. */
+  readonly named: ReadonlySet<ConversationFileId>;
   /** Runs in the write that marks the message's pictures sent. */
   sent(ctx: WriteContext): void;
 }
@@ -138,6 +140,8 @@ export interface PlanParts {
   opening(shapeId: ShapeId, conv: ConversationRow, start: ExploreStart): readonly string[];
   /** The plan's rows as they stand, for a fresh session's digest, after the chat's own. */
   digest(shapeId: ShapeId): string;
+  /** The line that gives a session a kept file's path; for a PDF on Codex, the path of its text. */
+  fileLine(file: FileOnDisk, provider: Provider): string;
   /** The lines that go ahead of a turn's message: edits, notes, mis-sized tasks, untold files. */
   intake(
     shapeId: ShapeId,
@@ -176,6 +180,9 @@ export interface PlanParts {
   /** Tells the panel the plan changed, for what no row records (a parked start). */
   announce(shapeId: ShapeId): void;
 }
+
+/** What a file's line is made from. */
+type FileOnDisk = Pick<ShapeFileRow, 'storedPath' | 'name' | 'mediaType'>;
 
 /** What goes ahead of a turn's message: the builder's edits since the last turn and the files dropped. */
 interface Intake {
@@ -248,7 +255,7 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
    * A PDF's line. Claude reads the PDF itself, scans included. Codex can't read a PDF, so it gets the
    * PDF's text, or a note when 10db found none (a scan).
    */
-  const pdfLine = (file: ShapeFileRow, provider: Provider): string => {
+  const pdfLine = (file: FileOnDisk, provider: Provider): string => {
     if (HARNESS_TRAITS[provider].readsRawPdf) return `[file] ${file.storedPath} (${file.name})`;
     const textPath = pdfTextPath(file.storedPath);
     if (existsSync(textPath))
@@ -455,8 +462,19 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
 
     digest: (shapeId) => buildDigest(state.db, shapeId),
 
+    fileLine: (file, provider) =>
+      file.mediaType === ShapeFileKind.Pdf
+        ? pdfLine(file, provider)
+        : `[file] ${file.storedPath} (${file.name})`,
+
     intake(shapeId, conv, item, session) {
-      const none: PlanIntake = { lines: '', images: [], blocks: [], sent: () => undefined };
+      const none: PlanIntake = {
+        lines: '',
+        images: [],
+        blocks: [],
+        named: new Set(),
+        sent: () => undefined,
+      };
       // What gathered for the next turn goes with the first starter waiting; one pushed again, or a
       // later one of the same push, carries only itself.
       if (listQueuedTurnStarters(state.db, conv.id)[0]?.id !== item.id) return none;
@@ -492,6 +510,7 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
         lines,
         images,
         blocks: ids,
+        named: new Set(shown.map((file) => file.id)),
         sent(ctx) {
           // Marked told in the write that marks the starter pushed, so a restart neither loses nor
           // repeats what it carried.
