@@ -8,6 +8,7 @@ import {
   workstreamChanges,
 } from '../delivery';
 import { execFileSync } from 'node:child_process';
+import { eq } from 'drizzle-orm';
 import {
   cpSync,
   existsSync,
@@ -100,6 +101,7 @@ import {
   listTasks,
   setTaskStatus,
   listInbox,
+  insertPass,
   listSessions,
   listSkipsForWorkstream,
   listTaskThread,
@@ -7189,6 +7191,62 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
           // its command starts.
           const once = [`batch gate ${batch.id}`, 'gate asked', `base ${batch.id}`, 'gate spawned'];
           expect(order).toEqual([...once, ...once]);
+        } finally {
+          restore();
+        }
+      });
+
+      // Value: protects=a copy-setup lane's copy stays at the pass's start commit, which its teardown is pinned to;
+      // fails_when=a setup lane's launch or gate brings the base into the copy;
+      // why_new=escaped bug: a setup lane merged origin into a pass copy, so its pinned
+      // teardown failed on Discard; no_claim=the real git merge is not run.
+      it('brings no base into the copy of a copy-setup lane, at its launch or before its gate', async () => {
+        const order: string[] = [];
+        const restore = watchGates(order);
+        try {
+          const book: FakeScriptBook = { Setup: [[turn]] };
+          engine = await createTestEngine(
+            book,
+            { workspaceMode: 'worktree', delivery: 'pull_request', prTitlePrefix: 'feat(app)' },
+            {
+              gate: recordingGate,
+              baseUpdates: {
+                ...recordingBaseUpdates({ kind: 'up_to_date', note: null }, order),
+                atLaunch: (batchId) => {
+                  order.push(`launch ${batchId}`);
+                  return Promise.resolve({ kind: 'up_to_date', note: null });
+                },
+              },
+            },
+          );
+          const { pass, batch } = engine.state.write((ctx) =>
+            insertPass(ctx, {
+              id: mintId('Pass'),
+              projectId: engine.project.id,
+              name: 'Polish',
+              pageCap: 4,
+              returnBranch: 'main',
+              startSha: 'a'.repeat(40),
+              copyId: null,
+              copyState: 'gone',
+              teardownCommand: null,
+              teardownSha: null,
+              branch: 'pass/polish',
+              baseBranch: 'main',
+              repo: null,
+              taskIds: [],
+            }),
+          );
+          const setup = engine.addTask('Setup', ['api'], [], undefined, batch.id);
+          engine.store.db
+            .update(schema.tasks)
+            .set({ copySetupPassId: pass.id })
+            .where(eq(schema.tasks.id, setup.task.id))
+            .run();
+          engine.launch(setup.workstream.id);
+          await engine.runner.idle();
+          expect(listSessions(engine.store.db, setup.workstream.id)).toHaveLength(1);
+          expect(order.filter((entry) => /^(launch|base) /.test(entry))).toEqual([]);
         } finally {
           restore();
         }

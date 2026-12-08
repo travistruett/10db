@@ -5,6 +5,7 @@ import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   Answerer,
+  TaskStatus,
   mintId,
   type NextAction,
   type ProjectDto,
@@ -12,7 +13,9 @@ import {
   type WorkstreamStep,
 } from '@10db/contracts';
 import {
+  acquireClaims,
   acquireLease,
+  activeClaims,
   insertBatch,
   insertTask,
   insertToolOp,
@@ -32,6 +35,7 @@ import {
   markSessionStarted,
   patchWorkstream,
   seedProject,
+  setTaskStatus,
   transitionWorkstream,
   updateInboxItem,
   type Store,
@@ -1019,5 +1023,47 @@ describe('recoverOnStartup for a workstream waiting for the builder to approve i
       kind: 'plan_approval',
       inboxId: live[0]?.id,
     });
+  });
+});
+
+// Value: protects=a cancelled lane stays cancelled through a restart and gives up its claims;
+// fails_when=recovery requeues a run whose task is Cancelled; why_new=escaped bug: a cancelled
+// copy-setup lane came back after a restart and kept its claims; no_claim=lane-branch take-out.
+describe('a lane whose task is cancelled', () => {
+  it('ends CANCELLED at start-up with its claims and cards released; a lane-branch run keeps its claims', async () => {
+    const plain = inState(['STARTING', 'RUNNING', 'VERIFYING']);
+    const lane = inState(['STARTING', 'RUNNING', 'VERIFYING'], { project: plain.project });
+    const card = state.write((ctx) => {
+      patchWorkstream(ctx, lane.workstream.id, null, { branch: 'main', laneBranch: 'lane/x' });
+      for (const [ws, name] of [
+        [plain, 'api'],
+        [lane, 'web'],
+      ] as const)
+        acquireClaims(ctx, {
+          projectId: ws.project.id,
+          workstreamId: ws.workstream.id,
+          requests: [{ kind: 'area', name }],
+          leaseExpiresAt: ctx.now,
+        });
+      setTaskStatus(ctx, plain.task.id, TaskStatus.Cancelled);
+      setTaskStatus(ctx, lane.task.id, TaskStatus.Cancelled);
+      return raiseBuilderCheck(ctx, {
+        workstreamId: plain.workstream.id,
+        projectId: plain.project.id,
+        taskTitle: plain.task.title,
+        evalLines: [],
+        baseHead: 'a'.repeat(40),
+        head: 'b'.repeat(40),
+        commits: ['b'.repeat(40)],
+      });
+    });
+
+    await recover();
+
+    expect(getWorkstream(state.db, plain.workstream.id).state).toBe('CANCELLED');
+    expect(activeClaims(state.db, plain.workstream.id)).toHaveLength(0);
+    expect(listInbox(state.db).find((i) => i.id === card.id)?.state).toBe('CANCELLED');
+    expect(getWorkstream(state.db, lane.workstream.id).state).toBe('CANCELLED');
+    expect(activeClaims(state.db, lane.workstream.id)).toHaveLength(1);
   });
 });

@@ -313,6 +313,7 @@ import {
   type BandLines,
   type BandStep,
 } from './band';
+import { cancelWorkstreamIn, withdrawWaitCards } from './cancel-write';
 import { isReorientAct, linesNewlyCrossed } from './handoff-measures';
 import {
   ceilingLimit,
@@ -467,7 +468,6 @@ import {
   OutOfMovesKind,
   outOfMovesFields,
   withdrawFailedCard,
-  withdrawPrerequisiteCards,
   type GateCrashes,
   type InboxService,
   type WaitObserver,
@@ -1974,28 +1974,9 @@ export function createRunner(opts: RunnerOptions): Runner {
     return getWorkstreamRow(db, id);
   }
 
-  /** Closes the cards saying the run's task waits on its prerequisites, in the caller's write. */
-  function withdrawWaitCards(ctx: WriteContext, id: WorkstreamId): void {
-    const row = getWorkstreamRow(ctx.tx, id);
-    withdrawPrerequisiteCards(ctx, {
-      projectId: row.projectId,
-      taskId: row.taskId,
-      prerequisiteIds: getTask(ctx.tx, row.taskId).dependsOn,
-    });
-  }
-
   function cancelNow(id: WorkstreamId, fence: number | null): void {
     opts.state.write((ctx) => {
-      transitionWorkstream(ctx, id, {
-        to: S.Cancelled,
-        fence,
-        patch: { currentSessionId: null },
-        reason: 'cancelled by the builder',
-      });
-      // A lane run's claims cover its files in Your folder: the scheduler's park puts them out, then releases.
-      if (laneBranchOf(getWorkstreamRow(ctx.tx, id)) === null) releaseClaims(ctx, id);
-      clearLease(ctx, id);
-      withdrawWaitCards(ctx, id);
+      cancelWorkstreamIn(ctx, id, fence, 'cancelled by the builder');
     });
     opts.inbox.cancelForWorkstream(id);
   }
@@ -7222,6 +7203,8 @@ export function createRunner(opts: RunnerOptions): Runner {
     const row = getWorkstreamRow(db, id);
     const batchId = row.batchId;
     if (batchId === null || currentStep(row).role !== StepRole.Implement) return false;
+    // A setup lane's copy takes no base (see `baseFirst`).
+    if (copySetupPassOf(db, row.taskId) !== null) return false;
     if (stopRequested(ctl) !== null) return false;
     const abort = new AbortController();
     ctl.gateAbort = abort;
@@ -7902,7 +7885,8 @@ export function createRunner(opts: RunnerOptions): Runner {
         // Read once the gate holds its turn and slot: a base that moved while it waited is the one it stands on.
         baseTipBefore =
           gateLane === null ? null : await opts.git.branchTip(checkout, gateLane.base);
-        if (batchId === null) return true;
+        // A setup lane's copy stays at the pass's start commit, which its teardown is pinned to.
+        if (batchId === null || copySetupPassOf(db, row.taskId) !== null) return true;
         // A task's gate has a session to send when the base's conflicts need one.
         const update = await opts.baseUpdates.beforeGate(batchId, gateAbort.signal, {
           inSession: true,
@@ -8838,6 +8822,9 @@ export function createRunner(opts: RunnerOptions): Runner {
   async function baseFirst(id: WorkstreamId, ctl: Control): Promise<boolean> {
     const row = getWorkstreamRow(db, id);
     if (row.batchId === null) return false;
+    // A setup session commits nothing and its copy stays at the pass's start commit, which the copy's
+    // teardown is pinned to; merging the base in would move the copy off it.
+    if (copySetupPassOf(db, row.taskId) !== null) return false;
     const waited = waitedOnPrerequisite(id);
     if (row.baseHead !== null && !waited) return false;
     if (row.nextAction.kind === 'verify' || row.state === S.Verifying) return false;
@@ -9371,7 +9358,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     async stop(id, reason) {
       const ctl = active.get(id);
       if (!ctl) return;
-      ctl.stopReason = reason;
+      if (ctl.stopReason !== 'cancelled') ctl.stopReason = reason;
       // A pause only stops sessions; a running gate doesn't use the provider, so let it finish.
       if (reason !== 'paused') {
         ctl.gateAbort?.abort();
@@ -9642,7 +9629,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         return;
       }
       ctl.builderStop = true;
-      ctl.stopReason = 'closed';
+      if (ctl.stopReason !== 'cancelled') ctl.stopReason = 'closed';
       ctl.holdAbort?.abort();
       ctl.endWaits?.();
       await ctl.handle?.stop();
