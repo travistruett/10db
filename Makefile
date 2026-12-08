@@ -18,11 +18,11 @@ check:
 
 ## check-changed: format, lint and type check (`vp check`), tests and drift of the packages the diff touches and their dependents; 10db runs it after each implement step, and a lane's gate command before the push. A contributor runs it before a push; CI is the gate.
 check-changed:
-	@node scripts/check-changed.mjs
+	@bash scripts/heavy-slot.sh node scripts/check-changed.mjs
 
 ## precheck: format of the changed files, one `vp check` (lint and type check, whole repo), drift of the changed packages, knip, and tests/repo for a change outside the packages or to a file they read; no other tests, Rust checks or e2e, never the gate. Over every package where it cannot place a file.
 precheck:
-	@node scripts/check-changed.mjs --precheck
+	@bash scripts/heavy-slot.sh node scripts/check-changed.mjs --precheck
 
 ## rust-check: fmt, clippy (pedantic, warnings are errors) and tests for the Tauri shell.
 rust-check:

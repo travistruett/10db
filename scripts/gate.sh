@@ -10,6 +10,11 @@
 # reported as skipped. Each failing step gets a line naming the command that reruns it and its log
 # ("FAILED lint: pnpm lint (log .gate/lint.log)"), which 10db's fix brief reads; with CI set, each
 # failing step's last 150 log lines come before those lines. The summary line is always last.
+# The gate is a heavy run: scripts/heavy-slot.sh runs it at low priority and one at a time on the Mac.
+# It takes no slot in CI or a sandbox, and sets HEAVY_SLOT_HELD so this re-run does not ask again.
+if [[ -z "${HEAVY_SLOT_HELD:-}" ]]; then
+  exec bash "$(dirname "$0")/heavy-slot.sh" bash "$0" "$@"
+fi
 set -uo pipefail
 cd "$(dirname "$0")/.."
 # Logs from an earlier run would otherwise sit beside this run's, and a skipped step leaves none.

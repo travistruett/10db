@@ -16,7 +16,7 @@ for ref in '@{upstream}' origin/main main; do
   fi
 done
 
-pnpm -s exec vp run check
+pnpm -s exec vp check --no-fmt --deny-warnings
 # --passWithNoTests is defensive: vitest exits 0 when --changed finds nothing, but a future
 # version should not turn a change with no affected tests into a failed push.
 pnpm -s exec vitest run --changed "$base" --passWithNoTests
