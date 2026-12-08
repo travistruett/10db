@@ -190,6 +190,7 @@ import {
   type AutoCeiling,
   signInOpensFor,
   type McpSignIns,
+  reconcileRefusedPairs,
 } from '../accounts';
 import { authoringPrompts, OVERRIDE_WINDOW_DAYS } from '../assumptions';
 import type { Clock } from '../clock';
@@ -1637,6 +1638,8 @@ export function createServices(deps: {
         deps.state.write((ctx) => {
           dropPendingPageLabels(ctx, id);
         });
+      // A fix in Settings closes the card of a harness choice the table refuses, without a restart.
+      reconcileRefusedPairs(deps.state, saved, deps.log);
       // The lane pull runs after a tick, so Auto-start turned on or given more room starts at once.
       if (saved.autoStart && (patch.autoStart !== undefined || patch.autoStartPerDay !== undefined))
         deps.scheduler.requestTick();

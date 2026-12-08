@@ -1,6 +1,13 @@
-import { HARNESS_LABEL, harnessRule, harnessesOf, type ProjectDto } from '@10db/contracts';
+import {
+  HARNESS_LABEL,
+  harnessRule,
+  harnessesOf,
+  type AccountDto,
+  type ProjectDto,
+} from '@10db/contracts';
 import { listAccounts, listActiveProjects } from '@10db/db';
 import type { StateStore } from '../events';
+import type { Logger } from '../log';
 import { hasRefusedPairCard, raiseRefusedPairCard, withdrawRefusedPairCard } from '../inbox';
 
 /**
@@ -8,11 +15,30 @@ import { hasRefusedPairCard, raiseRefusedPairCard, withdrawRefusedPairCard } fro
  * `harnessRule` refuses, or none once nothing is. A refused choice never stops the project: `projectHarness`
  * runs the account's default harness instead, which the card says. Safe to repeat; the card is keyed by project.
  */
-export function reconcileRefusedPairs(state: StateStore, project: ProjectDto): void {
+export function reconcileRefusedPairs(
+  state: StateStore,
+  project: ProjectDto,
+  log: Pick<Logger, 'warn'>,
+  accounts: readonly AccountDto[] = listAccounts(state.db),
+): void {
+  try {
+    reconcile(state, project, accounts);
+  } catch (error) {
+    // A status card never stops a launch, a save or the daemon's start.
+    log.warn(
+      { projectId: project.id, err: error instanceof Error ? error.message : String(error) },
+      'the refused harness choices of a project were not reconciled',
+    );
+  }
+}
+
+function reconcile(state: StateStore, project: ProjectDto, accounts: readonly AccountDto[]): void {
   const lines: string[] = [];
-  for (const account of listAccounts(state.db)) {
+  // Only the main and backup accounts: the Harness section edits no other entry, so none is raised for.
+  const named = new Set([project.accountId, project.fallbackAccountId]);
+  for (const account of accounts) {
     const harness = project.harnesses[account.id];
-    if (harness === undefined || account.archived) continue;
+    if (harness === undefined || !named.has(account.id)) continue;
     const rule = harnessRule(account.kind, harness);
     if (rule.allowed) continue;
     const instead = harnessesOf(account.kind)[0];
@@ -29,6 +55,8 @@ export function reconcileRefusedPairs(state: StateStore, project: ProjectDto): v
 }
 
 /** `reconcileRefusedPairs` for every active project: the daemon's start, which covers a project that only chats or reports. */
-export function reconcileAllRefusedPairs(state: StateStore): void {
-  for (const project of listActiveProjects(state.db)) reconcileRefusedPairs(state, project);
+export function reconcileAllRefusedPairs(state: StateStore, log: Pick<Logger, 'warn'>): void {
+  const accounts = listAccounts(state.db);
+  for (const project of listActiveProjects(state.db))
+    reconcileRefusedPairs(state, project, log, accounts);
 }

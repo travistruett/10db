@@ -1620,7 +1620,6 @@ const NO_VERDICT_ENDINGS_ALLOWED = 2;
 /** The most files of a fix's commits a later review round is told of. */
 const MAX_FIX_FILES = 200;
 
-/** Reads the stop reason afresh: a stop can land at any await, which narrowing cannot see. */
 /** The pair a lane's next session runs on: the project's account and the harness the project runs on it. */
 function lanePairOf(
   db: DbReader,
@@ -1632,6 +1631,7 @@ function lanePairOf(
   };
 }
 
+/** Reads the stop reason afresh: a stop can land at any await, which narrowing cannot see. */
 function stopRequested(ctl: { readonly stopReason: StopReason | null }): StopReason | null {
   return ctl.stopReason;
 }
@@ -1843,18 +1843,18 @@ export function createRunner(opts: RunnerOptions): Runner {
     return withUndelivered(next, untakenMessage(reader, id));
   }
 
-  /**
-   * A conversation lives in the config directory of the account its session ran on, under the harness that
-   * ran it, so once the project has moved to another account or harness the lane can't resume it: its next
-   * action becomes a fresh start on the project's pair (accounts spec §6). The new action is saved with the session row, so a lane
-   * that never launches there still resumes if the project moves back.
-   */
   /** Whether the project's pair is no longer the one the lane read for its session. */
   function pairMoved(ctl: Control, projectId: ProjectId): boolean {
     const now = lanePairOf(db, getProject(db, projectId));
     return now.accountId !== ctl.accountId || now.harness !== ctl.harness;
   }
 
+  /**
+   * A conversation lives in the config directory of the account its session ran on, under the harness that
+   * ran it, so once the project has moved to another account or harness the lane can't resume it: its next
+   * action becomes a fresh start on the project's pair (accounts spec §6). The new action is saved with the
+   * session row, so a lane that never launches there still resumes if the project moves back.
+   */
   function actionOnAnotherAccount(
     id: WorkstreamId,
     ctl: Control,
@@ -1916,7 +1916,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         : 'acceptance check';
     const cause =
       moved !== null
-        ? 'it ran on another account'
+        ? 'it ran on another account or harness'
         : drifted !== null
           ? 'the account no longer offers the model it ran on'
           : 'it crashed';
@@ -4845,8 +4845,8 @@ export function createRunner(opts: RunnerOptions): Runner {
     }
     // A turn this session opens folds the builder's hand edits first, as a message into a warm
     // session does; a turn already open folds nothing, since an edit then is kept with the turn.
-    // It runs after every refusal of the launch, so the fold's note goes with the session it was
-    // made for: a later launch would find nothing left to fold.
+    // A restart after the fold (the project moved) finds nothing left to fold, so the note is kept
+    // on the lane until a session carries it.
     const folded = pass && !openPassTurn(db, task.id) ? await foldForTurn(id) : null;
     const handNote =
       ctl.foldedNote === null || folded === null
@@ -5159,7 +5159,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (fresh) {
         opts.logger.info(
           { workstreamId: id, to: ctl.accountId },
-          'the project moved accounts; the lane starts a fresh session',
+          'the project moved to another account or harness; the lane starts a fresh session',
         );
       }
     } catch (error) {
@@ -9124,7 +9124,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (active.has(id)) return;
       const workstream = getWorkstreamRow(db, id);
       // A stored harness choice a later release refuses runs on the account's default; the card says so.
-      reconcileRefusedPairs(opts.state, getProject(db, workstream.projectId));
+      reconcileRefusedPairs(opts.state, getProject(db, workstream.projectId), opts.logger);
       const ctl: Control = {
         fence,
         projectId: workstream.projectId,

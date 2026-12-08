@@ -3321,7 +3321,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   });
   // A stored harness choice a later release refuses runs on the account's default; each project's card says
   // so, whether it runs lanes or only chats, runs Radar or reports.
-  reconcileAllRefusedPairs(state);
+  reconcileAllRefusedPairs(state, logger);
   // An ended unattended run lists what it skipped while nobody watched, once; the sweep raises the
   // item of a run that ended before a crash, or that recovery just failed.
   const skippedDeps = { state, git, log: logger.child({ component: 'skipped' }) };

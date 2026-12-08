@@ -100,7 +100,7 @@ function withHarnesses(
     readonly accountId: AccountId | null;
     readonly harness: Provider | undefined;
   }[],
-): ProjectHarnesses {
+): Record<string, unknown> {
   const next: Record<string, unknown> = { ...current };
   const set = new Map<AccountId, Provider>();
   for (const { accountId, harness } of pairs) {
@@ -114,8 +114,7 @@ function withHarnesses(
     if (!rule.allowed) throw new InvalidError(rule.why);
     next[accountId] = harness;
   }
-  // The column holds JSON; entries this release can't read are carried through as stored, not validated.
-  return next as ProjectHarnesses;
+  return next;
 }
 
 export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDto {
@@ -134,10 +133,12 @@ export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDt
   const { accountId: named, harness, fallbackHarness, ...rest } = config;
   const accountId = accountFor(ctx, named);
   checkFallback(ctx, accountId, rest.fallbackAccountId);
-  const harnesses = withHarnesses(ctx, {}, [
-    { accountId, harness },
-    { accountId: rest.fallbackAccountId, harness: fallbackHarness },
-  ]);
+  const harnesses = ProjectHarnesses.parse(
+    withHarnesses(ctx, {}, [
+      { accountId, harness },
+      { accountId: rest.fallbackAccountId, harness: fallbackHarness },
+    ]),
+  );
   const row: ProjectDto = {
     id: mintId('Project'),
     ...rest,

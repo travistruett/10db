@@ -20,6 +20,13 @@ export function raiseRefusedPairCard(
     readonly lines: readonly string[];
   },
 ): void {
+  const body = [
+    ...input.lines,
+    'Nothing is held: each runs on its account’s default harness until you pick another in Settings › This Project.',
+  ].join('\n\n');
+  const open = findOpenByFoldKey(ctx.tx, input.projectId, refusedPairCardKey(input.projectId));
+  // An open card that already says this is left alone: a launch repeats the call.
+  if (open?.body === body) return;
   flagCard(ctx, {
     projectId: input.projectId,
     workstreamId: null,
@@ -31,10 +38,7 @@ export function raiseRefusedPairCard(
     },
     decision: decidedByRule(),
     title: `${input.projectName} has a harness choice its account no longer allows`,
-    body: [
-      ...input.lines,
-      'Nothing is held: each runs on its account’s default harness until you pick another in Settings › This Project.',
-    ].join('\n\n'),
+    body,
     foldKey: refusedPairCardKey(input.projectId),
     refresh: true,
   });

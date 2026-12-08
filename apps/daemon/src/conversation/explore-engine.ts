@@ -444,8 +444,12 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     turns.handBack(rt);
     rt.inTurn = false;
     await stops.stopSession(rt, session, 'the project runs on another account or harness');
+    // A seal, an archive or a Stop landed while the handle ended: no fresh session starts after it.
+    if (rt.state !== S.Running || rt.retired) return;
     setState(rt, S.IdleCold);
-    reduce(rt, { type: 'builder_message' });
+    // Under a hold the queue waits, parked, for the release.
+    if (holding(rt)) park(rt);
+    else reduce(rt, { type: 'builder_message' });
   };
 
   const apply = async (rt: Runtime, effect: ExploreEffect, taken: Taken): Promise<void> => {
