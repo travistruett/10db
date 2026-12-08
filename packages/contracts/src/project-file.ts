@@ -1,0 +1,112 @@
+import { z } from 'zod';
+import { PROJECT_COMMAND_MAX_CHARS } from './app-commands';
+import { AppUrl } from './app-url';
+import { COPY_ID_VARIABLE } from './local-copy';
+
+// A project's committed `10db.json` names the commands for its app, its sign-in and its copies. What it
+// names wins over the same command in Settings; what it leaves out comes from Settings.
+
+export const PROJECT_FILE_NAME = '10db.json';
+export const PROJECT_FILE_MAX_BYTES = 64 * 1024;
+
+const PORT_PLACEHOLDER = '${PORT}';
+const COPY_ID_PLACEHOLDER = `\${${COPY_ID_VARIABLE}}`;
+
+/** An app action's `url` with a copy's own port and id written in. */
+export function fillProjectFileUrl(
+  url: string,
+  copy: { readonly port: number; readonly copyId: string },
+): string {
+  return url
+    .replaceAll(PORT_PLACEHOLDER, String(copy.port))
+    .replaceAll(COPY_ID_PLACEHOLDER, copy.copyId);
+}
+
+/** Where a copy's app answers: an address that differs per copy, so no two copies share one. */
+const CopyUrl = z
+  .string()
+  .refine(
+    (url) => url.includes(PORT_PLACEHOLDER) || url.includes(COPY_ID_PLACEHOLDER),
+    `A url names ${PORT_PLACEHOLDER} or ${COPY_ID_PLACEHOLDER}, so each copy has its own address`,
+  )
+  .refine(
+    (url) =>
+      AppUrl.safeParse(fillProjectFileUrl(url, { port: 40_000, copyId: '0123456789ab' })).success,
+    `A url is an address on this Mac with no path, such as http://localhost:${PORT_PLACEHOLDER}`,
+  );
+
+const action = {
+  name: z.string().trim().min(1).max(80),
+  command: z
+    .string()
+    .max(PROJECT_COMMAND_MAX_CHARS)
+    .refine((command) => command.trim() !== '', 'The command is blank'),
+};
+
+export const ProjectFileActions = z.strictObject({
+  setup: z.strictObject({ ...action, holdAgent: z.boolean().default(false) }).optional(),
+  app: z.strictObject({ ...action, url: CopyUrl.optional() }).optional(),
+  signIn: z.strictObject(action).optional(),
+  teardown: z.strictObject(action).optional(),
+});
+export type ProjectFileActions = z.infer<typeof ProjectFileActions>;
+
+const ProjectFile = z.strictObject({ actions: ProjectFileActions });
+
+/** The committed file as last read: its actions, or why none of it can be used. */
+export const ProjectFileSnapshot = z.object({
+  actions: ProjectFileActions,
+  /** A sentence saying why the file is not used; null when it is. */
+  problem: z.string().nullable(),
+});
+export type ProjectFileSnapshot = z.infer<typeof ProjectFileSnapshot>;
+
+/** A snapshot of a file 10db cannot use: Settings stays in charge of every action. */
+export function unusableProjectFile(problem: string): ProjectFileSnapshot {
+  return { actions: {}, problem };
+}
+
+export function parseProjectFile(text: string): ProjectFileSnapshot {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return unusableProjectFile('It is not valid JSON.');
+  }
+  const parsed = ProjectFile.safeParse(json);
+  if (parsed.success) return { actions: parsed.data.actions, problem: null };
+  const issue = parsed.error.issues[0];
+  const at = issue === undefined || issue.path.length === 0 ? 'the top' : issue.path.join('.');
+  return unusableProjectFile(`At ${at}: ${issue?.message ?? 'it is not what 10db reads'}.`);
+}
+
+/** A project's app commands and whether its copies run the app. */
+export const AppCommandSettings = z.object({
+  appStartCommand: z.string().nullable(),
+  devLoginCommand: z.string().nullable(),
+  copyTeardownCommand: z.string().nullable(),
+  copiesRunApp: z.boolean(),
+});
+export type AppCommandSettings = z.infer<typeof AppCommandSettings>;
+
+/**
+ * What a project runs: each command the file names, else the one in Settings. A file that names the app
+ * turns copies running it on, provided there is a teardown for what a copy starts.
+ */
+export function overlayProjectFile(
+  stored: AppCommandSettings,
+  snapshot: ProjectFileSnapshot,
+): AppCommandSettings {
+  const { app, signIn, teardown } = snapshot.actions;
+  const copyTeardownCommand = teardown?.command ?? stored.copyTeardownCommand;
+  return {
+    appStartCommand: app?.command ?? stored.appStartCommand,
+    devLoginCommand: signIn?.command ?? stored.devLoginCommand,
+    copyTeardownCommand,
+    copiesRunApp: stored.copiesRunApp || (app !== undefined && copyTeardownCommand !== null),
+  };
+}
+
+/** A project's `10db.json` beside what Settings itself holds, which the file does not change. */
+export const ProjectRepoFileDto = ProjectFileSnapshot.extend({ settings: AppCommandSettings });
+export type ProjectRepoFileDto = z.infer<typeof ProjectRepoFileDto>;

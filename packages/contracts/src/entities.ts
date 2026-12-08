@@ -7,6 +7,9 @@ import { StoredEvalCoverageDetail } from './eval-coverage';
 import { ProjectHarnesses } from './harnesses';
 import { USAGE_HANDOFF_AT, USAGE_HANDOFF_MAX, USAGE_HANDOFF_MIN } from './accounts';
 import { AllowedCommands } from './allowed-commands';
+import { PROJECT_COMMAND_MAX_CHARS } from './app-commands';
+import { AppUrl } from './app-url';
+import { ProjectRepoFileDto } from './project-file';
 import { AuthoringPrompt, HoldCause } from './assumptions';
 import { CriterionMark } from './criterion-marks';
 import { AUTO_CEILING_DEFAULTS, AUTO_START_PER_DAY_DEFAULT } from './auto-ceiling';
@@ -573,12 +576,12 @@ export const NAME_LANDING_BRANCH = 'Name the branch new tasks land in';
  */
 export const PRECHECK_NEEDS_GATE = 'A pre-check needs a gate command: set a gate command first';
 
+export { PROJECT_COMMAND_MAX_CHARS } from './app-commands';
+export { AppUrl, isLoopbackOrigin } from './app-url';
+
 /** What a project that delivers locally must have before its tasks default to separate copies. */
 export const LOCAL_COPY_DEFAULT_NEEDS =
   'Separate copies as the default need copies turned on and a gate command: set both first';
-
-/** The longest command a project setting holds: a copy's app command may carry a proxy and a dev server. */
-export const PROJECT_COMMAND_MAX_CHARS = 6000;
 
 /**
  * A new project's placement with what it left out filled in: separate copies wherever it can run
@@ -785,37 +788,6 @@ export const ProjectInput = z
 export type ProjectInput = z.input<typeof ProjectInput>;
 export type ProjectConfig = z.output<typeof ProjectInput>;
 
-/** The loopback hosts a project's app address may name: this Mac, never another machine. */
-const LOOPBACK_HOSTS: readonly string[] = ['localhost', '127.0.0.1', '[::1]'];
-
-/**
- * Whether `raw` is exactly an `http` or `https` origin on a loopback host (`localhost`, a name under
- * `.localhost`, `127.0.0.1` or `[::1]`), any port: no path, no query, no credentials, written as the
- * browser writes the origin.
- */
-export function isLoopbackOrigin(raw: string): boolean {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return false;
-  }
-  return (
-    (url.protocol === 'http:' || url.protocol === 'https:') &&
-    url.origin === raw &&
-    (LOOPBACK_HOSTS.includes(url.hostname) || url.hostname.endsWith('.localhost'))
-  );
-}
-
-/** Where the builder's dev server answers (Workbench spec §10): a loopback origin only. */
-export const AppUrl = z
-  .string()
-  .refine(
-    isLoopbackOrigin,
-    'An app address is an http origin on this Mac, such as http://localhost:8800',
-  );
-export type AppUrl = z.infer<typeof AppUrl>;
-
 /** Names the app address a dev login signs in on: the shared app's, or a separate copy's own. */
 export const APP_URL_VARIABLE = 'TENDB_APP_URL';
 
@@ -963,6 +935,11 @@ export const ProjectDto = z.object({
    * there before the work lands (`copyStartCommand`). False: they wait for the landing.
    */
   copiesRunApp: z.boolean(),
+  /**
+   * What the committed `10db.json` says; absent when there is none. The three commands above and
+   * `copiesRunApp` already have it applied (`overlayProjectFile`).
+   */
+  repoFile: ProjectRepoFileDto.optional(),
   /** Where the builder's dev server answers; null when the project has not said. */
   appUrl: AppUrl.nullable(),
   /** Prints a URL or path on the app's address that signs a browser in; null when the app needs none. */
