@@ -400,6 +400,18 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
     .click();
   const settings = page.getByRole('region', { name: 'Settings' });
   await expect(settings.getByText('Tidied the settings form.')).toBeVisible();
+  // The turn's finished calls fold; opened, the Bash call is a row with its command and its output.
+  await settings.getByRole('button', { name: /^Worked/ }).click();
+  await settings.getByRole('button', { name: /git status --short/ }).click();
+  await expect(settings.getByTestId('command-output')).toHaveText(
+    'nothing to commit, working tree clean',
+  );
+  // A denied call's notice draws its fenced command as a code block, with no backticks on screen.
+  await expect(settings.locator('code', { hasText: /^git push origin main$/ })).toHaveCSS(
+    'display',
+    'block',
+  );
+  await expect(settings.getByText('```')).toHaveCount(0);
   await scan(page, 1280, 'dark', 'pass open, a Ready page');
   await scan(page, 480, 'dark', 'pass open, a Ready page');
   announced.push(...(await recorded(page)).announced);
