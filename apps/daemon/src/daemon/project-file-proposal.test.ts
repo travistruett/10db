@@ -30,6 +30,8 @@ const prCreates = () => h.gh.calls.filter((call) => call.method === 'prCreate');
 
 describe('proposing a 10db.json', () => {
   it("pushes one commit on origin's base adding the file the targets name, and opens one pull request", async () => {
+    // The folder's own commit, not on origin, names a target the base lacks: it is never proposed.
+    h.commit('Makefile', 'dev-up:\n\t./up\n');
     await proposer().propose(h.project, AbortSignal.timeout(30_000));
     const base = h.origin$('rev-parse', 'refs/heads/main');
     expect(h.origin$('rev-parse', 'refs/heads/10db/add-10db-json^')).toBe(base);
@@ -54,6 +56,13 @@ describe('proposing a 10db.json', () => {
     // Proposed once per checkout: a restarted daemon proposes nothing again.
     await proposer().propose(h.project, AbortSignal.timeout(30_000));
     expect(prCreates()).toHaveLength(1);
+    // A checkout that lost its note finds the pull request already open and pushes nothing.
+    const proposed = h.origin$('rev-parse', 'refs/heads/10db/add-10db-json');
+    h.git$('update-ref', '-d', 'refs/10db/project-file-proposed');
+    await proposer().propose(h.project, AbortSignal.timeout(30_000));
+    expect(prCreates()).toHaveLength(1);
+    expect(h.origin$('rev-parse', 'refs/heads/10db/add-10db-json')).toBe(proposed);
+    expect(h.git$('cat-file', '-e', 'refs/10db/project-file-proposed')).toBe('');
   });
 
   it('proposes nothing once the base has a 10db.json', async () => {
