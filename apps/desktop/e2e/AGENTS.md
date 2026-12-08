@@ -52,7 +52,9 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
 
 ## Rules for the specs
 
-- **No skipped flows.** A flow that is slow or flaky in WebKit, on Linux or macOS, is fixed, not skipped or retried.
+- **No skipped flows.** A flow that is slow or flaky in WebKit is fixed at its cause, not skipped or retried. A
+  flow or a kind of run that can't be made reliable at a reasonable cost is removed, in a pull request that says what
+  it guarded and what still covers that.
 - **A flow runs the real thing.** The daemon and app are real; only the Claude adapter is the fake, and only the
   network and the platform's own windows (Keychain, Terminal) are cut off. A spec seeds a database row or calls the
   API only to reach a state a lane would reach, never to stand in for the step under test.
@@ -65,9 +67,9 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   repo per worker. Files, not tests, go to workers in name order (`fullyParallel` is off), so a spec never shares a
   daemon with a spec running at the same time, and no spec may read what another file left. `E2E_WORKERS=1` runs one
   daemon when debugging; `--workers` must not exceed it.
-- **Run time stays about where it was.** CI runs two shards (`GATE_E2E_ARGS: --shard=n/2`). A flow that adds minutes folds into one that exists. The specs also run in WebKit on
-  macOS after each push to main (`.github/workflows/e2e-macos.yml`, two shards, not required on pull requests); a
-  failure there shows in the "Workflows are failing on main" issue.
+- **Run time stays about where it was.** CI runs two shards (`GATE_E2E_ARGS: --shard=n/2`). A flow that adds minutes folds into one that exists. No workflow runs the
+  specs on a macOS runner (`docs/architecture/decisions/2026-12-07-webkit-e2e-no-longer-runs-on-macos-runners.md`):
+  macOS's WebKit is checked by running the e2e step on a Mac (`GATE_STEPS=e2e bash scripts/gate.sh`).
 - **The e2e daemon never reads the whole machine.** `playwright.config.ts` starts it with `TENDB_MONITORS=off`: with
   the real load average, a 3-core macOS runner (or a Mac running other lanes) counts as overloaded five minutes in,
   and every lane, gate and pass started after that waits until the test times out. A spec that tests a monitor sets
