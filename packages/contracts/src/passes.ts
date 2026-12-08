@@ -101,6 +101,13 @@ export type PassCopyStep = (typeof PassCopyStep)[keyof typeof PassCopyStep];
 export const PassCopyDependencies = { Copying: 'copying', Installing: 'installing' } as const;
 export type PassCopyDependencies = (typeof PassCopyDependencies)[keyof typeof PassCopyDependencies];
 
+/** `GET /passes/:passId/copy-log`: the last lines of what the pass's app command prints while it starts, masked. */
+export const PassCopyLogDto = z.object({
+  /** Newline-separated; empty when the pass's copy is not starting an app or nothing was printed yet. */
+  tail: z.string(),
+});
+export type PassCopyLogDto = z.infer<typeof PassCopyLogDto>;
+
 export const PassCopyDto = z.object({
   state: z.enum(PassCopyState),
   /** The step that failed; null unless `state` is `failed`. */

@@ -136,7 +136,7 @@
   copies serve an app sets `copyAppCommand`. `resolveSite` (`pictures.ts`) gives every picture but a before of a
   task whose copy stands (`copyOfTask`, `copy-task.ts`: local or pull-request, not landed or retired, with a
   worktree) the copy's site: `runCopyApp` (`copy-app.ts`) runs the command in the copy's folder through the gate runner with
-  the copy's id, for at most 300 s, its log `copy-app-<ms>.log` kept as the dev login's is, and `copyAppAddress`
+  the copy's id, for at most 20 minutes (a start may rebuild a database template; a run that runs out of time says so with the line it was on, `timedOut`), its log `copy-app-<ms>.log` kept as the dev login's is, and `copyAppAddress`
   takes its last line as a loopback origin off the daemon's port and not the shared address. The command is told
   `PORT` and `TENDB_APP_URL` in every copy (`decisions/2026-12-08-every-copys-app-command-is-told-a-port.md`): a
   pass's is the free port 10db picked, a local or pull-request copy's is read from its id (`copyAppPort`,

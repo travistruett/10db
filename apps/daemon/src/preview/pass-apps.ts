@@ -40,6 +40,7 @@ import {
 import type { GateResult, GateRunner } from '../verify';
 import { composeFilesOf, composeHoldsWeb } from './compose-web';
 import { freePort as anyFreePort } from './free-port';
+import { maskedLogTail } from './log-tail';
 import { openPreviewLedger, type PreviewLedger, type PreviewLedgers } from './preview-ledger';
 import { statusAt as defaultStatusAt } from './probe';
 import { RESTART_WINDOW_MS, RESTARTS_IN_WINDOW, restartsLeft } from './restart-budget';
@@ -104,6 +105,11 @@ export interface PassApps {
   stop(passId: PassId): Promise<void>;
   /** The pass's app address while it answers. */
   address(passId: PassId): AppUrl | null;
+  /**
+   * The last lines its app command has printed so far, masked; empty when no command is running for the pass
+   * or it has printed nothing.
+   */
+  copyLog(passId: PassId): Promise<string>;
 }
 
 /** What the daemon holds: the pass copy's view of the apps, and the shutdown's way to end all of them. */
@@ -192,6 +198,8 @@ interface Entry {
   /** The served command; null for a started app. */
   readonly command: string | null;
   appUrl: AppUrl | null;
+  /** The log the pass's app command is writing now (unmasked: read through `copyLog`); null when none runs. */
+  logPath: string | null;
   /** The command's exits within the budget's window. */
   exits: number[];
   /** True once the app answered healthy; an exit before that is the start's to report. */
@@ -444,6 +452,8 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       settle = resolve;
     });
     const served: Served = { abort, done, ledger };
+    const logPath = join(deps.dataDir, 'preview', `pass-${entry.passId}.log`);
+    entry.logPath = logPath;
     const finish = async (result: GateResult | null): Promise<void> => {
       await ledger?.end();
       if (!abort.signal.aborted) served.exit = { result };
@@ -459,7 +469,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
           sandboxDocker: project.sandboxDocker,
         },
         command,
-        logPath: join(deps.dataDir, 'preview', `pass-${entry.passId}.log`),
+        logPath,
         timeoutMs: NO_TIMEOUT_MS,
         env: deps.signIn.sessionEnv(),
         rules: deps.signIn.rules(project),
@@ -658,6 +668,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       route: firstRoutedPage({ areas: passAreas(passId, project) }),
       command: plan.kind === 'served' ? plan.command : null,
       appUrl: null,
+      logPath: null,
       exits: [],
       healthy: false,
       served: null,
@@ -685,6 +696,9 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         {
           port,
           envFiles: entry.envFiles,
+          onLog: (path: string) => {
+            entry.logPath = path;
+          },
           // Kept only when a ledger can end it.
           ...(ledger === null
             ? {}
@@ -696,6 +710,8 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         },
       );
       if (ran.release !== undefined) kept.release = ran.release;
+      // The run removed its log.
+      entry.logPath = null;
       if (!ran.ok) {
         // Read before the drop, which aborts this start's own signal too.
         const ended = stopped.aborted;
@@ -843,6 +859,10 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     address(passId) {
       const entry = entries.get(passId);
       return entry?.healthy === true ? entry.appUrl : null;
+    },
+    copyLog(passId) {
+      const path = entries.get(passId)?.logPath ?? null;
+      return path === null ? Promise.resolve('') : maskedLogTail(path);
     },
     announceUpdate() {
       for (const [passId, entry] of entries)

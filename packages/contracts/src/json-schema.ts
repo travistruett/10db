@@ -47,6 +47,7 @@ import {
 import {
   PassAbandonedDto,
   PassCheckDetail,
+  PassCopyLogDto,
   PassDto,
   PassOpenedDto,
   PassOpenRequest,
@@ -785,6 +786,7 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'pictures-status-dto': PicturesStatusDto,
   'sign-in-check-dto': SignInCheckDto,
   'pass-dto': PassDto,
+  'pass-copy-log-dto': PassCopyLogDto,
   'pass-view-dto': PassViewDto,
   'pass-turn-dto': PassTurnDto,
   'pass-check-detail': PassCheckDetail,

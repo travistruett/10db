@@ -2271,6 +2271,9 @@ export function createApp(deps: ApiDeps) {
     .get('/projects/:projectId/pass-start', async (c) =>
       c.json(await deps.services.passStart(ProjectId.parse(c.req.param('projectId')))),
     )
+    .get('/passes/:passId/copy-log', async (c) =>
+      c.json(await deps.services.passCopyLog(PassId.parse(c.req.param('passId')))),
+    )
     .get('/passes/:passId/close', async (c) =>
       c.json(await deps.services.passClosePreview(PassId.parse(c.req.param('passId')))),
     )

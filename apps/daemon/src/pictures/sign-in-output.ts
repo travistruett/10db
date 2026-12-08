@@ -48,13 +48,13 @@ export function maskedProse(text: string): string {
   return masked;
 }
 
-/** The last lines of a dev login's output, masked; empty when it printed none. */
-export function loginOutputTail(output: string): string {
+/** The last lines of a dev login's output, masked (the last `lines`, 12 by default); empty when it printed none. */
+export function loginOutputTail(output: string, lines: number = SHOWN_LINES): string {
   return output
     .split(/\r?\n/)
     .map((line) => line.trimEnd())
     .filter((line) => line !== '')
-    .slice(-SHOWN_LINES)
+    .slice(-lines)
     .map(maskLine)
     .join('\n');
 }

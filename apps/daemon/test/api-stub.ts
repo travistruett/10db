@@ -289,6 +289,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     turnActivity: track('turnActivity'),
     openedTurn: track('openedTurn'),
     passClosePreview: track('passClosePreview'),
+    passCopyLog: track('passCopyLog'),
     closePass: track('closePass'),
     continueClose: track('continueClose'),
     signOffPage: track('signOffPage'),

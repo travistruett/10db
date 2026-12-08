@@ -5,7 +5,8 @@ for a stack project whose app can't start in a pass's copy from what 10db infers
 commands once and 10db saves them after checking them itself.
 
 - **The session is a lane of a task 10db makes** (`copySetupTask`, `brief.ts`: its description is the brief, one
-  area, `Light` rigor). The task's row carries `tasks.copy_setup_pass_id` (`insertCopySetupTask`, `packages/db`),
+  area plus the project-scoped hazards that list commands (so its run starts holding their claims and the guard lets
+  its start script run them), `Light` rigor). The task's row carries `tasks.copy_setup_pass_id` (`insertCopySetupTask`, `packages/db`),
   which keeps it off the Board (`listTasks`) and offers its lane the two tools; its workstream is planned in the
   pass's own batch, so it runs in the copy on the project's account, Claude Code or Codex, with that provider's
   judge on each Bash call. Its command env carries `PORT`, `TENDB_APP_URL` (the port 10db picked and wrote to

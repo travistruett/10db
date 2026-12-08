@@ -74,6 +74,11 @@ export interface CopyAppServing {
    * is told their process group's leader so the caller can end them; the caller then owns them.
    */
   readonly onSpawn?: (pid: number) => void;
+  /**
+   * Told the path of the run's output log once it exists, while the command runs; the log is removed when
+   * the run ends. Its content is unmasked: a reader shows only what it masks.
+   */
+  readonly onLog?: (path: string) => void;
 }
 
 /**
@@ -99,6 +104,7 @@ export async function runCopyApp(
   const logPath = join(dir, `copy-app-${String(deps.now())}.log`);
   // Made before the command runs, so the runner's write keeps this mode.
   closeSync(openSync(logPath, 'wx', 0o600));
+  app?.onLog?.(logPath);
   let printed: string;
   let release: (() => Promise<void>) | undefined;
   try {
