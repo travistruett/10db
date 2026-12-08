@@ -235,8 +235,8 @@ export function CopyProgress(props: CopyProgressProps) {
 }
 
 /**
- * What the copy's setup action or app command prints while the copy starts, masked by the daemon; read
- * only while it is open.
+ * What the copy's setup action or app command prints while the copy starts, or the setup agent's steps while
+ * it works and nothing prints, masked by the daemon; read only while it is open.
  */
 function LiveLog({ pass }: { readonly pass: PassDto }) {
   const [open, setOpen] = useState(false);
@@ -260,7 +260,7 @@ function LiveLog({ pass }: { readonly pass: PassDto }) {
         <Code
           block
           tabIndex={0}
-          aria-label="What the copy's command has printed"
+          aria-label="What the copy's setup is doing"
           style={{ whiteSpace: 'pre-wrap', maxHeight: 240, overflow: 'auto' }}
         >
           {tail.trim() === '' ? 'Nothing to show yet.' : tail}

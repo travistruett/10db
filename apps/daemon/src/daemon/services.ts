@@ -235,6 +235,7 @@ import {
   type AgentTools,
 } from '../environment';
 import type { EventBus, LiveFrames, StateStore } from '../events';
+import { setupSessionSteps } from '../copy-setup';
 import { inspectFolder, proposeAreas, proposeSetupAreas, type AreaNamer } from '../folders';
 import { dropPendingPageLabels } from './page-label-guess';
 import { adoptGoal } from '../goals';
@@ -1122,7 +1123,14 @@ export function createServices(deps: {
     passCopyLog: async (passId) => {
       const { state } = getPass(db, passId).copy;
       const running = state === PassCopyState.Starting || state === PassCopyState.SettingUp;
-      return { tail: running ? await deps.passApps.copyLog(passId) : '' };
+      if (!running) return { tail: '' };
+      // While the setup agent works its steps are shown, and 10db's own check of its commands adds its newest
+      // output line as one more; with no setup task open, what the copy's command printed.
+      const printed = await deps.passApps.copyLog(passId);
+      const steps = setupSessionSteps(db, passId);
+      if (steps === '') return { tail: printed };
+      const newest = printed.trim().split('\n').at(-1) ?? '';
+      return { tail: newest === '' ? steps : `${steps}\n${newest}` };
     },
     openedTurn: (taskId, turnId) => {
       openTurn(deps.state, taskId, turnId);

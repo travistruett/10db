@@ -51,7 +51,9 @@ commands once and 10db saves them after checking them itself.
   hazard that lists commands, so the run starts holding them and the guard lets its start script run those commands. It
   commits nothing, so the runner skips `migrationsBaseFirst` for it (a `held` result would drop the claim, a conflict
   would turn the lane into a merge). Its own check of the handed commands records its log with `copyLog`, read through
-  `GET /passes/:passId/copy-log` like the pass app's.
+  `GET /passes/:passId/copy-log` like the pass app's. While no command prints, that route serves the setup agent's own
+  last 20 steps (`setupSessionSteps`: one line per tool call, its tool and subject, or per message, masked; never a
+  call's output), read from the pass's open setup task's transcript only.
 - `delivery/pass-copy.ts` runs the setup at `setting_up` and, once it answers `saved`, starts the pass's app with
   the saved command like any pass's.
 - `save_copy_setup` takes a dev login only for copies (`copyDevLoginCommand`): the brief hands the session the
