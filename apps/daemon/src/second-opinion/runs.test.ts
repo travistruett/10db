@@ -230,6 +230,30 @@ describe('a second opinion run', () => {
     expect(listItems(t.state.db, conv.id)).toHaveLength(1);
   });
 
+  it('breaks sentences the reviewer ran together, and leaves code and names as sent', async () => {
+    const t = setup();
+    const running = await t.ask([]);
+    const session = mintId('Session');
+    t.runs.begin(reviewerOf(t.state.db, running.id).id, session);
+    const sent = [
+      'No file was changed.The diagnosis holds for `cfg.The value`.',
+      '- Retry is untested.It can loop.',
+      '```ts\nlog("done.The end")\n```',
+      'React.Component and ASP.NET are names (see `x`).This is fine.',
+    ].join('\n\n');
+    // As long as a reply may be, so the added breaks must not push the stored one past its limit.
+    t.runs.finish(session, { verdict: 'v', findings: [], reply: sent.padEnd(20_000, 'x') });
+    const stored = [
+      'No file was changed.\n\nThe diagnosis holds for `cfg.The value`.',
+      '- Retry is untested. It can loop.',
+      '```ts\nlog("done.The end")\n```',
+      'React.Component and ASP.NET are names (see `x`).\n\nThis is fine.',
+    ].join('\n\n');
+    expect(readOpinion(t.state.db, running.id).body.reply).toBe(
+      stored.padEnd(20_000, 'x').slice(0, 20_000),
+    );
+  });
+
   it('leaves a cancelled opinion Cancelled when the session still finishes', async () => {
     const t = setup();
     const running = await t.ask([]);

@@ -18,6 +18,7 @@ import type { ChatService } from '../chat';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import { recordOpinionFinding } from '../shape';
+import { storedReply } from './reply-breaks';
 import { chatOfOpinion, readOpinion, saveOpinion } from './store';
 
 // How a reviewer's answer comes back: the opinion settles once, each finding about a pending plan row is stored
@@ -97,7 +98,7 @@ export function createSecondOpinionReturn(deps: SecondOpinionReturnDeps): Second
           state: SecondOpinionState.Done,
           verdict: input.verdict,
           findings: input.findings,
-          reply: input.reply,
+          reply: storedReply(input.reply),
           error: null,
           landed,
           finishedAt: deps.clock.now().toISOString(),
@@ -125,7 +126,7 @@ export function createSecondOpinionReturn(deps: SecondOpinionReturnDeps): Second
           ...body,
           state: SecondOpinionState.Failed,
           error: message,
-          reply,
+          reply: reply === null ? null : storedReply(reply),
           finishedAt: deps.clock.now().toISOString(),
         });
       });
