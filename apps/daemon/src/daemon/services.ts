@@ -257,6 +257,7 @@ import type { Git } from '../git';
 import { coverageSubjects, sumCoverage, type WatchpointCoverageReader } from '../watchpoints';
 import { hazardAssessmentDto, type HazardAssessor } from '../hazards';
 import {
+  clearUnprovenSignInCard,
   createActivityActions,
   earlierMcpApproval,
   readDelegation,
@@ -1573,9 +1574,16 @@ export function createServices(deps: {
     testProjectCommands: (projectId) => {
       getProject(db, projectId);
       // The run's progress and its end are read from `projectCommands`.
-      deps.commandTests.run(projectId).catch((error: unknown) => {
-        deps.log.warn({ projectId, err: error }, 'a command test failed');
-      });
+      deps.commandTests
+        .run(projectId)
+        .then((result) => {
+          // The saved dev login signed in in a copy: the card saying it was not proven there is withdrawn.
+          if (result.ok && result.route !== null)
+            clearUnprovenSignInCard({ state: deps.state, inbox: deps.inbox }, projectId);
+        })
+        .catch((error: unknown) => {
+          deps.log.warn({ projectId, err: error }, 'a command test failed');
+        });
     },
     previewSignIn: (projectId) => {
       getProject(db, projectId);

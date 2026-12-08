@@ -167,16 +167,22 @@ export function createTryCopies(deps: TryCopyDeps): TryCopies {
     if (left.success) await retire(project, left.data, true);
   }
 
-  /** Signs in at the copy's app and keeps the picture of the first page, which proves it. */
+  /**
+   * Signs in at the copy's app and keeps the picture of the first page, which proves it. A dev login
+   * not saved yet notes only its proof: a failed run of it would hide how the saved one last went.
+   */
   async function prove(
     project: ProjectDto,
     journal: Journal,
     appUrl: NonNullable<ProjectDto['appUrl']>,
+    unsaved: boolean,
   ): Promise<TryCopyResult> {
     const command = project.devLoginCommand;
     if (command === null) return { ok: true, route: null };
     steps.set(project.id, CommandTestStep.SignIn);
-    const signedIn = await signIn(deps.signIn, project, stopping.signal, {
+    const { ran, ...unrecorded } = deps.signIn;
+    const signInDeps: SignInDeps = unsaved ? unrecorded : deps.signIn;
+    const signedIn = await signIn(signInDeps, project, stopping.signal, {
       appUrl,
       copy: { copyId: journal.copyId, folder: journal.path, appUrl },
     });
@@ -195,13 +201,20 @@ export function createTryCopies(deps: TryCopyDeps): TryCopies {
     });
     if (shot.outcome === ShotOutcome.Clean && shot.png !== null) {
       writeProofShot(deps.signIn.dataDir, project.id, shot.png);
+      if (unsaved)
+        ran?.(project.id, AppCommandIntent.SignIn, command, {
+          ok: true,
+          where: CommandRunPlace.Copy,
+          problem: null,
+          output: '',
+        });
       return { ok: true, route };
     }
     const problem =
       shot.outcome === ShotOutcome.Elsewhere
         ? SENT_AWAY
         : `Signed in, but ${route} could not be loaded: ${shot.reason ?? shot.outcome}`;
-    deps.signIn.ran?.(project.id, AppCommandIntent.SignIn, command, {
+    signInDeps.ran?.(project.id, AppCommandIntent.SignIn, command, {
       ok: false,
       where: CommandRunPlace.Copy,
       problem,
@@ -298,7 +311,12 @@ export function createTryCopies(deps: TryCopyDeps): TryCopies {
       );
       release = app.release;
       if (!app.ok) return failed(CommandTestStep.Start, app.problem, app.output);
-      return await prove(project, journal, app.appUrl);
+      return await prove(
+        project,
+        journal,
+        app.appUrl,
+        options.devLoginCommand !== undefined && options.devLoginCommand !== saved.devLoginCommand,
+      );
     } catch (error) {
       return failed(steps.get(projectId) ?? CommandTestStep.Copy, words(error));
     } finally {
