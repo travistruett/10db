@@ -107,6 +107,7 @@ import {
   type TrackedFiles,
 } from './ceremony';
 import { mockupImage } from './attach';
+import { isMockupRow } from './mockup-rows';
 import { convertProposals, type ConvertOutcome, type JoiningProblem } from './convert';
 import { checkDroppedFile, readyToKeep, storeFile } from './dropped-files';
 import { dropNote, editNote, restoreNote, rowLabel, unpinNote } from './edit-notes';
@@ -446,7 +447,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
   /** A mock-up of the plan, by id; NotFoundError for any other attachment. */
   const mockupOfPlan = (shapeId: ShapeId, attachmentId: ShapeAttachmentId) => {
     const row = listShapeAttachments(state.db, shapeId).find((a) => a.id === attachmentId);
-    if (row?.kind !== 'mockup') throw new NotFoundError('mock-up', attachmentId);
+    if (row === undefined || !isMockupRow(row)) throw new NotFoundError('mock-up', attachmentId);
     return row;
   };
   const say = (

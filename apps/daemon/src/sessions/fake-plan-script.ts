@@ -24,6 +24,8 @@ const REVIEW_EFFORT = /^- effortKey (\S+)/gm;
 const REHEARSE_TASK = /^- effortKey (\S+) · taskKey (\S+) · taskHash (\S+)/gm;
 /** A Design review turn lists `- effortKey <e> · taskKey <t>` for each task it compares. */
 const DESIGN_TASK = /^- effortKey (\S+) · taskKey (\S+)/gm;
+/** The scripted reviewer names a dropped picture it was given: one among the plan's files. */
+const DESIGN_DROPPED_PICTURE = /^ *Mock-up picture: .*\/files\/([^/\n]+)$/m;
 /** The Figma presses name the mock-up: `- attachmentId <id> · key <key>`. */
 const FIGMA_ATTACHMENT = /^- attachmentId (\S+)/m;
 /** What the scripted agent reads back from a frame: one image, by Figma's asset link. */
@@ -219,6 +221,7 @@ export function scriptedShapeBehaviour(): FakeShapeBehaviour {
       }
       if (trimmed.startsWith('Design review:')) {
         const tasks = [...trimmed.matchAll(DESIGN_TASK)];
+        const dropped = DESIGN_DROPPED_PICTURE.exec(trimmed)?.[1];
         for (const [, effortKey, taskKey] of tasks)
           await call('report_finding', {
             effortKey,
@@ -227,7 +230,7 @@ export function scriptedShapeBehaviour(): FakeShapeBehaviour {
             finding: {
               kind: 'finding',
               severity: 'low',
-              text: 'The mock-up leaves out the empty state.',
+              text: `The mock-up${dropped === undefined ? '' : ` in ${dropped}`} leaves out the empty state.`,
             },
           });
         return { text: `Compared ${String(tasks.length)}.` };

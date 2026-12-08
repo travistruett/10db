@@ -901,17 +901,29 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(page.getByRole('dialog').locator('img[alt^="Mockup"]')).toBeVisible();
   await page.keyboard.press('Escape');
   await panel.getByText('List', { exact: true }).click();
-  // Approving the drawn mock-up again moves the design target back to it (Design Review and the task's lane
-  // read the drawn one), and the picture keeps only its Approve.
-  await panel.getByRole('button', { name: /^Approve mock-up/ }).click();
-  await expect(panel.getByRole('button', { name: /^Remove approval of mock-up/ })).toBeVisible();
+  // The picture goes to Figma as the drawn one did: its menu, the second on the row, then links its frame.
+  const figmaMenus = panel.getByRole('button', { name: /^Figma actions for mock-up/ });
+  await expect(figmaMenus).toHaveCount(2);
+  await figmaMenus.last().click();
+  await page.getByRole('menuitem', { name: 'Open in Figma' }).click();
+  await expect(page.getByText('Sent to Figma.', { exact: true })).toHaveCount(2);
+  await figmaMenus.last().click();
+  await expect(page.getByRole('menuitem', { name: 'Open Frame in Figma' })).toBeVisible();
+  await page.keyboard.press('Escape');
 
-  // Design Review reads each task that has a mock-up and a page area; with no browser in this daemon the
-  // pictures are missing, the review still runs, and its finding lands on the row.
+  // Design Review reads each task that has a mock-up and a page area, here the approved picture; with no
+  // browser in this daemon the app's pages are missing, the review still runs, and its finding lands on the row.
   await panel.getByRole('button', { name: 'More Plan actions' }).click();
   await page.getByRole('menuitem', { name: 'Design Review' }).click();
   await panel.getByRole('button', { name: 'Board polish', exact: true }).click();
-  await expect(panel.getByText('The mock-up leaves out the empty state.').first()).toBeVisible();
+  await expect(
+    panel.getByText('The mock-up in density.png leaves out the empty state.').first(),
+  ).toBeVisible();
+  // Approving the drawn mock-up again moves the design target back to it (the task's lane reads it below).
+  await expect(panel.getByRole('status', { name: 'Review' })).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Compact card density', exact: true }).click();
+  await panel.getByRole('button', { name: /^Approve mock-up/ }).click();
+  await expect(panel.getByRole('button', { name: /^Remove approval of mock-up/ })).toBeVisible();
 
   // In the full-size viewer ← and → step from inside a mock-up too, and a text field keeps its own. A second
   // page under the installed window's own CSP, which a mock-up's frame inherits: the one script allowed there
