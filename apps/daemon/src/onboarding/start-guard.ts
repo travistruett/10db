@@ -33,6 +33,9 @@ export interface StartGuard {
   readonly names: readonly string[];
 }
 
+/** The most a recipe line may grow when its variables are expanded. */
+const EXPANDED_MAX_CHARS = 4096;
+const EXPANDED_MAX_SUBSTITUTIONS = 200;
 const TENDB = /TENDB_\w+/;
 const SCRIPT_EXTENSION = /\.(?:sh|bash|py|js|mjs|cjs|ts|rb|pl|php)$/;
 const SHELL_TEST = /\bif\b|\[|\btest\b|&&|\|\||:[-+?=]/;
@@ -162,6 +165,8 @@ function definitions(makefile: string): Map<string, string> {
     if (set === null) continue;
     const [, name = '', op = '', raw = ''] = set;
     const value = code(raw).trim();
+    // A definition that names itself would only grow when expanded; it is left undefined and reads unresolved.
+    if (new RegExp(`\\$[({]${name}[)}]`).test(value)) continue;
     if (op === '?=' && defs.has(name)) continue;
     defs.set(name, op === '+=' && defs.has(name) ? `${defs.get(name) ?? ''} ${value}` : value);
   }
@@ -187,21 +192,31 @@ export function startGuard(input: StartGuardInput): StartGuard {
     raw.replace(new RegExp(PROJECT_FLAGS.source, 'g'), (whole: string, value: string) =>
       copyValue(value) ? whole.replace(value, '$(TENDB_COPY_NAME)') : whole,
     );
-  // Make variables, until nothing changes (at most five passes), so `$(DC) up` is read as what it runs.
+  // Make variables, until nothing changes (at most five passes), so `$(DC) up` is read as what it runs. A line that
+  // grows past 4 KB or 200 substitutions stops there and counts as unread: a Makefile an agent wrote can double.
+  const overflow = { value: false };
   const expand = (line: string): string => {
     let text = guarded(line);
+    let substitutions = 0;
     for (let pass = 0; pass < 5; pass += 1) {
-      const next = text.replace(
-        /\$[({](\w+)[)}]/g,
-        (whole, name: string) => defs.get(name) ?? whole,
-      );
+      const next = text.replace(/\$[({](\w+)[)}]/g, (whole, name: string) => {
+        const value = defs.get(name);
+        if (value === undefined) return whole;
+        substitutions += 1;
+        return value;
+      });
       if (next === text) break;
       text = next;
+      if (text.length > EXPANDED_MAX_CHARS || substitutions > EXPANDED_MAX_SUBSTITUTIONS) {
+        overflow.value = true;
+        return text.slice(0, EXPANDED_MAX_CHARS);
+      }
     }
     return text;
   };
   const lines = recipe.split('\n').map((raw) => ({ raw, expanded: expand(raw) }));
   const expanded = lines.map((l) => l.expanded).join('\n');
+  if (overflow.value) unread = true;
   const mentions = (line: string): boolean =>
     TENDB.test(line) || derived.some((name) => word(name).test(line));
 

@@ -7,6 +7,7 @@ import { createGit } from '../git';
 import { createTempRepo, isolatedGitEnv, type TempDir } from '../../test/fixtures';
 import { draftProjectFile } from './draft-rule';
 import { readRepoFacts } from './repo-facts';
+import { startGuard } from './start-guard';
 
 // The fixed-name guard on real repositories: files committed to a real git repo, read by Notice, drafted. A
 // compose stack a copy starts under the builder's own project name takes the builder's running stack over, so each
@@ -258,6 +259,28 @@ describe('the fixed compose name guard', () => {
         Makefile: `up:\n${COMPOSE_UP}`,
       }),
     ).toBe('${STACK:-amps}');
+  });
+
+  it('stops expanding a Makefile that multiplies its variables, and reads the start as unread', () => {
+    const refs = (name: string) => Array.from({ length: 30 }, () => `$(${name})`).join('');
+    const makefile = [
+      'L0 := aaaaaaaaaa',
+      ...[1, 2, 3, 4, 5].map((n) => `L${String(n)} := ${refs(`L${String(n - 1)}`)}`),
+      // A definition that names itself would only grow.
+      'A := $(A) more',
+      'up:',
+      '\tdocker compose up -d $(L5)',
+    ].join('\n');
+    const started = Date.now();
+    const guard = startGuard({
+      makefile,
+      scripts: {},
+      files: new Set(['Makefile']),
+      scriptTexts: new Map(),
+      command: 'make up',
+    });
+    expect(guard.unread).toBe(true);
+    expect(Date.now() - started).toBeLessThan(2000);
   });
 
   it("reads a start that branches on a copy variable as copy-aware, Ampsio's own included", async () => {
