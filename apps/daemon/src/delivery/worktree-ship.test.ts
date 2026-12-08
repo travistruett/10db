@@ -49,7 +49,7 @@ import { createGit, parseWorktreeList, type GitTrustError } from '../git';
 import { createInboxService, decidedByBuilder } from '../inbox';
 import { silentLogger } from '../log';
 import { createSignInReporter, startPictures, type Pictures } from '../pictures';
-import { recordedStacks, recordStacks } from '../sandbox';
+import { copyAppPort, recordedStacks, recordStacks } from '../sandbox';
 import { retryWorkstream } from '../team';
 import { createGateRunner, type GateResult } from '../verify';
 import {
@@ -251,7 +251,8 @@ describe('shipping a worktree batch', () => {
       patchProject(c, h.project.id, {
         appUrl: AppUrl.parse('http://127.0.0.1:8801'),
         areas: [{ name: 'api', globs: ['src/api/**'], role: AreaRole.Page, route: '/' }],
-        copyAppCommand: `echo up >> '${ran}' && echo http://127.0.0.1:9100`,
+        // As a command copy setup saves is written: it serves on the port 10db names and stops unset.
+        copyAppCommand: `set -eu; echo "up $PORT" >> '${ran}'; echo "$TENDB_APP_URL"`,
         copyTeardownCommand: `echo down >> '${ran}'`,
       }),
     );
@@ -285,13 +286,16 @@ describe('shipping a worktree batch', () => {
       h.shipper.checkBatch(batch.id);
       await h.jobs.idle();
 
+      expect(hasTaskScreen(h.store.db, ws.taskId, ScreenKind.After)).toBe(true);
       expect(getBatch(h.store.db, batch.id)).toMatchObject({
         state: 'SHIPPED',
         worktreePath: null,
       });
-      expect(hasTaskScreen(h.store.db, ws.taskId, ScreenKind.After)).toBe(true);
-      expect(camera.shots.map((s) => s.appUrl)).toEqual(['http://127.0.0.1:9100']);
-      expect(readFileSync(ran, 'utf8')).toBe('up\ndown\n');
+      const copyId = getPullRequestCopy(h.store.db, batch.id)?.copyId;
+      if (copyId === undefined) throw new Error('the pull-request batch has no copy');
+      const port = String(copyAppPort(copyId));
+      expect(camera.shots.map((s) => s.appUrl)).toEqual([`http://127.0.0.1:${port}`]);
+      expect(readFileSync(ran, 'utf8')).toBe(`up ${port}\ndown\n`);
       // The copy is gone: the shared app does not hold its work, so it is shot nowhere.
       const now = await pictures.shootNow({
         projectId: h.project.id,
