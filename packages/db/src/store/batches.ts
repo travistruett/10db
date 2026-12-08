@@ -101,6 +101,9 @@ export function toBatchDto(row: BatchRow): BatchDto {
         ? null
         : { ...row.prRequired, cancelled: row.prRequired.cancelled ?? [] },
     prMergeBlocked: row.prMergeBlocked,
+    // Not stored: the daemon fills both in where it serves a batch.
+    landingProtection: null,
+    landingInLine: false,
     ciFixOf: row.ciFixOf,
     ciFixHead: row.ciFixHead,
     ciStopped: row.ciStopped,
