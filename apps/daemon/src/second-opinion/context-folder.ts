@@ -62,12 +62,12 @@ export interface ContextDeps {
   /** Paths no session reads (10db's data, account configs). */
   readonly protectedReads: readonly string[];
   /**
-   * What the chat changed, with the diff text leaving out `except`; the file list always covers every file, a
+   * What the chat changed, with the diff text of the `only` paths (every file when undefined); the file list always covers every file, a
    * rename as the old path and the new one. Rejects when it has changed nothing.
    */
   readonly changesOf: (
     chat: ChatRow,
-    except: readonly string[],
+    only: readonly string[] | undefined,
   ) => Promise<{
     readonly diff: string;
     readonly truncated: boolean;
@@ -77,6 +77,42 @@ export interface ContextDeps {
       readonly removed: number | null;
     }[];
   }>;
+}
+
+/** How git writes a path in a diff header: quoted, with octal escapes, when it holds a control or non-ASCII byte, a quote or a backslash. */
+function headerPath(path: string): string {
+  if (!/[^\x20-\x7e]|["\\]/.test(path)) return path;
+  const escaped = [...Buffer.from(path, 'utf8')]
+    .map((byte) => {
+      if (byte === 0x22) return '\\"';
+      if (byte === 0x5c) return '\\\\';
+      if (byte >= 0x20 && byte < 0x7f) return String.fromCharCode(byte);
+      return `\\${byte.toString(8).padStart(3, '0')}`;
+    })
+    .join('');
+  return `"${escaped}"`;
+}
+
+/**
+ * The blocks of `diff` whose header names exactly one of the judged `allowed` paths (a diff without renames
+ * names a file once on each side); any other block, or text before the first block, is dropped and counted.
+ * Pure.
+ */
+export function keepJudgedBlocks(
+  diff: string,
+  allowed: readonly string[],
+): { readonly diff: string; readonly dropped: number } {
+  const headers = new Set(
+    allowed.flatMap((path) => [`diff --git ${headerPath(`a/${path}`)} ${headerPath(`b/${path}`)}`]),
+  );
+  let dropped = 0;
+  const kept = diff.split(/^(?=diff --git )/m).filter((block) => {
+    if (block === '') return false;
+    if (headers.has(block.split('\n')[0] ?? '')) return true;
+    dropped += 1;
+    return false;
+  });
+  return { diff: kept.join(''), dropped };
 }
 
 /** The folder a reviewer reads in: the checkout when Repository is ticked (the chat's worktree if it has one). */
@@ -137,7 +173,7 @@ export async function writeContext(
   if (has(opinion, SecondOpinionInclude.Diff)) {
     try {
       const root = chatRoot(chat, getProject(deps.db, chat.projectId)).root;
-      const files = (await deps.changesOf(chat, [])).files;
+      const files = (await deps.changesOf(chat, undefined)).files;
       const all = files.map((f) => f.path);
       const byName = secretPathsIn(all, root, await deps.secretFiles(root), deps.protectedReads);
       // Git shows a renamed secret as a deletion and an addition under a name that says nothing; with a secret
@@ -148,19 +184,17 @@ export async function writeContext(
       const cut = deletedSecret
         ? files.filter((f) => byName.includes(f.path) || (f.removed ?? 0) === 0).map((f) => f.path)
         : byName;
-      const changes = await deps.changesOf(chat, cut);
-      // Every file the text names must be one that was kept: a header git printed that the list didn't hold
-      // is a file nobody judged, so nothing is sent.
-      const named = changes.diff.match(/^diff --git /gm)?.length ?? 0;
-      if (!changes.truncated && named !== all.length - cut.length) {
-        omitted.push('the diff: a file in it could not be checked, so none of it was sent');
-      } else {
-        await put('diff.patch', changes.diff);
-        if (cut.length > 0)
-          omitted.push(
-            `${String(cut.length)} secret or protected ${cut.length === 1 ? 'file' : 'files'} in the diff`,
-          );
-      }
+      const allowed = all.filter((path) => !cut.includes(path));
+      // Only the judged paths are asked for, and only their blocks are kept: the folder is live, so a file that
+      // appeared since the list was read, or one a path matched beneath it, is never sent unjudged.
+      const changes = await deps.changesOf(chat, allowed);
+      const kept = keepJudgedBlocks(changes.diff, allowed);
+      await put('diff.patch', kept.diff);
+      const left = cut.length + kept.dropped;
+      if (left > 0)
+        omitted.push(
+          `${String(left)} secret, protected or unchecked ${left === 1 ? 'file' : 'files'} in the diff`,
+        );
     } catch {
       omitted.push('the diff: this session has no changes to read yet');
     }

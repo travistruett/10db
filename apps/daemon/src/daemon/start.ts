@@ -2908,7 +2908,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       shapesDir,
       secretFiles: (root) => secretFilesIn(root),
       protectedReads: guarded.map((p) => p.path),
-      changesOf: (row, except) => createChatChanges({ state, git })(row.id, except),
+      changesOf: (row, only) => createChatChanges({ state, git })(row.id, only),
     },
   });
   const secondOpinions = createSecondOpinions({

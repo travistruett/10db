@@ -155,8 +155,8 @@ export async function checkoutChanges(input: {
   readonly head: string;
   readonly uncommitted: boolean;
   readonly withCommits?: boolean;
-  /** Files left out of the diff text; the file counts still cover every file. */
-  readonly except?: readonly string[];
+  /** The only files whose text is read (none, when empty); the file counts still cover every file. */
+  readonly only?: readonly string[];
 }): Promise<WorkstreamChangesDto> {
   const { git, checkout, base, head } = input;
   const paths = input.uncommitted ? await git.changedPaths(checkout) : [];
@@ -169,9 +169,7 @@ export async function checkoutChanges(input: {
       base,
       shown,
       MAX_CHANGES_DIFF_BYTES,
-      input.except === undefined || input.except.length === 0
-        ? undefined
-        : { except: input.except },
+      input.only === undefined ? undefined : { only: input.only },
     ),
   ]);
   return {

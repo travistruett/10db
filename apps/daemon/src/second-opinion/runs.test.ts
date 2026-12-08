@@ -40,7 +40,7 @@ import { createEventBus, createStateStore } from '../events';
 import { silentLogger } from '../log';
 import { judgeReviewerCall } from '../shape';
 import { reviewerAccess } from './owner';
-import { secretPathsIn } from './context-folder';
+import { keepJudgedBlocks, secretPathsIn } from './context-folder';
 import { createSecondOpinionReturn } from './return';
 import { createSecondOpinionRuns, RESTARTED } from './runs';
 import { createSecondOpinions } from './service';
@@ -62,10 +62,13 @@ const CHANGED = [
   { path: 'config/settings.txt', added: 1, removed: 0, text: 'K=SECRET' },
 ];
 /** What git prints for the change, leaving out the files named. */
-const changesWithout = (except: readonly string[]) => {
-  const kept = CHANGED.filter((f) => !except.includes(f.path));
+const changesFor = (only: readonly string[] | undefined) => {
+  const kept = CHANGED.filter((f) => only === undefined || only.includes(f.path));
   return Promise.resolve({
-    diff: kept.map((f) => `diff --git a/${f.path} b/${f.path}\n+${f.text}\n`).join(''),
+    // A file that appeared in the live worktree after the list was read comes back with the second read.
+    diff: [...kept, ...(only === undefined ? [] : [{ path: 'src/late.ts', text: 'LATE' }])]
+      .map((f) => `diff --git a/${f.path} b/${f.path}\n+${f.text}\n`)
+      .join(''),
     truncated: false,
     files: CHANGED.map(({ path, added, removed }) => ({ path, added, removed })),
   });
@@ -139,7 +142,7 @@ function setup() {
       shapesDir: join(dataDir, 'shapes'),
       secretFiles: (root) => Promise.resolve([join(root, '.env')]),
       protectedReads: [],
-      changesOf: (_chat, except) => changesWithout(except),
+      changesOf: (_chat, only) => changesFor(only),
     },
   });
   const opinions = createSecondOpinions({
@@ -194,8 +197,9 @@ describe('a second opinion run', () => {
     // A deleted key file, a renamed .env and the edited .env are all cut, by name and by shape.
     expect(patch).not.toContain('PRIVATE KEY');
     expect(patch).not.toContain('settings.txt');
+    expect(patch).not.toContain('LATE');
     expect(readOpinion(t.state.db, running.id).body.omitted).toEqual([
-      '3 secret or protected files in the diff',
+      '4 secret, protected or unchecked files in the diff',
     ]);
 
     const session = mintId('Session');
@@ -262,7 +266,7 @@ describe('a second opinion run', () => {
         shapesDir: '',
         secretFiles: () => Promise.resolve([]),
         protectedReads: [],
-        changesOf: (_chat, except) => changesWithout(except),
+        changesOf: (_chat, only) => changesFor(only),
       },
     });
     await fresh.recover();
@@ -303,6 +307,19 @@ describe('what the reviewer may read', () => {
 });
 
 describe('the diff a reviewer is sent', () => {
+  it('keeps only the blocks of judged paths, quoted names included', () => {
+    const block = (path: string) => `diff --git a/${path} b/${path}\n+x\n`;
+    const diff =
+      block('src/a.ts') +
+      block('src/a.ts.new') +
+      'diff --git "a/caf\\303\\251" "b/caf\\303\\251"\n+y\n';
+    const kept = keepJudgedBlocks(diff, ['src/a.ts', 'café']);
+    expect(kept.diff).toContain('src/a.ts\n');
+    expect(kept.diff).toContain('caf\\303\\251');
+    expect(kept.diff).not.toContain('.new');
+    expect(kept.dropped).toBe(1);
+  });
+
   it('cuts secret paths by name, deleted or not, and a path it cannot judge', () => {
     const cut = secretPathsIn(
       ['src/a.ts', '.env.local', 'a/.env.example', 'keys/server key.pem', '.ssh/config', ''],
