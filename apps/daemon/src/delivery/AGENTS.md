@@ -14,8 +14,8 @@
   is `refs/remotes/origin/<base>`'s alone (its `.worktreeinclude`, and its `.gitignore` files for what is
   ignored), never the folder's, which a lane can edit; with no such ref nothing is copied. Regular files
   only, never over a file the copy has, and from the folder only a file with one hard link whose folders
-  are each real and inside it, opened once without following a link (`O_NOFOLLOW_ANY` on macOS) and
-  copied from that open file.
+  are each real and inside it, opened once by `openInRoot` (no link anywhere on the way) and copied
+  from that open file.
 - A pass copy that becomes `failed` raises one Ask card (`pass-copy-write.ts`, fold key
   `pass-copy-failed:<pass id>`) naming the step and its output tail; `writeCopy` withdraws it on any other
   state, so every failure path and every move on goes through that one write.

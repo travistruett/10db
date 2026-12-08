@@ -89,6 +89,8 @@ const BY_PATH: Record<string, string> = {
   'delivery/pnpm-binary.ts':
     "reads the first bytes of a pnpm on the builder's PATH, after checking it lies outside every checkout",
   'delivery/slack-picture-post.ts': DATA_DIR,
+  'delivery/worktree-include.ts':
+    "opens the checkout's file by openInRoot; its by-path open only creates the new file in the copy",
   'environment/agent-updates.ts': DATA_DIR,
   'environment/pinned-install.ts': DATA_DIR,
   'folders/inspect.ts': BUILDER_PICKED,

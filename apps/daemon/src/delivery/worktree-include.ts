@@ -1,7 +1,9 @@
-import { constants } from 'node:fs';
+import { closeSync, constants, fstatSync, read, realpathSync } from 'node:fs';
 import { lstat, mkdir, open, rm, type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { foldPathCase, realPathOf } from '../guard';
+import { openInRoot } from '../sessions';
 import { isDirectoryInside } from './worktree-seed';
 
 export interface IncludeResult {
@@ -15,13 +17,7 @@ export interface IncludeResult {
 
 const COPY_CHUNK_BYTES = 1024 * 1024;
 
-/**
- * Refuses links as the source is opened. macOS's `O_NOFOLLOW_ANY`, which Node does not name, fails the
- * open when any part of the path is a link, checked by the kernel as it walks the path, so nothing
- * can be swapped in between; it may not be given with `O_NOFOLLOW`. Elsewhere only the last part is
- * refused.
- */
-const NO_LINKS = process.platform === 'darwin' ? 0x2000_0000 : constants.O_NOFOLLOW;
+const readFrom = promisify(read);
 
 /**
  * Copies the checkout's `.worktreeinclude` files (`Git.worktreeIncludeFiles`, relative paths) from
@@ -30,12 +26,10 @@ const NO_LINKS = process.platform === 'darwin' ? 0x2000_0000 : constants.O_NOFOL
  * above it in the copy is a real folder inside it.
  *
  * A lane that worked in the checkout may have written there, and may still be writing, so the source
- * is held to the checkout too: every folder above the file is a real folder inside it, and the file has
- * one name only, since a hard link could be to a file outside it. The file is opened once and what is
- * checked and copied is that open file, never the path again. On macOS the open itself refuses a link
- * anywhere in the path. Elsewhere only the last part is refused by the open, and the folders are
- * checked before it and the path again after it, so a folder swapped for a link and back between
- * those looks could still be followed.
+ * is opened once by `openInRoot`, which refuses a link anywhere on the way at the open itself: a
+ * folder swapped for a link between two looks at the path is never read through. What is checked and
+ * copied is that open file, never the path again, and it must have one name only, since a hard link
+ * could be to a file outside the checkout.
  */
 export async function copyIncludedFiles(input: {
   readonly from: string;
@@ -43,15 +37,14 @@ export async function copyIncludedFiles(input: {
   readonly files: readonly string[];
   readonly signal: AbortSignal;
 }): Promise<IncludeResult> {
-  const from = realPathOf(input.from);
-  const realFrom = foldPathCase(from);
+  const realFrom = realpathSync.native(input.from);
   const realTo = foldPathCase(realPathOf(input.to));
   let copied = 0;
   const skipped: string[] = [];
   for (const file of input.files) {
     input.signal.throwIfAborted();
     const target = join(input.to, file);
-    const source = (await exists(target)) ? null : await openOwnFile(from, file, realFrom);
+    const source = (await exists(target)) ? null : openOwnFile(realFrom, file);
     if (source === null) {
       skipped.push(file);
       continue;
@@ -66,66 +59,43 @@ export async function copyIncludedFiles(input: {
       }
       copied += 1;
     } finally {
-      await source.close();
+      closeSync(source.fd);
     }
   }
   return { copied, skipped };
 }
 
+/** A checkout file held open, with the permission bits it had when it was opened. */
+interface OwnFile {
+  readonly fd: number;
+  readonly mode: number;
+}
+
 /**
- * Opens `file` in `from` (a real path) when it is a regular file with one name, under folders that
- * are each a real folder (not a link) whose real path lies inside `realFrom`; null otherwise.
+ * Opens `file` under `realFrom` (a real path) when it is a regular file with one name and no link on
+ * the way to it; null otherwise.
  */
-async function openOwnFile(
-  from: string,
-  file: string,
-  realFrom: string,
-): Promise<FileHandle | null> {
-  const source = join(from, file);
-  if (!(await isUnderRealFolders(from, file, realFrom))) return null;
-  let handle: FileHandle;
+function openOwnFile(realFrom: string, file: string): OwnFile | null {
+  let fd: number;
   try {
-    handle = await open(source, constants.O_RDONLY | NO_LINKS);
+    fd = openInRoot(realFrom, file);
   } catch {
     return null;
   }
-  try {
-    const opened = await handle.stat();
-    // The path is looked at again: what was opened is still the file the checkout holds there.
-    const there = await lstat(source);
-    if (
-      opened.isFile() &&
-      opened.nlink === 1 &&
-      there.isFile() &&
-      there.ino === opened.ino &&
-      there.dev === opened.dev &&
-      (await isUnderRealFolders(from, file, realFrom))
-    )
-      return handle;
-  } catch {
-    // Gone or unreadable since the open: left out.
-  }
-  await handle.close();
+  const opened = fstatSync(fd);
+  if (opened.isFile() && opened.nlink === 1) return { fd, mode: opened.mode & 0o777 };
+  closeSync(fd);
   return null;
 }
 
-async function isUnderRealFolders(from: string, file: string, realFrom: string): Promise<boolean> {
-  let at = from;
-  for (const part of file.split('/').slice(0, -1)) {
-    at = join(at, part);
-    if (!(await isDirectoryInside(at, realFrom))) return false;
-  }
-  return isDirectoryInside(dirname(join(from, file)), realFrom);
-}
-
 /** Writes the open `source` to `target`, which must not exist; false when something is there already. */
-async function writeNew(source: FileHandle, target: string, signal: AbortSignal): Promise<boolean> {
+async function writeNew(source: OwnFile, target: string, signal: AbortSignal): Promise<boolean> {
   let made: FileHandle;
   try {
     made = await open(
       target,
       constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-      (await source.stat()).mode & 0o777,
+      source.mode,
     );
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'EEXIST') return false;
@@ -135,7 +105,7 @@ async function writeNew(source: FileHandle, target: string, signal: AbortSignal)
     const chunk = Buffer.allocUnsafe(COPY_CHUNK_BYTES);
     for (let at = 0; ;) {
       signal.throwIfAborted();
-      const { bytesRead } = await source.read(chunk, 0, chunk.length, at);
+      const { bytesRead } = await readFrom(source.fd, chunk, 0, chunk.length, at);
       if (bytesRead === 0) break;
       await made.write(chunk, 0, bytesRead, at);
       at += bytesRead;

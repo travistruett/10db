@@ -58,8 +58,8 @@
   `refs/remotes/origin/<base>` names. With no such ref nothing is copied. Unlike Claude Code, 10db does not read
   the working tree's `.worktreeinclude`, which a lane in Your folder can edit. The source is held to the
   project folder: no link anywhere on its path, every folder above it really inside the folder, and no second
-  hard link, which could be a file outside it. The file is opened once and that open file is what is checked
-  and copied; on macOS the open itself refuses a link anywhere in the path.
+  hard link, which could be a file outside it. The file is opened once, by the open that refuses a link
+  anywhere in the path (`openInRoot`), and that open file is what is checked and copied.
 
 This is the daemon's work, the same on a Claude plan, through Bedrock or an API key, and on a ChatGPT/Codex plan.
 
