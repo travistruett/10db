@@ -19,6 +19,7 @@ import {
 import { withoutTerminalCodes } from '../../conversation';
 import { useRestartPreview } from '../../daemon/preview-queries';
 import { CodeSpans } from '../../shell/code-spans';
+import { fencedBlocks } from '../../shell/fenced-blocks';
 
 // Workbench spec §5.3, §5.5, §8.3, D19, D24: what the pass's header says about its pull request and
 // checks. Nothing here reaches an agent by itself: Ask Agent to Fix sends a notice only to the page the
@@ -97,6 +98,9 @@ function NoticeRow(props: NoticeRowProps) {
     restarting.error?.message ??
     null;
   const { first, rest } = noticeLines(notice.text);
+  const tail = rest === null ? null : withoutTerminalCodes(rest);
+  // A log with no fence is shown as written: its own backticks are part of it.
+  const fenced = tail !== null && fencedBlocks(tail).some((piece) => piece.block);
   const [more, setMore] = useState(false);
   const expandable = rest !== null || first.length > LONG_LINE;
   const restId = useId();
@@ -207,7 +211,7 @@ function NoticeRow(props: NoticeRowProps) {
           </Menu>
         ) : null}
       </Group>
-      {more && rest !== null ? (
+      {more && tail !== null ? (
         // A failed gate's log tail runs to a few kilobytes: its lines kept, scrolled within the header.
         <Text
           id={restId}
@@ -221,7 +225,7 @@ function NoticeRow(props: NoticeRowProps) {
             overflowY: 'auto',
           }}
         >
-          {withoutTerminalCodes(rest)}
+          {fenced ? <CodeSpans text={tail} /> : tail}
         </Text>
       ) : null}
     </Stack>
