@@ -11,8 +11,7 @@ import {
   noCopyName,
   SandboxProfileError,
   SandboxTempDirError,
-  withAppEnv,
-  withCopyId,
+  withRunTarget,
   type CopyNameOf,
   type CoreBudget,
   type GateContainerWork,
@@ -93,6 +92,8 @@ export interface GateRequest {
   readonly copyId?: CopyId | null;
   /** The port of a pass's copy app: `PORT` and the app address are set last; see `GateRunInput.appPort`. */
   readonly appPort?: number;
+  /** The address a start, sign-in or teardown command is told: see `GateRunInput.appUrl`. */
+  readonly appUrl?: string;
   /**
    * This run's share of the cores, set in the sandboxed command's env (`GateRunInput.coreBudget`);
    * `limitGates` sets it. An unsandboxed gate ignores it.
@@ -171,13 +172,7 @@ function unsandboxed(request: GateRequest, copyName: CopyNameOf): Spawnable {
   return {
     file: '/bin/sh',
     args: ['-c', request.command],
-    env: withCopyId(
-      request.appPort === undefined
-        ? request.env
-        : withAppEnv(request.env, { port: request.appPort }),
-      request.copyId ?? null,
-      copyName,
-    ),
+    env: withRunTarget(request.env, request, copyName),
     cwd: request.project.repoPath,
   };
 }
@@ -421,6 +416,7 @@ export function createGateRunner(options: GateRunnerOptions): GateRunner {
             : { dotEnvReadable: request.dotEnvReadable }),
           copyId: request.copyId ?? null,
           ...(request.appPort === undefined ? {} : { appPort: request.appPort }),
+          ...(request.appUrl === undefined ? {} : { appUrl: request.appUrl }),
           ...(request.coreBudget === undefined ? {} : { coreBudget: request.coreBudget }),
           ...(request.modelEnv === undefined ? {} : { modelEnv: request.modelEnv }),
           ...(request.secretEnv === undefined ? {} : { secretEnv: request.secretEnv }),

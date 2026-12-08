@@ -1,5 +1,12 @@
 export { deniedEnvNames } from './env-allowlist';
-export { copyAppPort, noCopyName, withAppEnv, withCopyId, type CopyNameOf } from './command-env';
+export {
+  copyAppPort,
+  noCopyName,
+  withAppEnv,
+  withCopyId,
+  withRunTarget,
+  type CopyNameOf,
+} from './command-env';
 export { coreBudgetRule, coreShare, type CoreBudget } from './core-budget';
 export {
   buildLaneProfile,

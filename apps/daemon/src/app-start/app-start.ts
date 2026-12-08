@@ -1,5 +1,10 @@
 import { join } from 'node:path';
-import type { PermissionRuleDto, ProjectDto, ProjectId } from '@10db/contracts';
+import {
+  folderCommand,
+  type PermissionRuleDto,
+  type ProjectDto,
+  type ProjectId,
+} from '@10db/contracts';
 import { getProject } from '@10db/db';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
@@ -191,6 +196,7 @@ export function createAppStart(deps: AppStartDeps): AppStart {
         logPath: join(deps.dataDir, 'app-start', `${project.id}.log`),
         timeoutMs: timing.commandWithinMs,
         env: deps.sessionEnv(),
+        appUrl,
         rules: deps.rules(project),
         checkouts: deps.checkouts(),
         signal: abort.signal,
@@ -252,7 +258,8 @@ export function createAppStart(deps: AppStartDeps): AppStart {
       } catch {
         return { up: false, why: 'the project is gone' };
       }
-      const { appUrl, appStartCommand } = project;
+      const { appUrl } = project;
+      const appStartCommand = folderCommand(project.appStartCommand);
       if (appUrl === null || appStartCommand === null) return { up: true };
       if (await answers(appUrl)) {
         failures.delete(projectId);

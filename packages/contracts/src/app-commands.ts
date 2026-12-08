@@ -23,6 +23,11 @@ export function isCopyOnlyCommand(command: string): boolean {
   return command.startsWith(`${COPY_ONLY_HEADER}\n`);
 }
 
+/** `command` as the builder's own folder runs it: null when there is none, or it is only a copy's. */
+export function folderCommand(command: string | null): string | null {
+  return command === null || isCopyOnlyCommand(command) ? null : command;
+}
+
 const IN_COPY = `if [ -n "\${${COPY_ID_VARIABLE}:-}" ]; then`;
 
 /** `command` as one shell word run by its own shell, so nothing in it ends the branch around it. */
@@ -37,4 +42,40 @@ export function foldCommands(folder: string | null, copy: string | null): string
   if (copy === null || copy === folder) return folder;
   if (folder === null) return [COPY_ONLY_HEADER, IN_COPY, inOwnShell(copy), 'fi'].join('\n');
   return [IN_COPY, inOwnShell(copy), 'else', inOwnShell(folder), 'fi'].join('\n');
+}
+
+/** One branch's line as `inOwnShell` writes it, and the newline after it. */
+const BRANCH = /^ {2}sh -c '((?:[^']|'\\'')*)'\n/;
+
+/** What a command `foldCommands` wrote runs in each place; null for a command it did not write. */
+export function unfoldCommand(
+  command: string,
+): { readonly folder: string | null; readonly copy: string } | null {
+  const header = `${COPY_ONLY_HEADER}\n`;
+  let rest = command.startsWith(header) ? command.slice(header.length) : command;
+  if (!rest.startsWith(`${IN_COPY}\n`)) return null;
+  rest = rest.slice(IN_COPY.length + 1);
+  const branch = (): string | null => {
+    const found = BRANCH.exec(rest);
+    if (found?.[1] === undefined) return null;
+    rest = rest.slice(found[0].length);
+    return found[1].replaceAll("'\\''", "'");
+  };
+  const copy = branch();
+  if (copy === null) return null;
+  if (rest === 'fi') return { folder: null, copy };
+  if (!rest.startsWith('else\n')) return null;
+  rest = rest.slice('else\n'.length);
+  const folder = branch();
+  return folder !== null && rest === 'fi' ? { folder, copy } : null;
+}
+
+/**
+ * `current` with `copy` as what a copy runs: the folder keeps its own text. A copy command that is the
+ * saved one as it stands is not wrapped again.
+ */
+export function withCopyBranch(current: string | null, copy: string): string {
+  if (current !== null && current.trim() === copy.trim()) return current;
+  const own = current === null ? null : (unfoldCommand(current)?.folder ?? folderCommand(current));
+  return foldCommands(own, copy) ?? copy;
 }

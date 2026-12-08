@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import {
-  APP_URL_VARIABLE,
+  folderCommand,
   PageRoute,
   routeUrl,
   AppUrl,
@@ -82,27 +82,8 @@ function otherLoginOrigin(appUrl: AppUrl, output: string): string | null {
 /** What a dev login needs of its project. */
 export type SignInProject = Pick<
   ProjectDto,
-  | 'id'
-  | 'repoPath'
-  | 'sandboxLoopback'
-  | 'sandboxDocker'
-  | 'appUrl'
-  | 'devLoginCommand'
-  | 'copyDevLoginCommand'
+  'id' | 'repoPath' | 'sandboxLoopback' | 'sandboxDocker' | 'appUrl' | 'devLoginCommand'
 >;
-
-/**
- * The dev login a site signs in with: at a copy, the copy's own when the project has one (a copy that runs
- * its own backend needs a session made there), else the project's.
- */
-export function devLoginAt(
-  project: Pick<ProjectDto, 'devLoginCommand' | 'copyDevLoginCommand'>,
-  atCopy: boolean,
-): string | null {
-  return atCopy
-    ? (project.copyDevLoginCommand ?? project.devLoginCommand)
-    : project.devLoginCommand;
-}
 
 export interface SignInDeps {
   /** The unslotted gate runner, as a worktree's install uses. */
@@ -174,8 +155,8 @@ export type LoginRun = { readonly ok: true; readonly url: string } | SignInFailu
 
 /**
  * Runs the project's dev login and reads the sign-in address it printed. The command is told the address
- * it signs in on (`TENDB_APP_URL`), and for a copy the copy's id too. The address carries a token: it is
- * handed to the caller and never logged.
+ * it signs in on (`TENDB_APP_URL`, `PORT`) and the copy it runs for (`TENDB_COPY_ID`, empty outside one).
+ * The address carries a token: it is handed to the caller and never logged.
  */
 export async function runDevLogin(
   deps: SignInDeps,
@@ -185,7 +166,8 @@ export async function runDevLogin(
 ): Promise<LoginRun> {
   const appUrl = site?.appUrl ?? project.appUrl;
   const copy = site?.copy ?? null;
-  const devLoginCommand = devLoginAt(project, copy !== null);
+  const devLoginCommand =
+    copy === null ? folderCommand(project.devLoginCommand) : project.devLoginCommand;
   if (appUrl === null) return failed(SignInStep.Setup, 'The project has no app address');
   if (devLoginCommand === null)
     return failed(SignInStep.Setup, 'The project has no dev login command');
@@ -206,10 +188,11 @@ export async function runDevLogin(
       command: devLoginCommand,
       logPath,
       timeoutMs: DEV_LOGIN_TIMEOUT_MS,
-      env: { ...deps.sessionEnv(), [APP_URL_VARIABLE]: appUrl },
+      env: deps.sessionEnv(),
       rules: deps.rules(project),
       checkouts: deps.checkouts(),
       copyId: copy?.copyId ?? null,
+      appUrl,
       signal,
     });
     const problem = devLoginProblem(result);
@@ -238,10 +221,7 @@ export async function runDevLogin(
   return { ok: true, url };
 }
 
-/**
- * Runs the project's dev login and opens what it printed; keeps the storage state it leads to. The
- * command is told the address it signs in on (`TENDB_APP_URL`), and for a copy the copy's id too.
- */
+/** Runs the project's dev login and opens what it printed; keeps the storage state it leads to. */
 export async function signIn(
   deps: SignInDeps,
   project: SignInProject,

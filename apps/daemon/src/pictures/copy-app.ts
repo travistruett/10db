@@ -1,6 +1,6 @@
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { AppUrl, isDaemonAddress, type ProjectDto } from '@10db/contracts';
+import { AppUrl, copyStartCommand, isDaemonAddress, type ProjectDto } from '@10db/contracts';
 import { copyAppPort } from '../sandbox';
 import type { TaskCopy } from './copy-task';
 import type { SignInDeps, SignInProject } from './sign-in';
@@ -16,7 +16,7 @@ import { browserDir } from './storage-state';
 const COPY_APP_TIMEOUT_MS = 300_000;
 
 /** What running the copy app command needs of its project. */
-export type CopyAppProject = SignInProject & Pick<ProjectDto, 'copyAppCommand'>;
+export type CopyAppProject = SignInProject & Pick<ProjectDto, 'appStartCommand' | 'copiesRunApp'>;
 
 export type CopyAppResult =
   | {
@@ -82,7 +82,7 @@ export async function runCopyApp(
   signal: AbortSignal,
   app?: CopyAppServing,
 ): Promise<CopyAppResult> {
-  const command = project.copyAppCommand;
+  const command = copyStartCommand(project);
   if (command === null)
     return { ok: false, problem: 'The project has no copy app command', output: '' };
   const startedAt = deps.now();

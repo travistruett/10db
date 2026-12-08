@@ -5,6 +5,7 @@ import {
   CardDecider,
   CheckpointKind,
   ClaimKind,
+  copyStartCommand,
   currentStep,
   DecisionRule,
   decisionDetail,
@@ -1940,7 +1941,7 @@ export function createToolHandlers(
               : inPass ||
                   task.workspaceMode === WorkspaceMode.Shared ||
                   taskInLocalCopy(db, task.id) ||
-                  project.copyAppCommand !== null
+                  copyStartCommand(project) !== null
                 ? null
                 : 'Pictures are taken only of tasks in Your folder; this task runs in a separate copy.',
           per: inPass ? 'turn' : 'run',
