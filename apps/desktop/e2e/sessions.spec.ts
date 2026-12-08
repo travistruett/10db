@@ -307,19 +307,16 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await expect(sessionRow(page, /Login fails after sleep/)).toBeVisible();
   await scan(page, [480], 'the conversation at 480');
 
-  // Full access: the header control reads Sandboxed, turning it on asks first, it survives a reload, and off is one click.
+  // Full access: the header toggle is off, one click turns it on, a reload keeps it and one click turns it off.
   await page.setViewportSize({ width: 1280, height: 900 });
-  await expect(page.getByRole('button', { name: 'Sandboxed' })).toBeVisible();
-  await page.getByRole('button', { name: 'Sandboxed' }).click();
-  await expect(
-    page.getByText('This project’s own settings, hooks and MCP servers load and run too.'),
-  ).toBeVisible();
-  await page.getByRole('button', { name: 'Turn On Full Access' }).click();
-  await expect(page.getByRole('button', { name: 'Full Access' })).toBeVisible();
+  const access = page.getByRole('button', { name: 'Full access' });
+  await expect(access).toHaveAttribute('aria-pressed', 'false');
+  await access.click();
+  await expect(access).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Full Access' })).toBeVisible();
-  await page.getByRole('button', { name: 'Full Access' }).click();
-  await expect(page.getByRole('button', { name: 'Sandboxed' })).toBeVisible();
+  await expect(access).toHaveAttribute('aria-pressed', 'true');
+  await access.click();
+  await expect(access).toHaveAttribute('aria-pressed', 'false');
 
   // Archive, from the ⋯ menu: the row is gone.
   await page.setViewportSize({ width: 1280, height: 900 });
