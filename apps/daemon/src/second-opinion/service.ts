@@ -292,7 +292,10 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
               ? effortDefault(patch.accountId, model)
               : next.effort),
         };
-      } else if (patch.model !== undefined) next.model = patch.model;
+      } else {
+        if (patch.model !== undefined) next.model = patch.model;
+        if (patch.effort !== undefined) next.effort = patch.effort;
+      }
       state.write((ctx) => {
         saveOpinion(ctx, next);
       });
