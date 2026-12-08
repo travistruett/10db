@@ -3,7 +3,7 @@ import { defineRule, type ESTree } from 'vite-plus/lint/plugins';
 const MESSAGE =
   'Use `outboundFetch` from the outbound module, or a `fetch` the caller passes in: the global one offers HTTP/2.';
 
-const isFetch = (node: ESTree.Node | null | undefined) =>
+const isFetch = (node: ESTree.Node | null | undefined): node is ESTree.Node =>
   node?.type === 'Identifier' && node.name === 'fetch';
 
 // The daemon's outbound calls go through `outboundFetch`, which never offers HTTP/2
@@ -30,7 +30,7 @@ export default defineRule({
         if (isFetch(node.right)) report(node.right);
       },
       VariableDeclarator(node) {
-        if (isFetch(node.init)) report(node.init as ESTree.Node);
+        if (isFetch(node.init)) report(node.init);
       },
       Property(node) {
         if (isFetch(node.value)) report(node.value);

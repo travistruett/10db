@@ -5,6 +5,9 @@ import {
   IMPORTS_BEFORE_THE_RULE,
 } from './narrow-db-reads-table.ts';
 
+const WHOLE_MODULE =
+  'Import the narrow queries from @10db/db by name: a namespace import or `export *` reaches the readers that build a whole DTO for every row; see packages/db/src/store.';
+
 /** The readers a file may import: all of them for tests and the list routes, else its grandfathered few. */
 function allowedReaders(filename: string): readonly string[] {
   const path = filename.slice(filename.indexOf('apps/daemon/src/'));
@@ -28,6 +31,19 @@ export default defineRule({
           context.report({ node: specifier, message });
       }
     };
-    return { ImportDeclaration: check, ExportNamedDeclaration: check };
+    // A namespace import or `export *` reaches every reader, so only a file that may import them all passes.
+    const mayImportAll = Object.keys(FULL_LIST_READERS).every((reader) => allowed.includes(reader));
+    const wholeModule = (node: ESTree.ImportDeclaration | ESTree.ExportAllDeclaration) => {
+      if (node.source.value === '@10db/db' && !mayImportAll)
+        context.report({ node, message: WHOLE_MODULE });
+    };
+    return {
+      ImportDeclaration(node) {
+        check(node);
+        if (node.specifiers.some((s) => s.type === 'ImportNamespaceSpecifier')) wholeModule(node);
+      },
+      ExportNamedDeclaration: check,
+      ExportAllDeclaration: wholeModule,
+    };
   },
 });

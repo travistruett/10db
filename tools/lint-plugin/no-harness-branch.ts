@@ -50,7 +50,8 @@ export default defineRule({
     schema: [{ type: 'object', required: ['areas', 'fallbackAdvice'] }],
   },
   create(context) {
-    // Oxlint validates the options against `meta.schema` before the rule runs.
+    // The options are a validated boundary: Oxlint checks them against `meta.schema` before the rule runs,
+    // and its type for them is plain JSON.
     const options = context.options[0] as unknown as Options;
     const area = options.areas.find((a) => context.filename.includes(a.under));
     const literals = area?.literals === true && !/\.test\.tsx?$/.test(context.filename);

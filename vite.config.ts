@@ -90,7 +90,12 @@ const JS_FILES_OFF = {
 
 export default defineConfig({
   lint: {
-    options: { typeAware: true, typeCheck: true },
+    options: {
+      typeAware: true,
+      typeCheck: true,
+      denyWarnings: true,
+      reportUnusedDisableDirectives: 'error',
+    },
     plugins: ['typescript'],
     categories: { correctness: 'off' },
     env: { builtin: true },
@@ -175,6 +180,7 @@ export default defineConfig({
       'no-unused-vars': 'error',
       'no-useless-backreference': 'error',
       'no-useless-catch': 'error',
+      'no-useless-assignment': 'error',
       'no-useless-escape': 'error',
       'no-with': 'error',
       'preserve-caught-error': 'error',
@@ -296,7 +302,7 @@ export default defineConfig({
     overrides: [
       {
         // Test code and the single-harness adapters (the daemon's sessions/AGENTS.md) name harnesses freely.
-        files: ['**/*.ts', '**/*.tsx'],
+        files: ['**/*.{ts,tsx,js,mjs,cjs,mts,cts}'],
         excludeFiles: [...TEST_FILES, ...SINGLE_HARNESS_ADAPTERS],
         rules: {
           '10db/no-harness-branch': [
@@ -362,7 +368,7 @@ export default defineConfig({
         // Plain JavaScript has no types for the type-aware rules to read.
         files: ['**/*.js', '**/*.mjs', '**/*.cjs'],
         env: { node: true },
-        rules: JS_FILES_OFF,
+        rules: { ...JS_FILES_OFF, 'no-undef': 'error' },
       },
       {
         files: ['apps/desktop/src/**/*.{ts,tsx}'],
@@ -513,7 +519,14 @@ export default defineConfig({
         },
       },
       {
-        files: ['apps/desktop/src/**/*.{ts,tsx}'],
+        // The app's shared mutations: a saved answer or setting settles when the daemon accepts it, not when
+        // the lists it changed are read again (apps/desktop/AGENTS.md). Other mutations may wait on their
+        // refetch: a drawer, an opened session or a started copy relies on it.
+        files: [
+          'apps/desktop/src/daemon/queries.ts',
+          'apps/desktop/src/daemon/people.ts',
+          'apps/desktop/src/views/board/batch/use-start-work.ts',
+        ],
         rules: { '10db/mutation-returns-nothing': 'error' },
       },
       {
