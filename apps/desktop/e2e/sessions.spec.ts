@@ -691,6 +691,11 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   }, projectId);
   await page.setViewportSize({ width: 1440, height: 900 });
 
+  // Sessions opened with no session in the address writes the one it shows there, so turning that session's Plan
+  // on keeps it on screen instead of moving to the next session without a Plan.
+  await page.goto('/sessions');
+  await expect(page).toHaveURL(/\/sessions\?(chat|fresh)=/);
+
   // ⌘⇧N from the Board opens a new session with its Plan open in the rail's project, then the title's switcher's
   // New Session opens that same fresh tab with the Plan off, and its Plan Tasks toggle opens it before the first
   // message: each has the panel open and empty.

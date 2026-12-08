@@ -771,6 +771,7 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
         GIT_CONFIG_GLOBAL: '/dev/null',
         GIT_OPTIONAL_LOCKS: '0',
         TENDB_SANDBOX: '1',
+        TENDB_PLACE: 'folder',
         CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1',
         CLAUDE_ENV_FILE: join(
           filesRoot,
@@ -800,6 +801,7 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
         GIT_OPTIONAL_LOCKS: '0',
         XDG_CONFIG_HOME: join(session.tmpDir, 'config'),
         TENDB_SANDBOX: '1',
+        TENDB_PLACE: 'folder',
       });
       expect(session.spec.settings.filesystem.allowWrite).toEqual([session.tmpDir]);
       // An agent that starts commands from nothing gets the whole environment: the allowlisted

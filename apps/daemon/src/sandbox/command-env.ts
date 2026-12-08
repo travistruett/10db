@@ -2,6 +2,8 @@ import {
   APP_URL_VARIABLE,
   COPY_ID_VARIABLE,
   COPY_NAME_VARIABLE,
+  PLACE_VARIABLE,
+  Place,
   type CopyId,
   type CopyName,
 } from '@10db/contracts';
@@ -18,9 +20,10 @@ export type CopyNameOf = (copyId: CopyId) => CopyName | null;
 export const noCopyName: CopyNameOf = () => null;
 
 /**
- * `env` with the copy id and the copy's name set to those of `copyId`, or with neither when it is
- * null: a value the project's env or a server's own `env` set never survives, so one command never
- * reads another copy's or the folder's database. Apply it last.
+ * `env` with the place, the copy id and the copy's name set to those of `copyId`, or with the place
+ * `folder` and neither id nor name when it is null: a value the project's env or a server's own `env`
+ * set never survives, so one command never reads another copy's or the folder's database. Apply it
+ * last.
  */
 export function withCopyId(
   env: Readonly<Record<string, string>>,
@@ -29,13 +32,15 @@ export function withCopyId(
 ): Record<string, string> {
   const rest = Object.fromEntries(
     Object.entries(env).filter(
-      ([name]) => name !== COPY_ID_VARIABLE && name !== COPY_NAME_VARIABLE,
+      ([name]) =>
+        name !== COPY_ID_VARIABLE && name !== COPY_NAME_VARIABLE && name !== PLACE_VARIABLE,
     ),
   );
-  if (copyId === null) return rest;
+  if (copyId === null) return { ...rest, [PLACE_VARIABLE]: Place.Folder };
   const copyName = nameOf(copyId);
   return {
     ...rest,
+    [PLACE_VARIABLE]: Place.Copy,
     [COPY_ID_VARIABLE]: copyId,
     ...(copyName === null ? {} : { [COPY_NAME_VARIABLE]: copyName }),
   };
