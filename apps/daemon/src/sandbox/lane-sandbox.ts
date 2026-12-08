@@ -952,6 +952,7 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
           secretPatterns: toolchain.secretPatterns,
           ...(secretsOnCard.length === 0 ? {} : { secretsOnCard }),
           readList,
+          ...(openReads === null ? {} : { openReads }),
           systemDocRoots: SYSTEM_DOC_ROOTS,
           ...(input.taskFiles === undefined ? {} : { filesDir: input.taskFiles }),
           configDir: input.configDir,

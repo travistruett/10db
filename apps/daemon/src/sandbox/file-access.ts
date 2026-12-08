@@ -10,7 +10,7 @@ import {
   type FileAccessJudge,
 } from '../guard';
 import { globPatternBases } from './glob-bases';
-import type { OpenReads } from './open-reads';
+import { isOpenBaseSecretName, type OpenReads } from './open-reads';
 import { isEqualOrUnder, pathsEqual } from './protected-reads';
 import { secretPatternCloses } from './read-patterns';
 
@@ -346,7 +346,31 @@ export function isOnReadList(real: string, ctx: FileAccessContext): boolean {
   return ctx.readList.flatMap(spellings).some((root) => isEqualOrUnder(real, root));
 }
 
+/** Whether any part of `path` is a secret file's name (`isOpenBaseSecretName`). */
+function hasSecretName(path: string): boolean {
+  return path.split(sep).some((part) => part !== '' && isOpenBaseSecretName(part));
+}
+
+/** On the open base, what no tool reads whatever lies around it: a secret's name, a credential store, a listed secret. */
+function isClosedOnOpenBase(real: string, reads: OpenReads): boolean {
+  return (
+    hasSecretName(real) ||
+    [...reads.credentialStores, ...reads.secretFiles].some((path) => isEqualOrUnder(real, path))
+  );
+}
+
 function judgeRead(real: string, ctx: FileAccessContext, tree: boolean): ReadAccess {
+  if (ctx.openReads !== undefined && isClosedOnOpenBase(real, ctx.openReads)) return 'protected';
+  const access = judgeClosedBaseRead(real, ctx, tree);
+  if (ctx.openReads === undefined) return access;
+  const closed = ctx.openReads.closedRegions.some((region) => isEqualOrUnder(real, region));
+  // A listing of a closed region is a question too, though names are otherwise listed freely.
+  if (closed && tree && access === 'contains-protected') return 'ask';
+  // The open base reads the Mac: only a closed region stays a question.
+  return access === 'ask' && !closed ? 'allowed' : access;
+}
+
+function judgeClosedBaseRead(real: string, ctx: FileAccessContext, tree: boolean): ReadAccess {
   if (isOwnToolResult(real, ctx)) return 'allowed';
   if (!tree && ctx.filesDir !== undefined && isUnderOwnFiles(real, ctx.filesDir)) return 'allowed';
   // A secret may be a directory (a `.env` folder, or a `.env` link's target): its whole tree is closed,
@@ -391,6 +415,10 @@ export function readAccess(
   cwd?: string,
 ): { access: ReadAccess; realPath: string } {
   const path = fromDirectory(spelled, cwd);
+  // A link named `.env` is a secret by its name, whatever it leads to.
+  if (ctx.openReads !== undefined && hasSecretName(plainPath(path, ctx))) {
+    return { access: 'protected', realPath: plainPath(path, ctx) };
+  }
   let best: { access: ReadAccess; realPath: string } | null = null;
   let reals: string[];
   try {

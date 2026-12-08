@@ -14,7 +14,13 @@ import {
   type GuardVerdict,
   type ProtectedPath,
 } from '../guard';
-import { readAccess, readPathsOf, type FileAccessContext } from '../sandbox';
+import {
+  isEqualOrUnder,
+  readAccess,
+  readPathsOf,
+  type FileAccessContext,
+  type OpenReads,
+} from '../sandbox';
 import type { ShapeVerdict } from '../sessions';
 
 // Shape spec §5.2. A Shape session's file tools read the project's checkout and its conversation's
@@ -22,6 +28,11 @@ import type { ShapeVerdict } from '../sessions';
 // sandbox it also runs commands: a read-only one without asking, any other through the lanes'
 // permission broker (`ask`); a call to an MCP server's tool goes to the session's judge, and asks only
 // without one. The sandbox, not this judge, keeps every command from writing the checkout.
+//
+// An attended chat on the open read base (`access.openReads`) reads the Mac as its commands do: any file
+// but a secret (by name, or a link to or from one), a credential store or a protected path. Names list
+// freely (Glob, LS), a closed region (`~/Library`, `/Volumes`) is refused with a pointer to `request_read`,
+// and Grep searches only the project and the conversation's folders, since it can't skip every secret file.
 
 /** What each of Plan's agents' names starts with; the stored reviewer is the rest. */
 const AGENT_PREFIX = 'tendb-';
@@ -65,6 +76,11 @@ export interface ShapeAccess {
   readonly protectedReads: readonly string[];
   /** The checkout's secret files by exact real path. */
   readonly secretFiles?: readonly string[];
+  /**
+   * An attended chat's open read set: its file tools read the Mac but for secrets, credential stores and
+   * closed regions (`readAccess`). Absent, they read the checkout and the conversation's files only.
+   */
+  readonly openReads?: OpenReads;
   /** The conversation's dropped files (§5.4). */
   readonly filesDir: string;
   /** A plan's folder, readable as `filesDir` is; absent for a session with no plan. */
@@ -242,6 +258,7 @@ function fileAccessContext(access: ShapeAccess): FileAccessContext {
     home: access.home,
     protectedReads: access.protectedReads,
     ...(access.secretFiles === undefined ? {} : { secretFiles: access.secretFiles }),
+    ...(access.openReads === undefined ? {} : { openReads: access.openReads }),
     readList: [access.filesDir],
     // Nothing of Claude Code's is readable: a large result is read back through a narrower search.
     configDir: join(NOWHERE, 'no-claude-config'),
@@ -270,17 +287,46 @@ function openedReads(access: ShapeAccess): string[] {
   return reads;
 }
 
+/** What a Grep outside the chat's own folders is refused with on the open base. */
+const GREP_OUTSIDE =
+  "Grep reads file contents outside the sandbox and can't skip every secret file on this Mac. Search outside this project with rg in a command; the sandbox keeps secret files closed to it.";
+
+function isGrepScope(real: string, access: ShapeAccess): boolean {
+  const roots = [access.checkout, access.filesDir, ...openedReads(access)].flatMap((root) => {
+    try {
+      return [root, realpathSync(root)];
+    } catch {
+      return [root];
+    }
+  });
+  return roots.some((root) => isEqualOrUnder(real, root));
+}
+
 function judgeRead(call: ShapeCall, access: ShapeAccess): GuardVerdict {
   const ctx = fileAccessContext(access);
   const paths = readPathsOf(call.toolName, call.toolInput);
   if (paths.length === 0) return deny(`${call.toolName} named no path 10db could read.`);
+  const open = access.openReads !== undefined;
+  const lists = call.toolName === 'Glob' || call.toolName === 'LS';
   let current = call.toolName;
   try {
     for (current of paths) {
       if (isOverLongPath(current)) return deny(OVER_LONG_PATH_REFUSAL);
-      const { access: where } = readAccess(current, ctx, call.toolName !== 'Read');
+      const { access: where, realPath } = readAccess(current, ctx, call.toolName !== 'Read');
       // `allowed` is the read list, which holds only the conversation's files directory here.
-      if (where === 'inside' || where === 'allowed') continue;
+      if (where === 'inside' || where === 'allowed') {
+        if (open && call.toolName === 'Grep' && !isGrepScope(realPath, access))
+          return deny(GREP_OUTSIDE);
+        continue;
+      }
+      // Names are listed freely on the open base, so a folder that holds a protected path lists.
+      if (open && lists && where === 'contains-protected') continue;
+      if (open && where === 'ask')
+        return deny(`${current} is closed to this chat; ask for it with request_read.`);
+      if (open && where === 'protected')
+        return deny(
+          `${current} is a secret or a protected path; 10db keeps it closed to every session.`,
+        );
       return deny(
         where === 'contains-protected'
           ? `${current} holds a protected path, so a search of it is refused. Search a narrower directory.`

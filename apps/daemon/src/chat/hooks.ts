@@ -817,6 +817,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       };
       sessionClosers.set(conv.id, closer);
       const setup = ready?.setup ?? null;
+      const openReads = ready?.openReads ?? null;
       // A branch session reads and runs in its own worktree, so that is the checkout its reads are judged against.
       const access: ShapeAccess = {
         ...launch.access,
@@ -826,11 +827,18 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         agentModels: launch.agentModels,
         judge,
         ...(asksOutside ? { unsandboxed: 'ask' as const } : {}),
-        ...(setup === null || setup.reads.length === 0
-          ? {}
+        ...(setup === null || setup.reads.length === 0 ? {} : { setupReads: setup.reads }),
+        ...(openReads === null
+          ? setup === null || setup.reads.length === 0
+            ? {}
+            : { secretFiles: [...(launch.access.secretFiles ?? []), ...setup.secretFiles] }
           : {
-              setupReads: setup.reads,
-              secretFiles: [...(launch.access.secretFiles ?? []), ...setup.secretFiles],
+              openReads,
+              secretFiles: [
+                ...(launch.access.secretFiles ?? []),
+                ...(setup === null || setup.reads.length === 0 ? [] : setup.secretFiles),
+                ...openReads.secretFiles,
+              ],
             }),
         ...(ready?.commands === undefined ? {} : { commands: ready.commands }),
       };

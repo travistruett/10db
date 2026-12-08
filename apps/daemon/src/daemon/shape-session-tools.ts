@@ -545,7 +545,10 @@ export function createShapePreparer(
               ? null
               : `Note from 10db: this chat's commands read the project only (${session.openReadsClosed}), not the whole Mac.`,
             session.openReads?.scope === OpenReadsScope.Projects
-              ? "Note from 10db: this chat's commands read your registered projects, not the whole Mac, and a .env* file made in a project after the session started is readable until the next session."
+              ? "Note from 10db: this chat's commands read your registered projects, not the whole Mac, and a .env* file made in a project after the session started is readable until the next session. Your file tools read your registered projects except their secrets; other folders need Full access."
+              : null,
+            session.openReads?.scope === OpenReadsScope.Machine
+              ? "Note from 10db: You can read files anywhere on this Mac except secrets (.env files, keys, credential stores, ~/Library, 10db's data). To search outside this project, run rg in a command; Grep searches the project only."
               : null,
             leftOutNote([
               ...setupPlan.leftOut,
