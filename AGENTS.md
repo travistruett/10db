@@ -162,20 +162,21 @@ A local macOS control plane that runs Claude Code sessions as a software factory
 
 ## Subagents
 
-| Role          | Model  | Use                                             |
-| ------------- | ------ | ----------------------------------------------- |
-| implementer   | sonnet | executes one plan task                          |
-| researcher    | sonnet | reads docs and code, reports facts with sources |
-| code-reviewer | opus   | adversarial review of a diff                    |
-| plan-reviewer | fable  | review of a spec or plan                        |
+| Role          | Model                | Use                                             |
+| ------------- | -------------------- | ----------------------------------------------- |
+| implementer   | sonnet               | executes one plan task                          |
+| researcher    | sonnet               | reads docs and code, reports facts with sources |
+| code-reviewer | fable, low effort    | adversarial review of a diff                    |
+| plan-reviewer | fable, medium effort | review of a spec or plan                        |
 
 Every report opens with the exact model ID it ran on. The author of a change never reviews it.
 A review converges (`.claude/agents/code-reviewer.md`): round 1 lists everything, later rounds check
 only the earlier findings and what their fixes broke, findings that don't block become follow-up
 tasks, and after two fix rounds the work ships unless a finding blocks. A change with a UI is run
 against the real daemon, by a click-through or an e2e, before it is reviewed.
-`.codex/agents/*.toml` point at the same bodies. Fable answers on Amazon Bedrock (inference profile
-`us.anthropic.claude-fable-5-2`), so plan-reviewer runs on it, and a code review may too.
+`.codex/agents/*.toml` point at the same bodies. Reviewers run Fable at low or medium effort, never high:
+Fable at low effort reviews better than Opus at high for less of the weekly limit, which Fable shares. A
+builder who wants a deeper review raises the effort in the dispatch.
 
 ## MCP servers
 
