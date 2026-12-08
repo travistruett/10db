@@ -12,12 +12,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import {
+  ConversationItemKind,
   ConversationOwnerKind,
   ConversationProfile,
   ConversationState,
   Effort,
   InvalidError,
   mintId,
+  parseItemBody,
   PlanDraft,
   Provider,
   SessionMode,
@@ -287,6 +289,13 @@ describe('a second opinion run', () => {
       { timeout: 5_000 },
     );
     expect(readOpinion(t.state.db, running.id).body.state).toBe(SecondOpinionState.Running);
+    // A resume that fails sends this message alone to a new session, so it names the folder itself.
+    const dir = join(dataDir, 'second-opinions', running.id);
+    const asked = listItems(t.state.db, conv.id).at(-1)?.body;
+    const { text } = parseItemBody(ConversationItemKind.Message, asked);
+    expect(text).toContain(dir);
+    expect(text).toContain('And the retry?');
+    expect(readdirSync(dir)).toEqual(['brief.md']);
 
     const second = t.state.write((ctx) =>
       insertSession(ctx, {

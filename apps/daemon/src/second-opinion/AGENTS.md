@@ -33,6 +33,9 @@
   sandbox's root on both providers; ticked, it still lets a command reach the hosts the project has stored. On
   Codex the same sandbox becomes the lane permissions (the root maps to `read`, also under the data dir), and the
   context folder opens as Plan's files do.
+- Every ask's message carries the whole opening (`runs.ts` `firstMessage`: the folder, the lens, how to finish), Ask
+  Again's too. The engine can start a fresh session after the message is stored (a failed resume, another account),
+  and that session gets the stored message and no digest.
 - `finish_second_opinion` runs inside the reviewer's turn, and only that turn's result carries its tokens and cost,
   so an answered run is retired at the turn's end (`conversation/wind-down.ts`), never from the call: a retire
   interrupts the turn and drops the result. Ask Again waits for that retirement. Cancel, the 15 minute limit and
