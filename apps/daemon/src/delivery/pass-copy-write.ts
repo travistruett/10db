@@ -13,12 +13,12 @@ import { CardTier, decidedByBuilder } from '../inbox';
 import type { Card } from './cards';
 import { raiseIn, withdrawIn } from './context';
 
-/** The step's name as the pass's progress bar shows it. */
+/** The step's name on the card: the progress bar's, with the file's setup action told from a setup session. */
 const STEP_LABELS: Record<PassCopyStep, string> = {
   [PassCopyStep.Cut]: 'Copy',
   [PassCopyStep.Install]: 'Copy',
   [PassCopyStep.Setup]: 'Setup',
-  [PassCopyStep.SetupAction]: 'Setup',
+  [PassCopyStep.SetupAction]: 'Setup action',
   [PassCopyStep.App]: 'Start app',
 };
 

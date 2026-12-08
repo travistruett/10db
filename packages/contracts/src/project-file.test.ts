@@ -13,7 +13,10 @@ const action = (command: string): object => ({ name: 'An action', command });
 
 describe('10db.json', () => {
   it('wins per action, and an action it leaves out comes from Settings', () => {
-    const snapshot = parseProjectFile(file({ app: action('make up') }));
+    // An editor's `$schema` line beside the actions is allowed.
+    const snapshot = parseProjectFile(
+      JSON.stringify({ $schema: './10db.schema.json', actions: { app: action('make up') } }),
+    );
     expect(snapshot.problem).toBeNull();
     expect(overlayProjectFile(STORED, snapshot)).toEqual({ ...STORED, appStartCommand: 'make up' });
   });

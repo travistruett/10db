@@ -507,7 +507,7 @@ describe('a pass opens in its own copy', () => {
     });
     const failedCards = () => h.cards().filter((card) => card.title.includes('Polish pages'));
     expect(failedCards()).toHaveLength(1);
-    expect(failedCards()[0]?.title).toContain('the Setup step');
+    expect(failedCards()[0]?.title).toContain('the Setup action step');
     expect(failedCards()[0]?.body).toContain('no lockfile');
 
     retryPassCopy(h.ctx, runs, opened.pass.id);

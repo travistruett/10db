@@ -3,6 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   Delivery,
+  parseProjectFile,
   PROJECT_FILE_MAX_BYTES,
   PROJECT_FILE_NAME,
   type ProjectDto,
@@ -75,12 +76,38 @@ async function proposalAt(git: ProposalGit, repo: string, commit: string): Promi
   return projectFileFor(conventionalCommands(files));
 }
 
-function proposalBody(text: string): string {
+/** Each action a proposal can name, with the Settings command it wins over and that command's label. */
+const REPLACED = [
+  ['app', 'appStartCommand', 'App Start Command'],
+  ['signIn', 'devLoginCommand', 'Dev Login Command'],
+  ['teardown', 'copyTeardownCommand', 'Copy Teardown Command'],
+] as const;
+
+/**
+ * The Settings commands the file's merge takes over from, by their labels: each one set to something
+ * other than what the file names. Their text stays out of the pull request, which others may read.
+ */
+function replacedSettings(text: string, project: ProjectDto): string[] {
+  const { actions } = parseProjectFile(text);
+  const settings = project.repoFile?.settings ?? project;
+  return REPLACED.filter(([role, key]) => {
+    const named = actions[role]?.command;
+    return named !== undefined && settings[key] !== null && settings[key] !== named;
+  }).map(([, , label]) => label);
+}
+
+function proposalBody(text: string, replaced: readonly string[]): string {
   return [
     '10db found the commands this project already names for its app, its sign-in and its copies, and wrote them into `10db.json`.',
     '',
     'Once this merges, every copy 10db makes runs these, and Settings shows each one as coming from `10db.json`. Change a command here, in the repository, and every copy follows.',
     '',
+    ...(replaced.length === 0
+      ? []
+      : [
+          `Merging replaces what 10db's Settings holds today for: ${replaced.join(', ')}. Each differs from the command here, and the one here wins.`,
+          '',
+        ]),
     '```json',
     text.trimEnd(),
     '```',
@@ -147,7 +174,10 @@ export function createProjectFileProposer(deps: ProjectFileProposalDeps): {
         const dir = join(deps.dataDir, 'project-file');
         mkdirSync(dir, { recursive: true });
         const bodyFile = join(dir, `pr-body-${randomUUID()}.md`);
-        writeFileSync(bodyFile, proposalBody(text), { flag: 'wx', mode: 0o600 });
+        writeFileSync(bodyFile, proposalBody(text, replacedSettings(text, project)), {
+          flag: 'wx',
+          mode: 0o600,
+        });
         let url: string;
         try {
           url = await deps.gh.prCreate(

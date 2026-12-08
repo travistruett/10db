@@ -21,7 +21,7 @@ import { SignInCheck } from './sign-in-check';
 // told TENDB_COPY_ID (empty in your folder), TENDB_APP_URL and PORT and adapts by itself, so there is no
 // copy variant to fill in. A command the repository's 10db.json names is shown read-only; the others are
 // edited here. Each shows its last real run, as the file's setup action does, and Test in a Copy runs all
-// three in a throwaway copy of the committed HEAD.
+// three in a throwaway copy of the committed HEAD. The file is read from origin's base branch.
 
 type Fields = ReturnType<typeof useProjectFields>;
 
@@ -267,7 +267,9 @@ export function AppCommandsCard({
       {setup === undefined ? null : (
         <SettingRow
           label="Setup Command"
-          description="Runs before the app in each pass's copy. Not yet in a task's copy or Test in a Copy."
+          description={`Runs before the app in each pass's copy. Not yet in a task's copy or Test in a Copy.${
+            setup.holdAgent ? ' Its holdAgent is not followed yet: no agent waits for it.' : ''
+          }`}
           searchTerms={[]}
           below={<LastRun intent="setup" run={runs?.setup ?? null} now={now} />}
         >

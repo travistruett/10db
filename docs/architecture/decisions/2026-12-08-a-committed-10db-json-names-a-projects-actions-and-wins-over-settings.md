@@ -22,17 +22,21 @@
 
 - **Four roles**, each optional, each a name and a command: `setup` prepares a new copy, `app` starts its app,
   `signIn` prints one sign-in link, `teardown` removes what the copy started. The schema is strict: an unknown
-  key makes the whole file unusable.
+  key makes the whole file unusable. A top-level `"$schema"` is the one key allowed beside `actions`.
 - **An app `url`** names `${PORT}` or `${TENDB_COPY_ID}` and, filled in, is a loopback origin, so no two copies
   share an address. It is where a copy's app is looked for when the command prints none, and what sign-in and
   pictures are then told. The command itself is still told `TENDB_APP_URL=http://127.0.0.1:PORT`.
 - **Precedence is per action.** What the file names wins; what it leaves out comes from Settings. A file that
   names `app` turns Copies Run Their Own App on when there is a teardown from either source; otherwise the
   builder's switch stands.
-- **Only the project folder's committed HEAD is read**, never the working tree or a copy's branch. A missing
-  file means Settings. A file 10db cannot use (not a regular file, too large, bad JSON or shape) means Settings,
+- **Only origin's base branch is read**, at the commit `refs/remotes/origin/<base>` names by that exact name,
+  as the Docker switch reads a gate's files. Never the project folder's HEAD, its working tree or a copy's
+  branch. A project with no such ref (no origin, or a base never fetched) runs by Settings, and so does one
+  with no file there. A file 10db cannot use (not a regular file, too large, bad JSON or shape) means Settings,
   and Settings says why. The file is read at start, every minute, when a project is added, and before its
-  commands are listed or tested and a pass opens.
+  commands are listed or tested and a pass opens; a file merged on origin counts from the next fetch.
+- **An app command the file names gets Docker in the project folder only with the project's Docker switch
+  on.** One typed into Settings is the builder's own and still runs there with Docker allowed.
 - **10db never writes a command into Settings beside one the file names.** Copy setup and `save_dev_login`
   answer that it is changed in `10db.json`.
 - **Settings › App Preview says where each command comes from**, and shows the file's read-only.
@@ -44,11 +48,14 @@
   failing `app` command or `signIn` the file names fails the pass at its app step, with what it printed.
 - **10db proposes the file.** A GitHub project that delivers by pull request and has no `10db.json` gets one
   pull request adding it, naming the intent-named targets 10db detects (`make up`, `make dev-login`,
-  `make copy-teardown`, package scripts). It is opened once per checkout, marked by a git note.
+  `make copy-teardown`, package scripts). It is opened once per checkout, marked by a git note. Its body names,
+  by label and without their text, the Settings commands the merge replaces.
 - **A failed pass copy makes one Inbox card** naming the step and its output. It goes when the copy moves on.
 - **`.worktreeinclude`** (gitignore syntax) names git-ignored files, such as `.env`, that are copied into each
-  new copy from the project folder while the copy is seeded: regular files only, never links, never over a
-  file the copy has. Like Claude Code, 10db reads `.worktreeinclude` from the project folder's working tree,
+  new copy from the project folder, whether or not the copy's ignored directories were cloned from it:
+  regular files only, never over a file the copy has. The source is held to the project folder: no link
+  anywhere on its path, every folder above it really inside the folder, and no second hard link, which could
+  be a file outside it. Like Claude Code, 10db reads `.worktreeinclude` from the project folder's working tree,
   not its HEAD, so a lane that works in Your folder can change which ignored files later copies get.
 
 This is the daemon's work, the same on a Claude plan, through Bedrock or an API key, and on a ChatGPT/Codex plan.
@@ -64,9 +71,20 @@ The builder chose a committed file plus Settings. Commands that live in the repo
 and shared with the code they run, and need no typing into 10db. Settings stays for a repository without the
 file.
 
-Reading only the committed HEAD of the project folder means a lane's branch cannot change what 10db runs before
-its work lands. The file gives no new power: its commands run in the same sandbox as the gate, which already
-runs a Makefile an agent can write.
+Reading only origin's base branch means a lane cannot change what 10db runs before its work lands there. The
+project folder's HEAD would not do: a local-delivery lane and a Your-folder lane commit on the folder's own
+branch, so a file read there could be one a lane wrote minutes ago, and its app command would run in the
+folder. `refs/remotes/origin/<base>` moves only by a fetch of what origin holds, which a pull request's merge
+or the builder's own push put there. The cost is that a project with no origin, or one that delivers locally
+and never pushes, does not get the file and keeps Settings.
+
+The file gives no new power: its commands run in the same sandbox as the gate, which already runs a Makefile
+an agent can write, and its app command gets Docker only where the builder turned Docker on.
+
+`.worktreeinclude` files are copied even when the seed is not cloned. The clone is skipped once a lane has
+worked in the folder because a lane writes its ignored directories; the files `.worktreeinclude` is for are
+secret files such as `.env`, which the sandbox never lets a lane write, and without them a copy's app cannot
+start. What a lane could do is link a name to a file elsewhere, which the source checks refuse.
 
 A strict schema that falls the whole file back to Settings was chosen over skipping unknown keys: a misspelt
 role would otherwise be ignored in silence.

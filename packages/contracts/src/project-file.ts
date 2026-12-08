@@ -51,7 +51,11 @@ export const ProjectFileActions = z.strictObject({
 });
 export type ProjectFileActions = z.infer<typeof ProjectFileActions>;
 
-const ProjectFile = z.strictObject({ actions: ProjectFileActions });
+const ProjectFile = z.strictObject({
+  /** An editor's pointer to a JSON schema; 10db does not read it. */
+  $schema: z.string().optional(),
+  actions: ProjectFileActions,
+});
 
 /** The committed file as last read: its actions, or why none of it can be used. */
 export const ProjectFileSnapshot = z.object({
