@@ -2933,11 +2933,17 @@ export function startPictures(deps: PicturesDeps): Pictures {
           start: async () => {
             const held = await (deps.holdApp?.(projectId) ??
               Promise.resolve({ up: true as const }));
-            // A stopped stack is started as a picture's sign-in would start it.
-            const up = held.up ? held : await appUp(projectId, signal);
-            return up.up
+            if (held.up) return { up: true, appUrl };
+            // A stopped stack is started as a picture's sign-in would start it. With no command to run it
+            // answers up all the same, so the address is asked again: an app that is down is no failed login.
+            const started = await appUp(projectId, signal);
+            if (!started.up)
+              return { up: false, why: AppStartWhy.Error, problem: started.why, tail: '' };
+            const again = await (deps.holdApp?.(projectId) ??
+              Promise.resolve({ up: true as const }));
+            return again.up
               ? { up: true, appUrl }
-              : { up: false, why: AppStartWhy.Error, problem: up.why, tail: '' };
+              : { up: false, why: AppStartWhy.Error, problem: held.why, tail: '' };
           },
           ...(candidate === null ? {} : { devLoginCommand: candidate }),
         },
