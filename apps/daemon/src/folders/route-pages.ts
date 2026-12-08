@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { isPageFile, type FileRouteApp } from './area-candidates';
+import { addressOf, isPageFile, type FileRouteApp } from './area-candidates';
 
 // Workbench setup: which page files of a framework app are screens of their own beyond its route
 // folders, and which screens are none.
@@ -14,24 +14,26 @@ export function isRedirectOnly(text: string): boolean {
 }
 
 /**
- * The index pages of an app with route groups: the `page.*` directly in its route folder, in each
- * route group and in each folder a group passes through to its screens, with the path each shows
- * (`/` for a top group's), groups left out of it. They are no screen folder's.
+ * The index pages of an app with file routes: the `page.*` directly in its route folder and in each
+ * folder passed through to a screen, with the path each shows (`/` for a top group's), when one path
+ * shows it (`addressOf`). They are no screen folder's.
  */
 export function indexPageFiles(
   files: readonly string[],
   app: FileRouteApp,
-): { file: string; route: string }[] {
+): { file: string; route?: string }[] {
   const folders = app.layoutFolders.filter(
     (f) => f === app.routes || f.startsWith(`${app.routes}/`),
   );
   return files.flatMap((file) => {
     const folder = posix.dirname(file) === '.' ? '' : posix.dirname(file);
     if (!isPageFile(file) || !folders.includes(folder)) return [];
-    const names = folder
-      .slice(app.routes.length + 1)
-      .split('/')
-      .filter((name) => name !== '' && !/^\(.+\)$/u.test(name));
-    return [{ file, route: `/${names.join('/')}` }];
+    const route = addressOf(
+      folder
+        .slice(app.routes.length + 1)
+        .split('/')
+        .filter((name) => name !== ''),
+    );
+    return [route === undefined ? { file } : { file, route }];
   });
 }
