@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { z } from 'zod';
+import { WINDOW_CSP } from '../window-csp';
 import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
 import { inConversationColumn } from './conversation-column';
@@ -911,6 +912,51 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await page.getByRole('menuitem', { name: 'Design Review' }).click();
   await panel.getByRole('button', { name: 'Board polish', exact: true }).click();
   await expect(panel.getByText('The mock-up leaves out the empty state.').first()).toBeVisible();
+
+  // In the full-size viewer ← and → step from inside a mock-up too, and a text field keeps its own. A second
+  // page under the installed window's own CSP, which a mock-up's frame inherits: the one script allowed there
+  // is 10db's, never the mock-up's.
+  await sendLine(page, 'mock a search box');
+  await expect(page.getByText('Here is a search box.', { exact: true })).toBeVisible();
+  const shell = await page.context().newPage();
+  await claudeIsInstalled(shell);
+  await shell.setViewportSize({ width: 1440, height: 900 });
+  await shell.route(
+    (url) => url.pathname === '/sessions',
+    async (route) => {
+      const response = await route.fetch({ maxRetries: 2 });
+      await route.fulfill({
+        response,
+        headers: { ...response.headers(), 'content-security-policy': WINDOW_CSP },
+      });
+    },
+  );
+  await shell.goto(page.url());
+  const shellPanel = shell.getByRole('complementary', { name: 'Plan Tasks' });
+  await shellPanel.getByText(/^Mock-ups · \d/).click();
+  const shellCards = shellPanel.getByRole('button', { name: /^Open mock-up full size/ });
+  await expect(shellCards).toHaveCount(2);
+  await shellCards.first().click();
+  const dense = shell.getByRole('dialog', { name: 'Mock-up: Compact card density' });
+  const thin = shell.getByRole('dialog', { name: 'Mock-up: Thin scrollbars' });
+  const drawn = shell.getByRole('dialog').frameLocator('iframe[title^="Mockup"]');
+  await drawn.getByText('Dense board, from Figma').click();
+  await shell.keyboard.press('ArrowRight');
+  await expect(thin).toBeVisible();
+  const field = drawn.getByRole('textbox', { name: 'Search cards' });
+  await field.click();
+  await shell.keyboard.type('ac');
+  await shell.keyboard.press('ArrowLeft');
+  await shell.keyboard.type('b');
+  await expect(field).toHaveValue('abc');
+  await expect(thin).toBeVisible();
+  await drawn.getByRole('heading', { name: 'Find a card' }).click();
+  await shell.keyboard.press('ArrowLeft');
+  await expect(dense).toBeVisible();
+  // The step removed the frame that held focus: the keys still reach the viewer.
+  await shell.keyboard.press('ArrowRight');
+  await expect(thin).toBeVisible();
+  await shell.close();
 
   // The run preview is folded; opened it draws only the lanes that have a task, and with one lane no
   // critical path, which would only repeat it.

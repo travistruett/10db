@@ -32,6 +32,12 @@ const FIGMA_HTML = `<main><h1>Dense board, from Figma</h1><img src="${FAKE_FIGMA
 const MOCK_IT_UP = /\bmock it up\b/i;
 const MOCKUP_HTML = '<main><h1>Dense board</h1><p>Cards sit closer together.</p></main>';
 
+/** "mock a search box": a mock-up with a text field, and a script of its own that must never run. */
+const MOCK_A_FIELD = /\bmock a search box\b/i;
+const FIELD_MOCKUP_HTML =
+  '<main><h1>Find a card</h1><input aria-label="Search cards"></main>' +
+  '<script>document.querySelector("h1").textContent = "Its own script ran";</script>';
+
 /** A message naming Linear: the scripted agent drafts one loose task carrying the issue AMP-1. */
 const ASKS_FOR_LINEAR = /\blinear\b/i;
 
@@ -263,6 +269,13 @@ export function scriptedShapeBehaviour(): FakeShapeBehaviour {
           attachment: { kind: 'mockup', html: MOCKUP_HTML },
         });
         return { text: answer.isError ? 'I could not attach it.' : 'Here is a mock-up.' };
+      }
+      if (MOCK_A_FIELD.test(text)) {
+        const answer = await call('attach', {
+          target: { key: 'scrollbars' },
+          attachment: { kind: 'mockup', html: FIELD_MOCKUP_HTML },
+        });
+        return { text: answer.isError ? 'I could not attach it.' : 'Here is a search box.' };
       }
       if (ASKS_TO_PROPOSE.test(text) || ASKS_FOR_LINEAR.test(text)) {
         if (ids.length === 0) return { text: 'There is nothing to propose from yet.' };

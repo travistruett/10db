@@ -8,6 +8,7 @@ import type { TopLevelSpec } from 'vega-lite';
 // Shape spec §10.3. What the session attaches can be shaped by a pasted document, so nothing it
 // writes runs code or reaches the network:
 // - a mockup renders in an iframe with an empty sandbox, through srcdoc, under `MOCKUP_CSP` (`@10db/contracts`);
+//   the grid's full-size viewer alone gives it `allow-scripts` for 10db's one pinned script (`stepping-frame.tsx`);
 // - a chart is Vega-Lite with inline data.values only, checked again here, drawn with a loader that
 //   refuses every load and Vega's interpreter (the window's CSP has no unsafe-eval);
 // - a diagram is Mermaid at securityLevel 'strict', of a kind we know, refused if it names an image.
