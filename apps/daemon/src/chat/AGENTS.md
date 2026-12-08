@@ -8,6 +8,12 @@
   `last_activity_at` touched), moves the tab, and changes the model and the effort (`conversations.effort`, read by the launch of the next session; an effort-only change closes a warm session, as a model change on an agent that cannot switch does) only between turns. Archive goes through
   `ExploreEngine.retire` (a start cancelled, a turn stopped with its partial kept, a card withdrawn, a warm
   session closed with its row ended, so its token reaches nothing), then removes `<dataDir>/conversations/<id>/`.
+- A message's dropped files travel as ids (`fileIds`), kept on its item as `attached`; its text holds no path, and
+  the thread draws a chip per file. Delivery adds the paths for the agent (`fileLinesOf` in `hooks.ts`), in the
+  message and in a fresh session's digest. A file the plan's intake already named is only named again.
+  Leave Out (`removeChatFile` in `shape/service.ts`) deletes an unsent file's row, copy and PDF text, which frees
+  its place under the cap. A file a message carries is refused with 409, and a picture the plan shows as a mock-up
+  is kept, since the plan reads it.
 - `hooks.ts` is the chat as an engine owner: the attended explore profile (Plan's read-only sandbox through the
   shape preparer, read tools, `Task` and `Agent`, the web where a judge sees each call, the builder's setup, no
   write tool and none of Plan's agents), the attended `TrustPolicy`, and every chat tool in `allowedTools`.

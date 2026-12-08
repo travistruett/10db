@@ -34,6 +34,7 @@ import {
   type ArchiveRequest,
   type ChatPatchInput,
   type FullAccessPreviewDto,
+  type ConversationFileId,
   type ConversationId,
   type ConversationItemId,
   type ProjectId,
@@ -58,6 +59,7 @@ import {
   insertItem,
   insertPlanSession,
   latestWorkstreamOf,
+  listFiles,
   moveChatTab,
   listActiveProjects,
   openChats,
@@ -72,6 +74,7 @@ import {
   unarchiveChat,
   type ChatRow,
   type ConversationItemRow,
+  type DbReader,
   planIdOfChat,
   planOfChat,
   planWaitingOfChat,
@@ -142,6 +145,26 @@ function removeEmptyFolder(path: string, log: Logger): void {
   }
 }
 
+/**
+ * The ids, each once, when every one is a file dropped into this conversation. A pasted picture belongs to its
+ * message and another conversation's file is not this one's: both are refused.
+ */
+function droppedFilesOf(
+  db: DbReader,
+  conversationId: ConversationId,
+  ids: readonly ConversationFileId[],
+): ConversationFileId[] {
+  if (ids.length === 0) return [];
+  const dropped = new Set(
+    listFiles(db, conversationId)
+      .filter((file) => file.itemId === null)
+      .map((file) => file.id),
+  );
+  if (ids.some((id) => !dropped.has(id)))
+    throw new InvalidError('That file is not one of this session’s');
+  return [...new Set(ids)];
+}
+
 /** Matches a panel search returns at a time. */
 const CHAT_SEARCH_PAGE = 30;
 
@@ -163,6 +186,8 @@ export interface ChatMessageInput {
   readonly text: string;
   readonly mentions: readonly string[];
   readonly pictures: readonly PastedFile[];
+  /** The chat's dropped files the message is sent with; absent for none. */
+  readonly fileIds?: readonly ConversationFileId[];
 }
 
 export interface ChatService {
@@ -717,12 +742,14 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       write: (body, files) =>
         state.write((ctx) => {
           const first = !hasItemOfKind(ctx.tx, conversationId, ConversationItemKind.Message);
+          const attached = droppedFilesOf(ctx.tx, conversationId, input.fileIds ?? []);
           const row = insertItem(ctx, conversationId, {
             author: ConversationItemAuthor.Builder,
             kind: ConversationItemKind.Message,
             body: {
               text: body,
               ...(input.mentions.length === 0 ? {} : { mentions: [...input.mentions] }),
+              ...(attached.length === 0 ? {} : { attached }),
               ...(purpose === undefined ? {} : { purpose }),
               ...(shown === undefined ? {} : { shown }),
             },

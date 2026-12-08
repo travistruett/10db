@@ -1,6 +1,7 @@
 import { Box } from '@mantine/core';
 import { Outlet, useNavigate } from '@tanstack/react-router';
 import { useNewSessionKey } from './use-new-session-key';
+import { usePreviewBeat } from './use-preview-beat';
 import { useDaemonStatus } from '../daemon/provider';
 import { useDesktopSync } from '../desktop/sync';
 import { useRenderMode } from '../screens/render-context';
@@ -21,6 +22,7 @@ function FullLayout() {
   useDesktopSync();
   useNewSessionKey();
   usePreviewPicks();
+  usePreviewBeat();
   const status = useDaemonStatus();
   const { projects, select } = useSelectedProject();
   const navigate = useNavigate();

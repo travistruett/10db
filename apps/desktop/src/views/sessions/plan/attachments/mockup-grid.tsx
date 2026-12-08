@@ -1,4 +1,4 @@
-import type { ShapeViewDto } from '@10db/contracts';
+import { mockupKeyDocument, MockupStepKey, type ShapeViewDto } from '@10db/contracts';
 import {
   ActionIcon,
   Box,
@@ -14,6 +14,7 @@ import { IconArrowLeft, IconArrowRight, IconCheck } from '@tabler/icons-react';
 import { useState } from 'react';
 import { MockupFull, MockupThumb } from './attachment-view';
 import { mockupCards, type MockupCard } from './mockup-cards';
+import { SteppingFrame } from './stepping-frame';
 
 // The plan's mock-ups in one grid, two to a row: each card is the picture, the task it is for, Approved in
 // green when it is, and where it came from. A click opens it full size; ← and → step through the grid's order.
@@ -65,9 +66,12 @@ function Viewer({
   };
   useWindowEvent('keydown', (event) => {
     if (card === undefined || cards.length < 2) return;
-    if (event.key === 'ArrowLeft') step(-1);
-    else if (event.key === 'ArrowRight') step(1);
+    if (event.key === MockupStepKey.Previous) step(-1);
+    else if (event.key === MockupStepKey.Next) step(1);
   });
+  // A page with another to step to is drawn so that its frame passes ← and → on.
+  const stepping =
+    card?.source.kind === 'html' && cards.length > 1 ? mockupKeyDocument(card.source.html) : null;
   return (
     <Modal
       opened={card !== undefined}
@@ -79,7 +83,11 @@ function Viewer({
     >
       {card === undefined ? null : (
         <Stack gap="sm">
-          <MockupFull key={card.id} source={card.source} title={card.title} />
+          {stepping === null ? (
+            <MockupFull key={card.id} source={card.source} title={card.title} />
+          ) : (
+            <SteppingFrame key={card.id} document={stepping} title={card.title} onStep={step} />
+          )}
           <Group justify="space-between">
             <Text fz={12} c="dimmed">
               {`${String(index === null ? 0 : index + 1)} of ${String(cards.length)} · ${card.sourceLine}`}

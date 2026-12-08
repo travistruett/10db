@@ -36,7 +36,7 @@ export const HoldFor = { Builder: 'builder', Work: 'work' } as const;
 export type HoldFor = ValueOf<typeof HoldFor>;
 
 /** Where a hold of an app is, for a caller that shows progress. */
-export const AppPhase = { Cut: 'cut', Start: 'start', SignIn: 'sign_in' } as const;
+export const AppPhase = { Cut: 'cut', Start: 'start', SignIn: 'sign_in', Wait: 'wait' } as const;
 export type AppPhase = ValueOf<typeof AppPhase>;
 
 /** Where the builder looks at a running app. */

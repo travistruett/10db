@@ -38,6 +38,7 @@ import {
   harnessRule,
   requireProjectHarness,
   WorkstreamId,
+  HoldFor,
   WorkstreamState,
   type InboxAnswer,
   type InboxItemDto,
@@ -473,6 +474,8 @@ import {
   createDiskHold,
   createLaneTempDirs,
   createLoadMonitor,
+  containerMemory,
+  systemProcessSnapshot,
   createMemoryHold,
   type EngineMemory,
   engineMemory,
@@ -3740,6 +3743,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     signIn: passAppSignIn,
     camera: passAppCamera,
     daemonPort: () => listenPort ?? opts.port,
+    memory: () => memoryHold.reading(),
+    processes: systemProcessSnapshot(),
+    containerMemory: containerMemory(),
     openLedger: () =>
       ledgerSweep && sandboxRoots
         ? openPreviewLedger(
@@ -4199,6 +4205,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     if (event.type === EventType.WorkstreamCreated || event.type === EventType.WorkstreamChanged) {
       keepAwake.refresh();
       watcher?.sync();
+      // A start waiting for memory looks again once a lane ends.
+      copyAppRuntime.lanesChanged();
     }
     if (event.type === EventType.SharingChanged) keepAwake.refresh();
   });
@@ -4738,6 +4746,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     }),
     pictures,
     commandTests,
+    appRuntime: copyAppRuntime,
     appPreviewHealth: (projectId) => appPreviewHealth.read(projectId),
     dataDir: opts.dataDir,
     preview: previewNow,
@@ -5480,8 +5489,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       copySetup,
       signInSetup: {
         check: (projectId, command) => pictures.checkDevLogin(projectId, command),
-        prove: (projectId, devLoginCommand, sha) =>
-          commandTests.run(projectId, { sha, devLoginCommand }),
+        prove: (projectId, devLoginCommand, sha, forRun) =>
+          commandTests.run(projectId, {
+            sha,
+            devLoginCommand,
+            holdFor: HoldFor.Work,
+            forRun,
+          }),
         headOf: (folder) => git.head(folder),
         save: async (projectId, devLoginCommand) => {
           await services.patchProject(projectId, { devLoginCommand });

@@ -6,12 +6,14 @@ import {
   type CommandRunDto,
   type ProjectDto,
 } from '@10db/contracts';
+import { useState } from 'react';
 import { Box, Button, Code, Group, Image, Stack, Switch, Text, Textarea } from '@mantine/core';
 import {
   useCommandsShot,
   useProjectCommands,
   useTestProjectCommands,
 } from '../../daemon/screen-queries';
+import { AppBudgetAskView } from '../../shell/app-budget-ask';
 import { fromNow, useNow } from '../../shell/relative';
 import { AppPreviewHealthLine } from './app-preview-health-line';
 import { settingsCommands } from './general-values';
@@ -44,6 +46,7 @@ const STEP_WORDS: Readonly<Record<CommandTestStep, string>> = {
   [CommandTestStep.Start]: 'Starting the app in the copy…',
   [CommandTestStep.SignIn]: 'Signing in to the copy…',
   [CommandTestStep.Teardown]: 'Tearing the copy down…',
+  [CommandTestStep.Wait]: 'Waiting for memory…',
 };
 
 /** What each intent's line says when its last run passed, by where it ran. Each is a whole phrase,
@@ -126,6 +129,7 @@ function TestInCopy({
   const shot = useCommandsShot(project.id, shotAt);
   const now = useNow();
   const testing = commands.data?.testing ?? null;
+  const [dismissed, setDismissed] = useState<string | null>(null);
   const why =
     project.appStartCommand === null
       ? 'Set an app start command first'
@@ -155,6 +159,20 @@ function TestInCopy({
         down. With Copies Run Their Own App off, a start command that ignores TENDB_PLACE and PORT
         can restart your own stack.
       </Text>
+      {commands.data?.testAsk == null ||
+      testing !== null ||
+      dismissed === commands.data.testAsk.sentence ? null : (
+        <AppBudgetAskView
+          ask={commands.data.testAsk}
+          busy={test.isPending}
+          onAnswer={(answer) => {
+            test.mutate(answer);
+          }}
+          onCancel={() => {
+            setDismissed(commands.data?.testAsk?.sentence ?? null);
+          }}
+        />
+      )}
       {commands.data?.testProblem == null ? null : (
         <Text size="sm" c="red">
           {commands.data.testProblem}

@@ -44,9 +44,9 @@ export function windowConnectSrc(csp: string): string {
   return directive(csp, 'connect-src');
 }
 
-/** The window's img-src, read from the shell's config so the two cannot drift. */
-export const IMG_SRC_DIRECTIVE = windowImgSrc(
-  TauriConf.parse(
-    JSON.parse(readFileSync(resolve(import.meta.dirname, 'src-tauri/tauri.conf.json'), 'utf8')),
-  ).app.security.csp,
-);
+/** The installed window's whole CSP, read from the shell's config so the two cannot drift. */
+export const WINDOW_CSP = TauriConf.parse(
+  JSON.parse(readFileSync(resolve(import.meta.dirname, 'src-tauri/tauri.conf.json'), 'utf8')),
+).app.security.csp;
+
+export const IMG_SRC_DIRECTIVE = windowImgSrc(WINDOW_CSP);

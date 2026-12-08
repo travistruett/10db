@@ -1,10 +1,13 @@
 export { gateNote, gigabytes, memoryShortage } from './card';
+export { gatekeeperFlag } from './gatekeeper-card';
 export { capacitySettings, machineFacts, savedGateSlots, setCapacitySettings } from './capacity';
 export { CLEAR_MARGIN_BYTES, createDiskHold, systemFreeBytes } from './disk';
 export type { DiskHold } from './disk';
 export { createMemoryHold, memoryClearBytes } from './memory';
 export type { EngineMemory, MemoryHold, MemoryReading } from './memory';
-export { engineMemory, systemMemoryPressure } from './memory-sources';
+export { containerMemory, engineMemory, systemMemoryPressure } from './memory-sources';
 export type { LoadGuard, OverloadEpisode } from './guard';
 export { createLaneTempDirs, createLoadMonitor } from './monitor';
 export type { LoadMonitorOptions } from './monitor';
+export { systemProcessSnapshot } from './culprits';
+export type { ProcessRow, ProcessSnapshot } from './culprits';

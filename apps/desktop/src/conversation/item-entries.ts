@@ -95,10 +95,11 @@ function messageEntry(item: Item<'message'>, opts: ItemEntryOptions): Conversati
     : waiting
       ? `Waiting for ${opts.label} to read it`
       : null;
+  const files = item.attached ?? [];
   const extra =
-    item.mentions.length === 0 && line === null
+    files.length === 0 && item.mentions.length === 0 && line === null
       ? null
-      : createElement(MentionChips, { paths: item.mentions, waiting: line });
+      : createElement(MentionChips, { files, paths: item.mentions, waiting: line });
   return { kind: 'builder', id: item.id, text: item.text, extra };
 }
 

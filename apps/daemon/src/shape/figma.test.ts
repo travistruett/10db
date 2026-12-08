@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   FigmaAction,
   InvalidError,
@@ -12,6 +15,7 @@ import {
   getAppSetting,
   insertPlanSession,
   insertShapeAttachment,
+  insertShapeFile,
   insertShapeMessage,
   listShapeAttachments,
   seedProject,
@@ -22,9 +26,11 @@ import type { StateStore } from '../events';
 import { createFigmaPresses, createFigmaTools } from './figma';
 
 let handle: ReturnType<typeof createTestStore> | undefined;
+const dirs: string[] = [];
 afterEach(() => {
   handle?.close();
   handle = undefined;
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 const SUBMIT =
@@ -76,7 +82,31 @@ function figmaPlan() {
     presses.add(shape.id, attachmentId, action, message.id);
   };
   const send = () => tools.send(shape.id, { attachmentId: mockup.id, submitUrl: SUBMIT });
-  return { store, shape, mockup, post, openUrl, tools, pressFor, send };
+  /** A picture the builder dropped, pinned as a mock-up of the same task. */
+  const pinPicture = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'figma-picture-'));
+    dirs.push(dir);
+    const storedPath = join(dir, 'density.webp');
+    writeFileSync(storedPath, 'pixels');
+    return store.write((ctx) => {
+      const file = insertShapeFile(ctx, {
+        shapeId: shape.id,
+        name: 'density.webp',
+        mediaType: 'image/webp',
+        size: 6,
+        storedPath,
+      });
+      return insertShapeAttachment(ctx, {
+        shapeId: shape.id,
+        kind: 'image',
+        key: 'density',
+        body: file.id,
+        goalId: null,
+        taskId: null,
+      });
+    }).value;
+  };
+  return { store, shape, mockup, post, openUrl, tools, pressFor, send, pinPicture };
 }
 
 describe('send_mockup_to_figma', () => {
@@ -101,6 +131,37 @@ describe('send_mockup_to_figma', () => {
     openUrl.mockRejectedValueOnce(new Error('no browser'));
     pressFor(mockup.id, FigmaAction.Open);
     await expect(send()).resolves.toMatchObject({ fileUrl: FRAME_URL });
+  });
+
+  it('posts a picture mock-up as a document holding the picture, and moves its approval', async () => {
+    const { store, shape, post, tools, pressFor, pinPicture } = figmaPlan();
+    const picture = pinPicture();
+    store.write((ctx) => {
+      setShapeAttachmentApproved(ctx, shape.id, picture.id, true);
+    });
+
+    pressFor(picture.id, FigmaAction.Open);
+    await tools.send(shape.id, { attachmentId: picture.id, submitUrl: SUBMIT });
+    expect(post).toHaveBeenCalledExactlyOnceWith(
+      SUBMIT,
+      expect.objectContaining({
+        body: expect.stringContaining(
+          `src="data:image/webp;base64,${Buffer.from('pixels').toString('base64')}"`,
+        ) as string,
+      }),
+    );
+
+    // What comes back from the picture's frame is the design target now.
+    pressFor(picture.id, FigmaAction.BringBack);
+    const next = await tools.fileVersion(shape.id, {
+      attachmentId: picture.id,
+      html: '<p>edited</p>',
+    });
+    expect(
+      listShapeAttachments(store.db, shape.id)
+        .filter((a) => a.approvedAt !== null)
+        .map((a) => a.id),
+    ).toEqual([next.attachmentId]);
   });
 });
 

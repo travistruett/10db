@@ -3,6 +3,7 @@ import {
   AppTargetKind,
   copyStartCommand,
   TaskPreviewState,
+  type AppAnswer,
   type TaskId,
   type TaskPreviewDto,
   type TaskPreviewOpenDto,
@@ -27,8 +28,7 @@ import { copyOfTask, passOfTask } from './copy-task';
 
 export interface CopyPreviewDeps {
   readonly db: TendbDatabase;
-  /** None runs no copy app, so a copy has no preview (a daemon without the runtime). */
-  readonly runtime: Pick<AppRuntime, 'open' | 'appUrlOf'> | undefined;
+  readonly runtime: Pick<AppRuntime, 'open' | 'appUrlOf' | 'waiting'>;
   /** Whether the task's copy is being torn down, so its app is not asked or started again. */
   readonly held: (taskId: TaskId) => boolean;
   /** Whether anything answers at the address. Absent, no copy app is known to run, so each can be started. */
@@ -39,7 +39,7 @@ export interface CopyPreview {
   /** Where the task's own app stands; starts nothing. */
   stateOf(taskId: TaskId): Promise<TaskPreviewDto>;
   /** The address to open for the task's own app, starting it and signing in when the project can. */
-  open(taskId: TaskId, signal: AbortSignal): Promise<TaskPreviewOpenDto>;
+  open(taskId: TaskId, signal: AbortSignal, answer?: AppAnswer): Promise<TaskPreviewOpenDto>;
   /** The open of the task's app under way, if any. */
   openingOf(taskId: TaskId): Promise<TaskPreviewOpenDto> | undefined;
 }
@@ -59,27 +59,31 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
 
   const standing = (taskId: TaskId) => (deps.held(taskId) ? null : copyOfTask(deps.db, taskId));
 
-  async function openNow(taskId: TaskId, signal: AbortSignal): Promise<TaskPreviewOpenDto> {
-    if (deps.runtime === undefined)
-      return { ok: false, problem: "The project's copies serve no app" };
+  async function openNow(
+    taskId: TaskId,
+    signal: AbortSignal,
+    answer: AppAnswer | undefined,
+  ): Promise<TaskPreviewOpenDto> {
     const opened = await deps.runtime.open(
       { kind: AppTargetKind.Task, taskId },
-      AppOpenHow.Preview,
+      AppOpenHow.Browser,
       signal,
+      answer,
     );
     return opened.ok
       ? { ok: true, url: opened.url, signedIn: opened.signedIn }
-      : { ok: false, problem: opened.problem };
+      : { ok: false, problem: opened.problem, ask: opened.ask };
   }
 
   return {
     async stateOf(taskId) {
+      if (deps.runtime.waiting({ kind: AppTargetKind.Task, taskId }))
+        return { state: TaskPreviewState.Waiting };
       const project = getProject(deps.db, getTask(deps.db, taskId).projectId);
       const copy = standing(taskId);
       if (copy === null) {
         // A task whose copy is gone can still be run: the runtime cuts one at its branch or its landed commit.
         const runnable =
-          deps.runtime !== undefined &&
           !deps.held(taskId) &&
           passOfTask(deps.db, taskId) === null &&
           copyStartCommand(project) !== null &&
@@ -89,17 +93,17 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
       // A pass copy's app is its pass's, kept up by the Workbench.
       if (copy.appUrl !== null) return { state: TaskPreviewState.Running };
       if (copyStartCommand(project) === null) return { state: TaskPreviewState.None };
-      const at = deps.runtime?.appUrlOf(copy.copyId) ?? null;
+      const at = deps.runtime.appUrlOf(copy.copyId);
       if (at !== null && (await answers(at))) return { state: TaskPreviewState.Running };
       return { state: TaskPreviewState.Stopped };
     },
     openingOf(taskId) {
       return opening.get(taskId);
     },
-    open(taskId, signal) {
+    open(taskId, signal, answer) {
       const under = opening.get(taskId);
       if (under !== undefined) return under;
-      const run = openNow(taskId, signal).finally(() => {
+      const run = openNow(taskId, signal, answer).finally(() => {
         opening.delete(taskId);
       });
       opening.set(taskId, run);

@@ -1,5 +1,6 @@
 import {
   type ChatId,
+  type ConversationFileId,
   ShapeConvertError,
   ShapeConvertResult,
   ShapeFileDto,
@@ -421,6 +422,27 @@ export function useUploadChatFile() {
         ),
         ShapeFileDto,
       ),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
+  });
+}
+
+/** Leave Out: removes a chat's file no message carries, which frees its place under the cap. */
+export function useRemoveChatFile() {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      chatId,
+      fileId,
+    }: {
+      readonly chatId: ChatId;
+      readonly fileId: ConversationFileId;
+    }) => {
+      await readJson(
+        await client.chats[':chatId'].files[':fileId'].$delete({ param: { chatId, fileId } }),
+        z.null(),
+      );
+    },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
   });
 }

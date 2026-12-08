@@ -14,6 +14,15 @@
         "maxLength": 1024
       }
     },
+    "fileIds": {
+      "default": [],
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(?:cvf|sfl|tfl)_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+      }
+    },
     "folder": {
       "type": "string",
       "enum": [

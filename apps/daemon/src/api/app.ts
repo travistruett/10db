@@ -116,6 +116,9 @@ import {
   PersonInput,
   PickSize,
   PreviewSignInDto,
+  AppAnswerBody,
+  AppResourcesDto,
+  AppSeenBody,
   ProjectCommandsDto,
   TaskPreviewDto,
   TaskPreviewOpenDto,
@@ -540,13 +543,20 @@ const TaskMessageForm = z.object({
 });
 type TaskMessageForm = z.infer<typeof TaskMessageForm>;
 
-/** A conversation message as a multipart form: its text, a `mention` part per path, and its pictures. */
+/** A multipart field that may be sent once, many times or not at all. */
+const RepeatedField = z
+  .union([z.string(), z.array(z.string())])
+  .optional()
+  .transform((parts) => (parts === undefined ? [] : [parts].flat()));
+
+/**
+ * A conversation message as a multipart form: its text, a `mention` part per path, a `fileId` part per
+ * dropped file, and its pictures.
+ */
 const ConversationMessageForm = TaskMessageForm.extend({
   folder: FolderWhileHeldInput.optional(),
-  mention: z
-    .union([z.string(), z.array(z.string())])
-    .optional()
-    .transform((parts) => (parts === undefined ? [] : [parts].flat())),
+  mention: RepeatedField,
+  fileId: RepeatedField,
 });
 
 /** A close or remove's body: empty text is a plain call; a body that is not JSON is a 400. */
@@ -574,15 +584,21 @@ function pastedPictures(
 async function builderMessage(c: Context): Promise<{
   readonly text: string;
   readonly mentions: readonly string[];
+  readonly fileIds: readonly ConversationFileId[];
   readonly pictures: readonly { readonly name: string; readonly bytes: Uint8Array }[];
   readonly folder?: FolderWhileHeld;
 }> {
   if ((c.req.header('content-type') ?? '').startsWith('multipart/form-data')) {
     const form = ConversationMessageForm.parse(await c.req.parseBody({ all: true }));
-    const { mentions } = PostConversationMessage.parse({ text: form.text, mentions: form.mention });
+    const { mentions, fileIds } = PostConversationMessage.parse({
+      text: form.text,
+      mentions: form.mention,
+      fileIds: form.fileId,
+    });
     return {
       text: form.text,
       mentions,
+      fileIds,
       pictures: await pastedPictures(form.picture),
       ...(form.folder === undefined ? {} : { folder: form.folder }),
     };
@@ -591,6 +607,7 @@ async function builderMessage(c: Context): Promise<{
   return {
     text: body.text,
     mentions: body.mentions,
+    fileIds: body.fileIds,
     pictures: [],
     ...(body.folder === undefined ? {} : { folder: body.folder }),
   };
@@ -1380,6 +1397,14 @@ export function createApp(deps: ApiDeps) {
         );
       },
     )
+    // The builder left an unsent file out: it goes, and its place under the cap is free again.
+    .delete('/chats/:chatId/files/:fileId', (c) => {
+      deps.services.removeChatFile(
+        ChatId.parse(c.req.param('chatId')),
+        ConversationFileId.parse(c.req.param('fileId')),
+      );
+      return c.body(null, 204);
+    })
     // Sessions (spec §7.1, §10): a chat's own routes; its conversation is served by the ones above.
     .get(
       '/chats',
@@ -3313,8 +3338,9 @@ export function createApp(deps: ApiDeps) {
         { ...PICTURE_HEADERS, 'cache-control': 'private, no-store' },
       ),
     )
-    .post('/projects/:projectId/commands/test', (c) => {
-      deps.services.testProjectCommands(ProjectId.parse(c.req.param('projectId')));
+    .post('/projects/:projectId/commands/test', async (c) => {
+      const body = AppAnswerBody.parse(await c.req.json().catch(() => ({})));
+      deps.services.testProjectCommands(ProjectId.parse(c.req.param('projectId')), body.answer);
       return c.body(null, 202);
     })
     .post('/projects/:projectId/preview/sign-in', async (c) =>
@@ -3329,13 +3355,19 @@ export function createApp(deps: ApiDeps) {
         TaskPreviewDto.parse(await deps.services.taskPreview(TaskId.parse(c.req.param('taskId')))),
       ),
     )
-    .post('/tasks/:taskId/preview', async (c) =>
-      c.json(
+    .post('/tasks/:taskId/preview', async (c) => {
+      const body = AppAnswerBody.parse(await c.req.json().catch(() => ({})));
+      return c.json(
         TaskPreviewOpenDto.parse(
-          await deps.services.openTaskPreview(TaskId.parse(c.req.param('taskId'))),
+          await deps.services.openTaskPreview(TaskId.parse(c.req.param('taskId')), body.answer),
         ),
-      ),
-    )
+      );
+    })
+    .get('/app-runtime', (c) => c.json(AppResourcesDto.parse(deps.services.appRuntimeResources())))
+    .post('/app-runtime/seen', async (c) => {
+      deps.services.appRuntimeSeen(AppSeenBody.parse(await c.req.json()).copyIds);
+      return c.body(null, 204);
+    })
     .post('/projects/:projectId/preview/restart', async (c) => {
       await deps.services.restartPreview(ProjectId.parse(c.req.param('projectId')));
       return c.body(null, 204);

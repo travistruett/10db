@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { ConversationItemsPage, ConversationOwnerKind } from '@10db/contracts';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { z } from 'zod';
+import { WINDOW_CSP } from '../window-csp';
 import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
 import { inConversationColumn } from './conversation-column';
@@ -915,17 +916,74 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(page.getByRole('dialog').locator('img[alt^="Mockup"]')).toBeVisible();
   await page.keyboard.press('Escape');
   await panel.getByText('List', { exact: true }).click();
-  // Approving the drawn mock-up again moves the design target back to it (Design Review and the task's lane
-  // read the drawn one), and the picture keeps only its Approve.
-  await panel.getByRole('button', { name: /^Approve mock-up/ }).click();
-  await expect(panel.getByRole('button', { name: /^Remove approval of mock-up/ })).toBeVisible();
+  // The picture goes to Figma as the drawn one did: its menu, the second on the row, then links its frame.
+  const figmaMenus = panel.getByRole('button', { name: /^Figma actions for mock-up/ });
+  await expect(figmaMenus).toHaveCount(2);
+  await figmaMenus.last().click();
+  await page.getByRole('menuitem', { name: 'Open in Figma' }).click();
+  await expect(page.getByText('Sent to Figma.', { exact: true })).toHaveCount(2);
+  await figmaMenus.last().click();
+  await expect(page.getByRole('menuitem', { name: 'Open Frame in Figma' })).toBeVisible();
+  await page.keyboard.press('Escape');
 
-  // Design Review reads each task that has a mock-up and a page area; with no browser in this daemon the
-  // pictures are missing, the review still runs, and its finding lands on the row.
+  // Design Review reads each task that has a mock-up and a page area, here the approved picture; with no
+  // browser in this daemon the app's pages are missing, the review still runs, and its finding lands on the row.
   await panel.getByRole('button', { name: 'More Plan actions' }).click();
   await page.getByRole('menuitem', { name: 'Design Review' }).click();
   await panel.getByRole('button', { name: 'Board polish', exact: true }).click();
-  await expect(panel.getByText('The mock-up leaves out the empty state.').first()).toBeVisible();
+  await expect(
+    panel.getByText('The mock-up in density.png leaves out the empty state.').first(),
+  ).toBeVisible();
+  // Approving the drawn mock-up again moves the design target back to it (the task's lane reads it below).
+  await expect(panel.getByRole('status', { name: 'Review' })).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Compact card density', exact: true }).click();
+  await panel.getByRole('button', { name: /^Approve mock-up/ }).click();
+  await expect(panel.getByRole('button', { name: /^Remove approval of mock-up/ })).toBeVisible();
+
+  // In the full-size viewer ← and → step from inside a mock-up too, and a text field keeps its own. A second
+  // page under the installed window's own CSP, which a mock-up's frame inherits: the one script allowed there
+  // is 10db's, never the mock-up's.
+  await sendLine(page, 'mock a search box');
+  await expect(page.getByText('Here is a search box.', { exact: true })).toBeVisible();
+  const shell = await page.context().newPage();
+  await claudeIsInstalled(shell);
+  await shell.setViewportSize({ width: 1440, height: 900 });
+  await shell.route(
+    (url) => url.pathname === '/sessions',
+    async (route) => {
+      const response = await route.fetch({ maxRetries: 2 });
+      await route.fulfill({
+        response,
+        headers: { ...response.headers(), 'content-security-policy': WINDOW_CSP },
+      });
+    },
+  );
+  await shell.goto(page.url());
+  const shellPanel = shell.getByRole('complementary', { name: 'Plan Tasks' });
+  await shellPanel.getByText(/^Mock-ups · \d/).click();
+  const shellCards = shellPanel.getByRole('button', { name: /^Open mock-up full size/ });
+  await expect(shellCards).toHaveCount(2);
+  await shellCards.first().click();
+  const dense = shell.getByRole('dialog', { name: 'Mock-up: Compact card density' });
+  const thin = shell.getByRole('dialog', { name: 'Mock-up: Thin scrollbars' });
+  const drawn = shell.getByRole('dialog').frameLocator('iframe[title^="Mockup"]');
+  await drawn.getByText('Dense board, from Figma').click();
+  await shell.keyboard.press('ArrowRight');
+  await expect(thin).toBeVisible();
+  const field = drawn.getByRole('textbox', { name: 'Search cards' });
+  await field.click();
+  await shell.keyboard.type('ac');
+  await shell.keyboard.press('ArrowLeft');
+  await shell.keyboard.type('b');
+  await expect(field).toHaveValue('abc');
+  await expect(thin).toBeVisible();
+  await drawn.getByRole('heading', { name: 'Find a card' }).click();
+  await shell.keyboard.press('ArrowLeft');
+  await expect(dense).toBeVisible();
+  // The step removed the frame that held focus: the keys still reach the viewer.
+  await shell.keyboard.press('ArrowRight');
+  await expect(thin).toBeVisible();
+  await shell.close();
 
   // The run preview is folded; opened it draws only the lanes that have a task, and with one lane no
   // critical path, which would only repeat it.
@@ -1332,6 +1390,54 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(
     page.getByRole('complementary', { name: 'Plan Tasks' }).getByText('Board polish'),
   ).toBeVisible();
+  await archive();
+
+  // A file sent with a message is a chip on it, not a path in its words; the agent is given the path and can
+  // read it, and the chip is still there after a reload. It has a session of its own: a plan made later over
+  // the same chat would list the file.
+  await newTab();
+  await sendLine(page, 'Make the cards denser');
+  await expect(page.getByText('Noted 1 thing.', { exact: true })).toBeVisible();
+  const attach = (name: string): Promise<void> =>
+    composerFiles(page).setInputFiles({
+      name,
+      mimeType: 'text/markdown',
+      buffer: Buffer.from('# Brief\n'),
+    });
+  const leaveOut = (name: string) => page.getByRole('button', { name: `Leave out ${name}` });
+  // Leave Out removes the file, so the message below does not carry it.
+  await attach('scratch.md');
+  await leaveOut('scratch.md').click();
+  await expect(leaveOut('scratch.md')).toHaveCount(0);
+  await attach('brief.md');
+  await expect(leaveOut('brief.md')).toBeVisible();
+  // What waits for a message is still there after another tab and back, in a session and in a fresh tab.
+  // The row's title ends at its comma: an earlier session's title starts with the same words.
+  const thisSession = sessionRow(page, /^Make the cards denser,/);
+  await newTab();
+  await expect(leaveOut('brief.md')).toHaveCount(0);
+  await attach('later.md');
+  await expect(leaveOut('later.md')).toBeVisible();
+  await thisSession.click();
+  await expect(leaveOut('brief.md')).toBeVisible();
+  await newTab();
+  await leaveOut('later.md').click();
+  await expect(leaveOut('later.md')).toHaveCount(0);
+  await thisSession.click();
+  await expect(leaveOut('brief.md')).toBeVisible();
+  await sendLine(page, 'Keep this beside the cards');
+  await expect(page.getByText(/^Noted \d+ things?\. I have brief\.md\.$/)).toBeVisible();
+  const sentWithFile = page
+    .locator('[data-panel]')
+    .filter({ hasText: 'Keep this beside the cards' });
+  const sentFiles = sentWithFile.getByRole('list', { name: 'Attached files' });
+  await expect(sentFiles.getByRole('listitem')).toHaveText(['brief.md']);
+  // No path is shown: the message holds no slash at all.
+  await expect(sentWithFile).not.toContainText('/');
+  expect(await plan()).toBeNull();
+  await page.reload();
+  await expect(sentFiles.getByRole('listitem')).toHaveText(['brief.md']);
+  await expect(sentWithFile).not.toContainText('/');
   await archive();
 });
 

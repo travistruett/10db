@@ -14,6 +14,8 @@ export interface ProcessRow {
   readonly pgid: number;
   /** 100 is one core. */
   readonly cpu: number;
+  /** Resident memory, in bytes. */
+  readonly rssBytes: number;
   readonly command: string;
 }
 
@@ -50,21 +52,22 @@ const DEFAULT_TOP = 5;
 const DEFAULT_MIN_CPU = 20;
 const MAX_COMMAND = 120;
 
-const PS_LINE = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+(?:\.\d+)?)\s+(.+?)\s*$/;
+const PS_LINE = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+(?:\.\d+)?)\s+(\d+)\s+(.+?)\s*$/;
 
-/** Reads `ps -Ao pid=,ppid=,pgid=,pcpu=,command=`; a line it can't read is left out. */
+/** Reads `ps -Ao pid=,ppid=,pgid=,pcpu=,rss=,command=`; a line it can't read is left out. */
 export function parsePs(output: string): ProcessRow[] {
   const rows: ProcessRow[] = [];
   for (const line of output.split('\n')) {
     const match = PS_LINE.exec(line);
     if (!match) continue;
-    const [, pid, ppid, pgid, cpu, command] = match;
+    const [, pid, ppid, pgid, cpu, rss, command] = match;
     if (pid === undefined || ppid === undefined || pgid === undefined) continue;
     rows.push({
       pid: Number(pid),
       ppid: Number(ppid),
       pgid: Number(pgid),
       cpu: Number(cpu),
+      rssBytes: Number(rss) * 1024,
       command: command ?? '',
     });
   }
@@ -90,7 +93,7 @@ export function systemProcessSnapshot(): ProcessSnapshot {
   const bounds = { timeout: SNAPSHOT_TIMEOUT_MS, killSignal: 'SIGKILL' } as const;
   return {
     async rows() {
-      const { stdout } = await run('/bin/ps', ['-Ao', 'pid=,ppid=,pgid=,pcpu=,command='], {
+      const { stdout } = await run('/bin/ps', ['-Ao', 'pid=,ppid=,pgid=,pcpu=,rss=,command='], {
         env,
         maxBuffer,
         ...bounds,
@@ -114,6 +117,30 @@ export function systemProcessSnapshot(): ProcessSnapshot {
 
 function isUnder(path: string, dir: string): boolean {
   return path === dir || path.startsWith(`${dir}/`);
+}
+
+/**
+ * The macOS services that assess each program the first time it runs: Gatekeeper (`syspolicyd`), code
+ * signing (`amfid`) and Xprotect's scanners. Matched on the whole command, before it is shortened.
+ */
+const PROGRAM_SCANNERS = /(?:^|\/)(?:syspolicyd|amfid|xprotect\w*)(?:\s|$)/i;
+
+/** Whether `command` is one of the services that scan each program the first time it runs. */
+export function isProgramScanner(command: string): boolean {
+  return PROGRAM_SCANNERS.test(command);
+}
+
+/** The CPU the program scanners use together, as ps's percentage (100 is one core). */
+export function programScanCpu(rows: readonly ProcessRow[]): number {
+  return rows.filter((r) => isProgramScanner(r.command)).reduce((sum, r) => sum + r.cpu, 0);
+}
+
+/** The program's own name from a command line: `/Applications/Foo.app/Contents/MacOS/Foo --x` is `Foo`. */
+export function shortName(command: string): string {
+  const app = /([^/]+)\.app\//.exec(command);
+  if (app?.[1]) return app[1];
+  const first = command.trim().split(/\s+/)[0] ?? command;
+  return first.split('/').pop() ?? first;
 }
 
 function shortened(command: string): string {
@@ -188,6 +215,7 @@ export async function findCulprits(
     pid: proc.pid,
     cpu: proc.cpu,
     command: shortened(proc.command),
+    name: shortName(proc.command),
     owner: ownerOf(proc, byPid, facts, files.get(proc.pid) ?? []),
   }));
 }

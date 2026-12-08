@@ -10,6 +10,7 @@ import {
 } from '@10db/contracts';
 import {
   getProject,
+  listFiles,
   listItems,
   listShapeAttachments,
   planOfChat,
@@ -206,10 +207,17 @@ export async function writeContext(
     }
   }
   if (has(opinion, SecondOpinionInclude.Conversation)) {
+    const kept = new Map(listFiles(deps.db, chat.conversationId).map((file) => [file.id, file]));
     const lines = listItems(deps.db, chat.conversationId).flatMap((item) => {
       switch (item.kind) {
-        case ConversationItemKind.Message:
-          return [`## Builder\n\n${parseItemBody(item.kind, item.body).text}`];
+        case ConversationItemKind.Message: {
+          const body = parseItemBody(item.kind, item.body);
+          const files = (body.attached ?? []).flatMap((id) => {
+            const file = kept.get(id);
+            return file === undefined ? [] : [`[file] ${file.storedPath} (${file.name})`];
+          });
+          return [`## Builder\n\n${[body.text, ...files].join('\n')}`];
+        }
         case ConversationItemKind.AgentMessage:
           return [`## Agent\n\n${parseItemBody(item.kind, item.body).text}`];
         case ConversationItemKind.ToolCall:
