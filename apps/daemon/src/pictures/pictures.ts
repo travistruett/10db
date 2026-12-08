@@ -1711,7 +1711,12 @@ export function startPictures(deps: PicturesDeps): Pictures {
     // app from under a picture; a retire waits for the capture (`holdCopy`).
     const held = await deps.appRuntime.hold(
       { kind: AppTargetKind.Task, taskId },
-      { through: VerifyThrough.App, holdFor: HoldFor.Work, forRun: null },
+      {
+        through: VerifyThrough.App,
+        holdFor: HoldFor.Work,
+        // The lane's own picture does not count its own lane in the reserve.
+        forRun: latestWorkstreamOf(db, taskId)?.id ?? null,
+      },
       signal,
     );
     if (held.ok) {

@@ -19,7 +19,8 @@ const COMPOSED_BYTES = 2.5 * GB;
 const COMPOSED_CONTAINER_BYTES = 1.5 * GB;
 
 const PRESSURE_WARNING = 2;
-const PRESSURE_CRITICAL = 4;
+/** macOS's `kern.memorystatus_vm_pressure_level` when the Mac is critically short of memory. */
+export const PRESSURE_CRITICAL = 4;
 
 /** Half the Mac's memory, less what each lane or gate besides the one asking keeps. */
 export function copyBudgetBytes(i: { totalBytes: number; otherBusyLanes: number }): number {

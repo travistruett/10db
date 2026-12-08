@@ -69,7 +69,13 @@ import {
   writeAppCost,
   type PeakWindow,
 } from './app-meter';
-import { AdmissionKind, admitStart, copyBudgetBytes, expectedBytes } from './budget-rule';
+import {
+  AdmissionKind,
+  admitStart,
+  copyBudgetBytes,
+  expectedBytes,
+  PRESSURE_CRITICAL,
+} from './budget-rule';
 import { batchBusy, busyLaneCount } from './batch-busy';
 import { cutCopy, retireCut, type CutDeps } from './copy-cut';
 import { sweepJournals } from './sweep';
@@ -208,6 +214,10 @@ interface Entry {
   groups: number[];
   /** What it uses, as last measured; null before the first sample. */
   bytes: number | null;
+  /** The part of `bytes` its containers hold, as last measured. */
+  containerBytes: number;
+  /** What its containers still hold after its app was stopped without parking them. */
+  residual: number;
   /** What its start is expected to use, counted until it is measured. */
   reserved: number;
   /** The peak since its start, while the start's window is open. */
@@ -360,6 +370,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       onPhase: undefined,
       groups: [],
       bytes: null,
+      containerBytes: 0,
+      residual: 0,
       reserved: 0,
       peak: null,
       shownAt: null,
@@ -413,7 +425,11 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   async function stopApp(entry: Entry, park: boolean): Promise<void> {
     if (entry.external !== null) return;
     entry.abort.abort();
+    // The containers of a standing lane copy keep running, and keep counting against the budget.
+    const left = entry.owner.kind === 'batch' ? entry.containerBytes : 0;
     await endApp(entry);
+    entry.residual = left;
+    entry.containerBytes = 0;
     // A standing lane copy's containers are its batch's: a lane may start in them at any moment, and nothing wakes
     // them for it, so only the app's own processes end. A copy the runtime made is parked and woken by its holds.
     if (park && entry.everStarted && entry.owner.kind === 'copy') {
@@ -743,9 +759,10 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
 
   /** What the entry counts for against the budget: its measured use, else what its start was expected to take. */
   const usedBy = (entry: Entry): number =>
-    entry.peak === null
+    entry.residual +
+    (entry.peak === null
       ? (entry.bytes ?? entry.reserved)
-      : Math.max(entry.bytes ?? 0, entry.reserved);
+      : Math.max(entry.bytes ?? 0, entry.reserved));
 
   function refusalOf(entry: Entry): StopRefusal | null {
     if (entry.leases > 0) return StopRefusal.Leased;
@@ -777,10 +794,16 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     refusesStop: refusalOf(entry),
   });
 
-  const runningApps = (): RunningApp[] =>
+  /** The running apps; for admission each counts only what stopping it frees: a lane copy's containers stay up. */
+  const runningApps = (forAdmission = false): RunningApp[] =>
     [...entries.values()]
       .filter((entry) => runsApp(entry) && entry.state === EntryState.Running)
-      .map(runningApp);
+      .map((entry) => {
+        const app = runningApp(entry);
+        return forAdmission && entry.bytes !== null && entry.owner.kind === 'batch'
+          ? { ...app, bytes: entry.bytes - entry.containerBytes }
+          : app;
+      });
 
   const inUseBytes = (): number =>
     [...entries.values()].filter(runsApp).reduce((sum, entry) => sum + usedBy(entry), 0);
@@ -798,6 +821,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       for (const [entry, taken] of found) {
         if (entry.state !== EntryState.Running) continue;
         entry.bytes = taken.processBytes + taken.containerBytes;
+        entry.containerBytes = taken.containerBytes;
         if (entry.peak === null) {
           entry.reserved = 0;
           continue;
@@ -883,12 +907,18 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     let stops = options.answer?.stops ?? null;
     let waited = false;
     let freed = 0;
+    let lastRead: number | null | undefined;
     try {
       for (;;) {
         // A start that no longer has to be made (another hold brought the app up) needs no room.
         if (!needsStart(entry)) return null;
         const memory = deps.memory();
-        const mine = runningApps().filter((app) => app.copyId !== entry.copyId);
+        // A new reading already includes what was stopped, so what was added to the old one is dropped.
+        if (memory?.engineFreeBytes !== lastRead) {
+          lastRead = memory?.engineFreeBytes;
+          freed = 0;
+        }
+        const mine = runningApps(true).filter((app) => app.copyId !== entry.copyId);
         const decision = admitStart({
           needBytes: need.bytes,
           needContainerBytes: need.containerBytes,
@@ -910,7 +940,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           return failed(`Not started: ${decision.sentence ?? 'it does not fit in memory'}`);
         if (
           decision.kind === AdmissionKind.Start ||
-          (choice === AppStartChoice.StartAnyway && memory?.pressure !== 4)
+          (choice === AppStartChoice.StartAnyway && memory?.pressure !== PRESSURE_CRITICAL)
         ) {
           entry.reserved = need.bytes;
           return null;
@@ -958,13 +988,18 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   }
 
   /** Stops another copy's app to make room, unless something has since claimed it. */
+  /** Returns the engine room it made: the containers of a copy the runtime made and parked. */
   async function stopForRoom(target: AppTarget): Promise<number> {
-    const other = entryOf(target);
+    // The answer names the app as it was shown, which leaves out an onboarding proof's draft commands.
+    const shown = JSON.stringify(target);
+    const other =
+      entryOf(target) ??
+      [...entries.values()].find((one) => JSON.stringify(shownTarget(one.target)) === shown);
     if (other === undefined || other.state !== EntryState.Running || refusalOf(other) !== null)
       return 0;
-    const used = usedBy(other);
+    const room = other.owner.kind === 'copy' ? other.containerBytes : 0;
     await stopApp(other, true);
-    return used;
+    return room;
   }
 
   // ---- holds ----

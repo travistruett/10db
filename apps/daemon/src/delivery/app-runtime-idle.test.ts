@@ -43,7 +43,7 @@ const notices = (): string[] =>
     .map((e) => String((e.data as { key?: string }).key));
 
 describe('the app runtime over time and memory', () => {
-  it("stops after 15 minutes unseen with one notice and no card, never while its batch runs or a Preview shows it, and leaves a lane copy's containers running", async () => {
+  it("stops an app unseen for 15 minutes with one notice, sparing a live batch and an app reported seen, and leaves a lane copy's containers running", async () => {
     const clock = new ManualClock();
     // The engine the copy's containers run on: what it is asked to stop is what a lane would find stopped.
     const stopped: string[] = [];
