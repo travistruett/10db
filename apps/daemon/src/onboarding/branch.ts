@@ -6,11 +6,6 @@ import type { Git } from '../git';
 // The onboarding commit: the draft 10db.json as one commit on the base, kept under `refs/10db/onboarding/<id>`.
 // It is a ref only: nothing is pushed or landed in the folder until the builder clicks Commit.
 
-export type BranchGit = Pick<
-  Git,
-  'fileAt' | 'fileCommit' | 'keepRef' | 'deleteKeptRef' | 'keptRefs'
->;
-
 const AUTHOR = { name: '10db', email: '10db@users.noreply.github.com' } as const;
 const MESSAGE = 'chore: add 10db.json';
 
