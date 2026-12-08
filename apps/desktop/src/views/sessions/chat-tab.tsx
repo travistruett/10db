@@ -258,9 +258,12 @@ export function ChatTab({
   // The Second Opinion dialog is open on this opinion; the conversation's item is its live copy.
   const [opinionId, setOpinionId] = useState<SecondOpinionId | null>(null);
   const openOpinion = useOpenSecondOpinion();
-  const openOpinion_ = (() => {
+  const shownOpinion = (() => {
     const item = items.find((i) => i.kind === 'second_opinion' && i.opinion.id === opinionId);
-    return item?.kind === 'second_opinion' ? item.opinion : (openOpinion.data ?? null);
+    if (opinionId === null) return null;
+    if (item?.kind === 'second_opinion') return item.opinion;
+    // The item arrives with the conversation's next read; the draft's own answer stands in until then.
+    return openOpinion.data?.id === opinionId ? openOpinion.data : null;
   })();
   const canAskOpinion = project !== undefined && conversation.state !== 'sealed';
   const askSecondOpinion = (): void => {
@@ -485,8 +488,14 @@ export function ChatTab({
       own: (item: ConversationItemDto) =>
         secondOpinionEntry(item, {
           rowTitle: (key) => {
-            const row = planView.data?.proposals.find((p) => p.key === key);
-            return row === undefined ? null : proposalTitle(row);
+            const rows = planView.data?.proposals ?? [];
+            const row = rows.find((p) => p.key === key);
+            if (row !== undefined) return proposalTitle(row);
+            // A finding may name one task of a goal row.
+            for (const goal of rows)
+              if (goal.kind === 'goal')
+                for (const task of goal.body.tasks) if (task.key === key) return task.title;
+            return null;
           },
           onOpen: setOpinionId,
         }) ?? (planId === null ? undefined : planEventEntry(item, planId)),
@@ -891,10 +900,10 @@ export function ChatTab({
           </ConversationLayout>
         </Box>
       </PlanSide>
-      {openOpinion_ === null || project === undefined ? null : (
+      {shownOpinion === null || project === undefined ? null : (
         <SecondOpinionDialog
-          key={openOpinion_.id}
-          opinion={openOpinion_}
+          key={shownOpinion.id}
+          opinion={shownOpinion}
           projectId={chat.projectId}
           agent={caps.label}
           has={{ plan: planId !== null, diff: hasChanges }}

@@ -184,6 +184,16 @@ export function scriptedShapeBehaviour(): FakeShapeBehaviour {
       // bypass the session's hook, which stamps the reviewer from the subagent's type.
       // The plan's `[note]` and `[file]` lines (an approval, an edit, a drop) go ahead of the ask.
       const trimmed = text.replace(/^(?:\[(?:note|file)\] .*\n)+/, '').trim();
+      // The turn the Second Opinion button queues: the session drafts the brief, as a real agent would.
+      if (trimmed.startsWith('The builder wants a second opinion.')) {
+        const answer = await call('draft_second_opinion', {
+          lens: 'review',
+          question: null,
+          brief: 'Check the board polish plan: is the order of its tasks right?',
+          include: ['plan'],
+        });
+        return { text: answer.isError ? 'I could not draft it.' : 'The brief is ready.' };
+      }
       if (trimmed.startsWith('Plan review:')) {
         const efforts = [...trimmed.matchAll(REVIEW_EFFORT)].map((m) => m[1] ?? '');
         for (const effortKey of efforts)

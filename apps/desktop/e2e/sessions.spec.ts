@@ -1176,6 +1176,28 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(plain.getByText('Board polish')).toBeVisible();
   await expect(plain.locator('[data-mark="new"]')).toHaveCount(0);
 
+  // Second Opinion: the button opens a dialog on a Draft at once, the session writes the brief into it, Ask runs a
+  // read-only reviewer on the picked account, and its card says what it found and which plan row got the finding;
+  // the session is then asked to weigh it.
+  await page.getByRole('button', { name: 'Second Opinion', exact: true }).click();
+  const opinion = page.getByRole('dialog', { name: 'Second Opinion' });
+  await expect(opinion.getByRole('textbox', { name: 'Brief' })).toHaveValue(/board polish plan/, {
+    timeout: 60_000,
+  });
+  await opinion.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(opinion).toHaveCount(0);
+  const opinionCard = page.getByTestId('second-opinion-card');
+  await expect(opinionCard.getByText('The order holds, with one gap.')).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(
+    opinionCard.getByText('Density has no check that cards stay readable.'),
+  ).toBeVisible();
+  await expect(opinionCard.getByText('added to Compact card density')).toBeVisible();
+  await expect(page.getByText('A second opinion came back').first()).toBeVisible({
+    timeout: 60_000,
+  });
+
   // The builder closed the panel: a round that lands leaves it closed, and the menu offers Show Plan Tasks.
   await page.getByRole('button', { name: 'More session actions' }).click();
   await page.getByRole('menuitem', { name: 'Close Plan Tasks' }).click();

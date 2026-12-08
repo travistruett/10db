@@ -1041,6 +1041,28 @@
       }
     ]
   ],
+  "Chat: You are giving a second opinion on another session's work.": [
+    [
+      {
+        "do": "mcp",
+        "tool": "finish_second_opinion",
+        "args": {
+          "verdict": "The order holds, with one gap.",
+          "findings": [
+            {
+              "severity": "medium",
+              "text": "Density has no check that cards stay readable.",
+              "rowKey": "density"
+            }
+          ],
+          "reply": "## Order\n\nThe order holds.\n\n## Gap\n\nDensity has no readability check."
+        }
+      },
+      {
+        "do": "turn_complete"
+      }
+    ]
+  ],
   "Chat: New Topic draft": [
     [
       {
