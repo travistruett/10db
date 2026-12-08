@@ -16,6 +16,9 @@
   conversation; `conversation-services.ts` `ownerOf` refuses a second opinion conversation, so no message, Send now,
   stop or redo reaches it; and a restart writes only a Send now line. Only `runs.prepare` queues a reviewer, and it
   unretires first. Do not put a boot retire of every reviewer back.
+- Archiving a chat deletes its context folders except a Running opinion's. `runs.ts` deletes that one after the
+  run's reviewer is retired, and boot recovery sweeps the folders a restart left. Both go through
+  `context-folder.ts` `dropContextIfOver`, which keeps the folder of a Running opinion or an unarchived chat.
 - The reviewer sends `reply` as one string and can run two sentences together, so both writers store it through
   `reply-breaks.ts`. It parts run-on sentences and single-newline blocks in the prose the Markdown parser reports,
   never inside code, so a name written bare as `word.Word` is parted too. Read Markdown there with the parser, not

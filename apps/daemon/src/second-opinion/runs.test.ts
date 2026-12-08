@@ -166,7 +166,7 @@ function setup(changesOf = changesFor) {
         },
       },
     }),
-    contextDir: (id) => join(dataDir, 'second-opinions', id),
+    dataDir,
     context: {
       db: state.db,
       shapesDir: join(dataDir, 'shapes'),
@@ -439,7 +439,7 @@ describe('a second opinion run', () => {
         log: silentLogger,
         chat: { carryOn: () => undefined },
       }),
-      contextDir: (id) => join(dataDir, 'second-opinions', id),
+      dataDir,
       context: {
         db: t.state.db,
         shapesDir: '',

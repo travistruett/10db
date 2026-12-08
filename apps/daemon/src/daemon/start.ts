@@ -2922,7 +2922,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       );
     },
     dropContexts: async (row) => {
-      // A Running opinion's reviewer still reads its folder.
+      // A Running opinion's reviewer still reads its folder; its run deletes it when it ends.
       for (const opinion of opinionsOf(db, row.conversationId).filter(
         (o) => o.state !== SecondOpinionState.Running,
       ))
@@ -2940,7 +2940,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     log: secondOpinionLog,
     engine: exploreEngine,
     ret: createSecondOpinionReturn({ state, clock, log: secondOpinionLog, chat }),
-    contextDir: (id) => contextDirOf(opts.dataDir, id),
+    dataDir: opts.dataDir,
     context: {
       db,
       shapesDir,

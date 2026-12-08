@@ -1,6 +1,5 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { SecondOpinionId } from '@10db/contracts';
 import {
   ConversationItemAuthor,
   ConversationItemKind,
@@ -9,6 +8,7 @@ import {
   ConversationState,
   InvalidError,
   parseItemBody,
+  SecondOpinionId,
   SecondOpinionLens,
   SecondOpinionState,
   type ConversationId,
@@ -31,7 +31,12 @@ import type { Clock, Timer } from '../clock';
 import { BUSY, windDown, type ExploreEngine, type TurnEnd, type WindDown } from '../conversation';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
-import { repositoryRootOf, writeContext, type ContextDeps } from './context-folder';
+import {
+  dropContextIfOver,
+  repositoryRootOf,
+  writeContext,
+  type ContextDeps,
+} from './context-folder';
 import type { SecondOpinionReturn } from './return';
 import { readOpinion, saveOpinion } from './store';
 
@@ -56,7 +61,10 @@ export interface SecondOpinionRuns {
   begin(conversationId: ConversationId, sessionId: SessionId): SecondOpinionBody;
   /** `finish_second_opinion` from the session; InvalidError unless it is the Running opinion's session. */
   finish(sessionId: SessionId, input: FinishSecondOpinionInput): void;
-  /** Fails what a restart left Running and retires only its reviewer conversation; nothing is sent again. */
+  /**
+   * Fails what a restart left Running and retires only its reviewer conversation; nothing is sent again. Then
+   * deletes the folders of archived chats' opinions.
+   */
   recover(): Promise<void>;
   startFailed(conversationId: ConversationId, message: string): void;
   turnEnded(conv: ConversationRow, end: TurnEnd): void;
@@ -72,8 +80,8 @@ export interface SecondOpinionRunsDeps {
   readonly engine: Pick<ExploreEngine, 'queued' | 'unretire' | 'retire' | 'stop'>;
   readonly ret: SecondOpinionReturn;
   readonly context: ContextDeps;
-  /** The folder an opinion's reviewer reads. */
-  readonly contextDir: (id: SecondOpinionId) => string;
+  /** 10db's data folder, which holds the folders the reviewers read. */
+  readonly dataDir: string;
 }
 
 interface Run {
@@ -137,6 +145,14 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
     if (run.sessionId !== null) bySession.delete(run.sessionId);
   };
 
+  const drop = (id: SecondOpinionId): void => {
+    try {
+      dropContextIfOver(state.db, id, contextDirOf(deps.dataDir, id));
+    } catch (error) {
+      log.warn({ err: error, opinionId: id }, "a second opinion's folder was not deleted");
+    }
+  };
+
   /** Retires the conversation once the run is over, so nothing sent to it later starts a session. */
   const retireAfter = (run: Run, retired?: () => void): void => {
     clock.setTimeout(() => {
@@ -144,6 +160,8 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
       const done = (): void => {
         if (byId.get(run.opinionId) === run) byId.delete(run.opinionId);
         if (id !== null && byConversation.get(id) === run) byConversation.delete(id);
+        // A later run of the same opinion owns the folder now.
+        if (!closed && !byId.has(run.opinionId)) drop(run.opinionId);
         retired?.();
       };
       if (id === null) {
@@ -234,13 +252,19 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
     followUp: string | null,
   ): Promise<void> => {
     await ending.get(opinion.id);
-    const dir = deps.contextDir(opinion.id);
+    const dir = contextDirOf(deps.dataDir, opinion.id);
     const owner = { kind: ConversationOwnerKind.SecondOpinion, id: opinion.id };
     const existing = conversationOf(state.db, owner);
     if (opinion.accountId === null) throw new InvalidError('Pick an account to ask.');
     const { accountId } = opinion;
     if (existing === null || !existsSync(dir)) {
-      const omitted = await writeContext(deps.context, opinion, chat, dir);
+      let omitted: string[];
+      try {
+        omitted = await writeContext(deps.context, opinion, chat, dir);
+      } finally {
+        // A run that ended during the write may have had its folder deleted, and the write made it again.
+        if (run.settled && !closed) drop(opinion.id);
+      }
       if (run.settled) return;
       state.write((ctx) => {
         const { body } = readOpinion(ctx.tx, opinion.id);
@@ -365,6 +389,13 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
           );
         });
       }
+      // The folders on disk, so what an archive left is found without reading every archived chat.
+      const folders = contextsDirOf(deps.dataDir);
+      if (!existsSync(folders)) return;
+      for (const name of readdirSync(folders)) {
+        const id = SecondOpinionId.safeParse(name);
+        if (id.success) drop(id.data);
+      }
     },
 
     startFailed(conversationId, message) {
@@ -413,5 +444,7 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
   };
 }
 
+const contextsDirOf = (dataDir: string): string => join(dataDir, 'second-opinions');
+
 export const contextDirOf = (dataDir: string, id: SecondOpinionId): string =>
-  join(dataDir, 'second-opinions', id);
+  join(contextsDirOf(dataDir), id);

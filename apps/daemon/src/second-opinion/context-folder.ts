@@ -1,4 +1,4 @@
-import { cpSync, existsSync } from 'node:fs';
+import { cpSync, existsSync, rmSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import {
@@ -6,7 +6,9 @@ import {
   parseItemBody,
   SecondOpinionInclude,
   SecondOpinionLens,
+  SecondOpinionState,
   type SecondOpinionBody,
+  type SecondOpinionId,
 } from '@10db/contracts';
 import {
   getProject,
@@ -20,6 +22,7 @@ import {
 import { chatRoot } from '../chat';
 import { isSecretFileName } from '../guard';
 import { exportLayout, readRecordForExport } from '../plan-record';
+import { chatOfOpinion, readOpinion } from './store';
 
 // What a reviewer reads: a folder of its own holding exactly what the builder ticked, and nothing else.
 
@@ -125,6 +128,18 @@ export function repositoryRootOf(
 ): string {
   if (!opinion.include.includes(SecondOpinionInclude.Repository)) return dir;
   return chatRoot(chat, getProject(db, chat.projectId)).root;
+}
+
+/**
+ * Deletes the folder at `dir` when its chat is archived and the opinion is not Running: what the archive had to
+ * leave for a reviewer that was reading it. Synchronous, so no new ask can start writing the folder midway.
+ */
+export function dropContextIfOver(db: DbReader, id: SecondOpinionId, dir: string): void {
+  const { body, conversationId } = readOpinion(db, id);
+  if (body.state === SecondOpinionState.Running) return;
+  if (chatOfOpinion(db, conversationId).archivedAt === null) return;
+  // oxlint-disable-next-line 10db/no-sync-tree-removal -- only 10db fills this tree: the brief and the ticked items
+  rmSync(dir, { recursive: true, force: true });
 }
 
 const has = (opinion: SecondOpinionBody, item: SecondOpinionInclude): boolean =>
