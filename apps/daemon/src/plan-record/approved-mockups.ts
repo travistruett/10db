@@ -39,7 +39,18 @@ const pictureKindOf = (mediaType: string): TaskAttachmentKind | null =>
 const pinnedName = (key: string, storedPath: string): string =>
   `mockup-${key.replace(/[^\w.-]/g, '-')}${extname(storedPath)}`;
 
-const PINNED_PREFIX = 'Approved mock-up for ';
+/** The whole shape of a pinned copy's description, so a builder's own file whose text starts the same is never taken. */
+const PINNED_DESCRIPTION = /^Approved mock-up for \S+ \([^()\s]+\)$/;
+
+/** Whether a task file is a picture this module pinned: a picture, named and described as `pinnedName` and `pinnedDescription` make it. */
+const isPinnedCopy = (a: {
+  readonly mediaType: string;
+  readonly name: string;
+  readonly description: string;
+}): boolean =>
+  pictureKindOf(a.mediaType) !== null &&
+  a.name.startsWith('mockup-') &&
+  PINNED_DESCRIPTION.test(a.description);
 
 const sha256Of = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
@@ -112,7 +123,7 @@ export function pinApprovedMockupImages(
   );
   const current = new Set(approved.map(pinnedDescription));
   for (const stale of listTaskAttachments(deps.state.db, taskId)) {
-    if (!stale.description.startsWith(PINNED_PREFIX) || current.has(stale.description)) continue;
+    if (!isPinnedCopy(stale) || current.has(stale.description)) continue;
     try {
       const { stillKept } = deps.state.write((ctx) => deleteTaskAttachment(ctx, taskId, stale.id));
       if (!stillKept) rmSync(stale.storedPath, { force: true });
