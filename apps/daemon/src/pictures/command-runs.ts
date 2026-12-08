@@ -39,6 +39,8 @@ const hashOf = (command: string): string => createHash('sha256').update(command)
 export function createCommandRecorder(
   state: Pick<StateStore, 'write'>,
   logger: Logger,
+  /** Called once a run is kept, so what reads the runs can read them again. */
+  onRecorded?: (projectId: ProjectId) => void,
 ): CommandRecorder {
   return (projectId, intent, command, outcome) => {
     try {
@@ -51,6 +53,7 @@ export function createCommandRecorder(
           commandHash: hashOf(command),
         });
       });
+      onRecorded?.(projectId);
     } catch (error) {
       // What the command did stands whether or not it could be noted.
       logger.warn(

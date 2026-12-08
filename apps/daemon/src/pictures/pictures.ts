@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import {
   APP_URL_IS_DAEMON,
+  AppPreviewHealthState,
+  type AppPreviewHealthDto,
   BatchId,
   BatchState,
   BrowserState,
@@ -267,6 +269,8 @@ export interface PicturesDeps {
   readonly signIn: Omit<SignInDeps, 'camera'>;
   /** Where a failed or successful sign-in is told: the project's card and the record its updates read. */
   readonly signInReporter: SignInReporter;
+  /** The project's App Preview health: the one sentence the pictures' skipped posts give for a sign-in that failed. */
+  readonly appPreviewHealth: (projectId: ProjectId) => AppPreviewHealthDto;
   readonly dataDir: string;
   readonly clock: Clock;
   readonly logger: Logger;
@@ -536,6 +540,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const said = again
       ? 'the browser could not be signed in again'
       : 'the browser could not be signed in';
+    // The project's health line says it the same way in Settings and the Workbench.
+    const health = deps.appPreviewHealth(projectId);
+    if (health.state === AppPreviewHealthState.Failing)
+      return `${said}: ${health.sentence.charAt(0).toLowerCase()}${health.sentence.slice(1)}`;
     const problem = signIns.get(projectId)?.problem ?? null;
     if (problem === null) return said;
     const sentence = laneSignInProblem(problem);
@@ -3121,7 +3129,13 @@ export function startPictures(deps: PicturesDeps): Pictures {
       if (why !== undefined)
         return { kind: 'skipped', reason: `${why.charAt(0).toUpperCase()}${why.slice(1)}` };
       const failed = signInRecordOf(db, project.id);
-      if (failed !== null) return { kind: 'skipped', reason: failed.problem };
+      if (failed !== null) {
+        const health = deps.appPreviewHealth(project.id);
+        return {
+          kind: 'skipped',
+          reason: health.state === AppPreviewHealthState.Failing ? health.sentence : failed.problem,
+        };
+      }
       const browser = deps.camera.status();
       return browser.state === BrowserState.Refused
         ? { kind: 'skipped', reason: `The pictures browser is not available (${browser.problem})` }

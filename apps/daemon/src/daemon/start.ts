@@ -560,6 +560,7 @@ import {
   type Pictures,
   type SignInDeps,
 } from '../pictures';
+import { createAppPreviewHealthMonitor } from '../app-preview-health';
 import {
   createLaneBrowsers,
   systemPortReaders,
@@ -1171,8 +1172,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     createStore(db, () => clock.now()),
     bus,
   );
+  // Whether each project's app, sign-in and copies work, said once when it changes.
+  const appPreviewHealth = createAppPreviewHealthMonitor({
+    state,
+    bus,
+    logger: logger.child({ component: 'app-preview-health' }),
+  });
   // How each project's app commands last went, for Settings.
-  const commandRan = createCommandRecorder(state, logger.child({ component: 'command-runs' }));
+  const commandRan = createCommandRecorder(
+    state,
+    logger.child({ component: 'command-runs' }),
+    (projectId) => {
+      appPreviewHealth.check(projectId);
+    },
+  );
   // Who holds Your folder (a lane, a chat's turn, a takeover), and the waits for it: memory only, so a
   // restart drops the waits.
   const folderHold = createFolderHold({ state, bus });
@@ -3938,7 +3951,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     devUi: opts.devUiOrigin ? { origin: opts.devUiOrigin, token: devUiToken(opts.dataDir) } : null,
     state,
     bus,
-    signInReporter: createSignInReporter({ state }),
+    signInReporter: createSignInReporter({
+      state,
+      changed: (projectId) => {
+        appPreviewHealth.check(projectId);
+      },
+    }),
+    appPreviewHealth: (projectId) => appPreviewHealth.read(projectId),
     camera: pictureCamera,
     daemonPort: listening.promise,
     prepareBrowser,
@@ -4596,6 +4615,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     }),
     pictures,
     commandTests,
+    appPreviewHealth: (projectId) => appPreviewHealth.read(projectId),
     dataDir: opts.dataDir,
     preview: previewNow,
     passApps,

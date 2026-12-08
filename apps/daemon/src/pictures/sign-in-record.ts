@@ -41,7 +41,11 @@ export interface SignInReporter {
   succeeded(projectId: ProjectId): void;
 }
 
-export function createSignInReporter(deps: { readonly state: StateStore }): SignInReporter {
+export function createSignInReporter(deps: {
+  readonly state: StateStore;
+  /** Called after a record is kept or cleared. */
+  readonly changed?: (projectId: ProjectId) => void;
+}): SignInReporter {
   return {
     failed(projectId, command, failure, at) {
       const record: SignInRecord = {
@@ -54,13 +58,15 @@ export function createSignInReporter(deps: { readonly state: StateStore }): Sign
       deps.state.write((ctx) => {
         setAppSetting(ctx, recordKey(projectId), record);
       });
+      deps.changed?.(projectId);
     },
 
     succeeded(projectId) {
-      if (signInRecordOf(deps.state.db, projectId) !== null)
-        deps.state.write((ctx) => {
-          deleteAppSetting(ctx, recordKey(projectId));
-        });
+      if (signInRecordOf(deps.state.db, projectId) === null) return;
+      deps.state.write((ctx) => {
+        deleteAppSetting(ctx, recordKey(projectId));
+      });
+      deps.changed?.(projectId);
     },
   };
 }
