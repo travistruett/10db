@@ -1,5 +1,5 @@
 import { LandingProtection, type BatchId, type ProjectId } from '@10db/contracts';
-import { insertBatch, transitionBatch } from '@10db/db';
+import { getBatch, insertBatch, transitionBatch } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { ManualClock } from '../clock';
@@ -101,5 +101,76 @@ describe('the landing line in the pull request watch', () => {
     await round();
     expect(h.gh.updates.map((u) => u.number)).toEqual([1, 2]);
     expect(h.gh.updates[1]?.expectedHeadSha).toBe('b'.repeat(40));
+  });
+
+  it('leaves a pull request whose local branch is not free out of the line, and moves the next in the same round', async () => {
+    h.gh.landingProtection = LandingProtection.UpToDate;
+    const ahead = shipped(h.project.id, 'Alpha', 'a'.repeat(40));
+    shipped(h.project.id, 'Beta', 'b'.repeat(40));
+    const w = createPrWatch({
+      ctx: h.ctx,
+      clock,
+      intervalMs: INTERVAL,
+      landing: {
+        catchUp: () => undefined,
+        restartCi: () => true,
+        catchUpToBase: () => true,
+        retryMerge: () => undefined,
+        lineBusyNow: () => null,
+        lineBusy: (id) => Promise.resolve(id === ahead.id ? 'the local branch has commits' : null),
+      },
+      landingLine: createLandingProtections(h.ctx),
+    });
+    watches.push(w);
+    w.start();
+    await w.idle();
+    expect(h.gh.updates.map((u) => u.number)).toEqual([2]);
+    expect(getBatch(h.store.db, ahead.id).notices.map((n) => n.key)).toEqual(['landing-line']);
+  });
+
+  it('gives a recovered base the catch-up it always had when the line will not move the pull request', async () => {
+    h.gh.landingProtection = LandingProtection.UpToDate;
+    const { prUrl } = shipped(h.project.id, 'Alpha', 'a'.repeat(40));
+    // Up to date with the base, failing a check the base fails too: nothing for the line to move.
+    h.gh.behindBy.set(prUrl, 0);
+    const failing = {
+      name: 'e2e',
+      link: 'https://github.com/acme/widgets/actions/runs/1/job/e2e',
+      jobId: 'e2e',
+      runId: '1',
+      description: null,
+    };
+    h.gh.setRequiredChecks(prUrl, {
+      state: 'failing',
+      failing: [failing],
+      pending: [],
+      cancelled: [],
+    });
+    h.gh.setJobLog('e2e', { kind: 'ready', log: 'boom\n' });
+    h.gh.baseNotGreen.set('e2e', 'failing');
+    const asked: string[] = [];
+    const w = createPrWatch({
+      ctx: h.ctx,
+      clock,
+      intervalMs: INTERVAL,
+      ciFix: true,
+      landing: {
+        catchUp: () => undefined,
+        restartCi: () => true,
+        catchUpToBase: (id) => asked.push(id) > 0,
+        retryMerge: () => undefined,
+        lineBusyNow: () => null,
+        lineBusy: () => Promise.resolve(null),
+      },
+      landingLine: createLandingProtections(h.ctx),
+    });
+    watches.push(w);
+    w.start();
+    await w.idle();
+    expect(asked).toEqual([]);
+    h.gh.baseNotGreen.delete('e2e');
+    clock.advance(INTERVAL);
+    await w.idle();
+    expect(asked).toHaveLength(1);
   });
 });

@@ -9,6 +9,7 @@ const PROTECTED_CHECKS_ON =
   '{"protected":true,"protection":{"enabled":true,"required_status_checks":{"enforcement_level":"non_admins","contexts":["build"],"checks":[{"context":"build","app_id":null}]}}}';
 const PROTECTED_REVIEWS_ONLY =
   '{"protected":true,"protection":{"enabled":true,"required_status_checks":{"enforcement_level":"off","checks":[],"contexts":[]}}}';
+const PROTECTED_NO_CHECKS_BLOCK = '{"protected":true,"protection":{"enabled":true}}';
 const QUEUE = '[{"type":"merge_queue","parameters":{"merge_method":"SQUASH"}}]';
 const STRICT_RULE =
   '[{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"required_status_checks":[{"context":"build"}]}}]';
@@ -78,6 +79,16 @@ describe('landingProtectionOf', () => {
       { rules: null, branch: FREE_PLAN_BRANCH },
       LandingProtection.Unknown,
     ],
+    [
+      'protected with no checks block, whose checks endpoint says strict',
+      { rules: '[]', branch: PROTECTED_NO_CHECKS_BLOCK, classicChecks: '{"strict":true}' },
+      LandingProtection.UpToDate,
+    ],
+    [
+      'protected with no checks block, whose checks endpoint is refused',
+      { rules: '[]', branch: PROTECTED_NO_CHECKS_BLOCK, classicChecks: null },
+      LandingProtection.Unknown,
+    ],
     ['nothing could be read', { rules: null, branch: null }, LandingProtection.Unknown],
     [
       'an answer that is not JSON',
@@ -92,6 +103,7 @@ describe('landingProtectionOf', () => {
   it('asks for the classic checks only where the branch has them on', () => {
     expect(classicChecksNeeded(PROTECTED_CHECKS_ON)).toBe(true);
     expect(classicChecksNeeded(PROTECTED_REVIEWS_ONLY)).toBe(false);
+    expect(classicChecksNeeded(PROTECTED_NO_CHECKS_BLOCK)).toBe(true);
     expect(classicChecksNeeded(FREE_PLAN_BRANCH)).toBe(false);
     expect(classicChecksNeeded(null)).toBe(false);
   });
