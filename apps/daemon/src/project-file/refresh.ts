@@ -14,9 +14,9 @@ import type { Git } from '../git';
 import type { Logger } from '../log';
 
 /** How often every project's file is read again: a merge or a pull moves HEAD and nothing says so. */
-export const PROJECT_FILE_RECHECK_MS = 60_000;
+const PROJECT_FILE_RECHECK_MS = 60_000;
 
-export interface ProjectFileDeps {
+interface ProjectFileDeps {
   readonly state: Pick<StateStore, 'db' | 'write'>;
   readonly git: Pick<Git, 'fileAt'>;
   readonly logger: Pick<Logger, 'debug' | 'warn'>;
