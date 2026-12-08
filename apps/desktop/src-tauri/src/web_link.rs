@@ -3,6 +3,9 @@
 //! Any `https:` address may open, so the opener's scope, a glob that would open without asking,
 //! stays as it is. The shell parses the address and asks in a native dialog that names the parsed
 //! host, which a script in the webview can neither skip nor word.
+//!
+//! The same confirm answers an `https:` address the main window refused to load or to open in a
+//! new window (`window_navigation`).
 
 use std::sync::mpsc;
 
@@ -48,16 +51,21 @@ fn shown_address(url: &Url) -> String {
     format!("{origin}{head}…{tail}")
 }
 
-/// Asks "Open {host} in your browser?" and opens the address on Open. Answers `true` when it
-/// opened and `false` on Cancel. The dialog answers on its own thread; the wait for it runs on a
-/// blocking thread, so the async runtime is never held.
+/// Opens a link from agent text after the builder confirms it; see `confirm_and_open`.
 #[tauri::command]
 pub async fn open_web_link(app: tauri::AppHandle, url: String) -> Result<bool, String> {
     let link = web_link(&url)?;
+    confirm_and_open(&app, &link).await
+}
+
+/// Asks "Open {host} in your browser?" and opens the address on Open. Answers `true` when it
+/// opened and `false` on Cancel. The dialog answers on its own thread; the wait for it runs on a
+/// blocking thread, so the async runtime is never held.
+pub async fn confirm_and_open(app: &tauri::AppHandle, link: &Url) -> Result<bool, String> {
     let host = link.host_str().unwrap_or_default().to_owned();
     let (answer, answered) = mpsc::channel();
     app.dialog()
-        .message(shown_address(&link))
+        .message(shown_address(link))
         .title(format!("Open {host} in your browser?"))
         .buttons(MessageDialogButtons::OkCancelCustom(
             "Open".to_owned(),
