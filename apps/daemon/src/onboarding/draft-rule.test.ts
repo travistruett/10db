@@ -44,7 +44,7 @@ const stack = (name: string | null) => ({
 });
 
 describe('draftProjectFile', () => {
-  it('drafts a Makefile project from its conventional targets', () => {
+  it('drafts a Makefile project from its targets, and a Vite app from its serve command', () => {
     const draft = draftProjectFile(
       facts({ makeTargets: ['up', 'dev-login', 'copy-teardown', 'test'] }),
     );
@@ -62,17 +62,15 @@ describe('draftProjectFile', () => {
     expect(draft.facts.map((f) => f.line)).toContain(
       'Makefile has `up`, `dev-login` and `copy-teardown`',
     );
-  });
 
-  it('drafts a Vite app with a serve command on the copy port', () => {
-    const draft = draftProjectFile(facts({ web: [VITE], pages: { count: 3, labels: [] } }));
-    expect(draft.actions.app).toEqual({
+    const vite = draftProjectFile(facts({ web: [VITE], pages: { count: 3, labels: [] } }));
+    expect(vite.actions.app).toEqual({
       name: 'Start the app',
       command: VITE.serve,
       url: 'http://localhost:${PORT}',
     });
-    expect(draft.facts[0]?.line).toBe('Vite app in `apps/web`, 3 pages');
-    expect(draft.reads).toContain('apps/web/package.json');
+    expect(vite.facts[0]?.line).toBe('Vite app in `apps/web`, 3 pages');
+    expect(vite.reads).toContain('apps/web/package.json');
   });
 
   it("reads Ampsio's shape: a copy-aware start, no fixed name, an EXTRAS variant", () => {
@@ -121,15 +119,13 @@ describe('draftProjectFile', () => {
         }),
       ).fixedComposeName,
     ).toBeNull();
+    // A stack with no start of its own stays a stack: never a framework serve command.
+    const bare = draftProjectFile(facts({ compose: [stack('shop')], web: [VITE] }));
+    expect(bare.actions.app).toBeUndefined();
+    expect(bare).toMatchObject({ noApp: false, fixedComposeName: 'shop' });
   });
 
-  it('keeps a stack with no start of its own as a stack, never a framework serve', () => {
-    const draft = draftProjectFile(facts({ compose: [stack('shop')], web: [VITE] }));
-    expect(draft.actions.app).toBeUndefined();
-    expect(draft).toMatchObject({ noApp: false, fixedComposeName: 'shop' });
-  });
-
-  it('uses the repository file as it is and fills what it leaves out from Settings', () => {
+  it('uses the repository file and fills what it leaves out from Settings', () => {
     const draft = draftProjectFile(
       facts({
         file: { actions: { app: { name: 'Run it', command: 'make serve' } }, problem: null },
@@ -145,10 +141,9 @@ describe('draftProjectFile', () => {
     expect(draft.fromFile).toBe(true);
     expect(draft.actions.app).toEqual({ name: 'Run it', command: 'make serve' });
     expect(draft.actions.signIn?.command).toBe('make login');
-  });
 
-  it('falls back to Settings for a file it cannot use and says why', () => {
-    const draft = draftProjectFile(
+    // A file 10db can't read falls back to Settings, and the problem is a fact.
+    const unusable = draftProjectFile(
       facts({
         file: { actions: {}, problem: 'It is not valid JSON.' },
         settings: {
@@ -159,9 +154,9 @@ describe('draftProjectFile', () => {
         },
       }),
     );
-    expect(draft.fromFile).toBe(false);
-    expect(draft.actions.app?.command).toBe('make dev');
-    expect(draft.facts.map((f) => f.line).join('\n')).toContain('It is not valid JSON.');
+    expect(unusable.fromFile).toBe(false);
+    expect(unusable.actions.app?.command).toBe('make dev');
+    expect(unusable.facts.map((f) => f.line).join('\n')).toContain('It is not valid JSON.');
   });
 
   it('finds no app in a library with no web package, stack, target or Procfile', () => {

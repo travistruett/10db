@@ -16,5 +16,5 @@ export {
 } from './pass-apps';
 export { maskedTail } from './log-tail';
 export { freePort } from './free-port';
-export { inferServeCommand, Framework, type ServeCommand, type WebPackage } from './serve-command';
+export { inferServeCommand, Framework } from './serve-command';
 export { readServePackages } from './serve-inputs';
