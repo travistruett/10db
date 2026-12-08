@@ -93,6 +93,7 @@ import {
   oneWayNamesOf,
   type TrackedFiles,
 } from './ceremony';
+import { mockupImage } from './attach';
 import { convertProposals, type ConvertOutcome, type JoiningProblem } from './convert';
 import { checkDroppedFile, readyToKeep, storeFile } from './dropped-files';
 import { dropNote, editNote, restoreNote, rowLabel, unpinNote } from './edit-notes';
@@ -260,6 +261,11 @@ export interface ShapeService {
     shapeId: ShapeId,
     proposalIds?: readonly ShapeProposalId[],
   ): Promise<{ status: 'started' | 'running' | 'nothing'; tasks: number }>;
+  /** The picture of a mock-up image, as stored; NotFoundError when the row is no image of the plan. */
+  mockupImage(
+    shapeId: ShapeId,
+    attachmentId: ShapeAttachmentId,
+  ): { readonly bytes: Uint8Array<ArrayBuffer>; readonly mediaType: string };
   /** Approves a mock-up as the design target, or takes the approval back; a note tells the session. */
   approveAttachment(shapeId: ShapeId, attachmentId: ShapeAttachmentId, approved: boolean): void;
   /**
@@ -995,6 +1001,8 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         throw new InvalidError('That mock-up has no Figma frame to open.');
       await (deps.openUrl ?? openWithSystem)(frame.fileUrl);
     },
+
+    mockupImage: (shapeId, attachmentId) => mockupImage(state.db, shapeId, attachmentId),
 
     approveAttachment(shapeId, attachmentId, approved) {
       state.write((ctx) => {

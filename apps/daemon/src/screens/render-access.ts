@@ -32,6 +32,8 @@ export const RENDER_READS: readonly { readonly route: string }[] = [
   { route: '/tasks/:taskId/shape' },
   { route: '/tasks/:taskId/step-plan' },
   { route: '/shapes/:shapeId' },
+  // A mock-up the builder dropped into Plan: one file read from the data directory, drawn as an <img>.
+  { route: '/shapes/:shapeId/attachments/:attachmentId/image' },
   // Plan's transcript and what it streams: database and memory reads.
   { route: '/conversations/:conversationId' },
   { route: '/conversations/:conversationId/items' },

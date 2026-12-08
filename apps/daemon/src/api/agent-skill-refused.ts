@@ -291,6 +291,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /shapes/:shapeId/documents/:documentId/revisions/:number',
   'GET /shapes/:shapeId/record',
   'GET /shapes/:shapeId/record/:list',
+  'GET /shapes/:shapeId/attachments/:attachmentId/image',
   'GET /shapes/:shapeId/screens/:name',
   'GET /shapes/:shapeId/start-counts',
   'GET /slack',

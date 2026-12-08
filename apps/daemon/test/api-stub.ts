@@ -358,6 +358,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     reviewShape: track('reviewShape'),
     designReviewShape: track('designReviewShape'),
     approveShapeAttachment: track('approveShapeAttachment'),
+    shapeMockupImage: track('shapeMockupImage'),
     figmaShapeAttachment: none,
     openFigmaFrame: none,
     dismissShapeFinding: track('dismissShapeFinding'),

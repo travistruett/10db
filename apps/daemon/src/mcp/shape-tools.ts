@@ -35,7 +35,7 @@ export const SHAPE_TOOL_DESCRIPTIONS: Record<ShapeToolName, string> = {
   propose_plan:
     "State the whole plan: goals, loose tasks, landings, records, questions (each with about, the key of the goal or task it belongs to) and, once something is converted, changes and removals, and additions under a goal this session converted or was started to discuss. Every call restates everything; rows you leave out move to Earlier. The first call that passes starts this session's Plan. Every error comes back at once; fix them all and call again.",
   attach:
-    "Attach a Mermaid diagram, a chart or an HTML mockup to a proposed task or goal. Needs the session's Plan.",
+    "Attach a Mermaid diagram, a chart, an HTML mockup or a dropped mock-up picture to a proposed task or goal. When the builder drops a mock-up (a PNG, JPEG or WebP), pin it to the task it shows with { kind: 'image', fileId } (the file id is on the picture's [file] line), so it shows beside that task and reaches its lane once approved. Needs the session's Plan.",
   write_spec:
     "Write an effort's spec (the goal's or loose task's key, and the spec in Markdown). Required before Convert for an effort that needs one; propose_plan answers needSpec when it does. Needs the session's Plan.",
   report_finding:

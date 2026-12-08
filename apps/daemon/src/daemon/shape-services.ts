@@ -69,6 +69,7 @@ export type ShapeApiServices = Pick<
   | 'reviewShape'
   | 'designReviewShape'
   | 'approveShapeAttachment'
+  | 'shapeMockupImage'
   | 'figmaShapeAttachment'
   | 'openFigmaFrame'
   | 'dismissShapeFinding'
@@ -234,6 +235,7 @@ export function createShapeServices(deps: {
     rehearseShape: (shapeId, input) => shape.rehearse(shapeId, input.proposalIds),
     reviewShape: (shapeId, input) => shape.review(shapeId, input.proposalIds),
     designReviewShape: (shapeId, input) => shape.designReview(shapeId, input.proposalIds),
+    shapeMockupImage: (shapeId, attachmentId) => shape.mockupImage(shapeId, attachmentId),
     approveShapeAttachment: (shapeId, attachmentId, input) => {
       shape.approveAttachment(shapeId, attachmentId, input.approved);
     },

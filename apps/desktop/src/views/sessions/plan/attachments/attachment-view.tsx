@@ -1,8 +1,14 @@
-import { mockupDocument, type ShapeAttachment } from '@10db/contracts';
+import {
+  mockupDocument,
+  type ShapeAttachment,
+  type ShapeAttachmentId,
+  type ShapeId,
+} from '@10db/contracts';
 import { Box, Modal, Skeleton, Text, UnstyledButton, useComputedColorScheme } from '@mantine/core';
 import { useDisclosure, useElementSize } from '@mantine/hooks';
 import { IconArrowsMaximize } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
+import { useMockupImage } from '../../../../daemon/shape-queries';
 import classes from './attachment-view.module.css';
 import { chartRefusal, chartSvg, mermaidSvg, svgDataUrl } from './safe-render';
 
@@ -109,24 +115,88 @@ const MOCKUP_WIDTH = 960;
 /** The thumbnail's height in the row. */
 const THUMB_HEIGHT = 160;
 
+/** What draws a mock-up: HTML, or a picture of the plan (read through its attachment). */
+export type MockupSource =
+  | { readonly kind: 'html'; readonly html: string }
+  | { readonly kind: 'image'; readonly shapeId: ShapeId; readonly attachmentId: ShapeAttachmentId };
+
+/** A mock-up picture, as it is stored: scaled to its box, or its own size when `fit` is "natural". */
+function MockupImage({
+  shapeId,
+  attachmentId,
+  title,
+  fit,
+}: {
+  readonly shapeId: ShapeId;
+  readonly attachmentId: ShapeAttachmentId;
+  readonly title: string;
+  readonly fit: 'cover' | 'natural';
+}) {
+  const image = useMockupImage(shapeId, attachmentId);
+  if (image.isError)
+    return (
+      <Text size="xs" c="dimmed">
+        {`The mock-up picture couldn’t be loaded: ${image.error.message}`}
+      </Text>
+    );
+  if (image.data === undefined) return <Skeleton height={THUMB_HEIGHT} aria-hidden="true" />;
+  return fit === 'cover' ? (
+    <img
+      src={image.data}
+      alt={`Mockup: ${title}`}
+      style={{
+        width: '100%',
+        height: THUMB_HEIGHT,
+        objectFit: 'cover',
+        objectPosition: 'top',
+        display: 'block',
+      }}
+    />
+  ) : (
+    <img src={image.data} alt={`Mockup: ${title}`} style={{ maxWidth: '100%', display: 'block' }} />
+  );
+}
+
 /**
- * A thumbnail of a mock-up: the page drawn at a desktop width and scaled down to the row, fading out at
- * its foot, with an expand mark in its corner, so it reads as a preview; a click opens it full size. The
- * frame itself takes no clicks.
+ * A mock-up at full size, for a modal: its page in a frame, or its picture at its own size, scrolling.
  */
-function MockupFrame({ html, title }: { readonly html: string; readonly title: string }) {
-  const [full, { open, close }] = useDisclosure(false);
+export function MockupFull({
+  source,
+  title,
+}: {
+  readonly source: MockupSource;
+  readonly title: string;
+}) {
+  if (source.kind === 'html') return <Frame html={source.html} title={title} height="70vh" />;
+  return (
+    <Box mah="70vh" style={{ overflow: 'auto' }}>
+      <MockupImage
+        shapeId={source.shapeId}
+        attachmentId={source.attachmentId}
+        title={title}
+        fit="natural"
+      />
+    </Box>
+  );
+}
+
+/**
+ * The picture of a mock-up as a thumbnail: an HTML page drawn at a desktop width and scaled down to its
+ * box, or a dropped picture cropped at its top, fading at its foot, with an expand mark in its corner.
+ * It takes no clicks: the button or card around it opens the mock-up.
+ */
+export function MockupThumb({
+  source,
+  title,
+}: {
+  readonly source: MockupSource;
+  readonly title: string;
+}) {
   const { ref, width } = useElementSize();
   const scale = width === 0 ? 1 : width / MOCKUP_WIDTH;
   return (
-    <>
-      <UnstyledButton
-        ref={ref}
-        aria-label={`Open mock-up full size: ${title}`}
-        onClick={open}
-        className={classes['thumb']}
-        h={THUMB_HEIGHT}
-      >
+    <div ref={ref} className={classes['thumb']} style={{ height: THUMB_HEIGHT }}>
+      {source.kind === 'html' ? (
         <Box
           w={MOCKUP_WIDTH}
           h={THUMB_HEIGHT / scale}
@@ -136,15 +206,44 @@ function MockupFrame({ html, title }: { readonly html: string; readonly title: s
             pointerEvents: 'none',
           }}
         >
-          <Frame html={html} title={title} height="100%" />
+          <Frame html={source.html} title={title} height="100%" />
         </Box>
-        <span className={classes['fade']} aria-hidden="true" />
-        <span className={classes['expand']} aria-hidden="true">
-          <IconArrowsMaximize size={14} stroke={1.75} />
-        </span>
+      ) : (
+        <MockupImage
+          shapeId={source.shapeId}
+          attachmentId={source.attachmentId}
+          title={title}
+          fit="cover"
+        />
+      )}
+      <span className={classes['fade']} aria-hidden="true" />
+      <span className={classes['expand']} aria-hidden="true">
+        <IconArrowsMaximize size={14} stroke={1.75} />
+      </span>
+    </div>
+  );
+}
+
+/** A mock-up's thumbnail in a row; a click opens it full size in a modal. */
+export function MockupFrame({
+  source,
+  title,
+}: {
+  readonly source: MockupSource;
+  readonly title: string;
+}) {
+  const [full, { open, close }] = useDisclosure(false);
+  return (
+    <>
+      <UnstyledButton
+        aria-label={`Open mock-up full size: ${title}`}
+        onClick={open}
+        className={classes['open']}
+      >
+        <MockupThumb source={source} title={title} />
       </UnstyledButton>
       <Modal opened={full} onClose={close} title={`Mock-up: ${title}`} size="xl">
-        <Frame html={html} title={title} height="70vh" />
+        <MockupFull source={source} title={title} />
       </Modal>
     </>
   );
@@ -153,9 +252,12 @@ function MockupFrame({ html, title }: { readonly html: string; readonly title: s
 export function AttachmentView({
   attachment,
   title,
+  of,
 }: {
   readonly attachment: ShapeAttachment;
   readonly title: string;
+  /** The plan and attachment a picture is read through; a picture with none cannot be drawn. */
+  readonly of?: { readonly shapeId: ShapeId; readonly attachmentId: ShapeAttachmentId };
 }) {
   switch (attachment.kind) {
     case 'mermaid':
@@ -163,6 +265,10 @@ export function AttachmentView({
     case 'chart':
       return <ChartView spec={attachment.spec} title={title} />;
     case 'mockup':
-      return <MockupFrame html={attachment.html} title={title} />;
+      return <MockupFrame source={{ kind: 'html', html: attachment.html }} title={title} />;
+    case 'image':
+      return of === undefined ? null : (
+        <MockupFrame source={{ kind: 'image', ...of }} title={title} />
+      );
   }
 }

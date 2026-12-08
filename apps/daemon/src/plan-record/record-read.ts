@@ -99,6 +99,7 @@ function recordKind(kind: ShapeAttachmentRow['kind']): PlanRecordDocument['kind'
     case 'mermaid':
     case 'chart':
     case 'mockup':
+    case 'image':
       return 'guide';
   }
 }

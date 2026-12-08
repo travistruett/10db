@@ -849,6 +849,11 @@ export interface ApiServices extends PlanRecordServices {
   setSmallProposalLimit(projectId: ProjectId, input: SmallProposalLimitDto): SmallProposalLimitDto;
   /** Rehearse, and opening the Convert modal with an unrehearsed task (spec §7). */
   rehearseShape(shapeId: ShapeId, input: ShapeRehearseInput): ShapeRehearseResult;
+  /** The picture of a mock-up image of the plan. */
+  shapeMockupImage(
+    shapeId: ShapeId,
+    attachmentId: ShapeAttachmentId,
+  ): { readonly bytes: Uint8Array<ArrayBuffer>; readonly mediaType: string };
   /** Approves a mock-up of the plan as the design target, or takes the approval back. */
   approveShapeAttachment(
     shapeId: ShapeId,

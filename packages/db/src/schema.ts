@@ -2455,7 +2455,9 @@ export const shapeAttachments = sqliteTable(
       .notNull()
       .references(() => shapes.id),
     kind: text('kind')
-      .$type<'mermaid' | 'chart' | 'mockup' | 'spec' | 'eval' | 'research' | 'plan' | 'guide'>()
+      .$type<
+        'mermaid' | 'chart' | 'mockup' | 'image' | 'spec' | 'eval' | 'research' | 'plan' | 'guide'
+      >()
       .notNull(),
     key: text('key').notNull(),
     /** A record document's key (`p1`); null for an app spec or eval, whose document key is `key`. */

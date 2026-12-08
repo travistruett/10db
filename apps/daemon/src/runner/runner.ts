@@ -680,7 +680,7 @@ import {
 import { endedExit, neverStarted, START_WAITS_BEFORE_ASK, startWait } from './start-wait';
 import { readBackThread, type ReadBack } from './read-back';
 import { afterMayFollowChange, takesPictures, taskInPicturedCopy } from '../pictures';
-import { checkTaskAnchors } from '../plan-record';
+import { checkTaskAnchors, pinApprovedMockupImages, withPlacedPaths } from '../plan-record';
 import {
   buildThreadDigest,
   createItemRecorder,
@@ -4416,6 +4416,13 @@ export function createRunner(opts: RunnerOptions): Runner {
     const claims = () => activeClaims(db, id).map((c) => ({ kind: c.kind, name: c.name }));
     const permission =
       answeredItem?.kind === InboxKind.Permission ? permissionAnswer(answeredItem) : null;
+    // An approved mock-up picture is one of the task's files before the brief names where the lane reads it.
+    pinApprovedMockupImages(opts, task.id, (err) => {
+      opts.logger.warn(
+        { workstreamId: id, err },
+        "could not keep one of the task's approved mock-up pictures",
+      );
+    });
     const contextPack = buildContextPack(db, getWorkstream(db, id), undefined, {
       base: baseHead,
     });
@@ -5134,7 +5141,11 @@ export function createRunner(opts: RunnerOptions): Runner {
       action,
       handoff: contextPack.handoff,
       answer: permission?.prompt ?? contextPack.pendingAnswer,
-      contextPack,
+      // The lane's own paths for the pictures, as placing the task's files left them.
+      contextPack: {
+        ...contextPack,
+        mockups: withPlacedPaths(contextPack.mockups, attachmentRows, attachments?.placed ?? []),
+      },
       questionRoutes: questionRoutesForTask(db, row.taskId),
       step: {
         index: row.stepIndex,

@@ -56,8 +56,10 @@ const fenceFor = (text: string): string =>
  * builder saw, fenced so a tag in it is read as text. One too big for the brief, or past the total, is
  * named and left out.
  */
-export function renderMockups(mockups: readonly ApprovedMockup[]): string[] {
-  if (mockups.length === 0) return [];
+export function renderMockups(all: readonly ApprovedMockup[]): string[] {
+  if (all.length === 0) return [];
+  const mockups = all.filter((m) => m.image === null);
+  const pictures = all.filter((m) => m.image !== null);
   const kept: ApprovedMockup[] = [];
   const left: string[] = [];
   let used = 0;
@@ -69,19 +71,35 @@ export function renderMockups(mockups: readonly ApprovedMockup[]): string[] {
       used += m.html.length;
     }
   }
-  return [
-    '',
-    `Approved mock-up${mockups.length === 1 ? '' : 's'} (the design target: match ${mockups.length === 1 ? 'it' : 'them'}). Before you hand off, call ${CHECK_DESIGN_TOOL}: it shows ${mockups.length === 1 ? 'it' : 'them'} beside the app as it is now. Fix what differs, record what still differs with the verdict of ${CHECK_DESIGN_TOOL}, and say in your handoff where you could not match ${mockups.length === 1 ? 'it' : 'them'}:`,
-    ...kept.flatMap((m) => {
-      const fence = fenceFor(m.html);
-      return [`Mock-up ${m.key}:`, `${fence}html`, m.html, fence];
-    }),
-    ...(left.length === 0
+  const html =
+    mockups.length === 0
       ? []
       : [
-          `Left out for size (over ${String(MOCKUP_BRIEF_LIMIT)} characters each or ${String(MOCKUPS_BRIEF_LIMIT)} together): ${left.join(', ')}. Ask the builder for it if you need it.`,
-        ]),
-  ];
+          '',
+          `Approved mock-up${mockups.length === 1 ? '' : 's'} (the design target: match ${mockups.length === 1 ? 'it' : 'them'}). Before you hand off, call ${CHECK_DESIGN_TOOL}: it shows ${mockups.length === 1 ? 'it' : 'them'} beside the app as it is now. Fix what differs, record what still differs with the verdict of ${CHECK_DESIGN_TOOL}, and say in your handoff where you could not match ${mockups.length === 1 ? 'it' : 'them'}:`,
+          ...kept.flatMap((m) => {
+            const fence = fenceFor(m.html);
+            return [`Mock-up ${m.key}:`, `${fence}html`, m.html, fence];
+          }),
+          ...(left.length === 0
+            ? []
+            : [
+                `Left out for size (over ${String(MOCKUP_BRIEF_LIMIT)} characters each or ${String(MOCKUPS_BRIEF_LIMIT)} together): ${left.join(', ')}. Ask the builder for it if you need it.`,
+              ]),
+        ];
+  const pictureLines =
+    pictures.length === 0
+      ? []
+      : [
+          '',
+          `Approved mock-up picture${pictures.length === 1 ? '' : 's'} (the design target: match ${pictures.length === 1 ? 'it' : 'them'}). Read ${pictures.length === 1 ? 'it' : 'each'} with your Read tool, say in your handoff where you could not match ${pictures.length === 1 ? 'it' : 'them'}:`,
+          ...pictures.map((m) =>
+            m.image?.lanePath == null
+              ? `Mock-up ${m.key}: ${m.image?.name ?? ''} (it could not be placed in your copy: go on without it and name it in your handoff)`
+              : `Mock-up ${m.key}: ${m.image.lanePath} (${m.image.name})`,
+          ),
+        ];
+  return [...html, ...pictureLines];
 }
 
 const notIncludedLine = (plan: PlanContext): string[] =>
