@@ -1295,12 +1295,33 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await newTab();
   await sendLine(page, 'Make the cards denser');
   await expect(page.getByText('Noted 1 thing.', { exact: true })).toBeVisible();
-  await composerFiles(page).setInputFiles({
-    name: 'brief.md',
-    mimeType: 'text/markdown',
-    buffer: Buffer.from('# Brief\n'),
-  });
-  await expect(page.getByRole('button', { name: 'Leave out brief.md' })).toBeVisible();
+  const attach = (name: string): Promise<void> =>
+    composerFiles(page).setInputFiles({
+      name,
+      mimeType: 'text/markdown',
+      buffer: Buffer.from('# Brief\n'),
+    });
+  const leaveOut = (name: string) => page.getByRole('button', { name: `Leave out ${name}` });
+  // Leave Out removes the file, so the message below does not carry it.
+  await attach('scratch.md');
+  await leaveOut('scratch.md').click();
+  await expect(leaveOut('scratch.md')).toHaveCount(0);
+  await attach('brief.md');
+  await expect(leaveOut('brief.md')).toBeVisible();
+  // What waits for a message is still there after another tab and back, in a session and in a fresh tab.
+  // The row's title ends at its comma: an earlier session's title starts with the same words.
+  const thisSession = sessionRow(page, /^Make the cards denser,/);
+  await newTab();
+  await expect(leaveOut('brief.md')).toHaveCount(0);
+  await attach('later.md');
+  await expect(leaveOut('later.md')).toBeVisible();
+  await thisSession.click();
+  await expect(leaveOut('brief.md')).toBeVisible();
+  await newTab();
+  await leaveOut('later.md').click();
+  await expect(leaveOut('later.md')).toHaveCount(0);
+  await thisSession.click();
+  await expect(leaveOut('brief.md')).toBeVisible();
   await sendLine(page, 'Keep this beside the cards');
   await expect(page.getByText(/^Noted \d+ things?\. I have brief\.md\.$/)).toBeVisible();
   const sentWithFile = page
