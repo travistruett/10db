@@ -112,7 +112,8 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   opens, to its `data-autofocus` field, else to Close. `fill` and `press` each focus the field and then send their
   input as a second command: a timer that fires between the two loses the text, or sends Enter to Close, and what
   the spec expects never shows. The field typed in first takes `data-autofocus`, and the spec waits for
-  `toBeFocused()` (New Project in `inbox.spec.ts`).
+  `toBeFocused()` (New Project in `inbox.spec.ts`). That this race is why New Project failed in CI is inferred, not
+  read from a trace: if it fails there again, read the trace first.
 - **A reply's text is matched exactly.** The sessions announcer repeats a reply in its live region
   ("Claude Code replied: …"), so a substring match finds two elements while it speaks.
 - **Seeding scripts** in `apps/daemon/scripts/seed-*.ts` write to the idle daemon's database for a state a lane
