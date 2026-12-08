@@ -88,7 +88,73 @@ const JS_FILES_OFF = {
   'typescript/use-unknown-in-catch-callback-variable': 'off',
 } as const;
 
+/**
+ * What a cached check reads, by glob alone (the tool's own read tracking is off: the glob already covers the
+ * tree, and tracking made a first run cost about 20 CPU-s more): every file in the repo that is committed or
+ * could be, and nothing a run writes or another checkout owns. The lockfile and every manifest, tsconfig, lint config and the rule
+ * plugin in tools/lint-plugin/ are inside it, so a change to any of them is a cache miss. The tools'
+ * own files under node_modules are covered by the lockfile.
+ */
+const CHECK_INPUTS = [
+  { pattern: '**', base: 'workspace' },
+  '!**/node_modules/**',
+  '!.git/**',
+  '!.gate/**',
+  '!.dev/**',
+  '!.10db/**',
+  '!.claude/worktrees/**',
+  '!scratch/**',
+  '!**/dist/**',
+  '!apps/desktop/dist-app/**',
+  '!apps/desktop/src-tauri/target/**',
+  '!**/.wrangler/**',
+  // A file a sandbox cannot read (an env file) would fail every task that lists it; none is code.
+  '!**/.env*',
+] as const;
+
+/**
+ * What else decides a result and is not a file's content: scripts/tree-key.mjs's key (the index, modes and
+ * links, which check-changed, the gate and `pnpm lint` pass), whether this is a sandbox (the gitleaks and
+ * hook tests skip there) and whether it is CI.
+ */
+const CACHE_ENV = ['TENDB_TREE_KEY', 'TENDB_SANDBOX', 'CI'];
+
+/** The core budget's variables (apps/daemon/src/sandbox/core-budget.ts) reach the tools but are no cache key. */
+const BUDGET_ENV = [
+  'RAYON_NUM_THREADS',
+  'TMPDIR',
+  'TENDB_CORE_BUDGET',
+  'VITEST_MAX_WORKERS',
+  'PYTEST_XDIST_AUTO_NUM_WORKERS',
+  'GOMAXPROCS',
+  'CARGO_BUILD_JOBS',
+  'RUST_TEST_THREADS',
+];
+
 export default defineConfig({
+  run: {
+    // CI starts from a clean checkout, so a cache there could only hide a run; locally the cache is
+    // node_modules/.vite/task-cache of the checkout, so each worktree has its own.
+    cache: { tasks: !process.env['CI'] && Boolean(process.env['TENDB_TREE_KEY']), scripts: false },
+    tasks: {
+      // The whole-repo lint with types: `vp run check` replays it when nothing it reads changed.
+      check: {
+        command: 'vp check --no-fmt --deny-warnings',
+        cache: { input: [...CHECK_INPUTS], env: CACHE_ENV, untrackedEnv: BUDGET_ENV },
+      },
+      knip: {
+        command: 'knip',
+        cache: { input: [...CHECK_INPUTS], env: CACHE_ENV, untrackedEnv: BUDGET_ENV },
+      },
+      // tests/repo reads git state and docs across the repo, so its inputs are the whole tree.
+      // The tests spawn git, mise and pnpm and read the contributor's PATH and HOME, so the run keeps the
+      // whole environment (a task otherwise gets a clean one); none of it is part of the cache key.
+      'repo-tests': {
+        command: 'vitest run tests/repo/',
+        cache: { input: [...CHECK_INPUTS], env: CACHE_ENV, untrackedEnv: ['*'] },
+      },
+    },
+  },
   lint: {
     options: {
       typeAware: true,

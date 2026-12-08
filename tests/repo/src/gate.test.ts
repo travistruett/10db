@@ -37,6 +37,8 @@ function runGate(sandbox: GateSandbox, env: Record<string, string>) {
       ...envWithoutGitVariables(),
       GATE_TEST_ARGS: undefined,
       GATE_E2E_ARGS: undefined,
+      // The slot is the Mac's, not this sandbox's; heavy-slot.sh sets this for the gate it starts.
+      HEAVY_SLOT_HELD: '1',
       ...env,
     },
   });

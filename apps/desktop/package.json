@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit --checkers 2 -p tsconfig.json && tsc --noEmit --checkers 2 -p scripts/tsconfig.json && tsc --noEmit --checkers 2 -p e2e/tsconfig.json",
-    "e2e": "tsx e2e/prepare.ts && tsx e2e/run-playwright.ts",
+    "e2e": "bash ../../scripts/heavy-slot.sh pnpm run e2e:run",
+    "e2e:run": "tsx e2e/prepare.ts && tsx e2e/run-playwright.ts",
     "dev": "vite",
     "build": "vite build",
     "build:app": "vite build --config vite.app.config.ts",

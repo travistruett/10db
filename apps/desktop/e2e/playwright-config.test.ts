@@ -103,7 +103,7 @@ describe('the E2E Playwright config', () => {
     expect(uiServer.command).toContain(`vite preview`);
     expect(uiServer.command).toContain(`--port ${String(ui)} --strictPort`);
     expect(uiServer.url).toBe(config.use.baseURL);
-    expect(uiServer.env['VITE_DAEMON_URL']).toBe(daemonUrl);
+    expect(uiServer.env['TENDB_E2E_DAEMON_URL']).toBe(daemonUrl);
   });
 
   it('publishes the chosen ports, so the workers that load it again get the same ones', async () => {
