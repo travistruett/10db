@@ -25,8 +25,13 @@ A Codex account lacks one thing: 10db can't say that its Linear server failed to
 
 The Ampsio project's updates kept failing with "the session ended without recording" and went through on a later
 try. That text replaced whatever happened (a refused `report_linear_post`, a refused `save_comment`, a session
-error), and nothing was logged, so the failures could not be explained afterwards. The cause is not established:
-this was built without the daemon's log or the reporter sessions' transcripts.
+error), and nothing was logged, so the failures could not be explained afterwards. The daemon's log around two of
+the failures (2026-12-08 02:29 and 04:14 UTC, AMP-182) holds no `linear-reporter` line naming a cause, only MCP
+OAuth status lines. So the cause is not established. The likely ones, from the code: the agent on a Codex account
+stops before `save_comment` or changes 10db's text, which the guard refuses; the Codex session's Linear server
+fails to start without 10db noticing; or a refused `report_linear_post` or a session error whose reason was
+dropped. The warning line "a reporter run ended without recording" (component `linear-reporter`) names the cause
+of the next failure.
 
 One more turn in a session that has already read the issue is cheap, and finishes a run whose agent stopped part
 of the way. It can't write a comment twice: a row is recorded before its comment goes out, and only pending rows
