@@ -703,8 +703,10 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         if (ended) return STOPPED;
         return {
           up: false,
-          stack: true,
-          problem: `${project.name}'s copy app command didn't bring the app up`,
+          // A command that only ran out of time is slow, not wrong: a setup agent would rewrite it for
+          // nothing, so the pass fails here and Try Again runs it again.
+          stack: ran.timedOut !== true,
+          problem: `${project.name}'s copy app command didn't bring the app up: ${ran.problem}`,
           tried: [plan.tried],
           tail: ran.output,
         };

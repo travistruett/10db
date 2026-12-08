@@ -12,8 +12,14 @@ import { browserDir } from './storage-state';
 // Pictures of the copy's work are then taken there, before it lands. Its output may name the copy's
 // databases, so its log is kept as a dev login's is: 0600 under the data directory, removed once read.
 
-/** The longest a copy's app may take to come up and print its address. */
-const COPY_APP_TIMEOUT_MS = 300_000;
+/**
+ * The longest a copy's app may take to come up and print its address. A command may rebuild a database
+ * template for the copy's migrations first, which takes minutes.
+ */
+const COPY_APP_TIMEOUT_MS = 20 * 60_000;
+
+/** The most of its last output line a timed-out command's problem quotes. */
+const LAST_LINE_CHARS = 200;
 
 /** What running the copy app command needs of its project. */
 export type CopyAppProject = SignInProject & Pick<ProjectDto, 'copyAppCommand'>;
@@ -34,6 +40,8 @@ export type CopyAppResult =
       readonly ok: false;
       readonly problem: string;
       readonly output: string;
+      /** The command ran out of time; its output ends with the line it was on. */
+      readonly timedOut?: true;
       /** As on success: set when the run left processes up that the caller must end first. */
       readonly release?: () => Promise<void>;
     };
@@ -116,12 +124,21 @@ export async function runCopyApp(
       signal,
     });
     release = result.release;
-    if (result.timedOut)
+    if (result.timedOut) {
+      const output = loginOutputTail(result.tail);
+      const last = output
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line !== '')
+        .at(-1);
       return {
         ok: false,
-        problem: `The copy app command did not finish in ${String(COPY_APP_TIMEOUT_MS / 1000)} seconds`,
-        output: loginOutputTail(result.tail),
+        problem: `ran out of time after ${String(COPY_APP_TIMEOUT_MS / 60_000)} minutes${last === undefined ? '' : ` while: ${last.slice(0, LAST_LINE_CHARS)}`}`,
+        output,
+        timedOut: true,
+        ...(release === undefined ? {} : { release }),
       };
+    }
     if (result.aborted)
       return { ok: false, problem: 'The copy app command was stopped', output: '' };
     if (result.exitCode !== 0)
