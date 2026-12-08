@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
   AppCommandIntent,
-  BRANCH_PREFIX,
   CommandRunPlace,
   CommandTestStep,
   CopyId,
@@ -33,6 +32,7 @@ import {
 } from '../pictures';
 import type { PreviewLedger } from '../preview';
 import { copyAppPort } from '../sandbox';
+import { TRY_PREFIX } from './branch-name';
 import { projectAtCheckout } from './checkout';
 import type { DeliveryContext } from './context';
 import { removeScratch } from './scratch-gate';
@@ -42,9 +42,6 @@ import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 // Runs a project's app commands for real in a copy made for the purpose: start the app, sign in, take
 // the signed-in page's picture, tear down, remove the copy. What the teardown and the removal need is
 // journalled before the worktree is made, so a daemon that dies part way leaves nothing behind.
-
-/** The branch a test's copy is on: `10db/try-<6 hex of its copy id>`. */
-export const TRY_PREFIX = `${BRANCH_PREFIX}try-`;
 
 export type TryCopyDeps = Pick<
   DeliveryContext,

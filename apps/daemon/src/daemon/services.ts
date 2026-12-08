@@ -223,6 +223,7 @@ import {
   type PassOpenInput,
   type PassPullRequests,
   type Shipper,
+  type TryCopies,
   watchpointHitsOf,
 } from '../delivery';
 import {
@@ -312,7 +313,7 @@ import {
   routingInputs,
   startTaskWithPlan,
 } from '../team';
-import type { Pictures } from '../pictures';
+import { lastCommandRuns, readProofShot, type Pictures } from '../pictures';
 import type { PassApps, Preview } from '../preview';
 import { refuseArchived, refuseArchiveWhileRunning, type ProjectIcons } from '../projects';
 import type { TaskThread } from '../conversation';
@@ -484,6 +485,9 @@ export function createServices(deps: {
     | 'removeTaskLink'
   >;
   readonly pictures: Pictures;
+  /** Runs a project's app commands in a copy made for the test, and the picture it keeps. */
+  readonly commandTests: Pick<TryCopies, 'run' | 'stepOf' | 'problemOf'>;
+  readonly dataDir: string;
   /** The dev server 10db runs for a project while a pass is open. */
   readonly preview: Preview;
   /** Each pass's app in its copy, which Restart Preview starts again. */
@@ -1549,6 +1553,30 @@ export function createServices(deps: {
     designCheckPicture: (checkId, part) => deps.pictures.designCheckFile(checkId, part),
     picturesStatus: (projectId) => deps.pictures.status(projectId),
     checkSignIn: (projectId) => deps.pictures.checkSignIn(projectId),
+    projectCommands: (projectId) => {
+      const runs = lastCommandRuns(db, getProject(db, projectId));
+      return {
+        runs,
+        testing: deps.commandTests.stepOf(projectId),
+        testProblem: deps.commandTests.problemOf(projectId),
+        // A picture from before the sign-in failed, or its command changed, proves nothing now.
+        shotAt:
+          runs.signIn?.ok === true ? (readProofShot(deps.dataDir, projectId)?.at ?? null) : null,
+      };
+    },
+    projectCommandsShot: (projectId) => {
+      getProject(db, projectId);
+      const shot = readProofShot(deps.dataDir, projectId);
+      if (shot === null) throw new NotFoundError('signed-in picture', projectId);
+      return new Uint8Array(shot.png);
+    },
+    testProjectCommands: (projectId) => {
+      getProject(db, projectId);
+      // The run's progress and its end are read from `projectCommands`.
+      deps.commandTests.run(projectId).catch((error: unknown) => {
+        deps.log.warn({ projectId, err: error }, 'a command test failed');
+      });
+    },
     previewSignIn: (projectId) => {
       getProject(db, projectId);
       return deps.pictures.signInForPreview(projectId);

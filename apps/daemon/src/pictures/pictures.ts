@@ -5,6 +5,8 @@ import {
   BatchId,
   BatchState,
   BrowserState,
+  AppCommandIntent,
+  CommandRunPlace,
   copyStartCommand,
   folderCommand,
   isDaemonAddress,
@@ -121,6 +123,7 @@ import {
   writePicture,
   type ScreenToKeep,
 } from './picture-files';
+import { writeProofShot } from './command-runs';
 import { runCopyApp } from './copy-app';
 import { createCopyPreview } from './copy-preview';
 import { devUiOrigins } from '../screens';
@@ -2740,6 +2743,16 @@ export function startPictures(deps: PicturesDeps): Pictures {
       appUrl,
       route: firstRoutedPage(project),
     });
+    // Settings shows the page that proved the sign-in; one sent away from it proved nothing.
+    if (check.state === SignInCheckState.SignedIn && check.picture !== null)
+      writeProofShot(deps.dataDir, projectId, Buffer.from(check.picture, 'base64'));
+    else if (check.state === SignInCheckState.Failed && check.route !== null)
+      deps.signIn.ran?.(projectId, AppCommandIntent.SignIn, project.devLoginCommand, {
+        ok: false,
+        where: CommandRunPlace.Folder,
+        problem: check.problem,
+        output: '',
+      });
     if (candidate !== null) {
       if (check.state !== SignInCheckState.SignedIn) forgetStorageState(deps.dataDir, projectId);
       return check;
