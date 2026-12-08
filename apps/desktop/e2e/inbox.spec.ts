@@ -306,6 +306,38 @@ test('a product call reads as the builder’s call, and an unproven out of moves
   await expect(unprovenRow).toHaveCount(0);
 });
 
+test('the Gatekeeper suggestion links the Developer Tools pane and Don’t suggest this again closes it', async ({
+  page,
+}) => {
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-gatekeeper-card.ts',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({ projectId }),
+    ],
+    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  );
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await toolsAreInstalled(page);
+  await page.goto(inboxUrl('&kind=flag'));
+  const row = rowsOf(page).filter({ hasText: 'skip Gatekeeper’s per-program scan' });
+  await row.click();
+  // The card never says whether Developer Tools is on: it can't read that list.
+  await expect(page.getByTestId('brief-yours')).toContainText(
+    'can’t tell whether it is already on',
+  );
+  await expect(page.getByRole('link', { name: 'Open Developer Tools settings' })).toHaveAttribute(
+    'href',
+    'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_DevTools',
+  );
+  await page.getByRole('radio', { name: /Don’t suggest this again/ }).click();
+  await page.getByRole('button', { name: /^Send Answer/ }).click();
+  await expect(row).toHaveCount(0);
+});
+
 test('a builder card opens with its four lines and plain buttons, on the desktop and a phone', async ({
   page,
 }) => {
