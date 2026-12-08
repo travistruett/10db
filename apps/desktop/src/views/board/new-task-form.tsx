@@ -12,6 +12,7 @@ import { AttachTarget, FileChip } from '../../attach';
 import { useCreateTask } from '../../daemon/queries';
 import { TasksMade, WhereWorkRuns } from '../../shell/where-work-runs';
 import { useAttachWithNotice } from './task-attach';
+import { boardAreaLabel } from './area-label';
 import { criteriaLines } from './areas-text';
 import { LabelWithHelp } from './field-help';
 import { draftFor, landingFromDraft, type LandingDraft } from './landing-draft';
@@ -63,7 +64,10 @@ export function NewTaskForm({
   const pullRequests = project.delivery === Delivery.PullRequest;
 
   // Hazards stay out: an agent asks for one with `request_claim`.
-  const areaOptions = project.areas.map((a) => ({ value: a.name, label: a.label ?? a.name }));
+  const areaOptions = project.areas.map((a) => ({
+    value: a.name,
+    label: boardAreaLabel(a.name, project.areas),
+  }));
   const dependencyOptions = tasks
     .filter((t) => t.status === TaskStatus.Open)
     .map((t) => ({ value: t.id, label: t.title }));

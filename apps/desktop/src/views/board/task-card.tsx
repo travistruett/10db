@@ -1,7 +1,7 @@
 import {
-  areaLabel,
   BoardStatus,
   TaskStatus,
+  type AreaDef,
   type BatchDto,
   type EvalMarkerDto,
   type TaskDto,
@@ -10,6 +10,7 @@ import {
 import { Box, Group, Paper, Stack, Text, Tooltip } from '@mantine/core';
 import { IconPaperclip } from '@tabler/icons-react';
 import type { RunWithSteps } from '../../daemon/run-steps';
+import { boardAreaLabel } from './area-label';
 import { AUTO_STARTED_LABEL, AUTO_STARTED_LINE } from './auto-started';
 import { ciResult } from './ci-line';
 import { EvalMarkerLines } from './eval-marker';
@@ -69,6 +70,7 @@ function waitsOn(task: TaskDto, peers: TaskCardProps['peers']): string[] {
 /** What the card shows besides its title, as a sentence a screen reader can speak. */
 export function cardSummary(
   task: TaskDto,
+  projectAreas: readonly AreaDef[],
   workstream: RunWithSteps | undefined,
   peers: TaskCardProps['peers'],
   batch?: BatchDto,
@@ -89,7 +91,7 @@ export function cardSummary(
   const atLimit = shippedAtLimitLine(workstream);
   return [
     task.areas.length > 0
-      ? `Areas: ${task.areas.map((area) => areaLabel(area, [])).join(', ')}.`
+      ? `Areas: ${task.areas.map((area) => boardAreaLabel(area, projectAreas)).join(', ')}.`
       : null,
     criteria > 0 ? `${String(criteria)} ${criteria === 1 ? 'criterion' : 'criteria'}.` : null,
     placement ? `Runs in ${placement}.` : null,
