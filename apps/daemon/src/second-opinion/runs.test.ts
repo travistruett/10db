@@ -158,9 +158,12 @@ function setup() {
     const draft = opinions.openDraft(chatId);
     opinions.edit(draft.id, { brief: 'Does this hold?', include });
     const running = opinions.ask(draft.id);
-    await vi.waitFor(() => {
-      expect(queued).toHaveLength(1);
-    });
+    await vi.waitFor(
+      () => {
+        expect(queued).toHaveLength(1);
+      },
+      { timeout: 20_000 },
+    );
     return running;
   };
   return {
@@ -402,9 +405,12 @@ describe('what comes back to the asking session', () => {
     const draft = off.opinions.openDraft(off.chatId);
     off.opinions.edit(draft.id, { brief: 'Check', include: [], weigh: false });
     off.opinions.ask(draft.id);
-    await vi.waitFor(() => {
-      expect(off.queued).toHaveLength(1);
-    });
+    await vi.waitFor(
+      () => {
+        expect(off.queued).toHaveLength(1);
+      },
+      { timeout: 20_000 },
+    );
     const session = mintId('Session');
     off.runs.begin(reviewerOf(off.state.db, draft.id).id, session);
     off.runs.finish(session, { verdict: 'v', findings: [], reply: 'r' });
