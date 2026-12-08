@@ -16,12 +16,16 @@ answered this way.
   prerequisite, and chose one of the options now offered. Otherwise the question is asked; an older decision is
   never fallen back on. Withdrawing or superseding a decision therefore stops it, and a decision written by hand
   or with `record_decision` never answers.
-- **Asked every time:** a one-way door, a question naming a prerequisite, a category that records no decision, a
-  task of a security, auth, migration or dependency kind, and a title, topic, consequence, scope or option that
-  matches the word list in `apps/daemon/src/inbox/answered-from-record.ts` (security, sign-in, sessions and keys;
-  stored data, records and deletion; packages, libraries and other outside code). The list errs toward asking but
-  can't catch every phrasing, such as a library named only by its name, so the setting's help says it skips what
-  the words point to rather than promising it never answers such a question.
+- **Asked every time:** a one-way door, a question naming a prerequisite, a category that records no decision,
+  and a question from risky ground: a task holding a security, auth, migration or dependency kind, or one whose
+  areas, or the claims its run holds at the moment it asks, name what implies one of those kinds (by default the
+  `migrations` and `deps` hazards). The run's claims count because a hazard claimed after the run started never
+  resizes its task, and a kind the builder took off the task still counts, so a doubt asks.
+- **Asked when the words say so:** a title, topic, consequence, scope or option that matches the word list in
+  `apps/daemon/src/inbox/answered-from-record.ts` (security, sign-in, access and keys; stored data, tables and
+  deletion; packages, libraries, versions and building instead of buying). This is a second check on top of the
+  ground: it errs toward asking but can't catch every phrasing, so the setting's help promises it for the kinds
+  and hazards, and says the words can miss.
 - **What is written:** a question card already resolved, decided by a rule, naming the decision; a line in the
   task's thread; no new decision and no notification. Factory counts these apart from the builder's cards.
 - **Overruling** is Withdraw This Answer on the resolved card. It stops later answers and redoes nothing.

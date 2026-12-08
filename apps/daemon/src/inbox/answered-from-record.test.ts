@@ -2,6 +2,7 @@ import {
   Answerer,
   builderOwnsOf,
   CARD_ANSWERED_FROM,
+  ClaimKind,
   CARD_RESOLUTION,
   InboxKind,
   InboxState,
@@ -19,6 +20,7 @@ import {
   type ProjectDto,
 } from '@10db/contracts';
 import {
+  acquireClaims,
   createTestStore,
   getInboxItem,
   getProject,
@@ -241,14 +243,48 @@ describe("answering a lane's question from the builder's decision", () => {
         return {};
       },
     ],
-    [
-      'on a task of a risk kind',
+    ...Object.values(RiskKindKey).map((key): [string, () => Partial<LaneQuestion>] => [
+      `on a task of the ${key} kind`,
       () => {
         decide();
         state.write((ctx) => {
-          insertKind(ctx, { key: RiskKindKey.Migration, label: 'Migration', description: 'data' });
-          patchTask(ctx, seeded.task.id, {
-            kinds: [{ key: RiskKindKey.Migration, source: TaskKindSource.Builder }],
+          insertKind(ctx, { key, label: key, description: 'risky' });
+          patchTask(ctx, seeded.task.id, { kinds: [{ key, source: TaskKindSource.Builder }] });
+        });
+        return {};
+      },
+    ]),
+    [
+      'on a task whose area implies a risk kind it was not sized with',
+      () => {
+        decide();
+        state.write((ctx) =>
+          insertKind(ctx, {
+            key: RiskKindKey.Dependency,
+            label: 'Dependency',
+            description: 'packages',
+            impliedBy: ['api'],
+          }),
+        );
+        return {};
+      },
+    ],
+    [
+      'from a run that claimed a hazard implying a risk kind after it started',
+      () => {
+        decide();
+        state.write((ctx) => {
+          insertKind(ctx, {
+            key: RiskKindKey.Migration,
+            label: 'Migration',
+            description: 'data',
+            impliedBy: ['migrations'],
+          });
+          acquireClaims(ctx, {
+            projectId: project.id,
+            workstreamId: seeded.workstream.id,
+            requests: [{ kind: ClaimKind.Hazard, name: 'migrations' }],
+            leaseExpiresAt: '2999-01-01T00:00:00.000Z',
           });
         });
         return {};
@@ -268,6 +304,11 @@ describe("answering a lane's question from the builder's decision", () => {
       'Delete accounts inactive for a year?',
       'Keep old records after export?',
       'Pull in a third-party SDK for charts?',
+      'Add lodash, or write it ourselves?',
+      'Use an open source chart framework?',
+      'Should the new column default to null?',
+      'Let admins see every role?',
+      'Sign requests with a JWT?',
     ].map((title): [string, () => Partial<LaneQuestion>] => [
       `that reads as sign-in, stored data or a dependency: ${title}`,
       () => {

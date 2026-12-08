@@ -24,12 +24,14 @@ import {
   type WorkstreamId,
 } from '@10db/contracts';
 import {
+  activeClaims,
   ASKED_TOPIC_KEY,
   decidedQuestions,
   getProject,
   getTask,
   insertInboxItem,
   insertSystemNotice,
+  listKinds,
   updateInboxItem,
   type DecidedQuestion,
   type WriteContext,
@@ -88,10 +90,20 @@ const RISKY_STEMS = [
   'account',
   'privacy',
   'personal',
+  'admin',
+  'privilege',
+  'vulnerab',
+  'exploit',
+  'certificat',
   // stored data
   'migrat',
   'schema',
   'database',
+  'sql',
+  'postgres',
+  'mongo',
+  'persist',
+  'backfill',
   'delet',
   'purg',
   'backup',
@@ -100,34 +112,62 @@ const RISKY_STEMS = [
   'dependenc',
   'packag',
   'librar',
+  'framework',
+  'plugin',
+  'polyfill',
+  'licen',
   'upgrad',
   'install',
   'vendor',
   'third-party',
   'third party',
+  'ourselves',
 ];
 
 /** Short or common words that count only at the start of a word, so they don't match inside others. */
 const RISKY_WORDS = [
+  // security and sign-in
   'sign(?:ed|s|ing)?[ -]?(?:in|up|out)\\b',
   'log(?:ged|s|ging)?[ -]?(?:in|out)\\b',
   '(?:api|private|ssh)[ -]?keys?\\b',
+  'keys?\\b',
   'ssh\\b',
   'pii\\b',
   'sso\\b',
   'mfa\\b',
   '2fa\\b',
+  'access(?:es|ed|ing)?\\b',
+  'roles?\\b',
+  'jwts?\\b',
+  'xss\\b',
+  'csrf\\b',
+  'cors\\b',
+  'tls\\b',
+  'ssl\\b',
+  // stored data
   'data',
   'records?\\b',
+  'columns?\\b',
+  'tables?\\b',
+  'stor(?:e|ed|es|ing|age)\\b',
   'drop\\b',
   'wipe',
   'truncat',
   'erase',
+  // what the project depends on, or building it instead
   'sdks?\\b',
   'p?npm\\b',
   'crates?\\b',
   'gems?\\b',
   'pip\\b',
+  'bump',
+  'versions?\\b',
+  'open[ -]?source',
+  'off[ -]the[ -]shelf',
+  'in[ -]house\\b',
+  'our own\\b',
+  'from scratch',
+  'hand[ -]?roll',
 ];
 
 const ASKED_EVERY_TIME = new RegExp(
@@ -158,8 +198,24 @@ function questionKey(title: string, topic: string | null, options: readonly Inbo
   ]);
 }
 
-function isRisky(question: LaneQuestion, task: TaskDto): boolean {
+/**
+ * Whether the run works on a risk kind's ground: its task holds the kind, or its task's areas or the claims
+ * the run holds now name what implies one. A hazard claimed after the run started never resizes its task,
+ * and a kind the builder took off the task still marks the ground as one where a wrong repeat costs most.
+ */
+function onRiskyGround(ctx: WriteContext, question: LaneQuestion, task: TaskDto): boolean {
   if (task.kinds.some((kind) => RISK_KINDS.has(kind.key))) return true;
+  const names = new Set([
+    ...task.areas,
+    ...activeClaims(ctx.tx, question.workstreamId).map((claim) => claim.name),
+  ]);
+  return listKinds(ctx.tx).some(
+    (kind) => RISK_KINDS.has(kind.key) && kind.impliedBy.some((name) => names.has(name)),
+  );
+}
+
+function isRisky(ctx: WriteContext, question: LaneQuestion, task: TaskDto): boolean {
+  if (onRiskyGround(ctx, question, task)) return true;
   return [
     question.title,
     question.topic ?? '',
@@ -212,7 +268,7 @@ export function answerFromRecord(ctx: WriteContext, question: LaneQuestion): Ans
   if (question.oneWayDoor || question.prerequisite) return null;
   if (!DECISION_CATEGORIES.includes(question.category)) return null;
   const task = getTask(ctx.tx, question.taskId);
-  if (isRisky(question, task)) return null;
+  if (isRisky(ctx, question, task)) return null;
   const standing = standingAnswer(ctx, question, task);
   if (standing === null) return null;
 

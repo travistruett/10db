@@ -86,7 +86,8 @@
 - `answered-from-record.ts` answers a lane's `ask_human` with the builder's own answer to the same question, when
   the project's `answerFromRecords` is on
   (`decisions/2026-12-07-a-repeat-lane-question-is-answered-from-the-builders-decision.md`). Only that lane branch
-  calls it, so 10db's own cards never answer themselves. A doubt asks: do not loosen the key or the word list
+  calls it, so 10db's own cards never answer themselves. A doubt asks: do not loosen the key, the risky ground (a
+  risk kind on the task, or what implies one among its areas and its run's active claims) or the word list
   without a new decision. The card it writes is decided by a rule in `detail` too, and carries
   `detail.answeredFrom`, which the human-touch counts and the Linear reporter read.
 - `read-request.ts` (`createReadRequest`, behind the MCP tool `request_read`) is how a session asks to read a folder
