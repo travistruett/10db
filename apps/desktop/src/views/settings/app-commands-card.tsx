@@ -41,23 +41,30 @@ const STEP_WORDS: Readonly<Record<CommandTestStep, string>> = {
   [CommandTestStep.Teardown]: 'Tearing the copy down…',
 };
 
-/** What each intent's line says when its last run passed. */
+/** What each intent's line says when its last run passed, by where it ran. Each is a whole phrase,
+ * because the words around the place differ by intent. */
 const PASSED_WORDS = {
-  start: 'Started',
-  signIn: 'Signed in to',
-  teardown: 'Tore down',
-} as const;
+  start: {
+    [CommandRunPlace.Copy]: 'Started in a copy',
+    [CommandRunPlace.Folder]: 'Started in your folder',
+  },
+  signIn: {
+    [CommandRunPlace.Copy]: 'Signed in to a copy',
+    [CommandRunPlace.Folder]: "Signed in to your folder's app",
+  },
+  teardown: {
+    [CommandRunPlace.Copy]: 'Tore down a copy',
+    [CommandRunPlace.Folder]: 'Tore down in your folder',
+  },
+} as const satisfies Readonly<Record<string, Readonly<Record<CommandRunPlace, string>>>>;
 
 type Intent = keyof typeof PASSED_WORDS;
 
-const placeWords = (where: CommandRunPlace, intent: Intent): string =>
-  where === CommandRunPlace.Copy
-    ? intent === 'teardown'
-      ? 'a copy'
-      : 'in a copy'
-    : intent === 'teardown'
-      ? 'your folder'
-      : 'in your folder';
+/** What any intent's line says when its last run failed, by where it ran. */
+const FAILED_WORDS: Readonly<Record<CommandRunPlace, string>> = {
+  [CommandRunPlace.Copy]: 'Failed in a copy',
+  [CommandRunPlace.Folder]: 'Failed in your folder',
+};
 
 /** "Signed in to a copy 4 min ago", or the failure with its last lines. */
 function LastRun({
@@ -75,18 +82,17 @@ function LastRun({
         Not run yet
       </Text>
     );
-  const where =
-    intent === 'signIn' && run.where === CommandRunPlace.Copy
-      ? 'a copy'
-      : placeWords(run.where, intent);
   if (run.ok)
     return (
-      <Text size="xs" c="dimmed">{`${PASSED_WORDS[intent]} ${where} ${fromNow(run.at, now)}`}</Text>
+      <Text
+        size="xs"
+        c="dimmed"
+      >{`${PASSED_WORDS[intent][run.where]} ${fromNow(run.at, now)}`}</Text>
     );
   return (
     <Stack gap={4}>
       <Text size="xs" c="red">
-        {`Failed ${placeWords(run.where, intent)} ${fromNow(run.at, now)}: ${run.problem ?? 'no reason given'}`}
+        {`${FAILED_WORDS[run.where]} ${fromNow(run.at, now)}: ${run.problem ?? 'no reason given'}`}
       </Text>
       {run.output === '' ? null : (
         <Code block fz="xs">
