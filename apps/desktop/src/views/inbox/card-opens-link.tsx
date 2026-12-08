@@ -36,7 +36,7 @@ export function CardOpensLink({ opens }: { readonly opens: CardOpens }) {
   if (opens.to === 'macos_settings')
     // A Group keeps the button the width of its label; the card's Stack would stretch it.
     return (
-      <Group>
+      <Group my="sm">
         <ExternalLink url={DEVELOPER_TOOLS_SETTINGS_URL} label={opens.label} asButton />
       </Group>
     );

@@ -31,7 +31,7 @@ export function gatekeeperFlag(projectId: ProjectId, scanCpu: number): FlagInput
     brief: {
       happened: 'macOS’s per-program security scan was among what kept your Mac busy.',
       yours:
-        'Only you can turn it off: Developer Tools is a macOS privacy setting, and 10db can’t read it, so it can’t tell whether it is already on.',
+        'Only you can switch it on: Developer Tools is a macOS privacy setting, and 10db can’t read it, so it can’t tell whether it is already on.',
       did: ['Named the scan among the busy processes when the Mac was overloaded.'],
       ifLeft: 'Nothing changes; the scan keeps costing some of the Mac’s CPU.',
     },
