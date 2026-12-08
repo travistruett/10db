@@ -326,7 +326,9 @@ test('the Gatekeeper suggestion links the Developer Tools pane and Don’t sugge
   const row = rowsOf(page).filter({ hasText: 'skip Gatekeeper’s per-program scan' });
   await row.click();
   // The card never says whether Developer Tools is on: it can't read that list.
-  await expect(page.getByText('can’t tell whether it is already on')).toBeVisible();
+  await expect(page.getByTestId('brief-yours')).toContainText(
+    'can’t tell whether it is already on',
+  );
   await expect(page.getByRole('link', { name: 'Open Developer Tools settings' })).toHaveAttribute(
     'href',
     'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_DevTools',
