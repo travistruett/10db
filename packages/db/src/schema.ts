@@ -13,7 +13,6 @@ import type {
   ConversationId,
   ConversationItemAuthor,
   ConversationItemId,
-  ConversationItemKind,
   ConversationOwnerKind,
   ConversationProfile,
   ConversationState,
@@ -246,7 +245,7 @@ import type {
   TopicState,
   ResearchProjects,
 } from '@10db/contracts';
-import { EventType, USAGE_HANDOFF_AT } from '@10db/contracts';
+import { ConversationItemKind, EventType, USAGE_HANDOFF_AT } from '@10db/contracts';
 import { sql } from 'drizzle-orm';
 import {
   type AnySQLiteColumn,
@@ -2145,7 +2144,15 @@ export const conversationItems = sqliteTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex('conversation_items_seq_unique').on(t.conversationId, t.seq)],
+  (t) => [
+    uniqueIndex('conversation_items_seq_unique').on(t.conversationId, t.seq),
+    // Boot reads every second opinion across all conversations through this one, oldest first. It is
+    // partial so a reader of any other kind can never move onto it. Its WHERE is the same term as
+    // `isSecondOpinionItem` in `store/conversation-items.ts`, a literal rather than a bound value.
+    index('conversation_items_second_opinion_idx')
+      .on(t.createdAt, t.seq)
+      .where(sql`${t.kind} = ${sql.raw(`'${ConversationItemKind.SecondOpinion}'`)}`),
+  ],
 );
 
 /** A file in a conversation: one the builder dropped into Plan, or a picture pasted with a message. */

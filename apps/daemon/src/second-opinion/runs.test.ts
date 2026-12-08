@@ -443,7 +443,10 @@ describe('a second opinion run', () => {
       state: SecondOpinionState.Failed,
       error: RESTARTED,
     });
-    expect(t.retired).toContain(convId);
+    expect(t.retired).toEqual([convId]);
+    // The next boot: the opinion is settled, so its reviewer is not retired again.
+    await fresh.recover();
+    expect(t.retired).toEqual([convId]);
     expect(() => fresh.begin(convId, mintId('Session'))).toThrow(InvalidError);
     expect(getConversation(t.state.db, convId).accountId).toBe(t.other.id);
     expect(existsSync(join(dataDir, 'second-opinions', running.id))).toBe(true);

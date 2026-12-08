@@ -22,8 +22,7 @@ import {
   insertConversation,
   insertItem,
   lastItems,
-  listAllItemsOfKind,
-  listConversationsOfProfile,
+  listRunningSecondOpinionItems,
   patchConversation,
   type ChatRow,
   type ConversationRow,
@@ -57,7 +56,7 @@ export interface SecondOpinionRuns {
   begin(conversationId: ConversationId, sessionId: SessionId): SecondOpinionBody;
   /** `finish_second_opinion` from the session; InvalidError unless it is the Running opinion's session. */
   finish(sessionId: SessionId, input: FinishSecondOpinionInput): void;
-  /** Fails what a restart left Running and retires its conversation; nothing is sent again. */
+  /** Fails what a restart left Running and retires only its reviewer conversation; nothing is sent again. */
   recover(): Promise<void>;
   startFailed(conversationId: ConversationId, message: string): void;
   turnEnded(conv: ConversationRow, end: TurnEnd): void;
@@ -329,18 +328,24 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
     },
 
     async recover() {
-      // Every Running opinion, whether or not its reviewer conversation was made before the restart.
-      for (const item of listAllItemsOfKind(state.db, ConversationItemKind.SecondOpinion)) {
+      // Every Running opinion, whether or not its reviewer conversation was made before the restart. A
+      // settled one's reviewer needs no retire: no live run holds it, so it can never start a session.
+      for (const item of listRunningSecondOpinionItems(state.db)) {
+        let id: SecondOpinionId;
         try {
-          const body = parseItemBody(ConversationItemKind.SecondOpinion, item.body);
-          if (body.state === SecondOpinionState.Running) deps.ret.failed(body.id, RESTARTED);
+          id = parseItemBody(ConversationItemKind.SecondOpinion, item.body).id;
         } catch (error) {
           log.warn({ err: error, itemId: item.id }, 'a second opinion could not be recovered');
+          continue;
         }
-      }
-      for (const conv of listConversationsOfProfile(state.db, ConversationProfile.Explore)) {
-        if (conv.ownerKind !== ConversationOwnerKind.SecondOpinion) continue;
-        // Retired whatever it held, so the engine's own recovery never starts it.
+        try {
+          deps.ret.failed(id, RESTARTED);
+        } catch (error) {
+          log.warn({ err: error, opinionId: id }, 'a second opinion could not be recovered');
+        }
+        const conv = conversationOf(state.db, { kind: ConversationOwnerKind.SecondOpinion, id });
+        if (conv === null) continue;
+        // Retired so nothing sent to it later starts a turn until Ask Again unretires it.
         await engine.retire(conv.id).catch((error: unknown) => {
           log.warn(
             { err: error, conversationId: conv.id },
