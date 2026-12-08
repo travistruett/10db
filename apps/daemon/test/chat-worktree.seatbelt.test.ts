@@ -157,7 +157,16 @@ describe.skipIf(!SEATBELT)('an attended chat reads the Mac but secrets (Seatbelt
 
   beforeAll(async () => {
     root = realpathSync(mkdtempSync('/tmp/sbo-'));
-    for (const dir of ['t', 'r', 'home', 'outside', 'unregistered', 'home/.ssh', 'home/Library'])
+    for (const dir of [
+      't',
+      'r',
+      'home',
+      'outside',
+      'unregistered',
+      'dotfiles',
+      'home/.ssh',
+      'home/Library',
+    ])
       mkdirSync(at(dir), { recursive: true });
     own = createTempRepo();
     sibling = createTempRepo();
@@ -171,6 +180,9 @@ describe.skipIf(!SEATBELT)('an attended chat reads the Mac but secrets (Seatbelt
     writeFileSync(at('unregistered', 'notes.txt'), 'plain');
     writeFileSync(at('home', '.ssh', 'id_ed25519'), 'key');
     writeFileSync(at('home', '.zsh_history'), 'history');
+    // A dotfiles repo's link: Seatbelt matches the target, so the target is denied too.
+    writeFileSync(at('dotfiles', 'zshrc'), 'export TOKEN=1');
+    symlinkSync(at('dotfiles', 'zshrc'), at('home', '.zshrc'));
     writeFileSync(at('home', 'Library', 'x'), 'app data');
     blocked = join(sibling.path, 'unreadable');
     const git = createGit();
@@ -208,6 +220,9 @@ describe.skipIf(!SEATBELT)('an attended chat reads the Mac but secrets (Seatbelt
     });
     session = await sandbox.forSession(input(true));
     control = await sandbox.forSession(input(false));
+    // A store made after the session started stays closed: its path is denied before it exists.
+    mkdirSync(at('home', '.aws'));
+    writeFileSync(at('home', '.aws', 'credentials'), 'key');
     mkdirSync(blocked);
     chmodSync(blocked, 0o000);
     unlistable = await sandbox.forSession(input(true));
@@ -240,6 +255,9 @@ describe.skipIf(!SEATBELT)('an attended chat reads the Mac but secrets (Seatbelt
       unlistedDevVars: cat(at('unregistered', '.dev.vars')),
       key: cat(at('home', '.ssh', 'id_ed25519')),
       history: cat(at('home', '.zsh_history')),
+      rcLink: cat(at('home', '.zshrc')),
+      rcTarget: cat(at('dotfiles', 'zshrc')),
+      laterStore: cat(at('home', '.aws', 'credentials')),
       appData: cat(at('home', 'Library', 'x')),
       writeOutside: probe(`echo x > '${at('unregistered', 'w.txt')}'`),
       control: probe(`cat '${at('unregistered', 'notes.txt')}'`, control),
@@ -254,6 +272,9 @@ describe.skipIf(!SEATBELT)('an attended chat reads the Mac but secrets (Seatbelt
       unlistedDevVars: 'denied',
       key: 'denied',
       history: 'denied',
+      rcLink: 'denied',
+      rcTarget: 'denied',
+      laterStore: 'denied',
       appData: 'denied',
       writeOutside: 'denied',
       control: 'denied',

@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { foldPathCase, isEnvTemplateName, isSecretFileName } from '../guard';
 import { envFilesIn, type EnvNames } from './project-access';
@@ -56,6 +56,15 @@ export type OpenReadsResult =
   | { readonly kind: 'closed'; readonly why: string };
 
 /**
+ * `paths` and the real path of each, which Seatbelt matches: a dotfile or a folder that is a link (a dotfiles
+ * repo's) is denied by its target too, and a path under a linked ancestor by where it really lies. A path that
+ * doesn't exist yet resolves through its nearest existing ancestor.
+ */
+export function withRealSpellings(paths: readonly string[]): string[] {
+  return [...new Set(paths.flatMap((path) => [path, realOrSelf(path)]))];
+}
+
+/**
  * The places under `home` that hold a credential: keys and cloud logins, shell history and rc files (which
  * export tokens), Cloudflare's wrangler state, and the token files of CLIs. Each is closed to every tool of
  * an open chat because reading it reads a secret. Cargo credentials and age keys are not here: they are
@@ -76,13 +85,23 @@ export function credentialStores(home: string): string[] {
   ];
   const shell = [
     '.zsh_history',
+    '.zsh_sessions',
     '.bash_history',
+    '.histfile',
     '.zshrc',
     '.zshenv',
     '.zprofile',
     '.profile',
     '.bashrc',
     '.bash_profile',
+    '.local/share/fish',
+    '.config/fish',
+    '.python_history',
+    '.node_repl_history',
+    '.psql_history',
+    '.mysql_history',
+    '.lesshst',
+    '.viminfo',
   ];
   // `Library/Preferences/.wrangler` lies in a closed region.
   const cloudflare = ['.wrangler', '.config/.wrangler'];
@@ -185,8 +204,9 @@ export async function openReadsFor(input: {
       scope: input.scope,
       projects,
       secretFiles: all,
-      credentialStores: credentialStores(input.home).filter((path) => existsSync(path)),
-      closedRegions: closedRegions(input.home).filter((path) => existsSync(path)),
+      // Denied whether or not each exists yet: a store made mid-session (a first `aws configure`) stays closed.
+      credentialStores: withRealSpellings(credentialStores(input.home)),
+      closedRegions: withRealSpellings(closedRegions(input.home)),
       templates,
     },
   };

@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync } from 'node:fs';
 import { posix } from 'node:path';
 import { z } from 'zod';
-import { ENV_NAME_DENIES, OpenReadsScope, type OpenReads } from './open-reads';
+import { ENV_NAME_DENIES, OpenReadsScope, withRealSpellings, type OpenReads } from './open-reads';
 import { isEqualOrUnder, pathsEqual } from './protected-reads';
 import { parseReadPattern, readPatternReaches } from './read-patterns';
 import { realOrSelf } from './real-or-self';
@@ -545,7 +545,12 @@ function openFilesystem(input: {
       denyRead: ['/', ...input.denies, ...input.toolchainSecrets],
       allowRead: [...input.reads],
     };
-  const denyPaths = [...input.denies, ...input.toolchainSecrets, ...openReads.closedRegions];
+  // Seatbelt matches real paths: a denied path that is a link, or lies under one, is denied by its target too.
+  const denyPaths = withRealSpellings([
+    ...input.denies,
+    ...input.toolchainSecrets,
+    ...openReads.closedRegions,
+  ]);
   switch (openReads.scope) {
     case OpenReadsScope.Projects:
       return {
