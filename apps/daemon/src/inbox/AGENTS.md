@@ -48,6 +48,9 @@
   place (`escalateDueStatusCards`, with an `inbox.triaged` event so the desktop and phone tell the builder), and a repeat
   of the status afterwards rewrites only its words and detail. `tests/repo/src/card-deciders.test.ts` fails on a builder
   that declares both. A card the builder must act on is an `ask`; a status with no real answer to offer has no escalation.
+- A repeated picture sign-in failure starts the setup task without a click (`startSignInRepair` in `sign-in-card.ts`,
+  `decisions/2026-12-08-a-repeated-sign-in-failure-starts-its-repair.md`): it posts a `SignInRepair` notice whose Undo
+  is `cancel_sign_in_repair`, `isRuleAsking` turns it back into the Set Up card, and Not Now holds it until the command changes.
 - The ceiling card (`auto-ceiling-card.ts`) is a Money card, `decidedByBuilder(BuilderOwns.Money)`, raised by the scheduler
   for a project whose self-started runs it holds at the daily ceiling; its words are the pure `autoCeilingCard`. One
   card per allowance: none once answered, so Wait Until Tomorrow stays quiet that day, and a Carry On Today lets a

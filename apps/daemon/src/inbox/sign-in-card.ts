@@ -3,6 +3,9 @@ import {
   BuilderOwns,
   CARD_OPENS,
   clipText,
+  CardDecider,
+  DecisionRule,
+  Delivery,
   InboxKind,
   ProjectId,
   SAVE_DEV_LOGIN_TOOL,
@@ -34,6 +37,7 @@ import { z } from 'zod';
 import type { StateStore } from '../events';
 import { flagCard, type FlagInput, type InboxService } from './service';
 import { CardTier, decidedByBuilder, decidedByRule } from './card-tier';
+import { postNotice } from './notice';
 
 const RESOLVED = 'The dev login signed the picture browser in';
 
@@ -178,6 +182,11 @@ export function raisePictureSignInCard(deps: CardDeps, failure: PictureSignInFai
     cannot === null
       ? []
       : ['10db tried to set the sign-in up and could not.', ...cannotLines(cannot)];
+  // A setup task that ended leaves its last try on the card; a later failed check keeps it.
+  const lastTry = SignInSetupTry.safeParse(
+    findOpenByFoldKey(deps.state.db, failure.projectId, pictureSignInFoldKey(failure.projectId))
+      ?.detail?.[SIGN_IN_LAST_TRY],
+  );
   deps.inbox.flag({
     projectId: failure.projectId,
     workstreamId: null,
@@ -192,14 +201,16 @@ export function raisePictureSignInCard(deps: CardDeps, failure: PictureSignInFai
     body: [
       failure.problem,
       ...setupFound,
+      ...(lastTry.success ? tryLines(lastTry.data) : []),
       `No picture of its pages is taken while this lasts, so none reaches Slack or Linear. ${SIGN_IN_CONTRACT}`,
-      'Fix the command in Settings › App Preview, or let 10db set it up. 10db checks it again when it changes, when the daemon starts and once a day, and every 15 minutes while this card is open. This card closes itself when it signs in.',
+      'Fix the command in Settings › App Preview, or let 10db set it up. 10db checks it again when it changes, when the daemon starts and once a day, and every 15 minutes while this card is open. If it fails the same way again, 10db starts the setup itself. This card closes itself when it signs in.',
       ...printed,
     ].join('\n'),
     detail: {
       ...OPEN_APP_PREVIEW,
       [SIGN_IN_OFFER]: failure.projectId,
       ...(cannot === null ? {} : { [SIGN_IN_CANNOT]: cannot }),
+      ...(lastTry.success ? { [SIGN_IN_LAST_TRY]: lastTry.data } : {}),
       ...(failure.exitCode === null ? {} : { exitCode: failure.exitCode }),
     },
     ...offer,
@@ -252,16 +263,98 @@ export function applySignInSetupChoice(
   const detail = OfferDetail.safeParse(item.detail);
   if (!detail.success) return null;
   const projectId = detail.data[SIGN_IN_OFFER];
+  // A task already setting it up (a click on a stale card, or a repair 10db started) is not made twice.
+  if (signInSetupTaskOf(ctx.tx, projectId) !== null) return null;
   const project = getProject(ctx.tx, projectId);
   const input = signInSetupTask(project);
   if (input === null) return null;
   const task = insertTask(ctx, projectId, input);
-  flagCard(ctx, settingUpCard(project, task.id, task.title, null));
+  flagCard(ctx, settingUpCard(project, task.id, task.title, null, []));
+  return task.id;
+}
+
+/**
+ * Not Now on the sign-in card: the project and the dev login command text the answer was for, which holds off
+ * 10db's own repair until the command changes. Null for any other answer, or a project with no command.
+ */
+export function signInNotNowFor(
+  ctx: WriteContext,
+  item: InboxItemDto,
+  answer: InboxAnswer,
+): { readonly projectId: ProjectId; readonly command: string } | null {
+  if (item.kind !== InboxKind.Flag || answer.choice !== SignInSetupChoice.NotNow) return null;
+  // The detail is the item's own JSON, written when it was raised.
+  const detail = OfferDetail.safeParse(item.detail);
+  if (!detail.success) return null;
+  const projectId = detail.data[SIGN_IN_OFFER];
+  const { devLoginCommand } = getProject(ctx.tx, projectId);
+  return devLoginCommand === null ? null : { projectId, command: devLoginCommand };
+}
+
+/**
+ * The same sign-in failure repeated, so 10db starts the setup task on its own, inside the check's write: the
+ * task, the setting-up card that says why, and a notice with Undo and Ask Me Next Time. Answers the task to
+ * start once the write commits; null when a setup task is already open or the project has no area to name.
+ */
+export function startSignInRepair(
+  ctx: WriteContext,
+  projectId: ProjectId,
+  problem: string,
+): TaskId | null {
+  if (signInSetupTaskOf(ctx.tx, projectId) !== null) return null;
+  const project = getProject(ctx.tx, projectId);
+  const input = signInSetupTask(project);
+  if (input === null) return null;
+  const task = insertTask(ctx, projectId, input);
+  const where =
+    project.delivery === Delivery.PullRequest
+      ? 'on a branch, through the gate, like any other task'
+      : 'in your folder, committing there, as 10db does for other fixes it starts itself';
+  flagCard(
+    ctx,
+    settingUpCard(project, task.id, task.title, null, [
+      // TODO(M2): say the health line's sentence here instead of the record's problem.
+      `10db started it because the same failure repeated: ${problem}`,
+      `The task works ${where}.`,
+    ]),
+  );
+  postNotice(ctx, {
+    tier: CardTier.Notice,
+    projectId,
+    taskId: task.id,
+    key: `sign-in-repair:${task.id}`,
+    tone: 'info',
+    line: `10db started a task to repair ${project.name}'s picture sign-in`,
+    body: [
+      `The dev login failed the same way on two checks: ${problem}`,
+      `The task fixes the dev login ${where}, and 10db saves the fix only once it signs the picture browser in.`,
+    ].join('\n'),
+    decision: {
+      by: CardDecider.Rule,
+      rule: DecisionRule.SignInRepair,
+      confidence: null,
+      undo: {
+        state: 'undoable',
+        action: { kind: 'cancel_sign_in_repair', projectId, taskId: task.id },
+      },
+    },
+  });
   return task.id;
 }
 
 /** The `detail` key of the setup card's last failed try. */
 const SIGN_IN_LAST_TRY = 'signInLastTry';
+
+/** The `detail` key of why 10db started the setup task itself, kept so a rewrite of the card says it again. */
+const SIGN_IN_REPAIR_WHY = 'signInRepairWhy';
+
+/** What the open setting-up card says of why 10db started its task by itself; none for a task the builder started. */
+function repairWhy(db: DbReader, projectId: ProjectId): string[] {
+  const card = findOpenByFoldKey(db, projectId, pictureSignInFoldKey(projectId));
+  // The detail is the card's own JSON, read back from the database: a boundary, so parse it.
+  const why = z.array(z.string()).safeParse(card?.detail?.[SIGN_IN_REPAIR_WHY]);
+  return why.success ? why.data : [];
+}
 
 /** A try of the setup task's command that did not sign in: the step it stopped at, in masked words. */
 const SignInSetupTry = z.object({
@@ -287,6 +380,7 @@ function settingUpCard(
   taskId: TaskId,
   title: string,
   attempt: SignInSetupTry | null,
+  why: readonly string[],
 ): FlagInput {
   return {
     projectId: project.id,
@@ -299,12 +393,17 @@ function settingUpCard(
     },
     decision: decidedByBuilder(BuilderOwns.YourHands),
     title: `10db is setting up ${project.name}'s picture sign-in`,
-    body: [SETTING_UP_BODY(title), ...(attempt === null ? [] : tryLines(attempt))].join('\n'),
+    body: [SETTING_UP_BODY(title), ...why, ...(attempt === null ? [] : tryLines(attempt))].join(
+      '\n',
+    ),
     detail: {
       ...OPEN_APP_PREVIEW,
       [SIGN_IN_SETUP_TASK]: taskId,
+      ...(why.length === 0 ? {} : { [SIGN_IN_REPAIR_WHY]: [...why] }),
       ...(attempt === null ? {} : { [SIGN_IN_LAST_TRY]: attempt }),
     },
+    // The failed card is open when a repair starts: without a refresh the open card would stay as it is.
+    refresh: true,
     foldKey: pictureSignInFoldKey(project.id),
   };
 }
@@ -319,7 +418,9 @@ export function noteSignInSetupTry(
   if (taskId === null) return;
   const project = getProject(deps.state.db, projectId);
   const task = getTask(deps.state.db, taskId);
-  deps.inbox.flag({ ...settingUpCard(project, taskId, task.title, attempt), refresh: true });
+  deps.inbox.flag(
+    settingUpCard(project, taskId, task.title, attempt, repairWhy(deps.state.db, projectId)),
+  );
 }
 
 const ENDED_AS: Record<string, string> = {

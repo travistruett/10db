@@ -97,6 +97,17 @@
   with what was found and what the builder must decide, masked as prose (`maskedProse`: addresses, query strings and
   secrets, nothing cut), and keeps them in its detail (`SIGN_IN_CANNOT`, with the address and command they held
   for). A later failed sign-in that rewrites the card keeps those lines until the builder changes either.
+- A failed check is counted once, at its end (`SignInReporter.checkFailed`, called by `settleCheck`; `failed()` only
+  rewrites the record's words and keeps `fingerprint`, `repeats` and `firstAt`). The same fingerprint
+  (`signInFingerprint`: problem, exit code and masked tail with timestamps, durations, long hex ids, ports and temp
+  paths normalized) and command again adds one. `signInRepairVerdict` (pure) starts the setup task by itself when
+  it repeated at least 10 minutes after it began, the app address and Docker (when the project's switch is on)
+  answer, it is no timeout, no repair was started for the fingerprint or in the last 24 hours (the ledger
+  `sign-in-repair:<projectId>`, which `succeeded()` leaves alone), the repair rule is not asking, Not Now was not
+  answered for this command and no setup task is open. The task is inserted in the check's write with a notice
+  (Undo cancels it, Ask Me Next Time) and a ledger `pending` mark, and started after the commit with
+  `selfStarted`; `createSignInRepairStarter` starts it, puts a refusal's reason on the card, and sweeps `pending`
+  marks at daemon start.
 - One command per intent: start (`appStartCommand`), sign in (`devLoginCommand`) and tear down
   (`copyTeardownCommand`). A committed `10db.json` that names one wins over Settings (`../project-file/AGENTS.md`);
   its app `url` is where a copy's app is looked for when the command prints no address, and the command is still

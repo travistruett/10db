@@ -63,6 +63,8 @@ export {
   raiseNoSignInOffer,
   raisePictureSignInCard,
   settleEndedSignInSetup,
+  signInNotNowFor,
+  startSignInRepair,
   signInSetupTaskOf,
   type SignInSetupTry,
   unprovenSignInCard,
