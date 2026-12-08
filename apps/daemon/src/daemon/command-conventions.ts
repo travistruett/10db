@@ -1,10 +1,11 @@
+import type { ProjectConfig } from '@10db/contracts';
 import { z } from 'zod';
-import { packageManagerOf, type FolderFiles } from '../folders';
+import { packageManagerOf, readFolderFiles, type FolderFiles } from '../folders';
 import { parseRules } from '../trust';
 
 // The names a repository gives a project's three app commands: a make target, else a package.json script.
-// Nothing here reads a file or runs one. `down`, `dev` and `start` are never taken: `down` stops the
-// builder's own stack, and a dev server never returns.
+// Files are only read, never run. `down`, `dev` and `start` are never taken: `down` stops the builder's
+// own stack, and a dev server never returns.
 
 /** A project's commands for its app, by the setting each fills. */
 export interface AppCommands {
@@ -26,6 +27,24 @@ const PackageJson = z.looseObject({
   scripts: z.record(z.string(), z.string()).optional(),
   packageManager: z.string().optional(),
 });
+
+/**
+ * A new project's settings with each command its input left empty taken from the repository's names.
+ * Copies run an app of their own only when the repository names both what starts one and what tears it
+ * down: a start command alone may be the one that restarts the builder's own stack.
+ */
+export async function withConventionalCommands(config: ProjectConfig): Promise<ProjectConfig> {
+  const found = conventionalCommands(await readFolderFiles(config.repoPath));
+  const ownStart = config.appStartCommand === null && found.appStartCommand !== null;
+  const ownTeardown = config.copyTeardownCommand === null && found.copyTeardownCommand !== null;
+  return {
+    ...config,
+    appStartCommand: config.appStartCommand ?? found.appStartCommand,
+    devLoginCommand: config.devLoginCommand ?? found.devLoginCommand,
+    copyTeardownCommand: config.copyTeardownCommand ?? found.copyTeardownCommand,
+    copiesRunApp: config.copiesRunApp || (ownStart && ownTeardown),
+  };
+}
 
 export function conventionalCommands(
   files: Pick<FolderFiles, 'makefile' | 'packageJson' | 'lockfiles'>,

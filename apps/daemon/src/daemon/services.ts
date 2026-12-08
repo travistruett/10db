@@ -303,6 +303,7 @@ import {
   unallowedFoundHosts,
 } from '../permissions';
 import { findRegistryHosts } from '../registries';
+import { withConventionalCommands } from './command-conventions';
 import { rolePicks } from '../routing';
 import {
   playbookInputs,
@@ -881,7 +882,8 @@ export function createServices(deps: {
         { ...config, landingBranch: null, landing: ProjectLanding.Merge },
         config,
       );
-      const project = deps.state.write((ctx) => insertProject(ctx, config));
+      const filled = await withConventionalCommands(config);
+      const project = deps.state.write((ctx) => insertProject(ctx, filled));
       deps.pinCheckout(project.repoPath);
       // The registries the project's own files name are allowed from the start; reading them runs nothing.
       allowFoundHosts(deps.state, project.id, await findRegistryHosts(project.repoPath));
