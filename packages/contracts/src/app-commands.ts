@@ -94,7 +94,8 @@ export function folderCommand(command: string | null): string | null {
   return command === null || isCopyOnlyCommand(command) ? null : command;
 }
 
-// Reads the copy id, not `TENDB_PLACE`: stored commands carry this exact text and `unfoldCommand` parses it.
+// Reads the copy id, not `TENDB_PLACE`: stored commands carry this exact text and
+// `unfoldCommand` parses it.
 const IN_COPY = `if [ -n "\${${COPY_ID_VARIABLE}:-}" ]; then`;
 
 /** `command` as one shell word run by its own shell, so nothing in it ends the branch around it. */

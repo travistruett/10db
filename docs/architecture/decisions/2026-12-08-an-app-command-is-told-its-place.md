@@ -9,6 +9,7 @@
 - Every command 10db runs for a project (gate, lane session, MCP server, start, sign-in, teardown) gets
   `TENDB_PLACE=folder` in the builder's folder and `TENDB_PLACE=copy` in a copy. `withCopyId` strips any
   inherited value and always sets it, so no command lacks it and none reads a stale one.
+- `folder` means "not a copy": a worktree preview or a pass with no copy id is told `folder` too.
 - `TENDB_COPY_ID` and `TENDB_COPY_NAME` stay as they are: set in a copy, unset outside one. They are the
   copy's id and name, for naming things, and a project branches on `TENDB_PLACE`.
 - The folded command's wrapper (`IN_COPY` in `app-commands.ts`) still reads the copy id: stored commands carry

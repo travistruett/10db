@@ -123,7 +123,7 @@ export function copySetupTask(brief: CopySetupBrief): TaskInput | null {
   if (project.devLoginCommand !== null) {
     paragraphs.push(
       [
-        `${project.name} has a dev login, the command that signs 10db's picture browser in. In a copy, 10db runs it from the copy's root with TENDB_APP_URL, ${COPY_ID_VARIABLE} and ${COPY_NAME_VARIABLE} set, as your commands are, and opens the address it prints:`,
+        `${project.name} has a dev login, the command that signs 10db's picture browser in. In a copy, 10db runs it from the copy's root with TENDB_APP_URL, ${PLACE_VARIABLE}, ${COPY_ID_VARIABLE} and ${COPY_NAME_VARIABLE} set, as your commands are, and opens the address it prints:`,
         project.devLoginCommand,
         `In a copy it must sign in to this copy's own app: its last line an address on $TENDB_APP_URL, with a session the copy's backend knows, made in the copy's own database when the copy has one. Run it and check both, for example by opening its address with curl and a cookie jar and then loading a page with that jar. If it doesn't, write a copy dev login that does: the same account and the same steps, pointed at this copy's own app and data. 10db runs yours only in copies and keeps what the project's dev login does in the builder's folder. Run it with exit 0 and hand it over as copyDevLoginCommand; 10db signs a browser in with it at the copy before saving it.`,
       ].join('\n'),

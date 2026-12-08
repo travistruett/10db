@@ -57,7 +57,7 @@ function consumers(env: Record<string, string>): Record<string, string> {
 describe('the place a project command is told', () => {
   it('has a Makefile, a set -u script and a TENDB_PLACE reader agree, in the folder and in a copy', () => {
     const copyId = CopyId.parse('0123456789ab');
-    // The project's own env carries a stale place and an empty copy id, as the 12-08 outage did.
+    // The project's own env carries a stale place and an empty copy id.
     const stale = { TENDB_PLACE: 'copy', TENDB_COPY_ID: '' };
     const inFolder = withRunTarget(stale, { appPort: 4100 }, noCopyName);
     const inCopy = withRunTarget(stale, { appPort: 4100, copyId }, noCopyName);

@@ -21,8 +21,9 @@ export const noCopyName: CopyNameOf = () => null;
 
 /**
  * `env` with the place, the copy id and the copy's name set to those of `copyId`, or with the place
- * `folder` and neither id nor name when it is null: a value the project's env or a server's own `env` set never survives, so one command never
- * reads another copy's or the folder's database. Apply it last.
+ * `folder` and neither id nor name when it is null: a value the project's env or a server's own `env`
+ * set never survives, so one command never reads another copy's or the folder's database. Apply it
+ * last.
  */
 export function withCopyId(
   env: Readonly<Record<string, string>>,
