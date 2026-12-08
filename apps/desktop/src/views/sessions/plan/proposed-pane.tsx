@@ -413,7 +413,11 @@ export function ProposedPane({
               />
             </AttachmentsContext>
           ) : (
-            <HeardSoFar heard={view?.heard ?? []} {...(onFiles === undefined ? {} : { onFiles })} />
+            <HeardSoFar
+              heard={view?.heard ?? []}
+              files={view?.files.map((f) => f.name) ?? []}
+              {...(onFiles === undefined ? {} : { onFiles })}
+            />
           )}
         </Box>
       </ScrollArea>
