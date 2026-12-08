@@ -87,6 +87,8 @@ export interface RecoveryReport {
   /** Runs held because they were starting at this unclean restart and at the one before it. */
   readonly held: WorkstreamId[];
   readonly redelivered: InboxItemId[];
+  /** Runs whose task was cancelled, ended at start-up. */
+  readonly cancelled: WorkstreamId[];
 }
 
 /**
@@ -250,6 +252,7 @@ export async function recoverOnStartup(opts: {
     parked: [],
     held: [],
     redelivered: [],
+    cancelled: [],
   };
   // One stamp for every workstream this run re-queues, so they keep their start order among themselves.
   const recoveredAt = opts.state.now();
@@ -293,6 +296,7 @@ export async function recoverOnStartup(opts: {
         cancelWorkstreamIn(ctx, ws.id, null, 'cancelled task, ended at start-up');
       });
       opts.inbox.cancelForWorkstream(ws.id);
+      report.cancelled.push(ws.id);
       opts.logger.info({ workstreamId: ws.id }, 'ended a run whose task is cancelled');
       continue;
     }

@@ -7203,6 +7203,8 @@ export function createRunner(opts: RunnerOptions): Runner {
     const row = getWorkstreamRow(db, id);
     const batchId = row.batchId;
     if (batchId === null || currentStep(row).role !== StepRole.Implement) return false;
+    // A setup lane's copy takes no base (see `baseFirst`).
+    if (copySetupPassOf(db, row.taskId) !== null) return false;
     if (stopRequested(ctl) !== null) return false;
     const abort = new AbortController();
     ctl.gateAbort = abort;
@@ -7883,7 +7885,8 @@ export function createRunner(opts: RunnerOptions): Runner {
         // Read once the gate holds its turn and slot: a base that moved while it waited is the one it stands on.
         baseTipBefore =
           gateLane === null ? null : await opts.git.branchTip(checkout, gateLane.base);
-        if (batchId === null) return true;
+        // A setup lane's copy stays at the pass's start commit, which its teardown is pinned to.
+        if (batchId === null || copySetupPassOf(db, row.taskId) !== null) return true;
         // A task's gate has a session to send when the base's conflicts need one.
         const update = await opts.baseUpdates.beforeGate(batchId, gateAbort.signal, {
           inSession: true,
