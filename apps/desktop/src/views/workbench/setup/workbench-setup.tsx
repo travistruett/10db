@@ -15,7 +15,7 @@ import { useState } from 'react';
 import { passKeys, setupKeys, useWorkbenchSetup } from '../../../daemon/pass-queries';
 import { usePatchProject } from '../../../daemon/queries';
 import { SettingsSectionKey } from '../../settings/sections';
-import { AreasSection, SuggestionRows } from './areas-section';
+import { AreasSection } from './areas-section';
 import { settingDrafts, settingsPatch, type SettingDraft } from './setting-drafts';
 import { SettingRows, type SettingChange } from './setting-rows';
 import { areasAfter, areasChanged, newPagesOf, settledSetup, setupPatch } from './setup-rules';
@@ -140,6 +140,9 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
   const changed = areasChanged(result, project.areas);
   const onTick = (name: string, on: boolean) => {
     setTickEdits((edits) => ({ ...edits, [name]: on }));
+    // Only a rebuild makes a page, so ticking one asks for it.
+    if (on && !areasOn && setup.areas.pages.some((page) => page.name === name))
+      setRebuildEdit(true);
   };
   if (!offered && setup.settings.length === 0)
     return (
@@ -195,24 +198,15 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
               }, ${String(project.areas.length)} → ${String(result.length)} ${result.length === 1 ? 'area' : 'areas'}`}
             />
           ) : null}
-          {areasOn ? (
-            <AreasSection
-              project={project}
-              areas={setup.areas}
-              result={result}
-              unticked={unticked}
-              onTick={onTick}
-              summarized={hasPages}
-            />
-          ) : (
-            // Leaving a page out, or splitting an area, needs no rebuild: Apply remembers the rows.
-            <SuggestionRows
-              pages={setup.areas.pages}
-              splits={splits}
-              unticked={unticked}
-              onTick={onTick}
-            />
-          )}
+          <AreasSection
+            project={project}
+            areas={setup.areas}
+            result={result}
+            unticked={unticked}
+            onTick={onTick}
+            summarized={hasPages}
+            rebuilding={areasOn}
+          />
         </Stack>
       )}
       {drafts.length === 0 ? null : (
