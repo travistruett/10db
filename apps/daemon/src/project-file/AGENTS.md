@@ -8,7 +8,7 @@ the file and records it on the project
 - `toProjectDto` lays the file over Settings, so `appStartCommand`, `devLoginCommand` and
   `copyTeardownCommand` are what runs. What Settings itself holds is `repoFile.settings`.
 - Never write a project's command column from a `ProjectDto` field the file names: that copies the
-  file into Settings. A writer of those columns checks `repoFile.actions` first.
+  file into Settings. A daemon or UI writer that fills those columns by itself checks `repoFile.actions` first.
 - A file that cannot be used leaves Settings in charge and records why; a git failure keeps the last
   reading.
 - The file is read at start, every minute, when a project is created, and before Settings' commands
