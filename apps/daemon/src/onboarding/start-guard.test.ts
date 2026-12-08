@@ -226,6 +226,40 @@ describe('the fixed compose name guard', () => {
     ).toBe('shopmk');
   });
 
+  it('pins a stack by any project flag or COMPOSE_PROJECT_NAME in the start, however it is written', async () => {
+    const bare = { 'docker-compose.yml': 'services:\n  web:\n    ports: ["8800:80"]\n' };
+    const named = (makefile: string) => fixedName({ ...bare, Makefile: makefile });
+    // A name no compose file gives, held in variables, built by a function or set from a shell variable.
+    expect(await named('NAME := shop\nDC := docker compose -p $(NAME)\nup:\n\t$(DC) up -d\n')).toBe(
+      'shop',
+    );
+    expect(await named('up:\n\tdocker compose -p $(shell echo shop) up -d\n')).not.toBeNull();
+    expect(
+      await named('up:\n\tN=shop; COMPOSE_PROJECT_NAME=$$N docker compose up -d\n'),
+    ).not.toBeNull();
+    expect(await named('up:\n\tdocker compose $(if $(CI),,-p shop) up -d\n')).not.toBeNull();
+    // The flag glued to its value.
+    expect(await named('up:\n\tdocker compose -pshop up -d\n')).toBe('shop');
+    // A sub-make after `cd x &&` is still a sub-make.
+    expect(
+      await fixedName({ 'docker-compose.yml': SHOP, Makefile: 'up:\n\tcd infra && $(MAKE) up\n' }),
+    ).toBe('shop');
+    // A copy-aware name in another target says nothing of `up`.
+    expect(
+      await fixedName({
+        'docker-compose.yml': SHOP,
+        Makefile: `up:\n${COMPOSE_UP}dev-login:\n\tCOMPOSE_PROJECT_NAME=$(TENDB_COPY_NAME) docker compose exec web x\n`,
+      }),
+    ).toBe('shop');
+    // A name with a default is one name, whole.
+    expect(
+      await fixedName({
+        'docker-compose.yml': 'name: ${STACK:-amps}\nservices:\n  web:\n    ports: ["8800:80"]\n',
+        Makefile: `up:\n${COMPOSE_UP}`,
+      }),
+    ).toBe('${STACK:-amps}');
+  });
+
   it("reads a start that branches on a copy variable as copy-aware, Ampsio's own included", async () => {
     const files = { 'docker-compose.yml': SHOP };
     expect(
@@ -241,11 +275,19 @@ describe('the fixed compose name guard', () => {
         Makefile: 'P := $(TENDB_COPY_NAME)\nup:\n\tdocker compose -p $(P) up -d\n',
       }),
     ).toBeNull();
+    // An install before it is not another runner.
+    expect(
+      await fixedName({
+        ...files,
+        Makefile: 'up:\n\tpnpm install\n\tdocker compose -p $(TENDB_COPY_NAME) up -d\n',
+      }),
+    ).toBeNull();
     expect(
       await fixedName({
         ...files,
         Makefile: AMPSIO_MAKEFILE,
-        'amps/tendb_copy.py': 'import os\nos.environ["TENDB_COPY_ID"]\n',
+        'amps/tendb_copy.py':
+          'import os\nidentifier = os.environ["TENDB_COPY_ID"]\nrun(["docker", "compose", "--project-name", f"amps-e2e-{identifier}", "up"])\n',
       }),
     ).toBeNull();
   });

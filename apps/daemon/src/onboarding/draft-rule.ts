@@ -130,8 +130,10 @@ export function draftProjectFile(facts: RepoFacts): Draft {
   // branches on. Otherwise a stack name is fixed unless the start was read and branches on a copy's variable; a
   // start read whole that never mentions compose can't be starting the stack, and nor can a framework's serve.
   const fixedComposeName =
-    guard !== null && guard.names.length > 0
-      ? (guard.names[0] ?? null)
+    guard !== null &&
+    guard.names.length > 0 &&
+    (names.length > 0 || guard.mentionsCompose || guard.unread)
+      ? (names[0] ?? guard.names[0] ?? null)
       : names.length === 0
         ? null
         : stackOnly

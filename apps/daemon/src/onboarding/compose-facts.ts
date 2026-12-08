@@ -95,8 +95,11 @@ export function composeFact(text: string): ComposeFact | null {
  * for `composeFact` still yields its top-level `name:` (quoted or not, with a space before the colon).
  */
 export function composeNameIn(text: string): string | null {
-  const found = /^["']?name["']?[ \t]*:[ \t]*["']?([^\s"'#,}]+)/m.exec(text);
-  return found?.[1] ?? null;
+  const found = /^["']?name["']?[ \t]*:[ \t]*["']?([^\s"'#,]+)/m.exec(text);
+  const value = found?.[1];
+  if (value === undefined) return null;
+  // `${VAR:-amps}` is one name, whole; a flow-style `{name: shop}` closes with a brace that is not part of it.
+  return value.includes('${') ? value : value.replace(/}+$/, '');
 }
 
 /** Every value `COMPOSE_PROJECT_NAME` is set to in a text, in a file, a Makefile, a recipe or a script. */

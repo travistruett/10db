@@ -1,6 +1,5 @@
 import { posix } from 'node:path';
 import { isDirectiveLine, parseRules } from '../trust';
-import { projectNamesIn } from './compose-facts';
 import { makeRecipe, makeTargetOf, withoutMakeComments } from './make-facts';
 
 // Whether a start command gives a copy its own compose project. A compose stack a copy starts under the
@@ -39,16 +38,38 @@ const SCRIPT_EXTENSION = /\.(?:sh|bash|py|js|mjs|cjs|ts|rb|pl|php)$/;
 const SHELL_TEST = /\bif\b|\[|\btest\b|&&|\|\||:[-+?=]/;
 const INTERPRETER_ARGUMENT =
   /(?:\b(?:bash|sh|zsh|source|exec|python3?|node|ruby)\s+|(?<![\w.])\.\/)([\w./-]+)/g;
-const PROJECT_FLAG = /(?:^|\s)(?:-p|--project-name)(?:\s+|=)(\S+)/;
-/** A runner Notice does not read the tasks of: whatever it runs is unseen. */
+/** A project flag, glued (`-pshop`) or not, after any delimiter; `--pull` and `mkdir`'s own `-p` look the same, so any pins. */
+const PROJECT_FLAGS = /(?<![\w-])(?:-p|--project-name)["']?(?:\s*[=,]\s*|\s+|(?=[^\s=,"'-]))(\S+)/g;
+const PROJECT_ASSIGNMENTS = /\bCOMPOSE_PROJECT_NAME[ \t]*[:?]?=[ \t]*(\S+)/g;
+/** A runner Notice does not read the tasks of: whatever it runs is unseen. An install is not one. */
 const OTHER_RUNNER =
-  /^(?:(?:npm|pnpm|yarn|bun|npx|bunx)\s|(?:just|task|tilt|foreman|overmind|honcho|nx|turbo)\b)/;
+  /^(?:(?:npm|pnpm|yarn|bun)\s+(?!(?:install|ci|i|add|fetch)\b)|(?:npx|bunx|just|task|tilt|foreman|overmind|honcho|nx|turbo)\b)/;
 const SUB_MAKE = /^(?:(?:exec|sudo)\s+)?(?:make\b|\$[({]MAKE[)}])/;
 const MAKE_FLAGS = /\bmake\b[^\n]*\s(?:-C|-f|--directory|--file)\b/;
+/** The commands of a shell line: split where one ends and the next begins, outside quotes. */
+function commandsOf(line: string): string[] {
+  const parts: string[] = [];
+  let current = '';
+  let quote = '';
+  for (const ch of line) {
+    if (quote !== '') {
+      if (ch === quote) quote = '';
+      current += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      current += ch;
+    } else if (ch === ';' || ch === '&' || ch === '|') {
+      parts.push(current);
+      current = '';
+    } else current += ch;
+  }
+  parts.push(current);
+  return parts
+    .map((c) => c.replace(/^\s*[@+-]*\s*(?:(?:then|do|else)\s+)?/, '').trim())
+    .filter((c) => c !== '');
+}
 /** The words of a line that are code: a trailing comment is cut. */
 const code = (line: string): string => line.replace(/(?<![$\\])\s#.*$/, '');
-const variablesIn = (text: string): string[] =>
-  [...text.matchAll(/\$[({]?(\w+)/g)].flatMap((m) => m[1] ?? []);
 const word = (name: string): RegExp => new RegExp(`\\b${name}\\b`);
 
 /** The Makefile variables set from a TENDB_ variable, or inside a conditional that tests one. */
@@ -152,52 +173,75 @@ export function startGuard(input: StartGuardInput): StartGuard {
   const { recipe, unread: missing } = recipeOf(input, makefile);
   let unread = missing;
   const defs = definitions(makefile);
-  // One level of make variables, so `$(DC) up` with `DC := docker compose -p shop` is read as what it runs.
-  const expand = (line: string): string =>
-    line.replace(/\$[({](\w+)[)}]/g, (whole, name: string) => defs.get(name) ?? whole);
-  const lines = recipe.split('\n').map((line) => ({ raw: line, expanded: expand(line) }));
-  const expanded = lines.map((l) => l.expanded).join('\n');
   const derived = [...derivedVariables(makefile)];
-  const mentions = (line: string): boolean =>
-    TENDB.test(line) || derived.some((name) => word(name).test(line));
   const copyVariable = (name: string): boolean =>
     name.startsWith('TENDB_') || derived.includes(name);
+  // A value that is exactly a copy's variable names the copy's own project; anything else, written or not, is a pin.
+  const copyValue = (value: string): boolean => {
+    const bare = value.replace(/^['"]+|['"]+$/g, '');
+    const m = /^\$[({]?(\w+)[)}]?$/.exec(bare);
+    return m !== null && copyVariable(m[1] ?? '');
+  };
+  // A flag whose raw value is a derived variable stays the copy's even when the variable holds a literal too.
+  const guarded = (raw: string): string =>
+    raw.replace(new RegExp(PROJECT_FLAGS.source, 'g'), (whole: string, value: string) =>
+      copyValue(value) ? whole.replace(value, '$(TENDB_COPY_NAME)') : whole,
+    );
+  // Make variables, until nothing changes (at most five passes), so `$(DC) up` is read as what it runs.
+  const expand = (line: string): string => {
+    let text = guarded(line);
+    for (let pass = 0; pass < 5; pass += 1) {
+      const next = text.replace(
+        /\$[({](\w+)[)}]/g,
+        (whole, name: string) => defs.get(name) ?? whole,
+      );
+      if (next === text) break;
+      text = next;
+    }
+    return text;
+  };
+  const lines = recipe.split('\n').map((raw) => ({ raw, expanded: expand(raw) }));
+  const expanded = lines.map((l) => l.expanded).join('\n');
+  const mentions = (line: string): boolean =>
+    TENDB.test(line) || derived.some((name) => word(name).test(line));
 
   const names: string[] = [];
-  let namedFromVariable = false;
+  const copyNamed = { value: false };
   let branches = false;
-  const pin = (value: string): void => {
-    const bare = value.replace(/^['"]|['"]$/g, '');
-    if (!bare.includes('$')) names.push(bare);
-    else if (variablesIn(bare).some(copyVariable)) namedFromVariable = true;
-    // A name from a variable that is not a copy's, and not the Makefile's to resolve, is a stack Notice can't name.
-    else unread = true;
+  // `fromCopyScript`: a script that reads a TENDB_ variable builds its project name from it when the value is
+  // interpolated (`f"amps-e2e-{id}"`); a literal value there still pins.
+  const pinsIn = (text: string, fromCopyScript = false): void => {
+    const templated = (value: string): boolean => fromCopyScript && /[{$]/.test(value);
+    for (const m of text.matchAll(PROJECT_FLAGS)) {
+      const value = m[1] ?? '';
+      if (copyValue(value) || templated(value)) copyNamed.value = true;
+      else names.push(value);
+    }
+    for (const m of text.matchAll(PROJECT_ASSIGNMENTS)) {
+      const value = m[1] ?? '';
+      if (copyValue(value) || templated(value)) copyNamed.value = true;
+      else names.push(value.replace(/^['"]|['"]$/g, ''));
+    }
   };
+  const runsUnseen = (text: string): boolean =>
+    commandsOf(text).some(
+      (c) =>
+        SUB_MAKE.test(c) ||
+        OTHER_RUNNER.test(c) ||
+        /^\$[({]\w+[)}]/.test(c) ||
+        /^\$[({]call\b/.test(c),
+    );
 
   for (const { raw, expanded: line } of lines) {
-    const text = line.replace(/^\s*[@+-]+/, '').trim();
-    // A command word that is a variable nothing here sets, or a make function that builds a command, runs unseen.
-    if (/^\$[({]\w+[)}]/.test(text) || /^\$[({]call\b/.test(text)) unread = true;
-    if (SUB_MAKE.test(text) || OTHER_RUNNER.test(text)) unread = true;
+    if (runsUnseen(line)) unread = true;
     if (mentions(code(raw)) && (isDirectiveLine(raw) || SHELL_TEST.test(code(raw))))
       branches = true;
-    // A copy variable in the raw flag keeps the name a copy's even when a Makefile variable holds a literal too.
-    const rawFlag = PROJECT_FLAG.exec(raw)?.[1];
-    if (rawFlag !== undefined && rawFlag.includes('$') && variablesIn(rawFlag).some(copyVariable))
-      namedFromVariable = true;
-    // Only the flags of the compose command itself: `mkdir -p` and `next dev -p` beside it are not its name.
-    const at = line.search(/\bcompose\b/);
-    if (at >= 0) {
-      const flag = PROJECT_FLAG.exec(line.slice(at).split(/&&|;|\|/, 1)[0] ?? '')?.[1];
-      if (
-        flag !== undefined &&
-        !(rawFlag?.includes('$') === true && variablesIn(rawFlag).some(copyVariable))
-      )
-        pin(flag);
-    }
   }
   if (MAKE_FLAGS.test(expanded)) unread = true;
-  for (const value of [...projectNamesIn(makefile), ...projectNamesIn(expanded)]) pin(value);
+  // The start's own text: its recipe and prerequisites as expanded, and the top-level `COMPOSE_PROJECT_NAME`.
+  pinsIn(expanded);
+  const top = defs.get('COMPOSE_PROJECT_NAME');
+  if (top !== undefined) pinsIn(`COMPOSE_PROJECT_NAME=${top}`);
 
   const readText: string[] = [expanded];
   for (const run of runPaths(expanded, input.files)) {
@@ -207,18 +251,13 @@ export function startGuard(input: StartGuardInput): StartGuard {
       continue;
     }
     readText.push(text);
-    for (const value of projectNamesIn(text)) pin(value);
+    pinsIn(text, TENDB.test(text));
     // A script that runs make or another runner hands the start to a file Notice did not follow.
-    if (
-      text
-        .split('\n')
-        .some((l) => SUB_MAKE.test(l.trim()) || OTHER_RUNNER.test(l.trim()) || MAKE_FLAGS.test(l))
-    )
-      unread = true;
+    if (text.split('\n').some((l) => runsUnseen(l) || MAKE_FLAGS.test(l))) unread = true;
   }
   const pinned = names.length > 0;
   return {
-    copyAware: (branches || namedFromVariable) && !unread && !pinned,
+    copyAware: (branches || copyNamed.value) && !unread && !pinned,
     unread,
     mentionsCompose: readText.some((text) => /\bcompose\b/.test(text)),
     names: [...new Set(names)],
