@@ -384,6 +384,7 @@ describe.skipIf(SANDBOXED)('createGateSandbox', () => {
         // An empty config home: git and the rest find no config, rather than the builder's.
         XDG_CONFIG_HOME: join(run.tmpDir, 'config'),
         TENDB_SANDBOX: '1',
+        TENDB_PLACE: 'folder',
       });
     });
   });

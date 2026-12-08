@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readlinkSync, realpathSync, rmSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { CopyId, CopyName } from '@10db/contracts';
 import { noCopyName, prepareCommandEnv, withRunTarget, withoutTempDirPaths } from './command-env';
 import { deniedEnvNames } from './env-allowlist';
 
@@ -94,5 +95,61 @@ describe('withRunTarget', () => {
     );
     expect.soft(env['TENDB_APP_URL'], 'TENDB_APP_URL').toBe('http://localhost:8800');
     expect.soft('TENDB_COPY_ID' in env, 'TENDB_COPY_ID is set').toBe(false);
+  });
+});
+
+describe('withRunTarget place', () => {
+  const copyId = CopyId.parse('0123456789ab');
+  const copyName = CopyName.parse('proj-10db-task-0123');
+  const nameOf = () => copyName;
+  // A project's env or the daemon's own can carry a stale place or an empty copy id.
+  const inherited = { TENDB_PLACE: 'copy', TENDB_COPY_ID: '', KEEP: 'yes' };
+
+  const rows: [string, Parameters<typeof withRunTarget>[1], Record<string, string>][] = [
+    [
+      'folder sign-in with an app URL',
+      { appUrl: 'http://localhost:8800' },
+      { TENDB_PLACE: 'folder', PORT: '8800', TENDB_APP_URL: 'http://localhost:8800' },
+    ],
+    [
+      'folder start with an app port',
+      { appPort: 4100 },
+      { TENDB_PLACE: 'folder', PORT: '4100', TENDB_APP_URL: 'http://127.0.0.1:4100' },
+    ],
+    ['folder plain gate command', {}, { TENDB_PLACE: 'folder' }],
+    [
+      'copy sign-in with an app URL',
+      { appUrl: 'http://localhost:8800', copyId },
+      {
+        TENDB_PLACE: 'copy',
+        TENDB_COPY_ID: copyId,
+        TENDB_COPY_NAME: copyName,
+        PORT: '8800',
+        TENDB_APP_URL: 'http://localhost:8800',
+      },
+    ],
+    [
+      'copy start with an app port',
+      { appPort: 4100, copyId },
+      {
+        TENDB_PLACE: 'copy',
+        TENDB_COPY_ID: copyId,
+        TENDB_COPY_NAME: copyName,
+        PORT: '4100',
+        TENDB_APP_URL: 'http://127.0.0.1:4100',
+      },
+    ],
+    [
+      'copy plain gate command',
+      { copyId },
+      { TENDB_PLACE: 'copy', TENDB_COPY_ID: copyId, TENDB_COPY_NAME: copyName },
+    ],
+  ];
+
+  it('names the place, and the copy id and name only in a copy, whatever the input env carries', () => {
+    for (const [name, target, expected] of rows)
+      expect
+        .soft(withRunTarget(inherited, target, nameOf), name)
+        .toEqual({ KEEP: 'yes', ...expected });
   });
 });

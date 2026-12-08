@@ -3,6 +3,7 @@
 - **Date:** 2026-12-07
 - **Amends:** `decisions/2026-12-08-every-copys-app-command-is-told-a-port.md`,
   `decisions/2026-11-25-a-copys-pictures-come-from-its-own-app.md`
+- **Amended by:** `decisions/2026-12-08-an-app-command-is-told-its-place.md`, for how a command tells a copy from the folder
 
 ## Decision
 

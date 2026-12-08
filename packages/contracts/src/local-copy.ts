@@ -38,8 +38,19 @@ export const CopyId = z
   .brand<'CopyId'>();
 export type CopyId = z.infer<typeof CopyId>;
 
-/** Names the separate copy whose databases a command may reach; each copy's command gets its own. */
+/**
+ * Names the separate copy whose databases a command may reach; each copy's command gets its own. It
+ * is the copy's id for names and is unset outside a copy; a command tells where it runs from
+ * `PLACE_VARIABLE`.
+ */
 export const COPY_ID_VARIABLE = 'TENDB_COPY_ID';
+
+/** Carries where a command runs, one of `Place`; every command 10db runs for a project has it. */
+export const PLACE_VARIABLE = 'TENDB_PLACE';
+
+/** Where a project command runs: the builder's own folder, or a separate copy of it. */
+export const Place = { Folder: 'folder', Copy: 'copy' } as const;
+export type Place = (typeof Place)[keyof typeof Place];
 
 const COPY_NAME_MAX = 40;
 

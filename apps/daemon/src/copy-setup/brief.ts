@@ -3,6 +3,8 @@ import {
   CANNOT_SET_UP_COPY_TOOL,
   COPY_ID_VARIABLE,
   COPY_NAME_VARIABLE,
+  PLACE_VARIABLE,
+  Place,
   copyStartCommand,
   PROJECT_COMMAND_MAX_CHARS,
   Rigor,
@@ -90,7 +92,7 @@ export function copySetupTask(brief: CopySetupBrief): TaskInput | null {
   const paragraphs = [
     `${project.name}'s app needs more than its web server to show its pages. This folder is a copy of the project cut for one pass of work. Work out how to start the app in a copy like this one, on its own port, and hand the commands over.`,
     `Read what the repository says about running itself: its compose files, the Makefile, the dev, migrate and seed scripts in package.json, AGENTS.md and .env.example.`,
-    `Your commands run with PORT=${String(port)} and TENDB_APP_URL=http://127.0.0.1:${String(port)} set, with ${COPY_ID_VARIABLE} set to this copy's id and ${COPY_NAME_VARIABLE} to its readable name. A command you save names $PORT and the copy's variables, never a number or a fixed name. Use $${COPY_NAME_VARIABLE} for what a person sees (a compose project, a database, a volume; where a database name takes no dashes, write them as underscores) and $${COPY_ID_VARIABLE} where a fixed 12-character hex token is needed.`,
+    `Your commands run with PORT=${String(port)} and TENDB_APP_URL=http://127.0.0.1:${String(port)} set, with ${COPY_ID_VARIABLE} set to this copy's id and ${COPY_NAME_VARIABLE} to its readable name. ${PLACE_VARIABLE}=${Place.Copy} says the command runs in a copy: branch on it, not on whether ${COPY_ID_VARIABLE} is set; ${COPY_ID_VARIABLE} is the copy's id, for names. A command you save names $PORT and the copy's variables, never a number or a fixed name. Use $${COPY_NAME_VARIABLE} for what a person sees (a compose project, a database, a volume; where a database name takes no dashes, write them as underscores) and $${COPY_ID_VARIABLE} where a fixed 12-character hex token is needed.`,
     [
       'Try, in this order, and stop at the first that works:',
       `1. The web package in this copy against the builder's own running stack, ${stackAddress(project.appUrl)} Point the frontend at it by its own environment variable names when it reads its backend from env; when it calls its own origin for API paths (such as /api), run the web server on $PORT behind a small proxy that sends those paths to the builder's address and everything else to the web server. This needs no Docker: it only sends requests to an address, so don't list or start containers for it. No data is made.`,
