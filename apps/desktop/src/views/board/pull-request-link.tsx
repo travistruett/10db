@@ -5,7 +5,7 @@ import { isTauri, openInBrowser } from '../../desktop/tauri';
 
 /**
  * A link out of the app: a new tab in a browser, the default browser in the desktop app. The desktop
- * app opens only the sites its opener allows (GitHub and Artificial Analysis here); for any other address it
+ * app opens only the sites its opener allows (GitHub, Artificial Analysis and, for the Gatekeeper card, the Developer Tools pane here); for any other address it
  * says so, and the card keeps the URL in its text.
  */
 export function ExternalLink({

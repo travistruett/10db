@@ -4,6 +4,7 @@ import {
   findOpenByFoldKey,
   getBatchRow,
   getWorkstreamRow,
+  hasAnsweredByFoldKey,
   listBatches,
   listPassCheckPids,
   listProjects,
@@ -16,9 +17,12 @@ import type { StateStore } from '../events';
 import { CardTier, type InboxService } from '../inbox';
 import type { Logger } from '../log';
 import { STATUS_HYSTERESIS_MS, type StatusService } from '../status';
-import { busiestNames, OVERLOAD_FOLD_KEY, overloadStatus } from './card';
+import { projectForMachineCard } from './card-project';
+import { GATEKEEPER_FOLD_KEY, gatekeeperFlag } from './gatekeeper-card';
+import { busiestNames, OVERLOAD_FOLD_KEY, overloadStatus, type ProgramScan } from './card';
 import {
   findCulprits,
+  programScanCpu,
   systemProcessSnapshot,
   type KnownProcesses,
   type ProcessSnapshot,
@@ -108,8 +112,8 @@ export interface LoadMonitorOptions extends Partial<
   Pick<LoadGuardOptions, 'read' | 'sampleMs' | 'overloadFactor' | 'sustainedMs' | 'clearFactor'>
 > {
   readonly state: StateStore;
-  /** Withdraws the card an earlier run raised for the overload, and posts the notice when a hold ends. */
-  readonly inbox: Pick<InboxService, 'withdraw' | 'notice'>;
+  /** Withdraws the card an earlier run raised for the overload, posts the notice when a hold ends, and raises the Gatekeeper card. */
+  readonly inbox: Pick<InboxService, 'withdraw' | 'notice' | 'flag'>;
   readonly status: Pick<StatusService, 'hold' | 'release' | 'busy'>;
   readonly clock: Clock;
   readonly logger: Logger;
@@ -125,6 +129,9 @@ export interface LoadMonitorOptions extends Partial<
 
 const OVERLOAD_STATUS_KEY = 'overload';
 
+/** The program scanners must use this much of a core together, as ps's percentage, to be worth a card. */
+const PROGRAM_SCAN_MIN_CPU = 15;
+
 /** A hold shorter than this was never shown, so it earns no notice either. */
 const NOTICE_AFTER_MS = STATUS_HYSTERESIS_MS;
 
@@ -138,8 +145,9 @@ function waited(ms: number): string {
 
 /**
  * The load guard with its status line: the hold is reported from the moment an overload is declared,
- * with the busy processes as they change, and lifted when it ends. It raises no card; one left open by
- * an earlier run, which raised one, is withdrawn when the monitor is made.
+ * with the busy processes as they change, and lifted when it ends. It raises no card for the hold itself (one
+ * left open by an earlier run, which raised one, is withdrawn when the monitor is made); the one card it raises
+ * is the Developer Tools suggestion, when macOS's per-program scan is among the busy processes.
  */
 export function createLoadMonitor(opts: LoadMonitorOptions): LoadGuard {
   const db = opts.state.db;
@@ -162,6 +170,58 @@ export function createLoadMonitor(opts: LoadMonitorOptions): LoadGuard {
   let latest: OverloadReport | null = null;
   // The busiest names from the culprits gathered at the hold's start and at each sample after it.
   let busiest: string[] = [];
+
+  // The scanners' CPU in the latest `ps` read, taken from every process and not only the busiest few.
+  let scanCpu = 0;
+  const watched: ProcessSnapshot = {
+    rows: async () => {
+      // A read that times out must not leave an earlier figure standing.
+      scanCpu = 0;
+      const rows = await processes.rows();
+      scanCpu = programScanCpu(rows);
+      return rows;
+    },
+    files: (pids) => processes.files(pids),
+  };
+
+  // The Developer Tools card is raised once, on one project, however many the builder has: an answer or an
+  // open card on any of them ends the offer. Once it ends nothing is read again until a restart.
+  let offerEnded = false;
+  let offerFailureLogged = false;
+  function openOffer(): boolean {
+    return listProjects(db).some(
+      (p) => findOpenByFoldKey(db, p.id, GATEKEEPER_FOLD_KEY) !== undefined,
+    );
+  }
+  function programScan(): ProgramScan | null {
+    if (scanCpu < PROGRAM_SCAN_MIN_CPU) return null;
+    return { cpu: scanCpu, offered: openOffer() };
+  }
+  function suggestDeveloperTools(scan: ProgramScan | null): void {
+    if (offerEnded || scan === null) return;
+    try {
+      const projects = listProjects(db);
+      if (projects.some((p) => hasAnsweredByFoldKey(db, p.id, GATEKEEPER_FOLD_KEY))) {
+        offerEnded = true;
+        return;
+      }
+      if (scan.offered) {
+        offerEnded = true;
+        return;
+      }
+      const projectId = projectForMachineCard(db);
+      if (projectId === null) return;
+      opts.inbox.flag(gatekeeperFlag(projectId, scan.cpu));
+      offerEnded = true;
+    } catch (error) {
+      if (offerFailureLogged) return;
+      offerFailureLogged = true;
+      opts.logger.error(
+        { err: error instanceof Error ? error.message : String(error) },
+        'could not raise the Developer Tools card',
+      );
+    }
+  }
 
   function noticeHoldEnded(report: OverloadReport): void {
     const ms = opts.clock.now().getTime() - report.since.getTime();
@@ -195,7 +255,7 @@ export function createLoadMonitor(opts: LoadMonitorOptions): LoadGuard {
     ...(opts.sustainedMs === undefined ? {} : { sustainedMs: opts.sustainedMs }),
     ...(opts.clearFactor === undefined ? {} : { clearFactor: opts.clearFactor }),
     culprits: () =>
-      findCulprits(processes, () =>
+      findCulprits(watched, () =>
         knownProcesses(db, {
           daemonPid: opts.daemonPid,
           tempRoot: opts.tempRoot,
@@ -205,12 +265,15 @@ export function createLoadMonitor(opts: LoadMonitorOptions): LoadGuard {
     onOverloaded: (report) => {
       latest = report;
       busiest = busiestNames(report.culprits, 3);
-      opts.status.hold(OVERLOAD_STATUS_KEY, overloadStatus(report));
+      const scan = programScan();
+      suggestDeveloperTools(scan);
+      opts.status.hold(OVERLOAD_STATUS_KEY, overloadStatus(report, scan));
     },
     onLevel: (level, holding) => {
       opts.status.busy(level, holding, holding ? busiest : []);
     },
     onCleared: () => {
+      scanCpu = 0;
       opts.status.release(OVERLOAD_STATUS_KEY);
       busiest = [];
       const report = latest;

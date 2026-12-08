@@ -28,6 +28,8 @@ export interface Culprit {
   readonly cpu: number;
   /** The command, shortened for a card. */
   readonly command: string;
+  /** The program's own name, read from the whole command before it was shortened. */
+  readonly name: string;
   readonly owner: Owner;
 }
 
