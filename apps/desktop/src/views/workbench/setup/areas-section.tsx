@@ -14,11 +14,12 @@ import { CountBadge } from '../../../shell/count-badge';
 import { TickCard, TickRow } from '../tick-list';
 import { areasSummary } from './setup-rules';
 
-export interface SuggestionRowsProps {
+interface SuggestionRowsProps {
   readonly pages: readonly PageRow[];
   readonly splits: readonly SplitRow[];
   readonly unticked: readonly string[];
   readonly onTick: (name: string, ticked: boolean) => void;
+  readonly rebuilding: boolean;
 }
 
 const SHOWN_FOLDERS = 2;
@@ -48,9 +49,10 @@ function splitLine(row: SplitRow): string {
  * The setup's suggestions in one bordered card, as the start page lists its pages: a row per new page,
  * named by the label it will save, with its route and folders, and a row per area that splits along its
  * packages (every open task naming it then names all the parts, so none loses a file). A page unticked
- * here is left out: it is not made, and not asked for again.
+ * here is left out: it is not made, and not asked for again. Only a rebuild makes a page, so with no
+ * rebuild every page row reads unticked; a split applies either way.
  */
-export function SuggestionRows({ pages, splits, unticked, onTick }: SuggestionRowsProps) {
+function SuggestionRows({ pages, splits, unticked, onTick, rebuilding }: SuggestionRowsProps) {
   if (pages.length === 0 && splits.length === 0) return null;
   return (
     <TickCard>
@@ -59,7 +61,7 @@ export function SuggestionRows({ pages, splits, unticked, onTick }: SuggestionRo
           <TickRow
             key={page.name}
             label={pageLabel(page)}
-            checked={!unticked.includes(page.name)}
+            checked={rebuilding && !unticked.includes(page.name)}
             disabled={false}
             onChange={(on) => {
               onTick(page.name, on);
@@ -94,6 +96,8 @@ export interface AreasSectionProps {
   readonly onTick: (page: string, ticked: boolean) => void;
   /** False when the Rebuild areas line above already says what the list comes to. */
   readonly summarized: boolean;
+  /** Whether Apply rebuilds the areas; without it only the rows show, since the list stays. */
+  readonly rebuilding: boolean;
 }
 
 /** One folded list under the changes: its name and count, opened in place. */
@@ -115,6 +119,7 @@ export function AreasSection({
   unticked,
   onTick,
   summarized,
+  rebuilding,
 }: AreasSectionProps) {
   const [open, setOpen] = useState<Fold | null>(null);
   const id = useId();
@@ -129,71 +134,78 @@ export function AreasSection({
   };
   return (
     <Stack gap="sm" component="section" aria-label="Areas">
-      {summarized ? null : <Text size="sm">{areasSummary(project.areas, result)}</Text>}
+      {summarized || !rebuilding ? null : (
+        <Text size="sm">{areasSummary(project.areas, result)}</Text>
+      )}
       <SuggestionRows
         pages={areas.pages}
         splits={areas.splits}
         unticked={unticked}
         onTick={onTick}
+        rebuilding={rebuilding}
       />
-      {folds.length === 0 ? null : (
-        <Group gap="xs">
-          {folds.map((fold) => (
-            <Button
-              key={fold.key}
-              variant={open === fold.key ? 'light' : 'subtle'}
-              color="gray"
-              size="compact-sm"
-              aria-expanded={open === fold.key}
-              aria-controls={`${id}-${fold.key}`}
-              onClick={() => {
-                toggle(fold.key);
-              }}
-              rightSection={<CountBadge count={fold.count} />}
-              leftSection={
-                <IconChevronRight
-                  size={14}
-                  style={{
-                    transform: open === fold.key ? 'rotate(90deg)' : undefined,
-                    transition: 'transform 120ms',
+      {!rebuilding ? null : (
+        <>
+          {folds.length === 0 ? null : (
+            <Group gap="xs">
+              {folds.map((fold) => (
+                <Button
+                  key={fold.key}
+                  variant={open === fold.key ? 'light' : 'subtle'}
+                  color="gray"
+                  size="compact-sm"
+                  aria-expanded={open === fold.key}
+                  aria-controls={`${id}-${fold.key}`}
+                  onClick={() => {
+                    toggle(fold.key);
                   }}
-                />
-              }
-            >
-              {fold.label}
-            </Button>
-          ))}
-        </Group>
+                  rightSection={<CountBadge count={fold.count} />}
+                  leftSection={
+                    <IconChevronRight
+                      size={14}
+                      style={{
+                        transform: open === fold.key ? 'rotate(90deg)' : undefined,
+                        transition: 'transform 120ms',
+                      }}
+                    />
+                  }
+                >
+                  {fold.label}
+                </Button>
+              ))}
+            </Group>
+          )}
+          <Collapse expanded={open === Fold.Kept} id={`${id}-${Fold.Kept}`}>
+            <Stack gap={4} pl="xs">
+              {areas.kept.map((kept) => (
+                <Text key={kept.name} size="sm" c="dimmed">
+                  <Code>{kept.name}</Code> {kept.reason}
+                </Text>
+              ))}
+            </Stack>
+          </Collapse>
+          <Collapse expanded={open === Fold.Others} id={`${id}-${Fold.Others}`}>
+            <Stack gap={4} pl="xs">
+              {rest.map((area) => (
+                <Text key={area.name} size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+                  <Code>{area.name}</Code>
+                  {area.role === AreaRole.Shared ? ' shared' : ''}
+                  {area.catchAll === true ? ' catch-all' : ''}: {area.globs.join(' ')}
+                </Text>
+              ))}
+            </Stack>
+          </Collapse>
+          <Collapse expanded={open === Fold.LeftOut} id={`${id}-${Fold.LeftOut}`}>
+            <Stack gap={4} pl="xs">
+              {areas.skipped.map((skip) => (
+                <Text key={`${skip.name}:${skip.reason}`} size="sm" c="dimmed">
+                  {`${skip.name}: ${skip.reason}`}
+                </Text>
+              ))}
+            </Stack>
+          </Collapse>
+        </>
       )}
-      <Collapse expanded={open === Fold.Kept} id={`${id}-${Fold.Kept}`}>
-        <Stack gap={4} pl="xs">
-          {areas.kept.map((kept) => (
-            <Text key={kept.name} size="sm" c="dimmed">
-              <Code>{kept.name}</Code> {kept.reason}
-            </Text>
-          ))}
-        </Stack>
-      </Collapse>
-      <Collapse expanded={open === Fold.Others} id={`${id}-${Fold.Others}`}>
-        <Stack gap={4} pl="xs">
-          {rest.map((area) => (
-            <Text key={area.name} size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
-              <Code>{area.name}</Code>
-              {area.role === AreaRole.Shared ? ' shared' : ''}
-              {area.catchAll === true ? ' catch-all' : ''}: {area.globs.join(' ')}
-            </Text>
-          ))}
-        </Stack>
-      </Collapse>
-      <Collapse expanded={open === Fold.LeftOut} id={`${id}-${Fold.LeftOut}`}>
-        <Stack gap={4} pl="xs">
-          {areas.skipped.map((skip) => (
-            <Text key={`${skip.name}:${skip.reason}`} size="sm" c="dimmed">
-              {`${skip.name}: ${skip.reason}`}
-            </Text>
-          ))}
-        </Stack>
-      </Collapse>
     </Stack>
   );
 }

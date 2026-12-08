@@ -116,7 +116,11 @@ export function setupPatch(
     );
     if (splits.length > 0) patch.areaSplits = splits;
   }
-  const next = leftOutAfter(setup, leftOut, untickedPages);
+  // A page comes off the list only by being made, which takes the rebuild.
+  const held = rebuildAreas
+    ? []
+    : setup.areas.pages.map((page) => page.name).filter((name) => leftOut.includes(name));
+  const next = leftOutAfter(setup, leftOut, [...untickedPages, ...held]);
   if (next.length !== leftOut.length || next.some((name) => !leftOut.includes(name)))
     patch.leftOutPages = next;
   return Object.keys(patch).length === 0 ? null : patch;
