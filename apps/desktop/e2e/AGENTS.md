@@ -108,6 +108,11 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   trigger and is lost, and a second click on the trigger then closes the menu instead of opening it. A spec that
   presses Escape and then opens the same menu waits for focus inside it first, and for the menu to go
   (`escapeMenu` in `sessions.spec.ts`).
+- **A fill as a dialog opens waits for the field's focus.** A Mantine dialog moves focus from a timer after it
+  opens, to its `data-autofocus` field, else to Close. `fill` and `press` each focus the field and then send their
+  input as a second command: a timer that fires between the two loses the text, or sends Enter to Close, and what
+  the spec expects never shows. The field typed in first takes `data-autofocus`, and the spec waits for
+  `toBeFocused()` (New Project in `inbox.spec.ts`).
 - **A reply's text is matched exactly.** The sessions announcer repeats a reply in its live region
   ("Claude Code replied: …"), so a substring match finds two elements while it speaks.
 - **Seeding scripts** in `apps/daemon/scripts/seed-*.ts` write to the idle daemon's database for a state a lane
