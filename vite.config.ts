@@ -126,9 +126,11 @@ export default defineConfig({
         cache: { input: [...CHECK_INPUTS] },
       },
       // tests/repo reads git state and docs across the repo, so its inputs are the whole tree.
+      // The tests spawn git, mise and pnpm and read the contributor's PATH and HOME, so the run keeps the
+      // whole environment (a task otherwise gets a clean one); none of it is part of the cache key.
       'repo-tests': {
         command: 'vitest run tests/repo/',
-        cache: { input: [...CHECK_INPUTS] },
+        cache: { input: [...CHECK_INPUTS], untrackedEnv: ['*'] },
       },
     },
   },
