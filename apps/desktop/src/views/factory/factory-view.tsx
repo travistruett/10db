@@ -14,7 +14,6 @@ import { CardTypesPanel } from './card-types-panel';
 import { FactoryOverview } from './factory-overview';
 import { HumanTouchPanel } from './human-touch-panel';
 import { RigorPanel } from './rigor-panel';
-import { UpdateDrainNote } from './update-drain-note';
 
 /** What Factory shows: what runs now across projects, or how one project's work has gone. */
 export const FactoryMode = { Live: 'live', Metrics: 'metrics' } as const;
@@ -55,16 +54,7 @@ export function FactoryView() {
 
   return (
     <Stack>
-      <TitleRow
-        title="Factory"
-        meta={<BenchmarkSyncNote />}
-        actions={
-          <>
-            <AdmissionNote />
-            <UpdateDrainNote />
-          </>
-        }
-      />
+      <TitleRow title="Factory" meta={<BenchmarkSyncNote />} actions={<AdmissionNote />} />
       <PageIntro
         tabs={
           <PageTabs
