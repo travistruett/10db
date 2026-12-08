@@ -1,4 +1,5 @@
 import type { OnboardingFact, ProjectFileActions, StartVariant } from '@10db/contracts';
+import { CONVENTIONAL_NAMES } from '../folders';
 import { Framework } from '../preview';
 import type { RepoFacts } from './repo-facts';
 
@@ -17,10 +18,6 @@ export interface Draft {
   readonly noApp: boolean;
 }
 
-/** The variables a start command may adapt to a copy through. */
-const COPY_AWARE = /TENDB_(?:COPY_ID|COPY_NAME|PLACE|COMPOSE_PROJECT)/;
-const OWN_PROJECT_NAME = /(?:\s-p[\s=]|--project-name)/;
-const USES_COMPOSE = /\bcompose\b/;
 const COPY_URL = 'http://localhost:${PORT}';
 
 const FRAMEWORK_NAMES: Readonly<Record<string, string>> = {
@@ -59,20 +56,11 @@ function actionsOf(commands: {
   };
 }
 
-/**
- * The names a repository gives the three commands, as `daemon/command-conventions.ts` reads them when a project is
- * added: a make target, else a package script. `down`, `dev` and `start` are never taken: `down` stops the
- * builder's own stack, and a dev server never returns.
- */
-const CONVENTIONS = {
-  app: { targets: ['up', 'dev-up'], scripts: ['up', 'dev:up'] },
-  signIn: { targets: ['dev-login'], scripts: ['dev-login', 'dev:login'] },
-  teardown: { targets: ['copy-teardown'], scripts: ['copy-teardown', 'copy:teardown'] },
-} as const;
-
 /** The Makefile targets and package scripts the repository names for the three commands. */
 function conventional(facts: RepoFacts): ProjectFileActions {
-  const named = (names: (typeof CONVENTIONS)[keyof typeof CONVENTIONS]): string | null => {
+  const named = (
+    names: (typeof CONVENTIONAL_NAMES)[keyof typeof CONVENTIONAL_NAMES],
+  ): string | null => {
     const target = names.targets.find((name) => facts.makeTargets.includes(name));
     if (target !== undefined) return `make ${target}`;
     const script = names.scripts.find((name) => Object.hasOwn(facts.scripts, name));
@@ -80,9 +68,9 @@ function conventional(facts: RepoFacts): ProjectFileActions {
     return script === undefined ? null : `${facts.packageManager ?? 'npm'} run ${script}`;
   };
   return actionsOf({
-    app: named(CONVENTIONS.app),
-    signIn: named(CONVENTIONS.signIn),
-    teardown: named(CONVENTIONS.teardown),
+    app: named(CONVENTIONAL_NAMES.appStartCommand),
+    signIn: named(CONVENTIONAL_NAMES.devLoginCommand),
+    teardown: named(CONVENTIONAL_NAMES.copyTeardownCommand),
   });
 }
 
@@ -111,7 +99,6 @@ function served(facts: RepoFacts): ProjectFileActions['app'] {
  */
 export function draftProjectFile(facts: RepoFacts): Draft {
   const file = facts.file !== null && facts.file.problem === null ? facts.file : null;
-  const fromFile = file !== null && Object.keys(file.actions).length > 0;
   const fromSettings = actionsOf({
     app: facts.settings.appStartCommand,
     signIn: facts.settings.devLoginCommand,
@@ -125,19 +112,31 @@ export function draftProjectFile(facts: RepoFacts): Draft {
     ...(file?.actions ?? {}),
   };
   const stackOnly = own.app === undefined && stack.length > 0;
+  const framework =
+    own.app === undefined && !stackOnly ? facts.web.find((w) => w.serve !== null) : undefined;
   const app = own.app ?? (stackOnly ? undefined : served(facts));
   const actions: ProjectFileActions = { ...own, ...(app === undefined ? {} : { app }) };
+  // The base's own file is the draft only when nothing from Settings or the repository was added to it.
+  const fromFile =
+    file !== null &&
+    Object.keys(file.actions).length > 0 &&
+    Object.keys(actions).every((key) => key in file.actions);
 
   const start = actions.app?.command ?? null;
-  const recipe = start === null ? '' : facts.startRecipe(start);
-  const stackName = facts.compose.find((c) => c.name !== null);
-  const adapts = COPY_AWARE.test(recipe) || OWN_PROJECT_NAME.test(recipe);
+  const guard = start === null ? null : facts.startGuard(start);
+  const names = [...facts.composeNames, ...(guard?.names ?? [])];
+  // Fails closed: a stack name is fixed unless the start was read and branches on a copy's variable. A start
+  // that was read whole and never mentions compose can't be starting the stack, and nor can a framework's serve.
   const fixedComposeName =
-    stackName?.name == null
+    names.length === 0
       ? null
-      : stackOnly || (start !== null && USES_COMPOSE.test(recipe) && !adapts)
-        ? stackName.name
-        : null;
+      : stackOnly
+        ? (names[0] ?? null)
+        : guard === null || framework !== undefined
+          ? null
+          : !guard.copyAware && (guard.unread || guard.mentionsCompose)
+            ? (names[0] ?? null)
+            : null;
 
   const makeTarget = start === null ? null : /^make\s+(\S+)/.exec(start)?.[1];
   const found = facts.makeVariants.find((v) => v.target === makeTarget);
@@ -173,8 +172,7 @@ export function draftProjectFile(facts: RepoFacts): Draft {
 function readsOf(facts: RepoFacts): string[] {
   return [
     '10db.json',
-    ...(facts.makeTargets.length > 0 ? ['Makefile', 'makefile', 'GNUmakefile'] : []),
-    ...facts.compose.map((c) => c.file),
+    ...facts.readFiles,
     ...(Object.keys(facts.scripts).length > 0 ? ['package.json'] : []),
     ...facts.web.map((w) => (w.dir === '' ? 'package.json' : `${w.dir}/package.json`)),
     ...(facts.procfile.length > 0 ? ['Procfile'] : []),
@@ -227,7 +225,11 @@ function factLines(
     );
   const web = facts.procfile.find((p) => p.name === 'web');
   if (web !== undefined)
-    lines.push(fact(`Procfile starts web with ${code(web.command)}`, ['Procfile']));
+    lines.push(
+      fact(`Procfile starts web with ${code(web.command.replace(/^(?:\w+=\S*\s+)+/, ''))}`, [
+        'Procfile',
+      ]),
+    );
   if (facts.devcontainer !== null && facts.devcontainer.forwardPorts.length > 0)
     lines.push(
       fact(`The dev container forwards ${list(facts.devcontainer.forwardPorts.map(String))}`, [

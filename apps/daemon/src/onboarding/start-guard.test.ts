@@ -1,0 +1,189 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import type { ProjectDto } from '@10db/contracts';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createGit } from '../git';
+import { createTempRepo, isolatedGitEnv, type TempDir } from '../../test/fixtures';
+import { draftProjectFile } from './draft-rule';
+import { readRepoFacts } from './repo-facts';
+
+// The fixed-name guard on real repositories: files committed to a real git repo, read by Notice, drafted. A
+// compose stack a copy starts under the builder's own project name takes the builder's running stack over, so each
+// case here that Notice could mistake for copy-aware must name the stack as fixed.
+
+const SHOP = 'name: shop\nservices:\n  web:\n    ports: ["8800:80"]\n';
+// Ampsio's own Makefile as far as `up`: the copy branch is `ifdef IN_COPY`, which `TENDB_COPY_ID` sets.
+const AMPSIO_MAKEFILE = `.PHONY: up watch db-prepare down logs ps test t gate check-changed migrate copy-teardown dev-login eval test-frontend test-frontend-e2e cleanup-frontend-e2e shell lint migration api-client format-backend format-frontend backend-lock frontend-lock email-layout db-credentials db-prepare-remote db-check-remote vercel-db-env staging staging-check staging-seed setup editor-env editor-extensions
+
+# Lanes cannot stat or read the private .env. Compose uses the example for both
+# interpolation and service environments there. The declared project name amps lets
+# exec find the running stack even if values differ, unless the project name is overridden.
+# Start the shared stack and run db-prepare from the builder's shell. Copies use their own app below.
+ifeq ($(TENDB_SANDBOX),1)
+ENV_FILE_TARGET :=
+export COMPOSE_ENV_FILES := .env.example
+export AMPS_COMPOSE_ENV_FILE := .env.example
+else
+ENV_FILE_TARGET := .env
+endif
+
+# 10db separate copies. 10db runs a task in its own worktree of build and tells every command it
+# runs TENDB_PLACE, folder or copy, and in a copy TENDB_COPY_ID, twelve lowercase hex digits. The
+# running stack holds the builder's folder, so in a copy the backend targets run in one-off containers on the copy's own files and
+# its own databases, amps_lane_<id> and amps_test_lane_<id>_<run> (amps/tendb_copy.py, which
+# refuses an id of any other shape). Up/down and browser E2E use a private app project.
+# Eval and API generation read this checkout. Dependency and lockfile updates stay folder-only.
+# Compose reads the example environment in a copy.
+# An older 10db sends no TENDB_PLACE; then a non-empty id says copy (an empty one is not a copy).
+ifeq ($(TENDB_PLACE),copy)
+IN_COPY := 1
+else ifeq ($(origin TENDB_PLACE),undefined)
+ifneq ($(strip $(TENDB_COPY_ID)),)
+IN_COPY := 1
+endif
+endif
+ifdef IN_COPY
+ENV_FILE_TARGET :=
+export COMPOSE_ENV_FILES := .env.example
+export AMPS_COMPOSE_ENV_FILE := .env.example
+REFUSE_IN_COPY = @echo "refusing: 10db copies don't support make $@; run it in the builder's folder" >&2; exit 2
+endif
+
+# Compose reads .env; create it from the development values when it is missing.
+.env:
+\tcp .env.example .env
+
+# A bind mount's contents are not part of Compose's service configuration hash. \`make up\` starts the
+# stateful services, the backend, the frontend and the proxy; \`make up EXTRAS=1\` adds the worker (queued
+# background tasks) and Mailpit (local mail), the compose profile \`extras\`.
+up: export AMPS_PROXY_CONFIG_SHA256 = $(word 1,$(shell shasum -a 256 amps/proxy/nginx.conf))
+up: $(ENV_FILE_TARGET)
+ifdef IN_COPY
+\t@python3 amps/tendb_copy.py up
+else
+\tdocker compose $(if $(filter 1,$(EXTRAS)),--profile extras) up -d
+\t@$(if $(filter 1,$(EXTRAS)),:,echo "worker and mailpit off; make up EXTRAS=1")
+endif
+
+`;
+
+let repo: TempDir | null = null;
+afterEach(() => {
+  repo?.cleanup();
+  repo = null;
+});
+
+/** The stack name the draft says a copy would take over, from files committed as given. */
+async function fixedName(files: Record<string, string>, start = 'make up'): Promise<string | null> {
+  repo = createTempRepo();
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(repo.path, path)), { recursive: true });
+    writeFileSync(join(repo.path, path), text);
+  }
+  const env = isolatedGitEnv();
+  execFileSync('git', ['add', '-A'], { cwd: repo.path, env, stdio: 'pipe' });
+  execFileSync('git', ['commit', '-q', '-m', 'files'], { cwd: repo.path, env, stdio: 'pipe' });
+  const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo.path, env }).toString().trim();
+  const project = {
+    repoPath: repo.path,
+    areas: [],
+    previewCommand: null,
+    appStartCommand: start,
+    devLoginCommand: null,
+    copyTeardownCommand: null,
+    copiesRunApp: false,
+  } as unknown as ProjectDto;
+  const facts = await readRepoFacts(
+    { git: createGit() },
+    project,
+    sha,
+    new AbortController().signal,
+  );
+  return draftProjectFile(facts).fixedComposeName;
+}
+
+const COMPOSE_UP = '\tdocker compose up -d\n';
+
+describe('the fixed compose name guard', () => {
+  it.each<[string, Record<string, string>, string?]>([
+    ['mkdir -p is not a project name', { Makefile: `up:\n\tmkdir -p tmp\n${COMPOSE_UP}` }],
+    [
+      'next dev -p is not a project name',
+      { Makefile: `up:\n\tdocker compose up -d && next dev -p 3000\n` },
+    ],
+    ["-p with the builder's own name", { Makefile: 'up:\n\tdocker compose -p shop up -d\n' }],
+    [
+      'a comment naming the copy variables',
+      {
+        Makefile: `# TENDB_PLACE=copy ifdef TENDB_COPY_ID\nIN_COPY := 1 # TENDB_COPY_ID\nup:\n${COMPOSE_UP}`,
+      },
+    ],
+    [
+      'a copy test that gates only dev-login',
+      {
+        Makefile: `up:\n${COMPOSE_UP}dev-login:\nifdef TENDB_COPY_ID\n\tdocker exec x login\nendif\n`,
+      },
+    ],
+    [
+      'a start that runs an extensionless script',
+      { Makefile: 'up:\n\t./bin/up\n', 'bin/up': '#!/bin/sh\ndocker compose up -d\n' },
+    ],
+    ['a sub-make in another folder', { Makefile: 'up:\n\t$(MAKE) -C infra up\n' }],
+    [
+      'a script that runs a second script',
+      {
+        Makefile: 'up:\n\tbash scripts/up.sh\n',
+        'scripts/up.sh': 'if [ -n "$TENDB_COPY_ID" ]; then :; fi\nbash scripts/inner.sh\n',
+        'scripts/inner.sh': 'docker compose up -d\n',
+      },
+    ],
+    [
+      'a package script that runs make',
+      { Makefile: `up:\n${COMPOSE_UP}`, 'package.json': '{"scripts":{"up":"make up"}}' },
+      'npm run up',
+    ],
+  ])('names the stack when it reads %s as fixed', async (_name, files, start) => {
+    expect(await fixedName({ 'docker-compose.yml': SHOP, ...files }, start)).toBe('shop');
+  });
+
+  it('sees a stack name in a compose file that does not fit the schema, and in COMPOSE_PROJECT_NAME', async () => {
+    // An empty `volumes:` once dropped the whole file, and the name with it.
+    expect(
+      await fixedName({
+        'docker-compose.yml': 'name: shop\nvolumes:\nservices:\n  web:\n    ports: ["8800:80"]\n',
+        Makefile: `up:\n${COMPOSE_UP}`,
+      }),
+    ).toBe('shop');
+    expect(
+      await fixedName({
+        'docker-compose.yml': 'services:\n  web:\n    ports: ["8800:80"]\n',
+        '.env': 'COMPOSE_PROJECT_NAME=shopenv\n',
+        Makefile: `up:\n${COMPOSE_UP}`,
+      }),
+    ).toBe('shopenv');
+    expect(
+      await fixedName({
+        'docker-compose.yml': 'services:\n  web:\n    ports: ["8800:80"]\n',
+        Makefile: `COMPOSE_PROJECT_NAME = shopmk\nup:\n${COMPOSE_UP}`,
+      }),
+    ).toBe('shopmk');
+  });
+
+  it("reads a start that branches on a copy variable as copy-aware, Ampsio's own included", async () => {
+    const files = { 'docker-compose.yml': SHOP };
+    expect(
+      await fixedName({
+        ...files,
+        Makefile: 'up:\n\tdocker compose -p "$(TENDB_COPY_NAME)" up -d\n',
+      }),
+    ).toBeNull();
+    expect(
+      await fixedName({
+        ...files,
+        Makefile: AMPSIO_MAKEFILE,
+        'amps/tendb_copy.py': 'import os\nos.environ["TENDB_COPY_ID"]\n',
+      }),
+    ).toBeNull();
+  });
+});

@@ -10,10 +10,10 @@ import {
   type ProjectFileSnapshot,
 } from '@10db/contracts';
 import { z } from 'zod';
-import { composeFiles, packageManagerOf } from '../folders';
+import { packageManagerOf } from '../folders';
 import type { Git } from '../git';
 import { Framework, inferServeCommand, readServePackages } from '../preview';
-import { composeFact } from './compose-facts';
+import { composeFact, composeNameIn, projectNameIn } from './compose-facts';
 import {
   includedMakefiles,
   makeRecipe,
@@ -21,7 +21,9 @@ import {
   makeTargets,
   makeVariants,
   scriptsRun,
+  withoutMakeComments,
 } from './make-facts';
+import { startGuard, type StartGuard } from './start-guard';
 
 // Notice's reads: the repository at one commit, from the object store only. Nothing is run and no working
 // tree is opened, so a lane's edit or an unfinished checkout never changes what 10db noticed.
@@ -55,6 +57,12 @@ export interface RepoFacts {
    * a package script, and one level of script file a recipe runs, all at `sha`.
    */
   readonly startRecipe: (command: string) => string;
+  /** Whether the start gives a copy its own compose project, judged on what Notice read (fails closed). */
+  readonly startGuard: (command: string) => StartGuard;
+  /** Every compose stack name Notice found: a file's `name:`, `COMPOSE_PROJECT_NAME` in the Makefile or an env file. */
+  readonly composeNames: readonly string[];
+  /** The paths Notice read that a change to re-proves the setup: makefiles, compose files, env files, scripts. */
+  readonly readFiles: readonly string[];
   readonly scripts: Readonly<Record<string, string>>;
   readonly envExample: readonly string[];
   readonly procfile: readonly { readonly name: string; readonly command: string }[];
@@ -74,15 +82,17 @@ export interface RepoFactsDeps {
 
 const TEXT_BYTES = 256 * 1024;
 const SCRIPT_BYTES = 128 * 1024;
-const MAX_COMPOSE_FILES = 8;
-const MAX_COMPOSE_DEPTH = 3;
+const MAX_COMPOSE_FILES = 16;
+const MAX_COMPOSE_DEPTH = 4;
+const COMPOSE_FILE = /(?:^|\/)(?:docker-)?compose[\w.-]*\.ya?ml$/;
+const ENV_FILES = ['.env', '.env.example'] as const;
 const MAX_SCRIPT_FILES = 12;
 const MAX_LINES = 40;
 const MAX_LINE = 200;
 /** The names GNU make looks for when no `-f` is given, in the order it tries them. */
 const MAKEFILES = ['GNUmakefile', 'makefile', 'Makefile'] as const;
 const LOCKFILES = ['pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb', 'package-lock.json'];
-const FENCE = /```(?:sh|bash|shell|zsh|console)[^\n]*\n([\s\S]*?)```/g;
+const FENCE_OPEN = /^\s*```(?:sh|bash|shell|zsh|console)\b/;
 
 const RootPackage = z.looseObject({
   scripts: z.record(z.string(), z.string()).optional(),
@@ -140,13 +150,23 @@ function commandText(
 }
 
 function readmeRuns(text: string): string[] {
-  const lines = [...text.matchAll(FENCE)].flatMap((m) =>
-    (m[1] ?? '')
-      .split('\n')
-      .map((line) => line.replace(/^\s*\$\s+/, '').trim())
-      .filter((line) => line !== '' && !line.startsWith('#')),
-  );
-  return lines.slice(0, MAX_LINES).map((line) => line.slice(0, MAX_LINE));
+  const lines: string[] = [];
+  let inside = false;
+  // One pass over the lines: a fence opens at a shell tag and closes at the next fence.
+  for (const raw of text.split('\n')) {
+    if (!inside) {
+      inside = FENCE_OPEN.test(raw);
+      continue;
+    }
+    if (raw.trimStart().startsWith('```')) {
+      inside = false;
+      continue;
+    }
+    const line = raw.replace(/^\s*\$\s+/, '').trim();
+    if (line !== '' && !line.startsWith('#')) lines.push(line.slice(0, MAX_LINE));
+    if (lines.length >= MAX_LINES) break;
+  }
+  return lines;
 }
 
 /** The facts of `project`'s repository at `sha`; throws only for an abort or a git failure. */
@@ -182,15 +202,45 @@ export async function readRepoFacts(
     const normal = posix.normalize(path);
     if (fileSet.has(normal)) included.push((await text(normal)) ?? '');
   }
-  const makefile = [root ?? '', ...included].join('\n');
+  const makefileRaw = [root ?? '', ...included].join('\n');
+  const makefile = withoutMakeComments(makefileRaw);
 
   const composes: { file: string; fact: NonNullable<ReturnType<typeof composeFact>> }[] = [];
-  for (const file of composeFiles(files)
-    .filter((p) => p.split('/').length <= MAX_COMPOSE_DEPTH)
-    .slice(0, MAX_COMPOSE_FILES)) {
-    const fact = composeFact((await text(file)) ?? '');
+  const composeNames: string[] = [];
+  const composeFound = files
+    .filter(
+      (p) =>
+        COMPOSE_FILE.test(p) &&
+        p.split('/').length <= MAX_COMPOSE_DEPTH &&
+        !p
+          .split('/')
+          .slice(0, -1)
+          .some((part) => part.startsWith('.')),
+    )
+    .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b))
+    .slice(0, MAX_COMPOSE_FILES);
+  for (const file of composeFound) {
+    signal.throwIfAborted();
+    const found = await deps.git.fileAt(repo, sha, file, TEXT_BYTES);
+    if (found.kind !== 'file') {
+      // A compose file Notice cannot read may name a stack: it counts as one, so a start is never trusted past it.
+      composeNames.push(`(${file})`);
+      continue;
+    }
+    const name = composeNameIn(found.text);
+    if (name !== null) composeNames.push(name);
+    const fact = composeFact(found.text);
     if (fact !== null) composes.push({ file, fact });
+    else if (name === null) composeNames.push(`(${file})`);
   }
+  const envFiles: string[] = [];
+  for (const file of ENV_FILES.filter((f) => fileSet.has(f))) {
+    envFiles.push(file);
+    const name = projectNameIn((await text(file)) ?? '');
+    if (name !== null) composeNames.push(name);
+  }
+  const makefileName2 = projectNameIn(makefile);
+  if (makefileName2 !== null) composeNames.push(makefileName2);
 
   const web = (await readServePackages(deps.git, repo, sha)).flatMap((pkg) => {
     const serve = inferServeCommand(pkg, project.previewCommand);
@@ -212,7 +262,11 @@ export async function readRepoFacts(
     MAX_SCRIPT_FILES,
   );
   const scriptTexts = new Map<string, string>();
-  for (const path of mentioned) scriptTexts.set(path, (await text(path, SCRIPT_BYTES)) ?? '');
+  for (const path of mentioned) {
+    const body = await text(path, SCRIPT_BYTES);
+    // A script too large to read stays out, so the guard counts it unread.
+    if (body !== null) scriptTexts.set(path, body);
+  }
 
   const startRecipe = (command: string): string => {
     const target = makeTargetOf(command);
@@ -227,6 +281,9 @@ export async function readRepoFacts(
     const ran = scriptsRun(own, fileSet).map((path) => scriptTexts.get(path) ?? '');
     return [own, ...ran].join('\n');
   };
+
+  const guard = (command: string): StartGuard =>
+    startGuard({ makefile: makefileRaw, scripts, files: fileSet, scriptTexts, command });
 
   const profileServices = (profile: string): string[] =>
     [
@@ -271,6 +328,17 @@ export async function readRepoFacts(
     makeTargets: makeTargets(makefile),
     makeVariants: makeVariantFacts,
     startRecipe,
+    startGuard: guard,
+    composeNames: [...new Set(composeNames)],
+    readFiles: [
+      ...(makefileName === undefined ? [] : [makefileName]),
+      ...includedMakefiles(root ?? '')
+        .filter((p) => fileSet.has(posix.normalize(p)))
+        .slice(0, 5),
+      ...composeFound,
+      ...envFiles,
+      ...scriptTexts.keys(),
+    ],
     scripts,
     envExample: [
       ...new Set(

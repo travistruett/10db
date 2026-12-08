@@ -15,17 +15,20 @@ export interface ComposeFact {
   readonly sharedVolumes: readonly string[];
 }
 
+// Every field is read as tolerantly as compose does: an empty `volumes:` or an odd `profiles` entry loses that
+// field, never the file, since a file lost whole is a stack name Notice never saw.
 const Service = z
   .looseObject({
-    ports: z.array(z.unknown()).optional(),
-    profiles: z.array(z.string()).optional(),
+    ports: z.array(z.unknown()).catch([]).optional(),
+    profiles: z.array(z.unknown()).catch([]).optional(),
   })
-  .nullable();
+  .nullable()
+  .catch(null);
 
 const ComposeFile = z.looseObject({
-  name: z.string().optional(),
-  services: z.record(z.string(), Service).optional(),
-  volumes: z.record(z.string(), z.unknown()).optional(),
+  name: z.string().catch('').optional(),
+  services: z.record(z.string(), Service).catch({}).optional(),
+  volumes: z.record(z.string(), z.unknown()).catch({}).optional(),
 });
 
 const Volume = z.looseObject({ external: z.unknown().optional(), name: z.string().optional() });
@@ -77,12 +80,28 @@ export function composeFact(text: string): ComposeFact | null {
     return COPY_OWN.test(name) ? [] : [name];
   });
   return {
-    name: file.name ?? null,
+    name: file.name === undefined || file.name === '' ? null : file.name,
     services: Object.entries(file.services ?? {}).map(([name, service]) => ({
       name,
       ports: (service?.ports ?? []).flatMap((p) => publishedPort(p) ?? []),
-      profiles: service?.profiles ?? [],
+      profiles: (service?.profiles ?? []).filter((p): p is string => typeof p === 'string'),
     })),
     sharedVolumes,
   };
+}
+
+/**
+ * The stack names a compose file's text gives, read line by line so a file that is not valid YAML or too odd
+ * for `composeFact` still yields its top-level `name:`.
+ */
+export function composeNameIn(text: string): string | null {
+  const found = /^name:[ \t]*["']?([^\s"'#]+)/m.exec(text);
+  return found?.[1] ?? null;
+}
+
+/** The `COMPOSE_PROJECT_NAME` an env file or Makefile sets, whatever its value. */
+export function projectNameIn(text: string): string | null {
+  const found =
+    /^[ \t]*(?:export[ \t]+)?COMPOSE_PROJECT_NAME[ \t]*[:?]?=[ \t]*["']?([^\s"'#]+)/m.exec(text);
+  return found?.[1] ?? null;
 }

@@ -10,6 +10,9 @@ const NOTHING: RepoFacts = {
   makeTargets: [],
   makeVariants: [],
   startRecipe: (command) => command,
+  startGuard: () => ({ copyAware: false, unread: false, mentionsCompose: false, names: [] }),
+  composeNames: [],
+  readFiles: [],
   scripts: {},
   envExample: [],
   procfile: [],
@@ -79,7 +82,8 @@ describe('draftProjectFile', () => {
         makeTargets: ['up', 'dev-login', 'copy-teardown'],
         compose: [stack('amps')],
         makeVariants: [{ target: 'up', variable: 'EXTRAS', adds: ['mailpit', 'worker'] }],
-        startRecipe: () => 'docker compose up -d\nifneq ($(origin TENDB_COPY_ID),undefined)',
+        composeNames: ['amps'],
+        startGuard: () => ({ copyAware: true, unread: false, mentionsCompose: true, names: [] }),
       }),
     );
     expect(draft.fixedComposeName).toBeNull();
@@ -99,7 +103,8 @@ describe('draftProjectFile', () => {
       facts({
         makeTargets: ['up'],
         compose: [{ ...stack('shop'), sharedVolumes: ['shop-data'] }],
-        startRecipe: () => 'docker compose up -d',
+        composeNames: ['shop'],
+        startGuard: () => ({ copyAware: false, unread: false, mentionsCompose: true, names: [] }),
       }),
     );
     expect(draft.fixedComposeName).toBe('shop');
@@ -115,12 +120,15 @@ describe('draftProjectFile', () => {
         facts({
           makeTargets: ['up'],
           compose: [stack('shop')],
-          startRecipe: () => 'docker compose -p shop-$(ID) up -d',
+          composeNames: ['shop'],
+          startGuard: () => ({ copyAware: true, unread: false, mentionsCompose: true, names: [] }),
         }),
       ).fixedComposeName,
     ).toBeNull();
     // A stack with no start of its own stays a stack: never a framework serve command.
-    const bare = draftProjectFile(facts({ compose: [stack('shop')], web: [VITE] }));
+    const bare = draftProjectFile(
+      facts({ compose: [stack('shop')], composeNames: ['shop'], web: [VITE] }),
+    );
     expect(bare.actions.app).toBeUndefined();
     expect(bare).toMatchObject({ noApp: false, fixedComposeName: 'shop' });
   });
@@ -138,7 +146,15 @@ describe('draftProjectFile', () => {
         },
       }),
     );
-    expect(draft.fromFile).toBe(true);
+    // Settings filled the sign-in, so the draft is more than the file and Commit has something to add.
+    expect(draft.fromFile).toBe(false);
+    expect(
+      draftProjectFile(
+        facts({
+          file: { actions: { app: { name: 'Run it', command: 'make serve' } }, problem: null },
+        }),
+      ).fromFile,
+    ).toBe(true);
     expect(draft.actions.app).toEqual({ name: 'Run it', command: 'make serve' });
     expect(draft.actions.signIn?.command).toBe('make login');
 

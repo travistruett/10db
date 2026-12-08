@@ -76,11 +76,14 @@ export function makeVariants(makefile: string): MakeVariant[] {
   return found;
 }
 
-/** The lines outside every rule that set or test a variable: where `IN_COPY` and its kin are defined. */
-function topLevel(makefile: string): string {
+/**
+ * The Makefile without its comments: a whole-line comment (a recipe's too) and a trailing one. A `#` after a
+ * `$` or inside a quoted word is not a comment, but a miss there only hides text, which fails closed.
+ */
+export function withoutMakeComments(makefile: string): string {
   return makefile
     .split('\n')
-    .filter((line) => !line.startsWith('\t') && /=|^\s*(?:if|else|endif|export)/.test(line))
+    .map((line) => (/^\s*[@+-]*\s*#/.test(line) ? '' : line.replace(/(?<![$\\])\s#.*$/, '')))
     .join('\n');
 }
 
@@ -98,7 +101,7 @@ export function makeRecipe(makefile: string, target: string): string {
     }
   };
   visit(target, 0);
-  return [topLevel(makefile), ...out].join('\n');
+  return out.join('\n');
 }
 
 /** The repository files a piece of text runs, by path, as far as `files` lists them. */
