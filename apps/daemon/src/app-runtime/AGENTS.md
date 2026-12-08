@@ -18,6 +18,15 @@ scratch copy's, an onboarding proof's (Test in a Copy). A pass's own app is Task
   - `quiesce` ends a start under way, waits out every lease, stops the app and its containers, and refuses
     holds until `resume`; delivery calls it around a copy's retirement. `retire` tears a made copy down and
     removes it.
+  - An onboarding target carries `file`, a draft 10db.json laid over the project's for that copy (`onboardingProject`):
+    its setup, app, sign-in and teardown. Its commands are not recorded as the project's runs, every one of them
+    (start, setup, sign-in, teardown) is told `COMPOSE_PROJECT_NAME=<the copy's name>`, which compose ranks above a
+    file's `name:`, and an earlier copy never serves it (`placeMade` retires one first).
+  - A made copy runs `repoFile.actions.setup` once per cut, before its app first starts (`AppPhase.Setup`); a failed
+    setup fails the hold at that phase. `HoldOptions.onLog` is told the log of the setup and of the start, and
+    `onPlaced` the made copy as soon as it exists, so a caller can look at it when the hold fails.
+  - `retire` answers the `RetiredCopy` it removed (null when none, or when its removal was cut short): what a
+    check of what it left behind needs.
   - `sweep` retires every journal a dead daemon left (`app-copy:` and the older `try-copy:<projectId>`).
 - `copy-cut.ts` makes and removes a made copy; `batch-busy.ts` says whether a lane, gate or ship check of a batch
   runs, which keeps its app from being stopped.

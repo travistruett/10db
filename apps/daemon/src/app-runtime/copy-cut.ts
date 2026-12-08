@@ -99,7 +99,12 @@ export async function cutCopy(deps: CutDeps, input: CutInput): Promise<Cut> {
 export async function retireCut(
   deps: CutDeps,
   journal: CopyJournal,
-  options: { readonly tearDown: boolean; readonly signal: AbortSignal },
+  options: {
+    readonly tearDown: boolean;
+    readonly signal: AbortSignal;
+    /** Set in the teardown command's environment, after the project's own. */
+    readonly env?: Readonly<Record<string, string>>;
+  },
 ): Promise<'removed' | 'aborted'> {
   let project: ProjectDto | null = null;
   try {
@@ -119,6 +124,7 @@ export async function retireCut(
           copyId: journal.copyId,
           command: journal.teardownCommand,
           appPort: journal.port,
+          ...(options.env === undefined ? {} : { env: options.env }),
           signal: options.signal,
         });
         if (torn.aborted) return 'aborted';

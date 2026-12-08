@@ -27,6 +27,8 @@ export interface CopyTeardown {
     readonly command: string;
     /** The port the copy's app had, set as `PORT` as it was for the app; null when the copy never had one. */
     readonly appPort?: number | null;
+    /** Set in the command's environment, after the project's own. */
+    readonly env?: Readonly<Record<string, string>>;
     readonly signal: AbortSignal;
   }): Promise<GateResult>;
 }
@@ -63,7 +65,7 @@ export function createCopyTeardown(deps: CopyTeardownDeps): CopyTeardown {
         ...(input.appPort == null ? {} : { appPort: input.appPort }),
         logPath,
         timeoutMs: deps.timeoutMs,
-        env: deps.sessionEnv(),
+        env: { ...deps.sessionEnv(), ...input.env },
         rules: deps.rules(input.project),
         checkouts: deps.checkouts(),
         signal: input.signal,

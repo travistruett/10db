@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PROJECT_COMMAND_MAX_CHARS } from './app-commands';
+import { PROJECT_COMMAND_MAX_CHARS } from './project-command-length';
 import { AppUrl } from './app-url';
 import { COPY_ID_VARIABLE } from './local-copy';
 
