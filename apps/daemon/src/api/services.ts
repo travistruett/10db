@@ -3,6 +3,9 @@ import type {
   OnboardingStartBody,
   ProjectAppStatusDto,
   AdmissionDto,
+  AppAnswer,
+  AppResourcesDto,
+  CopyId,
   ListReach,
   NightReportDto,
   NightReportQuery,
@@ -755,6 +758,8 @@ export interface ApiServices extends PlanRecordServices {
     chatId: ChatId,
     file: { readonly name: string; readonly bytes: Uint8Array },
   ): Promise<ShapeFileDto>;
+  /** Removes a chat's dropped file; throws ConflictError when a message carries it. */
+  removeChatFile(chatId: ChatId, fileId: ConversationFileId): void;
   /** Keeps a dropped file; throws InvalidError naming the file and the reason when it is refused. */
   addShapeFile(
     shapeId: ShapeId,
@@ -843,13 +848,17 @@ export interface ApiServices extends PlanRecordServices {
   /** Every live project's app status: whether a run is going, its state and the health line's. */
   appStatuses(): ProjectAppStatusDto[];
   /** Test in a Copy: starts the run and returns at once. */
-  testProjectCommands(projectId: ProjectId): void;
+  testProjectCommands(projectId: ProjectId, answer?: AppAnswer): void;
   /** Pick on Page spec §2: the project signed in for its Preview window; never a credential. */
   previewSignIn(projectId: ProjectId): Promise<PreviewSignInDto>;
   /** Whether the task's own copy app runs, for Open Preview on its card and drawer; starts nothing. */
   taskPreview(taskId: TaskId): Promise<TaskPreviewDto>;
   /** Open Preview: the address that opens the task's own copy app, started first when it was not running. */
-  openTaskPreview(taskId: TaskId): Promise<TaskPreviewOpenDto>;
+  openTaskPreview(taskId: TaskId, answer?: AppAnswer): Promise<TaskPreviewOpenDto>;
+  /** The running copy apps, what they use and the budget they share. */
+  appRuntimeResources(): AppResourcesDto;
+  /** The copies whose apps a Preview window shows now. */
+  appRuntimeSeen(copyIds: readonly CopyId[]): void;
   /** Restart Preview: runs the project's preview command again, its restarts forgotten. */
   restartPreview(projectId: ProjectId): Promise<void>;
   /** `start_shape`: a conversation from a terminal session, listed at once; starts no turn. */
@@ -967,13 +976,15 @@ export interface ApiServices extends PlanRecordServices {
   conversationLive(id: ConversationId): ConversationLiveDto;
   /**
    * A builder message, stored queued and taken by the conversation's owner, with the paths its `@`
-   * mentions name and its pictures; a task's goes to its page's session as its thread's does.
+   * mentions name, its pictures and, for a chat, the dropped files it carries; a task's goes to its page's
+   * session as its thread's does.
    */
   postConversationMessage(
     id: ConversationId,
     message: {
       readonly text: string;
       readonly mentions: readonly string[];
+      readonly fileIds: readonly ConversationFileId[];
       readonly pictures: readonly { readonly name: string; readonly bytes: Uint8Array }[];
       /** A chat's choice when Your folder is held; absent takes it when free, and reads only otherwise. */
       readonly folder?: FolderWhileHeld;
@@ -1063,11 +1074,12 @@ export interface ApiServices extends PlanRecordServices {
   sendConversationNow(id: ConversationId): ConversationDto;
   /** Stops the turn; answers once it is stopping or settled. */
   stopConversation(id: ConversationId): Promise<ConversationDto>;
-  /** Stops the turn and sends the edited message, with its pictures, as the next. */
+  /** Stops the turn and sends the edited message, with its pictures and files, as the next. */
   redoConversation(
     id: ConversationId,
     message: {
       readonly text: string;
+      readonly fileIds: readonly ConversationFileId[];
       readonly pictures: readonly { readonly name: string; readonly bytes: Uint8Array }[];
       readonly folder?: FolderWhileHeld;
     },

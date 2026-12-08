@@ -30,7 +30,13 @@ export interface SignInSetup {
   /** Checks a command not saved yet at the folder's app, as Check Sign-in checks the saved one. */
   check(projectId: ProjectId, command: string): Promise<SignInCheckDto>;
   /** Runs the project's start, this command and its teardown in a throwaway copy cut at `sha`. */
-  prove(projectId: ProjectId, command: string, sha: string): Promise<TryCopyResult>;
+  /** Tries the command in a copy, as work of `forRun` that never asks the builder anything. */
+  prove(
+    projectId: ProjectId,
+    command: string,
+    sha: string,
+    forRun: WorkstreamId,
+  ): Promise<TryCopyResult>;
   /** The commit a folder's HEAD is at. */
   headOf(folder: string): Promise<string>;
   /** Saves the project's dev login, as Settings › App Preview does. */
@@ -136,7 +142,7 @@ export function saveDevLoginTool(
         return `Not saved, and not run. ${project.name}'s sign-in command comes from ${PROJECT_FILE_NAME}, so change actions.signIn.command there and commit it; it applies once this task's work lands.`;
       if (copyStartCommand(project) !== null) {
         const sha = await signInSetup.headOf(laneFolder(db, workstreamId, project));
-        const proof = await signInSetup.prove(project.id, command, sha);
+        const proof = await signInSetup.prove(project.id, command, sha, workstreamId);
         if (!proof.ok) {
           signInSetup.tried(project.id, {
             step: proof.step,

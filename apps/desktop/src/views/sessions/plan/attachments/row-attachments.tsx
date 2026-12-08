@@ -272,9 +272,8 @@ function MockupActions({
       >
         Ask for Changes
       </Button>
-      {attachment.attachment.kind === 'mockup' ? (
-        <FigmaButtons shapeId={shapeId} attachment={attachment} title={title} />
-      ) : null}
+      <FigmaButtons shapeId={shapeId} attachment={attachment} title={title} />
+
       {/* Approved, the undo is a quiet link at the right: the state is what matters. */}
       {attachment.approved ? (
         <Group ml="auto">

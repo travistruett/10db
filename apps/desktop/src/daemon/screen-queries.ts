@@ -1,4 +1,5 @@
 import {
+  type AppAnswer,
   PicturesStatusDto,
   ProjectCommandsDto,
   SignInCheckDto,
@@ -147,10 +148,12 @@ export function useTestProjectCommands(projectId: ProjectId) {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async () => {
-      const res: Response = await client.projects[':projectId'].commands.test.$post({
-        param: { projectId },
-      });
+    mutationFn: async (answer?: AppAnswer) => {
+      // The route reads an optional body itself, so the typed client has no `json` for it.
+      const res: Response = await client.projects[':projectId'].commands.test.$post(
+        { param: { projectId } },
+        { init: { body: JSON.stringify(answer === undefined ? {} : { answer }) } },
+      );
       if (!res.ok) throw new Error(`The daemon answered HTTP ${String(res.status)}`);
     },
     onSettled: async () => {

@@ -36,6 +36,7 @@ import {
   useConversationCards,
 } from '../../conversation/permission-request';
 import type { Streaming } from '../../conversation/working-line';
+import { DaemonRequestError } from '../../daemon/client';
 import {
   fetchConversationFiles,
   useChatModels,
@@ -83,9 +84,14 @@ import { DROP_WORDS, PLANNING_PLACEHOLDER } from './plan/plan-words';
 import { planEventEntry } from './plan/plan-entries';
 import { PlanSide, planBeside } from './plan/plan-side';
 import { addFiles } from '../../conversation/dropped-files';
-import { useSetPlanning, useShapeView, useUploadChatFile } from '../../daemon/shape-queries';
+import {
+  useRemoveChatFile,
+  useSetPlanning,
+  useShapeView,
+  useUploadChatFile,
+} from '../../daemon/shape-queries';
 import { AttachedChips } from './attached-chips';
-import { attachedFiles, attachedNote } from './attached-files';
+import { attachedFiles, useWaitingFiles } from './attached-files';
 import { changesTotals, withQuote } from './changes-files';
 import { GitStepButton } from './git-step-button';
 import { useSessionKeys } from './use-session-keys';
@@ -361,13 +367,26 @@ export function ChatTab({
 
   // A plan session's dropped, picked and pasted files are the plan's files, which the agent reads.
   // Files dropped, picked or pasted into the session are kept in its plan's folder, with no plan made; they
-  // wait beside the composer and go with the next message, which names where each can be read.
+  // wait beside the composer and go with the next message, which shows a chip for each.
   const uploadChatFile = useUploadChatFile();
-  const [attached, setAttached] = useState<readonly ShapeFileDto[]>(() =>
-    attachedFiles.take(chat.id),
-  );
+  const removeChatFile = useRemoveChatFile();
+  const attached = useWaitingFiles(attachedFiles, chat.id);
+  // Written to the store, never to this tab's own state, so a tab switch loses nothing.
+  const holdFiles = (change: (now: readonly ShapeFileDto[]) => readonly ShapeFileDto[]): void => {
+    attachedFiles.change(chat.id, change);
+  };
+  // Leave Out removes the stored file too. The chip goes at once, so a Send pressed meanwhile does not name it,
+  // and comes back with the reason when the daemon could not remove it.
   const detach = (file: ShapeFileDto): void => {
-    setAttached((now) => now.filter((held) => held.id !== file.id));
+    holdFiles((now) => now.filter((held) => held.id !== file.id));
+    removeChatFile.mutateAsync({ chatId: chat.id, fileId: file.id }).catch((error: unknown) => {
+      // A conflict is a message that took the file first: there is nothing left to leave out.
+      if (!(error instanceof DaemonRequestError && error.status === 409))
+        holdFiles((now) => [...now, file]);
+      setRefusedFiles([
+        `Couldn't leave out ${file.name}: ${error instanceof Error ? error.message : String(error)}`,
+      ]);
+    });
   };
   const bringFiles = async (files: File[]): Promise<void> => {
     const kept: ShapeFileDto[] = [];
@@ -379,20 +398,30 @@ export function ChatTab({
         return made;
       },
     });
-    setAttached((now) => [...now, ...kept]);
+    holdFiles((now) => [...now, ...kept]);
     setRefusedFiles(reasons);
   };
 
-  const post = async (d: Draft): Promise<void> => {
+  const post = async (d: Draft, files: readonly ShapeFileDto[] = []): Promise<void> => {
     const chosen = whileWaiting;
     await send.mutateAsync({
       conversationId: chat.conversationId,
-      // A plan's own intake names its files, so only a chat with none is told here.
-      text: `${d.text}${planId === null ? attachedNote(attached) : ''}`,
+      text: d.text,
       mentions: d.mentions,
       pictures: d.pictures,
+      fileIds: files.map((file) => file.id),
       ...(chosen === undefined ? {} : { folder: chosen }),
     });
+  };
+  // The builder's message takes the waiting files with it and lets go of just those: one added while it was
+  // on its way stays, and so do all of them when the send fails.
+  const withWaitingFiles = async (
+    deliver: (files: readonly ShapeFileDto[]) => Promise<unknown>,
+  ): Promise<void> => {
+    // Read from the store: a Send pressed during an upload runs after it, from the render at the press.
+    const files = attachedFiles.get(chat.id);
+    await deliver(files);
+    holdFiles((now) => now.filter((held) => !files.includes(held)));
   };
 
   // The composer takes the cursor when the tab is shown (a chat made from a fresh tab keeps typing).
@@ -413,14 +442,10 @@ export function ChatTab({
   useEffect(() => {
     const request = sessionDrafts.takeSendRequest(key);
     if (request === null) return;
-    post(request.draft)
-      .then(() => {
-        setAttached([]);
-      })
-      .catch((error: unknown) => {
-        sessionDrafts.set(key, afterFailedSend(sessionDrafts.get(key), request.draft));
-        setSendError(error instanceof Error ? error.message : String(error));
-      });
+    withWaitingFiles((files) => post(request.draft, files)).catch((error: unknown) => {
+      sessionDrafts.set(key, afterFailedSend(sessionDrafts.get(key), request.draft));
+      setSendError(error instanceof Error ? error.message : String(error));
+    });
     // The request is taken once per tab; `post` is the tab's own.
     // oxlint-disable-next-line react/exhaustive-deps
   }, [key]);
@@ -925,14 +950,17 @@ export function ChatTab({
                             },
                           },
                         })}
-                    onSend={async (d) => {
-                      await post(d);
-                      setAttached([]);
-                    }}
+                    onSend={(d) => withWaitingFiles((files) => post(d, files))}
                     onStop={stopNow}
-                    onRedo={async (d) => {
-                      await redo.mutateAsync({ conversationId: chat.conversationId, text: d.text });
-                    }}
+                    onRedo={(d) =>
+                      withWaitingFiles((files) =>
+                        redo.mutateAsync({
+                          conversationId: chat.conversationId,
+                          text: d.text,
+                          fileIds: files.map((file) => file.id),
+                        }),
+                      )
+                    }
                     {...(offersPlan ? { onShiftTab: togglePlan } : {})}
                     notes={
                       <>

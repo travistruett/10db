@@ -229,6 +229,7 @@ import {
   type TryCopies,
   watchpointHitsOf,
 } from '../delivery';
+import type { AppRuntime } from '../app-runtime';
 import {
   agentUpdateSetting,
   HARNESS_TRAITS,
@@ -495,7 +496,9 @@ export function createServices(deps: {
   >;
   readonly pictures: Pictures;
   /** Runs a project's app commands in a copy made for the test, and the picture it keeps. */
-  readonly commandTests: Pick<TryCopies, 'run' | 'stepOf' | 'problemOf'>;
+  readonly commandTests: Pick<TryCopies, 'run' | 'stepOf' | 'problemOf' | 'askOf'>;
+  /** The copy apps one daemon service runs. */
+  readonly appRuntime: Pick<AppRuntime, 'resources' | 'seen'>;
   /** A project's App Preview health line. */
   readonly appPreviewHealth: (projectId: ProjectId) => AppPreviewHealthDto;
   /** What 10db works out of a project's app: its run, started when a project is added. */
@@ -1607,6 +1610,7 @@ export function createServices(deps: {
         runs,
         testing: deps.commandTests.stepOf(projectId),
         testProblem: deps.commandTests.problemOf(projectId),
+        testAsk: deps.commandTests.askOf(projectId),
         // A picture from before the sign-in failed, or its command changed, proves nothing now.
         shotAt:
           runs.signIn?.ok === true ? (readProofShot(deps.dataDir, projectId)?.at ?? null) : null,
@@ -1632,11 +1636,11 @@ export function createServices(deps: {
       deps.onboarding.background(projectId);
     },
     appStatuses: () => [...deps.onboarding.statuses()],
-    testProjectCommands: (projectId) => {
+    testProjectCommands: (projectId, answer) => {
       getProject(db, projectId);
       // The run's progress and its end are read from `projectCommands`.
       deps.commandTests
-        .run(projectId)
+        .run(projectId, answer === undefined ? {} : { answer })
         .then((result) => {
           // The saved dev login signed in in a copy: the card saying it was not proven there is withdrawn.
           if (result.ok && result.route !== null)
@@ -1654,9 +1658,13 @@ export function createServices(deps: {
       getTask(db, taskId);
       return deps.pictures.previewOfTask(taskId);
     },
-    openTaskPreview: (taskId) => {
+    openTaskPreview: (taskId, answer) => {
       getTask(db, taskId);
-      return deps.pictures.openTaskPreview(taskId);
+      return deps.pictures.openTaskPreview(taskId, answer);
+    },
+    appRuntimeResources: () => deps.appRuntime.resources(),
+    appRuntimeSeen: (copyIds) => {
+      for (const copyId of copyIds) deps.appRuntime.seen(copyId);
     },
     restartPreview: async (projectId) => {
       getProject(db, projectId);

@@ -24,6 +24,8 @@ const REVIEW_EFFORT = /^- effortKey (\S+)/gm;
 const REHEARSE_TASK = /^- effortKey (\S+) · taskKey (\S+) · taskHash (\S+)/gm;
 /** A Design review turn lists `- effortKey <e> · taskKey <t>` for each task it compares. */
 const DESIGN_TASK = /^- effortKey (\S+) · taskKey (\S+)/gm;
+/** The scripted reviewer names a dropped picture it was given: one among the plan's files. */
+const DESIGN_DROPPED_PICTURE = /^ *Mock-up picture: .*\/files\/([^/\n]+)$/m;
 /** The Figma presses name the mock-up: `- attachmentId <id> · key <key>`. */
 const FIGMA_ATTACHMENT = /^- attachmentId (\S+)/m;
 /** What the scripted agent reads back from a frame: one image, by Figma's asset link. */
@@ -31,6 +33,12 @@ const FIGMA_HTML = `<main><h1>Dense board, from Figma</h1><img src="${FAKE_FIGMA
 /** "mock it up" attaches a small mockup to the scripted goal's first task. */
 const MOCK_IT_UP = /\bmock it up\b/i;
 const MOCKUP_HTML = '<main><h1>Dense board</h1><p>Cards sit closer together.</p></main>';
+
+/** "mock a search box": a mock-up with a text field, and a script of its own that must never run. */
+const MOCK_A_FIELD = /\bmock a search box\b/i;
+const FIELD_MOCKUP_HTML =
+  '<main><h1>Find a card</h1><input aria-label="Search cards"></main>' +
+  '<script>document.querySelector("h1").textContent = "Its own script ran";</script>';
 
 /** A message naming Linear: the scripted agent drafts one loose task carrying the issue AMP-1. */
 const ASKS_FOR_LINEAR = /\blinear\b/i;
@@ -213,6 +221,7 @@ export function scriptedShapeBehaviour(): FakeShapeBehaviour {
       }
       if (trimmed.startsWith('Design review:')) {
         const tasks = [...trimmed.matchAll(DESIGN_TASK)];
+        const dropped = DESIGN_DROPPED_PICTURE.exec(trimmed)?.[1];
         for (const [, effortKey, taskKey] of tasks)
           await call('report_finding', {
             effortKey,
@@ -221,7 +230,7 @@ export function scriptedShapeBehaviour(): FakeShapeBehaviour {
             finding: {
               kind: 'finding',
               severity: 'low',
-              text: 'The mock-up leaves out the empty state.',
+              text: `The mock-up${dropped === undefined ? '' : ` in ${dropped}`} leaves out the empty state.`,
             },
           });
         return { text: `Compared ${String(tasks.length)}.` };
@@ -263,6 +272,13 @@ export function scriptedShapeBehaviour(): FakeShapeBehaviour {
           attachment: { kind: 'mockup', html: MOCKUP_HTML },
         });
         return { text: answer.isError ? 'I could not attach it.' : 'Here is a mock-up.' };
+      }
+      if (MOCK_A_FIELD.test(text)) {
+        const answer = await call('attach', {
+          target: { key: 'scrollbars' },
+          attachment: { kind: 'mockup', html: FIELD_MOCKUP_HTML },
+        });
+        return { text: answer.isError ? 'I could not attach it.' : 'Here is a search box.' };
       }
       if (ASKS_TO_PROPOSE.test(text) || ASKS_FOR_LINEAR.test(text)) {
         if (ids.length === 0) return { text: 'There is nothing to propose from yet.' };

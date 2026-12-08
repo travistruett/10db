@@ -1,4 +1,10 @@
-import { TaskPreviewDto, TaskPreviewOpenDto, TaskPreviewState, type TaskId } from '@10db/contracts';
+import {
+  TaskPreviewDto,
+  TaskPreviewOpenDto,
+  TaskPreviewState,
+  type AppAnswer,
+  type TaskId,
+} from '@10db/contracts';
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { readJson } from './client';
 import { useDaemon } from './provider';
@@ -39,9 +45,13 @@ export function useOpenTaskPreview() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (taskId: TaskId) =>
+    mutationFn: async ({ taskId, answer }: { taskId: TaskId; answer?: AppAnswer }) =>
       readJson(
-        await client.tasks[':taskId'].preview.$post({ param: { taskId } }),
+        // The route reads an optional body itself, so the typed client has no `json` for it.
+        await client.tasks[':taskId'].preview.$post(
+          { param: { taskId } },
+          { init: { body: JSON.stringify(answer === undefined ? {} : { answer }) } },
+        ),
         TaskPreviewOpenDto,
       ),
     onSettled: () => queryClient.invalidateQueries({ queryKey: taskPreviewKeys.all }),

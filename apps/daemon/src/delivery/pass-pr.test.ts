@@ -40,6 +40,7 @@ import {
   setTaskStatus,
 } from '@10db/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { noisePng, pngImage } from '../../test/png';
 import { FakeCamera } from '../../test/fake-camera';
@@ -915,6 +916,7 @@ describe('a task whose page looks the same', () => {
       state: h.ctx.state,
       bus: h.bus,
       camera: cam,
+      appRuntime: copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here'))),
       daemonPort: Promise.resolve(8800),
       prepareBrowser: () => undefined,
       git: h.git,

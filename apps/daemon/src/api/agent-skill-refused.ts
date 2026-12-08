@@ -423,6 +423,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /shapes/:shapeId/export',
   'POST /shapes/:shapeId/files',
   'POST /chats/:chatId/files',
+  'DELETE /chats/:chatId/files/:fileId',
   'PUT /chats/:chatId/planning',
   'POST /shapes/:shapeId/findings/:findingId/dismiss',
   'POST /shapes/:shapeId/principles/:principleId/withdraw',
@@ -459,4 +460,8 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'PUT /settings/sessions',
   'PUT /shapes/:shapeId/model',
   'PUT /stakeholders/timers',
+
+  // The copy apps' memory, and the window reporting which copies its Preview windows show.
+  'GET /app-runtime',
+  'POST /app-runtime/seen',
 ];

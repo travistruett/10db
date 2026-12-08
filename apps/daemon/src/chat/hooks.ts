@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import type { SessionId, ShapeId } from '@10db/contracts';
+import type { ConversationFileId, SessionId, ShapeId } from '@10db/contracts';
 import {
   ChatToolName,
   FolderAsker,
@@ -100,7 +100,7 @@ import {
   startingJudge,
   type PrecedentEvents,
 } from '../trust';
-import { digestText } from './brief';
+import { digestText, type AttachedFileLines } from './brief';
 import {
   judgeChatCall,
   judgeFullAccessCall,
@@ -387,6 +387,28 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       return projectAgentOf(project, getAccountRow(state.db, project.accountId)).harness;
     }
   };
+  /**
+   * The lines that give a session the files a message attaches, in the order sent. A file in `named` already
+   * has its path given ahead of the message, so it is only named.
+   */
+  const fileLinesOf =
+    (
+      conv: ConversationRow,
+      named: ReadonlySet<ConversationFileId> = new Set(),
+    ): AttachedFileLines =>
+    (ids) => {
+      if (ids.length === 0) return [];
+      const files = new Map(listFiles(state.db, conv.id).map((file) => [file.id, file]));
+      return ids.flatMap((id) => {
+        const file = files.get(id);
+        if (file === undefined) return [];
+        if (named.has(id)) return [`[attached] ${file.name}`];
+        return [
+          deps.plan?.fileLine(file, providerKnown(conv)) ??
+            `[file] ${file.storedPath} (${file.name})`,
+        ];
+      });
+    };
   const describe = (conv: ConversationRow, model: string | null) => {
     const launch = deps.launch(conv.projectId, model, conv.effort);
     const name = storedModelNames(state.db).find((m) => m.id === launch.modelId)?.name;
@@ -1095,7 +1117,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
 
     digest(conv) {
       const shapeId = planOf(conv);
-      const chat = chatDigest(state, conv.id);
+      const chat = chatDigest(state, conv.id, fileLinesOf(conv));
       if (shapeId === null || deps.plan === undefined) return chat;
       return [chat, deps.plan.digest(shapeId)].filter((part) => part !== '').join('\n\n');
     },
@@ -1139,8 +1161,14 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         messageText,
         randomUUID,
       );
+      const attached =
+        item.kind === ConversationItemKind.Message
+          ? (parseItemBody(item.kind, item.body).attached ?? [])
+          : [];
+      const withFiles = (named?: ReadonlySet<ConversationFileId>): string =>
+        [out.text, ...fileLinesOf(conv, named)(attached)].join('\n');
       if (shapeId === null || deps.plan === undefined)
-        return { text: out.text, images: out.images, blocks: out.blocks, sent: () => undefined };
+        return { text: withFiles(), images: out.images, blocks: out.blocks, sent: () => undefined };
       // The plan's lines go ahead of the message, and its pictures join the message's under the one budget.
       const sentAsBlocks = new Set<string>(out.blocks);
       const carrying = listFiles(state.db, conv.id)
@@ -1161,8 +1189,9 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         ...(rules === null ? [] : [rules]),
         ...(intake.lines === '' ? [] : [intake.lines]),
       ];
+      const message = withFiles(intake.named);
       return {
-        text: lines.length === 0 ? out.text : `${lines.join('\n\n')}\n\n${out.text}`,
+        text: lines.length === 0 ? message : `${lines.join('\n\n')}\n\n${message}`,
         images: [...out.images, ...intake.images],
         blocks: [...out.blocks, ...intake.blocks],
         sent: (ctx) => {
@@ -1188,9 +1217,16 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
   };
 }
 
-/** What a fresh session is told of the chat so far: the builder's messages and the agent's replies. */
-export function chatDigest(state: StateStore, conversationId: ConversationId): string {
-  const text = digestText(listItems(state.db, conversationId, {}));
+/**
+ * What a fresh session is told of the chat so far: the builder's messages, with the files each attached, and
+ * the agent's replies.
+ */
+export function chatDigest(
+  state: StateStore,
+  conversationId: ConversationId,
+  fileLines: AttachedFileLines,
+): string {
+  const text = digestText(listItems(state.db, conversationId, {}), fileLines);
   if (text === '') return '';
   return `This chat continues in a fresh session. What was said so far:\n\n${text}`;
 }

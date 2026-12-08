@@ -2,6 +2,7 @@ import { readAppPreviewHealth } from '../app-preview-health';
 import { AppUrl } from '@10db/contracts';
 import { getPictureVerdict, insertTaskScreen, patchProject, setTaskStatus } from '@10db/db';
 import { afterEach, expect, it } from 'vitest';
+import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
 import { waitFor } from '../../test/fixtures';
@@ -23,6 +24,7 @@ function start(camera: FakeCamera, changedFiles?: PicturesDeps['changedFiles']):
     state: h.ctx.state,
     bus: h.bus,
     camera,
+    appRuntime: copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here'))),
     daemonPort: Promise.resolve(8800),
     prepareBrowser: () => undefined,
     git: h.git,

@@ -60,6 +60,7 @@ export type ShapeApiServices = Pick<
   | 'dropShapeProposal'
   | 'addShapeFile'
   | 'addChatFile'
+  | 'removeChatFile'
   | 'setPlanning'
   | 'startShape'
   | 'shapeMeasures'
@@ -230,6 +231,9 @@ export function createShapeServices(deps: {
     },
     addShapeFile: (shapeId, file) => shape.addFile(shapeId, file),
     addChatFile: (chatId, file) => shape.addChatFile(chatId, file),
+    removeChatFile: (chatId, fileId) => {
+      shape.removeChatFile(chatId, fileId);
+    },
     setPlanning: (chatId, on) => {
       shape.setPlanning(chatId, on);
     },

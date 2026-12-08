@@ -68,8 +68,15 @@ function subjectOf(ctx: DeliveryContext, owner: CopyOwner): Subject | null {
 }
 
 /** Stops the containers of the owner's copy at `path`, whatever state the batch is in. */
-export function stopCopyStack(ctx: DeliveryContext, owner: CopyOwner, path: string): Promise<void> {
+export function stopCopyStack(
+  ctx: DeliveryContext,
+  owner: CopyOwner,
+  path: string,
+  /** Looked at once the lock is held: true leaves the containers running. */
+  unless: () => boolean = () => false,
+): Promise<void> {
   return withContainerLock(keyOf(owner), async () => {
+    if (unless()) return;
     const subject = subjectOf(ctx, owner);
     if (subject !== null) await stopIn(ctx, subject, path);
   });

@@ -310,7 +310,8 @@
             "copy",
             "start",
             "signIn",
-            "teardown"
+            "teardown",
+            "wait"
           ]
         },
         {
@@ -322,6 +323,165 @@
       "type": [
         "string",
         "null"
+      ]
+    },
+    "testAsk": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "needBytes": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "inUseBytes": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "budgetBytes": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "sentence": {
+              "type": "string"
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "choice": {
+                    "type": "string",
+                    "enum": [
+                      "stop_idlest",
+                      "stop_app",
+                      "wait",
+                      "start_anyway",
+                      "cancel"
+                    ]
+                  },
+                  "stops": {
+                    "anyOf": [
+                      {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "pass"
+                              },
+                              "passId": {
+                                "type": "string",
+                                "pattern": "^pas_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "passId"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "task"
+                              },
+                              "taskId": {
+                                "type": "string",
+                                "pattern": "^tsk_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "taskId"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "scratch"
+                              },
+                              "projectId": {
+                                "type": "string",
+                                "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "projectId"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "onboarding"
+                              },
+                              "projectId": {
+                                "type": "string",
+                                "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                              },
+                              "sha": {
+                                "type": "string"
+                              },
+                              "commands": {
+                                "type": "object",
+                                "properties": {
+                                  "start": {
+                                    "type": "string"
+                                  },
+                                  "signIn": {
+                                    "type": "string"
+                                  },
+                                  "teardown": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "projectId"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "label": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "choice",
+                  "stops",
+                  "label"
+                ]
+              }
+            }
+          },
+          "required": [
+            "needBytes",
+            "inUseBytes",
+            "budgetBytes",
+            "sentence",
+            "options"
+          ]
+        },
+        {
+          "type": "null"
+        }
       ]
     },
     "shotAt": {
@@ -386,6 +546,7 @@
     "runs",
     "testing",
     "testProblem",
+    "testAsk",
     "shotAt",
     "health"
   ],

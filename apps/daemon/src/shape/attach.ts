@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import {
   InvalidError,
   NotFoundError,
@@ -28,6 +27,7 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { fileOf, frameOf } from './figma';
+import { isMockupRow, pictureOf } from './mockup-rows';
 
 // Shape spec §10.3. The session attaches a Mermaid diagram, a chart or an HTML mockup to a proposed
 // task or goal, or to one this conversation converted. The schema already refused a chart that names a
@@ -124,7 +124,7 @@ function figmaOf(
   pending: (id: ShapeAttachmentId) => FigmaAction | null,
   fileStored: boolean,
 ): FigmaLinkDto | null {
-  if (row.kind !== 'mockup') return null;
+  if (!isMockupRow(row)) return null;
   return { fileUrl: frameOf(db, row.id)?.fileUrl ?? null, pending: pending(row.id), fileStored };
 }
 
@@ -160,14 +160,7 @@ export function mockupImage(
   attachmentId: ShapeAttachmentId,
 ): { readonly bytes: Uint8Array<ArrayBuffer>; readonly mediaType: string } {
   const row = listShapeAttachments(db, shapeId).find((a) => a.id === attachmentId);
-  if (row?.kind !== 'image') throw new NotFoundError('mock-up picture', attachmentId);
-  const file = listShapeFiles(db, shapeId).find((f) => f.id === row.body);
-  if (file === undefined || !isShapePictureType(file.mediaType))
-    throw new NotFoundError('mock-up picture', attachmentId);
-  try {
-    return { bytes: readFileSync(file.storedPath), mediaType: file.mediaType };
-  } catch {
-    // A file removed from the data directory by hand is gone, not a fault of the daemon.
-    throw new NotFoundError('mock-up picture', attachmentId);
-  }
+  const picture = row === undefined ? null : pictureOf(db, shapeId, row);
+  if (picture === null) throw new NotFoundError('mock-up picture', attachmentId);
+  return { bytes: picture.bytes, mediaType: picture.file.mediaType };
 }

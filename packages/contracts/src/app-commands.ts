@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { VerifyStep } from './app-verdict';
+import { AppBudgetAsk } from './app-resources';
 import { COPY_ID_VARIABLE } from './local-copy';
 
 // A project has one command to start its app, one to sign in and one to tear a copy down. Each is told
@@ -49,6 +50,7 @@ export const CommandTestStep = {
   Start: 'start',
   SignIn: 'signIn',
   Teardown: 'teardown',
+  Wait: 'wait',
 } as const;
 export type CommandTestStep = (typeof CommandTestStep)[keyof typeof CommandTestStep];
 
@@ -105,6 +107,8 @@ export const ProjectCommandsDto = z
     testing: z.enum(CommandTestStep).nullable(),
     /** Why the last test could not run at all, such as no copy being cut; null otherwise. */
     testProblem: z.string().nullable(),
+    /** What the builder is asked when the test's copy app does not fit in memory; null otherwise. */
+    testAsk: AppBudgetAsk.nullable(),
     /** When the picture of the signed-in page was taken (`GET …/commands/shot`); null when there is none. */
     shotAt: z.string().nullable(),
     /** The project's App Preview health line. */
