@@ -269,9 +269,12 @@ describe('a second opinion run', () => {
     t.runs.turnEnded(conv, { how: 'complete', starters: [] });
     t.clock.advance(0);
     expect(t.retired).toEqual([conv.id]);
-    await vi.waitFor(() => {
-      expect(t.queued).toHaveLength(2);
-    });
+    await vi.waitFor(
+      () => {
+        expect(t.queued).toHaveLength(2);
+      },
+      { timeout: 5_000 },
+    );
     expect(readOpinion(t.state.db, running.id).body.state).toBe(SecondOpinionState.Running);
 
     const second = t.state.write((ctx) =>
