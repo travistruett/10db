@@ -238,11 +238,11 @@ When the builder asks you to check a project, or after one is added or changed, 
   user the project's tests or e2e cleanup delete, and never touches a database that is not the dev one. When you
   write or review such a command in the repo, hold it to that. The builder's Check Sign-In button runs it and shows
   the page it signed in to or its error, and 10db checks it again when it changes, at start and once a day, with
-  one Inbox card while it fails. It runs with `TENDB_APP_URL` set to the address being photographed and `TENDB_COPY_ID` set (empty in the builder's folder); for a
+  one Inbox card while it fails. It runs with `TENDB_APP_URL` set to the address being photographed and `TENDB_COPY_ID` set only in a copy (unset, never empty, in the builder's folder); for a
   separate copy's own app it runs in the copy's folder with `TENDB_COPY_ID` and `TENDB_COPY_NAME` set too, and
   must then sign in to that copy's database.
 - **app start command** (Settings › App Preview, with Copies Run Their Own App): one command, for the builder's
-  folder and for copies alike. Every run is told `PORT`, `TENDB_APP_URL` and `TENDB_COPY_ID` (empty in the
+  folder and for copies alike. Every run is told `PORT`, `TENDB_APP_URL` and `TENDB_COPY_ID` (unset in the
   builder's folder), and the command adapts: in a copy it starts the copy's app if it is not running, safe to
   repeat, and serves at `TENDB_APP_URL` or prints its own address last (an http origin on this Mac, never the
   shared App Address). With the switch on, pictures of a copy's work are taken in the copy's app before it lands;

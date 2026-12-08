@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readlinkSync, realpathSync, rmSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { prepareCommandEnv, withoutTempDirPaths } from './command-env';
+import { noCopyName, prepareCommandEnv, withRunTarget, withoutTempDirPaths } from './command-env';
 import { deniedEnvNames } from './env-allowlist';
 
 let root: string;
@@ -82,5 +82,17 @@ describe('withoutTempDirPaths', () => {
       const result = withoutTempDirPaths({ X: value(tmpDir) }, tmpDir);
       expect.soft(Object.keys(result), name).toEqual(kept ? ['X'] : []);
     }
+  });
+});
+
+describe('withRunTarget', () => {
+  it("leaves the copy id unset for a sign-in in the builder's folder, even when the project's env sets it", () => {
+    const env = withRunTarget(
+      { TENDB_COPY_ID: '' },
+      { appUrl: 'http://localhost:8800', copyId: null },
+      noCopyName,
+    );
+    expect.soft(env['TENDB_APP_URL'], 'TENDB_APP_URL').toBe('http://localhost:8800');
+    expect.soft('TENDB_COPY_ID' in env, 'TENDB_COPY_ID is set').toBe(false);
   });
 });

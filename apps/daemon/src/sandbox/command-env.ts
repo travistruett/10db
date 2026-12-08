@@ -70,8 +70,9 @@ export interface RunTarget {
   /** The port of a copy's app, whose address is then `http://127.0.0.1:<port>`. */
   readonly appPort?: number;
   /**
-   * The address a start, sign-in or teardown command is told, with its port as `PORT`. Such a command is
-   * always told a copy id too, empty outside a copy, so one command serves a copy and the folder.
+   * The address a start, sign-in or teardown command is told, with its port as `PORT`. Like every other
+   * command, it gets a copy id only in a copy: outside one the variable is unset, never empty, so a check of
+   * whether it is set and a check of whether it is empty agree.
    */
   readonly appUrl?: string;
 }
@@ -98,9 +99,7 @@ export function withRunTarget(
       : appPort === undefined
         ? null
         : { port: appPort };
-  const copyId = target.copyId ?? null;
-  const named = withCopyId(app === null ? env : withAppEnv(env, app), copyId, nameOf);
-  return appUrl !== undefined && copyId === null ? { ...named, [COPY_ID_VARIABLE]: '' } : named;
+  return withCopyId(app === null ? env : withAppEnv(env, app), target.copyId ?? null, nameOf);
 }
 
 /** The ports a lane's copy is given, below the range the system hands out, where a pass's port comes from. */

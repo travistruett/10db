@@ -527,6 +527,23 @@ export function startPictures(deps: PicturesDeps): Pictures {
   /** A task's first launch waiting on its before. */
   const beforeWaiters = new Map<TaskId, (() => void)[]>();
   const signIns = new Map<ProjectId, { problem: string | null; at: string }>();
+
+  /**
+   * Why a picture went without a sign-in, for Slack and Linear: the failure as one sentence of the closed set
+   * lanes read, never the command's output, and where that output is when the command itself failed.
+   */
+  function notSignedIn(projectId: ProjectId, again: boolean): string {
+    const said = again
+      ? 'the browser could not be signed in again'
+      : 'the browser could not be signed in';
+    const problem = signIns.get(projectId)?.problem ?? null;
+    if (problem === null) return said;
+    const sentence = laneSignInProblem(problem);
+    const where = sentence.startsWith('The dev login command')
+      ? ", and what it printed is on 10db's Inbox card"
+      : '';
+    return `${said}: ${sentence.charAt(0).toLowerCase()}${sentence.slice(1)}${where}`;
+  }
   /** A task's routes that landed elsewhere even after a fresh sign-in: no sign-in again for them. */
   const redirectingRoutes = new Set<string>();
   const appUrls = new Map<ProjectId, AppUrl | null>();
@@ -757,7 +774,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       storageState = await runSignIn(project, signal, site);
       if (aborted()) return;
       if (storageState === null) {
-        fail('the browser could not be signed in again');
+        fail(notSignedIn(project.id, true));
         return;
       }
       played = await play(storageState);
@@ -1514,7 +1531,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (result.ok) log.info({ projectId: project.id }, 'signed the browser for pictures in');
     else
       log.warn(
-        { projectId: project.id, problem: result.problem },
+        // `output` is the command's last lines, already masked.
+        { projectId: project.id, problem: result.problem, output: result.output },
         'could not sign the browser for pictures in',
       );
     return result;
@@ -1705,7 +1723,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       storageState = await runSignIn(project, signal, site);
       if (aborted()) return stopped;
       if (storageState === null)
-        return { ok: false, why: 'the browser could not be signed in', warn: false };
+        return { ok: false, why: notSignedIn(project.id, false), warn: false };
     }
     return { ok: true, site, storageState };
   }
@@ -1838,7 +1856,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
           return failedAfter('the app address changed');
         storageState = await runSignIn(project, signal, site);
         if (stopped()) return 0;
-        if (storageState === null) return failedAfter('the browser could not be signed in again');
+        if (storageState === null) return failedAfter(notSignedIn(project.id, true));
         shot = await shoot(storageState);
       }
       if (stopped()) return 0;
