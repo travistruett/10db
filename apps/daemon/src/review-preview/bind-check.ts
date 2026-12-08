@@ -32,7 +32,8 @@ const START_RESOLUTION_MS = 1_000;
 
 /** A failure names the process that listened, when one did, so its program can be read for the reason. */
 export type BindVerdict =
-  { readonly ok: true } | { readonly ok: false; readonly why: string; readonly pid?: number };
+  | { readonly ok: true }
+  | { readonly ok: false; readonly why: string; readonly pid?: number };
 
 class UnreadableSockets extends Error {
   override readonly name = 'UnreadableSockets';

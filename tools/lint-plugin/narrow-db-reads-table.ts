@@ -7,7 +7,7 @@
 // card itself (its kind, detail, options), so a card DTO is the answer, not a cost beyond it.
 
 /** Each reader and what to read instead; the message is shown at the import. */
-export const FULL_LIST_READERS = {
+export const FULL_LIST_READERS: Record<string, string> = {
   listWorkstreams:
     "listWorkstreams builds every matching run's whole DTO (task titles, session counts, revert evidence). Read `listWorkstreamPlaces`, `listWorkstreamRows`, `countWorkstreams`, `liveWorkstreamIds`, `getWorkstreamRow` or `listRetryableFailedRuns`, or add a narrow query beside them in packages/db/src/store/workstreams.ts.",
   listTasks:
@@ -28,7 +28,7 @@ export const API_LIST_ROUTE_SERVICES = 'apps/daemon/src/daemon/services.ts';
  * A file leaves this table when its reads become narrow queries; nothing joins it. The scheduler, the
  * watcher, the inbox module and trust are not in it.
  */
-export const IMPORTS_BEFORE_THE_RULE = {
+export const IMPORTS_BEFORE_THE_RULE: Record<string, string[]> = {
   'apps/daemon/src/accounts/moves.ts': ['listWorkstreams'],
   'apps/daemon/src/accounts/pauses.ts': ['listWorkstreams'],
   'apps/daemon/src/daemon/page-label-guess.ts': ['listTasks'],
@@ -76,49 +76,3 @@ export const IMPORTS_BEFORE_THE_RULE = {
   'apps/daemon/src/team/steps.ts': ['listWorkstreams'],
   'apps/daemon/src/test-value/test-value-follow-ups.ts': ['listTasks'],
 };
-
-/**
- * The `no-restricted-imports` `paths` entries that forbid every reader but `readers` from `@10db/db`.
- */
-function pathsFor(readers) {
-  const forbidden = Object.keys(FULL_LIST_READERS).filter((name) => !readers.includes(name));
-  return forbidden.map((name) => ({
-    name: '@10db/db',
-    importNames: [name],
-    message: FULL_LIST_READERS[name],
-  }));
-}
-
-/** The paths entries for a file that may import none of the readers. */
-export const fullListReaderPaths = pathsFor([]);
-
-/**
- * ESLint config blocks that keep the full-list readers out of engine code. `patterns` are the import
- * patterns the daemon's module blocks already enforce: a block replaces a rule's options rather than
- * merging them, so each block here repeats them.
- */
-export function fullListReaderBlocks(patterns) {
-  const baselineFiles = Object.keys(IMPORTS_BEFORE_THE_RULE);
-  const byAllowed = new Map();
-  for (const [file, readers] of Object.entries(IMPORTS_BEFORE_THE_RULE)) {
-    const key = [...readers].sort().join(',');
-    byAllowed.set(key, [...(byAllowed.get(key) ?? []), file]);
-  }
-  const options = (readers) => ['error', { patterns, paths: pathsFor(readers) }];
-  return [
-    {
-      files: ['apps/daemon/src/*/**/*.ts'],
-      ignores: ['**/*.test.ts', API_LIST_ROUTE_SERVICES, ...baselineFiles],
-      rules: { 'no-restricted-imports': options([]) },
-    },
-    {
-      files: ['apps/daemon/src/*/**/*.test.ts', API_LIST_ROUTE_SERVICES],
-      rules: { 'no-restricted-imports': options(Object.keys(FULL_LIST_READERS)) },
-    },
-    ...[...byAllowed].map(([key, files]) => ({
-      files,
-      ignores: ['**/*.test.ts'],
-      rules: { 'no-restricted-imports': options(key.split(',')) },
-    })),
-  ];
-}

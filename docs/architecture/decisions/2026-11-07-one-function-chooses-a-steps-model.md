@@ -37,7 +37,7 @@ offer, or one its maker has retired, takes the automatic choice of the role's ti
   a profile that reaches the plan step's need.
 - **Nothing to choose from.** An account with no routable model does not stop planning. The step holds the tier's name as
   its model (`strongest`, `balanced`, `fast`), no profile, the setting that decided and the reason `no model offered for
-the <tier> tier`. A tier name is never a model to launch: the launcher must refuse it, and a later list re-resolves
+  the <tier> tier`. A tier name is never a model to launch: the launcher must refuse it, and a later list re-resolves
   the step from its setting.
 
 ## Why

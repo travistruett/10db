@@ -17,7 +17,7 @@ export type GithubState = (typeof GithubState)[keyof typeof GithubState];
 /** The longest message a sign-in's end or a refused start carries. */
 export const GITHUB_LOGIN_MESSAGE_MAX = 200;
 
-const DevicePage = z.string().refine(isSignInUrl, { message: 'not a sign-in page 10db opens' });
+const DevicePage = z.string().refine(isSignInUrl, { error: 'not a sign-in page 10db opens' });
 
 /** The one-time code and the page to enter it on, which gh prints when a sign-in starts. */
 export const GithubSigninDto = z.object({

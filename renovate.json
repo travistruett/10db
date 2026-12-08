@@ -29,6 +29,11 @@
       "groupName": "pnpm"
     },
     {
+      "description": "Vite+ bundles one Oxlint, Oxfmt, tsrs, Vite and Vitest, moved together under one pin; `pnpm exec vp toolchain` lists them. The project's own vite and vitest are separate pins.",
+      "matchPackageNames": ["vite-plus"],
+      "groupName": "Vite+"
+    },
+    {
       "description": "The Mantine MCP server is pinned to the Mantine version the UI uses.",
       "matchPackageNames": ["@mantine/*"],
       "groupName": "Mantine"

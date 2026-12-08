@@ -24,7 +24,8 @@ import { locateAnchor } from './anchors';
 export const ANCHOR_FILE_MAX_BYTES = 4 * 1024 * 1024;
 
 type FileRead =
-  Awaited<ReturnType<Git['fileAt']>> | { readonly kind: 'error'; readonly note: string };
+  | Awaited<ReturnType<Git['fileAt']>>
+  | { readonly kind: 'error'; readonly note: string };
 
 /** The first line of a thrown error, for the check's note. */
 function firstLine(error: unknown): string {

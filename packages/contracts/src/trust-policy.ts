@@ -58,18 +58,18 @@ export const LiveSystem = z
   .trim()
   .min(1)
   .max(LIVE_SYSTEM_MAX_CHARS, {
-    message: `A live system is at most ${String(LIVE_SYSTEM_MAX_CHARS)} characters`,
+    error: `A live system is at most ${String(LIVE_SYSTEM_MAX_CHARS)} characters`,
   })
   .regex(/^[^\p{Cc}\p{Cf}\u2028\u2029]+$/u, {
-    message: 'A live system is one line, with no control or format characters',
+    error: 'A live system is one line, with no control or format characters',
   })
-  .refine((s) => !s.includes('$defaults'), { message: 'A live system cannot name $defaults' });
+  .refine((s) => !s.includes('$defaults'), { error: 'A live system cannot name $defaults' });
 export type LiveSystem = z.infer<typeof LiveSystem>;
 
 /** `GET|PUT /projects/:projectId/live-systems`. */
 export const LiveSystemsDto = z.strictObject({
   liveSystems: z.array(LiveSystem).max(LIVE_SYSTEMS_MAX, {
-    message: `A project has at most ${String(LIVE_SYSTEMS_MAX)} live systems`,
+    error: `A project has at most ${String(LIVE_SYSTEMS_MAX)} live systems`,
   }),
 });
 export type LiveSystemsDto = z.infer<typeof LiveSystemsDto>;
@@ -98,9 +98,9 @@ export const GrantTarget = z
   .min(1)
   .max(GRANT_TARGET_MAX)
   .regex(/^[^\p{Cc}\p{Cf}\u2028\u2029]+$/u, {
-    message: 'A grant is one line, with no control or format characters',
+    error: 'A grant is one line, with no control or format characters',
   })
-  .refine((s) => !s.includes('$defaults'), { message: 'A grant cannot name $defaults' });
+  .refine((s) => !s.includes('$defaults'), { error: 'A grant cannot name $defaults' });
 export type GrantTarget = z.infer<typeof GrantTarget>;
 
 /** A call the builder allowed in a project from now on (Always in this project): `GET /projects/:projectId/trust-grants`. */
@@ -181,12 +181,12 @@ export const PrecedentKind = z
   .trim()
   .min(1)
   .max(PRECEDENT_KIND_MAX, {
-    message: `A kind is at most ${String(PRECEDENT_KIND_MAX)} characters`,
+    error: `A kind is at most ${String(PRECEDENT_KIND_MAX)} characters`,
   })
   .regex(ONE_LINE, {
-    message: 'A kind is one line, with no control or format characters',
+    error: 'A kind is one line, with no control or format characters',
   })
-  .refine((s) => !s.includes('$defaults'), { message: 'A kind cannot name $defaults' });
+  .refine((s) => !s.includes('$defaults'), { error: 'A kind cannot name $defaults' });
 export type PrecedentKind = z.infer<typeof PrecedentKind>;
 
 /** A call the builder saw when approving a precedent: the agent's text, one line, shown and never run. */
@@ -195,12 +195,12 @@ export const PrecedentExample = z
   .trim()
   .min(1)
   .max(PRECEDENT_EXAMPLE_MAX, {
-    message: `An example is at most ${String(PRECEDENT_EXAMPLE_MAX)} characters`,
+    error: `An example is at most ${String(PRECEDENT_EXAMPLE_MAX)} characters`,
   })
   .regex(ONE_LINE, {
-    message: 'An example is one line, with no control or format characters',
+    error: 'An example is one line, with no control or format characters',
   })
-  .refine((s) => !s.includes('$defaults'), { message: 'An example cannot name $defaults' });
+  .refine((s) => !s.includes('$defaults'), { error: 'An example cannot name $defaults' });
 export type PrecedentExample = z.infer<typeof PrecedentExample>;
 
 /**
@@ -229,12 +229,12 @@ export const ProgramKey = z
   .trim()
   .min(1)
   .max(PROGRAM_KEY_MAX, {
-    message: `A program key is at most ${String(PROGRAM_KEY_MAX)} characters`,
+    error: `A program key is at most ${String(PROGRAM_KEY_MAX)} characters`,
   })
   .regex(ONE_LINE, {
-    message: 'A program key is one line, with no control or format characters',
+    error: 'A program key is one line, with no control or format characters',
   })
-  .refine((s) => !s.includes('$defaults'), { message: 'A program key cannot name $defaults' });
+  .refine((s) => !s.includes('$defaults'), { error: 'A program key cannot name $defaults' });
 export type ProgramKey = z.infer<typeof ProgramKey>;
 
 /** A standing approval of a kind of command in a project, which every judge weighs and none reads as a limit's clearance. */

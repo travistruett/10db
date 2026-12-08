@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The changed-packages check: format, lint, typecheck, tests and drift of the workspace packages a
-// diff touches, with typecheck and tests widened to the packages that depend on them. 10db runs it
+// The changed-packages check: format, lint with the type check (one whole-repo `vp check`), tests and
+// drift of the workspace packages a diff touches, with tests widened to the packages that depend on them. 10db runs it
 // after each implement step in place of `make gate` (the project's changedCheckCommand is
 // `make check-changed`); the ship gate still runs the full `make gate` before the push.
 //
@@ -11,8 +11,8 @@
 // the lockfile, the gate script, CI), it runs the full gate: it never narrows what it cannot place.
 //
 // --precheck is the pre-check 10db runs in place of the gate when the pull request's base has
-// required checks on GitHub (`make precheck`): format and lint (one ESLint per package) of the changed files, typecheck of the
-// changed packages and every package depending on one, drift of the changed packages, knip (whole
+// required checks on GitHub (`make precheck`): format of the changed files, one `vp check` (lint and
+// type check, whole repo) when a source file changed, drift of the changed packages, knip (whole
 // repo, a few seconds) and, for a change outside the packages or to a file they read, the repo rule
 // tests (all of tests/repo, about a minute), with no other tests, Rust checks or e2e. A change only
 // in a package's source runs no tests. Where it cannot place a file, or has no base, it runs those
@@ -99,8 +99,8 @@ const ROOT_READ_BY_REPO_TESTS = [
 ];
 
 /**
- * `.env*` files, which the gate and lane sandboxes deny reading. Prettier stats every path it is
- * named before it applies .prettierignore, so naming one fails the format step with EPERM, and git
+ * `.env*` files, which the gate and lane sandboxes deny reading. The formatter stats every path it is
+ * named before it applies its ignore list, so naming one fails the format step with EPERM, and git
  * lists one as changed when it cannot stat it.
  */
 const SANDBOX_DENIED = /(^|\/)\.env[^/]*$/;
@@ -328,7 +328,7 @@ function changedFiles(base) {
 
 /**
  * The changed files that can be formatted and linted: those lstat can see. A deleted file drops out
- * silently. Prettier lstats every path it is named before it applies .prettierignore, so one
+ * silently. The formatter lstats every path it is named before it applies its ignore list, so one
  * unreadable path would fail the whole format step; it is skipped with one printed line, so the
  * skip stays visible. Such a file reaches here only when named after `--` or changed by a commit,
  * and then it still counts toward which packages are checked.
@@ -460,8 +460,8 @@ function repoTestsStep() {
 }
 
 /**
- * The pre-check where the diff cannot be narrowed: format, lint, typecheck and drift over every
- * package, as the gate's steps of those names run them, and never scripts/gate.sh.
+ * The pre-check where the diff cannot be narrowed: format, `vp check` (lint and type check) and drift
+ * over every package, as the gate's steps of those names run them, and never scripts/gate.sh.
  * @param {string} reason
  */
 async function runPrecheckEverywhere(reason) {
@@ -475,13 +475,10 @@ async function runPrecheckEverywhere(reason) {
   });
   // The repo rule tests run alone, so their output streams to the log as they run, and their git
   // fixtures and deadlines are not shared with lint. Drift regenerates files in the tree, so it runs
-  // after the reads of the tree.
-  const failed = await runTogether([
-    pnpmRun('format'),
-    pnpmRun('lint'),
-    pnpmRun('typecheck'),
-    knipStep(),
-  ]);
+  // after the reads of the tree. The type-aware lint holds a whole-repo program, so it runs after
+  // the cheap reads, not beside them.
+  const failed = await runTogether([pnpmRun('format'), knipStep()]);
+  failed.push(...(await runTogether([pnpmRun('lint')])));
   failed.push(...(await runTogether([repoTestsStep()])));
   failed.push(...(await runTogether([pnpmRun('drift')])));
   finish(failed, began);
@@ -573,36 +570,31 @@ async function main() {
   const present = new Set(readable);
   const formatTargets = plan.format.filter((f) => present.has(f));
   const lintable = (/** @type {string} */ f) => /\.(ts|tsx|js|mjs|cjs)$/.test(f);
-  // The pre-check lints the changed files only; the changed-packages check lints whole packages.
-  // lint-workspaces.mjs runs one ESLint per package, one after another: typed linting holds a
-  // TypeScript program for every package a process lints, so one process over several packages
-  // runs out of memory.
-  const lintTargets = precheck
-    ? readable.filter(lintable)
-    : [...plan.changed, ...plan.outside.filter((f) => lintable(f) && present.has(f))];
+  // The type-aware lint reads the whole repo's types, so it runs over the whole repo whenever a source
+  // file changed; the lint and the type check are one pass of `vp check`.
+  const sourceChanged = readable.some(lintable) || plan.typecheck.length > 0;
   /** @type {Step[]} */
   const together = [];
   if (formatTargets.length > 0)
     together.push({
       name: 'format',
       command: 'pnpm',
-      args: ['exec', 'prettier', '--check', '--ignore-unknown', ...formatTargets],
-    });
-  if (lintTargets.length > 0)
-    together.push({
-      name: 'lint',
-      command: process.execPath,
-      args: ['scripts/lint-workspaces.mjs', '--no-warn-ignored', '--', ...lintTargets],
-    });
-  if (plan.typecheck.length > 0)
-    together.push({
-      name: 'typecheck',
-      command: 'pnpm',
-      args: ['--parallel', ...plan.typecheck.flatMap((n) => ['--filter', n]), 'run', 'typecheck'],
+      args: ['exec', 'vp', 'fmt', '--check', '--no-error-on-unmatched-pattern', ...formatTargets],
     });
   if (plan.knip) together.push(knipStep());
-  // Format, lint, typecheck and knip are independent reads of the tree, so they share the machine.
+  // Format and knip are cheap independent reads of the tree, so they share the machine; `vp check`
+  // is one whole-repo program, so it runs after them, not beside them.
   const failed = await runTogether(together);
+  if (sourceChanged)
+    failed.push(
+      ...(await runTogether([
+        {
+          name: 'lint',
+          command: 'pnpm',
+          args: ['exec', 'vp', 'check', '--no-fmt', '--deny-warnings'],
+        },
+      ])),
+    );
   // The tests run alone, so their output streams to the log as they run; and the UI's wait timeouts
   // are tuned for a machine doing nothing else, and lint beside them made them flake. Drift
   // regenerates files in the tree, and the Rust checks build.

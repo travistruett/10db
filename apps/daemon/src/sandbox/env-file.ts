@@ -4,7 +4,7 @@ import { createSealedFile, removeSealedFile, type SealedFileKind } from './seale
 
 const ENV_FILE: SealedFileKind = { prefix: '10db-env-', suffix: '.sh', what: 'the lane env file' };
 const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-// eslint-disable-next-line no-control-regex -- control characters are exactly what it finds
+// oxlint-disable-next-line no-control-regex -- control characters are exactly what it finds
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
 
 /**

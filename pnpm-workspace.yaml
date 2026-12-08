@@ -30,11 +30,6 @@ allowBuilds:
   esbuild: true
   # Its install script fetches the platform binary of the Workers runtime that wrangler and miniflare run.
   workerd: true
-# eslint-plugin-jsx-a11y 6.10.2 declares peer eslint up to ^9. eslint.config.js wraps it with
-# @eslint/compat's fixupPluginRules, which shims the context APIs ESLint 10 removed.
-peerDependencyRules:
-  allowedVersions:
-    eslint-plugin-jsx-a11y>eslint: '10'
 # The Agent SDK's bundled claude binaries. 10db always runs the builder's installed claude.
 ignoredOptionalDependencies:
   - '@anthropic-ai/claude-agent-sdk-darwin-arm64'

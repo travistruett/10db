@@ -60,7 +60,7 @@ export const PassJoinRequest = z
     firstMessage: z.string().min(1).max(TASK_MESSAGE_MAX_CHARS).nullable(),
   })
   .refine((join) => join.pages.length + join.taskIds.length > 0, {
-    message: 'Add at least one page or task',
+    error: 'Add at least one page or task',
   });
 export type PassJoinRequest = z.infer<typeof PassJoinRequest>;
 

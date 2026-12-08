@@ -210,7 +210,7 @@ export const DecisionEdit = z
     dryRun: DryRun,
   })
   .refine((o) => changes(o, DECISION_FIELDS), {
-    message: `name at least one field to change: ${DECISION_FIELDS.join(', ')}`,
+    error: `name at least one field to change: ${DECISION_FIELDS.join(', ')}`,
   });
 export type DecisionEdit = z.infer<typeof DecisionEdit>;
 
@@ -245,7 +245,7 @@ export const PrincipleEdit = z
     dryRun: DryRun,
   })
   .refine((o) => changes(o, PRINCIPLE_FIELDS), {
-    message: `name at least one field to change: ${PRINCIPLE_FIELDS.join(', ')}`,
+    error: `name at least one field to change: ${PRINCIPLE_FIELDS.join(', ')}`,
   });
 export type PrincipleEdit = z.infer<typeof PrincipleEdit>;
 

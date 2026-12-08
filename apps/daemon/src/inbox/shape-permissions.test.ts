@@ -332,7 +332,8 @@ describe('a Plan conversation asks through the permission broker', () => {
 
 describe("a chat's card never folds", () => {
   type Asker =
-    { workstreamId: null; conversationId: ConversationId } | { workstreamId: WorkstreamId };
+    | { workstreamId: null; conversationId: ConversationId }
+    | { workstreamId: WorkstreamId };
   const ask = (projectId: ProjectId, owner: Asker, sessionId: SessionId) =>
     inbox.ask({
       ...owner,

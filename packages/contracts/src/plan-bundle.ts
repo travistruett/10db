@@ -36,7 +36,7 @@ export const BundleRevision = z
     at: Timestamp,
   })
   .refine((r) => (r.body === undefined) !== (r.bodyPath === undefined), {
-    message: 'A revision gives either body or bodyPath, not both and not neither',
+    error: 'A revision gives either body or bodyPath, not both and not neither',
   });
 export type BundleRevision = z.infer<typeof BundleRevision>;
 
@@ -98,7 +98,7 @@ export const BundleDecision = z
     decidedAt: z.iso.date().optional(),
   })
   .refine((d) => (d.scope === RecordScope.Area) === (d.area !== undefined), {
-    message: 'An area decision names its area; no other decision does',
+    error: 'An area decision names its area; no other decision does',
   });
 export type BundleDecision = z.infer<typeof BundleDecision>;
 

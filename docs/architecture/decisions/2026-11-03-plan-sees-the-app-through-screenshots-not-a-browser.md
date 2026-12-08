@@ -35,7 +35,7 @@ conversation. The session gets no browser, no click and no command.
     `api/render-reads.test.ts` fails for a GET in neither, so a new route has to be decided before a screen can
     reach it. This is the 2026-11-02 design review's proxy (GET only, no `GET /goals/:id/digest`) as a rule the
     daemon holds. The audit found, besides the digest (moves the goal's last-opened mark): `GET
-/accounts/:id/identity` (runs a command against the account's login), `GET /system` (probes the machine, and
+    /accounts/:id/identity` (runs a command against the account's login), `GET /system` (probes the machine, and
     `?recheck=1` runs the probes again on every read) and `GET /workstreams/:id/changes` (runs git in a lane's
     checkout). All are refused, and so is every route no screen draws (settings, accounts, benchmarks, the
     event log). The drawer's Changes section therefore shows its own "can't be read" answer in a screenshot.

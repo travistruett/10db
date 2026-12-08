@@ -36,7 +36,7 @@ export function claudeTakeoverMcp(spec: Servers): {
   return { servers, leftOut };
 }
 
-// eslint-disable-next-line no-control-regex -- control characters are exactly what it finds
+// oxlint-disable-next-line no-control-regex -- control characters are exactly what it finds
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
 
 /**

@@ -114,7 +114,7 @@ export const ChatPatchInput = z
     effort: z.enum(Effort).nullable().optional(),
     fullAccess: z.boolean().optional(),
   })
-  .refine((p) => Object.keys(p).length > 0, { message: 'Change at least one field' });
+  .refine((p) => Object.keys(p).length > 0, { error: 'Change at least one field' });
 export type ChatPatchInput = z.infer<typeof ChatPatchInput>;
 
 /** What a chat may run on: the account's models and its default. */

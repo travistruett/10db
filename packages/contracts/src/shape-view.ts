@@ -340,9 +340,9 @@ const NOT_EDITABLE = new Set(['key', 'kind', 'goalId', 'sourceMessageIds']);
 export const ShapeEditInput = z.object({
   fields: z
     .record(z.string().min(1), z.unknown())
-    .refine((fields) => Object.keys(fields).length > 0, { message: 'Set at least one field' })
+    .refine((fields) => Object.keys(fields).length > 0, { error: 'Set at least one field' })
     .refine((fields) => Object.keys(fields).every((f) => !NOT_EDITABLE.has(f)), {
-      message: 'A row’s key, kind, goal and sources cannot be edited',
+      error: 'A row’s key, kind, goal and sources cannot be edited',
     }),
 });
 export type ShapeEditInput = z.infer<typeof ShapeEditInput>;

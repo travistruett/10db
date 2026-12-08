@@ -83,7 +83,8 @@ export interface DeliveryContext {
    * still owed; answers the release. None holds nothing (delivery tests).
    */
   readonly holdCopyCaptures?:
-    ((batchId: BatchId, signal: AbortSignal) => Promise<() => void>) | undefined;
+    | ((batchId: BatchId, signal: AbortSignal) => Promise<() => void>)
+    | undefined;
   /** Runs a project's declared migrate command on its dev database after a landing brings migrations. */
   readonly devMigrate: DevMigrate;
   /** The login environment network calls run in (environment/buildNetworkEnv). */

@@ -77,7 +77,7 @@ export type AreaProposalSource = (typeof AreaProposalSource)[keyof typeof AreaPr
 
 export const AreaProposal = z.object({
   /** The rest of the repository's files are the `catchAll` area's; a file added later falls in it. */
-  areas: z.array(ProposedArea).min(1).refine(atMostOneCatchAll, { message: ONE_CATCH_ALL }),
+  areas: z.array(ProposedArea).min(1).refine(atMostOneCatchAll, { error: ONE_CATCH_ALL }),
   namedBy: z.enum(AreaProposalSource),
 });
 export type AreaProposal = z.infer<typeof AreaProposal>;

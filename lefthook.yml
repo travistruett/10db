@@ -7,11 +7,11 @@ pre-commit:
       run: gitleaks git --pre-commit --staged --no-banner --redact .
     - name: hygiene
       run: node scripts/hooks/hygiene.mjs {staged_files}
-    - name: prettier
-      run: pnpm exec prettier --check --ignore-unknown {staged_files}
-    - name: eslint
+    - name: fmt
+      run: pnpm exec vp fmt --check --no-error-on-unmatched-pattern {staged_files}
+    - name: lint
       glob: '*.{ts,tsx,js,mjs,cjs}'
-      run: pnpm exec eslint --max-warnings=0 --no-warn-ignored {staged_files}
+      run: pnpm exec vp lint --deny-warnings --no-error-on-unmatched-pattern {staged_files}
     - name: cargo-fmt
       glob: '*.rs'
       run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check

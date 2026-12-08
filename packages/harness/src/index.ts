@@ -146,7 +146,7 @@ const PersonaFrontmatter = z
       .pipe(z.array(z.enum(SKILL_NAMES))),
   })
   .refine((p) => (p.role === 'implement') === (p.tools === 'edit'), {
-    message: 'only the implement role edits',
+    error: 'only the implement role edits',
   });
 
 export interface HarnessPersona {

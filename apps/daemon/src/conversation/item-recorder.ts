@@ -200,7 +200,7 @@ export function createItemRecorder(deps: ItemRecorderDeps): ItemRecorder {
         }
       }
     },
-    turnEnded({ cut = false, then } = {}) {
+    turnEnded({ cut = false, then }: { cut?: boolean; then?: (ctx: WriteContext) => void } = {}) {
       write((ctx) => {
         storeReasoning(ctx);
         for (const adapterId of [...replies]) {
