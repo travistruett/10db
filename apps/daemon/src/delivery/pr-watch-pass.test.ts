@@ -66,6 +66,8 @@ function landing(): PullRequestLanding & { readonly asked: string[] } {
   return {
     asked,
     catchUp: (id) => asked.push(`catchUp ${id}`),
+    lineBusyNow: () => null,
+    lineBusy: () => Promise.resolve(null),
     restartCi: (id) => asked.push(`restartCi ${id}`) > 0,
     catchUpToBase: (id) => asked.push(`catchUpToBase ${id}`) > 0,
     retryMerge: (id) => asked.push(`retryMerge ${id}`),

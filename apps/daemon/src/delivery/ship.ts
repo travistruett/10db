@@ -415,6 +415,17 @@ export interface Shipper {
    */
   retryMerge(batchId: BatchId, opts?: RetryMergeOptions): void;
   /**
+   * Why the landing line must not move this pull request's branch now, or null when it is free: a
+   * catch-up or merge retry is running, a CI fix or resolve step works on it, or a merge 10db wrote
+   * is not yet pushed. Reads memory and the database only.
+   */
+  lineBusyNow(batchId: BatchId): string | null;
+  /**
+   * `lineBusyNow`, and whether the local branch holds a commit GitHub's head `head` lacks. Asked of
+   * the one pull request the line chose, right before it asks GitHub to update it.
+   */
+  lineBusy(batchId: BatchId, head: string, signal: AbortSignal): Promise<string | null>;
+  /**
    * The builder answered Merge on a held pull request's card: reads its diff at its head now and turns
    * auto-merge on for the root batch when the approval covers it, or raises the card again for a diff that
    * moved. Queued in the ship queue.
@@ -3758,6 +3769,39 @@ export function createShipper(deps: ShipperDeps): Shipper {
   const restartCi = (batchId: BatchId): boolean => queueCatchUp(batchId, 'checks');
   const catchUpToBase = (batchId: BatchId): boolean => queueCatchUp(batchId, 'base');
 
+  function lineBusyNow(batchId: BatchId): string | null {
+    if (catchingUp.has(batchId)) return 'a catch-up is running';
+    if (retrying.has(batchId)) return 'a merge is being retried';
+    if (unpushedHead.has(batchId)) return 'a merge 10db wrote is not pushed';
+    const batch = getBatch(db, batchId);
+    if (fixesOf(db, batch).some(fixStillRuns)) return 'a CI fix is running';
+    return null;
+  }
+
+  async function lineBusy(
+    batchId: BatchId,
+    head: string,
+    signal: AbortSignal,
+  ): Promise<string | null> {
+    const busy = lineBusyNow(batchId);
+    if (busy !== null) return busy;
+    const batch = getBatch(db, batchId);
+    if (batch.branch === null) return null;
+    const main = getProject(db, batch.projectId).repoPath;
+    try {
+      const tip = await deps.git.branchTip(main, batch.branch);
+      if (tip === null || tip === head) return null;
+      if (!(await deps.git.hasCommit(main, head)))
+        await deps.git.fetchCommit(main, head, networkCall(deps, signal));
+      // A local tip GitHub's head holds is behind it; one it doesn't hold has work GitHub hasn't seen.
+      return (await deps.git.isAncestor(main, tip, head))
+        ? null
+        : "the local branch has commits GitHub's head lacks";
+    } catch (error) {
+      return `the local branch could not be checked: ${detailOf(error)}`;
+    }
+  }
+
   function retryMerge(batchId: BatchId, opts: RetryMergeOptions = {}): void {
     const batch = getBatch(db, batchId);
     const again = mergeAgain.has(batchId) || opts.catchUpCardWasOpen === true;
@@ -3840,6 +3884,8 @@ export function createShipper(deps: ShipperDeps): Shipper {
     restartCi,
     catchUpToBase,
     retryMerge,
+    lineBusyNow,
+    lineBusy,
     armApproved,
     checkBatch,
     checkOpenBatches() {

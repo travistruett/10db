@@ -304,6 +304,8 @@ describe('the pull request watch', () => {
         intervalMs: INTERVAL,
         landing: {
           catchUp: (id) => asked.push(`catch-up ${id}`),
+          lineBusyNow: () => null,
+          lineBusy: () => Promise.resolve(null),
           catchUpToBase: () => true,
           restartCi: (id) => {
             asked.push(`restart-ci ${id}`);
@@ -452,6 +454,8 @@ describe('a pull request whose head never got its required checks', () => {
       intervalMs: INTERVAL,
       landing: {
         catchUp: (id) => asked.push(`catch-up ${id}`),
+        lineBusyNow: () => null,
+        lineBusy: () => Promise.resolve(null),
         // A restart held by a drain is asked about and does nothing, as the shipper's is.
         catchUpToBase: () => true,
         restartCi: (id) => {
@@ -728,6 +732,8 @@ describe('gh unavailable', () => {
       jobHadNoRunner: (input) => h.gh.jobHadNoRunner(input),
       baseChecks: (input) => h.gh.baseChecks(input),
       baseRequiredContexts: (input) => h.gh.baseRequiredContexts(input),
+      baseLandingRules: (input) => h.gh.baseLandingRules(input),
+      prUpdateBranch: (input) => h.gh.prUpdateBranch(input),
       prInMergeQueue: (input) => h.gh.prInMergeQueue(input),
       prReady: (input) => h.gh.prReady(input),
       closePullRequest: (input) => h.gh.closePullRequest(input),
@@ -816,6 +822,8 @@ describe('restart and stop', () => {
       jobHadNoRunner: (input) => h.gh.jobHadNoRunner(input),
       baseChecks: (input) => h.gh.baseChecks(input),
       baseRequiredContexts: (input) => h.gh.baseRequiredContexts(input),
+      baseLandingRules: (input) => h.gh.baseLandingRules(input),
+      prUpdateBranch: (input) => h.gh.prUpdateBranch(input),
       prInMergeQueue: (input) => h.gh.prInMergeQueue(input),
       prReady: (input) => h.gh.prReady(input),
       closePullRequest: (input) => h.gh.closePullRequest(input),
