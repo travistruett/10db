@@ -47,9 +47,7 @@
   0600 before the command writes it and deleted once read; the address is never logged. The storage state is
   `<data dir>/browser/<project id>/state.json` (0600, temp and rename), read back through zod
   (`storage-state.ts`). The state is forgotten when the app address or the dev login command changes. A capture signs in when no state is kept, and once again when a page lands elsewhere; a
-  page still elsewhere says so once on the task's thread (`ELSEWHERE_NOTICE`) and on the status line. A route still elsewhere after a fresh sign-in is not signed in for again for that task, and a dev login stopped with its capture leaves the last sign-in as it was. No picture is taken before the API listens (`PicturesDeps.daemonPort`), nor of an app address on its port, checked again before each sign-in and shot. A refused fetch of the browser is tried again on the next ask after ten minutes, or when a pass opens. Start-up holds back the afters of a pass it finds closing or being abandoned, and removes dev login logs a stopped daemon left. Each
-  capture logs its route, outcome, milliseconds and bytes; one that keeps nothing without being stopped logs
-  why (`no picture taken`), and an after the queue would not take says so. `GET /tasks/:taskId/screens`, `GET
+  page still elsewhere says so once on the task's thread (`ELSEWHERE_NOTICE`) and on the status line. A route still elsewhere after a fresh sign-in is not signed in for again for that task, and a dev login stopped with its capture leaves the last sign-in as it was. No picture is taken before the API listens (`PicturesDeps.daemonPort`), nor of an app address on its port, checked again before each sign-in and shot. A refused fetch of the browser is tried again on the next ask after ten minutes, or when a pass opens. Start-up holds back the afters of a pass it finds closing or being abandoned, and removes dev login logs a stopped daemon left. `GET /tasks/:taskId/screens`, `GET
 /screens/:screenId` (a PNG, private and immutable; 404 once pruned) and `GET /projects/:projectId/pictures`
   are refused to screens. `DaemonOptions.pictures` is `{ kind: 'pinned' }` from the entry point; tests give a
   camera (`test/fake-camera.ts`); absent, the daemon takes no pictures and fetches nothing. No picture is
@@ -97,17 +95,10 @@
   with what was found and what the builder must decide, masked as prose (`maskedProse`: addresses, query strings and
   secrets, nothing cut), and keeps them in its detail (`SIGN_IN_CANNOT`, with the address and command they held
   for). A later failed sign-in that rewrites the card keeps those lines until the builder changes either.
-- A failed check is counted once, at its end (`SignInReporter.checkFailed`, called by `settleCheck`; `failed()` only
-  rewrites the record's words and keeps `fingerprint`, `repeats` and `firstAt`). The same fingerprint
-  (`signInFingerprint`: problem, exit code and masked tail with timestamps, durations, long hex ids, ports and temp
-  paths normalized) and command again adds one. `signInRepairVerdict` (pure) starts the setup task by itself when
-  it repeated at least 10 minutes after it began, the app address and Docker (when the project's switch is on)
-  answer, it is no timeout, no repair was started for the fingerprint or in the last 24 hours (the ledger
-  `sign-in-repair:<projectId>`, which `succeeded()` leaves alone), the repair rule is not asking, Not Now was not
-  answered for this command and no setup task is open. The task is inserted in the check's write with a notice
-  (Undo cancels it, Ask Me Next Time) and a ledger `pending` mark, and started after the commit with
-  `selfStarted`; `createSignInRepairStarter` starts it, puts a refusal's reason on the card, and sweeps `pending`
-  marks at daemon start.
+- A failed check counts once (`SignInReporter.checkFailed`; `failed()` only rewrites words). The same
+  `signInFingerprint` again, 10 minutes on, with the app and Docker answering, makes `signInRepairVerdict` start the
+  setup task (`sign-in-repair-start.ts` starts it, and sweeps at start-up;
+  `decisions/2026-12-08-a-repeated-sign-in-failure-starts-its-repair.md`).
 - One command per intent: start (`appStartCommand`), sign in (`devLoginCommand`) and tear down
   (`copyTeardownCommand`). A committed `10db.json` that names one wins over Settings (`../project-file/AGENTS.md`);
   its app `url` is where a copy's app is looked for when the command prints no address, and the command is still
@@ -124,8 +115,7 @@
   `daemon/start.ts`;
   `decisions/2026-11-25-the-daemon-uploads-a-tasks-pictures-to-linear-and-says-why-it-has-none.md`): the command,
   its exit code and the masked last lines of its output, kept per project (`pictures-sign-in.<projectId>`) and cleared
-  when a sign-in succeeds or the app address or dev login command changes. The builder's card is the sign-in check's
-  (above). `Pictures.outlook(taskId)` is the one place that says what a task that names a page can expect of
+  when a sign-in succeeds or the app address or dev login command changes. `Pictures.outlook(taskId)` is the one place that says what a task that names a page can expect of
   its after: `none` (with a `why` when it has no after: no app address, no page named, no capture recorded), `wait` (an After capture of it is queued or running), `later` (a local copy not yet shipped) or
   `skipped` with the reason (a separate copy, the recorded sign-in failure, a refused browser); the Linear `ended` and
   landing comments and the Slack post read it, and the Linear reporter waits on `wait`.
