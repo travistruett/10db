@@ -241,6 +241,7 @@ describe('a second opinion run', () => {
       '```ts\nlog("done.The end")\n```',
       'ASP.NET, System.Text.Json and fmt.Println(x) are names.`x` is too.',
       'The first block ends here.\nThe second is its own.',
+      'It fails in CI.The cause is known.**Gap:** none.',
     ].join('\n\n');
     // As long as a reply may be, so the added breaks must not push the stored one past its limit.
     t.runs.finish(session, { verdict: 'v', findings: [], reply: sent.padEnd(20_000, 'x') });
@@ -250,6 +251,7 @@ describe('a second opinion run', () => {
       '```ts\nlog("done.The end")\n```',
       'ASP.NET, System.Text.Json and fmt.Println(x) are names.\n\n`x` is too.',
       'The first block ends here.\n\nThe second is its own.',
+      'It fails in CI.\n\nThe cause is known.\n\n**Gap:** none.',
     ].join('\n\n');
     expect(readOpinion(t.state.db, running.id).body.reply).toBe(
       stored.padEnd(20_000, 'x').slice(0, 20_000),

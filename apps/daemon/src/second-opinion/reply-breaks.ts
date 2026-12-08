@@ -5,16 +5,27 @@
 /** The longest reply an opinion's body holds. */
 const REPLY_LIMIT = 20_000;
 
+// A backtick can't be escaped inside a raw template read as a Unicode pattern, so it is put in by name.
+const TICK = '`';
+
+/** Code spans, link targets and addresses: matched first, so they pass as sent. */
+const AS_SENT = String.raw`(${TICK}+).*?\1|\]\([^)]*\)|https?://\S+`;
+
+/** The opening of a bold run, told from the close of one by the mark that ends it. */
+const BOLD = String.raw`\*\*\p{Lu}(?:[^*]*[^\s*])?\*\*`;
+
 /**
- * Code spans, link targets and addresses, matched first so they pass as sent; then a stop with a sentence right
- * against it. A dotted chain (`System.Text.Json`) and a call (`fmt.Println(`) are names, not sentences.
+ * A stop after a word, with the next sentence right against it. A dotted chain (`System.Text.Json`) and a call
+ * (`fmt.Println(`) are names, not sentences.
  */
-const RUN_ON = new RegExp(
-  '(`+).*?\\1|\\]\\([^)]*\\)|https?://\\S+|' +
-    '(?<=[\\p{Ll}\\p{N})\\]"\'”’`*_])(?<!\\.\\p{Lu}[\\p{L}\\p{N}_]*)([.!?])' +
-    "(?=\\p{Lu}[\\p{L}'’-]*(?:[ ,;:)]|[.!?](?!\\S)|$)|`)",
-  'gu',
-);
+const AFTER_WORD =
+  String.raw`(?<=[\p{Ll}\p{N})\]"'”’${TICK}*_])(?<!\.\p{Lu}[\p{L}\p{N}_]*)` +
+  String.raw`(?=[.!?](?:\p{Lu}[\p{L}'’-]*(?:[ ,;:)]|[.!?](?!\S)|$)|${TICK}|${BOLD}))`;
+
+/** The same after an acronym (`CI.The`), where only a plain word counts, so `ASP.NET` stays whole. */
+const AFTER_ACRONYM = String.raw`(?<=\p{Lu}{2})(?=[.!?](?:\p{Lu}\p{Ll}|[AI] |${BOLD}))`;
+
+const RUN_ON = new RegExp(`${AS_SENT}|(?:${AFTER_WORD}|${AFTER_ACRONYM})([.!?])`, 'gu');
 
 /** A line a paragraph break would cut apart: a list item, heading, quote, table row or indented line. */
 const ONE_BLOCK_LINE = /^(?:\s|[-*+] |\d+[.)] |#|>|\|)/;
