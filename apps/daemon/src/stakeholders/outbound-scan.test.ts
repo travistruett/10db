@@ -20,6 +20,7 @@ describe('scanOutbound hits', () => {
     ['credential_assignment', 'password=hunter22', 'hold'],
     ['credential_assignment', 'API_KEY = abc123', 'hold'],
     ['credential_assignment', 'token=abc', 'hold'],
+    ['credential_assignment', 'POSTGRES_PASSWORD=hunter22', 'hold'],
     ['url', 'see https://example.com/pricing for it', 'hold'],
     ['url', 'http://localhost:3000', 'hold'],
     ['url', 'go to www.example.com now', 'hold'],

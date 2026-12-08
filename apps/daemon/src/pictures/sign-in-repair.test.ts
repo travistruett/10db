@@ -1,3 +1,4 @@
+import { readAppPreviewHealth } from '../app-preview-health';
 import { AppUrl, type TaskId } from '@10db/contracts';
 import { patchProject } from '@10db/db';
 import { afterEach, expect, it } from 'vitest';
@@ -50,6 +51,7 @@ async function runChecks(command: string, camera: FakeCamera) {
       answers: () => Promise.resolve(true),
     },
     appAnswers: () => Promise.resolve(true),
+    appPreviewHealth: (projectId) => readAppPreviewHealth(h.ctx.state.db, projectId),
     signInReporter: createSignInReporter({ state: h.ctx.state, now: () => clock.now() }),
     signInRepair: {
       dockerAnswers: () => Promise.resolve(null),

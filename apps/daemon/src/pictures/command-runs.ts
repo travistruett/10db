@@ -8,7 +8,7 @@ import {
   type ProjectDto,
   type ProjectId,
 } from '@10db/contracts';
-import { getAppSetting, setAppSetting, type TendbDatabase } from '@10db/db';
+import { getAppSetting, getProject, setAppSetting, type TendbDatabase } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
@@ -34,11 +34,22 @@ const Stored = CommandRunDto.extend({ commandHash: z.string() });
 
 const keyOf = (projectId: ProjectId, intent: AppCommandIntent): string =>
   `command-run:${projectId}:${intent}`;
-const hashOf = (command: string): string => createHash('sha256').update(command).digest('hex');
+/**
+ * What a run vouches for: the command's text, and for the app and the sign-in the address they ran against,
+ * since a pass at one address says nothing of another.
+ */
+const hashOf = (intent: AppCommandIntent, command: string, appUrl: string | null): string => {
+  const addressed = intent === AppCommandIntent.Start || intent === AppCommandIntent.SignIn;
+  return createHash('sha256')
+    .update(addressed ? `${command}\n${appUrl ?? ''}` : command)
+    .digest('hex');
+};
 
 export function createCommandRecorder(
   state: Pick<StateStore, 'write'>,
   logger: Logger,
+  /** Called once a run is kept, so what reads the runs can read them again. */
+  onRecorded?: (projectId: ProjectId) => void,
 ): CommandRecorder {
   return (projectId, intent, command, outcome) => {
     try {
@@ -48,9 +59,10 @@ export function createCommandRecorder(
           // A command's output can hold addresses and secrets: only its masked tail is kept.
           output: loginOutputTail(outcome.output),
           at: ctx.now,
-          commandHash: hashOf(command),
+          commandHash: hashOf(intent, command, getProject(ctx.tx, projectId).appUrl),
         });
       });
+      onRecorded?.(projectId);
     } catch (error) {
       // What the command did stands whether or not it could be noted.
       logger.warn(
@@ -66,13 +78,14 @@ export function lastCommandRuns(
   db: TendbDatabase,
   project: Pick<
     ProjectDto,
-    'id' | 'appStartCommand' | 'devLoginCommand' | 'copyTeardownCommand' | 'repoFile'
+    'id' | 'appUrl' | 'appStartCommand' | 'devLoginCommand' | 'copyTeardownCommand' | 'repoFile'
   >,
 ): ProjectCommandsDto['runs'] {
   const read = (intent: AppCommandIntent, command: string | null): CommandRunDto | null => {
     if (command === null) return null;
     const stored = Stored.safeParse(getAppSetting(db, keyOf(project.id, intent)));
-    if (!stored.success || stored.data.commandHash !== hashOf(command)) return null;
+    if (!stored.success || stored.data.commandHash !== hashOf(intent, command, project.appUrl))
+      return null;
     const { ok, at, where, problem, output } = stored.data;
     return { ok, at, where, problem, output };
   };

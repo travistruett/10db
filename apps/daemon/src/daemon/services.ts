@@ -64,6 +64,7 @@ import {
   type Watchpoint,
   type WatchpointCoverageDto,
   type ProjectId,
+  type AppPreviewHealthDto,
   type NewTaskInput,
   type OpenTaskMove,
   type PlacementMoveRequest,
@@ -493,6 +494,8 @@ export function createServices(deps: {
   readonly pictures: Pictures;
   /** Runs a project's app commands in a copy made for the test, and the picture it keeps. */
   readonly commandTests: Pick<TryCopies, 'run' | 'stepOf' | 'problemOf'>;
+  /** A project's App Preview health line. */
+  readonly appPreviewHealth: (projectId: ProjectId) => AppPreviewHealthDto;
   readonly dataDir: string;
   /** The dev server 10db runs for a project while a pass is open. */
   readonly preview: Preview;
@@ -1601,6 +1604,7 @@ export function createServices(deps: {
         // A picture from before the sign-in failed, or its command changed, proves nothing now.
         shotAt:
           runs.signIn?.ok === true ? (readProofShot(deps.dataDir, projectId)?.at ?? null) : null,
+        health: deps.appPreviewHealth(projectId),
       };
     },
     projectCommandsShot: (projectId) => {

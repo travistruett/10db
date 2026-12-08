@@ -11,6 +11,7 @@ import {
 import { Button, Code, Divider, Group, Paper, Stack, Text } from '@mantine/core';
 import { IconSparkles } from '@tabler/icons-react';
 import { Fragment, useState, type ReactNode } from 'react';
+import { AppPreviewHealthLine } from '../settings/app-preview-health-line';
 import { PageList } from './page-list';
 import { StartLines } from './start-lines';
 import { joinableTasks, openRequest, tickedWords, type PickTicks } from './start-pass-rules';
@@ -115,6 +116,7 @@ export function StartPass(props: StartPassProps) {
         <Divider />
         <Group justify="space-between" align="center" gap="lg" wrap="nowrap" data-start-bar>
           <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
+            <AppPreviewHealthLine projectId={project.id} linkToSettings hideWhenOff />
             <StartLines start={start} />
             {refusal === null ? null : (
               <Text size="sm" c="red" role="alert">

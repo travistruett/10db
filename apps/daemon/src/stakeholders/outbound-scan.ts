@@ -42,7 +42,8 @@ export const OUTBOUND_PATTERNS: readonly OutboundPattern[] = [
   },
   {
     name: 'credential_assignment',
-    pattern: /\b(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key)\s*=\s*\S+/i,
+    pattern:
+      /(?<![A-Za-z0-9])(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key)\s*=\s*\S+/i,
     severity: 'hold',
   },
   {

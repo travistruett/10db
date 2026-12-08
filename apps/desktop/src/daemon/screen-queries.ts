@@ -105,6 +105,9 @@ export function useCheckSignIn() {
 /** While a test of the app commands runs, its step is read again this often: a step sends no event. */
 const COMMAND_TEST_POLL_MS = 2_000;
 
+/** Every project's commands, health line included; an App Preview health event reads them again. */
+export const projectCommandsKeys = { all: ['project-commands'] } as const;
+
 const projectCommandsKey = (projectId: ProjectId) => ['project-commands', projectId] as const;
 
 /** Settings › App Preview: each app command's last real run, and the test under way. */
